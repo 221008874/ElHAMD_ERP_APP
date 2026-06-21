@@ -1,3 +1,4 @@
+import type { Timestamp } from 'firebase/firestore';
 import type { Timestamps, LineItem, RequisitionStatus } from './common';
 
 export interface PurchaseRequisition extends Timestamps {

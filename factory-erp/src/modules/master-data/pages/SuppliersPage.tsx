@@ -45,7 +45,7 @@ export default function SuppliersPage() {
     pageSize,
   });
 
-  const { data: editingSupplier } = useSupplier(editingId);
+  const { data: _editingSupplier } = useSupplier(editingId);
   const { data: detailsSupplier } = useSupplier(detailsId);
 
   const createMutation = useCreateSupplier();

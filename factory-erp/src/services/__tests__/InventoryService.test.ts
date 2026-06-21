@@ -78,19 +78,19 @@ vi.mock('firebase/firestore', () => {
       const id = genId();
       const entry = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
       if (!mockStore.data[colRef.id]) mockStore.data[colRef.id] = {};
-      mockStore.data[colRef.id][id] = entry;
+      mockStore.data[colRef.id]![id] = entry;
       return { id, col: colRef.id };
     }),
     updateDoc: vi.fn(async (ref: { col: string; id: string }, data: Record<string, unknown>) => {
       mockStore.calls.push(`updateDoc(${ref.col}, ${ref.id})`);
       if (mockStore.data[ref.col]?.[ref.id]) {
-        mockStore.data[ref.col][ref.id] = { ...mockStore.data[ref.col][ref.id], ...data, updatedAt: mockTimestamp };
+        mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp };
       }
     }),
     deleteDoc: vi.fn(async () => {}),
     setDoc: vi.fn(async (ref: { col: string; id: string }, data: Record<string, unknown>) => {
       if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {};
-      mockStore.data[ref.col][ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
+      mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
     }),
     query: vi.fn((colRef: { id: string }, ...constraints: unknown[]) => {
       const parsedConstraints: { field: string; op: string; value: unknown }[] = [];
@@ -140,7 +140,7 @@ function seedStockLevel(productId: string, warehouseId: string, quantity: number
 }
 
 describe('InventoryService', () => {
-  let service: InventoryService;
+  let service: any;
 
   beforeEach(() => {
     mockStore.data = {};
@@ -222,15 +222,15 @@ describe('InventoryService', () => {
       expect(AuditService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'TRANSFER_COMPLETED' }));
 
       const allMovements = await service.stockMovements.getAll();
-      expect(allMovements.filter((m) => m.movementType === 'transfer_out')).toHaveLength(1);
-      expect(allMovements.filter((m) => m.movementType === 'transfer_in')).toHaveLength(1);
+      expect(allMovements.filter((m: any) => m.movementType === 'transfer_out')).toHaveLength(1);
+      expect(allMovements.filter((m: any) => m.movementType === 'transfer_in')).toHaveLength(1);
 
       const allLevels = await service.stockLevels.getAll();
-      const sourceLevel = allLevels.find((l) => l.productId === 'prod-3' && l.warehouseId === 'wh-source');
+      const sourceLevel = allLevels.find((l: any) => l.productId === 'prod-3' && l.warehouseId === 'wh-source');
       expect(sourceLevel).toBeDefined();
       expect(sourceLevel!.quantity).toBe(45);
 
-      const destLevel = allLevels.find((l) => l.productId === 'prod-3' && l.warehouseId === 'wh-dest');
+      const destLevel = allLevels.find((l: any) => l.productId === 'prod-3' && l.warehouseId === 'wh-dest');
       expect(destLevel).toBeDefined();
       expect(destLevel!.quantity).toBe(15);
     });
@@ -247,13 +247,13 @@ describe('InventoryService', () => {
       );
 
       const levels = await service.stockLevels.getAll();
-      const level = levels.find((l) => l.productId === 'prod-4' && l.warehouseId === 'wh-1');
+      const level = levels.find((l: any) => l.productId === 'prod-4' && l.warehouseId === 'wh-1');
       expect(level).toBeDefined();
       expect(level!.quantity).toBe(25);
       expect(level!.availableQuantity).toBe(25);
 
       const movements = await service.stockMovements.getAll();
-      const adjustmentMovement = movements.find((m) => m.movementType === 'adjustment');
+      const adjustmentMovement = movements.find((m: any) => m.movementType === 'adjustment');
       expect(adjustmentMovement).toBeDefined();
       expect(adjustmentMovement!.quantity).toBe(15);
       expect(adjustmentMovement!.referenceType).toBe('stock_adjustment');

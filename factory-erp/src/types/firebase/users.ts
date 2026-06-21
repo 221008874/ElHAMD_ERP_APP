@@ -1,5 +1,5 @@
 import type { Timestamp } from 'firebase/firestore';
-import type { Timestamps, Status, ContactInfo } from './common';
+import type { Timestamps, ContactInfo } from './common';
 
 export interface User extends Timestamps {
   id: string;

@@ -1,12 +1,12 @@
-import { where } from 'firebase/firestore';
+import { where, Timestamp } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { AuditService } from './AuditService';
 import { inventoryService } from './InventoryService';
 import { COLLECTIONS } from '../constants/collections';
-import type { Supplier, SupplierCreate, SupplierUpdate } from '../types/firebase/suppliers';
-import type { PurchaseRequisition, PurchaseRequisitionCreate, PurchaseRequisitionUpdate } from '../types/firebase/purchase_requisitions';
-import type { PurchaseOrder, PurchaseOrderCreate, PurchaseOrderUpdate } from '../types/firebase/purchase_orders';
-import type { GoodsReceipt, GoodsReceiptCreate, GoodsReceiptUpdate } from '../types/firebase/goods_receipts';
+import type { Supplier } from '../types/firebase/suppliers';
+import type { PurchaseRequisition, PurchaseRequisitionCreate } from '../types/firebase/purchase_requisitions';
+import type { PurchaseOrder, PurchaseOrderCreate } from '../types/firebase/purchase_orders';
+import type { GoodsReceipt, GoodsReceiptCreate } from '../types/firebase/goods_receipts';
 import type { PaginatedResult } from './BaseService';
 
 export interface ProcurementDashboardSummary {
@@ -101,10 +101,10 @@ export class ProcurementService {
 
   async getDashboardSummary(): Promise<ProcurementDashboardSummary> {
     const [openRequisitions, pendingApprovals, openPurchaseOrders, pendingReceipts] = await Promise.all([
-      this.requisitions.count(where('status', '==', 'submitted')),
-      this.requisitions.count(where('status', '==', 'submitted')),
-      this.purchaseOrders.count(where('status', 'in', ['approved', 'sent'])),
-      this.purchaseOrders.count(where('status', '==', 'sent')),
+      this.requisitions.count([where('status', '==', 'submitted')]),
+      this.requisitions.count([where('status', '==', 'submitted')]),
+      this.purchaseOrders.count([where('status', 'in', ['approved', 'sent'])]),
+      this.purchaseOrders.count([where('status', '==', 'sent')]),
     ]);
     return { openRequisitions, pendingApprovals, openPurchaseOrders, pendingReceipts };
   }
@@ -140,7 +140,7 @@ export class ProcurementService {
     if (!req) throw new Error('Requisition not found');
     if (req.status !== 'draft') throw new Error('Only draft requisitions can be submitted');
 
-    await this.requisitions.update(id, { status: 'submitted' } as PurchaseRequisitionUpdate);
+    await this.requisitions.update(id, { status: 'submitted' });
     await AuditService.log({
       action: 'REQUISITION_SUBMITTED',
       resource: COLLECTIONS.PURCHASE_REQUISITIONS,
@@ -163,8 +163,8 @@ export class ProcurementService {
     await this.requisitions.update(id, {
       status: 'approved',
       approvedBy: userId,
-      approvedAt: new Date(),
-    } as PurchaseRequisitionUpdate);
+      approvedAt: Timestamp.now(),
+    });
     await AuditService.log({
       action: 'REQUISITION_APPROVED',
       resource: COLLECTIONS.PURCHASE_REQUISITIONS,
@@ -188,9 +188,9 @@ export class ProcurementService {
     await this.requisitions.update(id, {
       status: 'rejected',
       rejectedBy: userId,
-      rejectedAt: new Date(),
+      rejectedAt: Timestamp.now(),
       rejectionReason: reason,
-    } as PurchaseRequisitionUpdate);
+    });
     await AuditService.log({
       action: 'REQUISITION_REJECTED',
       resource: COLLECTIONS.PURCHASE_REQUISITIONS,
@@ -210,7 +210,7 @@ export class ProcurementService {
     if (!req) throw new Error('Requisition not found');
     if (req.status === 'cancelled') throw new Error('Requisition is already cancelled');
 
-    await this.requisitions.update(id, { status: 'cancelled' } as PurchaseRequisitionUpdate);
+    await this.requisitions.update(id, { status: 'cancelled' });
     await AuditService.log({
       action: 'REQUISITION_CANCELLED',
       resource: COLLECTIONS.PURCHASE_REQUISITIONS,
@@ -229,6 +229,7 @@ export class ProcurementService {
     const poNumber = `PO-${Date.now()}`;
     const result = await this.purchaseOrders.create({
       ...data,
+      expectedDelivery: data.expectedDelivery ? Timestamp.fromDate(data.expectedDelivery) : undefined,
       poNumber,
       status: 'draft',
       orderedBy: userId,
@@ -280,7 +281,7 @@ export class ProcurementService {
       poNumber,
       status: 'draft',
       orderedBy: userId,
-      expectedDelivery,
+      expectedDelivery: expectedDelivery ? Timestamp.fromDate(expectedDelivery) : undefined,
       notes,
     });
     await AuditService.log({
@@ -306,8 +307,8 @@ export class ProcurementService {
     await this.purchaseOrders.update(id, {
       status: 'approved',
       approvedBy: userId,
-      approvedAt: new Date(),
-    } as PurchaseOrderUpdate);
+      approvedAt: Timestamp.now(),
+    });
     await AuditService.log({
       action: 'PO_APPROVED',
       resource: COLLECTIONS.PURCHASE_ORDERS,
@@ -329,8 +330,8 @@ export class ProcurementService {
 
     await this.purchaseOrders.update(id, {
       status: 'sent',
-      sentAt: new Date(),
-    } as PurchaseOrderUpdate);
+      sentAt: Timestamp.now(),
+    });
     await AuditService.log({
       action: 'PO_SENT',
       resource: COLLECTIONS.PURCHASE_ORDERS,
@@ -352,7 +353,7 @@ export class ProcurementService {
       throw new Error('Cannot cancel a completed or already cancelled purchase order');
     }
 
-    await this.purchaseOrders.update(id, { status: 'cancelled' } as PurchaseOrderUpdate);
+    await this.purchaseOrders.update(id, { status: 'cancelled' });
     await AuditService.log({
       action: 'PO_CANCELLED',
       resource: COLLECTIONS.PURCHASE_ORDERS,
@@ -428,12 +429,12 @@ export class ProcurementService {
 
     await this.purchaseOrders.update(gr.purchaseOrderId, {
       status: newPoStatus,
-    } as PurchaseOrderUpdate);
+    });
 
     await this.goodsReceipts.update(id, {
       status: 'posted',
-      postedAt: new Date(),
-    } as GoodsReceiptUpdate);
+      postedAt: Timestamp.now(),
+    });
 
     await AuditService.log({
       action: 'GOODS_RECEIPT_POSTED',
@@ -460,7 +461,7 @@ export class ProcurementService {
     if (gr.status === 'posted') throw new Error('Cannot cancel a posted goods receipt');
     if (gr.status === 'cancelled') throw new Error('Goods receipt is already cancelled');
 
-    await this.goodsReceipts.update(id, { status: 'cancelled' } as GoodsReceiptUpdate);
+    await this.goodsReceipts.update(id, { status: 'cancelled' });
     await AuditService.log({
       action: 'GOODS_RECEIPT_CANCELLED',
       resource: COLLECTIONS.GOODS_RECEIPTS,

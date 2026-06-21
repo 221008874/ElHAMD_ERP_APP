@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useAuthStore } from '../../../stores/authStore';
-import { useRequisitionList, useRequisitionById, useCreateRequisition, useSubmitRequisition, useApproveRequisition, useRejectRequisition, useCancelRequisition } from '../hooks/useProcurement';
+import { useRequisitionList, useCreateRequisition, useSubmitRequisition, useApproveRequisition, useRejectRequisition, useCancelRequisition } from '../hooks/useProcurement';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { DataTable } from '../../../components/data-table/DataTable';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
@@ -153,27 +153,28 @@ export default function RequisitionsPage() {
       <TableToolbar
         searchValue={search}
         onSearchChange={handleSearch}
-        onRefresh={refetch}
-        filters={
-          <select
-            value={statusFilter}
-            onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}
-            className="rounded-md border bg-background px-3 py-1.5 text-sm"
-          >
-            <option value="">All Status</option>
-            <option value="draft">Draft</option>
-            <option value="submitted">Submitted</option>
-            <option value="approved">Approved</option>
-            <option value="rejected">Rejected</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
-        }
-      />
+      >
+        <select
+          value={statusFilter}
+          onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}
+          className="rounded-md border bg-background px-3 py-1.5 text-sm"
+        >
+          <option value="">All Status</option>
+          <option value="draft">Draft</option>
+          <option value="submitted">Submitted</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+      </TableToolbar>
       <DataTable table={table} isLoading={isLoading} error={error as Error | null} onRefresh={refetch} />
       <PaginationControls
         pageIndex={page}
         pageCount={pageCount}
+        totalItems={-1}
+        pageSize={20}
         onPageChange={setPage}
+        onPageSizeChange={() => {}}
       />
 
       <FormDialog
@@ -189,7 +190,7 @@ export default function RequisitionsPage() {
         open={!!submitId}
         onOpenChange={() => setSubmitId(null)}
         title="Submit Requisition"
-        message="Are you sure you want to submit this requisition?"
+        description="Are you sure you want to submit this requisition?"
         onConfirm={handleSubmit}
       />
 
@@ -197,7 +198,7 @@ export default function RequisitionsPage() {
         open={!!approveId}
         onOpenChange={() => setApproveId(null)}
         title="Approve Requisition"
-        message="Are you sure you want to approve this requisition?"
+        description="Are you sure you want to approve this requisition?"
         onConfirm={handleApprove}
       />
 
@@ -205,7 +206,7 @@ export default function RequisitionsPage() {
         open={!!cancelId}
         onOpenChange={() => setCancelId(null)}
         title="Cancel Requisition"
-        message="Are you sure you want to cancel this requisition?"
+        description="Are you sure you want to cancel this requisition?"
         onConfirm={handleCancel}
       />
     </EntityPageLayout>

@@ -10,7 +10,7 @@ import {
 import { auth } from '../lib/firebase';
 import { BaseService } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
-import type { User, UserCreate, UserUpdate } from '../types/firebase/users';
+import type { User, UserCreate } from '../types/firebase/users';
 
 export class AuthService extends BaseService<User> {
   private static instance: AuthService;

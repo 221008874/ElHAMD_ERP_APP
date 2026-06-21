@@ -1,4 +1,4 @@
-import type { Timestamps, Status, LineItem } from './common';
+import type { Timestamps, Status } from './common';
 
 export interface BomItem {
   productId: string;
@@ -6,6 +6,7 @@ export interface BomItem {
   productName: string;
   quantity: number;
   unit: string;
+  unitCost: number;
   wastePercentage?: number;
 }
 

@@ -45,7 +45,7 @@ export default function CustomersPage() {
     pageSize,
   });
 
-  const { data: editingCustomer } = useCustomer(editingId);
+  const { data: _editingCustomer } = useCustomer(editingId);
   const { data: detailsCustomer } = useCustomer(detailsId);
 
   const createMutation = useCreateCustomer();
@@ -65,7 +65,8 @@ export default function CustomersPage() {
   }, []);
 
   const form = useForm<CustomerFormData>({
-    resolver: zodResolver(customerFormSchema),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    resolver: zodResolver(customerFormSchema) as any,
     defaultValues: {
       code: '', name: '', contactPerson: '', email: '', phone: '',
       address: { line1: '', city: '', country: '' },

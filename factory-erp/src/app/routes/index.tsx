@@ -20,12 +20,13 @@ const StockLevelsPage = lazy(() => import('../../modules/inventory/pages/StockLe
 const StockMovementsPage = lazy(() => import('../../modules/inventory/pages/StockMovementsPage'));
 const StockTransfersPage = lazy(() => import('../../modules/inventory/pages/StockTransfersPage'));
 const StockAdjustmentsPage = lazy(() => import('../../modules/inventory/pages/StockAdjustmentsPage'));
-const ProcurementPage = lazy(() => import('../../modules/procurement/pages/ProcurementPage'));
 const ProcurementDashboardPage = lazy(() => import('../../modules/procurement/pages/ProcurementDashboardPage'));
 const RequisitionsPage = lazy(() => import('../../modules/procurement/pages/RequisitionsPage'));
 const PurchaseOrdersPage = lazy(() => import('../../modules/procurement/pages/PurchaseOrdersPage'));
 const GoodsReceiptsPage = lazy(() => import('../../modules/procurement/pages/GoodsReceiptsPage'));
-const ProductionPage = lazy(() => import('../../modules/production/pages/ProductionPage'));
+const ProductionDashboardPage = lazy(() => import('../../modules/production/pages/ProductionDashboardPage'));
+const BomsPage = lazy(() => import('../../modules/production/pages/BomsPage'));
+const ProductionOrdersPage = lazy(() => import('../../modules/production/pages/ProductionOrdersPage'));
 const SalesPage = lazy(() => import('../../modules/sales/pages/SalesPage'));
 const ReportsPage = lazy(() => import('../../modules/reports/pages/ReportsPage'));
 const DocumentsPage = lazy(() => import('../../modules/documents/pages/DocumentsPage'));
@@ -125,7 +126,18 @@ export const router = createBrowserRouter([
           { path: 'goods-receipts', element: <GoodsReceiptsPage /> },
         ],
       },
-      { path: 'production', element: <ProductionPage /> },
+      {
+        path: 'production',
+        element: <ProtectedRouteConfig requiredPermissions={['production:read']}>
+          <LazyLoad><Outlet /></LazyLoad>
+        </ProtectedRouteConfig>,
+        children: [
+          { index: true, element: <Navigate to="/production/dashboard" replace /> },
+          { path: 'dashboard', element: <ProductionDashboardPage /> },
+          { path: 'boms', element: <BomsPage /> },
+          { path: 'orders', element: <ProductionOrdersPage /> },
+        ],
+      },
       { path: 'sales', element: <SalesPage /> },
       { path: 'reports', element: <ReportsPage /> },
       { path: 'documents', element: <ProtectedRouteConfig requiredPermissions={['documents:read']}><DocumentsPage /></ProtectedRouteConfig> },

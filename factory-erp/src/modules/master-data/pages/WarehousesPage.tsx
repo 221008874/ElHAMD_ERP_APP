@@ -45,7 +45,7 @@ export default function WarehousesPage() {
     pageSize,
   });
 
-  const { data: editingWarehouse } = useWarehouse(editingId);
+  const { data: _editingWarehouse } = useWarehouse(editingId);
   const { data: detailsWarehouse } = useWarehouse(detailsId);
 
   const createMutation = useCreateWarehouse();

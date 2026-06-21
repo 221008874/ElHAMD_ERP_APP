@@ -22,7 +22,7 @@ interface ProductionState {
     userEmail: string,
   ) => Promise<ProductionOrder>;
   startProduction: (id: string, userId: string, userEmail: string) => Promise<void>;
-  completeProduction: (id: string, producedQuantity: number, userId: string, userEmail: string) => Promise<void>;
+  completeProduction: (id: string, producedQuantity: number, warehouseId: string, userId: string, userEmail: string) => Promise<void>;
   setError: (error: string | null) => void;
 }
 
@@ -98,10 +98,10 @@ export const useProductionStore = create<ProductionState>((set) => ({
     }
   },
 
-  completeProduction: async (id, producedQuantity, userId, userEmail) => {
+  completeProduction: async (id, producedQuantity, warehouseId, userId, userEmail) => {
     set({ error: null });
     try {
-      await productionService.completeProduction(id, producedQuantity, userId, userEmail);
+      await productionService.completeProduction(id, producedQuantity, warehouseId, userId, userEmail);
       set((state) => ({
         productionOrders: state.productionOrders.map((o) =>
           o.id === id ? { ...o, status: 'completed' as const, producedQuantity } : o

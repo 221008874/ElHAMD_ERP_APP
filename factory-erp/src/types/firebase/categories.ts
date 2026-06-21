@@ -1,4 +1,4 @@
-import type { Timestamps, Status } from './common';
+import type { Timestamps } from './common';
 
 export interface Category extends Timestamps {
   id: string;

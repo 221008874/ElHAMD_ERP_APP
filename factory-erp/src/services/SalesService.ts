@@ -1,10 +1,11 @@
-import { where } from 'firebase/firestore';
+import { where, Timestamp } from 'firebase/firestore';
 import { BaseService } from './BaseService';
+import { AuditService } from './AuditService';
 import { COLLECTIONS } from '../constants/collections';
-import type { Customer, CustomerCreate, CustomerUpdate } from '../types/firebase/customers';
-import type { Quotation, QuotationCreate, QuotationUpdate } from '../types/firebase/quotations';
-import type { SalesOrder, SalesOrderCreate, SalesOrderUpdate } from '../types/firebase/sales_orders';
-import type { Delivery, DeliveryCreate, DeliveryUpdate } from '../types/firebase/deliveries';
+import type { Customer } from '../types/firebase/customers';
+import type { Quotation, QuotationCreate } from '../types/firebase/quotations';
+import type { SalesOrder, SalesOrderCreate } from '../types/firebase/sales_orders';
+import type { Delivery, DeliveryCreate } from '../types/firebase/deliveries';
 
 export class SalesService {
   readonly customers: BaseService<Customer>;
@@ -49,11 +50,16 @@ export class SalesService {
     userEmail: string,
   ): Promise<Quotation> {
     const quoteNumber = `QTE-${Date.now()}`;
-    return this.quotations.createWithAudit(
-      { ...data, quoteNumber, status: 'draft', createdBy: userId },
+    const result = await this.quotations.create({ ...data, validUntil: Timestamp.fromDate(data.validUntil), quoteNumber, status: 'draft', createdBy: userId });
+    await AuditService.log({
+      action: 'create',
+      resource: COLLECTIONS.QUOTATIONS,
+      resourceId: result.id,
       userId,
       userEmail,
-    );
+      details: { data },
+    });
+    return result;
   }
 
   async convertToOrder(
@@ -63,13 +69,17 @@ export class SalesService {
     userEmail: string,
   ): Promise<SalesOrder> {
     const soNumber = `SO-${Date.now()}`;
-    const order = await this.salesOrders.createWithAudit(
-      { ...data, soNumber, status: 'pending', orderedBy: userId },
+    const order = await this.salesOrders.create({ ...data, deliveryDate: data.deliveryDate ? Timestamp.fromDate(data.deliveryDate) : undefined, soNumber, status: 'pending', orderedBy: userId });
+    await AuditService.log({
+      action: 'create',
+      resource: COLLECTIONS.SALES_ORDERS,
+      resourceId: order.id,
       userId,
       userEmail,
-    );
+      details: { data },
+    });
 
-    await this.quotations.update(quotationId, { status: 'approved' } as QuotationUpdate);
+    await this.quotations.update(quotationId, { status: 'approved' });
 
     return order;
   }
@@ -80,11 +90,16 @@ export class SalesService {
     userEmail: string,
   ): Promise<Delivery> {
     const deliveryNumber = `DEL-${Date.now()}`;
-    return this.deliveries.createWithAudit(
-      { ...data, deliveryNumber, status: 'pending' },
+    const result = await this.deliveries.create({ ...data, deliveryNumber, status: 'pending' });
+    await AuditService.log({
+      action: 'create',
+      resource: COLLECTIONS.DELIVERIES,
+      resourceId: result.id,
       userId,
       userEmail,
-    );
+      details: { data },
+    });
+    return result;
   }
 
   async completeDelivery(
@@ -92,12 +107,15 @@ export class SalesService {
     userId: string,
     userEmail: string,
   ): Promise<void> {
-    await this.deliveries.updateWithAudit(
-      id,
-      { status: 'completed' } as DeliveryUpdate,
+    await this.deliveries.update(id, { status: 'completed' });
+    await AuditService.log({
+      action: 'COMPLETED',
+      resource: COLLECTIONS.DELIVERIES,
+      resourceId: id,
       userId,
       userEmail,
-    );
+      details: { deliveryId: id },
+    });
   }
 }
 

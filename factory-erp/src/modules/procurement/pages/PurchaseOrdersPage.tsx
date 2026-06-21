@@ -1,9 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useAuthStore } from '../../../stores/authStore';
-import { usePurchaseOrderList, useCreatePurchaseOrder, useCreatePurchaseOrderFromRequisition, useApprovePurchaseOrder, useSendPurchaseOrder, useCancelPurchaseOrder } from '../hooks/useProcurement';
-import { useProductList } from '../../../hooks/useProducts';
+import { usePurchaseOrderList, useCreatePurchaseOrder, useApprovePurchaseOrder, useSendPurchaseOrder, useCancelPurchaseOrder } from '../hooks/useProcurement';
 import { useSupplierList } from '../../../hooks/useSuppliers';
-import { useRequisitionList } from '../hooks/useProcurement';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { DataTable } from '../../../components/data-table/DataTable';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
@@ -43,7 +41,6 @@ export default function PurchaseOrdersPage() {
   }));
 
   const createMutation = useCreatePurchaseOrder();
-  const createFromReqMutation = useCreatePurchaseOrderFromRequisition();
   const approveMutation = useApprovePurchaseOrder();
   const sendMutation = useSendPurchaseOrder();
   const cancelMutation = useCancelPurchaseOrder();
@@ -174,28 +171,29 @@ export default function PurchaseOrdersPage() {
       <TableToolbar
         searchValue={search}
         onSearchChange={handleSearch}
-        onRefresh={refetch}
-        filters={
-          <select
-            value={statusFilter}
-            onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}
-            className="rounded-md border bg-background px-3 py-1.5 text-sm"
-          >
-            <option value="">All Status</option>
-            <option value="draft">Draft</option>
-            <option value="approved">Approved</option>
-            <option value="sent">Sent</option>
-            <option value="partially_received">Partially Received</option>
-            <option value="completed">Completed</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
-        }
-      />
+      >
+        <select
+          value={statusFilter}
+          onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}
+          className="rounded-md border bg-background px-3 py-1.5 text-sm"
+        >
+          <option value="">All Status</option>
+          <option value="draft">Draft</option>
+          <option value="approved">Approved</option>
+          <option value="sent">Sent</option>
+          <option value="partially_received">Partially Received</option>
+          <option value="completed">Completed</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+      </TableToolbar>
       <DataTable table={table} isLoading={isLoading} error={error as Error | null} onRefresh={refetch} />
       <PaginationControls
         pageIndex={page}
         pageCount={pageCount}
+        totalItems={-1}
+        pageSize={20}
         onPageChange={setPage}
+        onPageSizeChange={() => {}}
       />
 
       <FormDialog
@@ -215,7 +213,7 @@ export default function PurchaseOrdersPage() {
         open={!!approveId}
         onOpenChange={() => setApproveId(null)}
         title="Approve Purchase Order"
-        message="Are you sure you want to approve this purchase order?"
+        description="Are you sure you want to approve this purchase order?"
         onConfirm={handleApprove}
       />
 
@@ -223,7 +221,7 @@ export default function PurchaseOrdersPage() {
         open={!!sendId}
         onOpenChange={() => setSendId(null)}
         title="Send Purchase Order"
-        message="Mark this purchase order as sent to supplier?"
+        description="Mark this purchase order as sent to supplier?"
         onConfirm={handleSend}
       />
 
@@ -231,7 +229,7 @@ export default function PurchaseOrdersPage() {
         open={!!cancelId}
         onOpenChange={() => setCancelId(null)}
         title="Cancel Purchase Order"
-        message="Are you sure you want to cancel this purchase order?"
+        description="Are you sure you want to cancel this purchase order?"
         onConfirm={handleCancel}
       />
     </EntityPageLayout>

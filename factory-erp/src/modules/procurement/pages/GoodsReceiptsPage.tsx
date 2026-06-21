@@ -21,7 +21,6 @@ const columnHelper = createColumnHelper<GoodsReceipt>();
 export default function GoodsReceiptsPage() {
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('procurement:write');
-  const canApprove = hasPermission('procurement:approve');
 
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -171,26 +170,27 @@ export default function GoodsReceiptsPage() {
       <TableToolbar
         searchValue={search}
         onSearchChange={handleSearch}
-        onRefresh={refetch}
-        filters={
-          <select
-            value={statusFilter}
-            onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}
-            className="rounded-md border bg-background px-3 py-1.5 text-sm"
-          >
-            <option value="">All Status</option>
-            <option value="draft">Draft</option>
-            <option value="received">Received</option>
-            <option value="posted">Posted</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
-        }
-      />
+      >
+        <select
+          value={statusFilter}
+          onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}
+          className="rounded-md border bg-background px-3 py-1.5 text-sm"
+        >
+          <option value="">All Status</option>
+          <option value="draft">Draft</option>
+          <option value="received">Received</option>
+          <option value="posted">Posted</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+      </TableToolbar>
       <DataTable table={table} isLoading={isLoading} error={error as Error | null} onRefresh={refetch} />
       <PaginationControls
         pageIndex={page}
         pageCount={pageCount}
+        totalItems={-1}
+        pageSize={20}
         onPageChange={setPage}
+        onPageSizeChange={() => {}}
       />
 
       <FormDialog
@@ -211,7 +211,7 @@ export default function GoodsReceiptsPage() {
         open={!!postId}
         onOpenChange={() => setPostId(null)}
         title="Post Goods Receipt"
-        message="Posting will update inventory stock levels and mark the goods as received. Continue?"
+        description="Posting will update inventory stock levels and mark the goods as received. Continue?"
         onConfirm={handlePost}
       />
 
@@ -219,7 +219,7 @@ export default function GoodsReceiptsPage() {
         open={!!cancelId}
         onOpenChange={() => setCancelId(null)}
         title="Cancel Goods Receipt"
-        message="Are you sure you want to cancel this goods receipt?"
+        description="Are you sure you want to cancel this goods receipt?"
         onConfirm={handleCancel}
       />
 

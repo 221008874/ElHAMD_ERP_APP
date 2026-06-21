@@ -9,7 +9,7 @@ interface ProtectedRouteProps {
 }
 
 export function ProtectedRoute({ children, requiredPermissions, requireAll = true }: ProtectedRouteProps) {
-  const { user, isLoading, isInitialized, hasPermission, hasAllPermissions, hasAnyPermission } = useAuthStore();
+  const { user, isLoading, isInitialized, hasAllPermissions, hasAnyPermission } = useAuthStore();
   const location = useLocation();
 
   if (!isInitialized || isLoading) {

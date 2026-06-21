@@ -45,7 +45,17 @@ const navItems: NavItem[] = [
       { label: 'Goods Receipts', to: '/procurement/goods-receipts' },
     ],
   },
-  { label: 'Production', to: '/production', icon: 'factory', permission: 'production:read' },
+  {
+    label: 'Production',
+    to: '/production/dashboard',
+    icon: 'factory',
+    permission: 'production:read',
+    children: [
+      { label: 'Dashboard', to: '/production/dashboard' },
+      { label: 'BOMs', to: '/production/boms' },
+      { label: 'Orders', to: '/production/orders' },
+    ],
+  },
   { label: 'Sales', to: '/sales', icon: 'receipt', permission: 'sales:read' },
   { label: 'Reports', to: '/reports', icon: 'bar-chart-3', permission: 'reports:read' },
 ];
@@ -74,6 +84,7 @@ export function Sidebar() {
     () => ({
       ...(location.pathname.startsWith('/inventory') ? { Inventory: true } : {}),
       ...(location.pathname.startsWith('/procurement') ? { Procurement: true } : {}),
+      ...(location.pathname.startsWith('/production') ? { Production: true } : {}),
     }),
   );
 

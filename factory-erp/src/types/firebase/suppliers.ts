@@ -1,4 +1,4 @@
-import type { Timestamps, Status, Address, ContactInfo } from './common';
+import type { Timestamps, Address } from './common';
 
 export interface Supplier extends Timestamps {
   id: string;

@@ -1,4 +1,5 @@
-import type { Timestamps, OrderStatus, LineItem } from './common';
+import type { Timestamp } from 'firebase/firestore';
+import type { Timestamps, OrderStatus } from './common';
 
 export interface ProductionOrder extends Timestamps {
   id: string;

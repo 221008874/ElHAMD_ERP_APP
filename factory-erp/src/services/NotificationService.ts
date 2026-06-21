@@ -1,7 +1,7 @@
 import { where } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
-import type { Notification, NotificationCreate, NotificationUpdate } from '../types/firebase/notifications';
+import type { Notification, NotificationCreate } from '../types/firebase/notifications';
 
 export class NotificationService extends BaseService<Notification> {
   private static instance: NotificationService;
@@ -37,14 +37,14 @@ export class NotificationService extends BaseService<Notification> {
   }
 
   async markAsRead(id: string): Promise<void> {
-    await this.update(id, { isRead: true } as NotificationUpdate);
+    await this.update(id, { isRead: true } as Partial<Notification> & Record<string, unknown>);
   }
 
   async markAllAsRead(userId: string): Promise<void> {
     const unread = await this.query({
       constraints: [where('userId', '==', userId), where('isRead', '==', false)],
     });
-    await Promise.all(unread.map((n) => this.update(n.id, { isRead: true } as NotificationUpdate)));
+    await Promise.all(unread.map((n) => this.update(n.id, { isRead: true } as Partial<Notification> & Record<string, unknown>)));
   }
 }
 

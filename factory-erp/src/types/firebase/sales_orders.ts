@@ -1,3 +1,4 @@
+import type { Timestamp } from 'firebase/firestore';
 import type { Timestamps, OrderStatus, LineItem } from './common';
 
 export interface SalesOrder extends Timestamps {

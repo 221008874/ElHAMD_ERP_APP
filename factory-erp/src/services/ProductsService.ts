@@ -1,5 +1,6 @@
 import { where, type QueryConstraint } from 'firebase/firestore';
-import { BaseEntityService, type PaginatedResult } from './BaseEntityService';
+import { BaseEntityService } from './BaseEntityService';
+import type { PaginatedResult } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
 import type { Product } from '../types/firebase/products';
 

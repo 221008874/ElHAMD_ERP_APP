@@ -28,8 +28,8 @@ interface ProcurementState {
     userId: string,
     userEmail: string,
   ) => Promise<PurchaseOrder>;
-  receiveGoods: (
-    data: Parameters<typeof procurementService.receiveGoods>[0],
+  createGoodsReceipt: (
+    data: Parameters<typeof procurementService.createGoodsReceipt>[0],
     userId: string,
     userEmail: string,
   ) => Promise<GoodsReceipt>;
@@ -134,14 +134,14 @@ export const useProcurementStore = create<ProcurementState>((set) => ({
     }
   },
 
-  receiveGoods: async (data, userId, userEmail) => {
+  createGoodsReceipt: async (data, userId, userEmail) => {
     set({ isLoading: true, error: null });
     try {
-      const gr = await procurementService.receiveGoods(data, userId, userEmail);
+      const gr = await procurementService.createGoodsReceipt(data, userId, userEmail);
       set((state) => ({ goodsReceipts: [...state.goodsReceipts, gr] }));
       return gr;
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to receive goods' });
+      set({ error: err instanceof Error ? err.message : 'Failed to create goods receipt' });
       throw err;
     } finally {
       set({ isLoading: false });

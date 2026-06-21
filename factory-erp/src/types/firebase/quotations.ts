@@ -1,3 +1,4 @@
+import type { Timestamp } from 'firebase/firestore';
 import type { Timestamps, DocumentStatus, LineItem } from './common';
 
 export interface Quotation extends Timestamps {

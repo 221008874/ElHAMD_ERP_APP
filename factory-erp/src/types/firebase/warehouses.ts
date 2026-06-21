@@ -1,4 +1,4 @@
-import type { Timestamps, Status, Address } from './common';
+import type { Timestamps, Address } from './common';
 
 export interface Warehouse extends Timestamps {
   id: string;

@@ -35,7 +35,7 @@ export class BaseEntityService<T extends { id: string }> extends BaseService<T> 
     userId: string,
     userEmail: string,
   ): Promise<T> {
-    const result = await this.create({ ...data, deletedAt: null });
+    const result = await this.create({ ...data, deletedAt: null } as unknown as Partial<T> & Record<string, unknown>);
     await this.audit('create', result.id, userId, userEmail, { data });
     return result;
   }
@@ -47,7 +47,7 @@ export class BaseEntityService<T extends { id: string }> extends BaseService<T> 
     userEmail: string,
   ): Promise<void> {
     const old = await this.getById(id);
-    await this.update(id, data);
+    await this.update(id, data as unknown as Partial<T> & Record<string, unknown>);
     await this.audit('update', id, userId, userEmail, { before: old, after: data });
   }
 
@@ -59,7 +59,7 @@ export class BaseEntityService<T extends { id: string }> extends BaseService<T> 
     const old = await this.getById(id);
     await this.update(id, {
       deletedAt: serverTimestamp(),
-    } as Record<string, unknown>);
+    } as unknown as Partial<T> & Record<string, unknown>);
     await this.audit('soft-delete', id, userId, userEmail, { deleted: old });
   }
 }

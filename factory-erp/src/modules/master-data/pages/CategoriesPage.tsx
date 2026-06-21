@@ -45,7 +45,7 @@ export default function CategoriesPage() {
     pageSize,
   });
 
-  const { data: editingCategory } = useCategory(editingId);
+  const { data: _editingCategory } = useCategory(editingId);
   const { data: detailsCategory } = useCategory(detailsId);
 
   const createMutation = useCreateCategory();

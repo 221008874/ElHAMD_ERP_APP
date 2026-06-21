@@ -74,19 +74,19 @@ vi.mock('firebase/firestore', () => {
       const id = genId();
       const entry = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
       if (!mockStore.data[colRef.id]) mockStore.data[colRef.id] = {};
-      mockStore.data[colRef.id][id] = entry;
+      mockStore.data[colRef.id]![id] = entry;
       return { id, col: colRef.id };
     }),
     updateDoc: vi.fn(async (ref: { col: string; id: string }, data: Record<string, unknown>) => {
       mockStore.calls.push(`updateDoc(${ref.col}, ${ref.id})`);
       if (mockStore.data[ref.col]?.[ref.id]) {
-        mockStore.data[ref.col][ref.id] = { ...mockStore.data[ref.col][ref.id], ...data, updatedAt: mockTimestamp };
+        mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp };
       }
     }),
     deleteDoc: vi.fn(async () => {}),
     setDoc: vi.fn(async (ref: { col: string; id: string }, data: Record<string, unknown>) => {
       if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {};
-      mockStore.data[ref.col][ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
+      mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
     }),
     query: vi.fn((colRef: { id: string }, ...constraints: unknown[]) => {
       const parsedConstraints: { field: string; op: string; value: unknown }[] = [];
@@ -128,7 +128,7 @@ const { inventoryService } = await import('../InventoryService');
 const { ProcurementService } = await import('../ProcurementService');
 
 describe('ProcurementService', () => {
-  let service: ProcurementService;
+  let service: any;
 
   beforeEach(() => {
     mockStore.data = {};

@@ -47,7 +47,7 @@ export default function LocationsPage() {
     pageSize,
   });
 
-  const { data: editingLocation } = useLocation(editingId);
+  const { data: _editingLocation } = useLocation(editingId);
   const { data: detailsLocation } = useLocation(detailsId);
   const { data: warehousesData } = useWarehouseList({ pageSize: 200 });
 
