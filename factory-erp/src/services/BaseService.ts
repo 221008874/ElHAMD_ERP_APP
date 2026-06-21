@@ -1,0 +1,198 @@
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  addDoc,
+  updateDoc,
+  deleteDoc,
+  setDoc,
+  query,
+  where,
+  orderBy,
+  limit,
+  startAfter,
+  type Firestore,
+  type DocumentData,
+  type QueryConstraint,
+  type Timestamp,
+  type OrderByDirection,
+  serverTimestamp,
+} from 'firebase/firestore';
+import { db } from '../lib/firebase';
+import { AuditService } from './AuditService';
+
+export interface QueryOptions {
+  constraints?: QueryConstraint[];
+  orderByField?: string;
+  orderDirection?: OrderByDirection;
+  limitCount?: number;
+  cursor?: unknown;
+}
+
+export interface PaginatedResult<T> {
+  data: T[];
+  hasMore: boolean;
+  lastCursor?: unknown;
+}
+
+export class BaseService<T extends { id: string }> {
+  protected collectionName: string;
+  protected db: Firestore;
+
+  constructor(collectionName: string) {
+    this.collectionName = collectionName;
+    this.db = db;
+  }
+
+  protected getCollectionRef() {
+    return collection(this.db, this.collectionName);
+  }
+
+  protected getDocRef(id: string) {
+    return doc(this.db, this.collectionName, id);
+  }
+
+  async getById(id: string): Promise<T | null> {
+    const docSnap = await getDoc(this.getDocRef(id));
+    if (!docSnap.exists()) return null;
+    return { id: docSnap.id, ...docSnap.data() } as T;
+  }
+
+  async getAll(): Promise<T[]> {
+    const snapshot = await getDocs(this.getCollectionRef());
+    return snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as T);
+  }
+
+  async query(options: QueryOptions): Promise<T[]> {
+    const constraints: QueryConstraint[] = [...(options.constraints ?? [])];
+    if (options.orderByField) {
+      constraints.push(orderBy(options.orderByField, options.orderDirection ?? 'asc'));
+    }
+    if (options.limitCount) {
+      constraints.push(limit(options.limitCount));
+    }
+    const q = query(this.getCollectionRef(), ...constraints);
+    const snapshot = await getDocs(q);
+    return snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as T);
+  }
+
+  async queryPaginated(options: QueryOptions): Promise<PaginatedResult<T>> {
+    const constraints: QueryConstraint[] = [...(options.constraints ?? [])];
+    if (options.orderByField) {
+      constraints.push(orderBy(options.orderByField, options.orderDirection ?? 'asc'));
+    }
+    if (options.cursor) {
+      constraints.push(startAfter(options.cursor));
+    }
+    const take = (options.limitCount ?? 20) + 1;
+    constraints.push(limit(take));
+    const q = query(this.getCollectionRef(), ...constraints);
+    const snapshot = await getDocs(q);
+    const docs = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as T);
+    const hasMore = docs.length > (options.limitCount ?? 20);
+    if (hasMore) docs.pop();
+    return {
+      data: docs,
+      hasMore,
+      lastCursor: hasMore ? snapshot.docs[take - 2] : undefined,
+    };
+  }
+
+  async create(data: Partial<T> & Record<string, unknown>): Promise<T> {
+    const docRef = await addDoc(this.getCollectionRef(), {
+      ...data,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    const newDoc = await getDoc(docRef);
+    return { id: docRef.id, ...newDoc.data() } as T;
+  }
+
+  async createWithId(id: string, data: Partial<T> & Record<string, unknown>): Promise<T> {
+    const docRef = this.getDocRef(id);
+    await setDoc(docRef, {
+      ...data,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    const newDoc = await getDoc(docRef);
+    return { id, ...newDoc.data() } as T;
+  }
+
+  async update(id: string, data: Partial<T> & Record<string, unknown>): Promise<void> {
+    await updateDoc(this.getDocRef(id), {
+      ...data,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  async delete(id: string): Promise<void> {
+    await deleteDoc(this.getDocRef(id));
+  }
+
+  async softDelete(id: string): Promise<void> {
+    await updateDoc(this.getDocRef(id), {
+      deletedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    } as Record<string, unknown>);
+  }
+
+  async count(constraints?: QueryConstraint[]): Promise<number> {
+    if (constraints && constraints.length > 0) {
+      const q = query(this.getCollectionRef(), ...constraints);
+      const snapshot = await getDocs(q);
+      return snapshot.size;
+    }
+    const snapshot = await getDocs(this.getCollectionRef());
+    return snapshot.size;
+  }
+
+  protected async audit(
+    action: string,
+    resourceId: string,
+    userId: string,
+    userEmail: string,
+    details?: Record<string, unknown>,
+  ): Promise<void> {
+    await AuditService.log({
+      action,
+      resource: this.collectionName,
+      resourceId,
+      userId,
+      userEmail,
+      details: details ?? {},
+    });
+  }
+
+  protected async createWithAudit(
+    data: Partial<T> & Record<string, unknown>,
+    userId: string,
+    userEmail: string,
+  ): Promise<T> {
+    const result = await this.create(data);
+    await this.audit('create', result.id, userId, userEmail, { data });
+    return result;
+  }
+
+  protected async updateWithAudit(
+    id: string,
+    data: Partial<T> & Record<string, unknown>,
+    userId: string,
+    userEmail: string,
+  ): Promise<void> {
+    const old = await this.getById(id);
+    await this.update(id, data);
+    await this.audit('update', id, userId, userEmail, { before: old, after: data });
+  }
+
+  protected async deleteWithAudit(
+    id: string,
+    userId: string,
+    userEmail: string,
+  ): Promise<void> {
+    const old = await this.getById(id);
+    await this.delete(id);
+    await this.audit('delete', id, userId, userEmail, { deleted: old });
+  }
+}
