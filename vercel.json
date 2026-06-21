@@ -1,7 +1,3 @@
 {
-  "rootDirectory": "factory-erp",
-  "framework": "vite",
-  "buildCommand": "npm run build",
-  "outputDirectory": "dist",
-  "installCommand": "npm install"
+  "rootDirectory": "factory-erp"
 }
