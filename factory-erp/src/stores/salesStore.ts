@@ -93,10 +93,10 @@ export const useSalesStore = create<SalesState>((set) => ({
     }
   },
 
-  createQuotation: async (data, userId, userEmail) => {
+  createQuotation: async (data, _userId, _userEmail) => {
     set({ isLoading: true, error: null });
     try {
-      const quotation = await salesService.createQuotation(data, userId, userEmail);
+      const quotation = await salesService.createQuotation(data);
       set((state) => ({ quotations: [...state.quotations, quotation] }));
       return quotation;
     } catch (err) {
@@ -107,10 +107,10 @@ export const useSalesStore = create<SalesState>((set) => ({
     }
   },
 
-  convertToOrder: async (quotationId, data, userId, userEmail) => {
+  convertToOrder: async (quotationId, data, _userId, _userEmail) => {
     set({ isLoading: true, error: null });
     try {
-      const order = await salesService.convertToOrder(quotationId, data, userId, userEmail);
+      const order = await salesService.convertToOrder(quotationId, data);
       set((state) => ({ salesOrders: [...state.salesOrders, order] }));
       return order;
     } catch (err) {
@@ -121,10 +121,10 @@ export const useSalesStore = create<SalesState>((set) => ({
     }
   },
 
-  createDelivery: async (data, userId, userEmail) => {
+  createDelivery: async (data, _userId, _userEmail) => {
     set({ isLoading: true, error: null });
     try {
-      const delivery = await salesService.createDelivery(data, userId, userEmail);
+      const delivery = await salesService.createDelivery(data);
       set((state) => ({ deliveries: [...state.deliveries, delivery] }));
       return delivery;
     } catch (err) {
@@ -135,10 +135,10 @@ export const useSalesStore = create<SalesState>((set) => ({
     }
   },
 
-  completeDelivery: async (id, userId, userEmail) => {
+  completeDelivery: async (id, _userId, _userEmail) => {
     set({ error: null });
     try {
-      await salesService.completeDelivery(id, userId, userEmail);
+      await salesService.completeDelivery(id);
       set((state) => ({
         deliveries: state.deliveries.map((d) =>
           d.id === id ? { ...d, status: 'completed' as const } : d

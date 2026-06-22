@@ -92,10 +92,10 @@ export const useProcurementStore = create<ProcurementState>((set) => ({
     }
   },
 
-  createRequisition: async (data, userId, userEmail) => {
+  createRequisition: async (data, _userId, _userEmail) => {
     set({ isLoading: true, error: null });
     try {
-      const req = await procurementService.createRequisition(data, userId, userEmail);
+      const req = await procurementService.createRequisition(data);
       set((state) => ({ requisitions: [...state.requisitions, req] }));
       return req;
     } catch (err) {
@@ -106,10 +106,10 @@ export const useProcurementStore = create<ProcurementState>((set) => ({
     }
   },
 
-  approveRequisition: async (id, userId, userEmail) => {
+  approveRequisition: async (id, _userId, _userEmail) => {
     set({ error: null });
     try {
-      await procurementService.approveRequisition(id, userId, userEmail);
+      await procurementService.approveRequisition(id);
       set((state) => ({
         requisitions: state.requisitions.map((r) =>
           r.id === id ? { ...r, status: 'approved' as const } : r
@@ -120,10 +120,10 @@ export const useProcurementStore = create<ProcurementState>((set) => ({
     }
   },
 
-  createPurchaseOrder: async (data, userId, userEmail) => {
+  createPurchaseOrder: async (data, _userId, _userEmail) => {
     set({ isLoading: true, error: null });
     try {
-      const po = await procurementService.createPurchaseOrder(data, userId, userEmail);
+      const po = await procurementService.createPurchaseOrder(data);
       set((state) => ({ purchaseOrders: [...state.purchaseOrders, po] }));
       return po;
     } catch (err) {
@@ -134,10 +134,10 @@ export const useProcurementStore = create<ProcurementState>((set) => ({
     }
   },
 
-  createGoodsReceipt: async (data, userId, userEmail) => {
+  createGoodsReceipt: async (data, _userId, _userEmail) => {
     set({ isLoading: true, error: null });
     try {
-      const gr = await procurementService.createGoodsReceipt(data, userId, userEmail);
+      const gr = await procurementService.createGoodsReceipt(data);
       set((state) => ({ goodsReceipts: [...state.goodsReceipts, gr] }));
       return gr;
     } catch (err) {

@@ -1,11 +1,11 @@
-import { where, writeBatch, doc, collection, getDocs, query, addDoc, serverTimestamp, Timestamp, type QueryConstraint } from 'firebase/firestore';
+import { where, doc, serverTimestamp, Timestamp, type QueryConstraint } from 'firebase/firestore';
 import { BaseService, type PaginatedResult } from './BaseService';
-import { db } from '../lib/firebase';
-import { AuditService } from './AuditService';
+import { AuthorizationService } from './AuthorizationService';
+import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
+import { InventoryTransactionService } from './InventoryTransactionService';
 import { COLLECTIONS } from '../constants/collections';
 import type { Bom, BomCreate } from '../types/firebase/boms';
 import type { ProductionOrder, ProductionOrderCreate } from '../types/firebase/production_orders';
-import type { StockLevel } from '../types/firebase/stock_levels';
 
 export interface ProductionDashboardSummary {
   activeBoms: number;
@@ -53,86 +53,105 @@ export class ProductionService {
     });
   }
 
-  async createBom(
-    data: BomCreate,
-    userId: string,
-    userEmail: string,
-  ): Promise<Bom> {
-    const result = await this.boms.create({ ...data, status: 'draft' });
-    await AuditService.log({
-      action: 'create',
-      resource: COLLECTIONS.BOMS,
-      resourceId: result.id,
-      userId,
-      userEmail,
-      details: { data },
+  async createBom(data: BomCreate): Promise<Bom> {
+    await AuthorizationService.requirePermission('production:write');
+
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = doc(ctx.collectionRef(COLLECTIONS.BOMS));
+        const docData = { ...data, status: 'draft' as const };
+        ctx.set(ref, docData);
+        return { id: ref.id, ...docData } as Bom;
+      },
+      audit: {
+        action: 'create',
+        resource: COLLECTIONS.BOMS,
+        resourceId: (r) => r.id,
+        metadata: { data },
+      },
     });
-    return result;
   }
 
-  async createProductionOrder(
-    data: ProductionOrderCreate,
-    userId: string,
-    userEmail: string,
-  ): Promise<ProductionOrder> {
+  async createProductionOrder(data: ProductionOrderCreate): Promise<ProductionOrder> {
+    await AuthorizationService.requirePermission('production:write');
+
     const orderNumber = `PO-${Date.now()}`;
     const { startDate, ...rest } = data;
-    const result = await this.productionOrders.create({
-      ...rest,
-      orderNumber,
-      status: 'pending',
-      producedQuantity: 0,
-      startDate: startDate ? Timestamp.fromDate(startDate) : undefined,
-    });
-    await AuditService.log({
-      action: 'create',
-      resource: COLLECTIONS.PRODUCTION_ORDERS,
-      resourceId: result.id,
-      userId,
-      userEmail,
-      details: { data },
-    });
-    return result;
-  }
-
-  async approveProductionOrder(
-    id: string,
-    userId: string,
-    userEmail: string,
-  ): Promise<void> {
-    const order = await this.productionOrders.getById(id);
-    if (!order) throw new Error('Production order not found');
-    if (order.status !== 'pending') throw new Error('Only pending orders can be approved');
-
-    await this.productionOrders.update(id, { status: 'approved' });
-    await AuditService.log({
-      action: 'APPROVED',
-      resource: COLLECTIONS.PRODUCTION_ORDERS,
-      resourceId: id,
-      userId,
-      userEmail,
-      details: { previousStatus: order.status, newStatus: 'approved' },
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = doc(ctx.collectionRef(COLLECTIONS.PRODUCTION_ORDERS));
+        const docData = {
+          ...rest,
+          orderNumber,
+          status: 'pending' as const,
+          producedQuantity: 0,
+          startDate: startDate ? Timestamp.fromDate(startDate) : undefined,
+          createdBy: ctx.userId,
+        };
+        ctx.set(ref, docData);
+        return { id: ref.id, ...docData } as ProductionOrder;
+      },
+      audit: {
+        action: 'create',
+        resource: COLLECTIONS.PRODUCTION_ORDERS,
+        resourceId: (r) => r.id,
+        metadata: { data },
+      },
     });
   }
 
-  async startProduction(
-    id: string,
-    userId: string,
-    userEmail: string,
-  ): Promise<void> {
+  async approveProductionOrder(id: string): Promise<void> {
     const order = await this.productionOrders.getById(id);
     if (!order) throw new Error('Production order not found');
-    if (order.status !== 'approved') {
-      throw new Error('Only approved orders can be started');
+
+    const authCtx = await AuthorizationService.requirePermission('production:approve');
+    if (order.createdBy === authCtx.userId) {
+      throw new Error('Cannot approve your own production order');
     }
-    await this.productionOrders.update(id, { status: 'processing', startDate: Timestamp.fromDate(new Date()) });
-    await AuditService.log({
-      action: 'STARTED',
-      resource: COLLECTIONS.PRODUCTION_ORDERS,
-      resourceId: id,
-      userId,
-      userEmail,
-      details: { previousStatus: order.status, newStatus: 'processing' },
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Production order not found');
+        if (data.status !== 'pending') throw new Error('Only pending orders can be approved');
+
+        ctx.update(ref, { status: 'approved' });
+      },
+      audit: {
+        action: 'APPROVED',
+        resource: COLLECTIONS.PRODUCTION_ORDERS,
+        resourceId: id,
+        metadata: { previousStatus: order.status, newStatus: 'approved' },
+      },
+    });
+  }
+
+  async startProduction(id: string): Promise<void> {
+    const order = await this.productionOrders.getById(id);
+    if (!order) throw new Error('Production order not found');
+
+    await AuthorizationService.requirePermission('production:write');
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Production order not found');
+        if (data.status !== 'approved') {
+          throw new Error('Only approved orders can be started');
+        }
+
+        ctx.update(ref, { status: 'processing' });
+      },
+      audit: {
+        action: 'STARTED',
+        resource: COLLECTIONS.PRODUCTION_ORDERS,
+        resourceId: id,
+        metadata: { previousStatus: order.status, newStatus: 'processing' },
+      },
     });
   }
 
@@ -140,8 +159,6 @@ export class ProductionService {
     id: string,
     producedQuantity: number,
     warehouseId: string,
-    userId: string,
-    userEmail: string,
   ): Promise<void> {
     const order = await this.productionOrders.getById(id);
     if (!order) throw new Error('Production order not found');
@@ -150,219 +167,178 @@ export class ProductionService {
     const bom = await this.boms.getById(order.bomId);
     if (!bom) throw new Error('Associated BOM not found');
 
+    await AuthorizationService.requirePermission('production:write');
+
     const consumptionItems = bom.items.map((item) => {
       const wasteMultiplier = 1 + ((item.wastePercentage ?? 0) / 100);
       return { item, requiredQty: Math.round(item.quantity * producedQuantity * wasteMultiplier * 100) / 100 };
     });
 
-    const stockLevels = await Promise.all(
-      consumptionItems.map((ci) =>
-        this.getOrCreateStockLevel(ci.item.productId, warehouseId, ci.item.productName, ci.item.productCode),
-      ),
+    const preFetchedLevels = await Promise.all(
+      consumptionItems.map(async (ci) => {
+        const { id } = await InventoryTransactionService.resolveStockLevelId(ci.item.productId, warehouseId);
+        return { ...ci, stockLevelId: id };
+      }),
     );
 
-    for (let i = 0; i < consumptionItems.length; i++) {
-      const level = stockLevels[i];
-      if (!level) throw new Error(`Stock level not found for product ${consumptionItems[i]!.item.productId}`);
-      if (level.quantity < consumptionItems[i]!.requiredQty) {
-        throw new Error(
-          `Insufficient stock for ${consumptionItems[i]!.item.productName}: ` +
-          `have ${level.quantity}, need ${consumptionItems[i]!.requiredQty}`,
+    const { id: finishedStockLevelId } = await InventoryTransactionService.resolveStockLevelId(order.productId, warehouseId);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        for (const item of preFetchedLevels) {
+          const levelRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId);
+          const snap = await ctx.get(levelRef);
+          const data = snap.data();
+          if (!data) throw new Error(`Stock level not found for product ${item.item.productId}`);
+          if ((data.quantity as number) < item.requiredQty) {
+            throw new Error(
+              `Insufficient stock for ${item.item.productName}: have ${data.quantity}, need ${item.requiredQty}`,
+            );
+          }
+
+          ctx.update(levelRef, {
+            quantity: (data.quantity as number) - item.requiredQty,
+            availableQuantity: (data.availableQuantity as number) - item.requiredQty,
+          });
+
+          InventoryTransactionService.createMovement(ctx, {
+            productId: item.item.productId,
+            warehouseId,
+            movementType: 'out',
+            quantity: item.requiredQty,
+            referenceType: 'production_order',
+            referenceId: id,
+            notes: `Consumed for production order ${order.orderNumber}`,
+          });
+        }
+
+        await InventoryTransactionService.ensureAndUpdateStock(
+          ctx, finishedStockLevelId, order.productId, warehouseId, producedQuantity,
         );
-      }
-    }
 
-    const finishedLevel = await this.getOrCreateStockLevel(order.productId, warehouseId);
+        InventoryTransactionService.createMovement(ctx, {
+          productId: order.productId,
+          warehouseId,
+          movementType: 'in',
+          quantity: producedQuantity,
+          referenceType: 'production_order',
+          referenceId: id,
+          notes: `Produced from order ${order.orderNumber}`,
+        });
 
-    const batch = writeBatch(db);
-
-    const orderRef = doc(db, COLLECTIONS.PRODUCTION_ORDERS, id);
-    batch.update(orderRef, {
-      status: 'completed',
-      producedQuantity,
-      endDate: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-
-    for (let i = 0; i < consumptionItems.length; i++) {
-      const ci = consumptionItems[i]!;
-      const level = stockLevels[i]!;
-      const levelRef = doc(db, COLLECTIONS.STOCK_LEVELS, level.id);
-      batch.update(levelRef, {
-        quantity: level.quantity - ci.requiredQty,
-        availableQuantity: level.availableQuantity - ci.requiredQty,
-      });
-
-      const movementRef = doc(collection(db, COLLECTIONS.STOCK_MOVEMENTS));
-      batch.set(movementRef, {
-        productId: ci.item.productId,
-        warehouseId,
-        movementType: 'out',
-        quantity: ci.requiredQty,
-        referenceType: 'production_order',
-        referenceId: id,
-        notes: `Consumed for production order ${order.orderNumber}`,
-        createdBy: userId,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-
-    const finishedMovementRef = doc(collection(db, COLLECTIONS.STOCK_MOVEMENTS));
-    batch.set(finishedMovementRef, {
-      productId: order.productId,
-      warehouseId,
-      movementType: 'in',
-      quantity: producedQuantity,
-      referenceType: 'production_order',
-      referenceId: id,
-      notes: `Produced from order ${order.orderNumber}`,
-      createdBy: userId,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-
-    const finishedLevelRef = doc(db, COLLECTIONS.STOCK_LEVELS, finishedLevel.id);
-    batch.update(finishedLevelRef, {
-      quantity: finishedLevel.quantity + producedQuantity,
-      availableQuantity: finishedLevel.availableQuantity + producedQuantity,
-    });
-
-    await batch.commit();
-
-    await AuditService.log({
-      action: 'PRODUCTION_COMPLETED',
-      resource: COLLECTIONS.PRODUCTION_ORDERS,
-      resourceId: id,
-      userId,
-      userEmail,
-      details: {
-        orderNumber: order.orderNumber,
-        producedQuantity,
-        warehouseId,
-        bomId: order.bomId,
-        materialConsumed: consumptionItems.map((ci) => ({
-          productId: ci.item.productId,
-          productName: ci.item.productName,
-          quantity: ci.requiredQty,
-        })),
+        ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id), {
+          status: 'completed',
+          producedQuantity,
+          endDate: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      },
+      audit: {
+        action: 'PRODUCTION_COMPLETED',
+        resource: COLLECTIONS.PRODUCTION_ORDERS,
+        resourceId: id,
+        metadata: {
+          orderNumber: order.orderNumber,
+          producedQuantity,
+          warehouseId,
+          bomId: order.bomId,
+          materialConsumed: consumptionItems.map((ci) => ({
+            productId: ci.item.productId,
+            productName: ci.item.productName,
+            quantity: ci.requiredQty,
+          })),
+        },
       },
     });
   }
 
-  private async getOrCreateStockLevel(
-    productId: string,
-    warehouseId: string,
-    productName?: string,
-    productCode?: string,
-  ): Promise<StockLevel> {
-    const levelsRef = collection(db, COLLECTIONS.STOCK_LEVELS);
-    const q = query(levelsRef,
-      where('productId', '==', productId),
-      where('warehouseId', '==', warehouseId),
-    );
-    const snapshot = await getDocs(q);
-    if (snapshot.docs.length > 0) {
-      return { id: snapshot.docs[0]!.id, ...snapshot.docs[0]!.data() } as StockLevel;
-    }
-
-    const docRef = await addDoc(levelsRef, {
-      productId,
-      warehouseId,
-      productName: productName ?? '',
-      productCode: productCode ?? '',
-      quantity: 0,
-      reservedQuantity: 0,
-      availableQuantity: 0,
-      minimumStockLevel: 0,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    return {
-      id: docRef.id,
-      productId,
-      warehouseId,
-      productName: productName ?? '',
-      productCode: productCode ?? '',
-      quantity: 0,
-      reservedQuantity: 0,
-      availableQuantity: 0,
-      minimumStockLevel: 0,
-    } as StockLevel;
-  }
-
-  async activateBom(
-    id: string,
-    userId: string,
-    userEmail: string,
-  ): Promise<void> {
+  async activateBom(id: string): Promise<void> {
     const bom = await this.boms.getById(id);
     if (!bom) throw new Error('BOM not found');
-    if (bom.status !== 'draft') throw new Error('Only draft BOMs can be activated');
 
-    const existingActive = await this.boms.query({
-      constraints: [
-        where('productId', '==', bom.productId),
-        where('status', '==', 'active'),
-      ],
-      limitCount: 1,
-    });
-    if (existingActive.length > 0) {
-      throw new Error(
-        `Product already has an active BOM (${existingActive[0]!.name} v${existingActive[0]!.version}). Archive it first.`,
-      );
-    }
+    await AuthorizationService.requirePermission('production:write');
 
-    await this.boms.update(id, { status: 'active' });
-    await AuditService.log({
-      action: 'ACTIVATED',
-      resource: COLLECTIONS.BOMS,
-      resourceId: id,
-      userId,
-      userEmail,
-      details: { previousStatus: bom.status, newStatus: 'active' },
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.BOMS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('BOM not found');
+        if (data.status !== 'draft') throw new Error('Only draft BOMs can be activated');
+
+        const existingActive = await this.boms.query({
+          constraints: [
+            where('productId', '==', data.productId),
+            where('status', '==', 'active'),
+          ],
+          limitCount: 1,
+        });
+        if (existingActive.length > 0) {
+          throw new Error(
+            `Product already has an active BOM (${existingActive[0]!.name} v${existingActive[0]!.version}). Archive it first.`,
+          );
+        }
+
+        ctx.update(ref, { status: 'active' });
+      },
+      audit: {
+        action: 'ACTIVATED',
+        resource: COLLECTIONS.BOMS,
+        resourceId: id,
+        metadata: { previousStatus: bom.status, newStatus: 'active' },
+      },
     });
   }
 
-  async archiveBom(
-    id: string,
-    userId: string,
-    userEmail: string,
-  ): Promise<void> {
+  async archiveBom(id: string): Promise<void> {
     const bom = await this.boms.getById(id);
     if (!bom) throw new Error('BOM not found');
-    if (bom.status === 'archived') throw new Error('BOM is already archived');
 
-    await this.boms.update(id, { status: 'archived' });
-    await AuditService.log({
-      action: 'ARCHIVED',
-      resource: COLLECTIONS.BOMS,
-      resourceId: id,
-      userId,
-      userEmail,
-      details: { previousStatus: bom.status, newStatus: 'archived' },
+    await AuthorizationService.requirePermission('production:write');
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.BOMS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('BOM not found');
+        if (data.status === 'archived') throw new Error('BOM is already archived');
+
+        ctx.update(ref, { status: 'archived' });
+      },
+      audit: {
+        action: 'ARCHIVED',
+        resource: COLLECTIONS.BOMS,
+        resourceId: id,
+        metadata: { previousStatus: bom.status, newStatus: 'archived' },
+      },
     });
   }
 
-  async cancelProductionOrder(
-    id: string,
-    userId: string,
-    userEmail: string,
-  ): Promise<void> {
+  async cancelProductionOrder(id: string): Promise<void> {
     const order = await this.productionOrders.getById(id);
     if (!order) throw new Error('Production order not found');
     if (order.status === 'completed' || order.status === 'cancelled') {
       throw new Error('Cannot cancel a completed or already cancelled order');
     }
 
-    await this.productionOrders.update(id, { status: 'cancelled' });
-    await AuditService.log({
-      action: 'CANCELLED',
-      resource: COLLECTIONS.PRODUCTION_ORDERS,
-      resourceId: id,
-      userId,
-      userEmail,
-      details: { previousStatus: order.status, newStatus: 'cancelled' },
+    await AuthorizationService.requirePermission('production:write');
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Production order not found');
+
+        ctx.update(ref, { status: 'cancelled' });
+      },
+      audit: {
+        action: 'CANCELLED',
+        resource: COLLECTIONS.PRODUCTION_ORDERS,
+        resourceId: id,
+        metadata: { previousStatus: order.status, newStatus: 'cancelled' },
+      },
     });
   }
 

@@ -1,8 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { procurementService } from '../../../services/ProcurementService';
-import type { PurchaseRequisitionCreate } from '../../../types/firebase/purchase_requisitions';
-import type { PurchaseOrderCreate } from '../../../types/firebase/purchase_orders';
-import type { GoodsReceiptCreate } from '../../../types/firebase/goods_receipts';
 import type { ListParams } from '../../../services/ProcurementService';
 
 export function useRequisitionList(params: ListParams = {}) {
@@ -34,8 +31,8 @@ export function useRequisitionsByStatus(status: string) {
 export function useCreateRequisition() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: { data: PurchaseRequisitionCreate; userId: string; userEmail: string }) =>
-      procurementService.createRequisition(input.data, input.userId, input.userEmail),
+    mutationFn: (input: { data: Parameters<typeof procurementService.createRequisition>[0]; userId: string; userEmail: string }) =>
+      procurementService.createRequisition(input.data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['procurement', 'requisitions'] });
       queryClient.invalidateQueries({ queryKey: ['procurement', 'dashboard'] });
@@ -47,7 +44,7 @@ export function useSubmitRequisition() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: { id: string; userId: string; userEmail: string }) =>
-      procurementService.submitRequisition(input.id, input.userId, input.userEmail),
+      procurementService.submitRequisition(input.id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['procurement', 'requisitions'] });
       queryClient.invalidateQueries({ queryKey: ['procurement', 'dashboard'] });
@@ -59,7 +56,7 @@ export function useApproveRequisition() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: { id: string; userId: string; userEmail: string }) =>
-      procurementService.approveRequisition(input.id, input.userId, input.userEmail),
+      procurementService.approveRequisition(input.id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['procurement', 'requisitions'] });
       queryClient.invalidateQueries({ queryKey: ['procurement', 'dashboard'] });
@@ -71,7 +68,7 @@ export function useRejectRequisition() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: { id: string; userId: string; userEmail: string; reason?: string }) =>
-      procurementService.rejectRequisition(input.id, input.userId, input.userEmail, input.reason),
+      procurementService.rejectRequisition(input.id, input.reason),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['procurement', 'requisitions'] });
       queryClient.invalidateQueries({ queryKey: ['procurement', 'dashboard'] });
@@ -83,7 +80,7 @@ export function useCancelRequisition() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: { id: string; userId: string; userEmail: string }) =>
-      procurementService.cancelRequisition(input.id, input.userId, input.userEmail),
+      procurementService.cancelRequisition(input.id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['procurement', 'requisitions'] });
       queryClient.invalidateQueries({ queryKey: ['procurement', 'dashboard'] });
@@ -120,8 +117,8 @@ export function usePurchaseOrdersByStatus(status: string) {
 export function useCreatePurchaseOrder() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: { data: PurchaseOrderCreate; userId: string; userEmail: string }) =>
-      procurementService.createPurchaseOrder(input.data, input.userId, input.userEmail),
+    mutationFn: (input: { data: Parameters<typeof procurementService.createPurchaseOrder>[0]; userId: string; userEmail: string }) =>
+      procurementService.createPurchaseOrder(input.data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['procurement', 'purchaseOrders'] });
       queryClient.invalidateQueries({ queryKey: ['procurement', 'dashboard'] });
@@ -142,8 +139,6 @@ export function useCreatePurchaseOrderFromRequisition() {
     }) => procurementService.createPurchaseOrderFromRequisition(
       input.requisitionId,
       input.supplierId,
-      input.userId,
-      input.userEmail,
       input.expectedDelivery,
       input.notes,
     ),
@@ -159,7 +154,7 @@ export function useApprovePurchaseOrder() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: { id: string; userId: string; userEmail: string }) =>
-      procurementService.approvePurchaseOrder(input.id, input.userId, input.userEmail),
+      procurementService.approvePurchaseOrder(input.id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['procurement', 'purchaseOrders'] });
       queryClient.invalidateQueries({ queryKey: ['procurement', 'dashboard'] });
@@ -171,7 +166,7 @@ export function useSendPurchaseOrder() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: { id: string; userId: string; userEmail: string }) =>
-      procurementService.sendPurchaseOrder(input.id, input.userId, input.userEmail),
+      procurementService.sendPurchaseOrder(input.id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['procurement', 'purchaseOrders'] });
       queryClient.invalidateQueries({ queryKey: ['procurement', 'dashboard'] });
@@ -183,7 +178,7 @@ export function useCancelPurchaseOrder() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: { id: string; userId: string; userEmail: string }) =>
-      procurementService.cancelPurchaseOrder(input.id, input.userId, input.userEmail),
+      procurementService.cancelPurchaseOrder(input.id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['procurement', 'purchaseOrders'] });
       queryClient.invalidateQueries({ queryKey: ['procurement', 'dashboard'] });
@@ -213,8 +208,8 @@ export function useGoodsReceiptById(id: string | null) {
 export function useCreateGoodsReceipt() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: { data: GoodsReceiptCreate; userId: string; userEmail: string }) =>
-      procurementService.createGoodsReceipt(input.data, input.userId, input.userEmail),
+    mutationFn: (input: { data: Parameters<typeof procurementService.createGoodsReceipt>[0]; userId: string; userEmail: string }) =>
+      procurementService.createGoodsReceipt(input.data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['procurement', 'goodsReceipts'] });
       queryClient.invalidateQueries({ queryKey: ['procurement', 'dashboard'] });
@@ -226,7 +221,7 @@ export function usePostGoodsReceipt() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: { id: string; userId: string; userEmail: string }) =>
-      procurementService.postGoodsReceipt(input.id, input.userId, input.userEmail),
+      procurementService.postGoodsReceipt(input.id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['procurement', 'goodsReceipts'] });
       queryClient.invalidateQueries({ queryKey: ['procurement', 'purchaseOrders'] });
@@ -242,7 +237,7 @@ export function useCancelGoodsReceipt() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: { id: string; userId: string; userEmail: string }) =>
-      procurementService.cancelGoodsReceipt(input.id, input.userId, input.userEmail),
+      procurementService.cancelGoodsReceipt(input.id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['procurement', 'goodsReceipts'] });
       queryClient.invalidateQueries({ queryKey: ['procurement', 'dashboard'] });

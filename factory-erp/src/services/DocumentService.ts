@@ -1,6 +1,7 @@
 import { where } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { COLLECTIONS } from '../constants/collections';
+import { auth } from '../lib/firebase';
 import type { DocumentRecord } from '../types/firebase/documents';
 
 interface UploadResult {
@@ -12,6 +13,15 @@ interface DownloadResult {
   content: string;
   mimeType: string;
   fileName: string;
+}
+
+async function getAuthHeaders(): Promise<Record<string, string>> {
+  const token = await auth.currentUser?.getIdToken();
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  return headers;
 }
 
 export class DocumentService extends BaseEntityService<DocumentRecord> {
@@ -42,7 +52,7 @@ export class DocumentService extends BaseEntityService<DocumentRecord> {
 
     const response = await fetch(`${this.apiBase}/upload`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await getAuthHeaders(),
       body: JSON.stringify({
         fileName: file.name,
         mimeType: file.type,
@@ -91,7 +101,7 @@ export class DocumentService extends BaseEntityService<DocumentRecord> {
 
     const response = await fetch(`${this.apiBase}/delete`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await getAuthHeaders(),
       body: JSON.stringify({ repositoryPath: doc.repositoryPath }),
     });
 
@@ -108,7 +118,9 @@ export class DocumentService extends BaseEntityService<DocumentRecord> {
     if (!doc) throw new Error('Document not found');
 
     const params = new URLSearchParams({ path: doc.repositoryPath, name: doc.name });
-    const response = await fetch(`${this.apiBase}/download?${params}`);
+    const response = await fetch(`${this.apiBase}/download?${params}`, {
+      headers: await getAuthHeaders(),
+    });
 
     if (!response.ok) {
       const err = await response.json().catch(() => ({ error: response.statusText }));

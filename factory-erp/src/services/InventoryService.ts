@@ -1,6 +1,8 @@
-import { where, type QueryConstraint } from 'firebase/firestore';
+import { where, doc, type QueryConstraint } from 'firebase/firestore';
 import { BaseService, type PaginatedResult } from './BaseService';
-import { AuditService } from './AuditService';
+import { AuthorizationService } from './AuthorizationService';
+import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
+import { InventoryTransactionService } from './InventoryTransactionService';
 import { COLLECTIONS } from '../constants/collections';
 import type { StockLevel } from '../types/firebase/stock_levels';
 import type { StockMovement, StockMovementCreate } from '../types/firebase/stock_movements';
@@ -35,36 +37,29 @@ export class InventoryService {
     this.stockTransfers = new BaseService<StockTransfer>(COLLECTIONS.STOCK_TRANSFERS);
   }
 
-  async getOrCreateStockLevel(productId: string, warehouseId: string, productName?: string, productCode?: string): Promise<StockLevel> {
-    const results = await this.stockLevels.query({
-      constraints: [
-        where('productId', '==', productId),
-        where('warehouseId', '==', warehouseId),
-      ],
-      limitCount: 1,
-    });
-    if (results.length > 0) return results[0]!;
-    return this.stockLevels.create({
-      productId,
-      warehouseId,
-      productName: productName ?? '',
-      productCode: productCode ?? '',
-      quantity: 0,
-      reservedQuantity: 0,
-      availableQuantity: 0,
-      minimumStockLevel: 0,
-    });
-  }
-
   async updateStockQuantity(productId: string, warehouseId: string, delta: number, productName?: string, productCode?: string): Promise<StockLevel> {
-    const level = await this.getOrCreateStockLevel(productId, warehouseId, productName, productCode);
-    const newQuantity = level.quantity + delta;
-    const newAvailable = level.availableQuantity + delta;
-    await this.stockLevels.update(level.id, {
-      quantity: newQuantity,
-      availableQuantity: newAvailable,
-    } as Partial<StockLevel>);
-    return this.stockLevels.getById(level.id) as Promise<StockLevel>;
+    await AuthorizationService.requirePermission('inventory:write');
+
+    const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(productId, warehouseId);
+
+    return runBusinessTransaction({
+      operation: async (ctx) => {
+        const { quantity, availableQuantity } = await InventoryTransactionService.ensureAndUpdateStock(
+          ctx, stockLevelId, productId, warehouseId, delta, productName, productCode,
+        );
+        return {
+          id: stockLevelId,
+          productId,
+          warehouseId,
+          productName: productName ?? '',
+          productCode: productCode ?? '',
+          quantity,
+          availableQuantity,
+          reservedQuantity: 0,
+          minimumStockLevel: 0,
+        } as StockLevel;
+      },
+    });
   }
 
   async getStockLevelsByProduct(productId: string): Promise<StockLevel[]> {
@@ -129,21 +124,27 @@ export class InventoryService {
     });
   }
 
-  async createMovement(data: StockMovementCreate, userId: string, userEmail: string): Promise<StockMovement> {
-    const movement = await this.stockMovements.create({
-      ...data,
-      notes: data.notes ?? '',
-      createdBy: userId,
+  async createMovement(data: StockMovementCreate): Promise<StockMovement> {
+    await AuthorizationService.requirePermission('inventory:write');
+
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = doc(ctx.collectionRef(COLLECTIONS.STOCK_MOVEMENTS));
+        const docData = {
+          ...data,
+          notes: data.notes ?? '',
+          createdBy: ctx.userId,
+        };
+        ctx.set(ref, docData);
+        return { id: ref.id, ...docData } as StockMovement;
+      },
+      audit: {
+        action: 'CREATE_MOVEMENT',
+        resource: COLLECTIONS.STOCK_MOVEMENTS,
+        resourceId: (r) => r.id,
+        metadata: { data },
+      },
     });
-    await AuditService.log({
-      action: 'CREATE_MOVEMENT',
-      resource: COLLECTIONS.STOCK_MOVEMENTS,
-      resourceId: movement.id,
-      userId,
-      userEmail,
-      details: { data },
-    });
-    return movement;
   }
 
   async listMovements(filters: MovementFilters = {}): Promise<PaginatedResult<StockMovement>> {
@@ -166,107 +167,145 @@ export class InventoryService {
     });
   }
 
-  async createTransfer(data: StockTransferCreate, userId: string, userEmail: string): Promise<StockTransfer> {
-    const transfer = await this.stockTransfers.create({
-      sourceWarehouseId: data.sourceWarehouseId,
-      destinationWarehouseId: data.destinationWarehouseId,
-      items: data.items,
-      status: 'draft',
-      notes: data.notes,
-      createdBy: userId,
+  async createTransfer(data: StockTransferCreate): Promise<StockTransfer> {
+    await AuthorizationService.requirePermission('inventory:transfer');
+
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = doc(ctx.collectionRef(COLLECTIONS.STOCK_TRANSFERS));
+        const docData = {
+          sourceWarehouseId: data.sourceWarehouseId,
+          destinationWarehouseId: data.destinationWarehouseId,
+          items: data.items,
+          status: 'draft' as const,
+          notes: data.notes,
+          createdBy: ctx.userId,
+        };
+        ctx.set(ref, docData);
+        return { id: ref.id, ...docData } as StockTransfer;
+      },
+      audit: {
+        action: 'TRANSFER_CREATED',
+        resource: COLLECTIONS.STOCK_TRANSFERS,
+        resourceId: (r) => r.id,
+        metadata: { data },
+      },
     });
-    await AuditService.log({
-      action: 'TRANSFER_CREATED',
-      resource: COLLECTIONS.STOCK_TRANSFERS,
-      resourceId: transfer.id,
-      userId,
-      userEmail,
-      details: { data },
-    });
-    return transfer;
   }
 
-  async approveTransfer(id: string, userId: string, userEmail: string): Promise<void> {
+  async approveTransfer(id: string): Promise<void> {
     const transfer = await this.stockTransfers.getById(id);
     if (!transfer) throw new Error('Transfer not found');
-    if (transfer.status !== 'draft') throw new Error('Only draft transfers can be approved');
 
-    await this.stockTransfers.update(id, {
-      status: 'approved',
-      approvedBy: userId,
-    } as Partial<StockTransfer>);
+    await AuthorizationService.requirePermission('inventory:write');
 
-    await AuditService.log({
-      action: 'TRANSFER_APPROVED',
-      resource: COLLECTIONS.STOCK_TRANSFERS,
-      resourceId: id,
-      userId,
-      userEmail,
-      details: { transferId: id },
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.STOCK_TRANSFERS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Transfer not found');
+        if (data.status !== 'draft') throw new Error('Only draft transfers can be approved');
+
+        ctx.update(ref, { status: 'approved', approvedBy: ctx.userId });
+      },
+      audit: {
+        action: 'TRANSFER_APPROVED',
+        resource: COLLECTIONS.STOCK_TRANSFERS,
+        resourceId: id,
+      },
     });
   }
 
-  async completeTransfer(id: string, userId: string, userEmail: string): Promise<void> {
+  async completeTransfer(id: string): Promise<void> {
     const transfer = await this.stockTransfers.getById(id);
     if (!transfer) throw new Error('Transfer not found');
     if (transfer.status !== 'approved') throw new Error('Only approved transfers can be completed');
 
-    for (const item of transfer.items) {
-      await this.createMovement({
-        productId: item.productId,
-        warehouseId: transfer.sourceWarehouseId,
-        movementType: 'transfer_out',
-        quantity: item.quantity,
-        referenceType: 'stock_transfers',
-        referenceId: id,
-        notes: `Transfer OUT to ${transfer.destinationWarehouseId}`,
-      }, userId, userEmail);
+    await AuthorizationService.requirePermission('inventory:write');
 
-      await this.createMovement({
-        productId: item.productId,
-        warehouseId: transfer.destinationWarehouseId,
-        movementType: 'transfer_in',
-        quantity: item.quantity,
-        referenceType: 'stock_transfers',
-        referenceId: id,
-        notes: `Transfer IN from ${transfer.sourceWarehouseId}`,
-      }, userId, userEmail);
+    const preFetched = await Promise.all(
+      transfer.items.map(async (item) => {
+        const src = await InventoryTransactionService.resolveStockLevelId(item.productId, transfer.sourceWarehouseId);
+        const dst = await InventoryTransactionService.resolveStockLevelId(item.productId, transfer.destinationWarehouseId);
+        return { ...item, srcLevelId: src.id, dstLevelId: dst.id };
+      }),
+    );
 
-      await this.updateStockQuantity(item.productId, transfer.sourceWarehouseId, -item.quantity, item.productName);
-      await this.updateStockQuantity(item.productId, transfer.destinationWarehouseId, item.quantity, item.productName);
-    }
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        for (const item of preFetched) {
+          const srcRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.srcLevelId);
+          const srcSnap = await ctx.get(srcRef);
+          const srcData = srcSnap.data();
+          if (!srcData) throw new Error(`Source stock level not found for product ${item.productId}`);
 
-    await this.stockTransfers.update(id, {
-      status: 'completed',
-      completedBy: userId,
-    } as Partial<StockTransfer>);
+          ctx.update(srcRef, {
+            quantity: (srcData.quantity as number) - item.quantity,
+            availableQuantity: (srcData.availableQuantity as number) - item.quantity,
+          });
 
-    await AuditService.log({
-      action: 'TRANSFER_COMPLETED',
-      resource: COLLECTIONS.STOCK_TRANSFERS,
-      resourceId: id,
-      userId,
-      userEmail,
-      details: { transferId: id, items: transfer.items },
+          await InventoryTransactionService.ensureAndUpdateStock(
+            ctx, item.dstLevelId, item.productId, transfer.destinationWarehouseId,
+            item.quantity, item.productName,
+          );
+
+          InventoryTransactionService.createMovement(ctx, {
+            productId: item.productId,
+            warehouseId: transfer.sourceWarehouseId,
+            movementType: 'transfer_out',
+            quantity: item.quantity,
+            referenceType: 'stock_transfers',
+            referenceId: id,
+            notes: `Transfer OUT to ${transfer.destinationWarehouseId}`,
+          });
+
+          InventoryTransactionService.createMovement(ctx, {
+            productId: item.productId,
+            warehouseId: transfer.destinationWarehouseId,
+            movementType: 'transfer_in',
+            quantity: item.quantity,
+            referenceType: 'stock_transfers',
+            referenceId: id,
+            notes: `Transfer IN from ${transfer.sourceWarehouseId}`,
+          });
+        }
+
+        ctx.update(ctx.docRef(COLLECTIONS.STOCK_TRANSFERS, id), {
+          status: 'completed',
+          completedBy: ctx.userId,
+        });
+      },
+      audit: {
+        action: 'TRANSFER_COMPLETED',
+        resource: COLLECTIONS.STOCK_TRANSFERS,
+        resourceId: id,
+        metadata: { transferId: id, items: transfer.items },
+      },
     });
   }
 
-  async cancelTransfer(id: string, userId: string, userEmail: string): Promise<void> {
+  async cancelTransfer(id: string): Promise<void> {
     const transfer = await this.stockTransfers.getById(id);
     if (!transfer) throw new Error('Transfer not found');
     if (transfer.status === 'completed') throw new Error('Cannot cancel completed transfer');
 
-    await this.stockTransfers.update(id, {
-      status: 'cancelled',
-    } as Partial<StockTransfer>);
+    await AuthorizationService.requirePermission('inventory:write');
 
-    await AuditService.log({
-      action: 'TRANSFER_CANCELLED',
-      resource: COLLECTIONS.STOCK_TRANSFERS,
-      resourceId: id,
-      userId,
-      userEmail,
-      details: { transferId: id },
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.STOCK_TRANSFERS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Transfer not found');
+
+        ctx.update(ref, { status: 'cancelled' });
+      },
+      audit: {
+        action: 'TRANSFER_CANCELLED',
+        resource: COLLECTIONS.STOCK_TRANSFERS,
+        resourceId: id,
+      },
     });
   }
 
@@ -293,37 +332,59 @@ export class InventoryService {
     warehouseId: string,
     newQuantity: number,
     reason: string,
-    userId: string,
-    userEmail: string,
     notes?: string,
     productName?: string,
     productCode?: string,
   ): Promise<void> {
-    const level = await this.getOrCreateStockLevel(productId, warehouseId, productName, productCode);
-    const delta = newQuantity - level.quantity;
+    await AuthorizationService.requirePermission('inventory:write');
 
-    await this.stockLevels.update(level.id, {
-      quantity: newQuantity,
-      availableQuantity: level.availableQuantity + delta,
-    } as Partial<StockLevel>);
+    const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(productId, warehouseId);
 
-    await this.createMovement({
-      productId,
-      warehouseId,
-      movementType: 'adjustment',
-      quantity: delta,
-      referenceType: 'stock_adjustment',
-      referenceId: `ADJ-${Date.now()}`,
-      notes: `Adjustment reason: ${reason}${notes ? `. ${notes}` : ''}`,
-    }, userId, userEmail);
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
 
-    await AuditService.log({
-      action: 'STOCK_ADJUSTED',
-      resource: COLLECTIONS.STOCK_LEVELS,
-      resourceId: level.id,
-      userId,
-      userEmail,
-      details: { productId, warehouseId, oldQuantity: level.quantity, newQuantity, reason, notes },
+        const oldQuantity = data ? (data.quantity as number) : 0;
+        const delta = newQuantity - oldQuantity;
+
+        if (!data) {
+          ctx.set(ref, {
+            productId,
+            warehouseId,
+            productName: productName ?? '',
+            productCode: productCode ?? '',
+            quantity: newQuantity,
+            reservedQuantity: 0,
+            availableQuantity: newQuantity,
+            minimumStockLevel: 0,
+          });
+        } else {
+          ctx.update(ref, {
+            quantity: newQuantity,
+            availableQuantity: (data.availableQuantity as number) + delta,
+          });
+        }
+
+        InventoryTransactionService.createMovement(ctx, {
+          productId,
+          warehouseId,
+          movementType: 'adjustment',
+          quantity: delta,
+          referenceType: 'stock_adjustment',
+          referenceId: `ADJ-${Date.now()}`,
+          notes: `Adjustment reason: ${reason}${notes ? `. ${notes}` : ''}`,
+        });
+
+        return { stockLevelId, oldQuantity };
+      },
+      audit: {
+        action: 'STOCK_ADJUSTED',
+        resource: COLLECTIONS.STOCK_LEVELS,
+        resourceId: (r: { stockLevelId: string; oldQuantity: number }) => r.stockLevelId,
+        metadata: (r: { stockLevelId: string; oldQuantity: number }) => ({ productId, warehouseId, oldQuantity: r.oldQuantity, newQuantity, reason, notes }),
+      },
     });
   }
 

@@ -11,6 +11,7 @@ export interface Delivery extends Timestamps {
   recipient?: string;
   deliveryAddress?: string;
   notes?: string;
+  warehouseId: string;
 }
 
 export interface DeliveryCreate {
@@ -21,6 +22,7 @@ export interface DeliveryCreate {
   recipient?: string;
   deliveryAddress?: string;
   notes?: string;
+  warehouseId: string;
 }
 
 export interface DeliveryUpdate {

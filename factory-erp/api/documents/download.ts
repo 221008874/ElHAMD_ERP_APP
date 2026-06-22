@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { URL } from 'node:url';
+import { verifyAuth } from '../lib/auth';
 
 function respond(res: ServerResponse, status: number, data: unknown): void {
   res.statusCode = status;
@@ -10,6 +11,13 @@ function respond(res: ServerResponse, status: number, data: unknown): void {
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method !== 'GET') {
     respond(res, 405, { error: 'Method not allowed' });
+    return;
+  }
+
+  try {
+    await verifyAuth(req);
+  } catch (err: unknown) {
+    respond(res, 401, { error: err instanceof Error ? err.message : 'Unauthorized' });
     return;
   }
 

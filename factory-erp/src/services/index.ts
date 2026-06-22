@@ -14,5 +14,19 @@ export { InventoryService, inventoryService } from './InventoryService';
 export { ProcurementService, procurementService } from './ProcurementService';
 export { ProductionService, productionService } from './ProductionService';
 export { SalesService, salesService } from './SalesService';
+export { InventoryTransactionService } from './InventoryTransactionService';
 export { DocumentService, documentService } from './DocumentService';
 export { NotificationService, notificationService } from './NotificationService';
+export { AuthorizationService } from './AuthorizationService';
+export type { AuthorizationContext } from './AuthorizationService';
+export {
+  runBusinessTransaction,
+  runBusinessBatch,
+} from './TransactionContext';
+export type {
+  AuditPayload,
+  BusinessTransactionOptions,
+  BusinessBatchOptions,
+  TransactionContext,
+  BatchContext,
+} from './TransactionContext';

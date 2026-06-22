@@ -1,6 +1,8 @@
-import { where, Timestamp } from 'firebase/firestore';
+import { where, Timestamp, doc } from 'firebase/firestore';
 import { BaseService } from './BaseService';
-import { AuditService } from './AuditService';
+import { AuthorizationService } from './AuthorizationService';
+import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
+import { InventoryTransactionService } from './InventoryTransactionService';
 import { COLLECTIONS } from '../constants/collections';
 import type { Customer } from '../types/firebase/customers';
 import type { Quotation, QuotationCreate } from '../types/firebase/quotations';
@@ -44,77 +46,140 @@ export class SalesService {
     });
   }
 
-  async createQuotation(
-    data: QuotationCreate,
-    userId: string,
-    userEmail: string,
-  ): Promise<Quotation> {
+  async createQuotation(data: QuotationCreate): Promise<Quotation> {
+    await AuthorizationService.requirePermission('sales:write');
+
     const quoteNumber = `QTE-${Date.now()}`;
-    const result = await this.quotations.create({ ...data, validUntil: Timestamp.fromDate(data.validUntil), quoteNumber, status: 'draft', createdBy: userId });
-    await AuditService.log({
-      action: 'create',
-      resource: COLLECTIONS.QUOTATIONS,
-      resourceId: result.id,
-      userId,
-      userEmail,
-      details: { data },
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = doc(ctx.collectionRef(COLLECTIONS.QUOTATIONS));
+        const docData = {
+          ...data,
+          validUntil: Timestamp.fromDate(data.validUntil),
+          quoteNumber,
+          status: 'draft' as const,
+          createdBy: ctx.userId,
+        };
+        ctx.set(ref, docData);
+        return { id: ref.id, ...docData } as Quotation;
+      },
+      audit: {
+        action: 'create',
+        resource: COLLECTIONS.QUOTATIONS,
+        resourceId: (r) => r.id,
+        metadata: { data },
+      },
     });
-    return result;
   }
 
-  async convertToOrder(
-    quotationId: string,
-    data: SalesOrderCreate,
-    userId: string,
-    userEmail: string,
-  ): Promise<SalesOrder> {
+  async convertToOrder(quotationId: string, data: SalesOrderCreate): Promise<SalesOrder> {
+    await AuthorizationService.requirePermission('sales:write');
+
     const soNumber = `SO-${Date.now()}`;
-    const order = await this.salesOrders.create({ ...data, deliveryDate: data.deliveryDate ? Timestamp.fromDate(data.deliveryDate) : undefined, soNumber, status: 'pending', orderedBy: userId });
-    await AuditService.log({
-      action: 'create',
-      resource: COLLECTIONS.SALES_ORDERS,
-      resourceId: order.id,
-      userId,
-      userEmail,
-      details: { data },
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const orderRef = doc(ctx.collectionRef(COLLECTIONS.SALES_ORDERS));
+        const orderData = {
+          ...data,
+          deliveryDate: data.deliveryDate ? Timestamp.fromDate(data.deliveryDate) : undefined,
+          soNumber,
+          status: 'pending' as const,
+          orderedBy: ctx.userId,
+        };
+        ctx.set(orderRef, orderData);
+
+        const quoteRef = ctx.docRef(COLLECTIONS.QUOTATIONS, quotationId);
+        ctx.update(quoteRef, { status: 'approved' });
+
+        return { id: orderRef.id, ...orderData } as SalesOrder;
+      },
+      audit: {
+        action: 'create',
+        resource: COLLECTIONS.SALES_ORDERS,
+        resourceId: (r) => r.id,
+        metadata: { data, sourceQuotation: quotationId },
+      },
     });
-
-    await this.quotations.update(quotationId, { status: 'approved' });
-
-    return order;
   }
 
-  async createDelivery(
-    data: DeliveryCreate,
-    userId: string,
-    userEmail: string,
-  ): Promise<Delivery> {
+  async createDelivery(data: DeliveryCreate): Promise<Delivery> {
+    await AuthorizationService.requirePermission('sales:write');
+
     const deliveryNumber = `DEL-${Date.now()}`;
-    const result = await this.deliveries.create({ ...data, deliveryNumber, status: 'pending' });
-    await AuditService.log({
-      action: 'create',
-      resource: COLLECTIONS.DELIVERIES,
-      resourceId: result.id,
-      userId,
-      userEmail,
-      details: { data },
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = doc(ctx.collectionRef(COLLECTIONS.DELIVERIES));
+        const docData = { ...data, deliveryNumber, status: 'pending' as const };
+        ctx.set(ref, docData);
+        return { id: ref.id, ...docData } as Delivery;
+      },
+      audit: {
+        action: 'create',
+        resource: COLLECTIONS.DELIVERIES,
+        resourceId: (r) => r.id,
+        metadata: { data },
+      },
     });
-    return result;
   }
 
-  async completeDelivery(
-    id: string,
-    userId: string,
-    userEmail: string,
-  ): Promise<void> {
-    await this.deliveries.update(id, { status: 'completed' });
-    await AuditService.log({
-      action: 'COMPLETED',
-      resource: COLLECTIONS.DELIVERIES,
-      resourceId: id,
-      userId,
-      userEmail,
-      details: { deliveryId: id },
+  async completeDelivery(id: string): Promise<void> {
+    await AuthorizationService.requirePermission('sales:write');
+
+    const delivery = await this.deliveries.getById(id);
+    if (!delivery) throw new Error('Delivery not found');
+    if (delivery.status !== 'pending') throw new Error('Only pending deliveries can be completed');
+
+    const preFetched = await Promise.all(
+      delivery.items.map(async (item) => {
+        const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(
+          item.productId, delivery.warehouseId,
+        );
+        return { ...item, stockLevelId };
+      }),
+    );
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        for (const item of preFetched) {
+          const levelRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId);
+          const snap = await ctx.get(levelRef);
+          const levelData = snap.data();
+          if (!levelData) throw new Error(`Stock level not found for product ${item.productId}`);
+          if ((levelData.quantity as number) < item.quantity) {
+            throw new Error(
+              `Insufficient stock for ${item.productName}: have ${levelData.quantity}, need ${item.quantity}`,
+            );
+          }
+
+          ctx.update(levelRef, {
+            quantity: (levelData.quantity as number) - item.quantity,
+            availableQuantity: (levelData.availableQuantity as number) - item.quantity,
+          });
+
+          InventoryTransactionService.createMovement(ctx, {
+            productId: item.productId,
+            warehouseId: delivery.warehouseId,
+            movementType: 'out',
+            quantity: item.quantity,
+            referenceType: 'delivery',
+            referenceId: id,
+            notes: `Delivery ${delivery.deliveryNumber} for sales order ${delivery.salesOrderId}`,
+          });
+        }
+
+        ctx.update(ctx.docRef(COLLECTIONS.DELIVERIES, id), { status: 'completed' });
+      },
+      audit: {
+        action: 'COMPLETED',
+        resource: COLLECTIONS.DELIVERIES,
+        resourceId: id,
+        metadata: {
+          deliveryNumber: delivery.deliveryNumber,
+          salesOrderId: delivery.salesOrderId,
+          items: delivery.items,
+          warehouseId: delivery.warehouseId,
+        },
+      },
     });
   }
 }

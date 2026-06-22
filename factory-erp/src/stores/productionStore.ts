@@ -56,10 +56,10 @@ export const useProductionStore = create<ProductionState>((set) => ({
     }
   },
 
-  createBom: async (data, userId, userEmail) => {
+  createBom: async (data, _userId, _userEmail) => {
     set({ isLoading: true, error: null });
     try {
-      const bom = await productionService.createBom(data, userId, userEmail);
+      const bom = await productionService.createBom(data);
       set((state) => ({ boms: [...state.boms, bom] }));
       return bom;
     } catch (err) {
@@ -70,10 +70,10 @@ export const useProductionStore = create<ProductionState>((set) => ({
     }
   },
 
-  createProductionOrder: async (data, userId, userEmail) => {
+  createProductionOrder: async (data, _userId, _userEmail) => {
     set({ isLoading: true, error: null });
     try {
-      const order = await productionService.createProductionOrder(data, userId, userEmail);
+      const order = await productionService.createProductionOrder(data);
       set((state) => ({ productionOrders: [...state.productionOrders, order] }));
       return order;
     } catch (err) {
@@ -84,10 +84,10 @@ export const useProductionStore = create<ProductionState>((set) => ({
     }
   },
 
-  startProduction: async (id, userId, userEmail) => {
+  startProduction: async (id, _userId, _userEmail) => {
     set({ error: null });
     try {
-      await productionService.startProduction(id, userId, userEmail);
+      await productionService.startProduction(id);
       set((state) => ({
         productionOrders: state.productionOrders.map((o) =>
           o.id === id ? { ...o, status: 'processing' as const } : o
@@ -98,10 +98,10 @@ export const useProductionStore = create<ProductionState>((set) => ({
     }
   },
 
-  completeProduction: async (id, producedQuantity, warehouseId, userId, userEmail) => {
+  completeProduction: async (id, producedQuantity, warehouseId, _userId, _userEmail) => {
     set({ error: null });
     try {
-      await productionService.completeProduction(id, producedQuantity, warehouseId, userId, userEmail);
+      await productionService.completeProduction(id, producedQuantity, warehouseId);
       set((state) => ({
         productionOrders: state.productionOrders.map((o) =>
           o.id === id ? { ...o, status: 'completed' as const, producedQuantity } : o

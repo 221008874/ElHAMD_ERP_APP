@@ -9,6 +9,20 @@ const mockStore = vi.hoisted(() => ({
 
 const mockTimestamp = new Date('2026-06-21T00:00:00Z');
 
+const mockAuthCtx = vi.hoisted(() => ({
+  userId: 'user-1',
+  userEmail: 'user@test.com',
+  roleId: 'admin',
+  permissions: ['inventory:write', 'inventory:transfer', 'procurement:write', 'procurement:approve', 'production:write', 'sales:write'] as any,
+}));
+
+vi.mock('../AuthorizationService', () => ({
+  AuthorizationService: {
+    requirePermission: vi.fn().mockResolvedValue(mockAuthCtx),
+    resolveAuthContext: vi.fn().mockResolvedValue(mockAuthCtx),
+  },
+}));
+
 vi.mock('firebase/firestore', () => {
   let activeConstraints: { field: string; op: string; value: unknown }[] = [];
   let cursorStack: unknown[] = [];
@@ -35,7 +49,16 @@ vi.mock('firebase/firestore', () => {
       if (!mockStore.data[name]) mockStore.data[name] = {};
       return { id: name, col: name, collectionName: name };
     },
-    doc: (_db: unknown, col: string, id: string) => ({ col, id }),
+    doc: vi.fn((first: unknown, second?: string, third?: string) => {
+      if (second === undefined) {
+        const ref = first as { collectionName?: string; id: string };
+        return { col: ref.collectionName ?? ref.id, id: genId() };
+      }
+      if (third === undefined) {
+        return { col: second };
+      }
+      return { col: second, id: third };
+    }),
     getDoc: vi.fn(async (ref: { col: string; id: string }) => {
       const colData = mockStore.data[ref.col];
       const docData = colData?.[ref.id];
@@ -106,26 +129,68 @@ vi.mock('firebase/firestore', () => {
     limit: vi.fn((_n: number) => ({})),
     startAfter: vi.fn((_cursor: unknown) => ({})),
     serverTimestamp: vi.fn(() => mockTimestamp),
+    Timestamp: {
+      now: vi.fn(() => mockTimestamp),
+      fromDate: vi.fn((date: Date) => date),
+    },
+    runTransaction: vi.fn(async (_db: unknown, callback: (txn: { get: Function; set: Function; update: Function; delete: Function }) => Promise<unknown>) => {
+      const txn = {
+        get: async (ref: { col: string; id: string }) => {
+          const colData = mockStore.data[ref.col];
+          const docData = colData?.[ref.id];
+          if (!docData) return { id: ref.id, exists: () => false, data: () => undefined };
+          return { id: ref.id, exists: () => true, data: () => ({ ...docData }) };
+        },
+        set: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {};
+          mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
+        },
+        update: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          if (mockStore.data[ref.col]?.[ref.id]) {
+            mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp };
+          }
+        },
+        delete: (ref: { col: string; id: string }) => {
+          delete mockStore.data[ref.col]?.[ref.id];
+        },
+      };
+      return callback(txn);
+    }),
+    writeBatch: vi.fn(() => {
+      const ops: (() => void)[] = [];
+      return {
+        set: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          ops.push(() => {
+            if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {};
+            mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
+          });
+        },
+        update: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          ops.push(() => {
+            if (mockStore.data[ref.col]?.[ref.id]) {
+              mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp };
+            }
+          });
+        },
+        delete: (ref: { col: string; id: string }) => {
+          ops.push(() => { delete mockStore.data[ref.col]?.[ref.id]; });
+        },
+        commit: async () => { ops.forEach(op => op()); },
+      };
+    }),
   };
 });
 
 vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
-vi.mock('../AuditService', () => ({ AuditService: { log: vi.fn() } }));
-const mockInventoryInstance = {
-  createMovement: vi.fn().mockResolvedValue({ id: 'mock-movement' }),
-  updateStockQuantity: vi.fn().mockResolvedValue({ id: 'mock-level', quantity: 0 }),
-};
 
-vi.mock('../InventoryService', () => {
-  return {
-    inventoryService: mockInventoryInstance,
-    InventoryService: vi.fn().mockImplementation(() => mockInventoryInstance),
-  };
-});
-
-const { AuditService } = await import('../AuditService');
-const { inventoryService } = await import('../InventoryService');
+const { AuthorizationService } = await import('../AuthorizationService');
 const { ProcurementService } = await import('../ProcurementService');
+
+function getAuditLogs(): Record<string, unknown>[] {
+  const col = mockStore.data[COLLECTIONS.AUDIT_LOGS];
+  if (!col) return [];
+  return Object.values(col);
+}
 
 describe('ProcurementService', () => {
   let service: any;
@@ -145,78 +210,78 @@ describe('ProcurementService', () => {
         department: 'Engineering',
         items: [],
         notes: 'Test requisition',
-      }, 'user-1', 'user@test.com');
+      });
 
       expect(req.status).toBe('draft');
       expect(req.prNumber).toMatch(/^PR-/);
       expect(req.requestedBy).toBe('user-1');
-      expect(AuditService.log).toHaveBeenCalledWith(expect.objectContaining({
-        action: 'REQUISITION_CREATED',
-      }));
+
+      const audits = getAuditLogs();
+      expect(audits.some((a) => a.action === 'REQUISITION_CREATED')).toBeTruthy();
     });
 
     it('should submit a draft requisition', async () => {
       const req = await service.createRequisition({
         requestedBy: 'user-1', department: 'Engineering', items: [],
-      }, 'user-1', 'user@test.com');
+      });
 
-      await service.submitRequisition(req.id, 'user-1', 'user@test.com');
+      await service.submitRequisition(req.id);
       const updated = await service.requisitions.getById(req.id);
       expect(updated!.status).toBe('submitted');
-      expect(AuditService.log).toHaveBeenCalledWith(expect.objectContaining({
-        action: 'REQUISITION_SUBMITTED',
-      }));
+
+      const audits = getAuditLogs();
+      expect(audits.some((a) => a.action === 'REQUISITION_SUBMITTED')).toBeTruthy();
     });
 
     it('should approve a submitted requisition', async () => {
       const req = await service.createRequisition({
-        requestedBy: 'user-1', department: 'Engineering', items: [],
-      }, 'user-1', 'user@test.com');
-      await service.submitRequisition(req.id, 'user-1', 'user@test.com');
+        requestedBy: 'user-2', department: 'Engineering', items: [],
+      });
+      await service.submitRequisition(req.id);
 
-      await service.approveRequisition(req.id, 'user-2', 'user2@test.com');
+      await service.approveRequisition(req.id);
       const updated = await service.requisitions.getById(req.id);
       expect(updated!.status).toBe('approved');
-      expect(updated!.approvedBy).toBe('user-2');
-      expect(AuditService.log).toHaveBeenCalledWith(expect.objectContaining({
-        action: 'REQUISITION_APPROVED',
-      }));
+      expect(updated!.approvedBy).toBe('user-1');
+
+      const audits = getAuditLogs();
+      expect(audits.some((a) => a.action === 'REQUISITION_APPROVED')).toBeTruthy();
     });
 
     it('should reject a submitted requisition', async () => {
       const req = await service.createRequisition({
-        requestedBy: 'user-1', department: 'Engineering', items: [],
-      }, 'user-1', 'user@test.com');
-      await service.submitRequisition(req.id, 'user-1', 'user@test.com');
+        requestedBy: 'user-2', department: 'Engineering', items: [],
+      });
+      await service.submitRequisition(req.id);
 
-      await service.rejectRequisition(req.id, 'user-2', 'user2@test.com', 'Budget constraints');
+      await service.rejectRequisition(req.id, 'Budget constraints');
       const updated = await service.requisitions.getById(req.id);
       expect(updated!.status).toBe('rejected');
       expect(updated!.rejectionReason).toBe('Budget constraints');
-      expect(AuditService.log).toHaveBeenCalledWith(expect.objectContaining({
-        action: 'REQUISITION_REJECTED',
-      }));
+
+      const audits = getAuditLogs();
+      expect(audits.some((a) => a.action === 'REQUISITION_REJECTED')).toBeTruthy();
     });
 
     it('should cancel a draft requisition', async () => {
       const req = await service.createRequisition({
         requestedBy: 'user-1', department: 'Engineering', items: [],
-      }, 'user-1', 'user@test.com');
+      });
 
-      await service.cancelRequisition(req.id, 'user-1', 'user@test.com');
+      await service.cancelRequisition(req.id);
       const updated = await service.requisitions.getById(req.id);
       expect(updated!.status).toBe('cancelled');
-      expect(AuditService.log).toHaveBeenCalledWith(expect.objectContaining({
-        action: 'REQUISITION_CANCELLED',
-      }));
+
+      const audits = getAuditLogs();
+      expect(audits.some((a) => a.action === 'REQUISITION_CANCELLED')).toBeTruthy();
     });
 
     it('should reject invalid status transitions', async () => {
       const req = await service.createRequisition({
-        requestedBy: 'user-1', department: 'Engineering', items: [],
-      }, 'user-1', 'user@test.com');
+        requestedBy: 'user-2', department: 'Engineering', items: [],
+      });
 
-      await expect(service.approveRequisition(req.id, 'user-2', 'user2@test.com'))
+      await expect(service.approveRequisition(req.id))
         .rejects.toThrow('Only submitted requisitions can be approved');
     });
   });
@@ -230,28 +295,28 @@ describe('ProcurementService', () => {
           unit: 'pcs', unitPrice: 5, totalPrice: 50,
         }],
         subtotal: 50, tax: 0, total: 50,
-      }, 'user-1', 'user@test.com');
+      });
 
       expect(po.status).toBe('draft');
       expect(po.poNumber).toMatch(/^PO-/);
-      expect(AuditService.log).toHaveBeenCalledWith(expect.objectContaining({
-        action: 'PO_CREATED',
-      }));
+
+      const audits = getAuditLogs();
+      expect(audits.some((a) => a.action === 'PO_CREATED')).toBeTruthy();
     });
 
     it('should create PO from approved requisition', async () => {
       const req = await service.createRequisition({
-        requestedBy: 'user-1', department: 'Engineering',
+        requestedBy: 'user-2', department: 'Engineering',
         items: [{
           productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', quantity: 10,
           unit: 'pcs', unitPrice: 5, totalPrice: 50,
         }],
-      }, 'user-1', 'user@test.com');
-      await service.submitRequisition(req.id, 'user-1', 'user@test.com');
-      await service.approveRequisition(req.id, 'user-2', 'user2@test.com');
+      });
+      await service.submitRequisition(req.id);
+      await service.approveRequisition(req.id);
 
       const po = await service.createPurchaseOrderFromRequisition(
-        req.id, 'supplier-1', 'user-1', 'user@test.com',
+        req.id, 'supplier-1',
       );
 
       expect(po.status).toBe('draft');
@@ -265,17 +330,24 @@ describe('ProcurementService', () => {
         supplierId: 'supplier-1',
         items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
         subtotal: 50, tax: 0, total: 50,
-      }, 'user-1', 'user@test.com');
+      });
 
-      await service.approvePurchaseOrder(po.id, 'user-2', 'user2@test.com');
+      const poApproverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(poApproverCtx);
+      vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(poApproverCtx);
+      await service.approvePurchaseOrder(po.id);
       const approved = await service.purchaseOrders.getById(po.id);
       expect(approved!.status).toBe('approved');
-      expect(AuditService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'PO_APPROVED' }));
 
-      await service.sendPurchaseOrder(po.id, 'user-1', 'user@test.com');
+      let audits = getAuditLogs();
+      expect(audits.some((a) => a.action === 'PO_APPROVED')).toBeTruthy();
+
+      await service.sendPurchaseOrder(po.id);
       const sent = await service.purchaseOrders.getById(po.id);
       expect(sent!.status).toBe('sent');
-      expect(AuditService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'PO_SENT' }));
+
+      audits = getAuditLogs();
+      expect(audits.some((a) => a.action === 'PO_SENT')).toBeTruthy();
     });
 
     it('should cancel a purchase order', async () => {
@@ -283,12 +355,14 @@ describe('ProcurementService', () => {
         supplierId: 'supplier-1',
         items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
         subtotal: 50, tax: 0, total: 50,
-      }, 'user-1', 'user@test.com');
+      });
 
-      await service.cancelPurchaseOrder(po.id, 'user-1', 'user@test.com');
+      await service.cancelPurchaseOrder(po.id);
       const cancelled = await service.purchaseOrders.getById(po.id);
       expect(cancelled!.status).toBe('cancelled');
-      expect(AuditService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'PO_CANCELLED' }));
+
+      const audits = getAuditLogs();
+      expect(audits.some((a) => a.action === 'PO_CANCELLED')).toBeTruthy();
     });
   });
 
@@ -298,20 +372,26 @@ describe('ProcurementService', () => {
         supplierId: 'supplier-1',
         items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
         subtotal: 50, tax: 0, total: 50,
-      }, 'user-1', 'user@test.com');
+      });
+
+      const poApproverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(poApproverCtx);
+      vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(poApproverCtx);
+      await service.approvePurchaseOrder(po.id);
+      await service.sendPurchaseOrder(po.id);
 
       const gr = await service.createGoodsReceipt({
         purchaseOrderId: po.id,
         warehouseId: 'wh-1',
         receivedBy: 'user-1',
         items: [],
-      }, 'user-1', 'user@test.com');
+      });
 
       expect(gr.status).toBe('draft');
       expect(gr.grNumber).toMatch(/^GR-/);
-      expect(AuditService.log).toHaveBeenCalledWith(expect.objectContaining({
-        action: 'GOODS_RECEIPT_CREATED',
-      }));
+
+      const audits = getAuditLogs();
+      expect(audits.some((a) => a.action === 'GOODS_RECEIPT_CREATED')).toBeTruthy();
     });
 
     it('should post goods receipt, update inventory, and update PO status', async () => {
@@ -321,10 +401,13 @@ describe('ProcurementService', () => {
         supplierId: 'supplier-1',
         items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test Widget', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
         subtotal: 50, tax: 0, total: 50,
-      }, 'user-1', 'user@test.com');
+      });
 
-      await service.approvePurchaseOrder(po.id, 'user-2', 'user2@test.com');
-      await service.sendPurchaseOrder(po.id, 'user-1', 'user@test.com');
+      const poApproverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(poApproverCtx);
+      vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(poApproverCtx);
+      await service.approvePurchaseOrder(po.id);
+      await service.sendPurchaseOrder(po.id);
 
       const gr = await service.createGoodsReceipt({
         purchaseOrderId: po.id,
@@ -334,25 +417,9 @@ describe('ProcurementService', () => {
           productId: 'prod-1', productCode: 'PC-1', productName: 'Test Widget', quantity: 10,
           unit: 'pcs', unitPrice: 5, totalPrice: 50,
         }],
-      }, 'user-1', 'user@test.com');
+      });
 
-      await service.postGoodsReceipt(gr.id, 'user-1', 'user@test.com');
-
-      expect(inventoryService.createMovement).toHaveBeenCalledWith(
-        expect.objectContaining({
-          productId: 'prod-1',
-          warehouseId: 'wh-1',
-          movementType: 'in',
-          quantity: 10,
-          referenceType: 'goods_receipt',
-        }),
-        'user-1',
-        'user@test.com',
-      );
-
-      expect(inventoryService.updateStockQuantity).toHaveBeenCalledWith(
-        'prod-1', 'wh-1', 10, 'Test Widget', 'PC-1',
-      );
+      await service.postGoodsReceipt(gr.id);
 
       const postedGr = await service.goodsReceipts.getById(gr.id);
       expect(postedGr!.status).toBe('posted');
@@ -360,9 +427,18 @@ describe('ProcurementService', () => {
       const updatedPo = await service.purchaseOrders.getById(po.id);
       expect(updatedPo!.status).toBe('completed');
 
-      expect(AuditService.log).toHaveBeenCalledWith(expect.objectContaining({
-        action: 'GOODS_RECEIPT_POSTED',
-      }));
+      const movements = Object.values(mockStore.data[COLLECTIONS.STOCK_MOVEMENTS] || {});
+      expect(movements).toHaveLength(1);
+      expect(movements[0]!.movementType).toBe('in');
+      expect(movements[0]!.quantity).toBe(10);
+
+      const levels = Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS] || {});
+      const stockLevel = levels.find((l: any) => l.productId === 'prod-1');
+      expect(stockLevel).toBeDefined();
+      expect((stockLevel as any).quantity).toBe(10);
+
+      const audits = getAuditLogs();
+      expect(audits.some((a) => a.action === 'GOODS_RECEIPT_POSTED')).toBeTruthy();
     });
 
     it('should handle partial receipts correctly', async () => {
@@ -375,10 +451,13 @@ describe('ProcurementService', () => {
           { productId: 'prod-2', productCode: 'PC-2', productName: 'Widget B', quantity: 5, unit: 'pcs', unitPrice: 10, totalPrice: 50 },
         ],
         subtotal: 100, tax: 0, total: 100,
-      }, 'user-1', 'user@test.com');
+      });
 
-      await service.approvePurchaseOrder(po.id, 'user-2', 'user2@test.com');
-      await service.sendPurchaseOrder(po.id, 'user-1', 'user@test.com');
+      const poApproverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(poApproverCtx);
+      vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(poApproverCtx);
+      await service.approvePurchaseOrder(po.id);
+      await service.sendPurchaseOrder(po.id);
 
       const gr = await service.createGoodsReceipt({
         purchaseOrderId: po.id,
@@ -388,15 +467,15 @@ describe('ProcurementService', () => {
           productId: 'prod-1', productCode: 'PC-1', productName: 'Widget A', quantity: 5,
           unit: 'pcs', unitPrice: 5, totalPrice: 25,
         }],
-      }, 'user-1', 'user@test.com');
+      });
 
-      await service.postGoodsReceipt(gr.id, 'user-1', 'user@test.com');
+      await service.postGoodsReceipt(gr.id);
 
       const updatedPo = await service.purchaseOrders.getById(po.id);
       expect(updatedPo!.status).toBe('partially_received');
 
-      expect(inventoryService.createMovement).toHaveBeenCalledTimes(1);
-      expect(inventoryService.updateStockQuantity).toHaveBeenCalledTimes(1);
+      const movements = Object.values(mockStore.data[COLLECTIONS.STOCK_MOVEMENTS] || {});
+      expect(movements).toHaveLength(1);
     });
 
     it('should cancel a draft goods receipt', async () => {
@@ -404,18 +483,27 @@ describe('ProcurementService', () => {
         supplierId: 'supplier-1',
         items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
         subtotal: 50, tax: 0, total: 50,
-      }, 'user-1', 'user@test.com');
+      });
+
+      const poApproverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(poApproverCtx);
+      vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(poApproverCtx);
+      await service.approvePurchaseOrder(po.id);
+      await service.sendPurchaseOrder(po.id);
 
       const gr = await service.createGoodsReceipt({
         purchaseOrderId: po.id,
         warehouseId: 'wh-1',
         receivedBy: 'user-1',
         items: [],
-      }, 'user-1', 'user@test.com');
+      });
 
-      await service.cancelGoodsReceipt(gr.id, 'user-1', 'user@test.com');
+      await service.cancelGoodsReceipt(gr.id);
       const cancelled = await service.goodsReceipts.getById(gr.id);
       expect(cancelled!.status).toBe('cancelled');
+
+      const audits = getAuditLogs();
+      expect(audits.some((a) => a.action === 'GOODS_RECEIPT_CANCELLED')).toBeTruthy();
     });
   });
 });

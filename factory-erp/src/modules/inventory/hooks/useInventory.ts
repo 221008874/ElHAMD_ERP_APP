@@ -1,6 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { inventoryService, type MovementFilters } from '../../../services/InventoryService';
-import type { StockTransferCreate } from '../../../types/firebase/stock_transfers';
 import type { TransferStatus } from '../../../types/firebase/common';
 
 export interface ListParams {
@@ -24,7 +23,8 @@ export function useStockLevel(productId: string | null, warehouseId: string | nu
     queryKey: ['stockLevels', productId, warehouseId],
     queryFn: async () => {
       if (!productId || !warehouseId) return null;
-      return inventoryService.getOrCreateStockLevel(productId, warehouseId);
+      const levels = await inventoryService.getStockLevelsByProduct(productId);
+      return levels.find((l) => l.warehouseId === warehouseId) ?? null;
     },
     enabled: !!productId && !!warehouseId,
   });
@@ -93,7 +93,7 @@ export function useCreateMovement() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: { data: Parameters<typeof inventoryService.createMovement>[0]; userId: string; userEmail: string }) =>
-      inventoryService.createMovement(input.data, input.userId, input.userEmail),
+      inventoryService.createMovement(input.data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['stockMovements'] });
       queryClient.invalidateQueries({ queryKey: ['stockLevels'] });
@@ -105,8 +105,8 @@ export function useCreateMovement() {
 export function useCreateTransfer() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: { data: StockTransferCreate; userId: string; userEmail: string }) =>
-      inventoryService.createTransfer(input.data, input.userId, input.userEmail),
+    mutationFn: (input: { data: Parameters<typeof inventoryService.createTransfer>[0]; userId: string; userEmail: string }) =>
+      inventoryService.createTransfer(input.data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['stockTransfers'] });
     },
@@ -117,7 +117,7 @@ export function useApproveTransfer() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: { id: string; userId: string; userEmail: string }) =>
-      inventoryService.approveTransfer(input.id, input.userId, input.userEmail),
+      inventoryService.approveTransfer(input.id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['stockTransfers'] });
     },
@@ -128,7 +128,7 @@ export function useCompleteTransfer() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: { id: string; userId: string; userEmail: string }) =>
-      inventoryService.completeTransfer(input.id, input.userId, input.userEmail),
+      inventoryService.completeTransfer(input.id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['stockTransfers'] });
       queryClient.invalidateQueries({ queryKey: ['stockMovements'] });
@@ -142,7 +142,7 @@ export function useCancelTransfer() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: { id: string; userId: string; userEmail: string }) =>
-      inventoryService.cancelTransfer(input.id, input.userId, input.userEmail),
+      inventoryService.cancelTransfer(input.id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['stockTransfers'] });
     },
@@ -167,8 +167,6 @@ export function useCreateAdjustment() {
       input.warehouseId,
       input.newQuantity,
       input.reason,
-      input.userId,
-      input.userEmail,
       input.notes,
       input.productName,
       input.productCode,

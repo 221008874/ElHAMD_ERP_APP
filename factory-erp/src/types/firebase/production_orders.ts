@@ -13,6 +13,7 @@ export interface ProductionOrder extends Timestamps {
   endDate?: Timestamp;
   assignedTo?: string;
   notes?: string;
+  createdBy: string;
 }
 
 export interface ProductionOrderCreate {

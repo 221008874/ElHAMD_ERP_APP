@@ -9,6 +9,20 @@ const mockStore = vi.hoisted(() => ({
 
 const mockTimestamp = new Date('2026-06-21T00:00:00Z');
 
+const mockAuthCtx = vi.hoisted(() => ({
+  userId: 'user-1',
+  userEmail: 'user@test.com',
+  roleId: 'admin',
+  permissions: ['inventory:write', 'inventory:transfer', 'procurement:write', 'procurement:approve', 'production:write', 'sales:write'],
+}));
+
+vi.mock('../AuthorizationService', () => ({
+  AuthorizationService: {
+    requirePermission: vi.fn().mockResolvedValue(mockAuthCtx),
+    resolveAuthContext: vi.fn().mockResolvedValue(mockAuthCtx),
+  },
+}));
+
 vi.mock('firebase/firestore', () => {
   let activeConstraints: { field: string; op: string; value: unknown }[] = [];
   let cursorStack: unknown[] = [];
@@ -39,7 +53,16 @@ vi.mock('firebase/firestore', () => {
       if (!mockStore.data[name]) mockStore.data[name] = {};
       return { id: name, col: name, collectionName: name };
     },
-    doc: (_db: unknown, col: string, id: string) => ({ col, id }),
+    doc: vi.fn((first: unknown, second?: string, third?: string) => {
+      if (second === undefined) {
+        const ref = first as { collectionName?: string; id: string };
+        return { col: ref.collectionName ?? ref.id, id: genId() };
+      }
+      if (third === undefined) {
+        return { col: second };
+      }
+      return { col: second, id: third };
+    }),
     getDoc: vi.fn(async (ref: { col: string; id: string }) => {
       const colData = mockStore.data[ref.col];
       const docData = colData?.[ref.id];
@@ -110,13 +133,56 @@ vi.mock('firebase/firestore', () => {
     limit: vi.fn((_n: number) => ({})),
     startAfter: vi.fn((_cursor: unknown) => ({})),
     serverTimestamp: vi.fn(() => mockTimestamp),
+    runTransaction: vi.fn(async (_db: unknown, callback: (txn: { get: Function; set: Function; update: Function; delete: Function }) => Promise<unknown>) => {
+      const txn = {
+        get: async (ref: { col: string; id: string }) => {
+          const colData = mockStore.data[ref.col];
+          const docData = colData?.[ref.id];
+          if (!docData) return { id: ref.id, exists: () => false, data: () => undefined };
+          return { id: ref.id, exists: () => true, data: () => ({ ...docData }) };
+        },
+        set: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {};
+          mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
+        },
+        update: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          if (mockStore.data[ref.col]?.[ref.id]) {
+            mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp };
+          }
+        },
+        delete: (ref: { col: string; id: string }) => {
+          delete mockStore.data[ref.col]?.[ref.id];
+        },
+      };
+      return callback(txn);
+    }),
+    writeBatch: vi.fn(() => {
+      const ops: (() => void)[] = [];
+      return {
+        set: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          ops.push(() => {
+            if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {};
+            mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
+          });
+        },
+        update: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          ops.push(() => {
+            if (mockStore.data[ref.col]?.[ref.id]) {
+              mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp };
+            }
+          });
+        },
+        delete: (ref: { col: string; id: string }) => {
+          ops.push(() => { delete mockStore.data[ref.col]?.[ref.id]; });
+        },
+        commit: async () => { ops.forEach(op => op()); },
+      };
+    }),
   };
 });
 
 vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
-vi.mock('../AuditService', () => ({ AuditService: { log: vi.fn() } }));
 
-const { AuditService } = await import('../AuditService');
 const { InventoryService } = await import('../InventoryService');
 
 function seedStockLevel(productId: string, warehouseId: string, quantity: number, opts?: { productName?: string; productCode?: string }) {
@@ -139,6 +205,12 @@ function seedStockLevel(productId: string, warehouseId: string, quantity: number
   return mockStore.data[col][id];
 }
 
+function getAuditLogs(): Record<string, unknown>[] {
+  const col = mockStore.data[COLLECTIONS.AUDIT_LOGS];
+  if (!col) return [];
+  return Object.values(col);
+}
+
 describe('InventoryService', () => {
   let service: any;
 
@@ -151,7 +223,7 @@ describe('InventoryService', () => {
   });
 
   describe('Create Stock Movement (IN)', () => {
-    it('should create an IN movement record and audit log', async () => {
+    it('should create an IN movement record with atomic audit', async () => {
       await service.createMovement({
         productId: 'prod-1',
         warehouseId: 'wh-1',
@@ -160,19 +232,22 @@ describe('InventoryService', () => {
         referenceType: 'purchase_order',
         referenceId: 'PO-001',
         notes: 'Received goods',
-      }, 'user-1', 'user@test.com');
+      });
 
       const movements = await service.stockMovements.getAll();
       expect(movements).toHaveLength(1);
       expect(movements[0]!.movementType).toBe('in');
       expect(movements[0]!.quantity).toBe(5);
       expect(movements[0]!.createdBy).toBe('user-1');
-      expect(AuditService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'CREATE_MOVEMENT' }));
+
+      const audits = getAuditLogs();
+      expect(audits).toHaveLength(1);
+      expect(audits[0]!.action).toBe('CREATE_MOVEMENT');
     });
   });
 
   describe('Create Stock Movement (OUT)', () => {
-    it('should create an OUT movement record and audit log', async () => {
+    it('should create an OUT movement record with atomic audit', async () => {
       await service.createMovement({
         productId: 'prod-2',
         warehouseId: 'wh-1',
@@ -181,18 +256,21 @@ describe('InventoryService', () => {
         referenceType: 'sales_order',
         referenceId: 'SO-001',
         notes: 'Shipped to customer',
-      }, 'user-1', 'user@test.com');
+      });
 
       const movements = await service.stockMovements.getAll();
       expect(movements).toHaveLength(1);
       expect(movements[0]!.movementType).toBe('out');
       expect(movements[0]!.quantity).toBe(-3);
-      expect(AuditService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'CREATE_MOVEMENT' }));
+
+      const audits = getAuditLogs();
+      expect(audits).toHaveLength(1);
+      expect(audits[0]!.action).toBe('CREATE_MOVEMENT');
     });
   });
 
   describe('Transfer workflow', () => {
-    it('should create, approve, and complete a transfer updating stock levels and audit', async () => {
+    it('should create, approve, and complete a transfer updating stock levels with atomic audit', async () => {
       seedStockLevel('prod-3', 'wh-source', 50);
       seedStockLevel('prod-3', 'wh-dest', 10);
 
@@ -201,25 +279,23 @@ describe('InventoryService', () => {
         destinationWarehouseId: 'wh-dest',
         items: [{ productId: 'prod-3', productName: 'Widget', quantity: 5 }],
         notes: 'Transfer test',
-      }, 'user-1', 'user@test.com');
+      });
 
       expect(transfer.status).toBe('draft');
-      expect(AuditService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'TRANSFER_CREATED' }));
 
-      await service.approveTransfer(transfer.id, 'user-2', 'user2@test.com');
+      let audits = getAuditLogs();
+      expect(audits).toHaveLength(1);
+      expect(audits[0]!.action).toBe('TRANSFER_CREATED');
+
+      await service.approveTransfer(transfer.id);
       const approved = await service.stockTransfers.getById(transfer.id);
       expect(approved!.status).toBe('approved');
-      expect(AuditService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'TRANSFER_APPROVED' }));
 
-      await service.completeTransfer(transfer.id, 'user-3', 'user3@test.com');
+      audits = getAuditLogs();
+      const approveAudit = audits.find((a) => a.action === 'TRANSFER_APPROVED');
+      expect(approveAudit).toBeTruthy();
 
-      const updateCalls = mockStore.calls.filter((c) => c.startsWith('updateDoc'));
-      expect(updateCalls).toHaveLength(4);
-
-      const completed = await service.stockTransfers.getById(transfer.id);
-      expect(completed!.status).toBe('completed');
-      expect(completed!.completedBy).toBe('user-3');
-      expect(AuditService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'TRANSFER_COMPLETED' }));
+      await service.completeTransfer(transfer.id);
 
       const allMovements = await service.stockMovements.getAll();
       expect(allMovements.filter((m: any) => m.movementType === 'transfer_out')).toHaveLength(1);
@@ -233,16 +309,21 @@ describe('InventoryService', () => {
       const destLevel = allLevels.find((l: any) => l.productId === 'prod-3' && l.warehouseId === 'wh-dest');
       expect(destLevel).toBeDefined();
       expect(destLevel!.quantity).toBe(15);
+
+      const completed = await service.stockTransfers.getById(transfer.id);
+      expect(completed!.status).toBe('completed');
+
+      audits = getAuditLogs();
+      expect(audits.filter((a) => a.action === 'TRANSFER_COMPLETED')).toHaveLength(1);
     });
   });
 
   describe('Stock Adjustment', () => {
-    it('should adjust quantity, create movement, and log audit', async () => {
+    it('should adjust quantity, create movement, and log atomic audit', async () => {
       seedStockLevel('prod-4', 'wh-1', 10);
 
       await service.createAdjustment(
         'prod-4', 'wh-1', 25, 'COUNT_CORRECTION',
-        'user-1', 'user@test.com',
         'Count correction from physical inventory',
       );
 
@@ -258,8 +339,8 @@ describe('InventoryService', () => {
       expect(adjustmentMovement!.quantity).toBe(15);
       expect(adjustmentMovement!.referenceType).toBe('stock_adjustment');
 
-      expect(AuditService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'CREATE_MOVEMENT' }));
-      expect(AuditService.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'STOCK_ADJUSTED' }));
+      const audits = getAuditLogs();
+      expect(audits.filter((a) => a.action === 'STOCK_ADJUSTED')).toHaveLength(1);
     });
   });
 });

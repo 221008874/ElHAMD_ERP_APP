@@ -1,7 +1,8 @@
-import { where, Timestamp } from 'firebase/firestore';
+import { where, Timestamp, doc } from 'firebase/firestore';
 import { BaseService } from './BaseService';
-import { AuditService } from './AuditService';
-import { inventoryService } from './InventoryService';
+import { AuthorizationService } from './AuthorizationService';
+import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
+import { InventoryTransactionService } from './InventoryTransactionService';
 import { COLLECTIONS } from '../constants/collections';
 import type { Supplier } from '../types/firebase/suppliers';
 import type { PurchaseRequisition, PurchaseRequisitionCreate } from '../types/firebase/purchase_requisitions';
@@ -109,153 +110,178 @@ export class ProcurementService {
     return { openRequisitions, pendingApprovals, openPurchaseOrders, pendingReceipts };
   }
 
-  async createRequisition(
-    data: PurchaseRequisitionCreate,
-    userId: string,
-    userEmail: string,
-  ): Promise<PurchaseRequisition> {
+  async createRequisition(data: PurchaseRequisitionCreate): Promise<PurchaseRequisition> {
+    await AuthorizationService.requirePermission('procurement:write');
+
     const prNumber = `PR-${Date.now()}`;
-    const result = await this.requisitions.create({
-      ...data,
-      prNumber,
-      status: 'draft',
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = doc(ctx.collectionRef(COLLECTIONS.PURCHASE_REQUISITIONS));
+        const docData = { ...data, prNumber, status: 'draft' as const };
+        ctx.set(ref, docData);
+        return { id: ref.id, ...docData } as PurchaseRequisition;
+      },
+      audit: {
+        action: 'REQUISITION_CREATED',
+        resource: COLLECTIONS.PURCHASE_REQUISITIONS,
+        resourceId: (r) => r.id,
+        metadata: { prNumber, data },
+      },
     });
-    await AuditService.log({
-      action: 'REQUISITION_CREATED',
-      resource: COLLECTIONS.PURCHASE_REQUISITIONS,
-      resourceId: result.id,
-      userId,
-      userEmail,
-      details: { prNumber, data },
-    });
-    return result;
   }
 
-  async submitRequisition(
-    id: string,
-    userId: string,
-    userEmail: string,
-  ): Promise<void> {
+  async submitRequisition(id: string): Promise<void> {
     const req = await this.requisitions.getById(id);
     if (!req) throw new Error('Requisition not found');
-    if (req.status !== 'draft') throw new Error('Only draft requisitions can be submitted');
 
-    await this.requisitions.update(id, { status: 'submitted' });
-    await AuditService.log({
-      action: 'REQUISITION_SUBMITTED',
-      resource: COLLECTIONS.PURCHASE_REQUISITIONS,
-      resourceId: id,
-      userId,
-      userEmail,
-      details: { prNumber: req.prNumber },
+    await AuthorizationService.requirePermission('procurement:write');
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PURCHASE_REQUISITIONS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Requisition not found');
+        if (data.status !== 'draft') throw new Error('Only draft requisitions can be submitted');
+
+        ctx.update(ref, { status: 'submitted' });
+      },
+      audit: {
+        action: 'REQUISITION_SUBMITTED',
+        resource: COLLECTIONS.PURCHASE_REQUISITIONS,
+        resourceId: id,
+        metadata: { prNumber: req.prNumber },
+      },
     });
   }
 
-  async approveRequisition(
-    id: string,
-    userId: string,
-    userEmail: string,
-  ): Promise<void> {
+  async approveRequisition(id: string): Promise<void> {
     const req = await this.requisitions.getById(id);
     if (!req) throw new Error('Requisition not found');
-    if (req.status !== 'submitted') throw new Error('Only submitted requisitions can be approved');
 
-    await this.requisitions.update(id, {
-      status: 'approved',
-      approvedBy: userId,
-      approvedAt: Timestamp.now(),
-    });
-    await AuditService.log({
-      action: 'REQUISITION_APPROVED',
-      resource: COLLECTIONS.PURCHASE_REQUISITIONS,
-      resourceId: id,
-      userId,
-      userEmail,
-      details: { prNumber: req.prNumber, approvedBy: userId },
+    const authCtx = await AuthorizationService.requirePermission('procurement:approve');
+    if (req.requestedBy === authCtx.userId) {
+      throw new Error('Cannot approve your own requisition');
+    }
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PURCHASE_REQUISITIONS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Requisition not found');
+        if (data.status !== 'submitted') throw new Error('Only submitted requisitions can be approved');
+
+        ctx.update(ref, {
+          status: 'approved',
+          approvedBy: ctx.userId,
+          approvedAt: Timestamp.now(),
+        });
+      },
+      audit: {
+        action: 'REQUISITION_APPROVED',
+        resource: COLLECTIONS.PURCHASE_REQUISITIONS,
+        resourceId: id,
+        metadata: { prNumber: req.prNumber, approvedBy: authCtx.userId },
+      },
     });
   }
 
-  async rejectRequisition(
-    id: string,
-    userId: string,
-    userEmail: string,
-    reason?: string,
-  ): Promise<void> {
+  async rejectRequisition(id: string, reason?: string): Promise<void> {
     const req = await this.requisitions.getById(id);
     if (!req) throw new Error('Requisition not found');
-    if (req.status !== 'submitted') throw new Error('Only submitted requisitions can be rejected');
 
-    await this.requisitions.update(id, {
-      status: 'rejected',
-      rejectedBy: userId,
-      rejectedAt: Timestamp.now(),
-      rejectionReason: reason,
-    });
-    await AuditService.log({
-      action: 'REQUISITION_REJECTED',
-      resource: COLLECTIONS.PURCHASE_REQUISITIONS,
-      resourceId: id,
-      userId,
-      userEmail,
-      details: { prNumber: req.prNumber, reason },
+    const authCtx = await AuthorizationService.requirePermission('procurement:approve');
+    if (req.requestedBy === authCtx.userId) {
+      throw new Error('Cannot reject your own requisition');
+    }
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PURCHASE_REQUISITIONS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Requisition not found');
+        if (data.status !== 'submitted') throw new Error('Only submitted requisitions can be rejected');
+
+        ctx.update(ref, {
+          status: 'rejected',
+          rejectedBy: ctx.userId,
+          rejectedAt: Timestamp.now(),
+          rejectionReason: reason,
+        });
+      },
+      audit: {
+        action: 'REQUISITION_REJECTED',
+        resource: COLLECTIONS.PURCHASE_REQUISITIONS,
+        resourceId: id,
+        metadata: { prNumber: req.prNumber, reason },
+      },
     });
   }
 
-  async cancelRequisition(
-    id: string,
-    userId: string,
-    userEmail: string,
-  ): Promise<void> {
+  async cancelRequisition(id: string): Promise<void> {
     const req = await this.requisitions.getById(id);
     if (!req) throw new Error('Requisition not found');
     if (req.status === 'cancelled') throw new Error('Requisition is already cancelled');
 
-    await this.requisitions.update(id, { status: 'cancelled' });
-    await AuditService.log({
-      action: 'REQUISITION_CANCELLED',
-      resource: COLLECTIONS.PURCHASE_REQUISITIONS,
-      resourceId: id,
-      userId,
-      userEmail,
-      details: { prNumber: req.prNumber },
+    await AuthorizationService.requirePermission('procurement:write');
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PURCHASE_REQUISITIONS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Requisition not found');
+
+        ctx.update(ref, { status: 'cancelled' });
+      },
+      audit: {
+        action: 'REQUISITION_CANCELLED',
+        resource: COLLECTIONS.PURCHASE_REQUISITIONS,
+        resourceId: id,
+        metadata: { prNumber: req.prNumber },
+      },
     });
   }
 
-  async createPurchaseOrder(
-    data: PurchaseOrderCreate,
-    userId: string,
-    userEmail: string,
-  ): Promise<PurchaseOrder> {
+  async createPurchaseOrder(data: PurchaseOrderCreate): Promise<PurchaseOrder> {
+    await AuthorizationService.requirePermission('procurement:write');
+
     const poNumber = `PO-${Date.now()}`;
-    const result = await this.purchaseOrders.create({
-      ...data,
-      expectedDelivery: data.expectedDelivery ? Timestamp.fromDate(data.expectedDelivery) : undefined,
-      poNumber,
-      status: 'draft',
-      orderedBy: userId,
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = doc(ctx.collectionRef(COLLECTIONS.PURCHASE_ORDERS));
+        const docData = {
+          ...data,
+          expectedDelivery: data.expectedDelivery ? Timestamp.fromDate(data.expectedDelivery) : undefined,
+          poNumber,
+          status: 'draft' as const,
+          orderedBy: ctx.userId,
+        };
+        ctx.set(ref, docData);
+        return { id: ref.id, ...docData } as PurchaseOrder;
+      },
+      audit: {
+        action: 'PO_CREATED',
+        resource: COLLECTIONS.PURCHASE_ORDERS,
+        resourceId: (r) => r.id,
+        metadata: { poNumber, data },
+      },
     });
-    await AuditService.log({
-      action: 'PO_CREATED',
-      resource: COLLECTIONS.PURCHASE_ORDERS,
-      resourceId: result.id,
-      userId,
-      userEmail,
-      details: { poNumber, data },
-    });
-    return result;
   }
 
   async createPurchaseOrderFromRequisition(
     requisitionId: string,
     supplierId: string,
-    userId: string,
-    userEmail: string,
     expectedDelivery?: Date,
     notes?: string,
   ): Promise<PurchaseOrder> {
     const req = await this.requisitions.getById(requisitionId);
     if (!req) throw new Error('Requisition not found');
     if (req.status !== 'approved') throw new Error('Only approved requisitions can be converted to PO');
+
+    await AuthorizationService.requirePermission('procurement:write');
 
     const items = req.items.map((item) => ({
       productId: item.productId,
@@ -271,130 +297,148 @@ export class ProcurementService {
     const total = subtotal;
     const poNumber = `PO-${Date.now()}`;
 
-    const result = await this.purchaseOrders.create({
-      supplierId,
-      requisitionId,
-      items,
-      subtotal,
-      tax: 0,
-      total,
-      poNumber,
-      status: 'draft',
-      orderedBy: userId,
-      expectedDelivery: expectedDelivery ? Timestamp.fromDate(expectedDelivery) : undefined,
-      notes,
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = doc(ctx.collectionRef(COLLECTIONS.PURCHASE_ORDERS));
+        const docData = {
+          supplierId,
+          requisitionId,
+          items,
+          subtotal,
+          tax: 0,
+          total,
+          poNumber,
+          status: 'draft' as const,
+          orderedBy: ctx.userId,
+          expectedDelivery: expectedDelivery ? Timestamp.fromDate(expectedDelivery) : undefined,
+          notes,
+        };
+        ctx.set(ref, docData);
+        return { id: ref.id, ...docData } as PurchaseOrder;
+      },
+      audit: {
+        action: 'PO_CREATED',
+        resource: COLLECTIONS.PURCHASE_ORDERS,
+        resourceId: (r) => r.id,
+        metadata: { poNumber, sourceRequisition: requisitionId },
+      },
     });
-    await AuditService.log({
-      action: 'PO_CREATED',
-      resource: COLLECTIONS.PURCHASE_ORDERS,
-      resourceId: result.id,
-      userId,
-      userEmail,
-      details: { poNumber, sourceRequisition: requisitionId },
-    });
-    return result;
   }
 
-  async approvePurchaseOrder(
-    id: string,
-    userId: string,
-    userEmail: string,
-  ): Promise<void> {
+  async approvePurchaseOrder(id: string): Promise<void> {
     const po = await this.purchaseOrders.getById(id);
     if (!po) throw new Error('Purchase order not found');
-    if (po.status !== 'draft') throw new Error('Only draft purchase orders can be approved');
 
-    await this.purchaseOrders.update(id, {
-      status: 'approved',
-      approvedBy: userId,
-      approvedAt: Timestamp.now(),
-    });
-    await AuditService.log({
-      action: 'PO_APPROVED',
-      resource: COLLECTIONS.PURCHASE_ORDERS,
-      resourceId: id,
-      userId,
-      userEmail,
-      details: { poNumber: po.poNumber },
+    const authCtx = await AuthorizationService.requirePermission('procurement:approve');
+    if (po.orderedBy === authCtx.userId) {
+      throw new Error('Cannot approve your own purchase order');
+    }
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PURCHASE_ORDERS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Purchase order not found');
+        if (data.status !== 'draft') throw new Error('Only draft purchase orders can be approved');
+
+        ctx.update(ref, {
+          status: 'approved',
+          approvedBy: ctx.userId,
+          approvedAt: Timestamp.now(),
+        });
+      },
+      audit: {
+        action: 'PO_APPROVED',
+        resource: COLLECTIONS.PURCHASE_ORDERS,
+        resourceId: id,
+        metadata: { poNumber: po.poNumber },
+      },
     });
   }
 
-  async sendPurchaseOrder(
-    id: string,
-    userId: string,
-    userEmail: string,
-  ): Promise<void> {
+  async sendPurchaseOrder(id: string): Promise<void> {
     const po = await this.purchaseOrders.getById(id);
     if (!po) throw new Error('Purchase order not found');
-    if (po.status !== 'approved') throw new Error('Only approved purchase orders can be sent');
 
-    await this.purchaseOrders.update(id, {
-      status: 'sent',
-      sentAt: Timestamp.now(),
-    });
-    await AuditService.log({
-      action: 'PO_SENT',
-      resource: COLLECTIONS.PURCHASE_ORDERS,
-      resourceId: id,
-      userId,
-      userEmail,
-      details: { poNumber: po.poNumber },
+    await AuthorizationService.requirePermission('procurement:write');
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PURCHASE_ORDERS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Purchase order not found');
+        if (data.status !== 'approved') throw new Error('Only approved purchase orders can be sent');
+
+        ctx.update(ref, {
+          status: 'sent',
+          sentAt: Timestamp.now(),
+        });
+      },
+      audit: {
+        action: 'PO_SENT',
+        resource: COLLECTIONS.PURCHASE_ORDERS,
+        resourceId: id,
+        metadata: { poNumber: po.poNumber },
+      },
     });
   }
 
-  async cancelPurchaseOrder(
-    id: string,
-    userId: string,
-    userEmail: string,
-  ): Promise<void> {
+  async cancelPurchaseOrder(id: string): Promise<void> {
     const po = await this.purchaseOrders.getById(id);
     if (!po) throw new Error('Purchase order not found');
     if (po.status === 'completed' || po.status === 'cancelled') {
       throw new Error('Cannot cancel a completed or already cancelled purchase order');
     }
 
-    await this.purchaseOrders.update(id, { status: 'cancelled' });
-    await AuditService.log({
-      action: 'PO_CANCELLED',
-      resource: COLLECTIONS.PURCHASE_ORDERS,
-      resourceId: id,
-      userId,
-      userEmail,
-      details: { poNumber: po.poNumber },
+    await AuthorizationService.requirePermission('procurement:write');
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PURCHASE_ORDERS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Purchase order not found');
+
+        ctx.update(ref, { status: 'cancelled' });
+      },
+      audit: {
+        action: 'PO_CANCELLED',
+        resource: COLLECTIONS.PURCHASE_ORDERS,
+        resourceId: id,
+        metadata: { poNumber: po.poNumber },
+      },
     });
   }
 
-  async createGoodsReceipt(
-    data: GoodsReceiptCreate,
-    userId: string,
-    userEmail: string,
-  ): Promise<GoodsReceipt> {
+  async createGoodsReceipt(data: GoodsReceiptCreate): Promise<GoodsReceipt> {
     const po = await this.purchaseOrders.getById(data.purchaseOrderId);
     if (!po) throw new Error('Purchase order not found');
+    if (po.status !== 'sent' && po.status !== 'partially_received') {
+      throw new Error('Goods receipt can only be created against a sent purchase order');
+    }
+
+    await AuthorizationService.requirePermission('procurement:write');
 
     const grNumber = `GR-${Date.now()}`;
-    const result = await this.goodsReceipts.create({
-      ...data,
-      grNumber,
-      status: 'draft',
-      receivedBy: userId,
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = doc(ctx.collectionRef(COLLECTIONS.GOODS_RECEIPTS));
+        const docData = { ...data, grNumber, status: 'draft' as const, receivedBy: ctx.userId };
+        ctx.set(ref, docData);
+        return { id: ref.id, ...docData } as GoodsReceipt;
+      },
+      audit: {
+        action: 'GOODS_RECEIPT_CREATED',
+        resource: COLLECTIONS.GOODS_RECEIPTS,
+        resourceId: (r) => r.id,
+        metadata: { grNumber, purchaseOrderId: data.purchaseOrderId },
+      },
     });
-    await AuditService.log({
-      action: 'GOODS_RECEIPT_CREATED',
-      resource: COLLECTIONS.GOODS_RECEIPTS,
-      resourceId: result.id,
-      userId,
-      userEmail,
-      details: { grNumber, purchaseOrderId: data.purchaseOrderId },
-    });
-    return result;
   }
 
-  async postGoodsReceipt(
-    id: string,
-    userId: string,
-    userEmail: string,
-  ): Promise<void> {
+  async postGoodsReceipt(id: string): Promise<void> {
     const gr = await this.goodsReceipts.getById(id);
     if (!gr) throw new Error('Goods receipt not found');
     if (gr.status !== 'draft') throw new Error('Only draft goods receipts can be posted');
@@ -402,73 +446,87 @@ export class ProcurementService {
     const po = await this.purchaseOrders.getById(gr.purchaseOrderId);
     if (!po) throw new Error('Associated purchase order not found');
 
-    for (const item of gr.items) {
-      await inventoryService.createMovement({
-        productId: item.productId,
-        warehouseId: gr.warehouseId,
-        movementType: 'in',
-        quantity: item.quantity,
-        referenceType: 'goods_receipt',
-        referenceId: id,
-        notes: `Goods receipt ${gr.grNumber} for PO ${po.poNumber}`,
-      }, userId, userEmail);
+    await AuthorizationService.requirePermission('procurement:write');
 
-      await inventoryService.updateStockQuantity(
-        item.productId,
-        gr.warehouseId,
-        item.quantity,
-        item.productName,
-        item.productCode,
-      );
-    }
+    const preFetched = await Promise.all(
+      gr.items.map(async (item) => {
+        const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(item.productId, gr.warehouseId);
+        return { ...item, stockLevelId };
+      }),
+    );
 
-    const receivedTotal = gr.items.reduce((s, i) => s + i.quantity, 0);
-    const orderedTotal = po.items.reduce((s, i) => s + i.quantity, 0);
-    const allReceived = receivedTotal >= orderedTotal;
-    const newPoStatus = allReceived ? 'completed' : 'partially_received';
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        for (const item of preFetched) {
+          await InventoryTransactionService.ensureAndUpdateStock(
+            ctx, item.stockLevelId, item.productId, gr.warehouseId,
+            item.quantity, item.productName, item.productCode,
+          );
 
-    await this.purchaseOrders.update(gr.purchaseOrderId, {
-      status: newPoStatus,
-    });
+          InventoryTransactionService.createMovement(ctx, {
+            productId: item.productId,
+            warehouseId: gr.warehouseId,
+            movementType: 'in',
+            quantity: item.quantity,
+            referenceType: 'goods_receipt',
+            referenceId: id,
+            notes: `Goods receipt ${gr.grNumber} for PO ${po.poNumber}`,
+          });
+        }
 
-    await this.goodsReceipts.update(id, {
-      status: 'posted',
-      postedAt: Timestamp.now(),
-    });
+        const receivedByProduct = new Map<string, number>();
+        for (const item of gr.items) {
+          receivedByProduct.set(item.productId, (receivedByProduct.get(item.productId) ?? 0) + item.quantity);
+        }
+        const orderedByProduct = new Map<string, number>();
+        for (const item of po.items) {
+          orderedByProduct.set(item.productId, (orderedByProduct.get(item.productId) ?? 0) + item.quantity);
+        }
+        const allProductsReceived = [...orderedByProduct.entries()].every(
+          ([productId, orderedQty]) => (receivedByProduct.get(productId) ?? 0) >= orderedQty,
+        );
+        const newPoStatus = allProductsReceived ? 'completed' : 'partially_received';
 
-    await AuditService.log({
-      action: 'GOODS_RECEIPT_POSTED',
-      resource: COLLECTIONS.GOODS_RECEIPTS,
-      resourceId: id,
-      userId,
-      userEmail,
-      details: {
-        grNumber: gr.grNumber,
-        purchaseOrderId: gr.purchaseOrderId,
-        items: gr.items,
-        inventoryUpdated: true,
+        ctx.update(ctx.docRef(COLLECTIONS.PURCHASE_ORDERS, gr.purchaseOrderId), { status: newPoStatus });
+        ctx.update(ctx.docRef(COLLECTIONS.GOODS_RECEIPTS, id), { status: 'posted', postedAt: Timestamp.now() });
+      },
+      audit: {
+        action: 'GOODS_RECEIPT_POSTED',
+        resource: COLLECTIONS.GOODS_RECEIPTS,
+        resourceId: id,
+        metadata: {
+          grNumber: gr.grNumber,
+          purchaseOrderId: gr.purchaseOrderId,
+          items: gr.items,
+          inventoryUpdated: true,
+        },
       },
     });
   }
 
-  async cancelGoodsReceipt(
-    id: string,
-    userId: string,
-    userEmail: string,
-  ): Promise<void> {
+  async cancelGoodsReceipt(id: string): Promise<void> {
     const gr = await this.goodsReceipts.getById(id);
     if (!gr) throw new Error('Goods receipt not found');
     if (gr.status === 'posted') throw new Error('Cannot cancel a posted goods receipt');
     if (gr.status === 'cancelled') throw new Error('Goods receipt is already cancelled');
 
-    await this.goodsReceipts.update(id, { status: 'cancelled' });
-    await AuditService.log({
-      action: 'GOODS_RECEIPT_CANCELLED',
-      resource: COLLECTIONS.GOODS_RECEIPTS,
-      resourceId: id,
-      userId,
-      userEmail,
-      details: { grNumber: gr.grNumber },
+    await AuthorizationService.requirePermission('procurement:write');
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.GOODS_RECEIPTS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Goods receipt not found');
+
+        ctx.update(ref, { status: 'cancelled' });
+      },
+      audit: {
+        action: 'GOODS_RECEIPT_CANCELLED',
+        resource: COLLECTIONS.GOODS_RECEIPTS,
+        resourceId: id,
+        metadata: { grNumber: gr.grNumber },
+      },
     });
   }
 }
