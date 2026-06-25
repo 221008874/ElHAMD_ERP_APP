@@ -1,0 +1,129 @@
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useChangePassword } from '../hooks/useSettings';
+import { changePasswordSchema, type ChangePasswordFormData } from '../schemas';
+
+export default function ChangePasswordPage() {
+  const changePassword = useChangePassword();
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isDirty, isValid },
+    reset,
+  } = useForm<ChangePasswordFormData>({
+    resolver: zodResolver(changePasswordSchema),
+    defaultValues: {
+      currentPassword: '',
+      newPassword: '',
+      confirmPassword: '',
+    },
+  });
+
+  const onSubmit = async (data: ChangePasswordFormData) => {
+    try {
+      await changePassword.mutateAsync({
+        currentPassword: data.currentPassword,
+        newPassword: data.newPassword,
+      });
+      reset();
+    } catch {
+      // error handled by mutation state
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">Change Password</h1>
+        <p className="mt-1 text-sm text-muted-foreground">Update your account password</p>
+      </div>
+
+      <div className="rounded-lg border bg-card">
+        <div className="p-6">
+          <h2 className="text-lg font-semibold">Password</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Enter your current password and a new password
+          </p>
+
+          {changePassword.isSuccess && (
+            <div className="mt-4 rounded-md bg-primary/10 p-3 text-sm text-primary">
+              Password updated successfully.
+            </div>
+          )}
+
+          {changePassword.isError && (
+            <div className="mt-4 rounded-md bg-destructive/15 p-3 text-sm text-destructive">
+              {changePassword.error instanceof Error ? changePassword.error.message : 'Failed to update password.'}
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4">
+            <div className="space-y-2">
+              <label htmlFor="currentPassword" className="text-sm font-medium leading-none">
+                Current Password
+              </label>
+              <input
+                id="currentPassword"
+                type="password"
+                {...register('currentPassword')}
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+              />
+              {errors.currentPassword && (
+                <p className="text-sm text-destructive">{errors.currentPassword.message}</p>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <label htmlFor="newPassword" className="text-sm font-medium leading-none">
+                New Password
+              </label>
+              <input
+                id="newPassword"
+                type="password"
+                {...register('newPassword')}
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+              />
+              {errors.newPassword && (
+                <p className="text-sm text-destructive">{errors.newPassword.message}</p>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <label htmlFor="confirmPassword" className="text-sm font-medium leading-none">
+                Confirm New Password
+              </label>
+              <input
+                id="confirmPassword"
+                type="password"
+                {...register('confirmPassword')}
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+              />
+              {errors.confirmPassword && (
+                <p className="text-sm text-destructive">{errors.confirmPassword.message}</p>
+              )}
+            </div>
+
+            <div className="flex gap-3">
+              <button
+                type="submit"
+                disabled={changePassword.isPending || !isDirty || !isValid}
+                className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground ring-offset-background transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+              >
+                {changePassword.isPending ? 'Updating...' : 'Update Password'}
+              </button>
+              <button
+                type="button"
+                onClick={() => reset()}
+                disabled={changePassword.isPending || !isDirty}
+                className="inline-flex h-9 items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium ring-offset-background transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+              >
+                Reset
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}

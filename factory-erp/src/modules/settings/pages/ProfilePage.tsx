@@ -1,0 +1,148 @@
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useAuthStore } from '../../../stores/authStore';
+import { useUpdateProfile } from '../hooks/useSettings';
+import { profileSchema, type ProfileFormData } from '../schemas';
+
+export default function ProfilePage() {
+  const { user, isLoading: isAuthLoading } = useAuthStore();
+  const updateProfile = useUpdateProfile();
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isDirty, isValid },
+    reset,
+  } = useForm<ProfileFormData>({
+    resolver: zodResolver(profileSchema),
+    values: {
+      displayName: user?.displayName ?? '',
+      phone: user?.phone ?? '',
+    },
+  });
+
+  const onSubmit = async (data: ProfileFormData) => {
+    try {
+      await updateProfile.mutateAsync({
+        displayName: data.displayName,
+        phone: data.phone || undefined,
+      });
+      reset({ displayName: data.displayName, phone: data.phone ?? '' });
+    } catch {
+      // error handled by mutation state
+    }
+  };
+
+  if (isAuthLoading) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="rounded-md bg-destructive/15 p-4 text-sm text-destructive">
+        User not found.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">Profile</h1>
+        <p className="mt-1 text-sm text-muted-foreground">View and edit your profile information</p>
+      </div>
+
+      <div className="rounded-lg border bg-card">
+        <div className="p-6">
+          <div className="grid gap-6 sm:grid-cols-2">
+            <div className="space-y-1">
+              <label className="text-sm font-medium leading-none">Email</label>
+              <p className="text-sm text-muted-foreground">{user.email}</p>
+            </div>
+            <div className="space-y-1">
+              <label className="text-sm font-medium leading-none">Role</label>
+              <p className="text-sm text-muted-foreground">{user.roleId}</p>
+            </div>
+            <div className="space-y-1">
+              <label className="text-sm font-medium leading-none">Created</label>
+              <p className="text-sm text-muted-foreground">
+                {user.createdAt?.toDate?.().toLocaleDateString() ?? 'N/A'}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="rounded-lg border bg-card">
+        <div className="p-6">
+          <h2 className="text-lg font-semibold">Edit Profile</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Update your name and contact information</p>
+
+          {updateProfile.isSuccess && (
+            <div className="mt-4 rounded-md bg-primary/10 p-3 text-sm text-primary">
+              Profile updated successfully.
+            </div>
+          )}
+
+          {updateProfile.isError && (
+            <div className="mt-4 rounded-md bg-destructive/15 p-3 text-sm text-destructive">
+              {updateProfile.error instanceof Error ? updateProfile.error.message : 'Failed to update profile.'}
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4">
+            <div className="space-y-2">
+              <label htmlFor="displayName" className="text-sm font-medium leading-none">
+                Name
+              </label>
+              <input
+                id="displayName"
+                {...register('displayName')}
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+              />
+              {errors.displayName && (
+                <p className="text-sm text-destructive">{errors.displayName.message}</p>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <label htmlFor="phone" className="text-sm font-medium leading-none">
+                Phone
+              </label>
+              <input
+                id="phone"
+                {...register('phone')}
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+              />
+              {errors.phone && (
+                <p className="text-sm text-destructive">{errors.phone.message}</p>
+              )}
+            </div>
+
+            <div className="flex gap-3">
+              <button
+                type="submit"
+                disabled={updateProfile.isPending || !isDirty || !isValid}
+                className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground ring-offset-background transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+              >
+                {updateProfile.isPending ? 'Saving...' : 'Save Changes'}
+              </button>
+              <button
+                type="button"
+                onClick={() => reset()}
+                disabled={updateProfile.isPending || !isDirty}
+                className="inline-flex h-9 items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium ring-offset-background transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+              >
+                Reset
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}

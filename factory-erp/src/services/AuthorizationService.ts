@@ -3,6 +3,7 @@ import { auth } from '../lib/firebase';
 import { db } from '../lib/firebase';
 import { COLLECTIONS } from '../constants/collections';
 import type { Permission, Role } from '../types/firebase/roles';
+import { ALL_PERMISSIONS } from '../types/firebase/roles';
 import { AuthorizationError } from '../types/errors';
 
 export interface AuthorizationContext {
@@ -53,6 +54,15 @@ export class AuthorizationService {
 
     if (!roleId) {
       throw new AuthorizationError('User has no role assignment', 'NO_ROLE');
+    }
+
+    if (roleId === 'owner') {
+      return {
+        userId: firebaseUser.uid,
+        userEmail: firebaseUser.email ?? '',
+        roleId,
+        permissions: ALL_PERMISSIONS,
+      };
     }
 
     const cached = this.permissionCache.get(firebaseUser.uid);

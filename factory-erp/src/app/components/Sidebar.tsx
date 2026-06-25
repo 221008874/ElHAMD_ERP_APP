@@ -13,6 +13,7 @@ interface NavItem {
 
 const navItems: NavItem[] = [
   { label: 'Dashboard', to: '/dashboard', icon: 'layout-dashboard' },
+  { label: 'Users', to: '/users', icon: 'users', permission: 'users:read' },
   { label: 'Categories', to: '/master-data/categories', icon: 'folder', permission: 'categories:read' },
   { label: 'Products', to: '/master-data/products', icon: 'package', permission: 'products:read' },
   { label: 'Suppliers', to: '/master-data/suppliers', icon: 'truck', permission: 'suppliers:read' },
@@ -58,6 +59,15 @@ const navItems: NavItem[] = [
   },
   { label: 'Sales', to: '/sales', icon: 'receipt', permission: 'sales:read' },
   { label: 'Reports', to: '/reports', icon: 'bar-chart-3', permission: 'reports:read' },
+  {
+    label: 'Settings',
+    to: '/settings/profile',
+    icon: 'settings',
+    children: [
+      { label: 'Profile', to: '/settings/profile' },
+      { label: 'Change Password', to: '/settings/password' },
+    ],
+  },
 ];
 
 const iconMap: Record<string, string> = {
@@ -74,6 +84,7 @@ const iconMap: Record<string, string> = {
   'factory': 'M2 22V4l6 4v4l6-4v4l6-4v12H2zM6 14h4v4H6z',
   'receipt': 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01',
   'bar-chart-3': 'M18 20V10M12 20V4M6 20v-6',
+  'settings': 'M12 15a3 3 0 100-6 3 3 0 000 6zm0 0l.01 0M3.75 12.75l1.5-.25a8.7 8.7 0 00.36-1.5l-1.2-1a.75.75 0 01-.18-1.01l.77-1.33a.75.75 0 011.02-.28l1.2.6c.47-.28.97-.5 1.5-.65l.3-1.5a.75.75 0 01.74-.58h1.54a.75.75 0 01.74.58l.3 1.5c.53.15 1.03.37 1.5.65l1.2-.6a.75.75 0 011.02.28l.77 1.33a.75.75 0 01-.18 1.01l-1.2.99c.14.5.27 1 .36 1.5l1.5.25a.75.75 0 01.58.74v1.54a.75.75 0 01-.58.74l-1.5.25a8.7 8.7 0 01-.36 1.5l1.2 1a.75.75 0 01.18 1.01l-.77 1.33a.75.75 0 01-1.02.28l-1.2-.6c-.47.28-.97.5-1.5.65l-.3 1.5a.75.75 0 01-.74.58H8.83a.75.75 0 01-.74-.58l-.3-1.5a8.7 8.7 0 01-1.5-.65l-1.2.6a.75.75 0 01-1.02-.28l-.77-1.33a.75.75 0 01.18-1.01l1.2-.99c-.14-.5-.27-1-.36-1.5l-1.5-.25a.75.75 0 01-.58-.74v-1.54a.75.75 0 01.58-.74z',
   'chevron-down': 'M19 9l-7 7-7-7',
 };
 
@@ -85,6 +96,7 @@ export function Sidebar() {
       ...(location.pathname.startsWith('/inventory') ? { Inventory: true } : {}),
       ...(location.pathname.startsWith('/procurement') ? { Procurement: true } : {}),
       ...(location.pathname.startsWith('/production') ? { Production: true } : {}),
+      ...(location.pathname.startsWith('/settings') ? { Settings: true } : {}),
     }),
   );
 

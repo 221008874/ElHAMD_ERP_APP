@@ -20,7 +20,7 @@ if (import.meta.env.DEV) {
   const emulatorHost = 'localhost';
   if (import.meta.env.VITE_USE_EMULATORS === 'true') {
     connectAuthEmulator(auth, `http://${emulatorHost}:9099`);
-    connectFirestoreEmulator(db, emulatorHost, 8080);
+    connectFirestoreEmulator(db, emulatorHost, 8081);
   }
 }
 

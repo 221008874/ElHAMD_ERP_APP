@@ -17,15 +17,15 @@ service cloud.firestore {
     }
 
     function hasPerm(perm) {
-      return isAuth() && roleDoc() != null && roleDoc().permissions.hasAny([perm]);
+      return isAuth() && (roleId() == 'owner' || (roleDoc() != null && roleDoc().permissions.hasAny([perm])));
     }
 
     function hasAnyPerm(perms) {
-      return isAuth() && roleDoc() != null && roleDoc().permissions.hasAny(perms);
+      return isAuth() && (roleId() == 'owner' || (roleDoc() != null && roleDoc().permissions.hasAny(perms)));
     }
 
     function hasAllPerms(perms) {
-      return isAuth() && roleDoc() != null && roleDoc().permissions.hasAll(perms);
+      return isAuth() && (roleId() == 'owner' || (roleDoc() != null && roleDoc().permissions.hasAll(perms)));
     }
 
     function isOwner(userIdField) {

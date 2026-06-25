@@ -48,19 +48,22 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   setError: (error) => set({ error }),
 
   hasPermission: (permission) => {
-    const { role } = get();
+    const { user, role } = get();
+    if (user?.roleId === 'owner') return true;
     if (!role) return false;
     return role.permissions.includes(permission);
   },
 
   hasAnyPermission: (permissions) => {
-    const { role } = get();
+    const { user, role } = get();
+    if (user?.roleId === 'owner') return true;
     if (!role) return false;
     return permissions.some((p) => role.permissions.includes(p));
   },
 
   hasAllPermissions: (permissions) => {
-    const { role } = get();
+    const { user, role } = get();
+    if (user?.roleId === 'owner') return true;
     if (!role) return false;
     return permissions.every((p) => role.permissions.includes(p));
   },
@@ -72,8 +75,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const user = await authService.getCurrentUser();
       set({ user });
       if (user?.roleId) {
-        const role = await roleService.getById(user.roleId);
-        set({ role });
+        try {
+          const role = await roleService.getById(user.roleId);
+          set({ role });
+        } catch {
+          set({ role: null });
+        }
       }
       set({ isLoading: false });
     } catch (err) {
@@ -103,8 +110,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         set({ user });
         if (user?.roleId) {
           set({ isRoleLoading: true });
-          const role = await roleService.getById(user.roleId);
-          set({ role });
+          try {
+            const role = await roleService.getById(user.roleId);
+            set({ role });
+          } catch {
+            set({ role: null });
+          }
         }
       }
     } catch (err) {

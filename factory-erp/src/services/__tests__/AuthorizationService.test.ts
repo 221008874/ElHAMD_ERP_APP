@@ -373,6 +373,55 @@ describe('AuthorizationService', () => {
     });
   });
 
+  // ── Owner Bypass ─────────────────────────────────────────
+
+  describe('owner bypass', () => {
+    it('should return all permissions without reading Firestore', async () => {
+      testUser.setUser({ uid: 'owner-1', email: 'owner@test.com', roleId: 'owner' });
+
+      const ctx = await AuthorizationService.resolveAuthContext();
+      expect(ctx.permissions).toContain('users:write');
+      expect(ctx.permissions).toContain('settings:write');
+      expect(ctx.permissions).toContain('sales:approve');
+      expect(ctx.permissions).toContain('audit:read');
+      expect(ctx.permissions.length).toBeGreaterThan(30);
+      expect(mockFirestore.getDocCalls).toBe(0);
+    });
+
+    it('should pass requirePermission for any permission', async () => {
+      testUser.setUser({ roleId: 'owner' });
+
+      const ctx = await AuthorizationService.requirePermission('settings:write');
+      expect(ctx).toBeDefined();
+    });
+
+    it('should pass requireAnyPermission', async () => {
+      testUser.setUser({ roleId: 'owner' });
+
+      const ctx = await AuthorizationService.requireAnyPermission(['sales:write', 'settings:write']);
+      expect(ctx).toBeDefined();
+    });
+
+    it('should pass requireAllPermissions', async () => {
+      testUser.setUser({ roleId: 'owner' });
+
+      const ctx = await AuthorizationService.requireAllPermissions([
+        'users:write', 'sales:approve', 'production:approve', 'inventory:transfer',
+      ]);
+      expect(ctx).toBeDefined();
+    });
+
+    it('should bypass cache (no cache used for owner)', async () => {
+      testUser.setUser({ roleId: 'owner' });
+
+      await AuthorizationService.resolveAuthContext();
+      await AuthorizationService.resolveAuthContext();
+      await AuthorizationService.resolveAuthContext();
+
+      expect(mockFirestore.getDocCalls).toBe(0);
+    });
+  });
+
   // ── Init ──────────────────────────────────────────────────
 
   describe('init', () => {

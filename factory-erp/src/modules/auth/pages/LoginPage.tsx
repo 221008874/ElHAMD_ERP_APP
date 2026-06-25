@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import ForgotPasswordModal from '../components/ForgotPasswordModal';
 
 export default function LoginPage() {
   const { login, isLoading, error, clearError } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showResetModal, setShowResetModal] = useState(false);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -69,22 +70,18 @@ export default function LoginPage() {
           </button>
         </form>
 
-        <div className="flex items-center justify-between text-sm">
-          <Link
-            to="/auth/register"
-            className="text-primary hover:underline"
-          >
-            Create account
-          </Link>
+        <div className="flex items-center justify-center text-sm">
           <button
             type="button"
             className="text-muted-foreground hover:text-primary"
-            onClick={() => {/* reset password flow */}}
+            onClick={() => setShowResetModal(true)}
           >
             Forgot password?
           </button>
         </div>
       </div>
+
+      <ForgotPasswordModal open={showResetModal} onOpenChange={setShowResetModal} />
     </div>
   );
 }

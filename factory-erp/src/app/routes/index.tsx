@@ -8,7 +8,6 @@ import type { Permission } from '../../types/firebase/roles';
 const DashboardPage = lazy(() => import('../pages/DashboardPage'));
 const NotFoundPage = lazy(() => import('../pages/NotFoundPage'));
 const LoginPage = lazy(() => import('../../modules/auth/pages/LoginPage'));
-const RegisterPage = lazy(() => import('../../modules/auth/pages/RegisterPage'));
 const CategoriesPage = lazy(() => import('../../modules/master-data/pages/CategoriesPage'));
 const ProductsPage = lazy(() => import('../../modules/master-data/pages/ProductsPage'));
 const SuppliersPage = lazy(() => import('../../modules/master-data/pages/SuppliersPage'));
@@ -29,7 +28,10 @@ const BomsPage = lazy(() => import('../../modules/production/pages/BomsPage'));
 const ProductionOrdersPage = lazy(() => import('../../modules/production/pages/ProductionOrdersPage'));
 const SalesPage = lazy(() => import('../../modules/sales/pages/SalesPage'));
 const ReportsPage = lazy(() => import('../../modules/reports/pages/ReportsPage'));
+const ProfilePage = lazy(() => import('../../modules/settings/pages/ProfilePage'));
+const ChangePasswordPage = lazy(() => import('../../modules/settings/pages/ChangePasswordPage'));
 const DocumentsPage = lazy(() => import('../../modules/documents/pages/DocumentsPage'));
+const UsersPage = lazy(() => import('../../modules/admin/pages/UsersPage'));
 
 function LazyLoad({ children }: { children: ReactNode }) {
   return (
@@ -78,7 +80,6 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <Navigate to="/auth/login" replace /> },
       { path: 'login', element: <LoginPage /> },
-      { path: 'register', element: <RegisterPage /> },
     ],
   },
   {
@@ -141,6 +142,15 @@ export const router = createBrowserRouter([
       { path: 'sales', element: <SalesPage /> },
       { path: 'reports', element: <ReportsPage /> },
       { path: 'documents', element: <ProtectedRouteConfig requiredPermissions={['documents:read']}><DocumentsPage /></ProtectedRouteConfig> },
+      { path: 'users', element: <ProtectedRouteConfig requiredPermissions={['users:read']}><UsersPage /></ProtectedRouteConfig> },
+      {
+        path: 'settings',
+        children: [
+          { index: true, element: <Navigate to="/settings/profile" replace /> },
+          { path: 'profile', element: <ProfilePage /> },
+          { path: 'password', element: <ChangePasswordPage /> },
+        ],
+      },
     ],
   },
   {
