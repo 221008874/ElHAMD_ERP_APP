@@ -14,7 +14,10 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 
 export const auth = getAuth(app);
-export const db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+export const db = initializeFirestore(app, {
+  experimentalAutoDetectLongPolling: true,
+  experimentalLongPollingOptions: { timeoutSeconds: 5 },
+});
 
 enableIndexedDbPersistence(db).catch((err) => {
   console.warn('Firestore persistence failed:', err);
