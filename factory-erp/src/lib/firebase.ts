@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator } from 'firebase/auth';
-import { initializeFirestore, connectFirestoreEmulator } from 'firebase/firestore';
+import { initializeFirestore, connectFirestoreEmulator, enableIndexedDbPersistence } from 'firebase/firestore';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -15,9 +15,11 @@ const app = initializeApp(firebaseConfig);
 
 export const auth = getAuth(app);
 export const db = initializeFirestore(app, {
+  experimentalForceLongPolling: false,
   experimentalAutoDetectLongPolling: true,
-  cacheSizeBytes: 10 * 1024 * 1024,
 });
+
+enableIndexedDbPersistence(db).catch(() => {});
 
 if (import.meta.env.DEV) {
   const emulatorHost = 'localhost';
