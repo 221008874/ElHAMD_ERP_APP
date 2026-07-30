@@ -15,10 +15,14 @@ interface DownloadResult {
 }
 
 async function getAuthHeaders(): Promise<Record<string, string>> {
-  const token = await auth.currentUser?.getIdToken();
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
+  try {
+    const token = await auth.currentUser?.getIdToken();
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+  } catch {
+    // Token unavailable (user not signed in or expired session)
   }
   return headers;
 }
@@ -49,18 +53,23 @@ export class DocumentService extends BaseEntityService<DocumentRecord> {
     const base64 = await this.fileToBase64(file);
     const content = base64.split(',')[1] ?? base64;
 
-    const response = await fetch(`${this.apiBase}/upload`, {
-      method: 'POST',
-      headers: await getAuthHeaders(),
-      body: JSON.stringify({
-        fileName: file.name,
-        mimeType: file.type,
-        content,
-        module,
-        referenceType,
-        referenceId,
-      }),
-    });
+    let response: Response;
+    try {
+      response = await fetch(`${this.apiBase}/upload`, {
+        method: 'POST',
+        headers: await getAuthHeaders(),
+        body: JSON.stringify({
+          fileName: file.name,
+          mimeType: file.type,
+          content,
+          module,
+          referenceType,
+          referenceId,
+        }),
+      });
+    } catch (err) {
+      throw new Error(err instanceof Error ? err.message : 'Network error during upload');
+    }
 
     if (!response.ok) {
       const err = await response.json().catch(() => ({ error: response.statusText }));
@@ -98,11 +107,16 @@ export class DocumentService extends BaseEntityService<DocumentRecord> {
     const doc = await this.getById(id);
     if (!doc) throw new Error('Document not found');
 
-    const response = await fetch(`${this.apiBase}/delete`, {
-      method: 'POST',
-      headers: await getAuthHeaders(),
-      body: JSON.stringify({ repositoryPath: doc.repositoryPath }),
-    });
+    let response: Response;
+    try {
+      response = await fetch(`${this.apiBase}/delete`, {
+        method: 'POST',
+        headers: await getAuthHeaders(),
+        body: JSON.stringify({ repositoryPath: doc.repositoryPath }),
+      });
+    } catch (err) {
+      throw new Error(err instanceof Error ? err.message : 'Network error during delete');
+    }
 
     if (!response.ok) {
       const err = await response.json().catch(() => ({ error: response.statusText }));
@@ -121,21 +135,35 @@ export class DocumentService extends BaseEntityService<DocumentRecord> {
     if (!doc) throw new Error('Document not found');
 
     const params = new URLSearchParams({ path: doc.repositoryPath, name: doc.name });
-    const response = await fetch(`${this.apiBase}/download?${params}`, {
-      headers: await getAuthHeaders(),
-    });
+    let response: Response;
+    try {
+      response = await fetch(`${this.apiBase}/download?${params}`, {
+        headers: await getAuthHeaders(),
+      });
+    } catch (err) {
+      throw new Error(err instanceof Error ? err.message : 'Network error during download');
+    }
 
     if (!response.ok) {
       const err = await response.json().catch(() => ({ error: response.statusText }));
       throw new Error(err.error ?? `Download failed: ${response.statusText}`);
     }
 
-    const result: DownloadResult = await response.json();
+    let result: DownloadResult;
+    try {
+      result = await response.json();
+    } catch {
+      throw new Error('Failed to parse download response');
+    }
 
-    await this.audit('download', id, userId, userEmail, {
-      fileName: doc.name,
-      repositoryPath: doc.repositoryPath,
-    });
+    try {
+      await this.audit('download', id, userId, userEmail, {
+        fileName: doc.name,
+        repositoryPath: doc.repositoryPath,
+      });
+    } catch {
+      console.warn('Audit log failed for download');
+    }
 
     return result;
   }

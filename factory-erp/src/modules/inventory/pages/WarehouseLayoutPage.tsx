@@ -173,13 +173,13 @@ export default function WarehouseLayoutPage() {
           onClick={() => setActiveTab('zones')}
           className={`inline-flex h-9 items-center justify-center rounded-md px-4 py-2 text-sm font-medium ${activeTab === 'zones' ? 'bg-primary text-primary-foreground' : 'border border-input bg-background hover:bg-accent hover:text-accent-foreground'}`}
         >
-          المناطق ({zonesData?.data.length ?? 0})
+           المناطق ({zonesData?.data?.length ?? 0})
         </button>
         <button
           onClick={() => setActiveTab('bins')}
           className={`inline-flex h-9 items-center justify-center rounded-md px-4 py-2 text-sm font-medium ${activeTab === 'bins' ? 'bg-primary text-primary-foreground' : 'border border-input bg-background hover:bg-accent hover:text-accent-foreground'}`}
         >
-          الأرفف ({binsData?.data.length ?? 0})
+           الأرفف ({binsData?.data?.length ?? 0})
         </button>
       </div>
 
