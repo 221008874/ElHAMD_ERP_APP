@@ -30,3 +30,9 @@ test-results/
 .env
 .env.local
 .env.production
+.env*.local
+.vercel
+
+# Service account keys
+scripts/service-account.json
+scripts/fake-service-account.json
