@@ -1,0 +1,171 @@
+import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useReactTable, getCoreRowModel, type ColumnDef } from '@tanstack/react-table';
+import { useLotList, useCreateLot, useUpdateLot } from '../hooks/useInventory';
+import { useProductList } from '../../../hooks/useProducts';
+import { useWarehouseList } from '../../../hooks/useWarehouses';
+import { DataTable } from '../../../components/data-table/DataTable';
+import { TableToolbar } from '../../../components/data-table/TableToolbar';
+import { PaginationControls } from '../../../components/data-table/PaginationControls';
+import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
+import { FormDialog } from '../../../components/feedback/FormDialog';
+import { TextField } from '../../../components/forms/TextField';
+import { SelectField } from '../../../components/forms/SelectField';
+import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { useAuthStore } from '../../../stores/authStore';
+import type { StockLot } from '../../../types/firebase';
+import { format } from 'date-fns';
+
+export default function LotsPage() {
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
+  const [formOpen, setFormOpen] = useState(false);
+  const [form, setForm] = useState({
+    lotNumber: '',
+    productId: '',
+    warehouseId: '',
+    quantity: '0',
+    expiryDate: '',
+  });
+  const [formError, setFormError] = useState('');
+
+  const pageSize = 20;
+  const { hasPermission } = useAuthStore();
+  const canWrite = hasPermission('inventory:write');
+
+  const { data: listData, isLoading, error, refetch } = useLotList({
+    search: search || undefined,
+    limit: pageSize,
+    startAfterId: page > 0 ? (pageCursors[page - 1] as string) : undefined,
+  });
+
+  const { data: productsData } = useProductList({ pageSize: 500 });
+  const { data: warehousesData } = useWarehouseList({ pageSize: 500 });
+
+  const createLotMutation = useCreateLot();
+  const updateLotMutation = useUpdateLot();
+
+  useEffect(() => {
+    if (listData?.lastCursor && !isLoading) {
+      setPageCursors((prev) => ({ ...prev, [page]: listData.lastCursor }));
+    }
+  }, [listData?.lastCursor, page, isLoading]);
+
+  const handleSearch = useCallback((value: string) => {
+    setSearch(value);
+    setPage(0);
+    setPageCursors({});
+  }, []);
+
+  const handleQuarantine = async (lotId: string) => {
+    try {
+      await updateLotMutation.mutateAsync({ id: lotId, data: { status: 'quarantine', qualityStatus: 'failed' } });
+    } catch {
+      console.error('Failed to quarantine lot');
+    }
+  };
+
+  const handleCreate = async () => {
+    if (!form.lotNumber || !form.productId || !form.warehouseId) {
+      setFormError('رقم الدفعة والمنتج والمستودع مطلوبون');
+      return;
+    }
+    try {
+      await createLotMutation.mutateAsync({
+        lotNumber: form.lotNumber,
+        productId: form.productId,
+        warehouseId: form.warehouseId,
+        quantity: Number(form.quantity) || 0,
+        expiryDate: form.expiryDate ? new Date(form.expiryDate) : undefined,
+      } as any);
+      setFormOpen(false);
+      setForm({ lotNumber: '', productId: '', warehouseId: '', quantity: '0', expiryDate: '' });
+      setFormError('');
+    } catch {
+      setFormError('فشل في إنشاء الدفعة');
+    }
+  };
+
+  const productOptions = useMemo(() => (productsData?.data ?? []).map((p) => ({
+    value: p.id, label: `${p.code} - ${p.name}`,
+  })), [productsData]);
+
+  const warehouseOptions = useMemo(() => (warehousesData?.data ?? []).map((w) => ({
+    value: w.id, label: w.name,
+  })), [warehousesData]);
+
+  const columns = useMemo<ColumnDef<StockLot>[]>(() => [
+    { accessorKey: 'lotNumber', header: 'رقم الدفعة' },
+    { accessorKey: 'productName', header: 'المنتج', cell: ({ row }) => row.original.productName || row.original.productId },
+    { accessorKey: 'quantity', header: 'الكمية', cell: ({ row }) => `${row.original.quantity} ${row.original.unitOfMeasure || ''}` },
+    {
+      accessorKey: 'expiryDate', header: 'تاريخ الانتهاء',
+      cell: ({ row }) => {
+        const d = row.original.expiryDate;
+        return d ? format(new Date(d), 'dd/MM/yyyy') : 'غير متوفر';
+      },
+    },
+    { accessorKey: 'status', header: 'الحالة', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+    { accessorKey: 'qualityStatus', header: 'الجودة', cell: ({ row }) => <StatusBadge status={row.original.qualityStatus} /> },
+    {
+      id: 'actions', header: 'الإجراءات',
+      cell: ({ row }) => {
+        const lot = row.original;
+        if (lot.status !== 'active' || !canWrite) return null;
+        return (
+          <button className="text-sm text-destructive hover:underline" onClick={() => handleQuarantine(lot.id)}>
+            حجر صحي
+          </button>
+        );
+      },
+    },
+  ], [canWrite]);
+
+  const table = useReactTable({
+    data: listData?.data ?? [],
+    columns,
+    getCoreRowModel: getCoreRowModel(),
+    pageCount: listData?.hasMore ? -1 : 1,
+    manualPagination: true,
+  });
+
+  const pageCount = listData?.hasMore ? page + 2 : page + 1;
+
+  return (
+    <EntityPageLayout
+      title="إدارة الدفعات"
+      description="تتبع أرقام الدفعات لتعقب المخزون"
+      actions={canWrite ? (
+        <button onClick={() => setFormOpen(true)} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+          دفعة جديدة
+        </button>
+      ) : undefined}
+    >
+      <TableToolbar searchValue={search} onSearchChange={handleSearch} searchPlaceholder="بحث في الدفعات..." />
+      <DataTable table={table} isLoading={isLoading} error={error instanceof Error ? error : null} onRefresh={refetch} />
+      <PaginationControls
+        pageIndex={page}
+        pageCount={pageCount}
+        totalItems={-1}
+        pageSize={pageSize}
+        onPageChange={setPage}
+        onPageSizeChange={() => {}}
+      />
+
+      <FormDialog
+        open={formOpen}
+        onOpenChange={(open) => { setFormOpen(open); if (!open) setFormError(''); }}
+        title="إنشاء دفعة"
+        onSave={handleCreate}
+        isLoading={createLotMutation.isPending}
+      >
+        <TextField label="رقم الدفعة" value={form.lotNumber} onChange={(e) => setForm({ ...form, lotNumber: e.target.value })} placeholder="مثال: LOT-2026-001" />
+        <SelectField label="المنتج" options={productOptions} value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })} placeholder="اختر المنتج" />
+        <SelectField label="المستودع" options={warehouseOptions} value={form.warehouseId} onChange={(e) => setForm({ ...form, warehouseId: e.target.value })} placeholder="اختر المستودع" />
+        <TextField label="الكمية" type="number" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
+        <TextField label="تاريخ الانتهاء" type="date" value={form.expiryDate} onChange={(e) => setForm({ ...form, expiryDate: e.target.value })} />
+        {formError && <p className="text-sm text-destructive">{formError}</p>}
+      </FormDialog>
+    </EntityPageLayout>
+  );
+}

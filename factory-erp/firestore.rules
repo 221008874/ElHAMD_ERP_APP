@@ -1,0 +1,543 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Helpers ───────────────────────────────────────────────────────────────────
+
+    function isAuth() {
+      return request.auth != null;
+    }
+
+    function roleId() {
+      return request.auth.token.roleId;
+    }
+
+    function roleDoc() {
+      return get(/databases/$(database)/documents/roles/$(roleId())).data;
+    }
+
+    function hasPerm(perm) {
+      return isAuth() && (roleId() == 'owner' || (roleDoc() != null && roleDoc().permissions.hasAny([perm])));
+    }
+
+    function hasAnyPerm(perms) {
+      return isAuth() && (roleId() == 'owner' || (roleDoc() != null && roleDoc().permissions.hasAny(perms)));
+    }
+
+    function hasAllPerms(perms) {
+      return isAuth() && (roleId() == 'owner' || (roleDoc() != null && roleDoc().permissions.hasAll(perms)));
+    }
+
+    function isOwner(userIdField) {
+      return isAuth() && request.auth.uid == resource.data[userIdField];
+    }
+
+    function isOwnerRequest(userIdField) {
+      return isAuth() && request.auth.uid == request.resource.data[userIdField];
+    }
+
+    function notSelfApprove(ownerField) {
+      return request.auth.uid != resource.data[ownerField];
+    }
+
+    function prevStatus(s) {
+      return resource.data.status == s;
+    }
+
+    function newStatus(s) {
+      return request.resource.data.status == s;
+    }
+
+    function validTransition(from, to) {
+      return prevStatus(from) && newStatus(to);
+    }
+
+    // ── Roles (admin-only write, authenticated read) ─────────────────────────────
+
+    match /roles/{roleId} {
+      allow read: if isAuth();
+      allow create: if hasPerm('roles:write');
+      allow update: if hasPerm('roles:write');
+      allow delete: if hasPerm('roles:write');
+    }
+
+    // ── Users ────────────────────────────────────────────────────────────────────
+
+    match /users/{userId} {
+      allow read: if isAuth() && (hasPerm('users:read') || isOwner('firebaseUid'));
+      allow create: if hasPerm('users:write');
+      allow update: if hasPerm('users:write');
+      allow delete: if hasPerm('users:delete');
+    }
+
+    // ── Products ─────────────────────────────────────────────────────────────────
+
+    match /products/{productId} {
+      allow read: if hasPerm('products:read');
+      allow create: if hasPerm('products:write');
+      allow update: if hasPerm('products:write');
+      allow delete: if hasPerm('products:delete');
+    }
+
+    // ── Categories ───────────────────────────────────────────────────────────────
+
+    match /categories/{categoryId} {
+      allow read: if hasPerm('categories:read');
+      allow create: if hasPerm('categories:write');
+      allow update: if hasPerm('categories:write');
+      allow delete: if hasPerm('categories:write');
+    }
+
+    // ── Suppliers ────────────────────────────────────────────────────────────────
+
+    match /suppliers/{supplierId} {
+      allow read: if hasPerm('suppliers:read');
+      allow create: if hasPerm('suppliers:write');
+      allow update: if hasPerm('suppliers:write');
+      allow delete: if hasPerm('suppliers:delete');
+    }
+
+    // ── Customers ────────────────────────────────────────────────────────────────
+
+    match /customers/{customerId} {
+      allow read: if hasPerm('customers:read');
+      allow create: if hasPerm('customers:write');
+      allow update: if hasPerm('customers:write');
+      allow delete: if hasPerm('customers:delete');
+    }
+
+    // ── Warehouses ───────────────────────────────────────────────────────────────
+
+    match /warehouses/{warehouseId} {
+      allow read: if hasPerm('warehouses:read');
+      allow create: if hasPerm('warehouses:write');
+      allow update: if hasPerm('warehouses:write');
+      allow delete: if hasPerm('warehouses:write');
+    }
+
+    // ── Locations ────────────────────────────────────────────────────────────────
+
+    match /locations/{locationId} {
+      allow read: if hasPerm('locations:read');
+      allow create: if hasPerm('locations:write');
+      allow update: if hasPerm('locations:write');
+      allow delete: if hasPerm('locations:write');
+    }
+
+    // ── Stock Levels ─────────────────────────────────────────────────────────────
+
+    match /stock_levels/{levelId} {
+      allow read: if hasPerm('inventory:read');
+      allow create: if hasPerm('inventory:write');
+      allow update: if hasPerm('inventory:write');
+      allow delete: if hasPerm('inventory:write');
+    }
+
+    // ── Stock Lots (batch/lot tracking) ────────────────────────────────────────
+
+    match /stock_lots/{lotId} {
+      allow read: if hasPerm('inventory:read');
+      allow create: if hasPerm('inventory:write');
+      allow update: if hasPerm('inventory:write');
+      allow delete: if hasPerm('inventory:write');
+    }
+
+    // ── Serial Numbers ─────────────────────────────────────────────────────────
+
+    match /serial_numbers/{serialId} {
+      allow read: if hasPerm('inventory:read');
+      allow create: if hasPerm('inventory:write');
+      allow update: if hasPerm('inventory:write');
+      allow delete: if hasPerm('inventory:write');
+    }
+
+    // ── Warehouse Zones ────────────────────────────────────────────────────────
+
+    match /warehouse_zones/{zoneId} {
+      allow read: if hasPerm('warehouses:read');
+      allow create: if hasPerm('warehouses:write');
+      allow update: if hasPerm('warehouses:write');
+      allow delete: if hasPerm('warehouses:write');
+    }
+
+    // ── Warehouse Bins ─────────────────────────────────────────────────────────
+
+    match /warehouse_bins/{binId} {
+      allow read: if hasPerm('warehouses:read');
+      allow create: if hasPerm('warehouses:write');
+      allow update: if hasPerm('warehouses:write');
+      allow delete: if hasPerm('warehouses:write');
+    }
+
+    // ── Stock Movements (append-only logs) ───────────────────────────────────────
+
+    match /stock_movements/{movementId} {
+      allow read: if hasPerm('inventory:read');
+      allow create: if hasPerm('inventory:write');
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // ── Stock Transfers ──────────────────────────────────────────────────────────
+
+    match /stock_transfers/{transferId} {
+      allow read: if hasPerm('inventory:read');
+      allow create: if hasAnyPerm(['inventory:write', 'inventory:transfer']);
+
+      allow update: if hasPerm('inventory:write') && (
+        // draft → approved: cannot self-approve
+        (validTransition('draft', 'approved') && notSelfApprove('createdBy'))
+        ||
+        // approved → completed
+        validTransition('approved', 'completed')
+        ||
+        // any → cancelled (except completed)
+        (newStatus('cancelled') && !prevStatus('completed'))
+      );
+
+      allow delete: if false;
+    }
+
+    // ── Purchase Requisitions ────────────────────────────────────────────────────
+
+    match /purchase_requisitions/{reqId} {
+      allow read: if hasPerm('procurement:read');
+      allow create: if hasPerm('procurement:write');
+
+      allow update: if
+        // draft → submitted
+        (validTransition('draft', 'submitted') && hasPerm('procurement:write'))
+        ||
+        // submitted → approved (cannot self-approve)
+        (validTransition('submitted', 'approved') && hasPerm('procurement:approve') && notSelfApprove('requestedBy'))
+        ||
+        // submitted → rejected (cannot self-reject)
+        (validTransition('submitted', 'rejected') && hasPerm('procurement:approve') && notSelfApprove('requestedBy'))
+        ||
+        // draft/submitted → cancelled
+        (newStatus('cancelled') && hasPerm('procurement:write') && (prevStatus('draft') || prevStatus('submitted')))
+      ;
+
+      allow delete: if false;
+    }
+
+    // ── Purchase Orders ──────────────────────────────────────────────────────────
+
+    match /purchase_orders/{poId} {
+      allow read: if hasPerm('procurement:read');
+      allow create: if hasPerm('procurement:write');
+
+      allow update: if
+        // draft → approved (cannot self-approve)
+        (validTransition('draft', 'approved') && hasPerm('procurement:approve') && notSelfApprove('orderedBy'))
+        ||
+        // approved → sent
+        (validTransition('approved', 'sent') && hasPerm('procurement:write'))
+        ||
+        // sent → partially_received or completed (from goods receipt)
+        ((validTransition('sent', 'partially_received') || validTransition('sent', 'completed')) && hasPerm('procurement:write'))
+        ||
+        // approved/sent → completed (from goods receipt)
+        (validTransition('approved', 'completed') && hasPerm('procurement:write'))
+        ||
+        // draft/approved/sent → cancelled
+        (newStatus('cancelled') && hasPerm('procurement:write') && (prevStatus('draft') || prevStatus('approved') || prevStatus('sent')))
+      ;
+
+      allow delete: if false;
+    }
+
+    // ── Goods Receipts ───────────────────────────────────────────────────────────
+
+    match /goods_receipts/{grId} {
+      allow read: if hasPerm('procurement:read');
+      allow create: if hasPerm('procurement:write');
+
+      allow update: if hasPerm('procurement:write') && (
+        // draft → posted
+        validTransition('draft', 'posted')
+        ||
+        // draft → cancelled
+        validTransition('draft', 'cancelled')
+      );
+
+      allow delete: if false;
+    }
+
+    // ── BOMs ─────────────────────────────────────────────────────────────────────
+
+    match /boms/{bomId} {
+      allow read: if hasPerm('production:read');
+      allow create: if hasPerm('production:write');
+
+      allow update: if hasPerm('production:write') && (
+        // draft → active
+        validTransition('draft', 'active')
+        ||
+        // active → archived
+        validTransition('active', 'archived')
+        ||
+        // draft → archived
+        validTransition('draft', 'archived')
+      );
+
+      allow delete: if hasPerm('production:write');
+    }
+
+    // ── BOM Revisions ───────────────────────────────────────────────────────────
+
+    match /bom_revisions/{revisionId} {
+      allow read: if hasPerm('production:read');
+      allow create: if hasPerm('production:write');
+      allow update: if hasPerm('production:write');
+      allow delete: if false;
+    }
+
+    // ── Work Centers ────────────────────────────────────────────────────────────
+
+    match /work_centers/{workCenterId} {
+      allow read: if hasPerm('production:read');
+      allow create: if hasPerm('production:write');
+      allow update: if hasPerm('production:write');
+      allow delete: if hasPerm('production:write');
+    }
+
+    // ── Production Routings ─────────────────────────────────────────────────────
+
+    match /production_routings/{routingId} {
+      allow read: if hasPerm('production:read');
+      allow create: if hasPerm('production:write');
+
+      allow update: if hasPerm('production:write') && (
+        // draft → active
+        validTransition('draft', 'active')
+        ||
+        // active → archived
+        validTransition('active', 'archived')
+        ||
+        // draft → archived
+        validTransition('draft', 'archived')
+      );
+
+      allow delete: if hasPerm('production:write');
+    }
+
+    // ── Production Stages ───────────────────────────────────────────────────────
+
+    match /production_stages/{stageId} {
+      allow read: if hasPerm('production:read');
+      allow create: if hasPerm('production:write');
+      allow update: if hasPerm('production:write');
+      allow delete: if false;
+    }
+
+    // ── MRP Runs ────────────────────────────────────────────────────────────────
+
+    match /mrp_runs/{runId} {
+      allow read: if hasPerm('production:read');
+      allow create: if hasPerm('production:write');
+      allow update: if hasPerm('production:write');
+      allow delete: if false;
+    }
+
+    // ── MRP Results ─────────────────────────────────────────────────────────────
+
+    match /mrp_results/{resultId} {
+      allow read: if hasPerm('production:read');
+      allow create: if hasPerm('production:write');
+      allow update: if hasPerm('production:write');
+      allow delete: if false;
+    }
+
+    // ── MRP Planned Orders ──────────────────────────────────────────────────────
+
+    match /mrp_planned_orders/{orderId} {
+      allow read: if hasPerm('production:read') || hasPerm('procurement:read');
+      allow create: if hasPerm('production:write');
+      allow update: if hasPerm('production:write') || hasPerm('procurement:write');
+      allow delete: if false;
+    }
+
+    // ── Quality Inspections ─────────────────────────────────────────────────────
+
+    match /quality_inspections/{inspectionId} {
+      allow read: if hasPerm('quality:read');
+      allow create: if hasPerm('quality:write');
+      allow update: if hasPerm('quality:write');
+      allow delete: if false;
+    }
+
+    // ── Non-Conformance Reports ─────────────────────────────────────────────────
+
+    match /ncrs/{ncrId} {
+      allow read: if hasPerm('quality:read');
+      allow create: if hasPerm('quality:write');
+      allow update: if hasPerm('quality:write');
+      allow delete: if false;
+    }
+
+    // ── CAPAs ───────────────────────────────────────────────────────────────────
+
+    match /capas/{capaId} {
+      allow read: if hasPerm('quality:read');
+      allow create: if hasPerm('quality:write');
+      allow update: if hasPerm('quality:write');
+      allow delete: if false;
+    }
+
+    // ── Quality Metrics ─────────────────────────────────────────────────────────
+
+    match /quality_metrics/{metricId} {
+      allow read: if hasPerm('quality:read');
+      allow create: if hasPerm('quality:write');
+      allow update: if hasPerm('quality:write');
+      allow delete: if false;
+    }
+
+    // ── Assets ──────────────────────────────────────────────────────────────────
+
+    match /assets/{assetId} {
+      allow read: if hasPerm('assets:read');
+      allow create: if hasPerm('assets:write');
+      allow update: if hasPerm('assets:write');
+      allow delete: if false;
+    }
+
+    // ── Maintenance Plans ───────────────────────────────────────────────────────
+
+    match /maintenance_plans/{planId} {
+      allow read: if hasPerm('assets:read');
+      allow create: if hasPerm('assets:write');
+      allow update: if hasPerm('assets:write');
+      allow delete: if false;
+    }
+
+    // ── Maintenance Work Orders ─────────────────────────────────────────────────
+
+    match /maintenance_work_orders/{woId} {
+      allow read: if hasPerm('assets:read');
+      allow create: if hasPerm('assets:write');
+      allow update: if hasPerm('assets:write');
+      allow delete: if false;
+    }
+
+    // ── Spare Parts ─────────────────────────────────────────────────────────────
+
+    match /spare_parts/{partId} {
+      allow read: if hasPerm('assets:read');
+      allow create: if hasPerm('assets:write');
+      allow update: if hasPerm('assets:write');
+      allow delete: if false;
+    }
+
+    // ── Spare Part Usage ────────────────────────────────────────────────────────
+
+    match /spare_part_usage/{usageId} {
+      allow read: if hasPerm('assets:read');
+      allow create: if hasPerm('assets:write');
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // ── Production Orders ────────────────────────────────────────────────────────
+
+    match /production_orders/{orderId} {
+      allow read: if hasPerm('production:read');
+      allow create: if hasPerm('production:write');
+
+      allow update: if
+        // pending → approved (cannot self-approve)
+        (validTransition('pending', 'approved') && hasPerm('production:approve') && notSelfApprove('createdBy'))
+        ||
+        // approved → processing
+        (validTransition('approved', 'processing') && hasPerm('production:write'))
+        ||
+        // processing → completed
+        (validTransition('processing', 'completed') && hasPerm('production:write'))
+        ||
+        // pending/approved/processing → cancelled
+        (newStatus('cancelled') && hasPerm('production:write') && !prevStatus('completed'))
+      ;
+
+      allow delete: if false;
+    }
+
+    // ── Quotations ───────────────────────────────────────────────────────────────
+
+    match /quotations/{qteId} {
+      allow read: if hasPerm('sales:read');
+      allow create: if hasPerm('sales:write');
+
+      allow update: if hasPerm('sales:write') && (
+        // draft → approved (when converting to order)
+        validTransition('draft', 'approved')
+        ||
+        // can update draft freely (same-status)
+        prevStatus('draft')
+      );
+
+      allow delete: if hasPerm('sales:write');
+    }
+
+    // ── Sales Orders ─────────────────────────────────────────────────────────────
+
+    match /sales_orders/{orderId} {
+      allow read: if hasPerm('sales:read');
+      allow create: if hasPerm('sales:write');
+      allow update: if hasPerm('sales:write');
+      allow delete: if false;
+    }
+
+    // ── Deliveries ───────────────────────────────────────────────────────────────
+
+    match /deliveries/{deliveryId} {
+      allow read: if hasPerm('sales:read');
+      allow create: if hasPerm('sales:write');
+
+      allow update: if hasPerm('sales:write') && (
+        // pending → completed
+        validTransition('pending', 'completed')
+        ||
+        // can update pending freely
+        prevStatus('pending')
+      );
+
+      allow delete: if false;
+    }
+
+    // ── Audit Logs (append-only, read with permission) ───────────────────────────
+
+    match /audit_logs/{logId} {
+      allow read: if hasPerm('audit:read');
+      allow create: if hasPerm('audit:read');  // written atomically by runBusinessTransaction
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // ── Documents ────────────────────────────────────────────────────────────────
+
+    match /documents/{docId} {
+      allow read: if hasPerm('documents:read');
+      allow create: if hasPerm('documents:write');
+      allow update: if hasPerm('documents:write');
+      allow delete: if hasPerm('documents:write');
+    }
+
+    // ── Notifications (users see own, admins see all) ────────────────────────────
+
+    match /notifications/{notificationId} {
+      allow read: if isAuth() && (
+        hasPerm('settings:write') || isOwner('userId')
+      );
+      allow create: if hasPerm('settings:write');
+      allow update: if isAuth() && isOwner('userId');
+      allow delete: if hasPerm('settings:write');
+    }
+
+    // ── Deny all unmatched paths ─────────────────────────────────────────────────
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,352 @@
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { productionService } from '../../../services/ProductionService';
+import { workCenterService } from '../../../services/WorkCenterService';
+import { routingService } from '../../../services/RoutingService';
+import { bomRevisionService } from '../../../services/BomRevisionService';
+import { productionStageService } from '../../../services/ProductionStageService';
+import type { ListParams } from '../../../services/ProductionService';
+import type { WorkCenterListParams, ProductionRoutingListParams, BomRevisionListParams, ProductionStageListParams } from '../../../types/firebase';
+
+export function useBomList(params: ListParams = {}) {
+  return useQuery({
+    queryKey: ['production', 'boms', 'list', params],
+    queryFn: () => productionService.listBoms(params),
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useActiveBoms() {
+  return useQuery({
+    queryKey: ['production', 'boms', 'active'],
+    queryFn: () => productionService.getActiveBoms(),
+  });
+}
+
+export function useProductionOrderList(params: ListParams = {}) {
+  return useQuery({
+    queryKey: ['production', 'orders', 'list', params],
+    queryFn: () => productionService.listProductionOrders(params),
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useOrdersByStatus(status: string) {
+  return useQuery({
+    queryKey: ['production', 'orders', 'status', status],
+    queryFn: () => productionService.getOrdersByStatus(status),
+  });
+}
+
+export function useCreateBom() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { data: Parameters<typeof productionService.createBom>[0]; userId: string; userEmail: string }) =>
+      productionService.createBom(input.data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['production', 'boms'] });
+      queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
+    },
+  });
+}
+
+export function useCreateProductionOrder() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { data: Parameters<typeof productionService.createProductionOrder>[0]; userId: string; userEmail: string }) =>
+      productionService.createProductionOrder(input.data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['production', 'orders'] });
+      queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
+    },
+  });
+}
+
+export function useActivateBom() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; userId: string; userEmail: string }) =>
+      productionService.activateBom(input.id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['production', 'boms'] });
+      queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
+    },
+  });
+}
+
+export function useArchiveBom() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; userId: string; userEmail: string }) =>
+      productionService.archiveBom(input.id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['production', 'boms'] });
+      queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
+    },
+  });
+}
+
+export function useApproveProductionOrder() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; userId: string; userEmail: string }) =>
+      productionService.approveProductionOrder(input.id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['production', 'orders'] });
+      queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
+    },
+  });
+}
+
+export function useStartProduction() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; userId: string; userEmail: string }) =>
+      productionService.startProduction(input.id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['production', 'orders'] });
+      queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
+    },
+  });
+}
+
+export function useCompleteProduction() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      id: string;
+      producedQuantity: number;
+      warehouseId: string;
+      userId: string;
+      userEmail: string;
+    }) => productionService.completeProduction(
+      input.id,
+      input.producedQuantity,
+      input.warehouseId,
+    ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['production', 'orders'] });
+      queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['stockLevels'] });
+      queryClient.invalidateQueries({ queryKey: ['stockMovements'] });
+      queryClient.invalidateQueries({ queryKey: ['inventory'] });
+    },
+  });
+}
+
+export function useCancelProductionOrder() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; userId: string; userEmail: string }) =>
+      productionService.cancelProductionOrder(input.id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['production', 'orders'] });
+      queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
+    },
+  });
+}
+
+export function useProductionDashboard() {
+  return useQuery({
+    queryKey: ['production', 'dashboard'],
+    queryFn: () => productionService.getDashboardSummary(),
+  });
+}
+
+export function useWorkCenterList(params: WorkCenterListParams = {}) {
+  return useQuery({
+    queryKey: ['production', 'workCenters', 'list', params],
+    queryFn: () => workCenterService.listWorkCenters(params),
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useWorkCenterById(id: string | null) {
+  return useQuery({
+    queryKey: ['production', 'workCenters', id],
+    queryFn: () => {
+      if (!id) return null;
+      return workCenterService.getById(id);
+    },
+    enabled: !!id,
+  });
+}
+
+export function useAvailableWorkCenters() {
+  return useQuery({
+    queryKey: ['production', 'workCenters', 'available'],
+    queryFn: () => workCenterService.getAvailableWorkCenters(),
+  });
+}
+
+export function useCreateWorkCenter() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: Parameters<typeof workCenterService.createWorkCenter>[0]) =>
+      workCenterService.createWorkCenter(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['production', 'workCenters'] });
+    },
+  });
+}
+
+export function useUpdateWorkCenter() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }: { id: string; data: Parameters<typeof workCenterService.updateWorkCenter>[1] }) =>
+      workCenterService.updateWorkCenter(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['production', 'workCenters'] });
+    },
+  });
+}
+
+export function useRoutingList(params: ProductionRoutingListParams = {}) {
+  return useQuery({
+    queryKey: ['production', 'routings', 'list', params],
+    queryFn: () => routingService.listRoutings(params),
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useRoutingById(id: string | null) {
+  return useQuery({
+    queryKey: ['production', 'routings', id],
+    queryFn: () => {
+      if (!id) return null;
+      return routingService.getById(id);
+    },
+    enabled: !!id,
+  });
+}
+
+export function useRoutingsByProduct(productId: string | null) {
+  return useQuery({
+    queryKey: ['production', 'routings', 'product', productId],
+    queryFn: () => {
+      if (!productId) return [];
+      return routingService.getRoutingsByProduct(productId);
+    },
+    enabled: !!productId,
+  });
+}
+
+export function useCreateRouting() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: Parameters<typeof routingService.createRouting>[0]) =>
+      routingService.createRouting(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['production', 'routings'] });
+    },
+  });
+}
+
+export function useUpdateRouting() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }: { id: string; data: Parameters<typeof routingService.updateRouting>[1] }) =>
+      routingService.updateRouting(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['production', 'routings'] });
+    },
+  });
+}
+
+export function useActivateRouting() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => routingService.activateRouting(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['production', 'routings'] });
+    },
+  });
+}
+
+export function useBomRevisionList(params: BomRevisionListParams = {}) {
+  return useQuery({
+    queryKey: ['production', 'bomRevisions', 'list', params],
+    queryFn: () => bomRevisionService.listRevisions(params),
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useRevisionsByBom(bomId: string | null) {
+  return useQuery({
+    queryKey: ['production', 'bomRevisions', 'bom', bomId],
+    queryFn: () => {
+      if (!bomId) return [];
+      return bomRevisionService.getRevisionsByBom(bomId);
+    },
+    enabled: !!bomId,
+  });
+}
+
+export function useCreateBomRevision() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: Parameters<typeof bomRevisionService.createRevision>[0]) =>
+      bomRevisionService.createRevision(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['production', 'bomRevisions'] });
+    },
+  });
+}
+
+export function useProductionStageList(params: ProductionStageListParams = {}) {
+  return useQuery({
+    queryKey: ['production', 'stages', 'list', params],
+    queryFn: () => productionStageService.listStages(params),
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useStagesByOrder(productionOrderId: string | null) {
+  return useQuery({
+    queryKey: ['production', 'stages', 'order', productionOrderId],
+    queryFn: () => {
+      if (!productionOrderId) return [];
+      return productionStageService.getStagesByOrder(productionOrderId);
+    },
+    enabled: !!productionOrderId,
+  });
+}
+
+export function useOrderProgress(productionOrderId: string | null) {
+  return useQuery({
+    queryKey: ['production', 'stages', 'progress', productionOrderId],
+    queryFn: () => {
+      if (!productionOrderId) return null;
+      return productionStageService.getOrderProgress(productionOrderId);
+    },
+    enabled: !!productionOrderId,
+  });
+}
+
+export function useStartStage() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, assignedTo, assignedToName, quantityStarted }: {
+      id: string;
+      assignedTo?: string;
+      assignedToName?: string;
+      quantityStarted?: number;
+    }) => productionStageService.startStage(id, assignedTo, assignedToName, quantityStarted),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['production', 'stages'] });
+    },
+  });
+}
+
+export function useCompleteStage() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, quantityCompleted, quantityScrapped }: {
+      id: string;
+      quantityCompleted: number;
+      quantityScrapped?: number;
+    }) => productionStageService.completeStage(id, quantityCompleted, quantityScrapped),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['production', 'stages'] });
+    },
+  });
+}

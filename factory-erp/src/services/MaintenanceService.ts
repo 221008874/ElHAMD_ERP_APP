@@ -1,0 +1,330 @@
+import { where, Timestamp, serverTimestamp } from 'firebase/firestore';
+import { BaseService } from './BaseService';
+import { AuthorizationService } from './AuthorizationService';
+import { runBusinessBatch } from './TransactionContext';
+import { COLLECTIONS } from '../constants/collections';
+import type {
+  MaintenancePlan,
+  MaintenancePlanCreate,
+  MaintenancePlanUpdate,
+  MaintenanceWorkOrder,
+  MaintenanceWorkOrderCreate,
+  MaintenanceWorkOrderTask,
+  MaintenanceMetrics,
+} from '../types/firebase/maintenance';
+
+export class MaintenanceService {
+  readonly plans: BaseService<MaintenancePlan>;
+  readonly workOrders: BaseService<MaintenanceWorkOrder>;
+
+  constructor() {
+    this.plans = new BaseService<MaintenancePlan>(COLLECTIONS.MAINTENANCE_PLANS);
+    this.workOrders = new BaseService<MaintenanceWorkOrder>(COLLECTIONS.MAINTENANCE_WORK_ORDERS);
+  }
+
+  // ── Plans ────────────────────────────────────────────────────────────────────
+
+  async createPlan(data: MaintenancePlanCreate): Promise<MaintenancePlan> {
+    await AuthorizationService.requirePermission('assets:write');
+
+    const planNumber = `MP-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(Date.now()).slice(-3)}`;
+
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_PLANS);
+        const docData: MaintenancePlan = {
+          ...data,
+          id: ref.id,
+          planNumber,
+          tasks: data.tasks.map((t, i) => ({ ...t, id: `task-${i + 1}` })),
+          isActive: true,
+          workOrdersGenerated: 0,
+          createdBy: ctx.userId,
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+        };
+        ctx.set(ref, docData);
+        return docData;
+      },
+      audit: {
+        action: 'create',
+        resource: COLLECTIONS.MAINTENANCE_PLANS,
+        resourceId: (r) => r.id,
+        metadata: { planNumber, assetName: data.assetName },
+      },
+    });
+  }
+
+  async updatePlan(id: string, data: MaintenancePlanUpdate): Promise<void> {
+    await AuthorizationService.requirePermission('assets:write');
+    await runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_PLANS, id);
+        ctx.update(ref, { ...data, updatedAt: serverTimestamp() });
+      },
+      audit: { action: 'update', resource: COLLECTIONS.MAINTENANCE_PLANS, resourceId: () => id },
+    });
+  }
+
+  async togglePlanActive(id: string, isActive: boolean): Promise<void> {
+    await AuthorizationService.requirePermission('assets:write');
+    await runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_PLANS, id);
+        ctx.update(ref, { isActive, updatedAt: serverTimestamp() });
+      },
+      audit: { action: isActive ? 'activate' : 'deactivate', resource: COLLECTIONS.MAINTENANCE_PLANS, resourceId: () => id },
+    });
+  }
+
+  async generateWorkOrder(planId: string): Promise<MaintenanceWorkOrder> {
+    await AuthorizationService.requirePermission('assets:write');
+
+    const plan = await this.plans.getById(planId);
+    if (!plan) throw new Error('Maintenance plan not found');
+
+    const woNumber = `WO-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(Date.now()).slice(-3)}`;
+
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_WORK_ORDERS);
+        const tasks: MaintenanceWorkOrderTask[] = plan.tasks.map((t) => ({
+          id: t.id,
+          description: t.description,
+          stepNumber: t.stepNumber,
+          isCompleted: false,
+        }));
+
+        const docData: MaintenanceWorkOrder = {
+          id: ref.id,
+          workOrderNumber: woNumber,
+          title: `${plan.maintenanceType.charAt(0).toUpperCase() + plan.maintenanceType.slice(1)} — ${plan.assetName}`,
+          maintenanceType: plan.maintenanceType,
+          priority: 'medium',
+          status: 'scheduled',
+          assetId: plan.assetId,
+          assetTag: plan.assetTag,
+          assetName: plan.assetName,
+          maintenancePlanId: planId,
+          scheduledDate: plan.nextScheduledDate ?? Timestamp.now(),
+          estimatedDurationMinutes: plan.estimatedDurationMinutes,
+          tasks,
+          assignedTo: plan.assignedTo,
+          assignedToName: plan.assignedToName,
+          partsUsed: [],
+          createdBy: ctx.userId,
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+        };
+        ctx.set(ref, docData);
+
+        // Update plan counters
+        const planRef = ctx.docRef(COLLECTIONS.MAINTENANCE_PLANS, planId);
+        ctx.update(planRef, {
+          workOrdersGenerated: plan.workOrdersGenerated + 1,
+          lastGeneratedDate: Timestamp.now(),
+          updatedAt: serverTimestamp(),
+        });
+
+        return docData;
+      },
+      audit: {
+        action: 'generate_work_order',
+        resource: COLLECTIONS.MAINTENANCE_WORK_ORDERS,
+        resourceId: (r) => r.id,
+        metadata: { planId, woNumber },
+      },
+    });
+  }
+
+  // ── Work Orders ──────────────────────────────────────────────────────────────
+
+  async createWorkOrder(data: MaintenanceWorkOrderCreate): Promise<MaintenanceWorkOrder> {
+    await AuthorizationService.requirePermission('assets:write');
+
+    const woNumber = `WO-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(Date.now()).slice(-3)}`;
+
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_WORK_ORDERS);
+        const tasks: MaintenanceWorkOrderTask[] = data.tasks.map((t, i) => ({
+          ...t,
+          id: `task-${i + 1}`,
+          isCompleted: false,
+        }));
+
+        const docData: MaintenanceWorkOrder = {
+          ...data,
+          id: ref.id,
+          workOrderNumber: woNumber,
+          status: 'scheduled',
+          tasks,
+          scheduledDate: Timestamp.fromDate(data.scheduledDate),
+          partsUsed: [],
+          createdBy: ctx.userId,
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+        };
+        ctx.set(ref, docData);
+        return docData;
+      },
+      audit: {
+        action: 'create',
+        resource: COLLECTIONS.MAINTENANCE_WORK_ORDERS,
+        resourceId: (r) => r.id,
+        metadata: { woNumber, assetName: data.assetName },
+      },
+    });
+  }
+
+  async startWorkOrder(id: string): Promise<void> {
+    await AuthorizationService.requirePermission('assets:write');
+    await runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_WORK_ORDERS, id);
+        ctx.update(ref, {
+          status: 'in_progress',
+          startedDate: Timestamp.now(),
+          updatedAt: serverTimestamp(),
+        });
+      },
+      audit: { action: 'start', resource: COLLECTIONS.MAINTENANCE_WORK_ORDERS, resourceId: () => id },
+    });
+  }
+
+  async completeWorkOrder(
+    id: string,
+    params: {
+      completionNotes?: string;
+      actualCost?: number;
+      downtimeHours?: number;
+      partsUsed?: MaintenanceWorkOrder['partsUsed'];
+      actualDurationMinutes?: number;
+    },
+  ): Promise<void> {
+    await AuthorizationService.requirePermission('assets:write');
+
+    const wo = await this.workOrders.getById(id);
+    if (!wo) throw new Error('Work order not found');
+
+    await runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_WORK_ORDERS, id);
+        ctx.update(ref, {
+          status: 'completed',
+          completedDate: Timestamp.now(),
+          completionNotes: params.completionNotes,
+          actualCost: params.actualCost,
+          downtimeHours: params.downtimeHours,
+          partsUsed: params.partsUsed ?? [],
+          actualDurationMinutes: params.actualDurationMinutes,
+          updatedAt: serverTimestamp(),
+        });
+
+        // Update asset maintenance dates
+        const assetRef = ctx.docRef(COLLECTIONS.ASSETS, wo.assetId);
+        const assetUpdate: Record<string, unknown> = { updatedAt: serverTimestamp() };
+        if (wo.maintenanceType === 'preventive') {
+          assetUpdate.lastPreventiveMaintenance = Timestamp.now();
+        } else {
+          assetUpdate.lastCorrectiveMaintenance = Timestamp.now();
+        }
+        ctx.update(assetRef, assetUpdate);
+      },
+      audit: { action: 'complete', resource: COLLECTIONS.MAINTENANCE_WORK_ORDERS, resourceId: () => id },
+    });
+  }
+
+  async cancelWorkOrder(id: string): Promise<void> {
+    await AuthorizationService.requirePermission('assets:write');
+    await runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_WORK_ORDERS, id);
+        ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
+      },
+      audit: { action: 'cancel', resource: COLLECTIONS.MAINTENANCE_WORK_ORDERS, resourceId: () => id },
+    });
+  }
+
+  async listWorkOrders(filters: {
+    status?: string;
+    maintenanceType?: string;
+    priority?: string;
+    assetId?: string;
+    assignedTo?: string;
+    limit?: number;
+  } = {}) {
+    const constraints = [];
+    if (filters.status) constraints.push(where('status', '==', filters.status));
+    if (filters.maintenanceType) constraints.push(where('maintenanceType', '==', filters.maintenanceType));
+    if (filters.priority) constraints.push(where('priority', '==', filters.priority));
+    if (filters.assetId) constraints.push(where('assetId', '==', filters.assetId));
+    if (filters.assignedTo) constraints.push(where('assignedTo', '==', filters.assignedTo));
+
+    return this.workOrders.query({
+      constraints,
+      orderByField: 'scheduledDate',
+      orderDirection: 'desc',
+      limitCount: filters.limit ?? 50,
+    });
+  }
+
+  async listPlans(filters: { assetId?: string; isActive?: boolean; limit?: number } = {}) {
+    const constraints = [];
+    if (filters.assetId) constraints.push(where('assetId', '==', filters.assetId));
+    if (filters.isActive !== undefined) constraints.push(where('isActive', '==', filters.isActive));
+
+    return this.plans.query({
+      constraints,
+      orderByField: 'planNumber',
+      orderDirection: 'asc',
+      limitCount: filters.limit ?? 50,
+    });
+  }
+
+  async getPlanById(id: string) {
+    return this.plans.getById(id);
+  }
+
+  async getWorkOrderById(id: string) {
+    return this.workOrders.getById(id);
+  }
+
+  async getMetrics(): Promise<MaintenanceMetrics> {
+    const [allAssets, openWOs, overdueWOs, completedThisMonth] = await Promise.all([
+      this.workOrders['getAll'] ? this.workOrders.getAll() : Promise.resolve([]),
+      this.workOrders.query({ constraints: [where('status', 'in', ['scheduled', 'in_progress'])], limitCount: 100 }),
+      this.workOrders.query({ constraints: [where('status', '==', 'scheduled'), where('scheduledDate', '<', Timestamp.now())], limitCount: 100 }),
+      this.workOrders.query({ constraints: [where('status', '==', 'completed')], limitCount: 100 }),
+    ]);
+
+    // Compute MTBF and MTTR from completed work orders
+    const completed = completedThisMonth;
+    const correctiveOrders = completed.filter((w) => w.maintenanceType === 'corrective' || w.maintenanceType === 'emergency');
+    const totalDowntime = correctiveOrders.reduce((sum, w) => sum + (w.downtimeHours ?? 0), 0);
+    const mttr = correctiveOrders.length > 0 ? Math.round((totalDowntime / correctiveOrders.length) * 100) / 100 : 0;
+    const mtbf = correctiveOrders.length > 0 ? Math.round((totalDowntime / correctiveOrders.length) * 8) : 0; // rough estimate
+    const availability = mtbf > 0 ? Math.round((mtbf / (mtbf + mttr)) * 10000) / 100 : 100;
+
+    // Preventive ratio
+    const preventiveOrders = completed.filter((w) => w.maintenanceType === 'preventive');
+    const preventiveRatio = completed.length > 0 ? Math.round((preventiveOrders.length / completed.length) * 100) : 0;
+
+    return {
+      totalAssets: allAssets.length,
+      activeAssets: allAssets.filter((a) => a.status === 'scheduled').length,
+      assetsInMaintenance: allAssets.filter((a) => a.status === 'in_progress').length,
+      assetsDown: allAssets.filter((a) => a.status === 'cancelled').length,
+      openWorkOrders: openWOs.length,
+      overdueWorkOrders: overdueWOs.length,
+      completedThisMonth: completed.length,
+      mtbf,
+      mttr,
+      availability,
+      monthlyCost: completed.reduce((sum, w) => sum + (w.actualCost ?? 0), 0),
+      preventiveRatio,
+    };
+  }
+}
+
+export const maintenanceService = new MaintenanceService();

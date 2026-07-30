@@ -1,0 +1,13 @@
+import { z } from 'zod';
+
+export const productFormSchema = z.object({
+  code: z.string().min(1, 'الكود مطلوب'),
+  name: z.string().min(1, 'الاسم مطلوب'),
+  categoryId: z.string().min(1, 'الفئة مطلوبة'),
+  unit: z.string().min(1, 'الوحدة مطلوبة'),
+  description: z.string().optional(),
+  barcode: z.string().optional(),
+  notes: z.string().optional(),
+});
+
+export type ProductFormData = z.infer<typeof productFormSchema>;

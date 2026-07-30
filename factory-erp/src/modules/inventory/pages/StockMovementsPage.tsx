@@ -1,0 +1,172 @@
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import { useReactTable, getCoreRowModel, type ColumnDef } from '@tanstack/react-table';
+import { useAuthStore } from '../../../stores/authStore';
+import { useMovementList, useCreateMovement } from '../hooks/useInventory';
+import { DataTable } from '../../../components/data-table/DataTable';
+import { TableToolbar } from '../../../components/data-table/TableToolbar';
+import { PaginationControls } from '../../../components/data-table/PaginationControls';
+import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
+import { FormDialog } from '../../../components/feedback/FormDialog';
+import { TextField } from '../../../components/forms/TextField';
+import { SelectField } from '../../../components/forms/SelectField';
+import { TextAreaField } from '../../../components/forms/TextAreaField';
+import type { StockMovement } from '../../../types/firebase/stock_movements';
+
+const movementSchema = z.object({
+  productId: z.string().min(1, 'المنتج مطلوب'),
+  warehouseId: z.string().min(1, 'المستودع مطلوب'),
+  movementType: z.enum(['in', 'out', 'adjustment', 'transfer_in', 'transfer_out']),
+  quantity: z.number().min(1, 'يجب أن تكون الكمية 1 على الأقل'),
+  referenceType: z.string().min(1, 'نوع المرجع مطلوب'),
+  referenceId: z.string().min(1, 'رقم المرجع مطلوب'),
+  notes: z.string().optional(),
+});
+
+type MovementFormData = z.infer<typeof movementSchema>;
+
+const typeOptions = [
+  { value: 'in', label: 'وارد' },
+  { value: 'out', label: 'صادر' },
+  { value: 'adjustment', label: 'تعديل' },
+  { value: 'transfer_in', label: 'تحويل وارد' },
+  { value: 'transfer_out', label: 'تحويل صادر' },
+];
+
+export default function StockMovementsPage() {
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
+  const [formOpen, setFormOpen] = useState(false);
+
+  const pageSize = 20;
+  const { user, hasPermission } = useAuthStore();
+  const canWrite = hasPermission('inventory:write');
+
+  const { data: listData, isLoading, error, refetch } = useMovementList({
+    cursor: page > 0 ? pageCursors[page - 1] : undefined,
+    pageSize,
+  });
+
+  const createMutation = useCreateMovement();
+
+  useEffect(() => {
+    if (listData?.lastCursor && !isLoading) {
+      setPageCursors((prev) => ({ ...prev, [page]: listData.lastCursor }));
+    }
+  }, [listData?.lastCursor, page, isLoading]);
+
+  const handleSearch = useCallback((value: string) => {
+    setSearch(value);
+    setPage(0);
+    setPageCursors({});
+  }, []);
+
+  const form = useForm<MovementFormData>({
+    resolver: zodResolver(movementSchema),
+    defaultValues: {
+      productId: '', warehouseId: '', movementType: 'in', quantity: 1,
+      referenceType: '', referenceId: '', notes: '',
+    },
+  });
+
+  const handleSave = useCallback(async () => {
+    const values = form.getValues();
+    await createMutation.mutateAsync({
+      data: {
+        productId: values.productId,
+        warehouseId: values.warehouseId,
+        movementType: values.movementType,
+        quantity: values.movementType === 'out' || values.movementType === 'transfer_out'
+          ? -Math.abs(values.quantity)
+          : Math.abs(values.quantity),
+        referenceType: values.referenceType,
+        referenceId: values.referenceId,
+        notes: values.notes,
+      },
+      userId: user?.id ?? '',
+      userEmail: user?.email ?? '',
+    });
+    setFormOpen(false);
+    form.reset();
+  }, [form, user, createMutation]);
+
+  const columns = useMemo<ColumnDef<StockMovement>[]>(() => [
+    {
+      id: 'movementType',
+      header: 'النوع',
+      cell: ({ row }) => (
+        <span className="capitalize">{row.original.movementType.replace(/_/g, ' ')}</span>
+      ),
+    },
+    { accessorKey: 'productId', header: 'المنتج' },
+    { accessorKey: 'warehouseId', header: 'المستودع' },
+    {
+      id: 'quantity',
+      header: 'الكمية',
+      cell: ({ row }) => {
+        const q = row.original.quantity;
+        return <span className={q > 0 ? 'text-emerald-600' : 'text-red-600'}>{q > 0 ? '+' : ''}{q}</span>;
+      },
+    },
+    { accessorKey: 'referenceType', header: 'نوع المرجع' },
+    { accessorKey: 'referenceId', header: 'رقم المرجع' },
+    { accessorKey: 'createdBy', header: 'بواسطة' },
+  ], []);
+
+  const table = useReactTable({
+    data: listData?.data ?? [],
+    columns,
+    getCoreRowModel: getCoreRowModel(),
+    pageCount: listData?.hasMore ? -1 : 1,
+    manualPagination: true,
+  });
+
+  const pageCount = listData?.hasMore ? page + 2 : page + 1;
+
+  return (
+    <EntityPageLayout
+      title="حركات المخزون"
+      description="تتبع سجل حركات المخزون"
+      actions={canWrite ? (
+        <button onClick={() => setFormOpen(true)} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+          تسجيل حركة
+        </button>
+      ) : undefined}
+    >
+      <TableToolbar searchValue={search} onSearchChange={handleSearch} searchPlaceholder="بحث في الحركات..." />
+      <DataTable table={table} isLoading={isLoading} error={error instanceof Error ? error : null} onRefresh={refetch} />
+      <PaginationControls
+        pageIndex={page}
+        pageCount={pageCount}
+        totalItems={-1}
+        pageSize={pageSize}
+        onPageChange={setPage}
+        onPageSizeChange={() => {}}
+      />
+
+      <FormDialog
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        title="تسجيل حركة مخزون"
+        onSave={handleSave}
+        isLoading={createMutation.isPending}
+      >
+        <TextField label="رقم المنتج" error={form.formState.errors.productId?.message} {...form.register('productId')} placeholder="مثال: رقم المنتج" />
+        <TextField label="رقم المستودع" error={form.formState.errors.warehouseId?.message} {...form.register('warehouseId')} placeholder="مثال: رقم المستودع" />
+        <SelectField
+          label="نوع الحركة"
+          options={typeOptions}
+          error={form.formState.errors.movementType?.message}
+          {...form.register('movementType')}
+        />
+        <TextField label="الكمية" type="number" min={1} error={form.formState.errors.quantity?.message} {...form.register('quantity', { valueAsNumber: true })} />
+        <TextField label="نوع المرجع" error={form.formState.errors.referenceType?.message} {...form.register('referenceType')} placeholder="مثال: أمر_شراء" />
+        <TextField label="رقم المرجع" error={form.formState.errors.referenceId?.message} {...form.register('referenceId')} placeholder="مثال: PO-123" />
+        <TextAreaField label="ملاحظات" error={form.formState.errors.notes?.message} {...form.register('notes')} />
+      </FormDialog>
+    </EntityPageLayout>
+  );
+}

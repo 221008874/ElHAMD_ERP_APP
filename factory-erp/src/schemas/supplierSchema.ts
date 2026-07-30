@@ -1,0 +1,24 @@
+import { z } from 'zod';
+
+const addressSchema = z.object({
+  line1: z.string().min(1, 'العنوان مطلوب'),
+  line2: z.string().optional(),
+  city: z.string().min(1, 'المدينة مطلوبة'),
+  state: z.string().optional(),
+  postalCode: z.string().optional(),
+  country: z.string().min(1, 'الدولة مطلوبة'),
+});
+
+export const supplierFormSchema = z.object({
+  code: z.string().min(1, 'الكود مطلوب'),
+  name: z.string().min(1, 'الاسم مطلوب'),
+  contactPerson: z.string().min(1, 'جهة الاتصال مطلوبة'),
+  email: z.string().email('بريد إلكتروني غير صالح').optional().or(z.literal('')),
+  phone: z.string().min(1, 'الهاتف مطلوب'),
+  address: addressSchema,
+  taxId: z.string().optional(),
+  paymentTerms: z.string().optional(),
+  notes: z.string().optional(),
+});
+
+export type SupplierFormData = z.infer<typeof supplierFormSchema>;

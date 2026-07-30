@@ -1,0 +1,525 @@
+import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { COLLECTIONS } from '../../constants/collections';
+
+const mockStore = vi.hoisted(() => ({
+  data: {} as Record<string, Record<string, Record<string, unknown>>>,
+  docCounter: 0,
+  calls: [] as string[],
+}));
+
+const mockTimestamp = new Date('2026-06-21T00:00:00Z');
+
+const mockAuthCtx = vi.hoisted(() => ({
+  userId: 'user-1',
+  userEmail: 'user@test.com',
+  roleId: 'admin',
+  permissions: ['quality:write', 'quality:read'] as any,
+}));
+
+vi.mock('../AuthorizationService', () => ({
+  AuthorizationService: {
+    requirePermission: vi.fn().mockResolvedValue(mockAuthCtx),
+    resolveAuthContext: vi.fn().mockResolvedValue(mockAuthCtx),
+  },
+}));
+
+vi.mock('firebase/firestore', () => {
+  let activeConstraints: { field: string; op: string; value: unknown }[] = [];
+
+  function genId() {
+    mockStore.docCounter++;
+    return `mock-${mockStore.docCounter}`;
+  }
+
+  function matchesConstraints(docVal: Record<string, unknown>): boolean {
+    for (const c of activeConstraints) {
+      if (c.op === '==') {
+        if (docVal[c.field] !== c.value) return false;
+      } else if (c.op === 'in') {
+        const arr = c.value as unknown[];
+        if (!arr.includes(docVal[c.field])) return false;
+      } else if (c.op === '<') {
+        if (!(docVal[c.field] < c.value)) return false;
+      } else if (c.op === '!=') {
+        if (docVal[c.field] === c.value) return false;
+      }
+    }
+    return true;
+  }
+
+  return {
+    collection: (_db: unknown, name: string) => {
+      if (!mockStore.data[name]) mockStore.data[name] = {};
+      return { id: name, col: name, collectionName: name };
+    },
+    doc: vi.fn((first: unknown, second?: string, third?: string) => {
+      if (second === undefined) {
+        const ref = first as { collectionName?: string; id: string };
+        return { col: ref.collectionName ?? ref.id, id: genId() };
+      }
+      if (third === undefined) {
+        return { col: second, id: genId() };
+      }
+      return { col: second, id: third };
+    }),
+    getDoc: vi.fn(async (ref: { col: string; id: string }) => {
+      const colData = mockStore.data[ref.col];
+      const docData = colData?.[ref.id];
+      if (!docData) return { id: ref.id, exists: () => false, data: () => undefined };
+      return { id: ref.id, exists: () => true, data: () => ({ ...docData }) };
+    }),
+    getDocs: vi.fn(async (q: unknown) => {
+      activeConstraints = [];
+      const qObj = q as Record<string, unknown>;
+      const colName = (qObj.col as string) || (qObj.collectionName as string);
+      if (qObj.constraints && Array.isArray(qObj.constraints)) {
+        activeConstraints = qObj.constraints as { field: string; op: string; value: unknown }[];
+      }
+      const colData = mockStore.data[colName];
+      if (!colData) return { docs: [], size: 0 };
+      let entries = Object.entries(colData);
+      if (activeConstraints.length > 0) {
+        entries = entries.filter(([, d]) => matchesConstraints(d as Record<string, unknown>));
+      }
+      return {
+        docs: entries.map(([id, d]) => ({
+          id,
+          data: () => {
+            const { id: _id, ...rest } = d;
+            return rest;
+          },
+        })),
+        size: entries.length,
+      };
+    }),
+    addDoc: vi.fn(async (colRef: { id: string }, data: Record<string, unknown>) => {
+      const id = genId();
+      const entry = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
+      if (!mockStore.data[colRef.id]) mockStore.data[colRef.id] = {};
+      mockStore.data[colRef.id]![id] = entry;
+      return { id, col: colRef.id };
+    }),
+    updateDoc: vi.fn(async (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+      mockStore.calls.push(`updateDoc(${ref.col}, ${ref.id})`);
+      if (mockStore.data[ref.col]?.[ref.id]) {
+        mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp };
+      }
+    }),
+    deleteDoc: vi.fn(async () => {}),
+    setDoc: vi.fn(async (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+      if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {};
+      mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
+    }),
+    query: vi.fn((colRef: { id: string }, ...constraints: unknown[]) => {
+      const parsedConstraints: { field: string; op: string; value: unknown }[] = [];
+      for (const c of constraints) {
+        if (c && typeof c === 'object' && 'field' in (c as Record<string, unknown>) && 'op' in (c as Record<string, unknown>)) {
+          parsedConstraints.push(c as { field: string; op: string; value: unknown });
+        }
+      }
+      return { col: colRef.id, collectionName: colRef.id, constraints: parsedConstraints };
+    }),
+    where: vi.fn((field: string, op: string, value: unknown) => ({ field, op, value })),
+    orderBy: vi.fn((_field: string, _dir?: string) => ({})),
+    limit: vi.fn((_n: number) => ({})),
+    startAfter: vi.fn((_cursor: unknown) => ({})),
+    serverTimestamp: vi.fn(() => mockTimestamp),
+    Timestamp: {
+      now: vi.fn(() => mockTimestamp),
+      fromDate: vi.fn((date: Date) => date),
+    },
+    writeBatch: vi.fn(() => {
+      const ops: (() => void)[] = [];
+      return {
+        set: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          ops.push(() => {
+            if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {};
+            mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
+          });
+        },
+        update: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          ops.push(() => {
+            if (mockStore.data[ref.col]?.[ref.id]) {
+              mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp };
+            }
+          });
+        },
+        delete: (ref: { col: string; id: string }) => {
+          ops.push(() => { delete mockStore.data[ref.col]?.[ref.id]; });
+        },
+        commit: async () => { ops.forEach(op => op()); },
+      };
+    }),
+  };
+});
+
+vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
+
+const { AuthorizationService } = await import('../AuthorizationService');
+const { QualityService } = await import('../QualityService');
+
+function getAuditLogs(): Record<string, unknown>[] {
+  const col = mockStore.data[COLLECTIONS.AUDIT_LOGS];
+  if (!col) return [];
+  return Object.values(col);
+}
+
+describe('QualityService', () => {
+  let service: InstanceType<typeof QualityService>;
+
+  beforeEach(() => {
+    mockStore.data = {};
+    mockStore.docCounter = 0;
+    mockStore.calls = [];
+    vi.clearAllMocks();
+    service = new QualityService();
+  });
+
+  describe('createInspection', () => {
+    it('should create an inspection in scheduled status with atomic audit', async () => {
+      const inspection = await service.createInspection({
+        inspectionType: 'incoming',
+        productId: 'prod-1',
+        productName: 'Widget',
+        productCode: 'WDG-001',
+        scheduledDate: new Date('2026-06-25'),
+        inspectedQuantity: 100,
+        checks: [{ name: 'Dimension', type: 'measurement', expected: '10mm', passed: false }],
+      } as any);
+
+      expect(inspection.status).toBe('scheduled');
+      expect(inspection.inspectionNumber).toMatch(/^QI-/);
+      expect(inspection.passedQuantity).toBe(0);
+      expect(inspection.failedQuantity).toBe(0);
+
+      const audits = getAuditLogs();
+      expect(audits).toHaveLength(1);
+      expect(audits[0]!.action).toBe('create');
+    });
+  });
+
+  describe('startInspection', () => {
+    it('should transition inspection to in_progress', async () => {
+      const inspection = await service.createInspection({
+        inspectionType: 'incoming',
+        productId: 'prod-1',
+        productName: 'Widget',
+        productCode: 'WDG-001',
+        scheduledDate: new Date('2026-06-25'),
+        inspectedQuantity: 100,
+        checks: [],
+      } as any);
+
+      await service.startInspection(inspection.id);
+
+      const updated = await service.getInspectionById(inspection.id);
+      expect(updated!.status).toBe('in_progress');
+
+      const audits = getAuditLogs();
+      expect(audits.some((a) => a.action === 'start')).toBeTruthy();
+    });
+  });
+
+  describe('completeInspection', () => {
+    it('should complete inspection with result and counts', async () => {
+      const inspection = await service.createInspection({
+        inspectionType: 'incoming',
+        productId: 'prod-1',
+        productName: 'Widget',
+        productCode: 'WDG-001',
+        scheduledDate: new Date('2026-06-25'),
+        inspectedQuantity: 100,
+        checks: [],
+      } as any);
+
+      await service.startInspection(inspection.id);
+      await service.completeInspection(
+        inspection.id,
+        'pass',
+        [{ name: 'Visual', type: 'visual', expected: 'No defects', passed: true }],
+        98,
+        1,
+        1,
+        'Passed with minor hold',
+      );
+
+      const updated = await service.getInspectionById(inspection.id);
+      expect(updated!.status).toBe('completed');
+      expect(updated!.result).toBe('pass');
+      expect(updated!.passedQuantity).toBe(98);
+      expect(updated!.failedQuantity).toBe(1);
+      expect(updated!.holdQuantity).toBe(1);
+      expect(updated!.notes).toBe('Passed with minor hold');
+
+      const audits = getAuditLogs();
+      expect(audits.some((a) => a.action === 'complete')).toBeTruthy();
+    });
+  });
+
+  describe('cancelInspection', () => {
+    it('should cancel an inspection', async () => {
+      const inspection = await service.createInspection({
+        inspectionType: 'incoming',
+        productId: 'prod-1',
+        productName: 'Widget',
+        productCode: 'WDG-001',
+        scheduledDate: new Date('2026-06-25'),
+        inspectedQuantity: 100,
+        checks: [],
+      } as any);
+
+      await service.cancelInspection(inspection.id);
+
+      const updated = await service.getInspectionById(inspection.id);
+      expect(updated!.status).toBe('cancelled');
+    });
+  });
+
+  describe('listInspections', () => {
+    it('should filter inspections by type', async () => {
+      await service.createInspection({
+        inspectionType: 'incoming',
+        productId: 'prod-1',
+        productName: 'Widget',
+        productCode: 'WDG-001',
+        scheduledDate: new Date('2026-06-25'),
+        inspectedQuantity: 10,
+        checks: [],
+      } as any);
+      await service.createInspection({
+        inspectionType: 'final',
+        productId: 'prod-2',
+        productName: 'Gadget',
+        productCode: 'GDG-001',
+        scheduledDate: new Date('2026-06-26'),
+        inspectedQuantity: 20,
+        checks: [],
+      } as any);
+
+      const incoming = await service.listInspections({ inspectionType: 'incoming' });
+      expect(incoming).toHaveLength(1);
+      expect(incoming[0].inspectionType).toBe('incoming');
+    });
+  });
+
+  describe('createNcr', () => {
+    it('should create an NCR in open status', async () => {
+      const ncr = await service.createNcr({
+        productId: 'prod-1',
+        productName: 'Widget',
+        productCode: 'WDG-001',
+        severity: 'major',
+        source: 'incoming_inspection',
+        description: 'Dimension out of tolerance',
+        affectedQuantity: 50,
+      } as any);
+
+      expect(ncr.status).toBe('open');
+      expect(ncr.ncrNumber).toMatch(/^NCR-/);
+      expect(ncr.severity).toBe('major');
+    });
+  });
+
+  describe('investigateNcr', () => {
+    it('should set NCR to investigating with root cause', async () => {
+      const ncr = await service.createNcr({
+        productId: 'prod-1',
+        productName: 'Widget',
+        productCode: 'WDG-001',
+        severity: 'major',
+        source: 'incoming_inspection',
+        description: 'Dimension out of tolerance',
+        affectedQuantity: 50,
+      } as any);
+
+      await service.investigateNcr(ncr.id, 'Tool wear exceeded limits', 'process');
+
+      const updated = await service.getNcrById(ncr.id);
+      expect(updated!.status).toBe('investigating');
+      expect(updated!.rootCause).toBe('Tool wear exceeded limits');
+      expect(updated!.rootCauseCategory).toBe('process');
+    });
+  });
+
+  describe('dispositionNcr', () => {
+    it('should set disposition on NCR', async () => {
+      const ncr = await service.createNcr({
+        productId: 'prod-1',
+        productName: 'Widget',
+        productCode: 'WDG-001',
+        severity: 'major',
+        source: 'incoming_inspection',
+        description: 'Defect found',
+        affectedQuantity: 10,
+      } as any);
+
+      await service.dispositionNcr(ncr.id, 'rework', 'user-2', 'Rework by line 3');
+
+      const updated = await service.getNcrById(ncr.id);
+      expect(updated!.disposition).toBe('rework');
+      expect(updated!.dispositionBy).toBe('user-2');
+      expect(updated!.dispositionNotes).toBe('Rework by line 3');
+    });
+  });
+
+  describe('closeNcr', () => {
+    it('should close an NCR with optional cost', async () => {
+      const ncr = await service.createNcr({
+        productId: 'prod-1',
+        productName: 'Widget',
+        productCode: 'WDG-001',
+        severity: 'minor',
+        source: 'production',
+        description: 'Minor defect',
+        affectedQuantity: 5,
+      } as any);
+
+      await service.closeNcr(ncr.id, 250.5);
+
+      const updated = await service.getNcrById(ncr.id);
+      expect(updated!.status).toBe('closed');
+      expect(updated!.actualCost).toBe(250.5);
+    });
+  });
+
+  describe('createCapa', () => {
+    it('should create a CAPA in open status with numbered actions', async () => {
+      const capa = await service.createCapa({
+        capaType: 'corrective',
+        priority: 'high',
+        title: 'Fix tooling process',
+        description: 'Root cause identified as tool wear',
+        sourceNcrId: 'ncr-1',
+        assignedTo: 'user-2',
+        targetDate: new Date('2026-07-15'),
+        actions: [
+          { title: 'Replace tooling', assignedTo: 'user-3', dueDate: new Date('2026-07-01') },
+          { title: 'Update SOP', assignedTo: 'user-4', dueDate: new Date('2026-07-10') },
+        ],
+      } as any);
+
+      expect(capa.status).toBe('open');
+      expect(capa.capaNumber).toMatch(/^CAPA-/);
+      expect(capa.actions).toHaveLength(2);
+      expect(capa.actions[0].id).toBe('action-1');
+      expect(capa.actions[0].status).toBe('pending');
+      expect(capa.actions[1].id).toBe('action-2');
+    });
+  });
+
+  describe('completeCapaAction', () => {
+    it('should mark action completed and advance to verifying when all done', async () => {
+      const capa = await service.createCapa({
+        capaType: 'corrective',
+        priority: 'high',
+        title: 'Fix process',
+        description: 'Fix',
+        assignedTo: 'user-2',
+        targetDate: new Date('2026-07-15'),
+        actions: [
+          { title: 'Action 1', assignedTo: 'user-3', dueDate: new Date('2026-07-01') },
+        ],
+      } as any);
+
+      await service.completeCapaAction(capa.id, 'action-1', 'Done');
+
+      const updated = await service.getCapaById(capa.id);
+      expect(updated!.actions[0].status).toBe('completed');
+      expect(updated!.actions[0].completedNotes).toBe('Done');
+      expect(updated!.status).toBe('verifying');
+    });
+
+    it('should keep status open when not all actions are completed', async () => {
+      const capa = await service.createCapa({
+        capaType: 'corrective',
+        priority: 'high',
+        title: 'Fix process',
+        description: 'Fix',
+        assignedTo: 'user-2',
+        targetDate: new Date('2026-07-15'),
+        actions: [
+          { title: 'Action 1', assignedTo: 'user-3', dueDate: new Date('2026-07-01') },
+          { title: 'Action 2', assignedTo: 'user-4', dueDate: new Date('2026-07-10') },
+        ],
+      } as any);
+
+      await service.completeCapaAction(capa.id, 'action-1', 'Done');
+
+      const updated = await service.getCapaById(capa.id);
+      expect(updated!.status).toBe('open');
+      expect(updated!.actions[0].status).toBe('completed');
+      expect(updated!.actions[1].status).toBe('pending');
+    });
+  });
+
+  describe('verifyCapa', () => {
+    it('should mark effective and set effective status', async () => {
+      const capa = await service.createCapa({
+        capaType: 'corrective',
+        priority: 'high',
+        title: 'Fix',
+        description: 'Fix',
+        assignedTo: 'user-2',
+        targetDate: new Date('2026-07-15'),
+        actions: [{ title: 'Do thing', assignedTo: 'user-3', dueDate: new Date('2026-07-01') }],
+      } as any);
+
+      await service.completeCapaAction(capa.id, 'action-1', 'Done');
+      await service.verifyCapa(capa.id, 'effective', 'user-5');
+
+      const updated = await service.getCapaById(capa.id);
+      expect(updated!.status).toBe('effective');
+      expect(updated!.verificationResult).toBe('effective');
+      expect(updated!.verifiedBy).toBe('user-5');
+    });
+
+    it('should reopen when verification is not effective', async () => {
+      const capa = await service.createCapa({
+        capaType: 'corrective',
+        priority: 'high',
+        title: 'Fix',
+        description: 'Fix',
+        assignedTo: 'user-2',
+        targetDate: new Date('2026-07-15'),
+        actions: [{ title: 'Do thing', assignedTo: 'user-3', dueDate: new Date('2026-07-01') }],
+      } as any);
+
+      await service.completeCapaAction(capa.id, 'action-1', 'Done');
+      await service.verifyCapa(capa.id, 'not_effective', 'user-5');
+
+      const updated = await service.getCapaById(capa.id);
+      expect(updated!.status).toBe('open');
+    });
+  });
+
+  describe('getDashboardSummary', () => {
+    it('should return summary with counts and yield', async () => {
+      await service.createNcr({
+        productId: 'prod-1', productName: 'W', productCode: 'C',
+        severity: 'critical', source: 'production', description: 'X', affectedQuantity: 1,
+      } as any);
+
+      await service.createNcr({
+        productId: 'prod-2', productName: 'G', productCode: 'D',
+        severity: 'major', source: 'incoming', description: 'Y', affectedQuantity: 5,
+      } as any);
+
+      const summary = await service.getDashboardSummary();
+      expect(summary.openNcrs).toBe(2);
+      expect(summary.criticalNcrs).toBe(1);
+      expect(summary.ncrTrend).toHaveLength(6);
+      expect(summary.currentYield).toBe(0);
+    });
+  });
+
+  describe('permission check', () => {
+    it('should throw if user lacks quality:write', async () => {
+      vi.mocked(AuthorizationService.requirePermission).mockRejectedValueOnce(new Error('Permission denied'));
+
+      await expect(service.createInspection({
+        inspectionType: 'incoming', productId: 'p', productName: 'W', productCode: 'C',
+        scheduledDate: new Date(), inspectedQuantity: 1, checks: [],
+      } as any)).rejects.toThrow('Permission denied');
+    });
+  });
+});

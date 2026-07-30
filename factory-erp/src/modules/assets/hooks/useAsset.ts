@@ -1,0 +1,109 @@
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { assetService } from '../../../services/AssetService';
+import type { AssetStatus, AssetCategory } from '../../../types/firebase';
+
+export function useAssetList(filters: {
+  status?: AssetStatus;
+  category?: AssetCategory;
+  warehouseId?: string;
+  workCenterId?: string;
+  criticality?: number;
+  search?: string;
+  limit?: number;
+} = {}) {
+  return useQuery({
+    queryKey: ['assets', 'list', filters],
+    queryFn: () => assetService.listAssets(filters),
+  });
+}
+
+export function useAsset(id: string) {
+  return useQuery({
+    queryKey: ['assets', id],
+    queryFn: () => assetService.getAssetById(id),
+    enabled: !!id,
+  });
+}
+
+export function useCreateAsset() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: Parameters<typeof assetService.createAsset>[0]) => assetService.createAsset(data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['assets'] });
+    },
+  });
+}
+
+export function useUpdateAsset() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (params: { id: string; data: Parameters<typeof assetService.updateAsset>[1] }) =>
+      assetService.updateAsset(params.id, params.data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['assets'] });
+    },
+  });
+}
+
+export function useUpdateAssetStatus() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (params: { id: string; status: AssetStatus }) =>
+      assetService.updateAssetStatus(params.id, params.status),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['assets'] });
+    },
+  });
+}
+
+// ── Spare Parts ───────────────────────────────────────────────────────────────
+
+export function useSparePartList(filters: {
+  category?: string;
+  search?: string;
+  lowStock?: boolean;
+  linkedToAsset?: string;
+  limit?: number;
+} = {}) {
+  return useQuery({
+    queryKey: ['assets', 'spare-parts', filters],
+    queryFn: () => assetService.listSpareParts(filters),
+  });
+}
+
+export function useSparePart(id: string) {
+  return useQuery({
+    queryKey: ['assets', 'spare-parts', id],
+    queryFn: () => assetService.getSparePartById(id),
+    enabled: !!id,
+  });
+}
+
+export function useCreateSparePart() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: Parameters<typeof assetService.createSparePart>[0]) => assetService.createSparePart(data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['assets', 'spare-parts'] });
+    },
+  });
+}
+
+export function useUpdateSparePart() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (params: { id: string; data: Parameters<typeof assetService.updateSparePart>[1] }) =>
+      assetService.updateSparePart(params.id, params.data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['assets', 'spare-parts'] });
+    },
+  });
+}
+
+export function useLowStockSpareParts() {
+  return useQuery({
+    queryKey: ['assets', 'spare-parts', 'low-stock'],
+    queryFn: () => assetService.getLowStockSpareParts(),
+  });
+}

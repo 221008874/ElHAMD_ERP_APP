@@ -1,0 +1,396 @@
+import { where, doc, serverTimestamp, Timestamp, type QueryConstraint } from 'firebase/firestore';
+import { BaseService, type PaginatedResult } from './BaseService';
+import { AuthorizationService } from './AuthorizationService';
+import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
+import { InventoryTransactionService } from './InventoryTransactionService';
+import { COLLECTIONS } from '../constants/collections';
+import type { Bom, BomCreate } from '../types/firebase/boms';
+import type { ProductionOrder, ProductionOrderCreate } from '../types/firebase/production_orders';
+
+export interface ProductionDashboardSummary {
+  activeBoms: number;
+  pendingOrders: number;
+  processingOrders: number;
+  completedToday: number;
+}
+
+export interface ListParams {
+  cursor?: unknown;
+  pageSize?: number;
+  status?: string;
+}
+
+export class ProductionService {
+  readonly boms: BaseService<Bom>;
+  readonly productionOrders: BaseService<ProductionOrder>;
+
+  constructor() {
+    this.boms = new BaseService<Bom>(COLLECTIONS.BOMS);
+    this.productionOrders = new BaseService<ProductionOrder>(COLLECTIONS.PRODUCTION_ORDERS);
+  }
+
+  async getBomsByProduct(productId: string): Promise<Bom[]> {
+    return this.boms.query({
+      constraints: [where('productId', '==', productId)],
+    });
+  }
+
+  async getActiveBoms(): Promise<Bom[]> {
+    return this.boms.query({
+      constraints: [where('status', '==', 'active')],
+    });
+  }
+
+  async getOrdersByStatus(status: string): Promise<ProductionOrder[]> {
+    return this.productionOrders.query({
+      constraints: [where('status', '==', status)],
+    });
+  }
+
+  async getOrdersByProduct(productId: string): Promise<ProductionOrder[]> {
+    return this.productionOrders.query({
+      constraints: [where('productId', '==', productId)],
+    });
+  }
+
+  async createBom(data: BomCreate): Promise<Bom> {
+    await AuthorizationService.requirePermission('production:write');
+
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = doc(ctx.collectionRef(COLLECTIONS.BOMS));
+        const docData = { ...data, status: 'draft' as const };
+        ctx.set(ref, docData);
+        return { id: ref.id, ...docData } as Bom;
+      },
+      audit: {
+        action: 'create',
+        resource: COLLECTIONS.BOMS,
+        resourceId: (r) => r.id,
+        metadata: { data },
+      },
+    });
+  }
+
+  async createProductionOrder(data: ProductionOrderCreate): Promise<ProductionOrder> {
+    await AuthorizationService.requirePermission('production:write');
+
+    const orderNumber = `PO-${Date.now()}`;
+    const { startDate, ...rest } = data;
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = doc(ctx.collectionRef(COLLECTIONS.PRODUCTION_ORDERS));
+        const docData = {
+          ...rest,
+          orderNumber,
+          status: 'pending' as const,
+          producedQuantity: 0,
+          startDate: startDate ? Timestamp.fromDate(startDate) : undefined,
+          createdBy: ctx.userId,
+        };
+        ctx.set(ref, docData);
+        return { id: ref.id, ...docData } as ProductionOrder;
+      },
+      audit: {
+        action: 'create',
+        resource: COLLECTIONS.PRODUCTION_ORDERS,
+        resourceId: (r) => r.id,
+        metadata: { data },
+      },
+    });
+  }
+
+  async approveProductionOrder(id: string): Promise<void> {
+    const order = await this.productionOrders.getById(id);
+    if (!order) throw new Error('Production order not found');
+
+    const authCtx = await AuthorizationService.requirePermission('production:approve');
+    if (order.createdBy === authCtx.userId) {
+      throw new Error('Cannot approve your own production order');
+    }
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Production order not found');
+        if (data.status !== 'pending') throw new Error('Only pending orders can be approved');
+
+        ctx.update(ref, { status: 'approved' });
+      },
+      audit: {
+        action: 'APPROVED',
+        resource: COLLECTIONS.PRODUCTION_ORDERS,
+        resourceId: id,
+        metadata: { previousStatus: order.status, newStatus: 'approved' },
+      },
+    });
+  }
+
+  async startProduction(id: string): Promise<void> {
+    const order = await this.productionOrders.getById(id);
+    if (!order) throw new Error('Production order not found');
+
+    await AuthorizationService.requirePermission('production:write');
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Production order not found');
+        if (data.status !== 'approved') {
+          throw new Error('Only approved orders can be started');
+        }
+
+        ctx.update(ref, {
+          status: 'processing',
+          updatedAt: serverTimestamp(),
+          updatedBy: ctx.userId,
+        });
+      },
+      audit: {
+        action: 'STARTED',
+        resource: COLLECTIONS.PRODUCTION_ORDERS,
+        resourceId: id,
+        metadata: { previousStatus: order.status, newStatus: 'processing' },
+      },
+    });
+  }
+
+  async completeProduction(
+    id: string,
+    producedQuantity: number,
+    warehouseId: string,
+  ): Promise<void> {
+    const order = await this.productionOrders.getById(id);
+    if (!order) throw new Error('Production order not found');
+    if (order.status !== 'processing') throw new Error('Only processing orders can be completed');
+
+    const bom = await this.boms.getById(order.bomId);
+    if (!bom) throw new Error('Associated BOM not found');
+
+    await AuthorizationService.requirePermission('production:write');
+
+    const consumptionItems = bom.items.map((item) => {
+      const wasteMultiplier = 1 + ((item.wastePercentage ?? 0) / 100);
+      return { item, requiredQty: Math.round(item.quantity * producedQuantity * wasteMultiplier * 100) / 100 };
+    });
+
+    const preFetchedLevels = await Promise.all(
+      consumptionItems.map(async (ci) => {
+        const { id } = await InventoryTransactionService.resolveStockLevelId(ci.item.productId, warehouseId);
+        return { ...ci, stockLevelId: id };
+      }),
+    );
+
+    const { id: finishedStockLevelId } = await InventoryTransactionService.resolveStockLevelId(order.productId, warehouseId);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        for (const item of preFetchedLevels) {
+          const levelRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId);
+          const snap = await ctx.get(levelRef);
+          const data = snap.data();
+          if (!data) throw new Error(`Stock level not found for product ${item.item.productId}`);
+          if ((data.quantity as number) < item.requiredQty) {
+            throw new Error(
+              `Insufficient stock for ${item.item.productName}: have ${data.quantity}, need ${item.requiredQty}`,
+            );
+          }
+
+          ctx.update(levelRef, {
+            quantity: (data.quantity as number) - item.requiredQty,
+            availableQuantity: (data.availableQuantity as number) - item.requiredQty,
+          });
+
+          InventoryTransactionService.createMovement(ctx, {
+            productId: item.item.productId,
+            warehouseId,
+            movementType: 'out',
+            quantity: item.requiredQty,
+            referenceType: 'production_order',
+            referenceId: id,
+            notes: `Consumed for production order ${order.orderNumber}`,
+          });
+        }
+
+        await InventoryTransactionService.ensureAndUpdateStock(
+          ctx, finishedStockLevelId, order.productId, warehouseId, producedQuantity,
+        );
+
+        InventoryTransactionService.createMovement(ctx, {
+          productId: order.productId,
+          warehouseId,
+          movementType: 'in',
+          quantity: producedQuantity,
+          referenceType: 'production_order',
+          referenceId: id,
+          notes: `Produced from order ${order.orderNumber}`,
+        });
+
+        ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id), {
+          status: 'completed',
+          producedQuantity,
+          endDate: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          updatedBy: ctx.userId,
+        });
+      },
+      audit: {
+        action: 'PRODUCTION_COMPLETED',
+        resource: COLLECTIONS.PRODUCTION_ORDERS,
+        resourceId: id,
+        metadata: {
+          orderNumber: order.orderNumber,
+          producedQuantity,
+          warehouseId,
+          bomId: order.bomId,
+          materialConsumed: consumptionItems.map((ci) => ({
+            productId: ci.item.productId,
+            productName: ci.item.productName,
+            quantity: ci.requiredQty,
+          })),
+        },
+      },
+    });
+  }
+
+  async activateBom(id: string): Promise<void> {
+    const bom = await this.boms.getById(id);
+    if (!bom) throw new Error('BOM not found');
+
+    await AuthorizationService.requirePermission('production:write');
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.BOMS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('BOM not found');
+        if (data.status !== 'draft') throw new Error('Only draft BOMs can be activated');
+
+        const existingActive = await this.boms.query({
+          constraints: [
+            where('productId', '==', data.productId),
+            where('status', '==', 'active'),
+          ],
+          limitCount: 1,
+        });
+        if (existingActive.length > 0) {
+          throw new Error(
+            `Product already has an active BOM (${existingActive[0]!.name} v${existingActive[0]!.version}). Archive it first.`,
+          );
+        }
+
+        ctx.update(ref, { status: 'active' });
+      },
+      audit: {
+        action: 'ACTIVATED',
+        resource: COLLECTIONS.BOMS,
+        resourceId: id,
+        metadata: { previousStatus: bom.status, newStatus: 'active' },
+      },
+    });
+  }
+
+  async archiveBom(id: string): Promise<void> {
+    const bom = await this.boms.getById(id);
+    if (!bom) throw new Error('BOM not found');
+
+    await AuthorizationService.requirePermission('production:write');
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.BOMS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('BOM not found');
+        if (data.status === 'archived') throw new Error('BOM is already archived');
+
+        ctx.update(ref, { status: 'archived' });
+      },
+      audit: {
+        action: 'ARCHIVED',
+        resource: COLLECTIONS.BOMS,
+        resourceId: id,
+        metadata: { previousStatus: bom.status, newStatus: 'archived' },
+      },
+    });
+  }
+
+  async cancelProductionOrder(id: string): Promise<void> {
+    const order = await this.productionOrders.getById(id);
+    if (!order) throw new Error('Production order not found');
+    if (order.status === 'completed' || order.status === 'cancelled') {
+      throw new Error('Cannot cancel a completed or already cancelled order');
+    }
+
+    await AuthorizationService.requirePermission('production:write');
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Production order not found');
+
+        ctx.update(ref, { status: 'cancelled' });
+      },
+      audit: {
+        action: 'CANCELLED',
+        resource: COLLECTIONS.PRODUCTION_ORDERS,
+        resourceId: id,
+        metadata: { previousStatus: order.status, newStatus: 'cancelled' },
+      },
+    });
+  }
+
+  async listBoms(params: ListParams = {}): Promise<PaginatedResult<Bom>> {
+    const constraints: QueryConstraint[] = [];
+    if (params.status) {
+      constraints.push(where('status', '==', params.status));
+    }
+    return this.boms.queryPaginated({
+      constraints,
+      orderByField: 'createdAt',
+      orderDirection: 'desc',
+      limitCount: params.pageSize ?? 20,
+      cursor: params.cursor,
+    });
+  }
+
+  async listProductionOrders(params: ListParams = {}): Promise<PaginatedResult<ProductionOrder>> {
+    const constraints: QueryConstraint[] = [];
+    if (params.status) {
+      constraints.push(where('status', '==', params.status));
+    }
+    return this.productionOrders.queryPaginated({
+      constraints,
+      orderByField: 'createdAt',
+      orderDirection: 'desc',
+      limitCount: params.pageSize ?? 20,
+      cursor: params.cursor,
+    });
+  }
+
+  async getDashboardSummary(): Promise<ProductionDashboardSummary> {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const [activeBoms, pendingOrders, processingOrders, completedToday] = await Promise.all([
+      this.boms.count([where('status', '==', 'active')]),
+      this.productionOrders.count([where('status', '==', 'pending')]),
+      this.productionOrders.count([where('status', '==', 'processing')]),
+      this.productionOrders.count([
+        where('status', '==', 'completed'),
+        where('endDate', '>=', today),
+      ]),
+    ]);
+
+    return { activeBoms, pendingOrders, processingOrders, completedToday };
+  }
+}
+
+export const productionService = new ProductionService();

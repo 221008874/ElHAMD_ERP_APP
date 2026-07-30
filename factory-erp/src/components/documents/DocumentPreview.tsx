@@ -1,0 +1,79 @@
+import { useCallback } from 'react';
+
+interface DocumentPreviewProps {
+  mimeType: string;
+  content: string;
+  fileName: string;
+  onClose: () => void;
+}
+
+function getFileIcon(mimeType: string): string {
+  if (mimeType === 'application/pdf') return 'pdf';
+  if (mimeType.includes('word')) return 'docx';
+  if (mimeType.includes('sheet')) return 'xlsx';
+  if (mimeType.includes('png') || mimeType.includes('jpeg')) return 'image';
+  return 'file';
+}
+
+export function DocumentPreview({ mimeType, content, fileName, onClose }: DocumentPreviewProps) {
+  const dataUrl = `data:${mimeType};base64,${content}`;
+  const icon = getFileIcon(mimeType);
+
+  const handleBackdropClick = useCallback((e: React.MouseEvent) => {
+    if (e.target === e.currentTarget) onClose();
+  }, [onClose]);
+
+  const isImage = mimeType.startsWith('image/');
+  const isPdf = mimeType === 'application/pdf';
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      onClick={handleBackdropClick}
+    >
+      <div className="relative flex max-h-[90vh] w-full max-w-4xl flex-col rounded-lg bg-background shadow-xl">
+        <div className="flex items-center justify-between border-b px-4 py-3">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex h-6 w-6 items-center justify-center rounded bg-muted text-[10px] font-bold uppercase text-muted-foreground">
+              {icon}
+            </span>
+            <span className="text-sm font-medium truncate max-w-md">{fileName}</span>
+          </div>
+          <button
+            onClick={onClose}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+        <div className="flex-1 overflow-auto p-4">
+          {isImage ? (
+            <img
+              src={dataUrl}
+              alt={fileName}
+              className="mx-auto max-h-[70vh] rounded object-contain"
+            />
+          ) : isPdf ? (
+            <iframe
+              src={dataUrl}
+              title={fileName}
+              className="h-[70vh] w-full rounded border"
+            />
+          ) : (
+            <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
+              <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="mb-4">
+                <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+              </svg>
+              <p className="text-sm">معاينة هذا النوع من الملفات غير متاحة</p>
+              <p className="mt-1 text-xs">استخدم زر التحميل للفتح في التطبيق الأصلي</p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

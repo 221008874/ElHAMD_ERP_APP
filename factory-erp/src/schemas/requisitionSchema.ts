@@ -1,0 +1,21 @@
+import { z } from 'zod';
+
+const lineItemSchema = z.object({
+  productId: z.string().min(1, 'المنتج مطلوب'),
+  productCode: z.string().min(1, 'كود المنتج مطلوب'),
+  productName: z.string().min(1, 'اسم المنتج مطلوب'),
+  quantity: z.number().positive('يجب أن تكون الكمية أكبر من صفر'),
+  unit: z.string().min(1, 'الوحدة مطلوبة'),
+  unitPrice: z.number().min(0, 'يجب أن تكون سعر الوحدة أكبر من أو يساوي صفر'),
+  totalPrice: z.number().min(0, 'يجب أن يكون السعر الإجمالي أكبر من أو يساوي صفر'),
+  notes: z.string().optional(),
+});
+
+export const requisitionFormSchema = z.object({
+  requestedBy: z.string().min(1, 'الطالب مطلوب'),
+  department: z.string().min(1, 'القسم مطلوب'),
+  notes: z.string().optional(),
+  items: z.array(lineItemSchema).min(1, 'يجب إضافة عنصر واحد على الأقل'),
+});
+
+export type RequisitionFormData = z.infer<typeof requisitionFormSchema>;

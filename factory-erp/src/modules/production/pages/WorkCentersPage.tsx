@@ -1,0 +1,155 @@
+import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useReactTable, getCoreRowModel, type ColumnDef } from '@tanstack/react-table';
+import { useWorkCenterList, useCreateWorkCenter } from '../hooks/useProduction';
+import { DataTable } from '../../../components/data-table/DataTable';
+import { TableToolbar } from '../../../components/data-table/TableToolbar';
+import { PaginationControls } from '../../../components/data-table/PaginationControls';
+import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
+import { FormDialog } from '../../../components/feedback/FormDialog';
+import { TextField } from '../../../components/forms/TextField';
+import { SelectField } from '../../../components/forms/SelectField';
+import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { useAuthStore } from '../../../stores/authStore';
+import type { WorkCenter } from '../../../types/firebase';
+
+const capacityUnitOptions = [
+  { value: 'units/hour', label: 'وحدة/ساعة' },
+  { value: 'kg/hour', label: 'كجم/ساعة' },
+  { value: 'liters/hour', label: 'لتر/ساعة' },
+  { value: 'meters/hour', label: 'متر/ساعة' },
+  { value: 'sqm/hour', label: 'متر مربع/ساعة' },
+];
+
+export default function WorkCentersPage() {
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  const [, setPageCursors] = useState<Record<number, unknown>>({});
+  const [formOpen, setFormOpen] = useState(false);
+  const [form, setForm] = useState({
+    name: '',
+    code: '',
+    description: '',
+    capacity: '',
+    capacityUnit: 'units/hour',
+    costPerHour: '',
+    setupTimeMinutes: '',
+    efficiency: '',
+  });
+  const [formError, setFormError] = useState('');
+
+  const pageSize = 20;
+  const { hasPermission } = useAuthStore();
+  const canWrite = hasPermission('production:write');
+
+  const { data: listData, isLoading, error, refetch } = useWorkCenterList({
+    search: search || undefined,
+    limit: pageSize,
+  });
+
+  const createMutation = useCreateWorkCenter();
+
+  useEffect(() => {
+    if (listData?.lastCursor && !isLoading) {
+      setPageCursors((prev) => ({ ...prev, [page]: listData.lastCursor }));
+    }
+  }, [listData?.lastCursor, page, isLoading]);
+
+  const handleSearch = useCallback((value: string) => {
+    setSearch(value);
+    setPage(0);
+    setPageCursors({});
+  }, []);
+
+  const handleCreate = async () => {
+    if (!form.name || !form.code || !form.capacity || !form.costPerHour) {
+      setFormError('الاسم، الكود، السعة، والتكلفة في الساعة مطلوبة');
+      return;
+    }
+    try {
+      await createMutation.mutateAsync({
+        name: form.name,
+        code: form.code,
+        description: form.description || undefined,
+        capacity: Number(form.capacity),
+        capacityUnit: form.capacityUnit,
+        costPerHour: Number(form.costPerHour),
+        setupTimeMinutes: Number(form.setupTimeMinutes) || 0,
+        efficiency: Number(form.efficiency) || 100,
+      });
+      setFormOpen(false);
+      resetForm();
+    } catch {
+      setFormError('فشل في إنشاء مركز العمل');
+    }
+  };
+
+  const resetForm = () => {
+    setForm({ name: '', code: '', description: '', capacity: '', capacityUnit: 'units/hour', costPerHour: '', setupTimeMinutes: '', efficiency: '' });
+    setFormError('');
+  };
+
+  const columns = useMemo<ColumnDef<WorkCenter>[]>(() => [
+    { accessorKey: 'code', header: 'الكود' },
+    { accessorKey: 'name', header: 'الاسم' },
+    { accessorKey: 'capacity', header: 'السعة', cell: ({ row }) => `${row.original.capacity} ${row.original.capacityUnit}` },
+    { accessorKey: 'costPerHour', header: 'التكلفة/ساعة', cell: ({ row }) => `$${row.original.costPerHour.toFixed(2)}` },
+    { accessorKey: 'efficiency', header: 'الكفاءة', cell: ({ row }) => `${row.original.efficiency || 100}%` },
+    { accessorKey: 'status', header: 'الحالة', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+  ], []);
+
+  const table = useReactTable({
+    data: listData?.data ?? [],
+    columns,
+    getCoreRowModel: getCoreRowModel(),
+    pageCount: listData?.hasMore ? -1 : 1,
+    manualPagination: true,
+  });
+
+  const pageCount = listData?.hasMore ? page + 2 : page + 1;
+
+  return (
+    <EntityPageLayout
+      title="مراكز العمل"
+      description="إدارة مراكز العمل والسعات الإنتاجية"
+      actions={canWrite ? (
+        <button onClick={() => { resetForm(); setFormOpen(true); }} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+          إضافة مركز عمل
+        </button>
+      ) : undefined}
+    >
+      <TableToolbar searchValue={search} onSearchChange={handleSearch} searchPlaceholder="بحث في مراكز العمل..." />
+      <DataTable table={table} isLoading={isLoading} error={error instanceof Error ? error : null} onRefresh={refetch} />
+      <PaginationControls
+        pageIndex={page}
+        pageCount={pageCount}
+        totalItems={-1}
+        pageSize={pageSize}
+        onPageChange={setPage}
+        onPageSizeChange={() => {}}
+      />
+
+      <FormDialog
+        open={formOpen}
+        onOpenChange={(open) => { setFormOpen(open); if (!open) setFormError(''); }}
+        title="إنشاء مركز عمل"
+        onSave={handleCreate}
+        isLoading={createMutation.isPending}
+        size="lg"
+      >
+        <TextField label="الاسم" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="مثال: آلة CNC 01" />
+        <TextField label="الكود" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="مثال: WC-CNC-01" />
+        <TextField label="الوصف" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="وصف اختياري" />
+        <div className="grid grid-cols-2 gap-4">
+          <TextField label="السعة" type="number" value={form.capacity} onChange={(e) => setForm({ ...form, capacity: e.target.value })} placeholder="100" />
+          <SelectField label="وحدة السعة" options={capacityUnitOptions} value={form.capacityUnit} onChange={(e) => setForm({ ...form, capacityUnit: e.target.value })} />
+        </div>
+        <div className="grid grid-cols-3 gap-4">
+          <TextField label="التكلفة في الساعة ($)" type="number" value={form.costPerHour} onChange={(e) => setForm({ ...form, costPerHour: e.target.value })} placeholder="50.00" />
+          <TextField label="وقت الإعداد (دقيقة)" type="number" value={form.setupTimeMinutes} onChange={(e) => setForm({ ...form, setupTimeMinutes: e.target.value })} placeholder="15" />
+          <TextField label="الكفاءة (%)" type="number" value={form.efficiency} onChange={(e) => setForm({ ...form, efficiency: e.target.value })} placeholder="100" />
+        </div>
+        {formError && <p className="text-sm text-destructive">{formError}</p>}
+      </FormDialog>
+    </EntityPageLayout>
+  );
+}

@@ -1,0 +1,111 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --background: oklch(0.98 0.002 260);
+  --foreground: oklch(0.18 0.02 260);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.18 0.02 260);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.18 0.02 260);
+  --primary: oklch(0.25 0.06 260);
+  --primary-foreground: oklch(0.98 0 0);
+  --secondary: oklch(0.95 0.005 260);
+  --secondary-foreground: oklch(0.25 0.06 260);
+  --muted: oklch(0.94 0.005 260);
+  --muted-foreground: oklch(0.50 0.02 260);
+  --accent: oklch(0.75 0.15 75);
+  --accent-foreground: oklch(0.20 0.04 260);
+  --destructive: oklch(0.55 0.22 25);
+  --destructive-foreground: oklch(0.98 0 0);
+  --border: oklch(0.90 0.005 260);
+  --input: oklch(0.90 0.005 260);
+  --ring: oklch(0.75 0.15 75);
+  --sidebar: oklch(0.20 0.05 260);
+  --sidebar-foreground: oklch(0.92 0.01 260);
+  --sidebar-accent: oklch(0.28 0.05 260);
+  --sidebar-accent-foreground: oklch(0.98 0 0);
+  --radius: 0.5rem;
+  --shadow-sm: 0 1px 2px oklch(0.2 0.02 260 / 0.05);
+  --shadow-md: 0 4px 12px oklch(0.2 0.02 260 / 0.08);
+  --shadow-lg: 0 8px 24px oklch(0.2 0.02 260 / 0.12);
+}
+
+.dark {
+  --background: oklch(0.13 0.02 260);
+  --foreground: oklch(0.93 0.01 260);
+  --card: oklch(0.17 0.025 260);
+  --card-foreground: oklch(0.93 0.01 260);
+  --popover: oklch(0.17 0.025 260);
+  --popover-foreground: oklch(0.93 0.01 260);
+  --primary: oklch(0.75 0.15 75);
+  --primary-foreground: oklch(0.15 0.04 260);
+  --secondary: oklch(0.22 0.03 260);
+  --secondary-foreground: oklch(0.93 0.01 260);
+  --muted: oklch(0.22 0.03 260);
+  --muted-foreground: oklch(0.65 0.02 260);
+  --accent: oklch(0.75 0.15 75);
+  --accent-foreground: oklch(0.15 0.04 260);
+  --destructive: oklch(0.65 0.2 22);
+  --destructive-foreground: oklch(0.98 0 0);
+  --border: oklch(1 0 0 / 0.08);
+  --input: oklch(1 0 0 / 0.12);
+  --ring: oklch(0.75 0.15 75);
+  --sidebar: oklch(0.15 0.04 260);
+  --sidebar-foreground: oklch(0.88 0.01 260);
+  --sidebar-accent: oklch(0.22 0.04 260);
+  --sidebar-accent-foreground: oklch(0.98 0 0);
+}
+
+* {
+  border-color: var(--border);
+}
+
+body {
+  margin: 0;
+  font-family: 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
+  background-color: var(--background);
+  color: var(--foreground);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  direction: rtl;
+  text-align: right;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+/* RTL: flip pagination arrows */
+[dir="rtl"] .pagination-arrow {
+  transform: scaleX(-1);
+}
+
+/* RTL: search icon positioning */
+[dir="rtl"] .search-icon {
+  left: auto;
+  right: 0.75rem;
+}
+
+/* RTL: search input padding */
+[dir="rtl"] .search-input {
+  padding-left: 0.75rem;
+  padding-right: 2.25rem;
+}
+
+/* Noise texture overlay for sidebar */
+.sidebar-texture::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0.03;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Dashboard gradient header */
+.dashboard-header {
+  background: linear-gradient(135deg, oklch(0.25 0.06 260 / 0.03) 0%, oklch(0.75 0.15 75 / 0.05) 100%);
+}

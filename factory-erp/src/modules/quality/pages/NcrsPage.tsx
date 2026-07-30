@@ -1,0 +1,256 @@
+import { useState } from 'react';
+import { useNcrList, useCreateNcr, useInvestigateNcr, useDispositionNcr, useCloseNcr } from '../hooks/useQuality';
+import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
+import { LoadingState } from '../../../components/feedback/LoadingState';
+import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { FormDialog } from '../../../components/feedback/FormDialog';
+import { TextField } from '../../../components/forms/TextField';
+import { SelectField } from '../../../components/forms/SelectField';
+import { TextAreaField } from '../../../components/forms/TextAreaField';
+import { useAuthStore } from '../../../stores/authStore';
+import type { Ncr, NcrSeverity, NcrSource } from '../../../types/firebase';
+
+const severityOptions = [
+  { value: 'critical', label: 'حرج' },
+  { value: 'major', label: 'رئيسي' },
+  { value: 'minor', label: 'بسيط' },
+];
+
+const sourceOptions = [
+  { value: 'inspection', label: 'فحص' },
+  { value: 'production', label: 'إنتاج' },
+  { value: 'customer', label: 'عميل' },
+  { value: 'audit', label: 'تدقيق' },
+  { value: 'supplier', label: 'مورد' },
+  { value: 'other', label: 'أخرى' },
+];
+
+const statusFilters = [
+  { value: '', label: 'جميع الحالات' },
+  { value: 'open', label: 'مفتوح' },
+  { value: 'investigating', label: 'قيد التحقيق' },
+  { value: 'containment', label: 'احتواء' },
+  { value: 'corrective_action', label: 'إجراء تصحيحي' },
+  { value: 'verified', label: 'تم التحقق' },
+  { value: 'closed', label: 'مغلق' },
+];
+
+const rootCauseOptions = [
+  { value: 'process', label: 'عملية' },
+  { value: 'material', label: 'مادة' },
+  { value: 'equipment', label: 'معدات' },
+  { value: 'human', label: 'بشري' },
+  { value: 'design', label: 'تصميم' },
+  { value: 'supplier', label: 'مورد' },
+  { value: 'other', label: 'أخرى' },
+];
+
+const dispositionOptions = [
+  { value: 'use_as_is', label: 'استخدام كما هو' },
+  { value: 'rework', label: 'إعادة عمل' },
+  { value: 'scrap', label: 'هالك' },
+  { value: 'return_to_supplier', label: 'إرجاع للمورد' },
+  { value: 'concession', label: 'تنازل' },
+];
+
+export default function NcrsPage() {
+  const { hasPermission } = useAuthStore();
+  const canWrite = hasPermission('quality:write');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [severityFilter, setSeverityFilter] = useState('');
+  const [formOpen, setFormOpen] = useState(false);
+  const [investigateTarget, setInvestigateTarget] = useState<Ncr | null>(null);
+  const [dispositionTarget, setDispositionTarget] = useState<Ncr | null>(null);
+  const [form, setForm] = useState({
+    title: '',
+    description: '',
+    severity: 'major' as NcrSeverity,
+    source: 'inspection' as NcrSource,
+    productCode: '',
+    productName: '',
+    productId: '',
+    affectedQuantity: '',
+    unit: '',
+    reportedByName: '',
+  });
+  const [investigateForm, setInvestigateForm] = useState({ rootCause: '', rootCauseCategory: 'process' });
+  const [dispositionForm, setDispositionForm] = useState({ disposition: 'use_as_is', dispositionNotes: '' });
+  const [formError, setFormError] = useState('');
+
+  const { data: ncrs, isLoading } = useNcrList({
+    status: statusFilter || undefined,
+    severity: severityFilter || undefined,
+  });
+
+  const createMutation = useCreateNcr();
+  const investigateMutation = useInvestigateNcr();
+  const dispositionMutation = useDispositionNcr();
+  const closeMutation = useCloseNcr();
+
+  const handleCreate = async () => {
+    if (!form.title || !form.description || !form.affectedQuantity || !form.reportedByName) {
+      setFormError('العنوان والوصف والكمية والمبلِّغ مطلوبون');
+      return;
+    }
+    try {
+      await createMutation.mutateAsync({
+        title: form.title,
+        description: form.description,
+        severity: form.severity,
+        source: form.source,
+        productId: form.productId || form.productCode,
+        productCode: form.productCode,
+        productName: form.productName,
+        affectedQuantity: Number(form.affectedQuantity),
+        unit: form.unit || undefined,
+        reportedBy: form.reportedByName,
+        reportedByName: form.reportedByName,
+      });
+      setFormOpen(false);
+      setForm({ title: '', description: '', severity: 'major', source: 'inspection', productCode: '', productName: '', productId: '', affectedQuantity: '', unit: '', reportedByName: '' });
+    } catch {
+      setFormError('فشل في إنشاء تقرير عدم المطابقة');
+    }
+  };
+
+  const handleInvestigate = async () => {
+    if (!investigateTarget || !investigateForm.rootCause) return;
+    await investigateMutation.mutateAsync({
+      id: investigateTarget.id,
+      rootCause: investigateForm.rootCause,
+      rootCauseCategory: investigateForm.rootCauseCategory as Ncr['rootCauseCategory'],
+    });
+    setInvestigateTarget(null);
+    setInvestigateForm({ rootCause: '', rootCauseCategory: 'process' });
+  };
+
+  const handleDisposition = async () => {
+    if (!dispositionTarget) return;
+    await dispositionMutation.mutateAsync({
+      id: dispositionTarget.id,
+      disposition: dispositionForm.disposition as Ncr['disposition'],
+      dispositionBy: 'المستخدم الحالي',
+      dispositionNotes: dispositionForm.dispositionNotes || undefined,
+    });
+    setDispositionTarget(null);
+    setDispositionForm({ disposition: 'use_as_is', dispositionNotes: '' });
+  };
+
+  return (
+    <EntityPageLayout
+      title="تقارير عدم المطابقة"
+      description="تتبع وحل حالات عدم المطابقة في الجودة"
+      actions={
+        canWrite && (
+          <button
+            onClick={() => setFormOpen(true)}
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            تقرير جديد
+          </button>
+        )
+      }
+    >
+      <div className="space-y-4">
+        <div className="flex gap-3">
+          <SelectField value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} options={statusFilters} className="w-44" />
+          <SelectField value={severityFilter} onChange={(e) => setSeverityFilter(e.target.value)} options={[{ value: '', label: 'جميع الخطورات' }, ...severityOptions]} className="w-40" />
+        </div>
+
+        {isLoading ? (
+          <LoadingState />
+        ) : ncrs && ncrs.length > 0 ? (
+          <div className="rounded-lg border overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b">
+                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">رقم التقرير</th>
+                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">العنوان</th>
+                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">الخطورة</th>
+                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">المصدر</th>
+                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">المنتج</th>
+                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">المبلِّغ</th>
+                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">الحالة</th>
+                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">الإجراء</th>
+                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">الإجراءات</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ncrs.map((ncr: Ncr) => (
+                  <tr key={ncr.id} className="border-b hover:bg-muted/50">
+                    <td className="px-4 py-2 font-medium">{ncr.ncrNumber}</td>
+                    <td className="px-4 py-2 max-w-[200px] truncate">{ncr.title}</td>
+                    <td className="px-4 py-2"><StatusBadge status={ncr.severity} /></td>
+                    <td className="px-4 py-2"><StatusBadge status={ncr.source} /></td>
+                    <td className="px-4 py-2">{ncr.productName || '-'}</td>
+                    <td className="px-4 py-2">{ncr.reportedByName}</td>
+                    <td className="px-4 py-2"><StatusBadge status={ncr.status} /></td>
+                    <td className="px-4 py-2">{ncr.disposition ? <StatusBadge status={ncr.disposition} /> : '-'}</td>
+                    <td className="px-4 py-2">
+                      {canWrite && (
+                        <div className="flex gap-2">
+                          {(ncr.status === 'open' || ncr.status === 'containment') && (
+                            <button
+                              onClick={() => setInvestigateTarget(ncr)}
+                              className="text-xs text-blue-600 hover:underline"
+                            >
+                              تحقيق
+                            </button>
+                          )}
+                          {ncr.status === 'investigating' && (
+                            <button
+                              onClick={() => setDispositionTarget(ncr)}
+                              className="text-xs text-amber-600 hover:underline"
+                            >
+                              إجراء
+                            </button>
+                          )}
+                          {(ncr.status === 'corrective_action' || ncr.status === 'verified') && (
+                            <button
+                              onClick={() => closeMutation.mutate({ id: ncr.id })}
+                              disabled={closeMutation.isPending}
+                              className="text-xs text-emerald-600 hover:underline disabled:opacity-50"
+                            >
+                              إغلاق
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">لم يتم العثور على تقارير عدم المطابقة.</p>
+        )}
+      </div>
+
+      {/* Create NCR Dialog */}
+      <FormDialog open={formOpen} onOpenChange={(open) => setFormOpen(open)} title="تقرير عدم مطابقة جديد" onSave={handleCreate} saveLabel="إنشاء التقرير" isLoading={createMutation.isPending} error={formError}>
+        <TextField label="العنوان" value={form.title} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} required />
+        <TextAreaField label="الوصف" value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} required />
+        <SelectField label="الخطورة" value={form.severity} onChange={(e) => setForm((f) => ({ ...f, severity: e.target.value as NcrSeverity }))} options={severityOptions} />
+        <SelectField label="المصدر" value={form.source} onChange={(e) => setForm((f) => ({ ...f, source: e.target.value as NcrSource }))} options={sourceOptions} />
+        <TextField label="كود المنتج" value={form.productCode} onChange={(e) => setForm((f) => ({ ...f, productCode: e.target.value }))} />
+        <TextField label="اسم المنتج" value={form.productName} onChange={(e) => setForm((f) => ({ ...f, productName: e.target.value }))} />
+        <TextField label="الكمية المتأثرة" type="number" value={form.affectedQuantity} onChange={(e) => setForm((f) => ({ ...f, affectedQuantity: e.target.value }))} required />
+        <TextField label="الوحدة" value={form.unit} onChange={(e) => setForm((f) => ({ ...f, unit: e.target.value }))} placeholder="مثال: قطع، كجم" />
+        <TextField label="المبلِّغ" value={form.reportedByName} onChange={(e) => setForm((f) => ({ ...f, reportedByName: e.target.value }))} required />
+      </FormDialog>
+
+      {/* Investigate Dialog */}
+      <FormDialog open={!!investigateTarget} onOpenChange={(open) => setInvestigateTarget(open ? investigateTarget : null)} title={`تحقيق ${investigateTarget?.ncrNumber ?? ''}`} onSave={handleInvestigate} saveLabel="إرسال التحقيق" isLoading={investigateMutation.isPending}>
+        <TextAreaField label="السبب الجذري" value={investigateForm.rootCause} onChange={(e) => setInvestigateForm((f) => ({ ...f, rootCause: e.target.value }))} required />
+        <SelectField label="فئة السبب الجذري" value={investigateForm.rootCauseCategory} onChange={(e) => setInvestigateForm((f) => ({ ...f, rootCauseCategory: e.target.value }))} options={rootCauseOptions} />
+      </FormDialog>
+
+      {/* Disposition Dialog */}
+      <FormDialog open={!!dispositionTarget} onOpenChange={(open) => setDispositionTarget(open ? dispositionTarget : null)} title={`إجراء ${dispositionTarget?.ncrNumber ?? ''}`} onSave={handleDisposition} saveLabel="تطبيق الإجراء" isLoading={dispositionMutation.isPending}>
+        <SelectField label="الإجراء" value={dispositionForm.disposition} onChange={(e) => setDispositionForm((f) => ({ ...f, disposition: e.target.value }))} options={dispositionOptions} />
+        <TextAreaField label="ملاحظات الإجراء" value={dispositionForm.dispositionNotes} onChange={(e) => setDispositionForm((f) => ({ ...f, dispositionNotes: e.target.value }))} />
+      </FormDialog>
+    </EntityPageLayout>
+  );
+}

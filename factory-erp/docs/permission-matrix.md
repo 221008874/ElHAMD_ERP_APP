@@ -1,0 +1,329 @@
+# Permission Matrix
+
+Maps all 39 permissions to Firestore collections and allowed operations.
+
+## Legend
+
+| Symbol | Meaning |
+|--------|---------|
+| ✓      | Allowed |
+| —      | Not allowed |
+| RO     | Read-Only (document must exist) |
+| WO     | Write-Only (create allowed, update restricted by rules) |
+
+---
+
+## Users (`/users/{userId}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `users:read` | Own doc + hasPerm | — | — | — |
+| `users:write` | — | ✓ | ✓ | — |
+| `users:delete` | — | — | — | ✓ |
+| no perm | Own doc only | — | — | — |
+
+*Rule: `allow read: if isAuth() && (hasPerm('users:read') || isOwner('firebaseUid'))`*
+
+---
+
+## Roles (`/roles/{roleId}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `roles:read` | ✓ | — | — | — |
+| `roles:write` | — | ✓ | ✓ | ✓ |
+| no perm | Authenticated only | — | — | — |
+
+*Rule: `allow read: if isAuth()` — any authenticated user can read roles*
+
+---
+
+## Products (`/products/{productId}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `products:read` | ✓ | — | — | — |
+| `products:write` | — | ✓ | ✓ | — |
+| `products:delete` | — | — | — | ✓ |
+
+---
+
+## Categories (`/categories/{categoryId}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `categories:read` | ✓ | — | — | — |
+| `categories:write` | — | ✓ | ✓ | ✓ |
+
+---
+
+## Suppliers (`/suppliers/{supplierId}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `suppliers:read` | ✓ | — | — | — |
+| `suppliers:write` | — | ✓ | ✓ | — |
+| `suppliers:delete` | — | — | — | ✓ |
+
+---
+
+## Customers (`/customers/{customerId}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `customers:read` | ✓ | — | — | — |
+| `customers:write` | — | ✓ | ✓ | — |
+| `customers:delete` | — | — | — | ✓ |
+
+---
+
+## Warehouses (`/warehouses/{warehouseId}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `warehouses:read` | ✓ | — | — | — |
+| `warehouses:write` | — | ✓ | ✓ | ✓ |
+
+---
+
+## Locations (`/locations/{locationId}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `locations:read` | ✓ | — | — | — |
+| `locations:write` | — | ✓ | ✓ | ✓ |
+
+---
+
+## Stock Levels (`/stock_levels/{levelId}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `inventory:read` | ✓ | — | — | — |
+| `inventory:write` | — | ✓ | ✓ | ✓ |
+
+---
+
+## Stock Movements (`/stock_movements/{movementId}`) — Append-Only
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `inventory:read` | ✓ | — | — | — |
+| `inventory:write` | — | ✓ | ✗ | ✗ |
+
+*Rule: `allow update: if false; allow delete: if false;` — movements are immutable logs.*
+
+---
+
+## Stock Transfers (`/stock_transfers/{transferId}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `inventory:read` | ✓ | — | — | — |
+| `inventory:write` | — | ✓ | ✓¹ | — |
+| `inventory:transfer` | — | ✓ | — | — |
+| no perm | — | — | — | ✗ |
+
+¹ Update limited to: `draft→approved` (cannot self-approve), `approved→completed`, `any→cancelled` (unless completed).
+
+---
+
+## Purchase Requisitions (`/purchase_requisitions/{reqId}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `procurement:read` | ✓ | — | — | — |
+| `procurement:write` | — | ✓ | ✓¹ | — |
+| `procurement:approve` | — | — | ✓² | — |
+| no perm | — | — | — | ✗ |
+
+¹ `procurement:write` allows: `draft→submitted`, `draft/submitted→cancelled`  
+² `procurement:approve` allows: `submitted→approved`, `submitted→rejected` (cannot self-approve/reject)
+
+---
+
+## Purchase Orders (`/purchase_orders/{poId}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `procurement:read` | ✓ | — | — | — |
+| `procurement:write` | — | ✓ | ✓¹ | — |
+| `procurement:approve` | — | — | ✓² | — |
+| no perm | — | — | — | ✗ |
+
+¹ `procurement:write` allows: `approved→sent`, `sent→partially_received/completed`, `draft/approved/sent→cancelled`  
+² `procurement:approve` allows: `draft→approved` (cannot self-approve)
+
+---
+
+## Goods Receipts (`/goods_receipts/{grId}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `procurement:read` | ✓ | — | — | — |
+| `procurement:write` | — | ✓ | ✓¹ | — |
+| no perm | — | — | — | ✗ |
+
+¹ `procurement:write` allows: `draft→posted`, `draft→cancelled`
+
+---
+
+## BOMs (`/boms/{bomId}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `production:read` | ✓ | — | — | — |
+| `production:write` | — | ✓ | ✓¹ | ✓ |
+
+¹ `production:write` allows: `draft→active`, `active→archived`, `draft→archived`
+
+---
+
+## Production Orders (`/production_orders/{orderId}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `production:read` | ✓ | — | — | — |
+| `production:write` | — | ✓ | ✓¹ | — |
+| `production:approve` | — | — | ✓² | — |
+| no perm | — | — | — | ✗ |
+
+¹ `production:write` allows: `approved→processing`, `processing→completed`, `pending/approved/processing→cancelled`  
+² `production:approve` allows: `pending→approved` (cannot self-approve)
+
+---
+
+## Quotations (`/quotations/{qteId}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `sales:read` | ✓ | — | — | — |
+| `sales:write` | — | ✓ | ✓¹ | ✓ |
+| `sales:approve` | — | — | ✓² | — |
+| no perm | — | — | — | — |
+
+¹ `sales:write` allows: update drafts freely, `draft→approved`  
+² `sales:approve` allows: `draft→approved` when converting to order
+
+---
+
+## Sales Orders (`/sales_orders/{orderId}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `sales:read` | ✓ | — | — | — |
+| `sales:write` | — | ✓ | ✓ | — |
+| no perm | — | — | — | ✗ |
+
+---
+
+## Deliveries (`/deliveries/{deliveryId}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `sales:read` | ✓ | — | — | — |
+| `sales:write` | — | ✓ | ✓¹ | — |
+| no perm | — | — | — | ✗ |
+
+¹ `sales:write` allows: `pending→completed`, update pending freely
+
+---
+
+## Audit Logs (`/audit_logs/{logId}`) — Backend-Only
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `audit:read` | ✓ | — | — | — |
+| any perm | — | ✗ | ✗ | ✗ |
+
+*Rule: `allow create: if false;` — audit entries are only written atomically by `runBusinessTransaction` in the service layer.*
+
+---
+
+## Documents (`/documents/{docId}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `documents:read` | ✓ | — | — | — |
+| `documents:write` | — | ✓ | ✓ | ✓ |
+
+---
+
+## Notifications (`/notifications/{notificationId}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `settings:write` | All users | ✓ | — | ✓ |
+| Own `userId` | Own doc | — | ✓ (mark read) | — |
+| no perm | — | — | — | — |
+
+*Rule: `allow read: if hasPerm('settings:write') || isOwner('userId')`  
+`allow update: if isOwner('userId')` (for marking notifications read)*
+
+---
+
+## Reports
+
+| Permission | Read | Export |
+|------------|------|--------|
+| `reports:read` | ✓ | — |
+| `reports:export` | — | ✓ |
+
+*Reports are generated by the service layer and may read from multiple collections — access is enforced by the service, not by Firestore rules directly.*
+
+---
+
+## Settings
+
+| Permission | Read | Write |
+|------------|------|--------|
+| `settings:read` | ✓ | — |
+| `settings:write` | — | ✓ |
+
+*Settings is a singleton document managed by the service layer.*
+
+---
+
+## Summary: Role → Permission Mapping
+
+| Permission | Admin | Manager | Viewer | Inv Clerk | Proc Officer | Prod Supervisor | Sales Rep |
+|------------|-------|---------|--------|-----------|--------------|----------------|-----------|
+| `users:read` | ✓ | ✓ | ✓ | | | | |
+| `users:write` | ✓ | | | | | | |
+| `users:delete` | ✓ | | | | | | |
+| `roles:read` | ✓ | ✓ | ✓ | | | | |
+| `roles:write` | ✓ | | | | | | |
+| `products:read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `products:write` | ✓ | ✓ | | | | | |
+| `products:delete` | ✓ | | | | | | |
+| `categories:read` | ✓ | ✓ | ✓ | | | | |
+| `categories:write` | ✓ | ✓ | | | | | |
+| `suppliers:read` | ✓ | ✓ | ✓ | | ✓ | | |
+| `suppliers:write` | ✓ | ✓ | | | ✓ | | |
+| `suppliers:delete` | ✓ | | | | | | |
+| `customers:read` | ✓ | ✓ | ✓ | | | | ✓ |
+| `customers:write` | ✓ | ✓ | | | | | ✓ |
+| `customers:delete` | ✓ | | | | | | |
+| `warehouses:read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| `warehouses:write` | ✓ | ✓ | | | | | |
+| `locations:read` | ✓ | ✓ | ✓ | ✓ | | | |
+| `locations:write` | ✓ | ✓ | | | | | |
+| `inventory:read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `inventory:write` | ✓ | ✓ | | ✓ | | | |
+| `inventory:transfer` | ✓ | ✓ | | ✓ | | | |
+| `procurement:read` | ✓ | ✓ | ✓ | | ✓ | | |
+| `procurement:write` | ✓ | ✓ | | | ✓ | | |
+| `procurement:approve` | ✓ | | | | ✓ | | |
+| `production:read` | ✓ | ✓ | ✓ | | | ✓ | |
+| `production:write` | ✓ | ✓ | | | | ✓ | |
+| `production:approve` | ✓ | | | | | ✓ | |
+| `sales:read` | ✓ | ✓ | ✓ | | | | ✓ |
+| `sales:write` | ✓ | ✓ | | | | | ✓ |
+| `sales:approve` | ✓ | ✓ | | | | | ✓ |
+| `reports:read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `reports:export` | ✓ | ✓ | | | | | |
+| `audit:read` | ✓ | ✓ | ✓ | | | | |
+| `settings:read` | ✓ | ✓ | | | | | |
+| `settings:write` | ✓ | ✓ | | | | | |
+| `documents:read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `documents:write` | ✓ | ✓ | | | ✓ | ✓ | ✓ |

@@ -1,0 +1,168 @@
+import { useState } from 'react';
+import { useWorkOrderList, useCreateWorkOrder, useStartWorkOrder, useCompleteWorkOrder, useCancelWorkOrder } from '../hooks/useMaintenance';
+import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
+import { LoadingState } from '../../../components/feedback/LoadingState';
+import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { FormDialog } from '../../../components/feedback/FormDialog';
+import { TextField } from '../../../components/forms/TextField';
+import { SelectField } from '../../../components/forms/SelectField';
+import { TextAreaField } from '../../../components/forms/TextAreaField';
+import { useAuthStore } from '../../../stores/authStore';
+import type { MaintenanceWorkOrder, MaintenanceStatus, MaintenanceType, MaintenancePriority } from '../../../types/firebase';
+
+const statusFilters = [
+  { value: '', label: 'جميع الحالات' },
+  { value: 'scheduled', label: 'مجدول' },
+  { value: 'in_progress', label: 'قيد التنفيذ' },
+  { value: 'completed', label: 'مكتمل' },
+  { value: 'cancelled', label: 'ملغي' },
+];
+
+const typeOptions = [
+  { value: 'preventive', label: 'وقائي' },
+  { value: 'corrective', label: 'تصحيحي' },
+  { value: 'emergency', label: 'طوارئ' },
+  { value: 'predictive', label: 'تنبؤي' },
+];
+
+const priorityOptions = [
+  { value: 'low', label: 'منخفض' },
+  { value: 'medium', label: 'متوسط' },
+  { value: 'high', label: 'مرتفع' },
+  { value: 'critical', label: 'حرج' },
+];
+
+export default function WorkOrdersPage() {
+  const { hasPermission } = useAuthStore();
+  const canWrite = hasPermission('assets:write');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [formOpen, setFormOpen] = useState(false);
+  const [form, setForm] = useState({
+    title: '', description: '', maintenanceType: 'preventive' as MaintenanceType,
+    priority: 'medium' as MaintenancePriority, assetTag: '', assetName: '', assetId: '',
+    scheduledDate: new Date().toISOString().slice(0, 10), estimatedDurationMinutes: '60',
+    assignedToName: '', taskDescription: '',
+  });
+  const [completeTarget, setCompleteTarget] = useState<MaintenanceWorkOrder | null>(null);
+  const [completeForm, setCompleteForm] = useState({ completionNotes: '', actualCost: '', downtimeHours: '', actualDurationMinutes: '' });
+  const [formError, setFormError] = useState('');
+
+  const { data: workOrders, isLoading } = useWorkOrderList({ status: (statusFilter || undefined) as MaintenanceStatus | undefined });
+  const createMutation = useCreateWorkOrder();
+  const startMutation = useStartWorkOrder();
+  const completeMutation = useCompleteWorkOrder();
+  const cancelMutation = useCancelWorkOrder();
+
+  const handleCreate = async () => {
+    if (!form.title || !form.assetTag || !form.assetName) { setFormError('العنوان ورمز الأصل واسم الأصل مطلوبان'); return; }
+    try {
+      await createMutation.mutateAsync({
+        title: form.title, description: form.description || undefined,
+        maintenanceType: form.maintenanceType, priority: form.priority,
+        assetId: form.assetId || form.assetTag, assetTag: form.assetTag, assetName: form.assetName,
+        scheduledDate: new Date(form.scheduledDate),
+        estimatedDurationMinutes: Number(form.estimatedDurationMinutes),
+        assignedToName: form.assignedToName || undefined,
+        tasks: form.taskDescription ? [{ description: form.taskDescription, stepNumber: 1 }] : [],
+      });
+      setFormOpen(false);
+      setForm({ title: '', description: '', maintenanceType: 'preventive', priority: 'medium', assetTag: '', assetName: '', assetId: '', scheduledDate: new Date().toISOString().slice(0, 10), estimatedDurationMinutes: '60', assignedToName: '', taskDescription: '' });
+    } catch { setFormError('فشل في إنشاء أمر العمل'); }
+  };
+
+  const handleComplete = async () => {
+    if (!completeTarget) return;
+    await completeMutation.mutateAsync({
+      id: completeTarget.id,
+      completionNotes: completeForm.completionNotes || undefined,
+      actualCost: completeForm.actualCost ? Number(completeForm.actualCost) : undefined,
+      downtimeHours: completeForm.downtimeHours ? Number(completeForm.downtimeHours) : undefined,
+      actualDurationMinutes: completeForm.actualDurationMinutes ? Number(completeForm.actualDurationMinutes) : undefined,
+    });
+    setCompleteTarget(null);
+    setCompleteForm({ completionNotes: '', actualCost: '', downtimeHours: '', actualDurationMinutes: '' });
+  };
+
+  return (
+    <EntityPageLayout
+      title="أوامر صيانة العمل"
+      description="تتبع وإدارة مهام الصيانة"
+      actions={canWrite && (
+        <button onClick={() => setFormOpen(true)} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">أمر عمل جديد</button>
+      )}
+    >
+      <div className="space-y-4">
+        <SelectField value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} options={statusFilters} className="w-44" />
+
+        {isLoading ? <LoadingState /> : workOrders && workOrders.length > 0 ? (
+          <div className="rounded-lg border overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b">
+                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">رقم أمر العمل</th>
+                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">العنوان</th>
+                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">النوع</th>
+                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">الأولوية</th>
+                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">الأصل</th>
+                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">المجدول</th>
+                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">المسؤول</th>
+                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">الحالة</th>
+                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">الإجراءات</th>
+                </tr>
+              </thead>
+              <tbody>
+                {workOrders.map((wo: MaintenanceWorkOrder) => (
+                  <tr key={wo.id} className="border-b hover:bg-muted/50">
+                    <td className="px-4 py-2 font-medium">{wo.workOrderNumber}</td>
+                    <td className="px-4 py-2 max-w-[200px] truncate">{wo.title}</td>
+                    <td className="px-4 py-2"><StatusBadge status={wo.maintenanceType} /></td>
+                    <td className="px-4 py-2"><StatusBadge status={wo.priority} /></td>
+                    <td className="px-4 py-2">{wo.assetName}</td>
+                    <td className="px-4 py-2">{new Date(wo.scheduledDate.seconds * 1000).toLocaleDateString()}</td>
+                    <td className="px-4 py-2">{wo.assignedToName || '-'}</td>
+                    <td className="px-4 py-2"><StatusBadge status={wo.status} /></td>
+                    <td className="px-4 py-2">
+                      {canWrite && (
+                        <div className="flex gap-2">
+                          {wo.status === 'scheduled' && (
+                            <button onClick={() => startMutation.mutate(wo.id)} disabled={startMutation.isPending} className="text-xs text-blue-600 hover:underline disabled:opacity-50">بدء</button>
+                          )}
+                          {wo.status === 'in_progress' && (
+                            <button onClick={() => setCompleteTarget(wo)} className="text-xs text-emerald-600 hover:underline">إكمال</button>
+                          )}
+                          {(wo.status === 'scheduled' || wo.status === 'in_progress') && (
+                            <button onClick={() => cancelMutation.mutate(wo.id)} disabled={cancelMutation.isPending} className="text-xs text-muted-foreground hover:underline disabled:opacity-50">إلغاء</button>
+                          )}
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <p className="text-sm text-muted-foreground">لم يتم العثور على أوامر عمل.</p>}
+      </div>
+
+      <FormDialog open={formOpen} onOpenChange={(open) => setFormOpen(open)} title="أمر عمل جديد" onSave={handleCreate} saveLabel="إنشاء" isLoading={createMutation.isPending} error={formError}>
+        <TextField label="العنوان" value={form.title} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} required />
+        <TextAreaField label="الوصف" value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} />
+        <SelectField label="النوع" value={form.maintenanceType} onChange={(e) => setForm((f) => ({ ...f, maintenanceType: e.target.value as MaintenanceType }))} options={typeOptions} />
+        <SelectField label="الأولوية" value={form.priority} onChange={(e) => setForm((f) => ({ ...f, priority: e.target.value as MaintenancePriority }))} options={priorityOptions} />
+        <TextField label="رمز الأصل" value={form.assetTag} onChange={(e) => setForm((f) => ({ ...f, assetTag: e.target.value }))} required />
+        <TextField label="اسم الأصل" value={form.assetName} onChange={(e) => setForm((f) => ({ ...f, assetName: e.target.value }))} required />
+        <TextField label="التاريخ المجدول" type="date" value={form.scheduledDate} onChange={(e) => setForm((f) => ({ ...f, scheduledDate: e.target.value }))} />
+        <TextField label="المدة التقديرية (دقيقة)" type="number" value={form.estimatedDurationMinutes} onChange={(e) => setForm((f) => ({ ...f, estimatedDurationMinutes: e.target.value }))} />
+        <TextField label="المسؤول" value={form.assignedToName} onChange={(e) => setForm((f) => ({ ...f, assignedToName: e.target.value }))} />
+        <TextField label="وصف المهمة" value={form.taskDescription} onChange={(e) => setForm((f) => ({ ...f, taskDescription: e.target.value }))} />
+      </FormDialog>
+
+      <FormDialog open={!!completeTarget} onOpenChange={(open) => setCompleteTarget(open ? completeTarget : null)} title={`إكمال ${completeTarget?.workOrderNumber ?? ''}`} onSave={handleComplete} saveLabel="إكمال" isLoading={completeMutation.isPending}>
+        <TextAreaField label="ملاحظات الإكمال" value={completeForm.completionNotes} onChange={(e) => setCompleteForm((f) => ({ ...f, completionNotes: e.target.value }))} />
+        <TextField label="التكلفة الفعلية" type="number" value={completeForm.actualCost} onChange={(e) => setCompleteForm((f) => ({ ...f, actualCost: e.target.value }))} />
+        <TextField label="ساعات التوقف" type="number" value={completeForm.downtimeHours} onChange={(e) => setCompleteForm((f) => ({ ...f, downtimeHours: e.target.value }))} />
+        <TextField label="المدة الفعلية (دقيقة)" type="number" value={completeForm.actualDurationMinutes} onChange={(e) => setCompleteForm((f) => ({ ...f, actualDurationMinutes: e.target.value }))} />
+      </FormDialog>
+    </EntityPageLayout>
+  );
+}
