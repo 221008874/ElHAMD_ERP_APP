@@ -30,8 +30,7 @@ export default function StockTransfersPage() {
   const pageSize = 20;
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('inventory:write');
-
-  } = useToast();
+  const { toast } = useToast();
 
   const { data: listData, isLoading, error, refetch } = useTransferList({
     cursor: page > 0 ? pageCursors[page - 1] : undefined,
@@ -42,17 +41,6 @@ export default function StockTransfersPage() {
   const approveMutation = useApproveTransfer();
   const completeMutation = useCompleteTransfer();
   const cancelMutation = useCancelTransfer();
-
-  const { data: productsData } = useProductList({ pageSize: 500 });
-  const { data: warehousesData } = useWarehouseList({ pageSize: 500 });
-
-  const handleCreateSuccess = useCallback(() => {
-    toast({ type: 'success', title: 'تم إنشاء التحويل', description: 'تم إنشاء تحويل المخزون بنجاح.' });
-  }, [toast]);
-
-  const handleApproveSuccess = useCallback(() => {
-    toast({ type: 'success', title: 'تمت الموافقة', description: 'تمت الموافقة على التحويل بنجاح.' });
-  }, [toast]);
 
   const { data: productsData } = useProductList({ pageSize: 500 });
   const { data: warehousesData } = useWarehouseList({ pageSize: 500 });

@@ -7,7 +7,7 @@ import { PaginationControls } from '../data-table/PaginationControls';
 import { EntityPageLayout } from '../layout/EntityPageLayout';
 import { FormDialog } from '../feedback/FormDialog';
 import { ConfirmDialog } from '../feedback/ConfirmDialog';
-import type { TanStackTable } from '@tanstack/react-table';
+import type { Table as TanStackTable } from '@tanstack/react-table';
 
 interface PageTemplateProps<TData> {
   title: string;

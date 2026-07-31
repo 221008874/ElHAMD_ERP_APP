@@ -1,8 +1,7 @@
 'use client';
 
-import { useEffect, useState, useCallback, createContext, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
-import { ToastContextValue, type Toast } from './Toast.types';
+import { useEffect, useState, useCallback, createContext, useContext, type ReactNode } from 'react';
+import { type ToastContextValue, type Toast } from './Toast.types';
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
@@ -101,12 +100,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useToast() {
-  const ctx = ToastContext;
+  const ctx = useContext(ToastContext);
   if (!ctx) {
     return {
-      toast: (_: Omit<Toast, 'id'>) => {},
-      dismiss: (_: string) => {},
+      toast: () => {},
+      dismiss: () => {},
       dismissAll: () => {},
     };
   }
