@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+﻿import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -12,12 +12,7 @@ import {
 import { useAuthStore } from '../../../stores/authStore';
 import { useCategoryList, useCategory, useCreateCategory, useUpdateCategory, useDeleteCategory } from '../../../hooks/useCategories';
 import { categoryFormSchema, type CategoryFormData } from '../../../schemas/categorySchema';
-import { DataTable } from '../../../components/data-table/DataTable';
-import { TableToolbar } from '../../../components/data-table/TableToolbar';
-import { PaginationControls } from '../../../components/data-table/PaginationControls';
-import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
-import { FormDialog } from '../../../components/feedback/FormDialog';
-import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
+import { PageTemplate } from '../../../components/page/PageTemplate';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -104,15 +99,15 @@ export default function CategoriesPage() {
   }, [deleteId, user, deleteMutation]);
 
   const columns = useMemo<ColumnDef<Category>[]>(() => [
-    { accessorKey: 'name', header: 'الاسم', enableSorting: true },
+    { accessorKey: 'name', header: 'ط§ظ„ط§ط³ظ…', enableSorting: true },
     {
       id: 'description',
-      header: 'الوصف',
+      header: 'ط§ظ„ظˆطµظپ',
       cell: ({ row }) => row.original.description ?? '-',
     },
     {
       id: 'status',
-      header: 'الحالة',
+      header: 'ط§ظ„ط­ط§ظ„ط©',
       cell: ({ row }) => <StatusBadge status={row.original.isActive ? 'active' : 'inactive'} />,
     },
     {
@@ -121,15 +116,15 @@ export default function CategoriesPage() {
       cell: ({ row }) => (
         <div className="flex justify-end gap-2">
           <button onClick={() => setDetailsId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            عرض
+            ط¹ط±ط¶
           </button>
           {canWrite && (
             <>
               <button onClick={() => openEdit(row.original)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                تعديل
+                طھط¹ط¯ظٹظ„
               </button>
               <button onClick={() => setDeleteId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                حذف
+                ط­ط°ظپ
               </button>
             </>
           )}
@@ -153,60 +148,60 @@ export default function CategoriesPage() {
   const pageCount = listData?.hasMore ? page + 2 : page + 1;
 
   const detailsFields: DetailField[] = detailsCategory ? [
-    { label: 'الاسم', value: detailsCategory.name },
-    { label: 'الوصف', value: detailsCategory.description ?? '-' },
-    { label: 'الحالة', value: <StatusBadge status={detailsCategory.isActive ? 'active' : 'inactive'} /> },
-    { label: 'أنشئ في', value: detailsCategory.createdAt?.toDate?.()?.toLocaleDateString() ?? '-' },
-    { label: 'آخر تحديث', value: detailsCategory.updatedAt?.toDate?.()?.toLocaleDateString() ?? '-' },
+    { label: 'ط§ظ„ط§ط³ظ…', value: detailsCategory.name },
+    { label: 'ط§ظ„ظˆطµظپ', value: detailsCategory.description ?? '-' },
+    { label: 'ط§ظ„ط­ط§ظ„ط©', value: <StatusBadge status={detailsCategory.isActive ? 'active' : 'inactive'} /> },
+    { label: 'ط£ظ†ط´ط¦ ظپظٹ', value: detailsCategory.createdAt?.toDate?.()?.toLocaleDateString() ?? '-' },
+    { label: 'ط¢ط®ط± طھط­ط¯ظٹط«', value: detailsCategory.updatedAt?.toDate?.()?.toLocaleDateString() ?? '-' },
   ] : [];
 
   const mutationLoading = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
 
   return (
-    <EntityPageLayout
-      title="الفئات"
-      description="إدارة فئات المنتجات"
-      actions={canWrite ? <button onClick={openCreate} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">إضافة فئة</button> : undefined}
-    >
-      <TableToolbar searchValue={search} onSearchChange={handleSearch} searchPlaceholder="بحث في الفئات..." />
-      <DataTable table={table} isLoading={isLoading} error={error instanceof Error ? error : null} onRefresh={refetch} />
-      <PaginationControls
-        pageIndex={page}
-        pageCount={pageCount}
-        totalItems={-1}
-        pageSize={pageSize}
-        onPageChange={setPage}
-        onPageSizeChange={() => {}}
-      />
-
-      <FormDialog
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        title={editingId ? 'تعديل فئة' : 'إضافة فئة'}
-        onSave={handleSave}
-        isLoading={mutationLoading}
-      >
-        <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />
-        <TextAreaField label="الوصف" error={form.formState.errors.description?.message} {...form.register('description')} />
-      </FormDialog>
-
-      <ConfirmDialog
-        open={!!deleteId}
-        onOpenChange={() => setDeleteId(null)}
-        title="حذف الفئة"
-        description="سيتم حذف هذه الفئة. يمكن استعادتها لاحقاً."
-        variant="destructive"
-        confirmLabel="حذف"
-        onConfirm={handleDelete}
-        isLoading={deleteMutation.isPending}
-      />
-
-      <DetailsDrawer
-        open={!!detailsId}
-        onOpenChange={() => setDetailsId(null)}
-        title={detailsCategory?.name ?? 'تفاصيل الفئة'}
-        fields={detailsFields}
-      />
-    </EntityPageLayout>
+    <PageTemplate<Category>
+      title="ط§ظ„ظپط¦ط§طھ"
+      description="ط¥ط¯ط§ط±ط© ظپط¦ط§طھ ط§ظ„ظ…ظ†طھط¬ط§طھ"
+      createLabel="ط¥ط¶ط§ظپط© ظپط¦ط©"
+      dialogTitle={editingId ? 'طھط¹ط¯ظٹظ„ ظپط¦ط©' : 'ط¥ط¶ط§ظپط© ظپط¦ط©'}
+      canCreate={canWrite}
+      createOpen={formOpen}
+      onOpenChange={setFormOpen}
+      onCreateOpen={openCreate}
+      onSave={handleSave}
+      createLoading={mutationLoading}
+      createChildren={
+        <>
+          <TextField label="ط§ظ„ط§ط³ظ…" error={form.formState.errors.name?.message} {...form.register('name')} />
+          <TextAreaField label="ط§ظ„ظˆطµظپ" error={form.formState.errors.description?.message} {...form.register('description')} />
+        </>
+      }
+      confirmOpen={!!deleteId}
+      confirmTitle="ط­ط°ظپ ط§ظ„ظپط¦ط©"
+      confirmDescription="ط³ظٹطھظ… ط­ط°ظپ ظ‡ط°ظ‡ ط§ظ„ظپط¦ط©. ظٹظ…ظƒظ† ط§ط³طھط¹ط§ط¯طھظ‡ط§ ظ„ط§ط­ظ‚ط§ظ‹."
+      confirmLabel="ط­ط°ظپ"
+      confirmVariant="destructive"
+      onConfirm={handleDelete}
+      confirmLoading={deleteMutation.isPending}
+      onConfirmClose={() => setDeleteId(null)}
+      searchValue={search}
+      onSearchChange={handleSearch}
+      searchPlaceholder="ط¨ط­ط« ظپظٹ ط§ظ„ظپط¦ط§طھ..."
+      table={table}
+      isLoading={isLoading}
+      error={error instanceof Error ? error : null}
+      onRefresh={refetch}
+      pageIndex={page}
+      pageCount={pageCount}
+      pageSize={pageSize}
+      onPageChange={setPage}
+      extra={
+        <DetailsDrawer
+          open={!!detailsId}
+          onOpenChange={() => setDetailsId(null)}
+          title={detailsCategory?.name ?? 'طھظپط§طµظٹظ„ ط§ظ„ظپط¦ط©'}
+          fields={detailsFields}
+        />
+      }
+    />
   );
 }

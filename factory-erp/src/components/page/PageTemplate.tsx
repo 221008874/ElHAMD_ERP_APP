@@ -1,6 +1,6 @@
 'use client';
 
-import { type ReactNode, useState, useCallback, useMemo } from 'react';
+import { type ReactNode } from 'react';
 import { DataTable } from '../data-table/DataTable';
 import { TableToolbar } from '../data-table/TableToolbar';
 import { PaginationControls } from '../data-table/PaginationControls';
@@ -8,34 +8,36 @@ import { EntityPageLayout } from '../layout/EntityPageLayout';
 import { FormDialog } from '../feedback/FormDialog';
 import { ConfirmDialog } from '../feedback/ConfirmDialog';
 import type { TanStackTable } from '@tanstack/react-table';
-import type { ColumnDef } from '@tanstack/react-table';
 
 interface PageTemplateProps<TData> {
   title: string;
   description?: string;
+  actions?: ReactNode;
   createLabel?: string;
+  dialogTitle?: string;
   canCreate?: boolean;
-  onCreateOpen: boolean;
+  createOpen: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreateSave?: () => void;
+  onCreateOpen?: () => void;
+  onSave?: () => void;
   createLoading?: boolean;
   createError?: string | null;
   createChildren: ReactNode;
   createSize?: 'sm' | 'md' | 'lg';
-  confirmOpen?: boolean | null;
+  confirmOpen: boolean;
   confirmTitle?: string;
   confirmDescription?: string;
   confirmLabel?: string;
   confirmVariant?: 'default' | 'destructive';
   onConfirm?: () => void;
   confirmLoading?: boolean;
+  onConfirmClose?: () => void;
   searchValue: string;
   onSearchChange: (value: string) => void;
   searchPlaceholder?: string;
   statusFilter?: string;
   onStatusChange?: (value: string) => void;
   statusOptions?: Array<{ value: string; label: string }>;
-  columns: ColumnDef<TData>[];
   table: TanStackTable<TData>;
   isLoading: boolean;
   error?: Error | null;
@@ -47,17 +49,20 @@ interface PageTemplateProps<TData> {
   onPageChange: (page: number) => void;
   onPageSizeChange?: (size: number) => void;
   totalItems?: number;
-  actions?: ReactNode;
+  extra?: ReactNode;
 }
 
 export function PageTemplate<TData>({
   title,
   description,
+  actions,
   createLabel = 'إنشاء',
+  dialogTitle = createLabel,
   canCreate = false,
-  onCreateOpen,
+  createOpen,
   onOpenChange,
-  onCreateSave,
+  onCreateOpen,
+  onSave,
   createLoading,
   createError,
   createChildren,
@@ -69,13 +74,13 @@ export function PageTemplate<TData>({
   confirmVariant = 'default',
   onConfirm,
   confirmLoading,
+  onConfirmClose,
   searchValue,
   onSearchChange,
   searchPlaceholder = 'بحث...',
   statusFilter,
   onStatusChange,
   statusOptions,
-  columns,
   table,
   isLoading,
   error,
@@ -87,17 +92,8 @@ export function PageTemplate<TData>({
   onPageChange,
   onPageSizeChange,
   totalItems = -1,
-  actions,
+  extra,
 }: PageTemplateProps<TData>) {
-  const [actionId, setActionId] = useState<string | null>(null);
-  const [actionType, setActionType] = useState<string | null>(null);
-
-  const handleActionConfirm = useCallback(() => {
-    onConfirm?.();
-    setActionId(null);
-    setActionType(null);
-  }, [onConfirm]);
-
   return (
     <EntityPageLayout
       title={title}
@@ -107,7 +103,7 @@ export function PageTemplate<TData>({
           {actions}
           {canCreate && (
             <button
-              onClick={() => onOpenChange(true)}
+              onClick={() => { onCreateOpen?.(); onOpenChange(true); }}
               className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {createLabel}
@@ -150,32 +146,32 @@ export function PageTemplate<TData>({
         onPageSizeChange={onPageSizeChange ?? (() => {})}
       />
 
-      {createChildren && (
-        <FormDialog
-          open={onCreateOpen}
-          onOpenChange={onOpenChange}
-          title={createLabel}
-          onSave={onCreateSave}
-          isLoading={createLoading}
-          error={createError}
-          size={createSize}
-        >
-          {createChildren}
-        </FormDialog>
-      )}
+      <FormDialog
+        open={createOpen}
+        onOpenChange={onOpenChange}
+        title={dialogTitle}
+        onSave={onSave}
+        isLoading={createLoading}
+        error={createError}
+        size={createSize}
+      >
+        {createChildren}
+      </FormDialog>
 
       {confirmOpen && confirmTitle && onConfirm && (
         <ConfirmDialog
-          open={!!confirmOpen}
-          onOpenChange={() => { setActionId(null); setActionType(null); }}
+          open={confirmOpen}
+          onOpenChange={onConfirmClose ?? (() => {})}
           title={confirmTitle}
           description={confirmDescription ?? ''}
           confirmLabel={confirmLabel}
           variant={confirmVariant}
-          onConfirm={handleActionConfirm}
+          onConfirm={onConfirm}
           isLoading={confirmLoading}
         />
       )}
+
+      {extra}
     </EntityPageLayout>
   );
 }

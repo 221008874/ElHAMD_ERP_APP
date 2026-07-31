@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+﻿import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -13,12 +13,7 @@ import { useAuthStore } from '../../../stores/authStore';
 import { useLocationList, useLocation, useCreateLocation, useUpdateLocation, useDeleteLocation } from '../../../hooks/useLocations';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
 import { locationFormSchema, type LocationFormData } from '../../../schemas/locationSchema';
-import { DataTable } from '../../../components/data-table/DataTable';
-import { TableToolbar } from '../../../components/data-table/TableToolbar';
-import { PaginationControls } from '../../../components/data-table/PaginationControls';
-import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
-import { FormDialog } from '../../../components/feedback/FormDialog';
-import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
+import { PageTemplate } from '../../../components/page/PageTemplate';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -117,16 +112,16 @@ export default function LocationsPage() {
   }, [warehousesData]);
 
   const columns = useMemo<ColumnDef<Location>[]>(() => [
-    { accessorKey: 'code', header: 'الكود', enableSorting: true },
-    { accessorKey: 'name', header: 'الاسم', enableSorting: true },
+    { accessorKey: 'code', header: 'ط§ظ„ظƒظˆط¯', enableSorting: true },
+    { accessorKey: 'name', header: 'ط§ظ„ط§ط³ظ…', enableSorting: true },
     {
       id: 'warehouse',
-      header: 'المستودع',
+      header: 'ط§ظ„ظ…ط³طھظˆط¯ط¹',
       cell: ({ row }) => warehouseMap[row.original.warehouseId] ?? row.original.warehouseId,
     },
     {
       id: 'status',
-      header: 'الحالة',
+      header: 'ط§ظ„ط­ط§ظ„ط©',
       cell: ({ row }) => <StatusBadge status={row.original.isActive ? 'active' : 'inactive'} />,
     },
     {
@@ -134,11 +129,11 @@ export default function LocationsPage() {
       header: '',
       cell: ({ row }) => (
         <div className="flex justify-end gap-2">
-          <button onClick={() => setDetailsId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">عرض</button>
+          <button onClick={() => setDetailsId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">ط¹ط±ط¶</button>
           {canWrite && (
             <>
-              <button onClick={() => openEdit(row.original)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">تعديل</button>
-              <button onClick={() => setDeleteId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">حذف</button>
+              <button onClick={() => openEdit(row.original)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">طھط¹ط¯ظٹظ„</button>
+              <button onClick={() => setDeleteId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">ط­ط°ظپ</button>
             </>
           )}
         </div>
@@ -161,62 +156,62 @@ export default function LocationsPage() {
   const pageCount = listData?.hasMore ? page + 2 : page + 1;
 
   const detailsFields: DetailField[] = detailsLocation ? [
-    { label: 'الكود', value: detailsLocation.code },
-    { label: 'الاسم', value: detailsLocation.name },
-    { label: 'المستودع', value: warehouseMap[detailsLocation.warehouseId] ?? detailsLocation.warehouseId },
-    { label: 'ملاحظات', value: detailsLocation.notes ?? '-' },
-    { label: 'الحالة', value: <StatusBadge status={detailsLocation.isActive ? 'active' : 'inactive'} /> },
+    { label: 'ط§ظ„ظƒظˆط¯', value: detailsLocation.code },
+    { label: 'ط§ظ„ط§ط³ظ…', value: detailsLocation.name },
+    { label: 'ط§ظ„ظ…ط³طھظˆط¯ط¹', value: warehouseMap[detailsLocation.warehouseId] ?? detailsLocation.warehouseId },
+    { label: 'ظ…ظ„ط§ط­ط¸ط§طھ', value: detailsLocation.notes ?? '-' },
+    { label: 'ط§ظ„ط­ط§ظ„ط©', value: <StatusBadge status={detailsLocation.isActive ? 'active' : 'inactive'} /> },
   ] : [];
 
   const mutationLoading = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
 
   return (
-    <EntityPageLayout
-      title="الأماكن"
-      description="إدارة أماكن التخزين داخل المستودعات"
-      actions={canWrite ? <button onClick={openCreate} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">إضافة مكان</button> : undefined}
-    >
-      <TableToolbar searchValue={search} onSearchChange={handleSearch} searchPlaceholder="بحث في الأماكن..." />
-      <DataTable table={table} isLoading={isLoading} error={error instanceof Error ? error : null} onRefresh={refetch} />
-      <PaginationControls
-        pageIndex={page}
-        pageCount={pageCount}
-        totalItems={-1}
-        pageSize={pageSize}
-        onPageChange={setPage}
-        onPageSizeChange={() => {}}
-      />
-
-      <FormDialog
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        title={editingId ? 'تعديل مكان' : 'إضافة مكان'}
-        onSave={handleSave}
-        isLoading={mutationLoading}
-      >
-        <SelectField label="المستودع" options={warehouseOptions} placeholder="اختر المستودع..." error={form.formState.errors.warehouseId?.message} {...form.register('warehouseId')} />
-        <TextField label="الكود" error={form.formState.errors.code?.message} {...form.register('code')} />
-        <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />
-        <TextAreaField label="ملاحظات" error={form.formState.errors.notes?.message} {...form.register('notes')} />
-      </FormDialog>
-
-      <ConfirmDialog
-        open={!!deleteId}
-        onOpenChange={() => setDeleteId(null)}
-        title="حذف المكان"
-        description="سيتم حذف هذا المكان. يمكن استعادته لاحقاً."
-        variant="destructive"
-        confirmLabel="حذف"
-        onConfirm={handleDelete}
-        isLoading={deleteMutation.isPending}
-      />
-
-      <DetailsDrawer
-        open={!!detailsId}
-        onOpenChange={() => setDetailsId(null)}
-        title={detailsLocation?.name ?? 'تفاصيل المكان'}
-        fields={detailsFields}
-      />
-    </EntityPageLayout>
+    <PageTemplate<Location>
+      title="ط§ظ„ط£ظ…ط§ظƒظ†"
+      description="ط¥ط¯ط§ط±ط© ط£ظ…ط§ظƒظ† ط§ظ„طھط®ط²ظٹظ† ط¯ط§ط®ظ„ ط§ظ„ظ…ط³طھظˆط¯ط¹ط§طھ"
+      createLabel="ط¥ط¶ط§ظپط© ظ…ظƒط§ظ†"
+      dialogTitle={editingId ? 'طھط¹ط¯ظٹظ„ ظ…ظƒط§ظ†' : 'ط¥ط¶ط§ظپط© ظ…ظƒط§ظ†'}
+      canCreate={canWrite}
+      createOpen={formOpen}
+      onOpenChange={setFormOpen}
+      onCreateOpen={openCreate}
+      onSave={handleSave}
+      createLoading={mutationLoading}
+      createChildren={
+        <>
+          <SelectField label="ط§ظ„ظ…ط³طھظˆط¯ط¹" options={warehouseOptions} placeholder="ط§ط®طھط± ط§ظ„ظ…ط³طھظˆط¯ط¹..." error={form.formState.errors.warehouseId?.message} {...form.register('warehouseId')} />
+          <TextField label="ط§ظ„ظƒظˆط¯" error={form.formState.errors.code?.message} {...form.register('code')} />
+          <TextField label="ط§ظ„ط§ط³ظ…" error={form.formState.errors.name?.message} {...form.register('name')} />
+          <TextAreaField label="ظ…ظ„ط§ط­ط¸ط§طھ" error={form.formState.errors.notes?.message} {...form.register('notes')} />
+        </>
+      }
+      confirmOpen={!!deleteId}
+      confirmTitle="ط­ط°ظپ ط§ظ„ظ…ظƒط§ظ†"
+      confirmDescription="ط³ظٹطھظ… ط­ط°ظپ ظ‡ط°ط§ ط§ظ„ظ…ظƒط§ظ†. ظٹظ…ظƒظ† ط§ط³طھط¹ط§ط¯طھظ‡ ظ„ط§ط­ظ‚ط§ظ‹."
+      confirmLabel="ط­ط°ظپ"
+      confirmVariant="destructive"
+      onConfirm={handleDelete}
+      confirmLoading={deleteMutation.isPending}
+      onConfirmClose={() => setDeleteId(null)}
+      searchValue={search}
+      onSearchChange={handleSearch}
+      searchPlaceholder="ط¨ط­ط« ظپظٹ ط§ظ„ط£ظ…ط§ظƒظ†..."
+      table={table}
+      isLoading={isLoading}
+      error={error instanceof Error ? error : null}
+      onRefresh={refetch}
+      pageIndex={page}
+      pageCount={pageCount}
+      pageSize={pageSize}
+      onPageChange={setPage}
+      extra={
+        <DetailsDrawer
+          open={!!detailsId}
+          onOpenChange={() => setDetailsId(null)}
+          title={detailsLocation?.name ?? 'طھظپط§طµظٹظ„ ط§ظ„ظ…ظƒط§ظ†'}
+          fields={detailsFields}
+        />
+      }
+    />
   );
 }
