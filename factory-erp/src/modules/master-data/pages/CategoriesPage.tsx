@@ -99,15 +99,15 @@ export default function CategoriesPage() {
   }, [deleteId, user, deleteMutation]);
 
   const columns = useMemo<ColumnDef<Category>[]>(() => [
-    { accessorKey: 'name', header: 'ط§ظ„ط§ط³ظ…', enableSorting: true },
+    { accessorKey: 'name', header: 'الاسم', enableSorting: true },
     {
       id: 'description',
-      header: 'ط§ظ„ظˆطµظپ',
+      header: 'الوصف',
       cell: ({ row }) => row.original.description ?? '-',
     },
     {
       id: 'status',
-      header: 'ط§ظ„ط­ط§ظ„ط©',
+      header: 'الحالة',
       cell: ({ row }) => <StatusBadge status={row.original.isActive ? 'active' : 'inactive'} />,
     },
     {
@@ -116,15 +116,15 @@ export default function CategoriesPage() {
       cell: ({ row }) => (
         <div className="flex justify-end gap-2">
           <button onClick={() => setDetailsId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            ط¹ط±ط¶
+            عرض
           </button>
           {canWrite && (
             <>
               <button onClick={() => openEdit(row.original)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                طھط¹ط¯ظٹظ„
+                تعديل
               </button>
               <button onClick={() => setDeleteId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                ط­ط°ظپ
+                حذف
               </button>
             </>
           )}
@@ -148,21 +148,21 @@ export default function CategoriesPage() {
   const pageCount = listData?.hasMore ? page + 2 : page + 1;
 
   const detailsFields: DetailField[] = detailsCategory ? [
-    { label: 'ط§ظ„ط§ط³ظ…', value: detailsCategory.name },
-    { label: 'ط§ظ„ظˆطµظپ', value: detailsCategory.description ?? '-' },
-    { label: 'ط§ظ„ط­ط§ظ„ط©', value: <StatusBadge status={detailsCategory.isActive ? 'active' : 'inactive'} /> },
-    { label: 'ط£ظ†ط´ط¦ ظپظٹ', value: detailsCategory.createdAt?.toDate?.()?.toLocaleDateString() ?? '-' },
-    { label: 'ط¢ط®ط± طھط­ط¯ظٹط«', value: detailsCategory.updatedAt?.toDate?.()?.toLocaleDateString() ?? '-' },
+    { label: 'الاسم', value: detailsCategory.name },
+    { label: 'الوصف', value: detailsCategory.description ?? '-' },
+    { label: 'الحالة', value: <StatusBadge status={detailsCategory.isActive ? 'active' : 'inactive'} /> },
+    { label: 'أنشئ في', value: detailsCategory.createdAt?.toDate?.()?.toLocaleDateString() ?? '-' },
+    { label: 'آخر تحديث', value: detailsCategory.updatedAt?.toDate?.()?.toLocaleDateString() ?? '-' },
   ] : [];
 
   const mutationLoading = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
 
   return (
     <PageTemplate<Category>
-      title="ط§ظ„ظپط¦ط§طھ"
-      description="ط¥ط¯ط§ط±ط© ظپط¦ط§طھ ط§ظ„ظ…ظ†طھط¬ط§طھ"
-      createLabel="ط¥ط¶ط§ظپط© ظپط¦ط©"
-      dialogTitle={editingId ? 'طھط¹ط¯ظٹظ„ ظپط¦ط©' : 'ط¥ط¶ط§ظپط© ظپط¦ط©'}
+      title="الفئات"
+      description="إدارة فئات المنتجات"
+      createLabel="إضافة فئة"
+      dialogTitle={editingId ? 'تعديل فئة' : 'إضافة فئة'}
       canCreate={canWrite}
       createOpen={formOpen}
       onOpenChange={setFormOpen}
@@ -171,21 +171,21 @@ export default function CategoriesPage() {
       createLoading={mutationLoading}
       createChildren={
         <>
-          <TextField label="ط§ظ„ط§ط³ظ…" error={form.formState.errors.name?.message} {...form.register('name')} />
-          <TextAreaField label="ط§ظ„ظˆطµظپ" error={form.formState.errors.description?.message} {...form.register('description')} />
+          <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />
+          <TextAreaField label="الوصف" error={form.formState.errors.description?.message} {...form.register('description')} />
         </>
       }
       confirmOpen={!!deleteId}
-      confirmTitle="ط­ط°ظپ ط§ظ„ظپط¦ط©"
-      confirmDescription="ط³ظٹطھظ… ط­ط°ظپ ظ‡ط°ظ‡ ط§ظ„ظپط¦ط©. ظٹظ…ظƒظ† ط§ط³طھط¹ط§ط¯طھظ‡ط§ ظ„ط§ط­ظ‚ط§ظ‹."
-      confirmLabel="ط­ط°ظپ"
+      confirmTitle="حذف الفئة"
+      confirmDescription="سيتم حذف هذه الفئة. يمكن استعادتها لاحقاً."
+      confirmLabel="حذف"
       confirmVariant="destructive"
       onConfirm={handleDelete}
       confirmLoading={deleteMutation.isPending}
       onConfirmClose={() => setDeleteId(null)}
       searchValue={search}
       onSearchChange={handleSearch}
-      searchPlaceholder="ط¨ط­ط« ظپظٹ ط§ظ„ظپط¦ط§طھ..."
+      searchPlaceholder="بحث في الفئات..."
       table={table}
       isLoading={isLoading}
       error={error instanceof Error ? error : null}
@@ -198,7 +198,7 @@ export default function CategoriesPage() {
         <DetailsDrawer
           open={!!detailsId}
           onOpenChange={() => setDetailsId(null)}
-          title={detailsCategory?.name ?? 'طھظپط§طµظٹظ„ ط§ظ„ظپط¦ط©'}
+          title={detailsCategory?.name ?? 'تفاصيل الفئة'}
           fields={detailsFields}
         />
       }

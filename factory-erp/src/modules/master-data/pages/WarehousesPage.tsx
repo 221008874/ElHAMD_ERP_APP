@@ -118,16 +118,16 @@ export default function WarehousesPage() {
   }, [deleteId, user, deleteMutation]);
 
   const columns = useMemo<ColumnDef<Warehouse>[]>(() => [
-    { accessorKey: 'code', header: 'ط§ظ„ظƒظˆط¯', enableSorting: true },
-    { accessorKey: 'name', header: 'ط§ظ„ط§ط³ظ…', enableSorting: true },
+    { accessorKey: 'code', header: 'الكود', enableSorting: true },
+    { accessorKey: 'name', header: 'الاسم', enableSorting: true },
     {
       id: 'city',
-      header: 'ط§ظ„ظ…ط¯ظٹظ†ط©',
+      header: 'المدينة',
       cell: ({ row }) => row.original.address.city,
     },
     {
       id: 'status',
-      header: 'ط§ظ„ط­ط§ظ„ط©',
+      header: 'الحالة',
       cell: ({ row }) => <StatusBadge status={row.original.isActive ? 'active' : 'inactive'} />,
     },
     {
@@ -135,11 +135,11 @@ export default function WarehousesPage() {
       header: '',
       cell: ({ row }) => (
         <div className="flex justify-end gap-2">
-          <button onClick={() => setDetailsId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">ط¹ط±ط¶</button>
+          <button onClick={() => setDetailsId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">عرض</button>
           {canWrite && (
             <>
-              <button onClick={() => openEdit(row.original)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">طھط¹ط¯ظٹظ„</button>
-              <button onClick={() => setDeleteId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">ط­ط°ظپ</button>
+              <button onClick={() => openEdit(row.original)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">تعديل</button>
+              <button onClick={() => setDeleteId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">حذف</button>
             </>
           )}
         </div>
@@ -164,21 +164,21 @@ export default function WarehousesPage() {
   const formatAddress = (a: { line1: string; city: string; country: string }) => `${a.line1}, ${a.city}, ${a.country}`;
 
   const detailsFields: DetailField[] = detailsWarehouse ? [
-    { label: 'ط§ظ„ظƒظˆط¯', value: detailsWarehouse.code },
-    { label: 'ط§ظ„ط§ط³ظ…', value: detailsWarehouse.name },
-    { label: 'ط§ظ„ط¹ظ†ظˆط§ظ†', value: formatAddress(detailsWarehouse.address) },
-    { label: 'ظ…ظ„ط§ط­ط¸ط§طھ', value: detailsWarehouse.notes ?? '-' },
-    { label: 'ط§ظ„ط­ط§ظ„ط©', value: <StatusBadge status={detailsWarehouse.isActive ? 'active' : 'inactive'} /> },
+    { label: 'الكود', value: detailsWarehouse.code },
+    { label: 'الاسم', value: detailsWarehouse.name },
+    { label: 'العنوان', value: formatAddress(detailsWarehouse.address) },
+    { label: 'ملاحظات', value: detailsWarehouse.notes ?? '-' },
+    { label: 'الحالة', value: <StatusBadge status={detailsWarehouse.isActive ? 'active' : 'inactive'} /> },
   ] : [];
 
   const mutationLoading = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
 
   return (
     <PageTemplate<Warehouse>
-      title="ط§ظ„ظ…ط³طھظˆط¯ط¹ط§طھ"
-      description="ط¥ط¯ط§ط±ط© ظ…ظˆط§ظ‚ط¹ ط§ظ„ظ…ط³طھظˆط¯ط¹ط§طھ"
-      createLabel="ط¥ط¶ط§ظپط© ظ…ط³طھظˆط¯ط¹"
-      dialogTitle={editingId ? 'طھط¹ط¯ظٹظ„ ظ…ط³طھظˆط¯ط¹' : 'ط¥ط¶ط§ظپط© ظ…ط³طھظˆط¯ط¹'}
+      title="المستودعات"
+      description="إدارة مواقع المستودعات"
+      createLabel="إضافة مستودع"
+      dialogTitle={editingId ? 'تعديل مستودع' : 'إضافة مستودع'}
       canCreate={canWrite}
       createOpen={formOpen}
       onOpenChange={setFormOpen}
@@ -188,36 +188,36 @@ export default function WarehousesPage() {
       createChildren={
         <>
           <div className="grid grid-cols-2 gap-4">
-            <TextField label="ط§ظ„ظƒظˆط¯" error={form.formState.errors.code?.message} {...form.register('code')} />
-            <TextField label="ط§ظ„ط§ط³ظ…" error={form.formState.errors.name?.message} {...form.register('name')} />
+            <TextField label="الكود" error={form.formState.errors.code?.message} {...form.register('code')} />
+            <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />
           </div>
           <fieldset className="space-y-4 rounded-md border p-4">
-            <legend className="text-sm font-medium">ط§ظ„ط¹ظ†ظˆط§ظ†</legend>
-            <TextField label="ط§ظ„ط¹ظ†ظˆط§ظ† ط³ط·ط± 1" error={form.formState.errors.address?.line1?.message} {...form.register('address.line1')} />
-            <TextField label="ط§ظ„ط¹ظ†ظˆط§ظ† ط³ط·ط± 2" {...form.register('address.line2')} />
+            <legend className="text-sm font-medium">العنوان</legend>
+            <TextField label="العنوان سطر 1" error={form.formState.errors.address?.line1?.message} {...form.register('address.line1')} />
+            <TextField label="العنوان سطر 2" {...form.register('address.line2')} />
             <div className="grid grid-cols-2 gap-4">
-              <TextField label="ط§ظ„ظ…ط¯ظٹظ†ط©" error={form.formState.errors.address?.city?.message} {...form.register('address.city')} />
-              <TextField label="ط§ظ„ظ…ظ†ط·ظ‚ط©" {...form.register('address.state')} />
+              <TextField label="المدينة" error={form.formState.errors.address?.city?.message} {...form.register('address.city')} />
+              <TextField label="المنطقة" {...form.register('address.state')} />
             </div>
             <div className="grid grid-cols-2 gap-4">
-              <TextField label="ط§ظ„ط±ظ…ط² ط§ظ„ط¨ط±ظٹط¯ظٹ" {...form.register('address.postalCode')} />
-              <TextField label="ط§ظ„ط¯ظˆظ„ط©" error={form.formState.errors.address?.country?.message} {...form.register('address.country')} />
+              <TextField label="الرمز البريدي" {...form.register('address.postalCode')} />
+              <TextField label="الدولة" error={form.formState.errors.address?.country?.message} {...form.register('address.country')} />
             </div>
           </fieldset>
-          <TextAreaField label="ظ…ظ„ط§ط­ط¸ط§طھ" {...form.register('notes')} />
+          <TextAreaField label="ملاحظات" {...form.register('notes')} />
         </>
       }
       confirmOpen={!!deleteId}
-      confirmTitle="ط­ط°ظپ ط§ظ„ظ…ط³طھظˆط¯ط¹"
-      confirmDescription="ط³ظٹطھظ… ط­ط°ظپ ظ‡ط°ط§ ط§ظ„ظ…ط³طھظˆط¯ط¹. ظٹظ…ظƒظ† ط§ط³طھط¹ط§ط¯طھظ‡ ظ„ط§ط­ظ‚ط§ظ‹."
-      confirmLabel="ط­ط°ظپ"
+      confirmTitle="حذف المستودع"
+      confirmDescription="سيتم حذف هذا المستودع. يمكن استعادته لاحقاً."
+      confirmLabel="حذف"
       confirmVariant="destructive"
       onConfirm={handleDelete}
       confirmLoading={deleteMutation.isPending}
       onConfirmClose={() => setDeleteId(null)}
       searchValue={search}
       onSearchChange={handleSearch}
-      searchPlaceholder="ط¨ط­ط« ظپظٹ ط§ظ„ظ…ط³طھظˆط¯ط¹ط§طھ..."
+      searchPlaceholder="بحث في المستودعات..."
       table={table}
       isLoading={isLoading}
       error={error instanceof Error ? error : null}
@@ -230,7 +230,7 @@ export default function WarehousesPage() {
         <DetailsDrawer
           open={!!detailsId}
           onOpenChange={() => setDetailsId(null)}
-          title={detailsWarehouse?.name ?? 'طھظپط§طµظٹظ„ ط§ظ„ظ…ط³طھظˆط¯ط¹'}
+          title={detailsWarehouse?.name ?? 'تفاصيل المستودع'}
           fields={detailsFields}
         />
       }

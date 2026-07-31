@@ -123,14 +123,14 @@ export default function SuppliersPage() {
   }, [deleteId, user, deleteMutation]);
 
   const columns = useMemo<ColumnDef<Supplier>[]>(() => [
-    { accessorKey: 'code', header: 'ط§ظ„ظƒظˆط¯', enableSorting: true },
-    { accessorKey: 'name', header: 'ط§ظ„ط§ط³ظ…', enableSorting: true },
-    { accessorKey: 'contactPerson', header: 'ط¬ظ‡ط© ط§ظ„ط§طھطµط§ظ„' },
-    { accessorKey: 'email', header: 'ط§ظ„ط¨ط±ظٹط¯ ط§ظ„ط¥ظ„ظƒطھط±ظˆظ†ظٹ' },
-    { accessorKey: 'phone', header: 'ط§ظ„ظ‡ط§طھظپ' },
+    { accessorKey: 'code', header: 'الكود', enableSorting: true },
+    { accessorKey: 'name', header: 'الاسم', enableSorting: true },
+    { accessorKey: 'contactPerson', header: 'جهة الاتصال' },
+    { accessorKey: 'email', header: 'البريد الإلكتروني' },
+    { accessorKey: 'phone', header: 'الهاتف' },
     {
       id: 'status',
-      header: 'ط§ظ„ط­ط§ظ„ط©',
+      header: 'الحالة',
       cell: ({ row }) => <StatusBadge status={row.original.isActive ? 'active' : 'inactive'} />,
     },
     {
@@ -138,11 +138,11 @@ export default function SuppliersPage() {
       header: '',
       cell: ({ row }) => (
         <div className="flex justify-end gap-2">
-          <button onClick={() => setDetailsId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">ط¹ط±ط¶</button>
+          <button onClick={() => setDetailsId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">عرض</button>
           {canWrite && (
             <>
-              <button onClick={() => openEdit(row.original)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">طھط¹ط¯ظٹظ„</button>
-              <button onClick={() => setDeleteId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">ط­ط°ظپ</button>
+              <button onClick={() => openEdit(row.original)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">تعديل</button>
+              <button onClick={() => setDeleteId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">حذف</button>
             </>
           )}
         </div>
@@ -167,25 +167,25 @@ export default function SuppliersPage() {
   const formatAddress = (a: { line1: string; city: string; country: string }) => `${a.line1}, ${a.city}, ${a.country}`;
 
   const detailsFields: DetailField[] = detailsSupplier ? [
-    { label: 'ط§ظ„ظƒظˆط¯', value: detailsSupplier.code },
-    { label: 'ط§ظ„ط§ط³ظ…', value: detailsSupplier.name },
-    { label: 'ط¬ظ‡ط© ط§ظ„ط§طھطµط§ظ„', value: detailsSupplier.contactPerson },
-    { label: 'ط§ظ„ط¨ط±ظٹط¯ ط§ظ„ط¥ظ„ظƒطھط±ظˆظ†ظٹ', value: detailsSupplier.email ?? '-' },
-    { label: 'ط§ظ„ظ‡ط§طھظپ', value: detailsSupplier.phone },
-    { label: 'ط§ظ„ط¹ظ†ظˆط§ظ†', value: formatAddress(detailsSupplier.address) },
-    { label: 'ط§ظ„ط±ظ‚ظ… ط§ظ„ط¶ط±ظٹط¨ظٹ', value: detailsSupplier.taxId ?? '-' },
-    { label: 'ط´ط±ظˆط· ط§ظ„ط¯ظپط¹', value: detailsSupplier.paymentTerms ?? '-' },
-    { label: 'ط§ظ„ط­ط§ظ„ط©', value: <StatusBadge status={detailsSupplier.isActive ? 'active' : 'inactive'} /> },
+    { label: 'الكود', value: detailsSupplier.code },
+    { label: 'الاسم', value: detailsSupplier.name },
+    { label: 'جهة الاتصال', value: detailsSupplier.contactPerson },
+    { label: 'البريد الإلكتروني', value: detailsSupplier.email ?? '-' },
+    { label: 'الهاتف', value: detailsSupplier.phone },
+    { label: 'العنوان', value: formatAddress(detailsSupplier.address) },
+    { label: 'الرقم الضريبي', value: detailsSupplier.taxId ?? '-' },
+    { label: 'شروط الدفع', value: detailsSupplier.paymentTerms ?? '-' },
+    { label: 'الحالة', value: <StatusBadge status={detailsSupplier.isActive ? 'active' : 'inactive'} /> },
   ] : [];
 
   const mutationLoading = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
 
   return (
     <PageTemplate<Supplier>
-      title="ط§ظ„ظ…ظˆط±ط¯ظˆظ†"
-      description="ط¥ط¯ط§ط±ط© ط§ظ„ظ…ظˆط±ط¯ظٹظ†"
-      createLabel="ط¥ط¶ط§ظپط© ظ…ظˆط±ط¯"
-      dialogTitle={editingId ? 'طھط¹ط¯ظٹظ„ ظ…ظˆط±ط¯' : 'ط¥ط¶ط§ظپط© ظ…ظˆط±ط¯'}
+      title="الموردون"
+      description="إدارة الموردين"
+      createLabel="إضافة مورد"
+      dialogTitle={editingId ? 'تعديل مورد' : 'إضافة مورد'}
       canCreate={canWrite}
       createOpen={formOpen}
       onOpenChange={setFormOpen}
@@ -195,45 +195,45 @@ export default function SuppliersPage() {
       createChildren={
         <>
           <div className="grid grid-cols-2 gap-4">
-            <TextField label="ط§ظ„ظƒظˆط¯" error={form.formState.errors.code?.message} {...form.register('code')} />
-            <TextField label="ط§ظ„ظ‡ط§طھظپ" error={form.formState.errors.phone?.message} {...form.register('phone')} />
+            <TextField label="الكود" error={form.formState.errors.code?.message} {...form.register('code')} />
+            <TextField label="الهاتف" error={form.formState.errors.phone?.message} {...form.register('phone')} />
           </div>
-          <TextField label="ط§ظ„ط§ط³ظ…" error={form.formState.errors.name?.message} {...form.register('name')} />
+          <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />
           <div className="grid grid-cols-2 gap-4">
-            <TextField label="ط¬ظ‡ط© ط§ظ„ط§طھطµط§ظ„" error={form.formState.errors.contactPerson?.message} {...form.register('contactPerson')} />
-            <TextField label="ط§ظ„ط¨ط±ظٹط¯ ط§ظ„ط¥ظ„ظƒطھط±ظˆظ†ظٹ" error={form.formState.errors.email?.message} {...form.register('email')} />
+            <TextField label="جهة الاتصال" error={form.formState.errors.contactPerson?.message} {...form.register('contactPerson')} />
+            <TextField label="البريد الإلكتروني" error={form.formState.errors.email?.message} {...form.register('email')} />
           </div>
           <fieldset className="space-y-4 rounded-md border p-4">
-            <legend className="text-sm font-medium">ط§ظ„ط¹ظ†ظˆط§ظ†</legend>
-            <TextField label="ط§ظ„ط¹ظ†ظˆط§ظ† ط³ط·ط± 1" error={form.formState.errors.address?.line1?.message} {...form.register('address.line1')} />
-            <TextField label="ط§ظ„ط¹ظ†ظˆط§ظ† ط³ط·ط± 2" {...form.register('address.line2')} />
+            <legend className="text-sm font-medium">العنوان</legend>
+            <TextField label="العنوان سطر 1" error={form.formState.errors.address?.line1?.message} {...form.register('address.line1')} />
+            <TextField label="العنوان سطر 2" {...form.register('address.line2')} />
             <div className="grid grid-cols-2 gap-4">
-              <TextField label="ط§ظ„ظ…ط¯ظٹظ†ط©" error={form.formState.errors.address?.city?.message} {...form.register('address.city')} />
-              <TextField label="ط§ظ„ظ…ظ†ط·ظ‚ط©" {...form.register('address.state')} />
+              <TextField label="المدينة" error={form.formState.errors.address?.city?.message} {...form.register('address.city')} />
+              <TextField label="المنطقة" {...form.register('address.state')} />
             </div>
             <div className="grid grid-cols-2 gap-4">
-              <TextField label="ط§ظ„ط±ظ…ط² ط§ظ„ط¨ط±ظٹط¯ظٹ" {...form.register('address.postalCode')} />
-              <TextField label="ط§ظ„ط¯ظˆظ„ط©" error={form.formState.errors.address?.country?.message} {...form.register('address.country')} />
+              <TextField label="الرمز البريدي" {...form.register('address.postalCode')} />
+              <TextField label="الدولة" error={form.formState.errors.address?.country?.message} {...form.register('address.country')} />
             </div>
           </fieldset>
           <div className="grid grid-cols-2 gap-4">
-            <TextField label="ط§ظ„ط±ظ‚ظ… ط§ظ„ط¶ط±ظٹط¨ظٹ" {...form.register('taxId')} />
-            <TextField label="ط´ط±ظˆط· ط§ظ„ط¯ظپط¹" {...form.register('paymentTerms')} />
+            <TextField label="الرقم الضريبي" {...form.register('taxId')} />
+            <TextField label="شروط الدفع" {...form.register('paymentTerms')} />
           </div>
-          <TextAreaField label="ظ…ظ„ط§ط­ط¸ط§طھ" {...form.register('notes')} />
+          <TextAreaField label="ملاحظات" {...form.register('notes')} />
         </>
       }
       confirmOpen={!!deleteId}
-      confirmTitle="ط­ط°ظپ ط§ظ„ظ…ظˆط±ط¯"
-      confirmDescription="ط³ظٹطھظ… ط­ط°ظپ ظ‡ط°ط§ ط§ظ„ظ…ظˆط±ط¯. ظٹظ…ظƒظ† ط§ط³طھط¹ط§ط¯طھظ‡ ظ„ط§ط­ظ‚ط§ظ‹."
-      confirmLabel="ط­ط°ظپ"
+      confirmTitle="حذف المورد"
+      confirmDescription="سيتم حذف هذا المورد. يمكن استعادته لاحقاً."
+      confirmLabel="حذف"
       confirmVariant="destructive"
       onConfirm={handleDelete}
       confirmLoading={deleteMutation.isPending}
       onConfirmClose={() => setDeleteId(null)}
       searchValue={search}
       onSearchChange={handleSearch}
-      searchPlaceholder="ط¨ط­ط« ظپظٹ ط§ظ„ظ…ظˆط±ط¯ظٹظ†..."
+      searchPlaceholder="بحث في الموردين..."
       table={table}
       isLoading={isLoading}
       error={error instanceof Error ? error : null}
@@ -246,7 +246,7 @@ export default function SuppliersPage() {
         <DetailsDrawer
           open={!!detailsId}
           onOpenChange={() => setDetailsId(null)}
-          title={detailsSupplier?.name ?? 'طھظپط§طµظٹظ„ ط§ظ„ظ…ظˆط±ط¯'}
+          title={detailsSupplier?.name ?? 'تفاصيل المورد'}
           fields={detailsFields}
         />
       }

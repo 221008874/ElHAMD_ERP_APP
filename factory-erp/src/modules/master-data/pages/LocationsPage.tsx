@@ -112,16 +112,16 @@ export default function LocationsPage() {
   }, [warehousesData]);
 
   const columns = useMemo<ColumnDef<Location>[]>(() => [
-    { accessorKey: 'code', header: 'ط§ظ„ظƒظˆط¯', enableSorting: true },
-    { accessorKey: 'name', header: 'ط§ظ„ط§ط³ظ…', enableSorting: true },
+    { accessorKey: 'code', header: 'الكود', enableSorting: true },
+    { accessorKey: 'name', header: 'الاسم', enableSorting: true },
     {
       id: 'warehouse',
-      header: 'ط§ظ„ظ…ط³طھظˆط¯ط¹',
+      header: 'المستودع',
       cell: ({ row }) => warehouseMap[row.original.warehouseId] ?? row.original.warehouseId,
     },
     {
       id: 'status',
-      header: 'ط§ظ„ط­ط§ظ„ط©',
+      header: 'الحالة',
       cell: ({ row }) => <StatusBadge status={row.original.isActive ? 'active' : 'inactive'} />,
     },
     {
@@ -129,11 +129,11 @@ export default function LocationsPage() {
       header: '',
       cell: ({ row }) => (
         <div className="flex justify-end gap-2">
-          <button onClick={() => setDetailsId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">ط¹ط±ط¶</button>
+          <button onClick={() => setDetailsId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">عرض</button>
           {canWrite && (
             <>
-              <button onClick={() => openEdit(row.original)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">طھط¹ط¯ظٹظ„</button>
-              <button onClick={() => setDeleteId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">ط­ط°ظپ</button>
+              <button onClick={() => openEdit(row.original)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">تعديل</button>
+              <button onClick={() => setDeleteId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">حذف</button>
             </>
           )}
         </div>
@@ -156,21 +156,21 @@ export default function LocationsPage() {
   const pageCount = listData?.hasMore ? page + 2 : page + 1;
 
   const detailsFields: DetailField[] = detailsLocation ? [
-    { label: 'ط§ظ„ظƒظˆط¯', value: detailsLocation.code },
-    { label: 'ط§ظ„ط§ط³ظ…', value: detailsLocation.name },
-    { label: 'ط§ظ„ظ…ط³طھظˆط¯ط¹', value: warehouseMap[detailsLocation.warehouseId] ?? detailsLocation.warehouseId },
-    { label: 'ظ…ظ„ط§ط­ط¸ط§طھ', value: detailsLocation.notes ?? '-' },
-    { label: 'ط§ظ„ط­ط§ظ„ط©', value: <StatusBadge status={detailsLocation.isActive ? 'active' : 'inactive'} /> },
+    { label: 'الكود', value: detailsLocation.code },
+    { label: 'الاسم', value: detailsLocation.name },
+    { label: 'المستودع', value: warehouseMap[detailsLocation.warehouseId] ?? detailsLocation.warehouseId },
+    { label: 'ملاحظات', value: detailsLocation.notes ?? '-' },
+    { label: 'الحالة', value: <StatusBadge status={detailsLocation.isActive ? 'active' : 'inactive'} /> },
   ] : [];
 
   const mutationLoading = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
 
   return (
     <PageTemplate<Location>
-      title="ط§ظ„ط£ظ…ط§ظƒظ†"
-      description="ط¥ط¯ط§ط±ط© ط£ظ…ط§ظƒظ† ط§ظ„طھط®ط²ظٹظ† ط¯ط§ط®ظ„ ط§ظ„ظ…ط³طھظˆط¯ط¹ط§طھ"
-      createLabel="ط¥ط¶ط§ظپط© ظ…ظƒط§ظ†"
-      dialogTitle={editingId ? 'طھط¹ط¯ظٹظ„ ظ…ظƒط§ظ†' : 'ط¥ط¶ط§ظپط© ظ…ظƒط§ظ†'}
+      title="الأماكن"
+      description="إدارة أماكن التخزين داخل المستودعات"
+      createLabel="إضافة مكان"
+      dialogTitle={editingId ? 'تعديل مكان' : 'إضافة مكان'}
       canCreate={canWrite}
       createOpen={formOpen}
       onOpenChange={setFormOpen}
@@ -179,23 +179,23 @@ export default function LocationsPage() {
       createLoading={mutationLoading}
       createChildren={
         <>
-          <SelectField label="ط§ظ„ظ…ط³طھظˆط¯ط¹" options={warehouseOptions} placeholder="ط§ط®طھط± ط§ظ„ظ…ط³طھظˆط¯ط¹..." error={form.formState.errors.warehouseId?.message} {...form.register('warehouseId')} />
-          <TextField label="ط§ظ„ظƒظˆط¯" error={form.formState.errors.code?.message} {...form.register('code')} />
-          <TextField label="ط§ظ„ط§ط³ظ…" error={form.formState.errors.name?.message} {...form.register('name')} />
-          <TextAreaField label="ظ…ظ„ط§ط­ط¸ط§طھ" error={form.formState.errors.notes?.message} {...form.register('notes')} />
+          <SelectField label="المستودع" options={warehouseOptions} placeholder="اختر المستودع..." error={form.formState.errors.warehouseId?.message} {...form.register('warehouseId')} />
+          <TextField label="الكود" error={form.formState.errors.code?.message} {...form.register('code')} />
+          <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />
+          <TextAreaField label="ملاحظات" error={form.formState.errors.notes?.message} {...form.register('notes')} />
         </>
       }
       confirmOpen={!!deleteId}
-      confirmTitle="ط­ط°ظپ ط§ظ„ظ…ظƒط§ظ†"
-      confirmDescription="ط³ظٹطھظ… ط­ط°ظپ ظ‡ط°ط§ ط§ظ„ظ…ظƒط§ظ†. ظٹظ…ظƒظ† ط§ط³طھط¹ط§ط¯طھظ‡ ظ„ط§ط­ظ‚ط§ظ‹."
-      confirmLabel="ط­ط°ظپ"
+      confirmTitle="حذف المكان"
+      confirmDescription="سيتم حذف هذا المكان. يمكن استعادته لاحقاً."
+      confirmLabel="حذف"
       confirmVariant="destructive"
       onConfirm={handleDelete}
       confirmLoading={deleteMutation.isPending}
       onConfirmClose={() => setDeleteId(null)}
       searchValue={search}
       onSearchChange={handleSearch}
-      searchPlaceholder="ط¨ط­ط« ظپظٹ ط§ظ„ط£ظ…ط§ظƒظ†..."
+      searchPlaceholder="بحث في الأماكن..."
       table={table}
       isLoading={isLoading}
       error={error instanceof Error ? error : null}
@@ -208,7 +208,7 @@ export default function LocationsPage() {
         <DetailsDrawer
           open={!!detailsId}
           onOpenChange={() => setDetailsId(null)}
-          title={detailsLocation?.name ?? 'طھظپط§طµظٹظ„ ط§ظ„ظ…ظƒط§ظ†'}
+          title={detailsLocation?.name ?? 'تفاصيل المكان'}
           fields={detailsFields}
         />
       }
