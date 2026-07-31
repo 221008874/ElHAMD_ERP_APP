@@ -16,15 +16,16 @@ import { productFormSchema, type ProductFormData } from '../../../schemas/produc
 import { DataTable } from '../../../components/data-table/DataTable';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
+import { ActionsMenu } from '../../../components/data-table/ActionsMenu';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
-import type { DetailField } from '../../../components/master-data/DetailsDrawer';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
+import { useToast } from '../../../components/feedback/toast/Toast';
 import type { Product } from '../../../types/firebase/products';
 
 export default function ProductsPage() {
@@ -40,6 +41,7 @@ export default function ProductsPage() {
   const pageSize = 20;
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('products:write');
+  const { toast } = useToast();
 
   const { data: listData, isLoading, error, refetch } = useProductList({
     search: search || undefined,
@@ -109,20 +111,31 @@ export default function ProductsPage() {
     const values = form.getValues();
     const userId = user?.id ?? '';
     const userEmail = user?.email ?? '';
-    if (editingId) {
-      await updateMutation.mutateAsync({ id: editingId, values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
-    } else {
-      await createMutation.mutateAsync({ values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
+    try {
+      if (editingId) {
+        await updateMutation.mutateAsync({ id: editingId, values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
+        toast({ type: 'success', title: 'تم التحديث', description: 'تم تحديث بيانات المنتج بنجاح.' });
+      } else {
+        await createMutation.mutateAsync({ values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
+        toast({ type: 'success', title: 'تم الإضافة', description: 'تم إضافة المنتج بنجاح.' });
+      }
+      setFormOpen(false);
+      setEditingId(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشلت العملية.' });
     }
-    setFormOpen(false);
-    setEditingId(null);
-  }, [form, editingId, user, createMutation, updateMutation]);
+  }, [form, editingId, user, createMutation, updateMutation, toast]);
 
   const handleDelete = useCallback(async () => {
     if (!deleteId) return;
-    await deleteMutation.mutateAsync({ id: deleteId, userId: user?.id ?? '', userEmail: user?.email ?? '' });
-    setDeleteId(null);
-  }, [deleteId, user, deleteMutation]);
+    try {
+      await deleteMutation.mutateAsync({ id: deleteId, userId: user?.id ?? '', userEmail: user?.email ?? '' });
+      toast({ type: 'success', title: 'تم الحذف', description: 'تم حذف المنتج بنجاح.' });
+      setDeleteId(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حذف المنتج.' });
+    }
+  }, [deleteId, user, deleteMutation, toast]);
 
   const columns = useMemo<ColumnDef<Product>[]>(() => [
     { accessorKey: 'code', header: 'الكود', enableSorting: true },
@@ -141,17 +154,17 @@ export default function ProductsPage() {
     {
       id: 'actions',
       header: '',
-      cell: ({ row }) => (
-        <div className="flex justify-end gap-2">
-          <button onClick={() => setDetailsId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">عرض</button>
-          {canWrite && (
-            <>
-              <button onClick={() => openEdit(row.original)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">تعديل</button>
-              <button onClick={() => setDeleteId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">حذف</button>
-            </>
-          )}
-        </div>
-      ),
+      cell: ({ row }) => {
+        const prod = row.original;
+        const items: Array<{ label: string; onClick: () => void; variant?: 'default' | 'destructive'; disabled?: boolean }> = [
+          { label: 'عرض التفاصيل', onClick: () => setDetailsId(prod.id) },
+        ];
+        if (canWrite) {
+          items.push({ label: 'تعديل', onClick: () => openEdit(prod) });
+          items.push({ label: 'حذف', onClick: () => setDeleteId(prod.id), variant: 'destructive' });
+        }
+        return <ActionsMenu items={items} />;
+      },
     },
   ], [canWrite, openEdit, categoryMap]);
 

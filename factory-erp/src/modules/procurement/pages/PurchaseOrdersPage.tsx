@@ -6,10 +6,12 @@ import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { DataTable } from '../../../components/data-table/DataTable';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
+import { ActionsMenu } from '../../../components/data-table/ActionsMenu';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { PurchaseOrderForm } from '../components/PurchaseOrderForm';
+import { useToast } from '../../../components/feedback/toast/Toast';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import type { PurchaseOrder } from '../../../types/firebase/purchase_orders';
 import type { PurchaseOrderFormData } from '../../../schemas/purchaseOrderSchema';
@@ -20,6 +22,7 @@ export default function PurchaseOrdersPage() {
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('procurement:write');
   const canApprove = hasPermission('procurement:approve');
+  const { toast } = useToast();
 
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -59,39 +62,59 @@ export default function PurchaseOrdersPage() {
   const handleCreate = async (data: PurchaseOrderFormData) => {
     if (!user) return;
     const subtotal = data.items.reduce((s, i) => s + i.totalPrice, 0);
-    await createMutation.mutateAsync({
-      data: {
-        supplierId: data.supplierId,
-        requisitionId: data.requisitionId || undefined,
-        items: data.items,
-        subtotal,
-        tax: 0,
-        total: subtotal,
-        expectedDelivery: data.expectedDelivery ? new Date(data.expectedDelivery) : undefined,
-        notes: data.notes,
-      },
-      userId: user.id,
-      userEmail: user.email,
-    });
-    setFormOpen(false);
+    try {
+      await createMutation.mutateAsync({
+        data: {
+          supplierId: data.supplierId,
+          requisitionId: data.requisitionId || undefined,
+          items: data.items,
+          subtotal,
+          tax: 0,
+          total: subtotal,
+          expectedDelivery: data.expectedDelivery ? new Date(data.expectedDelivery) : undefined,
+          notes: data.notes,
+        },
+        userId: user.id,
+        userEmail: user.email,
+      });
+      toast({ type: 'success', title: 'تم إنشاء أمر الشراء', description: 'تم إنشاء أمر الشراء بنجاح.' });
+      setFormOpen(false);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء أمر الشراء.' });
+    }
   };
 
   const handleApprove = async () => {
     if (!user || !approveId) return;
-    await approveMutation.mutateAsync({ id: approveId, userId: user.id, userEmail: user.email });
-    setApproveId(null);
+    try {
+      await approveMutation.mutateAsync({ id: approveId, userId: user.id, userEmail: user.email });
+      toast({ type: 'success', title: 'تمت الموافقة', description: 'تمت الموافقة على أمر الشراء بنجاح.' });
+      setApproveId(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشلت الموافقة.' });
+    }
   };
 
   const handleSend = async () => {
     if (!user || !sendId) return;
-    await sendMutation.mutateAsync({ id: sendId, userId: user.id, userEmail: user.email });
-    setSendId(null);
+    try {
+      await sendMutation.mutateAsync({ id: sendId, userId: user.id, userEmail: user.email });
+      toast({ type: 'success', title: 'تم الإرسال', description: 'تم إرسال أمر الشراء للمورد بنجاح.' });
+      setSendId(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الإرسال.' });
+    }
   };
 
   const handleCancel = async () => {
     if (!user || !cancelId) return;
-    await cancelMutation.mutateAsync({ id: cancelId, userId: user.id, userEmail: user.email });
-    setCancelId(null);
+    try {
+      await cancelMutation.mutateAsync({ id: cancelId, userId: user.id, userEmail: user.email });
+      toast({ type: 'success', title: 'تم الإلغاء', description: 'تم إلغاء أمر الشراء بنجاح.' });
+      setCancelId(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الإلغاء.' });
+    }
   };
 
   const isMutationLoading = createMutation.isPending || approveMutation.isPending || sendMutation.isPending || cancelMutation.isPending;
@@ -119,22 +142,18 @@ export default function PurchaseOrdersPage() {
       header: 'إجراءات',
       cell: (info) => {
         const row = info.row.original;
-        return (
-          <div className="flex gap-2">
-            {row.status === 'draft' && canWrite && (
-              <button onClick={() => {} /* edit */} className="text-xs text-blue-600 hover:underline">تعديل</button>
-            )}
-            {row.status === 'draft' && canApprove && (
-              <button onClick={() => setApproveId(row.id)} className="text-xs text-green-600 hover:underline">موافقة</button>
-            )}
-            {row.status === 'approved' && canWrite && (
-              <button onClick={() => setSendId(row.id)} className="text-xs text-blue-600 hover:underline">إرسال</button>
-            )}
-            {(row.status === 'draft' || row.status === 'approved') && canWrite && (
-              <button onClick={() => setCancelId(row.id)} className="text-xs text-red-600 hover:underline">إلغاء</button>
-            )}
-          </div>
-        );
+        const items: Array<{ label: string; onClick: () => void; variant?: 'default' | 'destructive'; disabled?: boolean }> = [];
+        if (row.status === 'draft' && canWrite) {
+          items.push({ label: 'تعديل', onClick: () => {} /* edit */ });
+          items.push({ label: 'موافقة', onClick: () => setApproveId(row.id), disabled: !canApprove });
+          items.push({ label: 'إلغاء', onClick: () => setCancelId(row.id), variant: 'destructive' });
+        }
+        if (row.status === 'approved' && canWrite) {
+          items.push({ label: 'إرسال', onClick: () => setSendId(row.id) });
+          items.push({ label: 'إلغاء', onClick: () => setCancelId(row.id), variant: 'destructive' });
+        }
+        if (items.length === 0) return <span className="text-xs text-muted-foreground">-</span>;
+        return <ActionsMenu items={items} />;
       },
     }),
   ];

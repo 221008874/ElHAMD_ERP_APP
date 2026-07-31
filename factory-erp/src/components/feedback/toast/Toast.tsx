@@ -1,0 +1,114 @@
+'use client';
+
+import { useEffect, useState, useCallback, createContext, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { ToastContextValue, type Toast } from './Toast.types';
+
+const ToastContext = createContext<ToastContextValue | null>(null);
+
+let toastId = 0;
+
+function ToastItem({ toast: t, onDismiss }: { toast: Toast; onDismiss: (id: string) => void }) {
+  const [removing, setRemoving] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setRemoving(true);
+      setTimeout(() => onDismiss(t.id), 300);
+    }, t.duration ?? 4000);
+    return () => clearTimeout(timer);
+  }, [t.id, t.duration, onDismiss]);
+
+  const bgMap: Record<string, string> = {
+    success: 'bg-emerald-50 border-emerald-200 dark:bg-emerald-950 dark:border-emerald-800',
+    error: 'bg-red-50 border-red-200 dark:bg-red-950 dark:border-red-800',
+    info: 'bg-blue-50 border-blue-200 dark:bg-blue-950 dark:border-blue-800',
+    warning: 'bg-amber-50 border-amber-200 dark:bg-amber-950 dark:border-amber-800',
+  };
+
+  const iconMap: Record<string, ReactNode> = {
+    success: (
+      <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-emerald-600 dark:text-emerald-400">
+        <path d="M20 6L9 17l-5-5" />
+      </svg>
+    ),
+    error: (
+      <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-red-600 dark:text-red-400">
+        <circle cx="12" cy="12" r="10" /><line x1="15" y1="9" x2="9" y2="15" /><line x1="9" y1="9" x2="15" y2="15" />
+      </svg>
+    ),
+    info: (
+      <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-blue-600 dark:text-blue-400">
+        <circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" />
+      </svg>
+    ),
+    warning: (
+      <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-amber-600 dark:text-amber-400">
+        <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+        <line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />
+      </svg>
+    ),
+  };
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className={`pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-lg border p-4 shadow-lg transition-all duration-300 ${removing ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'} ${bgMap[t.type]}`}
+    >
+      <div className="shrink-0 pt-0.5">{iconMap[t.type]}</div>
+      <div className="flex-1 space-y-1">
+        <p className="text-sm font-semibold">{t.title}</p>
+        {t.description && <p className="text-sm text-muted-foreground">{t.description}</p>}
+      </div>
+      <button
+        onClick={() => { setRemoving(true); setTimeout(() => onDismiss(t.id), 300); }}
+        className="shrink-0 rounded-md p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+        </svg>
+      </button>
+    </div>
+  );
+}
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [toasts, setToasts] = useState<Toast[]>([]);
+
+  const dismiss = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const dismissAll = useCallback(() => {
+    setToasts([]);
+  }, []);
+
+  const addToast = useCallback((props: Omit<Toast, 'id'>) => {
+    const id = `toast-${++toastId}`;
+    setToasts((prev) => [...prev, { ...props, id }]);
+  }, []);
+
+  return (
+    <ToastContext.Provider value={{ toast: addToast, dismiss, dismissAll }}>
+      {children}
+      <div className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2" aria-live="polite">
+        {toasts.map((t) => (
+          <ToastItem key={t.id} toast={t} onDismiss={dismiss} />
+        ))}
+      </div>
+    </ToastContext.Provider>
+  );
+}
+
+export function useToast() {
+  const ctx = ToastContext;
+  if (!ctx) {
+    return {
+      toast: (_: Omit<Toast, 'id'>) => {},
+      dismiss: (_: string) => {},
+      dismissAll: () => {},
+    };
+  }
+  return ctx;
+}

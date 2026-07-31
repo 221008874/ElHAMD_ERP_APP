@@ -7,6 +7,7 @@ import { useWarehouseList } from '../../../hooks/useWarehouses';
 import { DataTable } from '../../../components/data-table/DataTable';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
+import { ActionsMenu } from '../../../components/data-table/ActionsMenu';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
@@ -14,6 +15,7 @@ import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { TransferStatusBadge } from '../components/TransferStatusBadge';
+import { useToast } from '../../../components/feedback/toast/Toast';
 import type { StockTransfer } from '../../../types/firebase/stock_transfers';
 
 export default function StockTransfersPage() {
@@ -29,6 +31,8 @@ export default function StockTransfersPage() {
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('inventory:write');
 
+  } = useToast();
+
   const { data: listData, isLoading, error, refetch } = useTransferList({
     cursor: page > 0 ? pageCursors[page - 1] : undefined,
     pageSize,
@@ -38,6 +42,17 @@ export default function StockTransfersPage() {
   const approveMutation = useApproveTransfer();
   const completeMutation = useCompleteTransfer();
   const cancelMutation = useCancelTransfer();
+
+  const { data: productsData } = useProductList({ pageSize: 500 });
+  const { data: warehousesData } = useWarehouseList({ pageSize: 500 });
+
+  const handleCreateSuccess = useCallback(() => {
+    toast({ type: 'success', title: 'تم إنشاء التحويل', description: 'تم إنشاء تحويل المخزون بنجاح.' });
+  }, [toast]);
+
+  const handleApproveSuccess = useCallback(() => {
+    toast({ type: 'success', title: 'تمت الموافقة', description: 'تمت الموافقة على التحويل بنجاح.' });
+  }, [toast]);
 
   const { data: productsData } = useProductList({ pageSize: 500 });
   const { data: warehousesData } = useWarehouseList({ pageSize: 500 });
@@ -71,35 +86,43 @@ export default function StockTransfersPage() {
 
   const handleCreate = useCallback(async () => {
     const product = productsData?.data?.find((p) => p.id === formProductId);
-    await createMutation.mutateAsync({
-      data: {
-        sourceWarehouseId: formSourceWarehouse,
-        destinationWarehouseId: formDestWarehouse,
-        items: [{
-          productId: formProductId,
-          productName: product?.name ?? '',
-          quantity: formQuantity,
-        }],
-        notes: formNotes,
-      },
-      userId: user?.id ?? '',
-      userEmail: user?.email ?? '',
-    });
-    setFormOpen(false);
-  }, [formProductId, formSourceWarehouse, formDestWarehouse, formQuantity, formNotes, user, createMutation, productsData]);
+    try {
+      await createMutation.mutateAsync({
+        data: {
+          sourceWarehouseId: formSourceWarehouse,
+          destinationWarehouseId: formDestWarehouse,
+          items: [{
+            productId: formProductId,
+            productName: product?.name ?? '',
+            quantity: formQuantity,
+          }],
+          notes: formNotes,
+        },
+        userId: user?.id ?? '',
+        userEmail: user?.email ?? '',
+      });
+      toast({ type: 'success', title: 'تم إنشاء التحويل', description: 'تم إنشاء تحويل المخزون بنجاح.' });
+      setFormOpen(false);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء التحويل.' });
+    }
+  }, [formProductId, formSourceWarehouse, formDestWarehouse, formQuantity, formNotes, user, createMutation, productsData, toast]);
 
   const handleAction = useCallback(async () => {
     if (!actionId || !actionType) return;
     const userId = user?.id ?? '';
     const userEmail = user?.email ?? '';
-
-    if (actionType === 'approve') await approveMutation.mutateAsync({ id: actionId, userId, userEmail });
-    else if (actionType === 'complete') await completeMutation.mutateAsync({ id: actionId, userId, userEmail });
-    else if (actionType === 'cancel') await cancelMutation.mutateAsync({ id: actionId, userId, userEmail });
-
-    setActionId(null);
-    setActionType(null);
-  }, [actionId, actionType, user, approveMutation, completeMutation, cancelMutation]);
+    try {
+      if (actionType === 'approve') await approveMutation.mutateAsync({ id: actionId, userId, userEmail });
+      else if (actionType === 'complete') await completeMutation.mutateAsync({ id: actionId, userId, userEmail });
+      else if (actionType === 'cancel') await cancelMutation.mutateAsync({ id: actionId, userId, userEmail });
+      toast({ type: 'success', title: 'تمت العملية بنجاح' });
+      setActionId(null);
+      setActionType(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشلت العملية.' });
+    }
+  }, [actionId, actionType, user, approveMutation, completeMutation, cancelMutation, toast]);
 
   const triggerAction = useCallback((id: string, type: 'approve' | 'complete' | 'cancel') => {
     setActionId(id);
@@ -137,26 +160,20 @@ export default function StockTransfersPage() {
       header: '',
       cell: ({ row }) => {
         const transfer = row.original;
-        if (transfer.status === 'draft') {
-          return (
-            <div className="flex justify-end gap-1">
-              <button onClick={() => triggerAction(transfer.id, 'approve')} className="inline-flex h-7 items-center justify-center rounded-md px-2 text-xs text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950">موافقة</button>
-              <button onClick={() => triggerAction(transfer.id, 'cancel')} className="inline-flex h-7 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">إلغاء</button>
-            </div>
-          );
+        const items: Array<{ label: string; onClick: () => void; variant?: 'default' | 'destructive'; disabled?: boolean }> = [];
+        if (transfer.status === 'draft' && canWrite) {
+          items.push({ label: 'موافقة', onClick: () => triggerAction(transfer.id, 'approve') });
+          items.push({ label: 'إلغاء', onClick: () => triggerAction(transfer.id, 'cancel'), variant: 'destructive' });
         }
-        if (transfer.status === 'approved') {
-          return (
-            <div className="flex justify-end gap-1">
-              <button onClick={() => triggerAction(transfer.id, 'complete')} className="inline-flex h-7 items-center justify-center rounded-md px-2 text-xs text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950">إكمال</button>
-              <button onClick={() => triggerAction(transfer.id, 'cancel')} className="inline-flex h-7 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">إلغاء</button>
-            </div>
-          );
+        if (transfer.status === 'approved' && canWrite) {
+          items.push({ label: 'إكمال', onClick: () => triggerAction(transfer.id, 'complete') });
+          items.push({ label: 'إلغاء', onClick: () => triggerAction(transfer.id, 'cancel'), variant: 'destructive' });
         }
-        return <span className="text-xs text-muted-foreground">-</span>;
+        if (items.length === 0) return <span className="text-xs text-muted-foreground">-</span>;
+        return <ActionsMenu items={items} />;
       },
     },
-  ], [triggerAction]);
+  ], [canWrite, triggerAction]);
 
   const table = useReactTable({
     data: listData?.data ?? [],
