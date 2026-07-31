@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { requirePermission } from '../lib/auth';
+import { requirePermission } from '../lib/auth.js';
 
 interface UploadBody {
   fileName: string;

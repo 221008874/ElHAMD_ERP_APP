@@ -79,7 +79,7 @@ export class MrpService {
       createdBy: '',
     };
 
-    await this.runs.create(runData as Partial<MrpRun> & Record<string, unknown>);
+    await this.runs.createWithId(runId, runData as Partial<MrpRun> & Record<string, unknown>);
 
     try {
       // 2. Get all open production orders

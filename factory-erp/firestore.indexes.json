@@ -165,13 +165,6 @@
         { "fieldPath": "code", "order": "ASCENDING" }
       ]
     },
-    {
-      "collectionGroup": "work_centers",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "code", "order": "ASCENDING" }
-      ]
-    },
     // ── Production Routings ────────────────────────────────────
     {
       "collectionGroup": "production_routings",
@@ -212,14 +205,6 @@
       "fields": [
         { "fieldPath": "workCenterId", "order": "ASCENDING" },
         { "fieldPath": "status", "order": "ASCENDING" }
-      ]
-    },
-    // ── MRP Runs ─────────────────────────────────────────────────
-    {
-      "collectionGroup": "mrp_runs",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "createdAt", "order": "DESCENDING" }
       ]
     },
     // ── MRP Results ──────────────────────────────────────────────
@@ -407,13 +392,6 @@
         { "fieldPath": "name", "order": "ASCENDING" }
       ]
     },
-    {
-      "collectionGroup": "spare_parts",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "name", "order": "ASCENDING" }
-      ]
-    },
     // ── Production Orders ───────────────────────────────────────
     {
       "collectionGroup": "production_orders",
@@ -494,6 +472,14 @@
         { "fieldPath": "name", "order": "ASCENDING" }
       ]
     },
+    {
+      "collectionGroup": "locations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "deletedAt", "order": "ASCENDING" },
+        { "fieldPath": "name", "order": "ASCENDING" }
+      ]
+    },
     // ── Notifications ───────────────────────────────────────────
     {
       "collectionGroup": "notifications",
@@ -520,6 +506,23 @@
         { "fieldPath": "referenceType", "order": "ASCENDING" },
         { "fieldPath": "referenceId", "order": "ASCENDING" },
         { "fieldPath": "createdAt", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "documents",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "deletedAt", "order": "ASCENDING" },
+        { "fieldPath": "name", "order": "ASCENDING" }
+      ]
+    },
+    // ── Users (listActive: deletedAt == null ORDER BY displayName) ─
+    {
+      "collectionGroup": "users",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "deletedAt", "order": "ASCENDING" },
+        { "fieldPath": "displayName", "order": "ASCENDING" }
       ]
     },
     // ── Generic BaseEntityService (categories, suppliers, customers, warehouses) ─

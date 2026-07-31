@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { URL } from 'node:url';
-import { requirePermission } from '../lib/auth';
+import { requirePermission } from '../lib/auth.js';
 
 function respond(res: ServerResponse, status: number, data: unknown): void {
   res.statusCode = status;
