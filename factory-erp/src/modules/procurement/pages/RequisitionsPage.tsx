@@ -2,12 +2,7 @@ import { useState, useEffect } from 'react';
 import { useAuthStore } from '../../../stores/authStore';
 import { useRequisitionList, useCreateRequisition, useSubmitRequisition, useApproveRequisition, useRejectRequisition, useCancelRequisition } from '../hooks/useProcurement';
 import { useProductList } from '../../../hooks/useProducts';
-import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
-import { DataTable } from '../../../components/data-table/DataTable';
-import { TableToolbar } from '../../../components/data-table/TableToolbar';
-import { PaginationControls } from '../../../components/data-table/PaginationControls';
-import { FormDialog } from '../../../components/feedback/FormDialog';
-import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
+import { PageTemplate } from '../../../components/page/PageTemplate';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { RequisitionForm } from '../components/RequisitionForm';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
@@ -113,7 +108,7 @@ export default function RequisitionsPage() {
             {row.status === 'draft' && canWrite && (
               <>
                 <button onClick={() => setSubmitId(row.id)} className="text-xs text-blue-600 hover:underline">إرسال</button>
-                <button onClick={() => handleCancel()} className="text-xs text-red-600 hover:underline">إلغاء</button>
+                <button onClick={() => setCancelId(row.id)} className="text-xs text-red-600 hover:underline">إلغاء</button>
               </>
             )}
             {row.status === 'submitted' && canApprove && (
@@ -143,79 +138,63 @@ export default function RequisitionsPage() {
   const pageCount = listData?.hasMore ? -1 : 1;
 
   return (
-    <EntityPageLayout
+    <PageTemplate<PurchaseRequisition>
       title="طلبات الشراء"
       description="إنشاء وإدارة طلبات الشراء"
-      actions={
-        canWrite && (
-          <button
-            onClick={() => setFormOpen(true)}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-          >
-            طلب شراء جديد
-          </button>
-        )
-      }
-    >
-      <TableToolbar
-        searchValue={search}
-        onSearchChange={handleSearch}
-      >
-        <select
-          value={statusFilter}
-          onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}
-          className="rounded-md border bg-background px-3 py-1.5 text-sm"
-        >
-          <option value="">جميع الحالات</option>
-          <option value="draft">مسودة</option>
-          <option value="submitted">مُرسل</option>
-          <option value="approved">موافق عليه</option>
-          <option value="rejected">مرفوض</option>
-          <option value="cancelled">ملغي</option>
-        </select>
-      </TableToolbar>
-      <DataTable table={table} isLoading={isLoading} error={error as Error | null} onRefresh={refetch} />
-      <PaginationControls
-        pageIndex={page}
-        pageCount={pageCount}
-        totalItems={-1}
-        pageSize={20}
-        onPageChange={setPage}
-        onPageSizeChange={() => {}}
-      />
-
-      <FormDialog
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        title="إنشاء طلب شراء"
-        isLoading={isMutationLoading}
-      >
+      createLabel="طلب شراء جديد"
+      canCreate={canWrite}
+      createOpen={formOpen}
+      onOpenChange={setFormOpen}
+      createLoading={isMutationLoading}
+      createChildren={
         <RequisitionForm onSave={handleCreate} isLoading={isMutationLoading} productOptions={productOptions} products={productsData?.data ?? []} />
-      </FormDialog>
-
-      <ConfirmDialog
-        open={!!submitId}
-        onOpenChange={() => setSubmitId(null)}
-        title="إرسال طلب الشراء"
-        description="هل أنت متأكد من إرسال هذا الطلب؟"
-        onConfirm={handleSubmit}
-      />
-
-      <ConfirmDialog
-        open={!!approveId}
-        onOpenChange={() => setApproveId(null)}
-        title="موافقة على طلب الشراء"
-        description="هل أنت متأكد من الموافقة على هذا الطلب?"
-        onConfirm={handleApprove}
-      />
-
-      <ConfirmDialog
-        open={!!cancelId}
-        onOpenChange={() => setCancelId(null)}
-        title="إلغاء طلب الشراء"
-        description="هل أنت متأكد من إلغاء هذا الطلب?"
-        onConfirm={handleCancel}
-      />
-    </EntityPageLayout>
+      }
+      confirmations={[
+        {
+          open: !!submitId,
+          title: 'إرسال طلب الشراء',
+          description: 'هل أنت متأكد من إرسال هذا الطلب؟',
+          onConfirm: handleSubmit,
+          onClose: () => setSubmitId(null),
+          isLoading: submitMutation.isPending,
+        },
+        {
+          open: !!approveId,
+          title: 'موافقة على طلب الشراء',
+          description: 'هل أنت متأكد من الموافقة على هذا الطلب؟',
+          onConfirm: handleApprove,
+          onClose: () => setApproveId(null),
+          isLoading: approveMutation.isPending,
+        },
+        {
+          open: !!cancelId,
+          title: 'إلغاء طلب الشراء',
+          description: 'هل أنت متأكد من إلغاء هذا الطلب؟',
+          variant: 'destructive',
+          onConfirm: handleCancel,
+          onClose: () => setCancelId(null),
+          isLoading: cancelMutation.isPending,
+        },
+      ]}
+      searchValue={search}
+      onSearchChange={handleSearch}
+      statusFilter={statusFilter}
+      onStatusChange={(value) => { setStatusFilter(value); setPage(0); }}
+      statusOptions={[
+        { value: 'draft', label: 'مسودة' },
+        { value: 'submitted', label: 'مُرسل' },
+        { value: 'approved', label: 'موافق عليه' },
+        { value: 'rejected', label: 'مرفوض' },
+        { value: 'cancelled', label: 'ملغي' },
+      ]}
+      table={table}
+      isLoading={isLoading}
+      error={error as Error | null}
+      onRefresh={refetch}
+      pageIndex={page}
+      pageCount={pageCount}
+      pageSize={20}
+      onPageChange={setPage}
+    />
   );
 }

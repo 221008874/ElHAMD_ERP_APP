@@ -9,6 +9,17 @@ import { FormDialog } from '../feedback/FormDialog';
 import { ConfirmDialog } from '../feedback/ConfirmDialog';
 import type { Table as TanStackTable } from '@tanstack/react-table';
 
+export interface ConfirmActionConfig {
+  open: boolean;
+  title: string;
+  description?: string;
+  confirmLabel?: string;
+  variant?: 'default' | 'destructive';
+  onConfirm: () => void;
+  onClose: () => void;
+  isLoading?: boolean;
+}
+
 interface PageTemplateProps<TData> {
   title: string;
   description?: string;
@@ -24,7 +35,7 @@ interface PageTemplateProps<TData> {
   createError?: string | null;
   createChildren: ReactNode;
   createSize?: 'sm' | 'md' | 'lg';
-  confirmOpen: boolean;
+  confirmOpen?: boolean;
   confirmTitle?: string;
   confirmDescription?: string;
   confirmLabel?: string;
@@ -32,6 +43,7 @@ interface PageTemplateProps<TData> {
   onConfirm?: () => void;
   confirmLoading?: boolean;
   onConfirmClose?: () => void;
+  confirmations?: ConfirmActionConfig[];
   searchValue: string;
   onSearchChange: (value: string) => void;
   searchPlaceholder?: string;
@@ -75,6 +87,7 @@ export function PageTemplate<TData>({
   onConfirm,
   confirmLoading,
   onConfirmClose,
+  confirmations,
   searchValue,
   onSearchChange,
   searchPlaceholder = 'بحث...',
@@ -170,6 +183,20 @@ export function PageTemplate<TData>({
           isLoading={confirmLoading}
         />
       )}
+
+      {confirmations?.map((c, i) => (
+        <ConfirmDialog
+          key={i}
+          open={c.open}
+          onOpenChange={c.onClose}
+          title={c.title}
+          description={c.description ?? ''}
+          confirmLabel={c.confirmLabel}
+          variant={c.variant}
+          onConfirm={c.onConfirm}
+          isLoading={c.isLoading}
+        />
+      ))}
 
       {extra}
     </EntityPageLayout>

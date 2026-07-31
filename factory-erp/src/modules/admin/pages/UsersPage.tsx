@@ -10,12 +10,7 @@ import { useAuthStore } from '../../../stores/authStore';
 import { useUserList, useUser, useUpdateUser, useDeleteUser } from '../../../hooks/useUsers';
 import { useRoles } from '../../../hooks/useRoles';
 import { userFormSchema, type UserFormData } from '../../../schemas/userSchema';
-import { DataTable } from '../../../components/data-table/DataTable';
-import { TableToolbar } from '../../../components/data-table/TableToolbar';
-import { PaginationControls } from '../../../components/data-table/PaginationControls';
-import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
-import { FormDialog } from '../../../components/feedback/FormDialog';
-import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
+import { PageTemplate } from '../../../components/page/PageTemplate';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TextField } from '../../../components/forms/TextField';
@@ -244,70 +239,71 @@ export default function UsersPage() {
   const toggleUser = listData?.data.find((u) => u.id === toggleId);
 
   return (
-    <EntityPageLayout
+    <PageTemplate<User>
       title="المستخدمون"
       description="إدارة مستخدمي النظام"
-      actions={canWrite ? <button onClick={openCreate} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">إضافة مستخدم</button> : undefined}
-    >
-      <TableToolbar searchValue={search} onSearchChange={handleSearch} searchPlaceholder="بحث في المستخدمين..." />
-      <DataTable table={table} isLoading={isLoading} error={error instanceof Error ? error : null} onRefresh={refetch} />
-      <PaginationControls
-        pageIndex={page}
-        pageCount={pageCount}
-        totalItems={-1}
-        pageSize={pageSize}
-        onPageChange={setPage}
-        onPageSizeChange={() => {}}
-      />
-
-      <FormDialog
-        open={formOpen}
-        onOpenChange={(open) => { setFormOpen(open); if (!open) setEditingId(null); }}
-        title={editingId ? 'تعديل مستخدم' : 'إضافة مستخدم'}
-        onSave={handleSave}
-        isLoading={mutationLoading}
-        size="md"
-      >
-        {createError && (
-          <div className="rounded-md bg-destructive/15 p-3 text-sm text-destructive">{createError}</div>
-        )}
-        <TextField label="البريد الإلكتروني" type="email" error={form.formState.errors.email?.message} {...form.register('email')} disabled={!!editingId} />
-        {!editingId && (
-          <TextField label="كلمة المرور" type="password" error={form.formState.errors.password?.message} {...form.register('password')} />
-        )}
-        <TextField label="الاسم المعروض" error={form.formState.errors.displayName?.message} {...form.register('displayName')} />
-        <SelectField label="الدور" options={roleOptions} placeholder="اختر الدور..." error={form.formState.errors.roleId?.message} {...form.register('roleId')} />
-        <TextField label="الهاتف" error={form.formState.errors.phone?.message} {...form.register('phone')} />
-      </FormDialog>
-
-      <ConfirmDialog
-        open={!!deleteId}
-        onOpenChange={() => setDeleteId(null)}
-        title="حذف المستخدم"
-        description="سيتم حذف هذا المستخدم. لن يتمكن من تسجيل الدخول بعد الآن."
-        variant="destructive"
-        confirmLabel="حذف"
-        onConfirm={handleDelete}
-        isLoading={deleteMutation.isPending}
-      />
-
-      <ConfirmDialog
-        open={!!toggleId}
-        onOpenChange={() => setToggleId(null)}
-        title={toggleUser?.isActive ? 'تعطيل المستخدم' : 'تفعيل المستخدم'}
-        description={toggleUser?.isActive ? `هل تريد تعطيل ${toggleUser?.displayName}؟` : `هل تريد تفعيل ${toggleUser?.displayName}؟`}
-        variant={toggleUser?.isActive ? 'destructive' : 'default'}
-        confirmLabel={toggleUser?.isActive ? 'تعطيل' : 'تفعيل'}
-        onConfirm={handleToggleActive}
-        isLoading={isTogglingActive}
-      />
-
-      <DetailsDrawer
-        open={!!detailsId}
-        onOpenChange={() => setDetailsId(null)}
-        title={detailsUser?.displayName ?? 'تفاصيل المستخدم'}
-        fields={detailsFields}
-      />
-    </EntityPageLayout>
+      createLabel="إضافة مستخدم"
+      dialogTitle={editingId ? 'تعديل مستخدم' : 'إضافة مستخدم'}
+      canCreate={canWrite}
+      createOpen={formOpen}
+      onOpenChange={(open) => { setFormOpen(open); if (!open) setEditingId(null); }}
+      onCreateOpen={openCreate}
+      onSave={handleSave}
+      createLoading={mutationLoading}
+      createError={createError}
+      createSize="md"
+      createChildren={
+        <>
+          <TextField label="البريد الإلكتروني" type="email" error={form.formState.errors.email?.message} {...form.register('email')} disabled={!!editingId} />
+          {!editingId && (
+            <TextField label="كلمة المرور" type="password" error={form.formState.errors.password?.message} {...form.register('password')} />
+          )}
+          <TextField label="الاسم المعروض" error={form.formState.errors.displayName?.message} {...form.register('displayName')} />
+          <SelectField label="الدور" options={roleOptions} placeholder="اختر الدور..." error={form.formState.errors.roleId?.message} {...form.register('roleId')} />
+          <TextField label="الهاتف" error={form.formState.errors.phone?.message} {...form.register('phone')} />
+        </>
+      }
+      confirmations={[
+        {
+          open: !!deleteId,
+          title: 'حذف المستخدم',
+          description: 'سيتم حذف هذا المستخدم. لن يتمكن من تسجيل الدخول بعد الآن.',
+          variant: 'destructive',
+          confirmLabel: 'حذف',
+          onConfirm: handleDelete,
+          onClose: () => setDeleteId(null),
+          isLoading: deleteMutation.isPending,
+        },
+        {
+          open: !!toggleId,
+          title: toggleUser?.isActive ? 'تعطيل المستخدم' : 'تفعيل المستخدم',
+          description: toggleUser?.isActive ? `هل تريد تعطيل ${toggleUser?.displayName}؟` : `هل تريد تفعيل ${toggleUser?.displayName}؟`,
+          variant: toggleUser?.isActive ? 'destructive' : 'default',
+          confirmLabel: toggleUser?.isActive ? 'تعطيل' : 'تفعيل',
+          onConfirm: handleToggleActive,
+          onClose: () => setToggleId(null),
+          isLoading: isTogglingActive,
+        },
+      ]}
+      searchValue={search}
+      onSearchChange={handleSearch}
+      searchPlaceholder="بحث في المستخدمين..."
+      table={table}
+      isLoading={isLoading}
+      error={error instanceof Error ? error : null}
+      onRefresh={refetch}
+      pageIndex={page}
+      pageCount={pageCount}
+      pageSize={pageSize}
+      onPageChange={setPage}
+      extra={
+        <DetailsDrawer
+          open={!!detailsId}
+          onOpenChange={() => setDetailsId(null)}
+          title={detailsUser?.displayName ?? 'تفاصيل المستخدم'}
+          fields={detailsFields}
+        />
+      }
+    />
   );
 }

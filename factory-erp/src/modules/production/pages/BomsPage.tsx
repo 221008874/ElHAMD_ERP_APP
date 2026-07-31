@@ -2,12 +2,7 @@ import { useState, useEffect } from 'react';
 import { useAuthStore } from '../../../stores/authStore';
 import { useBomList, useCreateBom, useActivateBom, useArchiveBom } from '../hooks/useProduction';
 import { useProductList } from '../../../hooks/useProducts';
-import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
-import { DataTable } from '../../../components/data-table/DataTable';
-import { TableToolbar } from '../../../components/data-table/TableToolbar';
-import { PaginationControls } from '../../../components/data-table/PaginationControls';
-import { FormDialog } from '../../../components/feedback/FormDialog';
-import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
+import { PageTemplate } from '../../../components/page/PageTemplate';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { BomForm } from '../components/BomForm';
 import { useReactTable, getCoreRowModel, getSortedRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
@@ -145,81 +140,59 @@ export default function BomsPage() {
   const pageCount = listData?.hasMore ? -1 : 1;
 
   return (
-    <EntityPageLayout
+    <PageTemplate<Bom>
       title="قوائم المواد"
       description="إدارة قوائم المواد ومكونات المنتجات"
-      actions={
-        canWrite && (
-          <button
-            onClick={() => setFormOpen(true)}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-          >
-            قائمة مواد جديدة
-          </button>
-        )
-      }
-    >
-      <TableToolbar
-        searchValue={search}
-        onSearchChange={handleSearch}
-        searchPlaceholder="بحث في قوائم المواد..."
-      >
-        <select
-          value={statusFilter}
-          onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}
-          className="rounded-md border bg-background px-3 py-1.5 text-sm"
-        >
-          <option value="">جميع الحالات</option>
-          <option value="draft">مسودة</option>
-          <option value="active">نشط</option>
-          <option value="archived">مؤرشف</option>
-        </select>
-        <button
-          onClick={() => refetch()}
-          className="rounded-md border bg-background px-3 py-1.5 text-sm hover:bg-accent"
-        >
-          تحديث
-        </button>
-      </TableToolbar>
-      <DataTable table={table} isLoading={isLoading} error={error as Error | null} onRefresh={refetch} />
-      <PaginationControls
-        pageIndex={page}
-        pageCount={pageCount}
-        totalItems={-1}
-        pageSize={pageSize}
-        onPageChange={setPage}
-        onPageSizeChange={setPageSize}
-      />
-
-      <FormDialog
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        title="إنشاء قائمة مواد"
-        size="lg"
-        isLoading={isMutationLoading}
-      >
+      createLabel="قائمة مواد جديدة"
+      canCreate={canWrite}
+      createOpen={formOpen}
+      onOpenChange={setFormOpen}
+      createLoading={isMutationLoading}
+      createChildren={
         <BomForm
           onSave={handleCreate}
           isLoading={isMutationLoading}
           productOptions={productOptions}
         />
-      </FormDialog>
-
-      <ConfirmDialog
-        open={!!activateId}
-        onOpenChange={() => setActivateId(null)}
-        title="تفعيل قائمة المواد"
-        description="هل أنت متأكد من تفعيل قائمة المواد هذه؟ ستكون متاحة لأوامر الإنتاج."
-        onConfirm={handleActivate}
-      />
-
-      <ConfirmDialog
-        open={!!archiveId}
-        onOpenChange={() => setArchiveId(null)}
-        title="أرشفة قائمة المواد"
-        description="هل أنت متأكد من أرشفة قائمة المواد هذه?"
-        onConfirm={handleArchive}
-      />
-    </EntityPageLayout>
+      }
+      confirmations={[
+        {
+          open: !!activateId,
+          title: 'تفعيل قائمة المواد',
+          description: 'هل أنت متأكد من تفعيل قائمة المواد هذه؟ ستكون متاحة لأوامر الإنتاج.',
+          onConfirm: handleActivate,
+          onClose: () => setActivateId(null),
+          isLoading: activateMutation.isPending,
+        },
+        {
+          open: !!archiveId,
+          title: 'أرشفة قائمة المواد',
+          description: 'هل أنت متأكد من أرشفة قائمة المواد هذه؟',
+          variant: 'destructive',
+          onConfirm: handleArchive,
+          onClose: () => setArchiveId(null),
+          isLoading: archiveMutation.isPending,
+        },
+      ]}
+      searchValue={search}
+      onSearchChange={handleSearch}
+      searchPlaceholder="بحث في قوائم المواد..."
+      statusFilter={statusFilter}
+      onStatusChange={(value) => { setStatusFilter(value); setPage(0); }}
+      statusOptions={[
+        { value: 'draft', label: 'مسودة' },
+        { value: 'active', label: 'نشط' },
+        { value: 'archived', label: 'مؤرشف' },
+      ]}
+      table={table}
+      isLoading={isLoading}
+      error={error as Error | null}
+      onRefresh={refetch}
+      pageIndex={page}
+      pageCount={pageCount}
+      pageSize={pageSize}
+      onPageChange={setPage}
+      onPageSizeChange={setPageSize}
+    />
   );
 }

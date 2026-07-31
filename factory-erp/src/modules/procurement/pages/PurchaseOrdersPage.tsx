@@ -2,13 +2,8 @@ import { useState, useEffect } from 'react';
 import { useAuthStore } from '../../../stores/authStore';
 import { usePurchaseOrderList, useCreatePurchaseOrder, useApprovePurchaseOrder, useSendPurchaseOrder, useCancelPurchaseOrder } from '../hooks/useProcurement';
 import { useSupplierList } from '../../../hooks/useSuppliers';
-import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
-import { DataTable } from '../../../components/data-table/DataTable';
-import { TableToolbar } from '../../../components/data-table/TableToolbar';
-import { PaginationControls } from '../../../components/data-table/PaginationControls';
+import { PageTemplate } from '../../../components/page/PageTemplate';
 import { ActionsMenu } from '../../../components/data-table/ActionsMenu';
-import { FormDialog } from '../../../components/feedback/FormDialog';
-import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { PurchaseOrderForm } from '../components/PurchaseOrderForm';
 import { useToast } from '../../../components/feedback/toast/Toast';
@@ -173,84 +168,68 @@ export default function PurchaseOrdersPage() {
   const pageCount = listData?.hasMore ? -1 : 1;
 
   return (
-    <EntityPageLayout
+    <PageTemplate<PurchaseOrder>
       title="أوامر الشراء"
       description="إنشاء وتتبع أوامر الشراء مع الموردين"
-      actions={
-        canWrite && (
-          <button
-            onClick={() => setFormOpen(true)}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-          >
-            أمر شراء جديد
-          </button>
-        )
-      }
-    >
-      <TableToolbar
-        searchValue={search}
-        onSearchChange={handleSearch}
-      >
-        <select
-          value={statusFilter}
-          onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}
-          className="rounded-md border bg-background px-3 py-1.5 text-sm"
-        >
-          <option value="">جميع الحالات</option>
-          <option value="draft">مسودة</option>
-          <option value="approved">موافق عليه</option>
-          <option value="sent">مُرسل</option>
-          <option value="partially_received">تم الاستلام جزئياً</option>
-          <option value="completed">مكتمل</option>
-          <option value="cancelled">ملغي</option>
-        </select>
-      </TableToolbar>
-      <DataTable table={table} isLoading={isLoading} error={error as Error | null} onRefresh={refetch} />
-      <PaginationControls
-        pageIndex={page}
-        pageCount={pageCount}
-        totalItems={-1}
-        pageSize={20}
-        onPageChange={setPage}
-        onPageSizeChange={() => {}}
-      />
-
-      <FormDialog
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        title="إنشاء أمر شراء"
-        isLoading={isMutationLoading}
-      >
+      createLabel="أمر شراء جديد"
+      canCreate={canWrite}
+      createOpen={formOpen}
+      onOpenChange={setFormOpen}
+      createLoading={isMutationLoading}
+      createChildren={
         <PurchaseOrderForm
           onSave={handleCreate}
           isLoading={isMutationLoading}
           supplierOptions={supplierOptions}
         />
-      </FormDialog>
-
-      <ConfirmDialog
-        open={!!approveId}
-        onOpenChange={() => setApproveId(null)}
-        title="موافقة على أمر الشراء"
-        description="هل أنت متأكد من الموافقة على أمر الشراء هذا?"
-        onConfirm={handleApprove}
-      />
-
-      <ConfirmDialog
-        open={!!sendId}
-        onOpenChange={() => setSendId(null)}
-        title="إرسال أمر الشراء"
-        description="تحديد أمر الشراء هذا كمُرسل إلى المورد?"
-        onConfirm={handleSend}
-      />
-
-      <ConfirmDialog
-        open={!!cancelId}
-        onOpenChange={() => setCancelId(null)}
-        title="إلغاء أمر الشراء"
-        description="هل أنت متأكد من إلغاء أمر الشراء هذا?"
-        onConfirm={handleCancel}
-      />
-    </EntityPageLayout>
+      }
+      confirmations={[
+        {
+          open: !!approveId,
+          title: 'موافقة على أمر الشراء',
+          description: 'هل أنت متأكد من الموافقة على أمر الشراء هذا?',
+          onConfirm: handleApprove,
+          onClose: () => setApproveId(null),
+          isLoading: approveMutation.isPending,
+        },
+        {
+          open: !!sendId,
+          title: 'إرسال أمر الشراء',
+          description: 'تحديد أمر الشراء هذا كمُرسل إلى المورد?',
+          onConfirm: handleSend,
+          onClose: () => setSendId(null),
+          isLoading: sendMutation.isPending,
+        },
+        {
+          open: !!cancelId,
+          title: 'إلغاء أمر الشراء',
+          description: 'هل أنت متأكد من إلغاء أمر الشراء هذا?',
+          variant: 'destructive',
+          onConfirm: handleCancel,
+          onClose: () => setCancelId(null),
+          isLoading: cancelMutation.isPending,
+        },
+      ]}
+      searchValue={search}
+      onSearchChange={handleSearch}
+      statusFilter={statusFilter}
+      onStatusChange={(value) => { setStatusFilter(value); setPage(0); }}
+      statusOptions={[
+        { value: 'draft', label: 'مسودة' },
+        { value: 'approved', label: 'موافق عليه' },
+        { value: 'sent', label: 'مُرسل' },
+        { value: 'partially_received', label: 'تم الاستلام جزئياً' },
+        { value: 'completed', label: 'مكتمل' },
+        { value: 'cancelled', label: 'ملغي' },
+      ]}
+      table={table}
+      isLoading={isLoading}
+      error={error as Error | null}
+      onRefresh={refetch}
+      pageIndex={page}
+      pageCount={pageCount}
+      pageSize={20}
+      onPageChange={setPage}
+    />
   );
 }

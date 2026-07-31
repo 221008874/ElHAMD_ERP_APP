@@ -3,12 +3,7 @@ import { useAuthStore } from '../../../stores/authStore';
 import { useGoodsReceiptList, useGoodsReceiptById, useCreateGoodsReceipt, usePostGoodsReceipt, useCancelGoodsReceipt } from '../hooks/useProcurement';
 import { usePurchaseOrderList } from '../hooks/useProcurement';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
-import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
-import { DataTable } from '../../../components/data-table/DataTable';
-import { TableToolbar } from '../../../components/data-table/TableToolbar';
-import { PaginationControls } from '../../../components/data-table/PaginationControls';
-import { FormDialog } from '../../../components/feedback/FormDialog';
-import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
+import { PageTemplate } from '../../../components/page/PageTemplate';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { GoodsReceiptForm } from '../components/GoodsReceiptForm';
@@ -153,82 +148,67 @@ export default function GoodsReceiptsPage() {
   ] : [];
 
   return (
-    <EntityPageLayout
+    <PageTemplate<GoodsReceipt>
       title="استلام البضائع"
-      description="تسجيل استلام البضائع כנגד أوامر الشراء"
-      actions={
-        canWrite && (
-          <button
-            onClick={() => setFormOpen(true)}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-          >
-            استلام جديد
-          </button>
-        )
-      }
-    >
-      <TableToolbar
-        searchValue={search}
-        onSearchChange={handleSearch}
-      >
-        <select
-          value={statusFilter}
-          onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}
-          className="rounded-md border bg-background px-3 py-1.5 text-sm"
-        >
-          <option value="">جميع الحالات</option>
-          <option value="draft">مسودة</option>
-          <option value="received">تم الاستلام</option>
-          <option value="posted">تم الترحيل</option>
-          <option value="cancelled">ملغي</option>
-        </select>
-      </TableToolbar>
-      <DataTable table={table} isLoading={isLoading} error={error as Error | null} onRefresh={refetch} />
-      <PaginationControls
-        pageIndex={page}
-        pageCount={pageCount}
-        totalItems={-1}
-        pageSize={20}
-        onPageChange={setPage}
-        onPageSizeChange={() => {}}
-      />
-
-      <FormDialog
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        title="إنشاء استلام بضائع"
-        isLoading={isMutationLoading}
-      >
+      description="تسجيل استلام البضائع مقابل أوامر الشراء"
+      createLabel="استلام جديد"
+      canCreate={canWrite}
+      createOpen={formOpen}
+      onOpenChange={setFormOpen}
+      createLoading={isMutationLoading}
+      createChildren={
         <GoodsReceiptForm
           onSave={handleCreate}
           isLoading={isMutationLoading}
           purchaseOrderOptions={purchaseOrderOptions}
           warehouseOptions={warehouseOptions}
         />
-      </FormDialog>
-
-      <ConfirmDialog
-        open={!!postId}
-        onOpenChange={() => setPostId(null)}
-        title="ترحيل استلام البضائع"
-        description="سيقوم الترحيل بتحديث مستويات المخزون وتحديد البضائع كمستلمة. هل تريد المتابعة?"
-        onConfirm={handlePost}
-      />
-
-      <ConfirmDialog
-        open={!!cancelId}
-        onOpenChange={() => setCancelId(null)}
-        title="إلغاء استلام البضائع"
-        description="هل أنت متأكد من إلغاء استلام البضائع هذا?"
-        onConfirm={handleCancel}
-      />
-
-      <DetailsDrawer
-        open={!!detailsId}
-        onOpenChange={() => setDetailsId(null)}
-        title="تفاصيل استلام البضائع"
-        fields={detailsFields}
-      />
-    </EntityPageLayout>
+      }
+      confirmations={[
+        {
+          open: !!postId,
+          title: 'ترحيل استلام البضائع',
+          description: 'سيقوم الترحيل بتحديث مستويات المخزون وتحديد البضائع كمستلمة. هل تريد المتابعة؟',
+          onConfirm: handlePost,
+          onClose: () => setPostId(null),
+          isLoading: postMutation.isPending,
+        },
+        {
+          open: !!cancelId,
+          title: 'إلغاء استلام البضائع',
+          description: 'هل أنت متأكد من إلغاء استلام البضائع هذا؟',
+          variant: 'destructive',
+          onConfirm: handleCancel,
+          onClose: () => setCancelId(null),
+          isLoading: cancelMutation.isPending,
+        },
+      ]}
+      searchValue={search}
+      onSearchChange={handleSearch}
+      statusFilter={statusFilter}
+      onStatusChange={(value) => { setStatusFilter(value); setPage(0); }}
+      statusOptions={[
+        { value: 'draft', label: 'مسودة' },
+        { value: 'received', label: 'تم الاستلام' },
+        { value: 'posted', label: 'تم الترحيل' },
+        { value: 'cancelled', label: 'ملغي' },
+      ]}
+      table={table}
+      isLoading={isLoading}
+      error={error as Error | null}
+      onRefresh={refetch}
+      pageIndex={page}
+      pageCount={pageCount}
+      pageSize={20}
+      onPageChange={setPage}
+      extra={
+        <DetailsDrawer
+          open={!!detailsId}
+          onOpenChange={() => setDetailsId(null)}
+          title="تفاصيل استلام البضائع"
+          fields={detailsFields}
+        />
+      }
+    />
   );
 }
