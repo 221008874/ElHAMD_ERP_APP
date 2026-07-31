@@ -168,6 +168,15 @@ export class SalesService {
         }
 
         ctx.update(ctx.docRef(COLLECTIONS.DELIVERIES, id), { status: 'completed' });
+
+        if (delivery.salesOrderId) {
+          const soRef = ctx.docRef(COLLECTIONS.SALES_ORDERS, delivery.salesOrderId);
+          const soSnap = await ctx.get(soRef);
+          const soData = soSnap.data();
+          if (soData && soData.status === 'pending') {
+            ctx.update(soRef, { status: 'completed' });
+          }
+        }
       },
       audit: {
         action: 'COMPLETED',

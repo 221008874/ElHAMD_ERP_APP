@@ -240,15 +240,18 @@ export class ProcurementService {
 
     await AuthorizationService.requirePermission('procurement:write');
 
-    await runBusinessTransaction({
-      operation: async (ctx) => {
-        const ref = ctx.docRef(COLLECTIONS.PURCHASE_REQUISITIONS, id);
-        const snap = await ctx.get(ref);
-        const data = snap.data();
-        if (!data) throw new Error('Requisition not found');
+     await runBusinessTransaction({
+       operation: async (ctx) => {
+         const ref = ctx.docRef(COLLECTIONS.PURCHASE_REQUISITIONS, id);
+         const snap = await ctx.get(ref);
+         const data = snap.data();
+         if (!data) throw new Error('Requisition not found');
+         if (data.status !== 'submitted' && data.status !== 'draft') {
+           throw new Error('Only draft or submitted requisitions can be cancelled');
+         }
 
-        ctx.update(ref, { status: 'cancelled' });
-      },
+         ctx.update(ref, { status: 'cancelled' });
+       },
       audit: {
         action: 'REQUISITION_CANCELLED',
         resource: COLLECTIONS.PURCHASE_REQUISITIONS,
@@ -407,15 +410,18 @@ export class ProcurementService {
 
     await AuthorizationService.requirePermission('procurement:write');
 
-    await runBusinessTransaction({
-      operation: async (ctx) => {
-        const ref = ctx.docRef(COLLECTIONS.PURCHASE_ORDERS, id);
-        const snap = await ctx.get(ref);
-        const data = snap.data();
-        if (!data) throw new Error('Purchase order not found');
+     await runBusinessTransaction({
+       operation: async (ctx) => {
+         const ref = ctx.docRef(COLLECTIONS.PURCHASE_ORDERS, id);
+         const snap = await ctx.get(ref);
+         const data = snap.data();
+         if (!data) throw new Error('Purchase order not found');
+         if (data.status === 'completed' || data.status === 'cancelled') {
+           throw new Error('Cannot cancel a completed or already cancelled purchase order');
+         }
 
-        ctx.update(ref, { status: 'cancelled' });
-      },
+         ctx.update(ref, { status: 'cancelled' });
+       },
       audit: {
         action: 'PO_CANCELLED',
         resource: COLLECTIONS.PURCHASE_ORDERS,

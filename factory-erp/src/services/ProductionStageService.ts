@@ -1,5 +1,7 @@
 import { where, type QueryConstraint } from 'firebase/firestore';
 import { BaseService, type PaginatedResult } from './BaseService';
+import { AuthorizationService } from './AuthorizationService';
+import { runBusinessTransaction } from './TransactionContext';
 import { COLLECTIONS } from '../constants/collections';
 import type { ProductionStage, ProductionStageCreate, ProductionStageUpdate, ProductionStageListParams } from '../types/firebase';
 
@@ -75,68 +77,117 @@ export class ProductionStageService extends BaseService<ProductionStage> {
     });
   }
 
-  async startStage(
-    id: string,
-    assignedTo?: string,
-    assignedToName?: string,
-    quantityStarted?: number,
-  ): Promise<void> {
-    const stage = await this.getById(id);
-    if (!stage) throw new Error('Production stage not found');
-    if (stage.status !== 'pending') throw new Error('Only pending stages can be started');
-    await this.update(id, {
-      status: 'in_progress',
-      startedAt: new Date(),
-      assignedTo,
-      assignedToName,
-      quantityStarted: quantityStarted ?? 0,
-    } as Partial<ProductionStage> & Record<string, unknown>);
-  }
+   async startStage(
+     id: string,
+     assignedTo?: string,
+     assignedToName?: string,
+     quantityStarted?: number,
+   ): Promise<void> {
+     await AuthorizationService.requirePermission('production:write');
 
-  async completeStage(
-    id: string,
-    quantityCompleted: number,
-    quantityScrapped: number = 0,
-  ): Promise<void> {
-    const stage = await this.getById(id);
-    if (!stage) throw new Error('Production stage not found');
-    if (stage.status !== 'in_progress') throw new Error('Only in-progress stages can be completed');
-    await this.update(id, {
-      status: 'completed',
-      completedAt: new Date(),
-      quantityCompleted,
-      quantityScrapped,
-    } as Partial<ProductionStage> & Record<string, unknown>);
-  }
+     await runBusinessTransaction({
+       operation: async (ctx) => {
+         const ref = ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, id);
+         const snap = await ctx.get(ref);
+         const data = snap.data();
+         if (!data) throw new Error('Production stage not found');
+         if (data.status !== 'pending') {
+           throw new Error('Only pending stages can be started');
+         }
 
-  async failStage(id: string, reason: string): Promise<void> {
-    const stage = await this.getById(id);
-    if (!stage) throw new Error('Production stage not found');
-    await this.update(id, {
-      status: 'failed',
-      completedAt: new Date(),
-      supervisorNotes: reason,
-    } as Partial<ProductionStage> & Record<string, unknown>);
-  }
+         ctx.update(ref, {
+           status: 'in_progress',
+           startedAt: new Date(),
+           assignedTo,
+           assignedToName,
+           quantityStarted: quantityStarted ?? 0,
+         } as Partial<ProductionStage> & Record<string, unknown>);
+       },
+     });
+   }
 
-  async skipStage(id: string, reason?: string): Promise<void> {
-    const stage = await this.getById(id);
-    if (!stage) throw new Error('Production stage not found');
-    await this.update(id, {
-      status: 'skipped',
-      completedAt: new Date(),
-      supervisorNotes: reason || 'Skipped',
-    } as Partial<ProductionStage> & Record<string, unknown>);
-  }
+   async completeStage(
+     id: string,
+     quantityCompleted: number,
+     quantityScrapped: number = 0,
+   ): Promise<void> {
+     await AuthorizationService.requirePermission('production:write');
 
-  async recordDowntime(id: string, minutes: number, reason: string): Promise<void> {
-    const stage = await this.getById(id);
-    if (!stage) throw new Error('Production stage not found');
-    await this.update(id, {
-      downtimeMinutes: (stage.downtimeMinutes || 0) + minutes,
-      downtimeReason: reason,
-    } as Partial<ProductionStage> & Record<string, unknown>);
-  }
+     await runBusinessTransaction({
+       operation: async (ctx) => {
+         const ref = ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, id);
+         const snap = await ctx.get(ref);
+         const data = snap.data();
+         if (!data) throw new Error('Production stage not found');
+         if (data.status !== 'in_progress') {
+           throw new Error('Only in-progress stages can be completed');
+         }
+
+         ctx.update(ref, {
+           status: 'completed',
+           completedAt: new Date(),
+           quantityCompleted,
+           quantityScrapped,
+         } as Partial<ProductionStage> & Record<string, unknown>);
+       },
+     });
+   }
+
+   async failStage(id: string, reason: string): Promise<void> {
+     await AuthorizationService.requirePermission('production:write');
+
+     await runBusinessTransaction({
+       operation: async (ctx) => {
+         const ref = ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, id);
+         const snap = await ctx.get(ref);
+         const data = snap.data();
+         if (!data) throw new Error('Production stage not found');
+
+         ctx.update(ref, {
+           status: 'failed',
+           completedAt: new Date(),
+           supervisorNotes: reason,
+         } as Partial<ProductionStage> & Record<string, unknown>);
+       },
+     });
+   }
+
+   async skipStage(id: string, reason?: string): Promise<void> {
+     await AuthorizationService.requirePermission('production:write');
+
+     await runBusinessTransaction({
+       operation: async (ctx) => {
+         const ref = ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, id);
+         const snap = await ctx.get(ref);
+         const data = snap.data();
+         if (!data) throw new Error('Production stage not found');
+
+         ctx.update(ref, {
+           status: 'skipped',
+           completedAt: new Date(),
+           supervisorNotes: reason || 'Skipped',
+         } as Partial<ProductionStage> & Record<string, unknown>);
+       },
+     });
+   }
+
+   async recordDowntime(id: string, minutes: number, reason: string): Promise<void> {
+     await AuthorizationService.requirePermission('production:write');
+
+     await runBusinessTransaction({
+       operation: async (ctx) => {
+         const ref = ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, id);
+         const snap = await ctx.get(ref);
+         const data = snap.data();
+         if (!data) throw new Error('Production stage not found');
+
+         ctx.update(ref, {
+           downtimeMinutes: (data.downtimeMinutes || 0) + minutes,
+           downtimeReason: reason,
+         } as Partial<ProductionStage> & Record<string, unknown>);
+       },
+     });
+   }
 
   async getOrderProgress(productionOrderId: string): Promise<{
     totalStages: number;

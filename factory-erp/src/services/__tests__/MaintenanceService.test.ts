@@ -126,28 +126,51 @@ vi.mock('firebase/firestore', () => {
       now: vi.fn(() => mockTimestamp),
       fromDate: vi.fn((date: Date) => date),
     },
-    writeBatch: vi.fn(() => {
-      const ops: (() => void)[] = [];
-      return {
-        set: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
-          ops.push(() => {
-            if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {};
-            mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
-          });
-        },
-        update: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
-          ops.push(() => {
-            if (mockStore.data[ref.col]?.[ref.id]) {
-              mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp };
-            }
-          });
-        },
-        delete: (ref: { col: string; id: string }) => {
-          ops.push(() => { delete mockStore.data[ref.col]?.[ref.id]; });
-        },
-        commit: async () => { ops.forEach(op => op()); },
-      };
-    }),
+     runTransaction: vi.fn(async (_db: unknown, callback: (txn: { get: Function; set: Function; update: Function; delete: Function }) => Promise<unknown>) => {
+       const txn = {
+         get: async (ref: { col: string; id: string }) => {
+           const colData = mockStore.data[ref.col];
+           const docData = colData?.[ref.id];
+           if (!docData) return { id: ref.id, exists: () => false, data: () => undefined };
+           return { id: ref.id, exists: () => true, data: () => ({ ...docData }) };
+         },
+         set: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+           if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {};
+           mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
+         },
+         update: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+           if (mockStore.data[ref.col]?.[ref.id]) {
+             mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp };
+           }
+         },
+         delete: (ref: { col: string; id: string }) => {
+           delete mockStore.data[ref.col]?.[ref.id];
+         },
+       };
+       return callback(txn);
+     }),
+     writeBatch: vi.fn(() => {
+       const ops: (() => void)[] = [];
+       return {
+         set: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+           ops.push(() => {
+             if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {};
+             mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
+           });
+         },
+         update: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+           ops.push(() => {
+             if (mockStore.data[ref.col]?.[ref.id]) {
+               mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp };
+             }
+           });
+         },
+         delete: (ref: { col: string; id: string }) => {
+           ops.push(() => { delete mockStore.data[ref.col]?.[ref.id]; });
+         },
+         commit: async () => { ops.forEach(op => op()); },
+       };
+     }),
   };
 });
 

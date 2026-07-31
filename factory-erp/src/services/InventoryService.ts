@@ -244,10 +244,16 @@ export class InventoryService {
           const srcData = srcSnap.data();
           if (!srcData) throw new Error(`Source stock level not found for product ${item.productId}`);
 
-          ctx.update(srcRef, {
-            quantity: (srcData.quantity as number) - item.quantity,
-            availableQuantity: (srcData.availableQuantity as number) - item.quantity,
-          });
+           if ((srcData.quantity as number) < item.quantity) {
+             throw new Error(
+               `Insufficient source stock for ${item.productName}: have ${srcData.quantity}, need ${item.quantity}`,
+             );
+           }
+
+           ctx.update(srcRef, {
+             quantity: (srcData.quantity as number) - item.quantity,
+             availableQuantity: (srcData.availableQuantity as number) - item.quantity,
+           });
 
           await InventoryTransactionService.ensureAndUpdateStock(
             ctx, item.dstLevelId, item.productId, transfer.destinationWarehouseId,

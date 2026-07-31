@@ -1,7 +1,7 @@
 import { where, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
-import { runBusinessBatch } from './TransactionContext';
+import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
 import { COLLECTIONS } from '../constants/collections';
 import type {
   MaintenancePlan,
@@ -177,74 +177,97 @@ export class MaintenanceService {
     });
   }
 
-  async startWorkOrder(id: string): Promise<void> {
-    await AuthorizationService.requirePermission('assets:write');
-    await runBusinessBatch({
-      operation: async (ctx) => {
-        const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_WORK_ORDERS, id);
-        ctx.update(ref, {
-          status: 'in_progress',
-          startedDate: Timestamp.now(),
-          updatedAt: serverTimestamp(),
-        });
-      },
-      audit: { action: 'start', resource: COLLECTIONS.MAINTENANCE_WORK_ORDERS, resourceId: () => id },
-    });
-  }
+   async startWorkOrder(id: string): Promise<void> {
+     await AuthorizationService.requirePermission('assets:write');
 
-  async completeWorkOrder(
-    id: string,
-    params: {
-      completionNotes?: string;
-      actualCost?: number;
-      downtimeHours?: number;
-      partsUsed?: MaintenanceWorkOrder['partsUsed'];
-      actualDurationMinutes?: number;
-    },
-  ): Promise<void> {
-    await AuthorizationService.requirePermission('assets:write');
+     await runBusinessTransaction({
+       operation: async (ctx) => {
+         const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_WORK_ORDERS, id);
+         const snap = await ctx.get(ref);
+         const data = snap.data();
+         if (!data) throw new Error('Work order not found');
+         if (data.status !== 'scheduled') {
+           throw new Error('Only scheduled work orders can be started');
+         }
 
-    const wo = await this.workOrders.getById(id);
-    if (!wo) throw new Error('Work order not found');
+         ctx.update(ref, {
+           status: 'in_progress',
+           startedDate: Timestamp.now(),
+           updatedAt: serverTimestamp(),
+         });
+       },
+       audit: { action: 'start', resource: COLLECTIONS.MAINTENANCE_WORK_ORDERS, resourceId: () => id },
+     });
+   }
 
-    await runBusinessBatch({
-      operation: async (ctx) => {
-        const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_WORK_ORDERS, id);
-        ctx.update(ref, {
-          status: 'completed',
-          completedDate: Timestamp.now(),
-          completionNotes: params.completionNotes,
-          actualCost: params.actualCost,
-          downtimeHours: params.downtimeHours,
-          partsUsed: params.partsUsed ?? [],
-          actualDurationMinutes: params.actualDurationMinutes,
-          updatedAt: serverTimestamp(),
-        });
+   async completeWorkOrder(
+     id: string,
+     params: {
+       completionNotes?: string;
+       actualCost?: number;
+       downtimeHours?: number;
+       partsUsed?: MaintenanceWorkOrder['partsUsed'];
+       actualDurationMinutes?: number;
+     },
+   ): Promise<void> {
+     await AuthorizationService.requirePermission('assets:write');
 
-        // Update asset maintenance dates
-        const assetRef = ctx.docRef(COLLECTIONS.ASSETS, wo.assetId);
-        const assetUpdate: Record<string, unknown> = { updatedAt: serverTimestamp() };
-        if (wo.maintenanceType === 'preventive') {
-          assetUpdate.lastPreventiveMaintenance = Timestamp.now();
-        } else {
-          assetUpdate.lastCorrectiveMaintenance = Timestamp.now();
-        }
-        ctx.update(assetRef, assetUpdate);
-      },
-      audit: { action: 'complete', resource: COLLECTIONS.MAINTENANCE_WORK_ORDERS, resourceId: () => id },
-    });
-  }
+     const wo = await this.workOrders.getById(id);
+     if (!wo) throw new Error('Work order not found');
 
-  async cancelWorkOrder(id: string): Promise<void> {
-    await AuthorizationService.requirePermission('assets:write');
-    await runBusinessBatch({
-      operation: async (ctx) => {
-        const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_WORK_ORDERS, id);
-        ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
-      },
-      audit: { action: 'cancel', resource: COLLECTIONS.MAINTENANCE_WORK_ORDERS, resourceId: () => id },
-    });
-  }
+     await runBusinessTransaction({
+       operation: async (ctx) => {
+         const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_WORK_ORDERS, id);
+         const snap = await ctx.get(ref);
+         const data = snap.data();
+         if (!data) throw new Error('Work order not found');
+         if (data.status !== 'in_progress') {
+           throw new Error('Only in-progress work orders can be completed');
+         }
+
+         ctx.update(ref, {
+           status: 'completed',
+           completedDate: Timestamp.now(),
+           completionNotes: params.completionNotes,
+           actualCost: params.actualCost,
+           downtimeHours: params.downtimeHours,
+           partsUsed: params.partsUsed ?? [],
+           actualDurationMinutes: params.actualDurationMinutes,
+           updatedAt: serverTimestamp(),
+         });
+
+         // Update asset maintenance dates
+         const assetRef = ctx.docRef(COLLECTIONS.ASSETS, wo.assetId);
+         const assetUpdate: Record<string, unknown> = { updatedAt: serverTimestamp() };
+         if (wo.maintenanceType === 'preventive') {
+           assetUpdate.lastPreventiveMaintenance = Timestamp.now();
+         } else {
+           assetUpdate.lastCorrectiveMaintenance = Timestamp.now();
+         }
+         ctx.update(assetRef, assetUpdate);
+       },
+       audit: { action: 'complete', resource: COLLECTIONS.MAINTENANCE_WORK_ORDERS, resourceId: () => id },
+     });
+   }
+
+   async cancelWorkOrder(id: string): Promise<void> {
+     await AuthorizationService.requirePermission('assets:write');
+
+     await runBusinessTransaction({
+       operation: async (ctx) => {
+         const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_WORK_ORDERS, id);
+         const snap = await ctx.get(ref);
+         const data = snap.data();
+         if (!data) throw new Error('Work order not found');
+         if (data.status === 'completed') {
+           throw new Error('Cannot cancel a completed work order');
+         }
+
+         ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
+       },
+       audit: { action: 'cancel', resource: COLLECTIONS.MAINTENANCE_WORK_ORDERS, resourceId: () => id },
+     });
+   }
 
   async listWorkOrders(filters: {
     status?: string;

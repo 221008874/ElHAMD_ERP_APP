@@ -187,9 +187,17 @@ export class ProductionService {
 
     const { id: finishedStockLevelId } = await InventoryTransactionService.resolveStockLevelId(order.productId, warehouseId);
 
-    await runBusinessTransaction({
-      operation: async (ctx) => {
-        for (const item of preFetchedLevels) {
+     await runBusinessTransaction({
+       operation: async (ctx) => {
+         const orderRef = ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id);
+         const orderSnap = await ctx.get(orderRef);
+         const orderData = orderSnap.data();
+         if (!orderData) throw new Error('Production order not found');
+         if (orderData.status !== 'processing') {
+           throw new Error('Only processing orders can be completed');
+         }
+
+         for (const item of preFetchedLevels) {
           const levelRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId);
           const snap = await ctx.get(levelRef);
           const data = snap.data();
@@ -329,15 +337,18 @@ export class ProductionService {
 
     await AuthorizationService.requirePermission('production:write');
 
-    await runBusinessTransaction({
-      operation: async (ctx) => {
-        const ref = ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id);
-        const snap = await ctx.get(ref);
-        const data = snap.data();
-        if (!data) throw new Error('Production order not found');
+     await runBusinessTransaction({
+       operation: async (ctx) => {
+         const ref = ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id);
+         const snap = await ctx.get(ref);
+         const data = snap.data();
+         if (!data) throw new Error('Production order not found');
+         if (data.status === 'completed' || data.status === 'cancelled') {
+           throw new Error('Cannot cancel a completed or already cancelled order');
+         }
 
-        ctx.update(ref, { status: 'cancelled' });
-      },
+         ctx.update(ref, { status: 'cancelled' });
+       },
       audit: {
         action: 'CANCELLED',
         resource: COLLECTIONS.PRODUCTION_ORDERS,
