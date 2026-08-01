@@ -125,7 +125,7 @@ const iconMap: Record<string, string> = {
   'chevron-down': 'M19 9l-7 7-7-7',
 };
 
-export function Sidebar() {
+export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { user, hasPermission } = useAuthStore();
   const location = useLocation();
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>(
@@ -179,6 +179,7 @@ export function Sidebar() {
                       <NavLink
                         key={child.to}
                         to={child.to}
+                        onClick={onNavigate}
                         className={({ isActive }) =>
                           `flex items-center gap-3 rounded-md px-3 py-1.5 text-sm transition-colors ${
                             isActive
@@ -200,6 +201,7 @@ export function Sidebar() {
             <NavLink
               key={item.to}
               to={item.to}
+              onClick={onNavigate}
               className={({ isActive }) =>
                 `flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
                   isActive
