@@ -9,6 +9,7 @@ import { FormDialog } from '../../../components/feedback/FormDialog';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { nextCode } from '../../../lib/codeGenerator';
 import { useAuthStore } from '../../../stores/authStore';
 import type { WorkCenter } from '../../../types/firebase';
 
@@ -84,7 +85,8 @@ export default function WorkCentersPage() {
   };
 
   const resetForm = () => {
-    setForm({ name: '', code: '', description: '', capacity: '', capacityUnit: 'units/hour', costPerHour: '', setupTimeMinutes: '', efficiency: '' });
+    const autoCode = nextCode((listData?.data ?? []).map((w) => w.code), { prefix: 'WC' });
+    setForm({ name: '', code: autoCode, description: '', capacity: '', capacityUnit: 'units/hour', costPerHour: '', setupTimeMinutes: '', efficiency: '' });
     setFormError('');
   };
 

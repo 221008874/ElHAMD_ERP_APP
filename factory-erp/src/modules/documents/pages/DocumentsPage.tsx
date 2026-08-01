@@ -1,6 +1,7 @@
 import { useState, useCallback } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../../../stores/authStore';
-import { useDocumentList, useDocument, useCreateDocument, useUpdateDocument, useDeleteDocument } from '../hooks/useDocuments';
+import { useDocumentList, useDocument } from '../hooks/useDocuments';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
@@ -21,6 +22,8 @@ export default function DocumentsPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
 
   const pageSize = 20;
   const { user, hasPermission } = useAuthStore();
@@ -34,13 +37,9 @@ export default function DocumentsPage() {
 
   const { data: detailsDocument } = useDocument(detailsId);
 
-  const createMutation = useCreateDocument();
-  const updateMutation = useUpdateDocument();
-  const deleteMutation = useDeleteDocument();
-
   const {
     currentFile, isUploading, isDownloading, isDeleting,
-    setCurrentFile,
+    setCurrentFile, uploadDocument, clearCurrentFile,
   } = useDocumentStore();
 
   const handleSearch = useCallback((value: string) => {
@@ -51,20 +50,37 @@ export default function DocumentsPage() {
 
   const handleDelete = useCallback(async () => {
     if (!deleteId) return;
-    await deleteMutation.mutateAsync({ id: deleteId, userId: user?.id ?? '', userEmail: user?.email ?? '' });
-    setDeleteId(null);
-  }, [deleteId, user, deleteMutation]);
+    try {
+      await documentService.deleteDocument(deleteId, user?.id ?? '', user?.email ?? '');
+      await queryClient.invalidateQueries({ queryKey: ['documents'] });
+      setDeleteId(null);
+    } catch {
+      // error surfaced via dialog remains open
+    }
+  }, [deleteId, user, queryClient]);
 
   const handleUploadSelected = useCallback(async (file: File) => {
     setCurrentFile(file);
+    setUploadError(null);
     setFormOpen(true);
   }, [setCurrentFile]);
 
-  const handleFileUpload = useCallback(async (doc: DocumentRecord) => {
-    const userId = user?.id ?? '';
-    const userEmail = user?.email ?? '';
-    await documentService.deleteDocument(doc.id, userId, userEmail);
-  }, [user]);
+  const handleUploadSubmit = useCallback(async () => {
+    if (!currentFile) return;
+    setUploadError(null);
+    try {
+      await uploadDocument({
+        file: currentFile,
+        userId: user?.id ?? '',
+        userEmail: user?.email ?? '',
+      });
+      await queryClient.invalidateQueries({ queryKey: ['documents'] });
+      clearCurrentFile();
+      setFormOpen(false);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'فشل رفع المستند.');
+    }
+  }, [currentFile, user, uploadDocument, queryClient, clearCurrentFile]);
 
   const handleDownload = useCallback(async (doc: DocumentRecord) => {
     const userId = user?.id ?? '';
@@ -99,8 +115,6 @@ export default function DocumentsPage() {
     { label: 'الحالة', value: <StatusBadge status={detailsDocument.type ?? 'file'} /> },
     { label: 'أنشئ في', value: detailsDocument.createdAt?.toDate?.()?.toLocaleDateString() ?? '-' },
   ] : [];
-
-  const mutationLoading = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
 
   return (
     <EntityPageLayout
@@ -145,7 +159,7 @@ export default function DocumentsPage() {
                 </button>
                 {canWrite && (
                   <button
-                    onClick={() => handleFileUpload(doc)}
+                    onClick={() => setDeleteId(doc.id)}
                     disabled={isDeleting}
                     className="inline-flex h-7 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10 disabled:opacity-50"
                   >
@@ -171,7 +185,10 @@ export default function DocumentsPage() {
         open={formOpen}
         onOpenChange={setFormOpen}
         title={currentFile ? 'رفع مستند' : 'إضافة بيانات المستند'}
-        isLoading={isUploading || mutationLoading}
+        onSave={handleUploadSubmit}
+        saveLabel="رفع"
+        isLoading={isUploading}
+        error={uploadError}
       >
         <DocumentUploader onUpload={handleUploadSelected} isLoading={isUploading} error={null} />
         {currentFile && (
@@ -190,7 +207,7 @@ export default function DocumentsPage() {
         variant="destructive"
         confirmLabel="حذف"
         onConfirm={handleDelete}
-        isLoading={deleteMutation.isPending}
+        isLoading={isDeleting}
       />
 
       <DetailsDrawer

@@ -18,6 +18,7 @@ import type { DetailField } from '../../../components/master-data/DetailsDrawer'
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
+import { nextCode } from '../../../lib/codeGenerator';
 import type { Customer } from '../../../types/firebase/customers';
 
 export default function CustomersPage() {
@@ -71,13 +72,14 @@ export default function CustomersPage() {
 
   const openCreate = useCallback(() => {
     setEditingId(null);
+    const autoCode = nextCode((listData?.data ?? []).map((c) => c.code), { prefix: 'CUS' });
     form.reset({
-      code: '', name: '', contactPerson: '', email: '', phone: '',
+      code: autoCode, name: '', contactPerson: '', email: '', phone: '',
       address: { line1: '', line2: '', city: '', state: '', postalCode: '', country: '' },
       taxId: '', creditLimit: undefined, paymentTerms: '', notes: '',
     });
     setFormOpen(true);
-  }, [form]);
+  }, [form, listData]);
 
   const openEdit = useCallback((cust: Customer) => {
     setEditingId(cust.id);

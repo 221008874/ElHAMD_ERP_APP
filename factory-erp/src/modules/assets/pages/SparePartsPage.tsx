@@ -5,6 +5,7 @@ import { LoadingState } from '../../../components/feedback/LoadingState';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
+import { nextCode } from '../../../lib/codeGenerator';
 import { useAuthStore } from '../../../stores/authStore';
 import type { SparePart } from '../../../types/firebase';
 
@@ -32,6 +33,13 @@ export default function SparePartsPage() {
 
   const { data: parts, isLoading } = useSparePartList({ lowStock: showLowStock || undefined });
   const createMutation = useCreateSparePart();
+
+  const openCreate = () => {
+    const autoCode = nextCode((parts ?? []).map((p) => p.code), { prefix: 'SP' });
+    setForm({ code: autoCode, name: '', description: '', category: 'mechanical', stockQuantity: '', minimumStock: '', reorderQuantity: '', unit: 'pcs', unitCost: '', supplierName: '', leadTimeDays: '', storageLocation: '' });
+    setFormError('');
+    setFormOpen(true);
+  };
 
   const handleCreate = async () => {
     if (!form.code || !form.name || !form.stockQuantity || !form.unitCost) {
@@ -61,7 +69,7 @@ export default function SparePartsPage() {
       title="مخزون قطع الغيار"
       description="إدارة قطع الغيار وتتبع مستويات المخزون"
       actions={canWrite && (
-        <button onClick={() => setFormOpen(true)} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">قطعة جديدة</button>
+        <button onClick={openCreate} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">قطعة جديدة</button>
       )}
     >
       <div className="space-y-4">

@@ -6,6 +6,7 @@ import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
+import { nextCode } from '../../../lib/codeGenerator';
 import { useAuthStore } from '../../../stores/authStore';
 import type { Asset, AssetStatus, AssetCategory } from '../../../types/firebase';
 
@@ -51,6 +52,13 @@ export default function AssetsPage() {
   const createMutation = useCreateAsset();
   const updateStatusMutation = useUpdateAssetStatus();
 
+  const openCreate = () => {
+    const autoTag = nextCode((assets ?? []).map((a) => a.assetTag), { prefix: 'AST' });
+    setForm({ assetTag: autoTag, name: '', description: '', category: 'equipment', serialNumber: '', manufacturer: '', model: '', criticality: '3', location: '', warehouseName: '', purchaseCost: '' });
+    setFormError('');
+    setFormOpen(true);
+  };
+
   const handleCreate = async () => {
     if (!form.assetTag || !form.name) { setFormError('رمز الأصل ومسمى الأصل مطلوبان'); return; }
     try {
@@ -78,7 +86,7 @@ export default function AssetsPage() {
       title="سجل الأصول"
       description="إدارة معدات ومعدات المصنع"
       actions={canWrite && (
-        <button onClick={() => setFormOpen(true)} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">أصل جديد</button>
+        <button onClick={openCreate} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">أصل جديد</button>
       )}
     >
       <div className="space-y-4">

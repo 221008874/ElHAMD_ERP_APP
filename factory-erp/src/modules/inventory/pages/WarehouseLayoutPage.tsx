@@ -10,6 +10,7 @@ import { FormDialog } from '../../../components/feedback/FormDialog';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { nextCode } from '../../../lib/codeGenerator';
 import { useAuthStore } from '../../../stores/authStore';
 import type { WarehouseZone, WarehouseBin } from '../../../types/firebase';
 
@@ -159,10 +160,10 @@ export default function WarehouseLayoutPage() {
       description="عرض المناطق والأرفف داخل المستودعات"
       actions={canWrite ? (
         <div className="flex gap-2">
-          <button onClick={() => { setFormError(''); setZoneFormOpen(true); }} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+          <button onClick={() => { const autoCode = nextCode((zonesData?.data ?? []).map((z) => z.code), { prefix: 'Z' }); setZoneForm({ name: '', code: autoCode, warehouseId: '', type: '', description: '' }); setFormError(''); setZoneFormOpen(true); }} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
             إضافة منطقة
           </button>
-          <button onClick={() => { setFormError(''); setBinFormOpen(true); }} className="inline-flex h-9 items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground">
+          <button onClick={() => { const autoCode = nextCode((binsData?.data ?? []).map((b) => b.code), { prefix: 'BIN' }); setBinForm({ name: '', code: autoCode, zoneId: '', warehouseId: '', aisle: '', rack: '', shelf: '' }); setFormError(''); setBinFormOpen(true); }} className="inline-flex h-9 items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground">
             إضافة رف
           </button>
         </div>

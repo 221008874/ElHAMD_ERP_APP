@@ -11,6 +11,7 @@ import { FormDialog } from '../../../components/feedback/FormDialog';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { nextCode } from '../../../lib/codeGenerator';
 import { useAuthStore } from '../../../stores/authStore';
 import type { StockLot } from '../../../types/firebase';
 import { format } from 'date-fns';
@@ -86,6 +87,13 @@ export default function LotsPage() {
     }
   };
 
+  const openCreate = () => {
+    const autoNumber = nextCode((listData?.data ?? []).map((l) => l.lotNumber), { prefix: 'LOT' });
+    setForm({ lotNumber: autoNumber, productId: '', warehouseId: '', quantity: '0', expiryDate: '' });
+    setFormError('');
+    setFormOpen(true);
+  };
+
   const productOptions = useMemo(() => (productsData?.data ?? []).map((p) => ({
     value: p.id, label: `${p.code} - ${p.name}`,
   })), [productsData]);
@@ -136,7 +144,7 @@ export default function LotsPage() {
       title="إدارة الدفعات"
       description="تتبع أرقام الدفعات لتعقب المخزون"
       actions={canWrite ? (
-        <button onClick={() => setFormOpen(true)} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+        <button onClick={openCreate} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
           دفعة جديدة
         </button>
       ) : undefined}

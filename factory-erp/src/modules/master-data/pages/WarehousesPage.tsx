@@ -18,6 +18,7 @@ import type { DetailField } from '../../../components/master-data/DetailsDrawer'
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
+import { nextCode } from '../../../lib/codeGenerator';
 import type { Warehouse } from '../../../types/firebase/warehouses';
 
 export default function WarehousesPage() {
@@ -70,13 +71,14 @@ export default function WarehousesPage() {
 
   const openCreate = useCallback(() => {
     setEditingId(null);
+    const autoCode = nextCode((listData?.data ?? []).map((w) => w.code), { prefix: 'WH' });
     form.reset({
-      code: '', name: '',
+      code: autoCode, name: '',
       address: { line1: '', line2: '', city: '', state: '', postalCode: '', country: '' },
       notes: '',
     });
     setFormOpen(true);
-  }, [form]);
+  }, [form, listData]);
 
   const openEdit = useCallback((wh: Warehouse) => {
     setEditingId(wh.id);

@@ -27,6 +27,7 @@ import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { nextCode } from '../../../lib/codeGenerator';
 import type { Product } from '../../../types/firebase/products';
 
 export default function ProductsPage() {
@@ -88,9 +89,10 @@ export default function ProductsPage() {
 
   const openCreate = useCallback(() => {
     setEditingId(null);
-    form.reset({ code: '', name: '', categoryId: '', unit: '', description: '', barcode: '', notes: '' });
+    const autoCode = nextCode((listData?.data ?? []).map((p) => p.code), { prefix: 'PRD' });
+    form.reset({ code: autoCode, name: '', categoryId: '', unit: '', description: '', barcode: '', notes: '' });
     setFormOpen(true);
-  }, [form]);
+  }, [form, listData]);
 
   const openEdit = useCallback((prod: Product) => {
     setEditingId(prod.id);

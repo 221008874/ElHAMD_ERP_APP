@@ -20,6 +20,7 @@ import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
+import { nextCode } from '../../../lib/codeGenerator';
 import type { Location } from '../../../types/firebase/locations';
 
 export default function LocationsPage() {
@@ -74,9 +75,10 @@ export default function LocationsPage() {
 
   const openCreate = useCallback(() => {
     setEditingId(null);
-    form.reset({ warehouseId: '', code: '', name: '', notes: '' });
+    const autoCode = nextCode((listData?.data ?? []).map((l) => l.code), { prefix: 'LOC' });
+    form.reset({ warehouseId: '', code: autoCode, name: '', notes: '' });
     setFormOpen(true);
-  }, [form]);
+  }, [form, listData]);
 
   const openEdit = useCallback((loc: Location) => {
     setEditingId(loc.id);

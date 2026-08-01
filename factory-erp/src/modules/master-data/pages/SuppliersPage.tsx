@@ -18,6 +18,7 @@ import type { DetailField } from '../../../components/master-data/DetailsDrawer'
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
+import { nextCode } from '../../../lib/codeGenerator';
 import type { Supplier } from '../../../types/firebase/suppliers';
 
 export default function SuppliersPage() {
@@ -70,13 +71,14 @@ export default function SuppliersPage() {
 
   const openCreate = useCallback(() => {
     setEditingId(null);
+    const autoCode = nextCode((listData?.data ?? []).map((s) => s.code), { prefix: 'SUP' });
     form.reset({
-      code: '', name: '', contactPerson: '', email: '', phone: '',
+      code: autoCode, name: '', contactPerson: '', email: '', phone: '',
       address: { line1: '', line2: '', city: '', state: '', postalCode: '', country: '' },
       taxId: '', paymentTerms: '', notes: '',
     });
     setFormOpen(true);
-  }, [form]);
+  }, [form, listData]);
 
   const openEdit = useCallback((sup: Supplier) => {
     setEditingId(sup.id);
