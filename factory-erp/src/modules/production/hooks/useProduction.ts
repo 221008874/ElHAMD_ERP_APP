@@ -6,6 +6,7 @@ import { bomRevisionService } from '../../../services/BomRevisionService';
 import { productionStageService } from '../../../services/ProductionStageService';
 import type { ListParams } from '../../../services/ProductionService';
 import type { WorkCenterListParams, ProductionRoutingListParams, BomRevisionListParams, ProductionStageListParams } from '../../../types/firebase';
+import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
 
 export function useBomList(params: ListParams = {}) {
   return useQuery({
@@ -153,9 +154,11 @@ export function useProductionDashboard() {
 }
 
 export function useWorkCenterList(params: WorkCenterListParams = {}) {
+  const debouncedSearch = useDebouncedValue(params.search, 300);
+  const queryParams: WorkCenterListParams = { ...params, search: debouncedSearch };
   return useQuery({
-    queryKey: ['production', 'workCenters', 'list', params],
-    queryFn: () => workCenterService.listWorkCenters(params),
+    queryKey: ['production', 'workCenters', 'list', queryParams],
+    queryFn: () => workCenterService.listWorkCenters(queryParams),
     placeholderData: (prev) => prev,
   });
 }
@@ -201,9 +204,11 @@ export function useUpdateWorkCenter() {
 }
 
 export function useRoutingList(params: ProductionRoutingListParams = {}) {
+  const debouncedSearch = useDebouncedValue(params.search, 300);
+  const queryParams: ProductionRoutingListParams = { ...params, search: debouncedSearch };
   return useQuery({
-    queryKey: ['production', 'routings', 'list', params],
-    queryFn: () => routingService.listRoutings(params),
+    queryKey: ['production', 'routings', 'list', queryParams],
+    queryFn: () => routingService.listRoutings(queryParams),
     placeholderData: (prev) => prev,
   });
 }

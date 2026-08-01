@@ -1,11 +1,14 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { procurementService } from '../../../services/ProcurementService';
 import type { ListParams } from '../../../services/ProcurementService';
+import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
 
 export function useRequisitionList(params: ListParams = {}) {
+  const debouncedSearch = useDebouncedValue(params.search, 300);
+  const queryParams: ListParams = { ...params, search: debouncedSearch };
   return useQuery({
-    queryKey: ['procurement', 'requisitions', 'list', params],
-    queryFn: () => procurementService.listRequisitions(params),
+    queryKey: ['procurement', 'requisitions', 'list', queryParams],
+    queryFn: () => procurementService.listRequisitions(queryParams),
     placeholderData: (prev) => prev,
   });
 }
@@ -89,9 +92,11 @@ export function useCancelRequisition() {
 }
 
 export function usePurchaseOrderList(params: ListParams = {}) {
+  const debouncedSearch = useDebouncedValue(params.search, 300);
+  const queryParams: ListParams = { ...params, search: debouncedSearch };
   return useQuery({
-    queryKey: ['procurement', 'purchaseOrders', 'list', params],
-    queryFn: () => procurementService.listPurchaseOrders(params),
+    queryKey: ['procurement', 'purchaseOrders', 'list', queryParams],
+    queryFn: () => procurementService.listPurchaseOrders(queryParams),
     placeholderData: (prev) => prev,
   });
 }

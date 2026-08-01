@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { BaseEntityService } from '../services/BaseEntityService';
 import type { PaginatedResult } from '../services/BaseService';
+import { useDebouncedValue } from './useDebouncedValue';
 
 export interface EntityListParams {
   search?: string;
@@ -23,13 +24,15 @@ export function makeEntityHooks<T extends { id: string }>(
   const LIST_KEY = [queryKey, 'list'] as const;
 
   function useList(params: EntityListParams = {}) {
+    const debouncedSearch = useDebouncedValue(params.search, 300);
+    const queryParams: EntityListParams = { ...params, search: debouncedSearch };
     return useQuery({
-      queryKey: [...LIST_KEY, params],
+      queryKey: [...LIST_KEY, queryParams],
       queryFn: async (): Promise<EntityListResult<T>> => {
         const result: PaginatedResult<T> = await service.listActive({
-          search: params.search,
-          cursor: params.cursor,
-          pageSize: params.pageSize ?? 20,
+          search: queryParams.search,
+          cursor: queryParams.cursor,
+          pageSize: queryParams.pageSize ?? 20,
           searchField,
         });
         return result as EntityListResult<T>;

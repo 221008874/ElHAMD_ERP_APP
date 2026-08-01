@@ -5,6 +5,7 @@ import { serialNumberService } from '../../../services/SerialNumberService';
 import { warehouseZoneService, warehouseBinService } from '../../../services/WarehouseLayoutService';
 import type { TransferStatus } from '../../../types/firebase/common';
 import type { StockLotListParams, SerialNumberListParams, WarehouseZoneListParams, WarehouseBinListParams } from '../../../types/firebase';
+import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
 
 export interface ListParams {
   search?: string;
@@ -15,9 +16,11 @@ export interface ListParams {
 }
 
 export function useStockLevelList(params: ListParams = {}) {
+  const debouncedSearch = useDebouncedValue(params.search, 300);
+  const queryParams: ListParams = { ...params, search: debouncedSearch };
   return useQuery({
-    queryKey: ['stockLevels', 'list', params],
-    queryFn: () => inventoryService.listStockLevels(params),
+    queryKey: ['stockLevels', 'list', queryParams],
+    queryFn: () => inventoryService.listStockLevels(queryParams),
     placeholderData: (prev) => prev,
   });
 }
@@ -184,9 +187,11 @@ export function useCreateAdjustment() {
 }
 
 export function useLotList(params: StockLotListParams = {}) {
+  const debouncedSearch = useDebouncedValue(params.search, 300);
+  const queryParams: StockLotListParams = { ...params, search: debouncedSearch };
   return useQuery({
-    queryKey: ['stockLots', 'list', params],
-    queryFn: () => lotService.listLots(params),
+    queryKey: ['stockLots', 'list', queryParams],
+    queryFn: () => lotService.listLots(queryParams),
     placeholderData: (prev) => prev,
   });
 }
@@ -243,9 +248,11 @@ export function useUpdateLot() {
 }
 
 export function useSerialNumberList(params: SerialNumberListParams = {}) {
+  const debouncedSearch = useDebouncedValue(params.search, 300);
+  const queryParams: SerialNumberListParams = { ...params, search: debouncedSearch };
   return useQuery({
-    queryKey: ['serialNumbers', 'list', params],
-    queryFn: () => serialNumberService.listSerialNumbers(params),
+    queryKey: ['serialNumbers', 'list', queryParams],
+    queryFn: () => serialNumberService.listSerialNumbers(queryParams),
     placeholderData: (prev) => prev,
   });
 }
@@ -306,9 +313,11 @@ export function useMoveSerialNumber() {
 }
 
 export function useWarehouseZoneList(params: WarehouseZoneListParams = {}) {
+  const debouncedSearch = useDebouncedValue(params.search, 300);
+  const queryParams: WarehouseZoneListParams = { ...params, search: debouncedSearch };
   return useQuery({
-    queryKey: ['warehouseZones', 'list', params],
-    queryFn: () => warehouseZoneService.listZones(params),
+    queryKey: ['warehouseZones', 'list', queryParams],
+    queryFn: () => warehouseZoneService.listZones(queryParams),
     placeholderData: (prev) => prev,
   });
 }
@@ -347,9 +356,11 @@ export function useUpdateWarehouseZone() {
 }
 
 export function useWarehouseBinList(params: WarehouseBinListParams = {}) {
+  const debouncedSearch = useDebouncedValue(params.search, 300);
+  const queryParams: WarehouseBinListParams = { ...params, search: debouncedSearch };
   return useQuery({
-    queryKey: ['warehouseBins', 'list', params],
-    queryFn: () => warehouseBinService.listBins(params),
+    queryKey: ['warehouseBins', 'list', queryParams],
+    queryFn: () => warehouseBinService.listBins(queryParams),
     placeholderData: (prev) => prev,
   });
 }
