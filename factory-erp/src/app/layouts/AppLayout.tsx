@@ -3,6 +3,7 @@ import { Outlet } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar';
 import { ToastProvider } from '../../components/feedback/toast/Toast';
 import { QuickCreateFab } from '../../components/layout/QuickCreateFab';
+import { ThemeToggle } from '../../components/layout/ThemeToggle';
 
 export function AppLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -38,6 +39,7 @@ export function AppLayout() {
               </svg>
             </button>
             <span className="text-lg font-semibold tracking-tight">ELHAMD ERP</span>
+            <ThemeToggle className="ms-auto text-muted-foreground hover:bg-accent hover:text-accent-foreground" />
           </header>
           <div className="flex-1 overflow-auto p-6">
             <Outlet />

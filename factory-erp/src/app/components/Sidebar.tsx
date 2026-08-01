@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../../stores/authStore';
+import { ThemeToggle } from '../../components/layout/ThemeToggle';
 import type { Permission } from '../../types/firebase/roles';
 
 interface NavItem {
@@ -153,6 +154,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
     <aside className="relative flex h-full w-64 flex-col border-l bg-sidebar sidebar-texture overflow-hidden">
       <div className="relative z-10 flex h-14 items-center border-b px-6">
         <span className="text-lg font-semibold tracking-tight text-sidebar-accent-foreground">ELHAMD ERP</span>
+        <ThemeToggle className="ms-auto text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground" />
       </div>
 
       <nav className="relative z-10 flex-1 space-y-1 overflow-y-auto p-4">
