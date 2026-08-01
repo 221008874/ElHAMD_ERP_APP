@@ -28,9 +28,13 @@ export function DetailsDrawer({ open, onOpenChange, title, fields }: DetailsDraw
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="fixed inset-0 bg-black/50" onClick={() => onOpenChange(false)} />
-      <div className="relative z-50 w-full max-w-md border-l bg-background shadow-lg">
-        <div className="flex h-14 items-center justify-between border-b px-6">
+      <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={() => onOpenChange(false)} />
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="relative z-50 flex h-full max-h-[85dvh] w-full max-w-md flex-col border-l bg-card shadow-xl"
+      >
+        <div className="flex h-14 shrink-0 items-center justify-between border-b px-6">
           <h2 className="text-lg font-semibold">{title}</h2>
           <button
             onClick={() => onOpenChange(false)}
@@ -43,7 +47,7 @@ export function DetailsDrawer({ open, onOpenChange, title, fields }: DetailsDraw
             </svg>
           </button>
         </div>
-        <div className="overflow-y-auto p-6">
+        <div className="min-h-0 flex-1 overflow-y-auto p-6">
           <dl className="space-y-4">
             {fields.map((field) => (
               <div key={field.label}>

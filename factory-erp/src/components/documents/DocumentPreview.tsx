@@ -28,10 +28,10 @@ export function DocumentPreview({ mimeType, content, fileName, onClose }: Docume
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
       onClick={handleBackdropClick}
     >
-      <div className="relative flex max-h-[90vh] w-full max-w-4xl flex-col rounded-lg bg-background shadow-xl">
+      <div className="relative flex max-h-[90vh] w-full max-w-4xl flex-col rounded-lg border bg-card text-card-foreground shadow-xl">
         <div className="flex items-center justify-between border-b px-4 py-3">
           <div className="flex items-center gap-2">
             <span className="inline-flex h-6 w-6 items-center justify-center rounded bg-muted text-[10px] font-bold uppercase text-muted-foreground">

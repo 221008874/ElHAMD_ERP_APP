@@ -41,21 +41,25 @@ export function ConfirmDialog({
   if (!open) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
         ref={overlayRef}
-        className="fixed inset-0 bg-black/50"
+        className="fixed inset-0 bg-black/60 backdrop-blur-sm"
         onClick={() => onOpenChange(false)}
       />
-      <div className="relative z-50 w-full max-w-md rounded-lg border bg-background p-6 shadow-lg">
-        <div className="mb-4">
-          <h2 className="text-lg font-semibold">{title}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="relative z-50 flex max-h-[85dvh] w-full max-w-md flex-col rounded-lg border bg-card text-card-foreground shadow-xl"
+      >
+        <div className="shrink-0 border-b px-6 py-4">
+          <h2 className="text-lg font-semibold leading-none">{title}</h2>
+          <p className="mt-1.5 text-sm text-muted-foreground">{description}</p>
         </div>
 
-        {children}
+        {children && <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>}
 
-        <div className="mt-6 flex justify-end gap-3">
+        <div className="flex shrink-0 justify-end gap-3 border-t px-6 py-4">
           <button
             onClick={() => onOpenChange(false)}
             disabled={isLoading}
