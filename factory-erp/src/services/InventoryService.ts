@@ -1,4 +1,4 @@
-import { where, doc, type QueryConstraint } from 'firebase/firestore';
+import { where, doc, serverTimestamp, type QueryConstraint } from 'firebase/firestore';
 import { BaseService, type PaginatedResult } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
@@ -419,42 +419,57 @@ export class InventoryService {
   ): Promise<StockLot> {
     await AuthorizationService.requirePermission('inventory:write');
 
-    const lot = await lotService.getById(lotId);
-    if (!lot) throw new Error('Lot not found');
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.STOCK_LOTS, lotId);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Lot not found');
 
-    let newQuantity = lot.quantity;
-    let availableQuantity = lot.availableQuantity;
+        const lotNumber = data.lotNumber as string;
+        const reservedQuantity = (data.reservedQuantity as number) ?? 0;
+        let newQuantity = data.quantity as number;
+        let availableQuantity = data.availableQuantity as number;
 
-    if (movementType === 'in' || movementType === 'transfer_in') {
-      newQuantity += quantity;
-      availableQuantity += quantity;
-    } else if (movementType === 'out' || movementType === 'transfer_out') {
-      if (lot.availableQuantity < quantity) {
-        throw new Error(`Insufficient available quantity in lot ${lot.lotNumber}. Available: ${lot.availableQuantity}, Requested: ${quantity}`);
-      }
-      newQuantity -= quantity;
-      availableQuantity -= quantity;
-    } else if (movementType === 'adjustment') {
-      newQuantity += quantity;
-      availableQuantity = newQuantity - lot.reservedQuantity;
-    }
+        if (movementType === 'in' || movementType === 'transfer_in') {
+          newQuantity += quantity;
+          availableQuantity += quantity;
+        } else if (movementType === 'out' || movementType === 'transfer_out') {
+          if (availableQuantity < quantity) {
+            throw new Error(`Insufficient available quantity in lot ${lotNumber}. Available: ${availableQuantity}, Requested: ${quantity}`);
+          }
+          newQuantity -= quantity;
+          availableQuantity -= quantity;
+        } else if (movementType === 'adjustment') {
+          newQuantity += quantity;
+          availableQuantity = newQuantity - reservedQuantity;
+        }
 
-    await lotService.updateLot(lotId, {
-      quantity: newQuantity,
-      availableQuantity: availableQuantity,
+        ctx.update(ref, { quantity: newQuantity, availableQuantity });
+
+        InventoryTransactionService.createMovement(ctx, {
+          productId,
+          warehouseId,
+          movementType,
+          quantity,
+          referenceType: referenceType || 'lot_adjustment',
+          referenceId: referenceId || lotId,
+          notes: notes || `Lot ${lotNumber} ${movementType}`,
+        });
+
+        return { lotId, lotNumber };
+      },
+      audit: {
+        action: 'LOT_MOVEMENT',
+        resource: COLLECTIONS.STOCK_LOTS,
+        resourceId: (r) => r.lotId,
+        metadata: (r) => ({ movementType, quantity, lotNumber: r.lotNumber }),
+      },
     });
 
-    await this.stockMovements.create({
-      productId,
-      warehouseId,
-      movementType,
-      quantity,
-      referenceType: referenceType || 'lot_adjustment',
-      referenceId: referenceId || lotId,
-      notes: notes || `Lot ${lot.lotNumber} ${movementType}`,
-    } as Partial<StockMovement> & Record<string, unknown>);
-
-    return lotService.getById(lotId) as Promise<StockLot>;
+    const updated = await lotService.getById(lotId);
+    if (!updated) throw new Error('Lot not found');
+    return updated;
   }
 
   async receiveLot(
@@ -463,24 +478,71 @@ export class InventoryService {
     await AuthorizationService.requirePermission('inventory:write');
 
     const existingLot = await lotService.getLotByNumber(data.lotNumber);
-    if (existingLot) {
-      await lotService.updateLotQuantity(existingLot.id, data.quantity, 'system', 'system@erp.com');
-      const stockLevel = await this.updateStockQuantity(
-        data.productId,
-        data.warehouseId,
-        data.quantity,
-      );
-      return { lot: existingLot, stockLevel };
-    }
+    const extra = data as StockLotCreate & { quantity: number; productName?: string; productCode?: string };
+    const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(data.productId, data.warehouseId);
 
-    const lot = await lotService.createLot(data);
-    const stockLevel = await this.updateStockQuantity(
-      data.productId,
-      data.warehouseId,
-      data.quantity,
-    );
+    const result = await runBusinessTransaction({
+      operation: async (ctx) => {
+        let lotId: string;
+        let lotNumber = data.lotNumber;
 
-    return { lot, stockLevel };
+        if (existingLot) {
+          lotId = existingLot.id;
+          const ref = ctx.docRef(COLLECTIONS.STOCK_LOTS, lotId);
+          const snap = await ctx.get(ref);
+          const lotData = snap.data();
+          if (!lotData) throw new Error('Lot not found');
+          lotNumber = lotData.lotNumber as string;
+          ctx.update(ref, {
+            quantity: (lotData.quantity as number) + data.quantity,
+            availableQuantity: (lotData.availableQuantity as number) + data.quantity,
+          });
+        } else {
+          lotId = ctx.docRef(COLLECTIONS.STOCK_LOTS).id;
+          ctx.set(ctx.docRef(COLLECTIONS.STOCK_LOTS, lotId), {
+            ...data,
+            quantity: data.quantity,
+            reservedQuantity: 0,
+            availableQuantity: data.quantity,
+            status: data.status || 'active',
+            qualityStatus: data.qualityStatus || 'pending',
+            createdBy: ctx.userId,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        const { quantity, availableQuantity } = await InventoryTransactionService.ensureAndUpdateStock(
+          ctx, stockLevelId, data.productId, data.warehouseId, data.quantity, extra.productName, extra.productCode,
+        );
+
+        return { lotId, lotNumber, quantity, availableQuantity };
+      },
+      audit: {
+        action: 'LOT_RECEIVED',
+        resource: COLLECTIONS.STOCK_LOTS,
+        resourceId: (r) => r.lotId,
+        metadata: (r) => ({ lotNumber: r.lotNumber, quantity: data.quantity, productId: data.productId, warehouseId: data.warehouseId }),
+      },
+    });
+
+    const lot = await lotService.getById(result.lotId);
+    if (!lot) throw new Error('Lot not found');
+
+    return {
+      lot,
+      stockLevel: {
+        id: stockLevelId,
+        productId: data.productId,
+        warehouseId: data.warehouseId,
+        productName: extra.productName ?? '',
+        productCode: extra.productCode ?? '',
+        quantity: result.quantity,
+        availableQuantity: result.availableQuantity,
+        reservedQuantity: 0,
+        minimumStockLevel: 0,
+      } as StockLevel,
+    };
   }
 
   async allocateLot(

@@ -420,14 +420,30 @@ export class QualityService {
     const passedRecent = recentInspections.filter((i) => i.result === 'pass').length;
     const currentYield = totalRecent > 0 ? Math.round((passedRecent / totalRecent) * 10000) / 100 : 0;
 
-    // NCR trend (last 6 months)
-    const ncrTrend: Array<{ period: string; count: number }> = [];
+    // NCR trend (last 6 months) — bucket NCRs by reported month
     const now = new Date();
+    const monthKeys: string[] = [];
     for (let i = 5; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const period = d.toISOString().slice(0, 7);
-      ncrTrend.push({ period, count: 0 });
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+      monthKeys.push(d.toISOString().slice(0, 7));
     }
+    const sixMonthsStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1));
+    const trendNcrs = await this.ncrs.query({
+      constraints: [where('reportedDate', '>=', Timestamp.fromDate(sixMonthsStart))],
+      limitCount: 1000,
+    });
+    const countsByPeriod = new Map(monthKeys.map((period) => [period, 0]));
+    for (const ncr of trendNcrs) {
+      const raw: unknown = ncr.reportedDate;
+      const reportedDate = raw && typeof raw === 'object' && typeof (raw as { toDate?: unknown }).toDate === 'function'
+        ? (raw as { toDate(): Date }).toDate()
+        : (raw as Date);
+      const period = reportedDate.toISOString().slice(0, 7);
+      if (countsByPeriod.has(period)) {
+        countsByPeriod.set(period, (countsByPeriod.get(period) ?? 0) + 1);
+      }
+    }
+    const ncrTrend = monthKeys.map((period) => ({ period, count: countsByPeriod.get(period) ?? 0 }));
 
     return {
       openNcrs: openNcrs.length,

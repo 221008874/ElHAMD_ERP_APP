@@ -115,7 +115,7 @@ export class ProcurementService {
 
   async getDashboardSummary(): Promise<ProcurementDashboardSummary> {
     const [openRequisitions, pendingApprovals, openPurchaseOrders, pendingReceipts] = await Promise.all([
-      this.requisitions.count([where('status', '==', 'submitted')]),
+      this.requisitions.count([where('status', 'in', ['draft', 'submitted'])]),
       this.requisitions.count([where('status', '==', 'submitted')]),
       this.purchaseOrders.count([where('status', 'in', ['approved', 'sent'])]),
       this.purchaseOrders.count([where('status', '==', 'sent')]),

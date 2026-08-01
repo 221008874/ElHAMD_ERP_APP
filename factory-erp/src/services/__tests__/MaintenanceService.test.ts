@@ -238,6 +238,24 @@ function seedWorkOrder(id: string, overrides: Record<string, unknown> = {}) {
   };
 }
 
+function seedAsset(id: string, overrides: Record<string, unknown> = {}) {
+  const col = COLLECTIONS.ASSETS;
+  if (!mockStore.data[col]) mockStore.data[col] = {};
+  mockStore.data[col][id] = {
+    id,
+    assetTag: `AST-${id}`,
+    name: `Asset ${id}`,
+    category: 'equipment',
+    status: 'active',
+    criticality: 3,
+    operatingHours: 0,
+    createdBy: 'user-1',
+    createdAt: mockTimestamp,
+    updatedAt: mockTimestamp,
+    ...overrides,
+  };
+}
+
 describe('MaintenanceService', () => {
   let service: InstanceType<typeof MaintenanceService>;
 
@@ -436,9 +454,16 @@ describe('MaintenanceService', () => {
       seedWorkOrder('wo-4', { status: 'scheduled', maintenanceType: 'preventive' });
       seedWorkOrder('wo-5', { status: 'in_progress', maintenanceType: 'corrective' });
 
+      seedAsset('asset-1', { status: 'active' });
+      seedAsset('asset-2', { status: 'maintenance' });
+      seedAsset('asset-3', { status: 'breakdown' });
+
       const metrics = await service.getMetrics();
 
-      expect(metrics.totalAssets).toBe(5);
+      expect(metrics.totalAssets).toBe(3);
+      expect(metrics.activeAssets).toBe(1);
+      expect(metrics.assetsInMaintenance).toBe(1);
+      expect(metrics.assetsDown).toBe(1);
       expect(metrics.openWorkOrders).toBe(2);
       expect(metrics.completedThisMonth).toBe(3);
       // MTTR = (8 + 4) / 2 = 6
@@ -448,6 +473,23 @@ describe('MaintenanceService', () => {
       // Preventive ratio = 1/3 = 33%
       expect(metrics.preventiveRatio).toBe(33);
       expect(metrics.monthlyCost).toBe(350);
+    });
+
+    it('should derive asset counters from the assets collection, not work orders', async () => {
+      seedWorkOrder('wo-1', { status: 'completed', maintenanceType: 'preventive' });
+      seedWorkOrder('wo-2', { status: 'in_progress', maintenanceType: 'corrective' });
+
+      seedAsset('asset-1', { status: 'active' });
+      seedAsset('asset-2', { status: 'active' });
+      seedAsset('asset-3', { status: 'retired' });
+
+      const metrics = await service.getMetrics();
+
+      expect(metrics.totalAssets).toBe(3);
+      expect(metrics.activeAssets).toBe(2);
+      expect(metrics.assetsInMaintenance).toBe(0);
+      expect(metrics.assetsDown).toBe(0);
+      expect(metrics.openWorkOrders).toBe(1);
     });
   });
 });

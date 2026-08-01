@@ -12,14 +12,17 @@ import type {
   MaintenanceWorkOrderTask,
   MaintenanceMetrics,
 } from '../types/firebase/maintenance';
+import type { Asset } from '../types/firebase/assets';
 
 export class MaintenanceService {
   readonly plans: BaseService<MaintenancePlan>;
   readonly workOrders: BaseService<MaintenanceWorkOrder>;
+  readonly assets: BaseService<Asset>;
 
   constructor() {
     this.plans = new BaseService<MaintenancePlan>(COLLECTIONS.MAINTENANCE_PLANS);
     this.workOrders = new BaseService<MaintenanceWorkOrder>(COLLECTIONS.MAINTENANCE_WORK_ORDERS);
+    this.assets = new BaseService<Asset>(COLLECTIONS.ASSETS);
   }
 
   // ── Plans ────────────────────────────────────────────────────────────────────
@@ -315,7 +318,7 @@ export class MaintenanceService {
 
   async getMetrics(): Promise<MaintenanceMetrics> {
     const [allAssets, openWOs, overdueWOs, completedThisMonth] = await Promise.all([
-      this.workOrders['getAll'] ? this.workOrders.getAll() : Promise.resolve([]),
+      this.assets.getAll(),
       this.workOrders.query({ constraints: [where('status', 'in', ['scheduled', 'in_progress'])], limitCount: 100 }),
       this.workOrders.query({ constraints: [where('status', '==', 'scheduled'), where('scheduledDate', '<', Timestamp.now())], limitCount: 100 }),
       this.workOrders.query({ constraints: [where('status', '==', 'completed')], limitCount: 100 }),
@@ -335,9 +338,9 @@ export class MaintenanceService {
 
     return {
       totalAssets: allAssets.length,
-      activeAssets: allAssets.filter((a) => a.status === 'scheduled').length,
-      assetsInMaintenance: allAssets.filter((a) => a.status === 'in_progress').length,
-      assetsDown: allAssets.filter((a) => a.status === 'cancelled').length,
+      activeAssets: allAssets.filter((a) => a.status === 'active').length,
+      assetsInMaintenance: allAssets.filter((a) => a.status === 'maintenance').length,
+      assetsDown: allAssets.filter((a) => a.status === 'breakdown').length,
       openWorkOrders: openWOs.length,
       overdueWorkOrders: overdueWOs.length,
       completedThisMonth: completed.length,

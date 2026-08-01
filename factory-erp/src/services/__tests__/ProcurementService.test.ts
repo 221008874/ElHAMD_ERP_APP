@@ -286,6 +286,22 @@ describe('ProcurementService', () => {
     });
   });
 
+  describe('getDashboardSummary', () => {
+    it('should count open requisitions separately from pending approvals', async () => {
+      mockStore.data[COLLECTIONS.PURCHASE_REQUISITIONS] = {
+        'req-1': { id: 'req-1', status: 'draft', requestedBy: 'user-1', items: [], createdAt: mockTimestamp, updatedAt: mockTimestamp },
+        'req-2': { id: 'req-2', status: 'submitted', requestedBy: 'user-2', items: [], createdAt: mockTimestamp, updatedAt: mockTimestamp },
+        'req-3': { id: 'req-3', status: 'approved', requestedBy: 'user-3', items: [], createdAt: mockTimestamp, updatedAt: mockTimestamp },
+      };
+
+      const summary = await service.getDashboardSummary();
+
+      expect(summary.openRequisitions).toBe(2);
+      expect(summary.pendingApprovals).toBe(1);
+      expect(summary.openRequisitions).not.toBe(summary.pendingApprovals);
+    });
+  });
+
   describe('Purchase Order Workflow', () => {
     it('should create a purchase order in draft', async () => {
       const po = await service.createPurchaseOrder({
