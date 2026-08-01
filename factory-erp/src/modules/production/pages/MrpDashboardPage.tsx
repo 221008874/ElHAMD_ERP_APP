@@ -63,7 +63,7 @@ export default function MrpDashboardPage() {
             </div>
             <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
               <p className="text-sm text-muted-foreground">أوامر مخططة معلقة</p>
-              <p className="mt-1 text-2xl font-bold text-amber-600 dark:text-amber-400">
+              <p className="mt-1 text-2xl font-bold text-amber-700 dark:text-amber-400">
                 {summary.pendingPlannedOrders}
               </p>
             </div>
@@ -172,7 +172,7 @@ export default function MrpDashboardPage() {
                           <td className="px-4 py-2 text-right">{r.grossRequirement.toFixed(1)} {r.unit}</td>
                           <td className="px-4 py-2 text-right">{r.availableStock.toFixed(1)} {r.unit}</td>
                           <td className="px-4 py-2 text-right font-medium">
-                            <span className={r.netRequirement > 0 ? 'text-red-600' : 'text-emerald-600'}>
+                            <span className={r.netRequirement > 0 ? 'text-red-600' : 'text-emerald-700 dark:text-emerald-400'}>
                               {r.netRequirement.toFixed(1)} {r.unit}
                             </span>
                           </td>
@@ -246,7 +246,7 @@ export default function MrpDashboardPage() {
                                     <button
                                       onClick={() => approveMutation.mutate(po.id)}
                                       disabled={approveMutation.isPending}
-                                      className="text-xs text-emerald-600 hover:underline disabled:opacity-50"
+                                      className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
                                     >
                                        موافقة
                                     </button>

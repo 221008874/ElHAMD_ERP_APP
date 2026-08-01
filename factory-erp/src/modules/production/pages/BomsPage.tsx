@@ -115,7 +115,7 @@ export default function BomsPage() {
         return (
           <div className="flex gap-2">
             {row.status === 'draft' && canWrite && (
-              <button onClick={() => setActivateId(row.id)} className="text-xs text-green-600 hover:underline">تفعيل</button>
+              <button onClick={() => setActivateId(row.id)} className="text-xs text-green-700 dark:text-green-400 hover:underline">تفعيل</button>
             )}
             {row.status !== 'archived' && canWrite && (
               <button onClick={() => setArchiveId(row.id)} className="text-xs text-red-600 hover:underline">أرشفة</button>

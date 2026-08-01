@@ -12,12 +12,12 @@ export default function QualityDashboardPage() {
 
   const cards = summary
     ? [
-        { label: 'NCRs مفتوحة', value: summary.openNcrs, color: 'text-amber-600 dark:text-amber-400', bg: 'bg-amber-50 dark:bg-amber-950' },
+        { label: 'NCRs مفتوحة', value: summary.openNcrs, color: 'text-amber-700 dark:text-amber-400', bg: 'bg-amber-50 dark:bg-amber-950' },
         { label: 'NCRs حرجة', value: summary.criticalNcrs, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950' },
         { label: 'CAPAs مفتوحة', value: summary.openCapas, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950' },
         { label: 'CAPAs متأخرة', value: summary.overdueCapas, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950' },
         { label: 'فحوصات معلقة', value: summary.pendingInspections, color: 'text-purple-600 dark:text-purple-400', bg: 'bg-purple-50 dark:bg-purple-950' },
-        { label: 'مجدولة هذا الأسبوع', value: summary.scheduledThisWeek, color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-950' },
+        { label: 'مجدولة هذا الأسبوع', value: summary.scheduledThisWeek, color: 'text-emerald-700 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-950' },
         { label: 'نسبة المرور الأول', value: `${summary.currentYield}%`, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950' },
       ]
     : [];

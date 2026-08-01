@@ -74,7 +74,7 @@ export default function DeliveriesPage() {
                       <button
                         onClick={() => completeDelivery.mutate(d.id)}
                         disabled={completeDelivery.isPending}
-                        className="text-xs text-emerald-600 hover:underline disabled:opacity-50"
+                        className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
                       >
                         إتمام
                       </button>

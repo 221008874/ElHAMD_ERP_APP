@@ -15,8 +15,8 @@ export default function ProductionDashboardPage() {
 
   const cards = [
     { label: 'قوائم مواد نشطة', value: summary?.activeBoms ?? 0, color: 'text-blue-600 dark:text-blue-400' },
-    { label: 'أوامر معلقة', value: summary?.pendingOrders ?? 0, color: 'text-amber-600 dark:text-amber-400' },
-    { label: 'قيد التنفيذ', value: summary?.processingOrders ?? 0, color: 'text-emerald-600 dark:text-emerald-400' },
+    { label: 'أوامر معلقة', value: summary?.pendingOrders ?? 0, color: 'text-amber-700 dark:text-amber-400' },
+    { label: 'قيد التنفيذ', value: summary?.processingOrders ?? 0, color: 'text-emerald-700 dark:text-emerald-400' },
     { label: 'مكتمل اليوم', value: summary?.completedToday ?? 0, color: 'text-purple-600 dark:text-purple-400' },
   ];
 

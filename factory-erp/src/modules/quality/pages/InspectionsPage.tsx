@@ -180,7 +180,7 @@ export default function InspectionsPage() {
                               <button
                                 onClick={() => handleComplete(insp, 'pass')}
                                 disabled={completeMutation.isPending}
-                                className="text-xs text-emerald-600 hover:underline disabled:opacity-50"
+                                className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
                               >
                                 ناجح
                               </button>

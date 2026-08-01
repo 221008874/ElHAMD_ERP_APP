@@ -189,7 +189,7 @@ export default function CapasPage() {
                               <button
                                 onClick={() => handleCompleteAction(capa.id, action.id)}
                                 disabled={completeActionMutation.isPending}
-                                className="text-emerald-600 hover:underline disabled:opacity-50"
+                                className="text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
                               >
                                 إكمال
                               </button>

@@ -13,11 +13,11 @@ export default function SalesDashboardPage() {
   const cards = summary
     ? [
         { label: 'عروض أسعار مسودة', value: summary.draftQuotations, color: 'text-blue-600 dark:text-blue-400' },
-        { label: 'أوامر معلقة', value: summary.pendingOrders, color: 'text-amber-600 dark:text-amber-400' },
+        { label: 'أوامر معلقة', value: summary.pendingOrders, color: 'text-amber-700 dark:text-amber-400' },
         { label: 'أوامر قيد التنفيذ', value: summary.processingOrders, color: 'text-purple-600 dark:text-purple-400' },
-        { label: 'أوامر مكتملة', value: summary.completedOrders, color: 'text-emerald-600 dark:text-emerald-400' },
+        { label: 'أوامر مكتملة', value: summary.completedOrders, color: 'text-emerald-700 dark:text-emerald-400' },
         { label: 'توصيلات معلقة', value: summary.pendingDeliveries, color: 'text-cyan-600 dark:text-cyan-400' },
-        { label: 'إجمالي الإيرادات', value: `${summary.totalRevenue.toLocaleString()} ر.س`, color: 'text-emerald-600 dark:text-emerald-400' },
+        { label: 'إجمالي الإيرادات', value: `${summary.totalRevenue.toLocaleString()} ر.س`, color: 'text-emerald-700 dark:text-emerald-400' },
       ]
     : [];
 

@@ -109,7 +109,7 @@ export default function AssetsPage() {
                     <td className="px-4 py-2">{a.manufacturer || '-'}</td>
                     <td className="px-4 py-2">{a.location || '-'}</td>
                     <td className="px-4 py-2">
-                      <span className={`text-xs font-medium ${a.criticality >= 4 ? 'text-red-600' : a.criticality >= 3 ? 'text-amber-600' : 'text-muted-foreground'}`}>
+                      <span className={`text-xs font-medium ${a.criticality >= 4 ? 'text-red-600' : a.criticality >= 3 ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
                         {a.criticality} — {criticalityLabel(a.criticality)}
                       </span>
                     </td>
@@ -119,16 +119,16 @@ export default function AssetsPage() {
                       {canWrite && a.status !== 'retired' && (
                         <div className="flex gap-2">
                           {a.status === 'active' && (
-                            <button onClick={() => handleStatusChange(a.id, 'maintenance')} className="text-xs text-amber-600 hover:underline">صيانة</button>
+                            <button onClick={() => handleStatusChange(a.id, 'maintenance')} className="text-xs text-amber-700 dark:text-amber-400 hover:underline">صيانة</button>
                           )}
                           {a.status === 'maintenance' && (
-                            <button onClick={() => handleStatusChange(a.id, 'active')} className="text-xs text-emerald-600 hover:underline">استعادة</button>
+                            <button onClick={() => handleStatusChange(a.id, 'active')} className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline">استعادة</button>
                           )}
                           {a.status === 'active' && (
                             <button onClick={() => handleStatusChange(a.id, 'breakdown')} className="text-xs text-red-600 hover:underline">عطل</button>
                           )}
                           {(a.status === 'breakdown' || a.status === 'maintenance') && (
-                            <button onClick={() => handleStatusChange(a.id, 'active')} className="text-xs text-emerald-600 hover:underline">إصلاح</button>
+                            <button onClick={() => handleStatusChange(a.id, 'active')} className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline">إصلاح</button>
                           )}
                         </div>
                       )}

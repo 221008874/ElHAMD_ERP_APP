@@ -198,7 +198,7 @@ function StockTab() {
               <tr key={l.id} className="border-b hover:bg-muted/30">
                 <td className="px-3 py-2">{l.productId}</td>
                 <td className="px-3 py-2">{l.warehouseId}</td>
-                <td className={`px-3 py-2 font-medium ${l.quantity < 0 ? 'text-red-600' : l.quantity <= l.minimumStockLevel ? 'text-amber-600' : ''}`}>
+                <td className={`px-3 py-2 font-medium ${l.quantity < 0 ? 'text-red-600' : l.quantity <= l.minimumStockLevel ? 'text-amber-700 dark:text-amber-400' : ''}`}>
                   {l.quantity}
                 </td>
                 <td className="px-3 py-2">{l.minimumStockLevel}</td>

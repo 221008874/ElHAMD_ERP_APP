@@ -153,7 +153,7 @@ export default function ProductionOrdersPage() {
         return (
           <div className="flex gap-2">
             {row.status === 'pending' && canWrite && (
-              <button onClick={() => setApproveId(row.id)} className="text-xs text-green-600 hover:underline">موافقة</button>
+              <button onClick={() => setApproveId(row.id)} className="text-xs text-green-700 dark:text-green-400 hover:underline">موافقة</button>
             )}
             {row.status === 'approved' && canWrite && (
               <button onClick={() => setStartId(row.id)} className="text-xs text-blue-600 hover:underline">بدء</button>
@@ -161,7 +161,7 @@ export default function ProductionOrdersPage() {
             {row.status === 'processing' && canWrite && (
               <button
                 onClick={() => { setCompleteId(row.id); setCompleteQty(row.quantity); setCompleteWarehouse(''); }}
-                className="text-xs text-green-600 hover:underline"
+                className="text-xs text-green-700 dark:text-green-400 hover:underline"
               >
                 إكمال
               </button>

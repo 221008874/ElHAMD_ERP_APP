@@ -29,16 +29,16 @@ export default function DashboardPage() {
   const kpiCards = kpis
     ? [
         { label: 'إجمالي المنتجات', value: kpis.inventory.totalProducts, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950' },
-        { label: 'عناصر المخزون', value: kpis.inventory.totalItems.toLocaleString(), color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-950' },
-        { label: 'مخزون منخفض', value: kpis.inventory.lowStockCount, color: 'text-amber-600 dark:text-amber-400', bg: 'bg-amber-50 dark:bg-amber-950', alert: kpis.inventory.lowStockCount > 0 },
+        { label: 'عناصر المخزون', value: kpis.inventory.totalItems.toLocaleString(), color: 'text-emerald-700 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-950' },
+        { label: 'مخزون منخفض', value: kpis.inventory.lowStockCount, color: 'text-amber-700 dark:text-amber-400', bg: 'bg-amber-50 dark:bg-amber-950', alert: kpis.inventory.lowStockCount > 0 },
         { label: 'مخزون سالب', value: kpis.inventory.negativeStockCount, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', alert: kpis.inventory.negativeStockCount > 0 },
         { label: 'أوامر الإنتاج قيد التنفيذ', value: kpis.production.processingOrders, color: 'text-purple-600 dark:text-purple-400', bg: 'bg-purple-50 dark:bg-purple-950' },
-        { label: 'أوامر إنتاج معلقة', value: kpis.production.pendingOrders, color: 'text-amber-600 dark:text-amber-400', bg: 'bg-amber-50 dark:bg-amber-950' },
+        { label: 'أوامر إنتاج معلقة', value: kpis.production.pendingOrders, color: 'text-amber-700 dark:text-amber-400', bg: 'bg-amber-50 dark:bg-amber-950' },
         { label: 'طلبات شراء مفتوحة', value: kpis.procurement.openRequisitions, color: 'text-cyan-600 dark:text-cyan-400', bg: 'bg-cyan-50 dark:bg-cyan-950' },
         { label: 'NCRs مفتوحة', value: kpis.quality.openNcrs, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', alert: kpis.quality.openNcrs > 0 },
         { label: 'CAPAs متأخرة', value: kpis.quality.overdueCapas, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', alert: kpis.quality.overdueCapas > 0 },
         { label: 'أوامر صيانة متأخرة', value: kpis.maintenance.overdueWorkOrders, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', alert: kpis.maintenance.overdueWorkOrders > 0 },
-        { label: 'معدل التوفر', value: kpis.maintenance.availability > 0 ? `${kpis.maintenance.availability}%` : '--', color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-950' },
+        { label: 'معدل التوفر', value: kpis.maintenance.availability > 0 ? `${kpis.maintenance.availability}%` : '--', color: 'text-emerald-700 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-950' },
         { label: 'عناصر مخططة (MRP)', value: kpis.mrp.pendingPlannedOrders, color: 'text-indigo-600 dark:text-indigo-400', bg: 'bg-indigo-50 dark:bg-indigo-950' },
       ]
     : [];

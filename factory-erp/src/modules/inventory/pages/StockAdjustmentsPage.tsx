@@ -118,7 +118,7 @@ export default function StockAdjustmentsPage() {
       header: 'التغيير',
       cell: ({ row }) => {
         const q = row.original.quantity;
-        return <span className={q >= 0 ? 'text-emerald-600' : 'text-red-600'}>{q > 0 ? '+' : ''}{q}</span>;
+        return <span className={q >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600'}>{q > 0 ? '+' : ''}{q}</span>;
       },
     },
     { accessorKey: 'referenceId', header: 'المرجع' },

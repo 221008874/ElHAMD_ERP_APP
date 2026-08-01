@@ -29,7 +29,7 @@ export default function InventoryDashboardPage() {
                     <span className="truncate font-medium">{item.productName || item.productId}</span>
                     <span className={cn(
                       'tabular-nums font-medium',
-                      item.quantity <= 0 ? 'text-red-600' : 'text-amber-600',
+                      item.quantity <= 0 ? 'text-red-600' : 'text-amber-700 dark:text-amber-400',
                     )}>
                       {item.quantity} / {item.minimumStockLevel}
                     </span>

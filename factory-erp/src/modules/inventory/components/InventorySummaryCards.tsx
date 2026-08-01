@@ -12,8 +12,8 @@ export function InventorySummaryCards({ summary, isLoading }: InventorySummaryCa
 
   const cards = [
     { label: 'إجمالي المنتجات', value: summary.totalProducts, color: 'text-blue-600 dark:text-blue-400' },
-    { label: 'إجمالي العناصر', value: summary.totalItems, color: 'text-emerald-600 dark:text-emerald-400' },
-    { label: 'مخزون منخفض', value: summary.lowStockCount, color: 'text-amber-600 dark:text-amber-400' },
+    { label: 'إجمالي العناصر', value: summary.totalItems, color: 'text-emerald-700 dark:text-emerald-400' },
+    { label: 'مخزون منخفض', value: summary.lowStockCount, color: 'text-amber-700 dark:text-amber-400' },
     { label: 'مخزون سالب', value: summary.negativeStockCount, color: 'text-red-600 dark:text-red-400' },
   ];
 

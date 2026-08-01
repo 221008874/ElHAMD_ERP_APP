@@ -112,7 +112,7 @@ export default function GoodsReceiptsPage() {
           <div className="flex gap-2">
             <button onClick={() => setDetailsId(row.id)} className="text-xs text-gray-600 hover:underline">عرض</button>
             {row.status === 'draft' && canWrite && (
-              <button onClick={() => setPostId(row.id)} className="text-xs text-green-600 hover:underline">ترحيل</button>
+              <button onClick={() => setPostId(row.id)} className="text-xs text-green-700 dark:text-green-400 hover:underline">ترحيل</button>
             )}
             {row.status === 'draft' && canWrite && (
               <button onClick={() => setCancelId(row.id)} className="text-xs text-red-600 hover:underline">إلغاء</button>

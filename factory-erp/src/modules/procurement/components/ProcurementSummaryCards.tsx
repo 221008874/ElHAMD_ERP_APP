@@ -12,8 +12,8 @@ export function ProcurementSummaryCards({ summary, isLoading }: ProcurementSumma
 
   const cards = [
     { label: 'طلبات مفتوحة', value: summary.openRequisitions, color: 'text-blue-600 dark:text-blue-400' },
-    { label: 'موافقات معلقة', value: summary.pendingApprovals, color: 'text-amber-600 dark:text-amber-400' },
-    { label: 'أوامر شراء معلقة', value: summary.openPurchaseOrders, color: 'text-emerald-600 dark:text-emerald-400' },
+    { label: 'موافقات معلقة', value: summary.pendingApprovals, color: 'text-amber-700 dark:text-amber-400' },
+    { label: 'أوامر شراء معلقة', value: summary.openPurchaseOrders, color: 'text-emerald-700 dark:text-emerald-400' },
     { label: 'استلامات معلقة', value: summary.pendingReceipts, color: 'text-purple-600 dark:text-purple-400' },
   ];
 

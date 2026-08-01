@@ -12,14 +12,14 @@ export default function MaintenanceDashboardPage() {
 
   const cards = metrics
     ? [
-        { label: 'أصول نشطة', value: metrics.activeAssets, color: 'text-emerald-600 dark:text-emerald-400' },
-        { label: 'أصول قيد الصيانة', value: metrics.assetsInMaintenance, color: 'text-amber-600 dark:text-amber-400' },
+        { label: 'أصول نشطة', value: metrics.activeAssets, color: 'text-emerald-700 dark:text-emerald-400' },
+        { label: 'أصول قيد الصيانة', value: metrics.assetsInMaintenance, color: 'text-amber-700 dark:text-amber-400' },
         { label: 'أصول متوقفة', value: metrics.assetsDown, color: 'text-red-600 dark:text-red-400' },
         { label: 'أوامر عمل مفتوحة', value: metrics.openWorkOrders, color: 'text-blue-600 dark:text-blue-400' },
         { label: 'أوامر عمل متأخرة', value: metrics.overdueWorkOrders, color: 'text-red-600 dark:text-red-400' },
-        { label: 'التوفر', value: `${metrics.availability}%`, color: 'text-emerald-600 dark:text-emerald-400' },
+        { label: 'التوفر', value: `${metrics.availability}%`, color: 'text-emerald-700 dark:text-emerald-400' },
         { label: 'MTBF', value: `${metrics.mtbf}h`, color: 'text-blue-600 dark:text-blue-400' },
-        { label: 'MTTR', value: `${metrics.mttr}h`, color: 'text-amber-600 dark:text-amber-400' },
+        { label: 'MTTR', value: `${metrics.mttr}h`, color: 'text-amber-700 dark:text-amber-400' },
         { label: 'نسبة الوقاية', value: `${metrics.preventiveRatio}%`, color: 'text-purple-600 dark:text-purple-400' },
         { label: 'التكلفة الشهرية', value: metrics.monthlyCost.toLocaleString(), color: 'text-slate-600 dark:text-slate-400' },
       ]
@@ -63,12 +63,12 @@ export default function MaintenanceDashboardPage() {
                 </div>
                 <div className="rounded-lg border bg-card p-6 text-card-foreground shadow-sm">
                   <h4 className="text-sm font-medium text-muted-foreground">MTTR (متوسط وقت الإصلاح)</h4>
-                  <p className="mt-2 text-3xl font-bold text-amber-600 dark:text-amber-400">{metrics.mttr} ساعة</p>
+                  <p className="mt-2 text-3xl font-bold text-amber-700 dark:text-amber-400">{metrics.mttr} ساعة</p>
                   <p className="mt-1 text-xs text-muted-foreground">متوسط وقت الاستعادة من العطل</p>
                 </div>
                 <div className="rounded-lg border bg-card p-6 text-card-foreground shadow-sm">
                   <h4 className="text-sm font-medium text-muted-foreground">توفر الأصول</h4>
-                  <p className="mt-2 text-3xl font-bold text-emerald-600 dark:text-emerald-400">{metrics.availability}%</p>
+                  <p className="mt-2 text-3xl font-bold text-emerald-700 dark:text-emerald-400">{metrics.availability}%</p>
                   <p className="mt-1 text-xs text-muted-foreground">MTBF / (MTBF + MTTR) × 100</p>
                 </div>
               </div>

@@ -113,7 +113,7 @@ export default function RequisitionsPage() {
             )}
             {row.status === 'submitted' && canApprove && (
               <>
-                <button onClick={() => setApproveId(row.id)} className="text-xs text-green-600 hover:underline">موافقة</button>
+                <button onClick={() => setApproveId(row.id)} className="text-xs text-green-700 dark:text-green-400 hover:underline">موافقة</button>
                 <button onClick={() => handleReject(row.id)} className="text-xs text-red-600 hover:underline">رفض</button>
               </>
             )}

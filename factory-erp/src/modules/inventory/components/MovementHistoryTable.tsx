@@ -51,7 +51,7 @@ export function MovementHistoryTable({ movements, isLoading }: MovementHistoryTa
               <td className="py-2.5 pr-4">{m.warehouseId}</td>
               <td className={cn(
                 'py-2.5 pr-4 text-right font-medium tabular-nums',
-                m.quantity > 0 ? 'text-emerald-600' : 'text-red-600',
+                m.quantity > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600',
               )}>
                 {m.quantity > 0 ? '+' : ''}{m.quantity}
               </td>

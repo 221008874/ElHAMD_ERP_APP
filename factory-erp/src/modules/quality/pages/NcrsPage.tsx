@@ -200,7 +200,7 @@ export default function NcrsPage() {
                           {ncr.status === 'investigating' && (
                             <button
                               onClick={() => setDispositionTarget(ncr)}
-                              className="text-xs text-amber-600 hover:underline"
+                              className="text-xs text-amber-700 dark:text-amber-400 hover:underline"
                             >
                               إجراء
                             </button>
@@ -209,7 +209,7 @@ export default function NcrsPage() {
                             <button
                               onClick={() => closeMutation.mutate({ id: ncr.id })}
                               disabled={closeMutation.isPending}
-                              className="text-xs text-emerald-600 hover:underline disabled:opacity-50"
+                              className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
                             >
                               إغلاق
                             </button>

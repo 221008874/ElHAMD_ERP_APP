@@ -128,7 +128,7 @@ export default function WorkOrdersPage() {
                             <button onClick={() => startMutation.mutate(wo.id)} disabled={startMutation.isPending} className="text-xs text-blue-600 hover:underline disabled:opacity-50">بدء</button>
                           )}
                           {wo.status === 'in_progress' && (
-                            <button onClick={() => setCompleteTarget(wo)} className="text-xs text-emerald-600 hover:underline">إكمال</button>
+                            <button onClick={() => setCompleteTarget(wo)} className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline">إكمال</button>
                           )}
                           {(wo.status === 'scheduled' || wo.status === 'in_progress') && (
                             <button onClick={() => cancelMutation.mutate(wo.id)} disabled={cancelMutation.isPending} className="text-xs text-muted-foreground hover:underline disabled:opacity-50">إلغاء</button>
