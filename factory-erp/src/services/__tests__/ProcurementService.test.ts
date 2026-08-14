@@ -135,7 +135,31 @@ vi.mock('firebase/firestore', () => {
     },
     runTransaction: vi.fn(async (_db: unknown, callback: (txn: { get: Function; set: Function; update: Function; delete: Function }) => Promise<unknown>) => {
       const txn = {
-        get: async (ref: { col: string; id: string }) => {
+        get: async (ref: { col: string; id: string; collectionName?: string; constraints?: { field: string; op: string; value: unknown }[] }) => {
+          if (Array.isArray(ref.constraints)) {
+            const colName = ref.collectionName ?? ref.col;
+            const colData = mockStore.data[colName];
+            if (!colData) return { docs: [], size: 0 };
+            let entries = Object.entries(colData);
+            for (const c of ref.constraints) {
+              if (c.op === '==') {
+                entries = entries.filter(([, d]) => (d as Record<string, unknown>)[c.field] === c.value);
+              } else if (c.op === 'in') {
+                const arr = c.value as unknown[];
+                entries = entries.filter(([, d]) => arr.includes((d as Record<string, unknown>)[c.field]));
+              }
+            }
+            return {
+              docs: entries.map(([id, d]) => ({
+                id,
+                data: () => {
+                  const { id: _id, ...rest } = d as Record<string, unknown>;
+                  return rest;
+                },
+              })),
+              size: entries.length,
+            };
+          }
           const colData = mockStore.data[ref.col];
           const docData = colData?.[ref.id];
           if (!docData) return { id: ref.id, exists: () => false, data: () => undefined };

@@ -19,16 +19,13 @@ export const db = initializeFirestore(app, {
   experimentalLongPollingOptions: { timeoutSeconds: 5 },
 });
 
-enableIndexedDbPersistence(db).catch((err) => {
-  console.warn('Firestore persistence failed:', err);
-});
-
-if (import.meta.env.DEV) {
-  const emulatorHost = 'localhost';
-  if (import.meta.env.VITE_USE_EMULATORS === 'true') {
-    connectAuthEmulator(auth, `http://${emulatorHost}:9099`);
-    connectFirestoreEmulator(db, emulatorHost, 8081);
-  }
+if (import.meta.env.DEV && import.meta.env.VITE_USE_EMULATORS === 'true') {
+  connectAuthEmulator(auth, 'http://localhost:9099');
+  connectFirestoreEmulator(db, 'localhost', 8081);
+} else {
+  enableIndexedDbPersistence(db).catch((err) => {
+    console.warn('Firestore persistence failed:', err);
+  });
 }
 
 export default app;

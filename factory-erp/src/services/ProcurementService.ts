@@ -1,4 +1,5 @@
-import { where, Timestamp, doc } from 'firebase/firestore';
+import { where, Timestamp, doc, query, collection } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
@@ -476,6 +477,20 @@ export class ProcurementService {
 
     await runBusinessTransaction({
       operation: async (ctx) => {
+        // Re-read inside the transaction to prevent posting against a
+        // concurrently completed/cancelled PO (rules also enforce transitions).
+        const poRef = ctx.docRef(COLLECTIONS.PURCHASE_ORDERS, gr.purchaseOrderId);
+        const poSnap = await ctx.get(poRef);
+        const currentPo = poSnap.data() as PurchaseOrder | undefined;
+        if (!currentPo) throw new Error('Associated purchase order not found');
+        if (currentPo.status !== 'sent' && currentPo.status !== 'partially_received') {
+          throw new Error('Goods receipt can only be posted against a sent purchase order');
+        }
+
+        const grRef = ctx.docRef(COLLECTIONS.GOODS_RECEIPTS, id);
+        const grSnap = await ctx.get(grRef);
+        if (grSnap.data()?.status !== 'draft') throw new Error('Only draft goods receipts can be posted');
+
         for (const item of preFetched) {
           await InventoryTransactionService.ensureAndUpdateStock(
             ctx, item.stockLevelId, item.productId, gr.warehouseId,
@@ -493,12 +508,26 @@ export class ProcurementService {
           });
         }
 
+        // Cumulative received quantities across ALL posted GRs for this PO.
+        const postedGRs = await ctx.query(
+          query(
+            collection(db, COLLECTIONS.GOODS_RECEIPTS),
+            where('purchaseOrderId', '==', gr.purchaseOrderId),
+            where('status', '==', 'posted'),
+          ),
+        );
         const receivedByProduct = new Map<string, number>();
+        for (const snap of postedGRs.docs) {
+          for (const item of (snap.data() as GoodsReceipt).items ?? []) {
+            receivedByProduct.set(item.productId, (receivedByProduct.get(item.productId) ?? 0) + item.quantity);
+          }
+        }
         for (const item of gr.items) {
           receivedByProduct.set(item.productId, (receivedByProduct.get(item.productId) ?? 0) + item.quantity);
         }
+
         const orderedByProduct = new Map<string, number>();
-        for (const item of po.items) {
+        for (const item of currentPo.items) {
           orderedByProduct.set(item.productId, (orderedByProduct.get(item.productId) ?? 0) + item.quantity);
         }
         const allProductsReceived = [...orderedByProduct.entries()].every(
@@ -506,8 +535,8 @@ export class ProcurementService {
         );
         const newPoStatus = allProductsReceived ? 'completed' : 'partially_received';
 
-        ctx.update(ctx.docRef(COLLECTIONS.PURCHASE_ORDERS, gr.purchaseOrderId), { status: newPoStatus });
-        ctx.update(ctx.docRef(COLLECTIONS.GOODS_RECEIPTS, id), { status: 'posted', postedAt: Timestamp.now() });
+        ctx.update(poRef, { status: newPoStatus });
+        ctx.update(grRef, { status: 'posted', postedAt: Timestamp.now() });
       },
       audit: {
         action: 'GOODS_RECEIPT_POSTED',

@@ -4,7 +4,7 @@ import type { User as FirebaseUser } from 'firebase/auth';
 import { auth } from '../lib/firebase';
 import type { User } from '../types/firebase/users';
 import type { Role, Permission } from '../types/firebase/roles';
-import { roleService } from '../services/RoleService';
+import { rolesService } from '../services/RolesService';
 import { usersService } from '../services/UsersService';
 
 interface AuthState {
@@ -35,7 +35,7 @@ interface AuthState {
 
 async function loadUserRole(roleId: string): Promise<Role | null> {
   try {
-    return await roleService.getById(roleId);
+    return await rolesService.getById(roleId);
   } catch {
     return null;
   }

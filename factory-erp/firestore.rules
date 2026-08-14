@@ -9,11 +9,11 @@ service cloud.firestore {
     }
 
     function roleId() {
-      return request.auth.token.roleId;
+      return isAuth() && request.auth.token != null ? request.auth.token.roleId : null;
     }
 
     function roleDoc() {
-      return get(/databases/$(database)/documents/roles/$(roleId())).data;
+      return roleId() != null ? get(/databases/$(database)/documents/roles/$(roleId())).data : null;
     }
 
     function hasPerm(perm) {
@@ -36,6 +36,10 @@ service cloud.firestore {
       return isAuth() && request.auth.uid == request.resource.data[userIdField];
     }
 
+    function isSelf() {
+      return isAuth() && request.auth.uid == resource.data.firebaseUid;
+    }
+
     function notSelfApprove(ownerField) {
       return request.auth.uid != resource.data[ownerField];
     }
@@ -54,19 +58,33 @@ service cloud.firestore {
 
     // ── Roles (admin-only write, authenticated read) ─────────────────────────────
 
-    match /roles/{roleId} {
+    match /roles/{roleDocId} {
       allow read: if isAuth();
+      // users cannot modify their own role document (prevents self-escalation)
       allow create: if hasPerm('roles:write');
-      allow update: if hasPerm('roles:write');
-      allow delete: if hasPerm('roles:write');
+      allow update: if hasPerm('roles:write') && request.auth.token.roleId != roleDocId;
+      allow delete: if hasPerm('roles:write') && request.auth.token.roleId != roleDocId;
     }
 
     // ── Users ────────────────────────────────────────────────────────────────────
 
     match /users/{userId} {
       allow read: if isAuth() && (hasPerm('users:read') || isOwner('firebaseUid'));
-      allow create: if hasPerm('users:write');
-      allow update: if hasPerm('users:write');
+      // roleId/firebaseUid are NOT client-writable: role changes must go through
+      // /api/users/update-role (Admin SDK), which prevents owner escalation.
+      // Mirrors the API gate: 'owner' is bootstrap-only, 'admin' needs roles:write.
+      allow create: if hasPerm('users:write')
+        && request.resource.data.roleId != 'owner'
+        && (request.resource.data.roleId != 'admin' || hasPerm('roles:write'));
+      // roleId/firebaseUid are NOT client-writable: role changes must go through
+      // /api/users/update-role (Admin SDK), which prevents owner escalation.
+      allow update: if
+        (hasPerm('users:write') &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['roleId', 'firebaseUid']))
+        ||
+        // self-service profile edits only
+        (isSelf() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'phone', 'photoURL', 'updatedAt']));
       allow delete: if hasPerm('users:delete');
     }
 
@@ -129,7 +147,12 @@ service cloud.firestore {
     match /stock_levels/{levelId} {
       allow read: if hasPerm('inventory:read');
       allow create: if hasPerm('inventory:write');
-      allow update: if hasPerm('inventory:write');
+      allow update: if hasPerm('inventory:write')
+        || (
+          // Sales order confirmation/cancellation may reserve or release stock only
+          hasPerm('sales:write')
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reservedQuantity', 'availableQuantity'])
+        );
       allow delete: if hasPerm('inventory:write');
     }
 
@@ -236,6 +259,9 @@ service cloud.firestore {
         ||
         // sent → partially_received or completed (from goods receipt)
         ((validTransition('sent', 'partially_received') || validTransition('sent', 'completed')) && hasPerm('procurement:write'))
+        ||
+        // partially_received → partially_received or completed (subsequent goods receipts)
+        ((validTransition('partially_received', 'partially_received') || validTransition('partially_received', 'completed')) && hasPerm('procurement:write'))
         ||
         // approved/sent → completed (from goods receipt)
         (validTransition('approved', 'completed') && hasPerm('procurement:write'))
@@ -509,7 +535,10 @@ service cloud.firestore {
 
     match /audit_logs/{logId} {
       allow read: if hasPerm('audit:read');
-      allow create: if hasPerm('audit:read');  // written atomically by runBusinessTransaction
+      // written atomically by runBusinessTransaction/runBusinessBatch; the actor
+      // must be the authenticated user (prevents forged audit trails and no longer
+      // requires audit:read just to perform business operations)
+      allow create: if isAuth() && request.resource.data.userId == request.auth.uid;
       allow update: if false;
       allow delete: if false;
     }
@@ -530,7 +559,9 @@ service cloud.firestore {
         hasPerm('settings:write') || isOwner('userId')
       );
       allow create: if hasPerm('settings:write');
-      allow update: if isAuth() && isOwner('userId');
+      allow update: if isAuth() && isOwner('userId')
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead', 'updatedAt']);
       allow delete: if hasPerm('settings:write');
     }
 

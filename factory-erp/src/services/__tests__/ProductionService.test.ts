@@ -185,6 +185,8 @@ vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
 const { AuthorizationService } = await import('../AuthorizationService');
 const { ProductionService } = await import('../ProductionService');
+const { productionStageService } = await import('../ProductionStageService');
+const { routingService } = await import('../RoutingService');
 
 function seedStockLevel(productId: string, warehouseId: string, quantity: number, opts?: { productName?: string; productCode?: string }) {
   const col = COLLECTIONS.STOCK_LEVELS;
@@ -473,6 +475,112 @@ describe('ProductionService', () => {
 
       const audits = getAuditLogs();
       expect(audits.some((a) => a.action === 'CANCELLED')).toBeTruthy();
+    });
+  });
+
+  describe('production stage wiring', () => {
+    async function seedActiveRouting() {
+      const routing = await routingService.createRouting({
+        productId: 'prod-finished',
+        name: 'Widget Routing',
+        version: '1.0',
+        steps: [
+          { stepNumber: 1, name: 'Cutting', workCenterId: 'wc-1', workCenterName: 'Cutting Dept', setupTimeMinutes: 5, runTimeMinutes: 2, quantityPerStep: 1 },
+          { stepNumber: 2, name: 'Assembly', workCenterId: 'wc-2', workCenterName: 'Assembly Dept', setupTimeMinutes: 5, runTimeMinutes: 3, quantityPerStep: 1 },
+        ],
+      });
+      await routingService.activateRouting(routing.id);
+      return routing;
+    }
+
+    it('should create stages from the active routing when creating an order', async () => {
+      const routing = await seedActiveRouting();
+
+      const order = await service.createProductionOrder({
+        productId: 'prod-finished',
+        bomId: 'bom-1',
+        quantity: 10,
+        createdBy: 'user-1',
+      });
+
+      expect(order.routingId).toBe(routing.id);
+
+      const stages = await productionStageService.getStagesByOrder(order.id);
+      expect(stages).toHaveLength(2);
+      expect(stages[0]!.stepNumber).toBe(1);
+      expect(stages[0]!.name).toBe('Cutting');
+      expect(stages[0]!.status).toBe('pending');
+      expect(stages[1]!.workCenterId).toBe('wc-2');
+    });
+
+    it('should start the first pending stage when production starts', async () => {
+      await seedActiveRouting();
+
+      const order = await service.createProductionOrder({
+        productId: 'prod-finished',
+        bomId: 'bom-1',
+        quantity: 10,
+        createdBy: 'user-1',
+      });
+
+      const approverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approverCtx);
+      vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(approverCtx);
+      await service.approveProductionOrder(order.id);
+      await service.startProduction(order.id);
+
+      const stages = await productionStageService.getStagesByOrder(order.id);
+      expect(stages[0]!.status).toBe('in_progress');
+      expect(stages[1]!.status).toBe('pending');
+    });
+
+    it('should complete open stages when production completes', async () => {
+      const bom = await service.createBom({
+        productId: 'prod-finished',
+        name: 'Widget Assembly',
+        version: '1.0',
+        items: [],
+      });
+      await seedActiveRouting();
+
+      const order = await service.createProductionOrder({
+        productId: 'prod-finished',
+        bomId: bom.id,
+        quantity: 5,
+        createdBy: 'user-1',
+      });
+
+      const approverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approverCtx);
+      vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(approverCtx);
+      await service.approveProductionOrder(order.id);
+      await service.startProduction(order.id);
+
+      seedStockLevel('prod-finished', 'wh-1', 5, { productName: 'Finished', productCode: 'FIN-001' });
+
+      await service.completeProduction(order.id, 5, 'wh-1');
+
+      const stages = await productionStageService.getStagesByOrder(order.id);
+      expect(stages).toHaveLength(2);
+      expect(stages.every((s) => s.status === 'completed')).toBe(true);
+      expect(stages[0]!.quantityCompleted).toBe(5);
+    });
+
+    it('should skip open stages when the order is cancelled', async () => {
+      await seedActiveRouting();
+
+      const order = await service.createProductionOrder({
+        productId: 'prod-finished',
+        bomId: 'bom-1',
+        quantity: 10,
+        createdBy: 'user-1',
+      });
+
+      await service.cancelProductionOrder(order.id);
+
+      const stages = await productionStageService.getStagesByOrder(order.id);
+      expect(stages).toHaveLength(2);
+      expect(stages.every((s) => s.status === 'skipped')).toBe(true);
     });
   });
 });

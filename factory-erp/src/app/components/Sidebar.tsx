@@ -2,106 +2,116 @@ import { useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../../stores/authStore';
 import { ThemeToggle } from '../../components/layout/ThemeToggle';
+import { useTranslation } from '../../i18n';
 import type { Permission } from '../../types/firebase/roles';
 
 interface NavItem {
-  label: string;
+  labelKey: string;
   to: string;
   icon: string;
   permission?: Permission;
-  children?: { label: string; to: string }[];
+  children?: { labelKey: string; to: string }[];
 }
 
 const navItems: NavItem[] = [
-  { label: 'لوحة التحكم', to: '/dashboard', icon: 'layout-dashboard' },
-  { label: 'المستخدمون', to: '/users', icon: 'users', permission: 'users:read' },
-  { label: 'الفئات', to: '/master-data/categories', icon: 'folder', permission: 'categories:read' },
-  { label: 'المنتجات', to: '/master-data/products', icon: 'package', permission: 'products:read' },
-  { label: 'الموردون', to: '/master-data/suppliers', icon: 'truck', permission: 'suppliers:read' },
-  { label: 'العملاء', to: '/master-data/customers', icon: 'users', permission: 'customers:read' },
-  { label: 'المستودعات', to: '/master-data/warehouses', icon: 'building', permission: 'warehouses:read' },
-  { label: 'الأماكن', to: '/master-data/locations', icon: 'map-pin', permission: 'locations:read' },
-  { label: 'المستندات', to: '/documents', icon: 'file-text', permission: 'documents:read' },
+  { labelKey: 'nav.dashboard', to: '/dashboard', icon: 'layout-dashboard' },
+  { labelKey: 'nav.users', to: '/users', icon: 'users', permission: 'users:read' },
+  { labelKey: 'nav.auditLogs', to: '/audit-logs', icon: 'shield', permission: 'audit:read' },
+  { labelKey: 'nav.roles', to: '/roles', icon: 'settings', permission: 'roles:read' },
+  { labelKey: 'nav.categories', to: '/master-data/categories', icon: 'folder', permission: 'categories:read' },
+  { labelKey: 'nav.products', to: '/master-data/products', icon: 'package', permission: 'products:read' },
+  { labelKey: 'nav.suppliers', to: '/master-data/suppliers', icon: 'truck', permission: 'suppliers:read' },
+  { labelKey: 'nav.customers', to: '/master-data/customers', icon: 'users', permission: 'customers:read' },
+  { labelKey: 'nav.warehouses', to: '/master-data/warehouses', icon: 'building', permission: 'warehouses:read' },
+  { labelKey: 'nav.locations', to: '/master-data/locations', icon: 'map-pin', permission: 'locations:read' },
+  { labelKey: 'nav.documents', to: '/documents', icon: 'file-text', permission: 'documents:read' },
+      {
+        labelKey: 'nav.inventory',
+        to: '/inventory/dashboard',
+        icon: 'archive',
+        permission: 'inventory:read',
+        children: [
+          { labelKey: 'sidebar.inventoryDashboard', to: '/inventory/dashboard' },
+          { labelKey: 'sidebar.stockLevels', to: '/inventory/stock-levels' },
+          { labelKey: 'sidebar.movements', to: '/inventory/movements' },
+          { labelKey: 'sidebar.transfers', to: '/inventory/transfers' },
+          { labelKey: 'sidebar.adjustments', to: '/inventory/adjustments' },
+          { labelKey: 'sidebar.lots', to: '/inventory/lots' },
+          { labelKey: 'sidebar.serialNumbers', to: '/inventory/serial-numbers' },
+          { labelKey: 'sidebar.warehouseLayout', to: '/inventory/warehouse-layout' },
+        ],
+      },
   {
-    label: 'المخزون',
-    to: '/inventory/dashboard',
-    icon: 'archive',
-    permission: 'inventory:read',
-    children: [
-      { label: 'لوحة التحكم', to: '/inventory/dashboard' },
-      { label: 'مستويات المخزون', to: '/inventory/stock-levels' },
-      { label: 'الحركات', to: '/inventory/movements' },
-      { label: 'التحويلات', to: '/inventory/transfers' },
-      { label: 'التعديلات', to: '/inventory/adjustments' },
-    ],
-  },
-  {
-    label: 'المشتريات',
+    labelKey: 'nav.procurement',
     to: '/procurement/dashboard',
     icon: 'shopping-cart',
     permission: 'procurement:read',
     children: [
-      { label: 'لوحة التحكم', to: '/procurement/dashboard' },
-      { label: 'طلبات الشراء', to: '/procurement/requisitions' },
-      { label: 'أوامر الشراء', to: '/procurement/purchase-orders' },
-      { label: 'استلام البضائع', to: '/procurement/goods-receipts' },
+      { labelKey: 'sidebar.procurementDashboard', to: '/procurement/dashboard' },
+      { labelKey: 'sidebar.requisitions', to: '/procurement/requisitions' },
+      { labelKey: 'sidebar.purchaseOrders', to: '/procurement/purchase-orders' },
+      { labelKey: 'sidebar.goodsReceipts', to: '/procurement/goods-receipts' },
     ],
   },
+      {
+        labelKey: 'nav.production',
+        to: '/production/dashboard',
+        icon: 'factory',
+        permission: 'production:read',
+        children: [
+          { labelKey: 'sidebar.productionDashboard', to: '/production/dashboard' },
+          { labelKey: 'sidebar.boms', to: '/production/boms' },
+          { labelKey: 'sidebar.orders', to: '/production/orders' },
+          { labelKey: 'sidebar.workCenters', to: '/production/work-centers' },
+          { labelKey: 'sidebar.routings', to: '/production/routings' },
+          { labelKey: 'sidebar.mrp', to: '/production/mrp' },
+        ],
+      },
   {
-    label: 'الإنتاج',
-    to: '/production/dashboard',
-    icon: 'factory',
-    permission: 'production:read',
-    children: [
-      { label: 'لوحة التحكم', to: '/production/dashboard' },
-      { label: 'قوائم المواد', to: '/production/boms' },
-      { label: 'أوامر الإنتاج', to: '/production/orders' },
-    ],
-  },
-  {
-    label: 'المبيعات',
+    labelKey: 'nav.sales',
     to: '/sales/dashboard',
     icon: 'receipt',
     permission: 'sales:read',
     children: [
-      { label: 'لوحة التحكم', to: '/sales/dashboard' },
-      { label: 'عروض الأسعار', to: '/sales/quotations' },
-      { label: 'أوامر البيع', to: '/sales/orders' },
-      { label: 'التوصيلات', to: '/sales/deliveries' },
+      { labelKey: 'sidebar.salesDashboard', to: '/sales/dashboard' },
+      { labelKey: 'sidebar.quotations', to: '/sales/quotations' },
+      { labelKey: 'sidebar.salesOrders', to: '/sales/orders' },
+      { labelKey: 'sidebar.deliveries', to: '/sales/deliveries' },
     ],
   },
-      { label: 'التقارير', to: '/reports', icon: 'bar-chart-3', permission: 'reports:read' },
+      { labelKey: 'nav.reports', to: '/reports', icon: 'bar-chart-3', permission: 'reports:read' },
       {
-        label: 'الجودة',
+        labelKey: 'nav.quality',
         to: '/quality/dashboard',
         icon: 'shield',
         permission: 'quality:read',
         children: [
-          { label: 'لوحة التحكم', to: '/quality/dashboard' },
-          { label: 'الفحوصات', to: '/quality/inspections' },
-          { label: 'تقارير عدم المطابقة', to: '/quality/ncrs' },
-          { label: 'الإجراءات التصحيحية', to: '/quality/capas' },
+          { labelKey: 'sidebar.qualityDashboard', to: '/quality/dashboard' },
+          { labelKey: 'sidebar.inspections', to: '/quality/inspections' },
+          { labelKey: 'sidebar.ncrs', to: '/quality/ncrs' },
+          { labelKey: 'sidebar.capas', to: '/quality/capas' },
         ],
       },
       {
-        label: 'الأصول والصيانة',
+        labelKey: 'nav.assets',
         to: '/assets/dashboard',
         icon: 'wrench',
         permission: 'assets:read',
         children: [
-          { label: 'لوحة التحكم', to: '/assets/dashboard' },
-          { label: 'الأصول', to: '/assets/list' },
-          { label: 'أوامر الصيانة', to: '/assets/work-orders' },
-          { label: 'قطع الغيار', to: '/assets/spare-parts' },
+          { labelKey: 'sidebar.assetsDashboard', to: '/assets/dashboard' },
+          { labelKey: 'sidebar.assetsList', to: '/assets/list' },
+          { labelKey: 'sidebar.workOrders', to: '/assets/work-orders' },
+          { labelKey: 'sidebar.spareParts', to: '/assets/spare-parts' },
         ],
       },
   {
-    label: 'الإعدادات',
+    labelKey: 'nav.settings',
     to: '/settings/profile',
     icon: 'settings',
     children: [
-      { label: 'الملف الشخصي', to: '/settings/profile' },
-      { label: 'تغيير كلمة المرور', to: '/settings/password' },
+      { labelKey: 'nav.profile', to: '/settings/profile' },
+      { labelKey: 'nav.changePassword', to: '/settings/password' },
+      { labelKey: 'nav.notifications', to: '/settings/notifications' },
     ],
   },
 ];
@@ -128,21 +138,22 @@ const iconMap: Record<string, string> = {
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { user, hasPermission } = useAuthStore();
+  const { t } = useTranslation();
   const location = useLocation();
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>(
     () => ({
-      ...(location.pathname.startsWith('/inventory') ? { 'المخزون': true } : {}),
-      ...(location.pathname.startsWith('/procurement') ? { 'المشتريات': true } : {}),
-      ...(location.pathname.startsWith('/production') ? { 'الإنتاج': true } : {}),
-      ...(location.pathname.startsWith('/sales') ? { 'المبيعات': true } : {}),
-      ...(location.pathname.startsWith('/quality') ? { 'الجودة': true } : {}),
-      ...(location.pathname.startsWith('/assets') ? { 'الأصول والصيانة': true } : {}),
-      ...(location.pathname.startsWith('/settings') ? { 'الإعدادات': true } : {}),
+      ...(location.pathname.startsWith('/inventory') ? { '/inventory/dashboard': true } : {}),
+      ...(location.pathname.startsWith('/procurement') ? { '/procurement/dashboard': true } : {}),
+      ...(location.pathname.startsWith('/production') ? { '/production/dashboard': true } : {}),
+      ...(location.pathname.startsWith('/sales') ? { '/sales/dashboard': true } : {}),
+      ...(location.pathname.startsWith('/quality') ? { '/quality/dashboard': true } : {}),
+      ...(location.pathname.startsWith('/assets') ? { '/assets/dashboard': true } : {}),
+      ...(location.pathname.startsWith('/settings') ? { '/settings/profile': true } : {}),
     }),
   );
 
-  const toggleSection = (label: string) => {
-    setExpandedSections((prev) => ({ ...prev, [label]: !prev[label] }));
+  const toggleSection = (key: string) => {
+    setExpandedSections((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   const visibleItems = navItems.filter((item) => {
@@ -153,24 +164,24 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <aside className="relative flex h-full w-64 flex-col border-l bg-sidebar sidebar-texture overflow-hidden">
       <div className="relative z-10 flex h-14 items-center border-b px-6">
-        <span className="text-lg font-semibold tracking-tight text-sidebar-accent-foreground">ELHAMD ERP</span>
+        <span className="text-lg font-semibold tracking-tight text-sidebar-accent-foreground">{t('appName')}</span>
         <ThemeToggle className="ms-auto text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground" />
       </div>
 
       <nav className="relative z-10 flex-1 space-y-1 overflow-y-auto p-4">
         {visibleItems.map((item) => {
           if (item.children) {
-            const isExpanded = expandedSections[item.label] ?? false;
+            const isExpanded = expandedSections[item.to] ?? false;
             return (
-              <div key={item.label}>
+              <div key={item.to}>
                 <button
-                  onClick={() => toggleSection(item.label)}
+                  onClick={() => toggleSection(item.to)}
                   className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-sidebar-foreground transition-colors hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <path d={iconMap[item.icon]} />
                   </svg>
-                  <span className="flex-1 text-right">{item.label}</span>
+                  <span className="flex-1 text-right">{t(item.labelKey)}</span>
                   <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform ${isExpanded ? 'rotate-180' : ''}`}>
                     <path d={iconMap['chevron-down']} />
                   </svg>
@@ -190,7 +201,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                           }`
                         }
                       >
-                        {child.label}
+                        {t(child.labelKey)}
                       </NavLink>
                     ))}
                   </div>
@@ -215,7 +226,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d={iconMap[item.icon]} />
               </svg>
-              {item.label}
+              {t(item.labelKey)}
             </NavLink>
           );
         })}

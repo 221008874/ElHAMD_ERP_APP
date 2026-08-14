@@ -49,6 +49,9 @@ const DeliveriesPage = lazy(() => import('../../modules/sales/pages/DeliveriesPa
 const ReportsPage = lazy(() => import('../../modules/reports/pages/ReportsPage'));
 const ProfilePage = lazy(() => import('../../modules/settings/pages/ProfilePage'));
 const ChangePasswordPage = lazy(() => import('../../modules/settings/pages/ChangePasswordPage'));
+const NotificationsPage = lazy(() => import('../../modules/settings/pages/NotificationsPage'));
+const AuditLogsPage = lazy(() => import('../../modules/admin/pages/AuditLogsPage'));
+const RolesPage = lazy(() => import('../../modules/admin/pages/RolesPage'));
 const DocumentsPage = lazy(() => import('../../modules/documents/pages/DocumentsPage'));
 const UsersPage = lazy(() => import('../../modules/admin/pages/UsersPage'));
 
@@ -206,12 +209,15 @@ export const router = createBrowserRouter([
       { path: 'reports', element: <ProtectedRouteConfig requiredPermissions={['reports:read']}><ReportsPage /></ProtectedRouteConfig> },
       { path: 'documents', element: <ProtectedRouteConfig requiredPermissions={['documents:read']}><DocumentsPage /></ProtectedRouteConfig> },
       { path: 'users', element: <ProtectedRouteConfig requiredPermissions={['users:read']}><UsersPage /></ProtectedRouteConfig> },
+      { path: 'audit-logs', element: <ProtectedRouteConfig requiredPermissions={['audit:read']}><AuditLogsPage /></ProtectedRouteConfig> },
+      { path: 'roles', element: <ProtectedRouteConfig requiredPermissions={['roles:read']}><RolesPage /></ProtectedRouteConfig> },
       {
         path: 'settings',
         children: [
           { index: true, element: <Navigate to="/settings/profile" replace /> },
           { path: 'profile', element: <ProfilePage /> },
           { path: 'password', element: <ChangePasswordPage /> },
+          { path: 'notifications', element: <NotificationsPage /> },
         ],
       },
     ],

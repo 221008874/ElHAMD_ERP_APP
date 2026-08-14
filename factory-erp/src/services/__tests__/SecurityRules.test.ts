@@ -7,7 +7,7 @@ import {
   assertFails,
 } from '@firebase/rules-unit-testing';
 import type { RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, setDoc, getDoc, updateDoc, deleteDoc, collection, addDoc } from 'firebase/firestore';
+import { doc, setDoc, getDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 
 let testEnv: RulesTestEnvironment;
 
@@ -91,18 +91,22 @@ const salesRepRole = {
   isSystem: true,
 };
 
-async function seedRoles(db: ReturnType<RulesTestEnvironment['authenticatedContext']>['firestore']) {
-  const roles: Record<string, any> = {
-    'admin-role': adminRole,
-    'viewer-role': viewerRole,
-    'inventory-clerk-role': inventoryClerkRole,
-    'procurement-officer-role': procurementOfficerRole,
-    'production-supervisor-role': productionSupervisorRole,
-    'sales-rep-role': salesRepRole,
-  };
-  for (const [roleId, data] of Object.entries(roles)) {
-    await setDoc(doc(db, 'roles', roleId), data);
-  }
+async function seedRoles() {
+  await testEnv.clearFirestore();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const seedDb = ctx.firestore();
+    const roles: Record<string, { name: string; permissions: string[]; isSystem: boolean }> = {
+      'admin-role': adminRole,
+      'viewer-role': viewerRole,
+      'inventory-clerk-role': inventoryClerkRole,
+      'procurement-officer-role': procurementOfficerRole,
+      'production-supervisor-role': productionSupervisorRole,
+      'sales-rep-role': salesRepRole,
+    };
+    for (const [roleId, data] of Object.entries(roles)) {
+      await setDoc(doc(seedDb, 'roles', roleId), data);
+    }
+  });
 }
 
 beforeAll(async () => {
@@ -156,7 +160,7 @@ describe('Role with empty permissions', () => {
   const db = () => ctx().firestore();
 
   beforeAll(async () => {
-    await seedRoles(testEnv.authenticatedContext('admin', { roleId: 'admin-role' }).firestore());
+    await seedRoles();
     await setDoc(
       doc(testEnv.authenticatedContext('admin', { roleId: 'admin-role' }).firestore(), 'roles', 'empty-role'),
       { name: 'Empty', permissions: [], isSystem: false },
@@ -179,7 +183,7 @@ describe('Admin role — full access', () => {
   const db = () => ctx().firestore();
 
   beforeAll(async () => {
-    await seedRoles(db());
+    await seedRoles();
   });
 
   it('should read and write products', async () => {
@@ -252,7 +256,7 @@ describe('Admin role — full access', () => {
   });
 
   it('should read audit logs but not write them', async () => {
-    await assertSucceeds(setDoc(doc(db(), 'audit_logs', 'log-1'), { action: 'test', resource: 'test', resourceId: '1', timestamp: new Date() }));
+    await assertSucceeds(setDoc(doc(db(), 'audit_logs', 'log-1'), { action: 'test', resource: 'test', resourceId: '1', userId: 'admin-user', timestamp: new Date() }));
     await assertSucceeds(getDoc(doc(db(), 'audit_logs', 'log-1')));
     await assertFails(updateDoc(doc(db(), 'audit_logs', 'log-1'), { action: 'changed' }));
     await assertFails(deleteDoc(doc(db(), 'audit_logs', 'log-1')));
@@ -275,11 +279,11 @@ describe('Viewer role — read-only', () => {
   const db = () => ctx().firestore();
 
   beforeAll(async () => {
-    await seedRoles(testEnv.authenticatedContext('admin', { roleId: 'admin-role' }).firestore());
+    await seedRoles();
     const adminDb = testEnv.authenticatedContext('admin', { roleId: 'admin-role' }).firestore();
     // Seed test data
     await setDoc(doc(adminDb, 'products', 'read-test'), { name: 'Visible', deletedAt: null });
-    await setDoc(doc(adminDb, 'audit_logs', 'read-log'), { action: 'test', resource: 'test', resourceId: '1', timestamp: new Date() });
+    await setDoc(doc(adminDb, 'audit_logs', 'read-log'), { action: 'test', resource: 'test', resourceId: '1', userId: 'admin', timestamp: new Date() });
   });
 
   it('should read products', async () => {
@@ -333,7 +337,7 @@ describe('Inventory Clerk role', () => {
   const db = () => ctx().firestore();
 
   beforeAll(async () => {
-    await seedRoles(testEnv.authenticatedContext('admin', { roleId: 'admin-role' }).firestore());
+    await seedRoles();
   });
 
   it('should read and write stock levels', async () => {
@@ -368,7 +372,7 @@ describe('Procurement Officer role', () => {
   const db = () => ctx().firestore();
 
   beforeAll(async () => {
-    await seedRoles(testEnv.authenticatedContext('admin', { roleId: 'admin-role' }).firestore());
+    await seedRoles();
   });
 
   it('should read and write requisitions', async () => {
@@ -399,7 +403,7 @@ describe('Production Supervisor role', () => {
   const db = () => ctx().firestore();
 
   beforeAll(async () => {
-    await seedRoles(testEnv.authenticatedContext('admin', { roleId: 'admin-role' }).firestore());
+    await seedRoles();
   });
 
   it('should read and write BOMs', async () => {
@@ -422,7 +426,7 @@ describe('Sales Rep role', () => {
   const db = () => ctx().firestore();
 
   beforeAll(async () => {
-    await seedRoles(testEnv.authenticatedContext('admin', { roleId: 'admin-role' }).firestore());
+    await seedRoles();
   });
 
   it('should read and write quotations', async () => {
@@ -440,6 +444,24 @@ describe('Sales Rep role', () => {
   it('should deny delete on sales orders', async () => {
     await assertFails(deleteDoc(doc(db(), 'sales_orders', 'so-1')));
   });
+
+  it('should reserve and release stock on an existing level only', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'stock_levels', 'sl-reserve'), {
+        productId: 'p1', warehouseId: 'wh-1', quantity: 10, reservedQuantity: 0, availableQuantity: 10,
+      });
+    });
+
+    await assertSucceeds(updateDoc(doc(db(), 'stock_levels', 'sl-reserve'), { reservedQuantity: 3, availableQuantity: 7 }));
+    await assertSucceeds(updateDoc(doc(db(), 'stock_levels', 'sl-reserve'), { reservedQuantity: 0, availableQuantity: 10 }));
+
+    await assertFails(updateDoc(doc(db(), 'stock_levels', 'sl-reserve'), { quantity: 5 }));
+    await assertFails(updateDoc(doc(db(), 'stock_levels', 'sl-reserve'), { reservedQuantity: 3, availableQuantity: 7, quantity: 5 }));
+  });
+
+  it('should deny creating stock levels', async () => {
+    await assertFails(setDoc(doc(db(), 'stock_levels', 'sl-new'), { productId: 'p1', warehouseId: 'wh-1', quantity: 5 }));
+  });
 });
 
 // ── Self-Approval Guards ─────────────────────────────────────────────────────
@@ -449,7 +471,7 @@ describe('Self-approval guards', () => {
   const adminDb = () => adminCtx().firestore();
 
   beforeAll(async () => {
-    await seedRoles(adminDb());
+    await seedRoles();
   });
 
   describe('Stock transfers — draft → approved', () => {
@@ -516,7 +538,7 @@ describe('Status transition validation', () => {
   const adminDb = () => adminCtx().firestore();
 
   beforeAll(async () => {
-    await seedRoles(adminDb());
+    await seedRoles();
   });
 
   describe('Stock transfers', () => {
@@ -543,7 +565,8 @@ describe('Status transition validation', () => {
     });
 
     it('should deny direct draft → approved (skip submit)', async () => {
-      await assertFails(updateDoc(doc(adminDb(), 'purchase_requisitions', 'req-v1'), { status: 'approved' }));
+      await setDoc(doc(adminDb(), 'purchase_requisitions', 'req-skip'), { status: 'draft', requestedBy: 'other-user' });
+      await assertFails(updateDoc(doc(adminDb(), 'purchase_requisitions', 'req-skip'), { status: 'approved' }));
     });
 
     it('should deny submitted → draft (reverse)', async () => {
@@ -641,7 +664,7 @@ describe('Ownership-based access — notifications', () => {
   const adminDb = () => adminCtx().firestore();
 
   beforeAll(async () => {
-    await seedRoles(adminDb());
+    await seedRoles();
     await setDoc(doc(adminDb(), 'notifications', 'notif-alice'), { userId: 'alice', message: 'Hello Alice', isRead: false });
     await setDoc(doc(adminDb(), 'notifications', 'notif-bob'), { userId: 'bob', message: 'Hello Bob', isRead: false });
   });
@@ -694,11 +717,11 @@ describe('Audit log protection', () => {
   const adminDb = () => adminCtx().firestore();
 
   beforeAll(async () => {
-    await seedRoles(adminDb());
+    await seedRoles();
   });
 
   it('admin should read audit logs', async () => {
-    await setDoc(doc(adminDb(), 'audit_logs', 'audit-test'), { action: 'test', resource: 'test', resourceId: '1', timestamp: new Date() }, { merge: true });
+    await setDoc(doc(adminDb(), 'audit_logs', 'audit-test'), { action: 'test', resource: 'test', resourceId: '1', userId: 'admin-user', timestamp: new Date() }, { merge: true });
     const snap = await getDoc(doc(adminDb(), 'audit_logs', 'audit-test'));
     expect(snap.data()?.action).toBe('test');
   });
@@ -710,10 +733,99 @@ describe('Audit log protection', () => {
   it('admin cannot update audit logs', async () => {
     await assertFails(updateDoc(doc(adminDb(), 'audit_logs', 'audit-test'), { action: 'changed' }));
   });
+});
 
-  it('should deny viewer from reading audit logs', async () => {
-    const viewerCtx = testEnv.authenticatedContext('viewer-user', { roleId: 'viewer-role' });
-    const viewerDb = viewerCtx.firestore();
-    await assertFails(getDoc(doc(viewerDb, 'audit_logs', 'audit-test')));
+// ── User Role Escalation Guards ───────────────────────────────────────────────
+
+describe('User role escalation guards', () => {
+  const adminCtx = () => testEnv.authenticatedContext('admin-user', { roleId: 'admin-role' });
+  const adminDb = () => adminCtx().firestore();
+
+  beforeAll(async () => {
+    await seedRoles();
+    // role with users:write but NOT roles:write (cannot mint admins)
+    await setDoc(doc(adminDb(), 'roles', 'hr-role'), {
+      name: 'HR',
+      permissions: ['users:read', 'users:write', 'users:delete'],
+      isSystem: false,
+    });
+  });
+
+  it('should allow admin to create a user with a normal role', async () => {
+    await assertSucceeds(setDoc(doc(adminDb(), 'users', 'u-normal'), { email: 'u@x.com', displayName: 'U', roleId: 'manager', firebaseUid: 'u-normal', isActive: true }));
+  });
+
+  it('should deny creating a user with roleId owner', async () => {
+    await assertFails(setDoc(doc(adminDb(), 'users', 'u-owner'), { email: 'o@x.com', displayName: 'O', roleId: 'owner', firebaseUid: 'u-owner', isActive: true }));
+  });
+
+  it('should deny creating a user with roleId admin without roles:write', async () => {
+    const hrCtx = testEnv.authenticatedContext('hr-user', { roleId: 'hr-role' });
+    const hrDb = hrCtx.firestore();
+    await assertFails(setDoc(doc(hrDb, 'users', 'u-admin'), { email: 'a@x.com', displayName: 'A', roleId: 'admin', firebaseUid: 'u-admin', isActive: true }));
+  });
+
+  it('should deny direct roleId update (must go through API)', async () => {
+    await assertFails(updateDoc(doc(adminDb(), 'users', 'u-normal'), { roleId: 'admin' }));
+  });
+
+  it('should deny direct firebaseUid update', async () => {
+    await assertFails(updateDoc(doc(adminDb(), 'users', 'u-normal'), { firebaseUid: 'hijacked' }));
+  });
+
+  it('should allow admin to update a user profile field', async () => {
+    await assertSucceeds(updateDoc(doc(adminDb(), 'users', 'u-normal'), { displayName: 'Updated' }));
+  });
+
+  it('should allow a user to edit their own profile fields', async () => {
+    await setDoc(doc(adminDb(), 'users', 'self-user'), { email: 's@x.com', displayName: 'Self', roleId: 'viewer-role', firebaseUid: 'self-user', isActive: true });
+    const selfCtx = testEnv.authenticatedContext('self-user', { roleId: 'viewer-role' });
+    const selfDb = selfCtx.firestore();
+    await assertSucceeds(updateDoc(doc(selfDb, 'users', 'self-user'), { displayName: 'Renamed', phone: '555' }));
+  });
+
+  it('should deny a user from changing their own roleId', async () => {
+    const selfCtx = testEnv.authenticatedContext('self-user', { roleId: 'viewer-role' });
+    const selfDb = selfCtx.firestore();
+    await assertFails(updateDoc(doc(selfDb, 'users', 'self-user'), { roleId: 'admin' }));
+  });
+});
+
+// ── Role Self-Escalation Guards ───────────────────────────────────────────────
+
+describe('Role self-escalation guards', () => {
+  const adminCtx = () => testEnv.authenticatedContext('admin-user', { roleId: 'admin-role' });
+  const adminDb = () => adminCtx().firestore();
+
+  beforeAll(async () => {
+    await seedRoles();
+  });
+
+  it('should deny admin from modifying their own role document', async () => {
+    await assertFails(updateDoc(doc(adminDb(), 'roles', 'admin-role'), { name: 'Super Admin' }));
+    await assertFails(deleteDoc(doc(adminDb(), 'roles', 'admin-role')));
+  });
+
+  it('should allow admin to modify another role document', async () => {
+    await assertSucceeds(updateDoc(doc(adminDb(), 'roles', 'viewer-role'), { name: 'Read Only' }));
+  });
+});
+
+// ── Audit Log Anti-Forgery ────────────────────────────────────────────────────
+
+describe('Audit log anti-forgery', () => {
+  const adminCtx = () => testEnv.authenticatedContext('admin-user', { roleId: 'admin-role' });
+  const adminDb = () => adminCtx().firestore();
+
+  beforeAll(async () => {
+    await seedRoles();
+  });
+
+  it('should deny writing an audit log as a different user', async () => {
+    await assertFails(setDoc(doc(adminDb(), 'audit_logs', 'forged'), { action: 'x', resource: 'x', resourceId: '1', userId: 'someone-else', timestamp: new Date() }));
+  });
+
+  it('should allow writing an audit log as the authenticated user', async () => {
+    await assertSucceeds(setDoc(doc(adminDb(), 'audit_logs', 'own-log'), { action: 'x', resource: 'x', resourceId: '1', userId: 'admin-user', timestamp: new Date() }));
   });
 });

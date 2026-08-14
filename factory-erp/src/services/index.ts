@@ -1,9 +1,9 @@
 export { BaseService } from './BaseService';
 export type { QueryOptions, PaginatedResult } from './BaseService';
 export { BaseEntityService } from './BaseEntityService';
-export { AuditService } from './AuditService';
+export { AuditService, auditService } from './AuditService';
 export { AuthService, authService } from './AuthService';
-export { RoleService, roleService } from './RoleService';
+export { RolesService, rolesService } from './RolesService';
 export { CategoriesService, categoriesService } from './CategoriesService';
 export { ProductsService, productsService } from './ProductsService';
 export { SuppliersService, suppliersService } from './SuppliersService';

@@ -1,13 +1,5 @@
 import type { IncomingMessage } from 'node:http';
-
-function readBody(req: IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    req.on('data', (chunk: Buffer) => chunks.push(chunk));
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf-8')));
-    req.on('error', reject);
-  });
-}
+import type { ServiceAccount } from 'firebase-admin/app';
 
 function getAuthToken(req: IncomingMessage): string | null {
   const header = req.headers['authorization'] ?? '';
@@ -42,7 +34,7 @@ export async function verifyAuth(req: IncomingMessage): Promise<AuthResult> {
   const { getAuth } = await import('firebase-admin/auth');
 
   if (!getApps().length) {
-    initializeApp({ credential: cert(serviceAccount as any) });
+    initializeApp({ credential: cert(serviceAccount as ServiceAccount) });
   }
 
   const decoded = await getAuth().verifyIdToken(token);

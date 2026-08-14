@@ -60,6 +60,50 @@ export class InventoryTransactionService {
     return { quantity: newQuantity, availableQuantity: newAvailable };
   }
 
+  static async reserveStock(
+    ctx: TransactionContext,
+    stockLevelId: string,
+    productId: string,
+    quantity: number,
+    productName?: string,
+  ): Promise<{ quantity: number; reservedQuantity: number; availableQuantity: number }> {
+    const ref = ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId);
+    const snap = await ctx.get(ref);
+    const data = snap.data();
+
+    if (!data) {
+      throw new Error(`Stock level not found for reservation (product ${productName ?? productId})`);
+    }
+
+    const quantityNow = typeof data.quantity === 'number' ? data.quantity : 0;
+    const reservedNow = typeof data.reservedQuantity === 'number' ? data.reservedQuantity : 0;
+    const availableNow = typeof data.availableQuantity === 'number'
+      ? data.availableQuantity
+      : quantityNow - reservedNow;
+
+    if (availableNow < quantity) {
+      throw new Error(
+        `Insufficient available stock for ${productName ?? productId}: have ${availableNow}, need ${quantity}`,
+      );
+    }
+
+    const reservedQuantity = reservedNow + quantity;
+    ctx.update(ref, { reservedQuantity, availableQuantity: quantityNow - reservedQuantity });
+    return { quantity: quantityNow, reservedQuantity, availableQuantity: quantityNow - reservedQuantity };
+  }
+
+  static async releaseStock(ctx: TransactionContext, stockLevelId: string, quantity: number): Promise<void> {
+    const ref = ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId);
+    const snap = await ctx.get(ref);
+    const data = snap.data();
+    if (!data) return;
+
+    const quantityNow = typeof data.quantity === 'number' ? data.quantity : 0;
+    const reservedNow = typeof data.reservedQuantity === 'number' ? data.reservedQuantity : 0;
+    const reservedQuantity = Math.max(0, reservedNow - quantity);
+    ctx.update(ref, { reservedQuantity, availableQuantity: quantityNow - reservedQuantity });
+  }
+
   static createMovement(
     ctx: TransactionContext | BatchContext,
     data: {

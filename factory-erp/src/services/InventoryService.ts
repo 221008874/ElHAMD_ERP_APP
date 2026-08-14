@@ -138,6 +138,7 @@ export class InventoryService {
           ...data,
           notes: data.notes ?? '',
           createdBy: ctx.userId,
+          createdAt: serverTimestamp(),
         };
         ctx.set(ref, docData);
         return { id: ref.id, ...docData } as StockMovement;

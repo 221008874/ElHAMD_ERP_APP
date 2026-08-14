@@ -302,5 +302,151 @@ describe('SalesService', () => {
       const completeAudit = audits.find((a) => a.action === 'COMPLETED');
       expect(completeAudit).toBeTruthy();
     });
+
+    it('should complete a delivery consuming the reservation', async () => {
+      const stockCol = COLLECTIONS.STOCK_LEVELS;
+      mockStore.data[stockCol] = {};
+      mockStore.data[stockCol]['sl-prod-1'] = {
+        productId: 'prod-1', warehouseId: 'wh-1', quantity: 10, reservedQuantity: 3, availableQuantity: 7,
+        productName: 'Widget', productCode: 'W-001',
+      };
+
+      const delivery = await service.createDelivery({
+        salesOrderId: 'so-1',
+        customerId: 'cust-1',
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 3, unit: 'pcs', unitPrice: 100, totalPrice: 300 }],
+        deliveredBy: 'user-1',
+        warehouseId: 'wh-1',
+      });
+
+      await service.completeDelivery(delivery.id);
+
+      const stockData = mockStore.data[stockCol]['sl-prod-1'];
+      expect(stockData.quantity).toBe(7);
+      expect(stockData.reservedQuantity).toBe(0);
+      expect(stockData.availableQuantity).toBe(7);
+    });
+  });
+
+  describe('confirmSalesOrder', () => {
+    it('should confirm a pending sales order and reserve stock', async () => {
+      const stockCol = COLLECTIONS.STOCK_LEVELS;
+      mockStore.data[stockCol] = {};
+      mockStore.data[stockCol]['sl-prod-1'] = {
+        productId: 'prod-1', warehouseId: 'wh-1', quantity: 10, availableQuantity: 10,
+        productName: 'Widget', productCode: 'W-001',
+      };
+
+      const order = await service.salesOrders.create({
+        customerId: 'cust-1',
+        status: 'pending',
+        warehouseId: 'wh-1',
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 3, unit: 'pcs', unitPrice: 100, totalPrice: 300 }],
+        subtotal: 300,
+        tax: 0,
+        total: 300,
+      });
+
+      await service.confirmSalesOrder(order.id);
+
+      const updated = await service.salesOrders.getById(order.id);
+      expect(updated!.status).toBe('approved');
+      expect(updated!.approvedBy).toBe('user-1');
+
+      const stockData = mockStore.data[stockCol]['sl-prod-1'];
+      expect(stockData.quantity).toBe(10);
+      expect(stockData.reservedQuantity).toBe(3);
+      expect(stockData.availableQuantity).toBe(7);
+
+      const audits = getAuditLogs();
+      expect(audits.some((a) => a.action === 'CONFIRMED')).toBeTruthy();
+    });
+
+    it('should reject confirmation when available stock is insufficient', async () => {
+      const stockCol = COLLECTIONS.STOCK_LEVELS;
+      mockStore.data[stockCol] = {};
+      mockStore.data[stockCol]['sl-prod-1'] = {
+        productId: 'prod-1', warehouseId: 'wh-1', quantity: 2, availableQuantity: 2,
+        productName: 'Widget', productCode: 'W-001',
+      };
+
+      const order = await service.salesOrders.create({
+        customerId: 'cust-1',
+        status: 'pending',
+        warehouseId: 'wh-1',
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 5, unit: 'pcs', unitPrice: 100, totalPrice: 500 }],
+        subtotal: 500,
+        tax: 0,
+        total: 500,
+      });
+
+      await expect(service.confirmSalesOrder(order.id)).rejects.toThrow();
+
+      const updated = await service.salesOrders.getById(order.id);
+      expect(updated!.status).toBe('pending');
+    });
+
+    it('should reject confirmation without a warehouse', async () => {
+      const order = await service.salesOrders.create({
+        customerId: 'cust-1',
+        status: 'pending',
+        items: [],
+        subtotal: 0,
+        tax: 0,
+        total: 0,
+      });
+
+      await expect(service.confirmSalesOrder(order.id)).rejects.toThrow(/warehouse/);
+    });
+  });
+
+  describe('cancelSalesOrder', () => {
+    it('should cancel an approved order and release reserved stock', async () => {
+      const stockCol = COLLECTIONS.STOCK_LEVELS;
+      mockStore.data[stockCol] = {};
+      mockStore.data[stockCol]['sl-prod-1'] = {
+        productId: 'prod-1', warehouseId: 'wh-1', quantity: 10, reservedQuantity: 3, availableQuantity: 7,
+        productName: 'Widget', productCode: 'W-001',
+      };
+
+      const order = await service.salesOrders.create({
+        customerId: 'cust-1',
+        status: 'approved',
+        warehouseId: 'wh-1',
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 3, unit: 'pcs', unitPrice: 100, totalPrice: 300 }],
+        subtotal: 300,
+        tax: 0,
+        total: 300,
+      });
+
+      await service.cancelSalesOrder(order.id);
+
+      const updated = await service.salesOrders.getById(order.id);
+      expect(updated!.status).toBe('cancelled');
+
+      const stockData = mockStore.data[stockCol]['sl-prod-1'];
+      expect(stockData.reservedQuantity).toBe(0);
+      expect(stockData.availableQuantity).toBe(10);
+
+      const audits = getAuditLogs();
+      expect(audits.some((a) => a.action === 'CANCELLED')).toBeTruthy();
+    });
+
+    it('should cancel a pending order without stock changes', async () => {
+      const order = await service.salesOrders.create({
+        customerId: 'cust-1',
+        status: 'pending',
+        warehouseId: 'wh-1',
+        items: [],
+        subtotal: 0,
+        tax: 0,
+        total: 0,
+      });
+
+      await service.cancelSalesOrder(order.id);
+
+      const updated = await service.salesOrders.getById(order.id);
+      expect(updated!.status).toBe('cancelled');
+    });
   });
 });

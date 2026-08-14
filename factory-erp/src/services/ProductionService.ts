@@ -3,9 +3,12 @@ import { BaseService, type PaginatedResult } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
 import { InventoryTransactionService } from './InventoryTransactionService';
+import { productionStageService } from './ProductionStageService';
+import { routingService } from './RoutingService';
 import { COLLECTIONS } from '../constants/collections';
 import type { Bom, BomCreate } from '../types/firebase/boms';
 import type { ProductionOrder, ProductionOrderCreate } from '../types/firebase/production_orders';
+import type { ProductionRouting } from '../types/firebase/production_routings';
 
 export interface ProductionDashboardSummary {
   activeBoms: number;
@@ -77,11 +80,22 @@ export class ProductionService {
 
     const orderNumber = `PO-${Date.now()}`;
     const { startDate, ...rest } = data;
+
+    let routing: ProductionRouting | null = null;
+    if (data.routingId) {
+      routing = await routingService.getById(data.routingId);
+      if (!routing) throw new Error('Routing not found');
+    } else {
+      const routings = await routingService.getRoutingsByProduct(data.productId);
+      routing = routings.find((r) => r.status === 'active') ?? null;
+    }
+
     return runBusinessBatch({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.PRODUCTION_ORDERS));
         const docData = {
           ...rest,
+          routingId: routing?.id,
           orderNumber,
           status: 'pending' as const,
           producedQuantity: 0,
@@ -89,13 +103,33 @@ export class ProductionService {
           createdBy: ctx.userId,
         };
         ctx.set(ref, docData);
+
+        if (routing) {
+          for (const step of routing.steps) {
+            const stageRef = doc(ctx.collectionRef(COLLECTIONS.PRODUCTION_STAGES));
+            ctx.set(stageRef, {
+              productionOrderId: ref.id,
+              orderNumber,
+              routingId: routing.id,
+              stepNumber: step.stepNumber,
+              name: step.name,
+              workCenterId: step.workCenterId,
+              workCenterName: step.workCenterName ?? '',
+              status: 'pending',
+              quantityStarted: 0,
+              quantityCompleted: 0,
+              quantityScrapped: 0,
+            });
+          }
+        }
+
         return { id: ref.id, ...docData } as ProductionOrder;
       },
       audit: {
         action: 'create',
         resource: COLLECTIONS.PRODUCTION_ORDERS,
         resourceId: (r) => r.id,
-        metadata: { data },
+        metadata: { data, routingId: routing?.id, stagesCreated: routing?.steps.length ?? 0 },
       },
     });
   }
@@ -134,6 +168,9 @@ export class ProductionService {
 
     await AuthorizationService.requirePermission('production:write');
 
+    const stages = await productionStageService.getStagesByOrder(id);
+    const firstPending = stages.find((s) => s.status === 'pending');
+
     await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id);
@@ -149,12 +186,23 @@ export class ProductionService {
           updatedAt: serverTimestamp(),
           updatedBy: ctx.userId,
         });
+
+        if (firstPending) {
+          ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, firstPending.id), {
+            status: 'in_progress',
+            startedAt: new Date(),
+          });
+        }
       },
       audit: {
         action: 'STARTED',
         resource: COLLECTIONS.PRODUCTION_ORDERS,
         resourceId: id,
-        metadata: { previousStatus: order.status, newStatus: 'processing' },
+        metadata: {
+          previousStatus: order.status,
+          newStatus: 'processing',
+          currentStage: firstPending?.id,
+        },
       },
     });
   }
@@ -172,6 +220,9 @@ export class ProductionService {
     if (!bom) throw new Error('Associated BOM not found');
 
     await AuthorizationService.requirePermission('production:write');
+
+    const stages = await productionStageService.getStagesByOrder(id);
+    const openStages = stages.filter((s) => s.status === 'pending' || s.status === 'in_progress');
 
     const consumptionItems = bom.items.map((item) => {
       const wasteMultiplier = 1 + ((item.wastePercentage ?? 0) / 100);
@@ -245,6 +296,14 @@ export class ProductionService {
           updatedAt: serverTimestamp(),
           updatedBy: ctx.userId,
         });
+
+        for (const stage of openStages) {
+          ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, stage.id), {
+            status: 'completed',
+            completedAt: new Date(),
+            quantityCompleted: producedQuantity,
+          });
+        }
       },
       audit: {
         action: 'PRODUCTION_COMPLETED',
@@ -337,6 +396,9 @@ export class ProductionService {
 
     await AuthorizationService.requirePermission('production:write');
 
+    const stages = await productionStageService.getStagesByOrder(id);
+    const openStages = stages.filter((s) => s.status === 'pending' || s.status === 'in_progress');
+
      await runBusinessTransaction({
        operation: async (ctx) => {
          const ref = ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id);
@@ -348,12 +410,20 @@ export class ProductionService {
          }
 
          ctx.update(ref, { status: 'cancelled' });
+
+         for (const stage of openStages) {
+           ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, stage.id), {
+             status: 'skipped',
+             completedAt: new Date(),
+             supervisorNotes: 'Order cancelled',
+           });
+         }
        },
       audit: {
         action: 'CANCELLED',
         resource: COLLECTIONS.PRODUCTION_ORDERS,
         resourceId: id,
-        metadata: { previousStatus: order.status, newStatus: 'cancelled' },
+        metadata: { previousStatus: order.status, newStatus: 'cancelled', skippedStages: openStages.map((s) => s.id) },
       },
     });
   }

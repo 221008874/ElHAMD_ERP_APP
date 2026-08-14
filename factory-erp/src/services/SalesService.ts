@@ -122,6 +122,107 @@ export class SalesService {
     });
   }
 
+  async confirmSalesOrder(id: string): Promise<void> {
+    await AuthorizationService.requirePermission('sales:write');
+
+    const order = await this.salesOrders.getById(id);
+    if (!order) throw new Error('Sales order not found');
+    if (order.status !== 'pending') throw new Error('Only pending sales orders can be confirmed');
+    if (!order.warehouseId) throw new Error('Sales order must have a warehouse to reserve stock');
+
+    const preFetched = await Promise.all(
+      order.items.map(async (item) => {
+        const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(
+          item.productId, order.warehouseId!,
+        );
+        return { ...item, stockLevelId };
+      }),
+    );
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.SALES_ORDERS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Sales order not found');
+        if (data.status !== 'pending') throw new Error('Only pending sales orders can be confirmed');
+
+        for (const item of preFetched) {
+          await InventoryTransactionService.reserveStock(
+            ctx, item.stockLevelId, item.productId,
+            item.quantity, item.productName,
+          );
+        }
+
+        ctx.update(ref, { status: 'approved', approvedBy: ctx.userId });
+      },
+      audit: {
+        action: 'CONFIRMED',
+        resource: COLLECTIONS.SALES_ORDERS,
+        resourceId: id,
+        metadata: {
+          soNumber: order.soNumber,
+          previousStatus: order.status,
+          newStatus: 'approved',
+          warehouseId: order.warehouseId,
+          items: order.items,
+        },
+      },
+    });
+  }
+
+  async cancelSalesOrder(id: string): Promise<void> {
+    await AuthorizationService.requirePermission('sales:write');
+
+    const order = await this.salesOrders.getById(id);
+    if (!order) throw new Error('Sales order not found');
+    if (order.status === 'completed' || order.status === 'cancelled') {
+      throw new Error('Cannot cancel a completed or already cancelled sales order');
+    }
+
+    const preFetched = order.status === 'approved' && order.warehouseId
+      ? await Promise.all(
+          order.items.map(async (item) => {
+            const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(
+              item.productId, order.warehouseId!,
+            );
+            return { ...item, stockLevelId };
+          }),
+        )
+      : [];
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.SALES_ORDERS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Sales order not found');
+        if (data.status === 'completed' || data.status === 'cancelled') {
+          throw new Error('Cannot cancel a completed or already cancelled sales order');
+        }
+
+        if (data.status === 'approved' && order.warehouseId) {
+          for (const item of preFetched) {
+            await InventoryTransactionService.releaseStock(ctx, item.stockLevelId, item.quantity);
+          }
+        }
+
+        ctx.update(ref, { status: 'cancelled' });
+      },
+      audit: {
+        action: 'CANCELLED',
+        resource: COLLECTIONS.SALES_ORDERS,
+        resourceId: id,
+        metadata: {
+          soNumber: order.soNumber,
+          previousStatus: order.status,
+          newStatus: 'cancelled',
+          releasedStock: preFetched.map((item) => ({ productId: item.productId, quantity: item.quantity })),
+        },
+      },
+    });
+  }
+
   async completeDelivery(id: string): Promise<void> {
     await AuthorizationService.requirePermission('sales:write');
 
@@ -151,9 +252,15 @@ export class SalesService {
             );
           }
 
+          const quantityNow = levelData.quantity as number;
+          const reservedNow = typeof levelData.reservedQuantity === 'number'
+            ? levelData.reservedQuantity
+            : 0;
+          const reservedQuantity = Math.max(0, reservedNow - item.quantity);
           ctx.update(levelRef, {
-            quantity: (levelData.quantity as number) - item.quantity,
-            availableQuantity: (levelData.availableQuantity as number) - item.quantity,
+            quantity: quantityNow - item.quantity,
+            reservedQuantity,
+            availableQuantity: (quantityNow - item.quantity) - reservedQuantity,
           });
 
           InventoryTransactionService.createMovement(ctx, {
@@ -173,7 +280,7 @@ export class SalesService {
           const soRef = ctx.docRef(COLLECTIONS.SALES_ORDERS, delivery.salesOrderId);
           const soSnap = await ctx.get(soRef);
           const soData = soSnap.data();
-          if (soData && soData.status === 'pending') {
+          if (soData && (soData.status === 'pending' || soData.status === 'approved')) {
             ctx.update(soRef, { status: 'completed' });
           }
         }

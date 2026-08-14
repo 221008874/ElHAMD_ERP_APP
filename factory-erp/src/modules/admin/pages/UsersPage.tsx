@@ -63,10 +63,14 @@ export default function UsersPage() {
     setPageCursors({});
   }, []);
 
-  const roleOptions: SelectOption[] = useMemo(
-    () => (roles ?? []).map((r) => ({ value: r.id, label: r.name })),
-    [roles],
-  );
+  const roleOptions: SelectOption[] = useMemo(() => {
+    // 'owner' is bootstrap-only (API rejects it); assigning 'admin' requires roles:write
+    const canAssignAdmin = hasPermission('roles:write');
+    return (roles ?? [])
+      .filter((r) => r.id !== 'owner')
+      .filter((r) => r.id !== 'admin' || canAssignAdmin)
+      .map((r) => ({ value: r.id, label: r.name }));
+  }, [roles, hasPermission]);
 
   const form = useForm<UserFormData>({
     resolver: zodResolver(userFormSchema),

@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { ServiceAccount } from 'firebase-admin/app';
 import { requirePermission } from '../lib/auth.js';
 
 function readBody(req: IncomingMessage): Promise<string> {
@@ -16,7 +17,11 @@ function respond(res: ServerResponse, status: number, data: unknown): void {
   res.end(JSON.stringify(data));
 }
 
-const ALLOWED_ROLES = ['owner', 'admin', 'manager', 'operator', 'viewer'];
+// 'owner' is intentionally NOT assignable here — it can only be granted via the
+// Admin SDK bootstrap script (scripts/bootstrap-owner.ts). Assigning 'admin'
+// requires the elevated 'roles:write' permission.
+const ALLOWED_ROLES = ['admin', 'manager', 'operator', 'viewer'];
+const ELEVATED_ROLES = ['admin'];
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method !== 'POST') {
@@ -56,6 +61,15 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
+  if (ELEVATED_ROLES.includes(body.roleId)) {
+    try {
+      await requirePermission(req, 'roles:write');
+    } catch {
+      respond(res, 403, { error: 'Insufficient permissions to assign this role' });
+      return;
+    }
+  }
+
   try {
     const { initializeApp, getApps, cert } = await import('firebase-admin/app');
     const { getAuth } = await import('firebase-admin/auth');
@@ -63,7 +77,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
     if (!getApps().length) {
       const sa = JSON.parse(serviceAccountEnv);
-      initializeApp({ credential: cert(sa as any), projectId: sa.project_id });
+      initializeApp({ credential: cert(sa as ServiceAccount), projectId: sa.project_id });
     }
 
     await getAuth().setCustomUserClaims(body.uid, { roleId: body.roleId });
@@ -75,7 +89,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     });
 
     respond(res, 200, { success: true });
-  } catch (err: unknown) {
+  } catch {
     respond(res, 500, { error: 'Failed to update role' });
   }
 }

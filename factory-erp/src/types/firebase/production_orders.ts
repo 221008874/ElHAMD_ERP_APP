@@ -6,6 +6,7 @@ export interface ProductionOrder extends Timestamps {
   orderNumber: string;
   productId: string;
   bomId: string;
+  routingId?: string;
   quantity: number;
   producedQuantity: number;
   status: OrderStatus;
@@ -19,6 +20,7 @@ export interface ProductionOrder extends Timestamps {
 export interface ProductionOrderCreate {
   productId: string;
   bomId: string;
+  routingId?: string;
   quantity: number;
   startDate?: Date;
   assignedTo?: string;

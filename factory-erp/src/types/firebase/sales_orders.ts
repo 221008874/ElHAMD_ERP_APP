@@ -13,6 +13,7 @@ export interface SalesOrder extends Timestamps {
   total: number;
   orderedBy: string;
   approvedBy?: string;
+  warehouseId?: string;
   deliveryDate?: Timestamp;
   notes?: string;
 }
@@ -24,6 +25,7 @@ export interface SalesOrderCreate {
   subtotal: number;
   tax: number;
   total: number;
+  warehouseId?: string;
   deliveryDate?: Date;
   notes?: string;
 }

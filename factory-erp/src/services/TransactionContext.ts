@@ -9,6 +9,8 @@ import {
   type DocumentReference,
   type DocumentSnapshot,
   type CollectionReference,
+  type Query,
+  type QuerySnapshot,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { AuthorizationService } from './AuthorizationService';
@@ -39,6 +41,7 @@ export interface TransactionContext {
   userEmail: string;
 
   get<T>(ref: DocumentReference<T>): Promise<DocumentSnapshot<T>>;
+  query<T>(q: Query<T>): Promise<QuerySnapshot<T>>;
   set<T>(ref: DocumentReference<T>, data: T): void;
   update(ref: DocumentReference, data: Partial<unknown>): void;
   delete(ref: DocumentReference): void;
@@ -85,6 +88,10 @@ class TransactionalContextImpl implements TransactionContext {
 
   get<T>(ref: DocumentReference<T>): Promise<DocumentSnapshot<T>> {
     return this.transaction.get(ref) as Promise<DocumentSnapshot<T>>;
+  }
+
+  query<T>(q: Query<T>): Promise<QuerySnapshot<T>> {
+    return this.transaction.get(q as unknown as DocumentReference<T>) as unknown as Promise<QuerySnapshot<T>>;
   }
 
   set<T>(ref: DocumentReference<T>, data: T): void {

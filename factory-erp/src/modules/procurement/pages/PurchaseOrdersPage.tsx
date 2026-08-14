@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useAuthStore } from '../../../stores/authStore';
 import { usePurchaseOrderList, useCreatePurchaseOrder, useApprovePurchaseOrder, useSendPurchaseOrder, useCancelPurchaseOrder } from '../hooks/useProcurement';
 import { useSupplierList } from '../../../hooks/useSuppliers';
+import { useProductList } from '../../../hooks/useProducts';
 import { PageTemplate } from '../../../components/page/PageTemplate';
 import { ActionsMenu } from '../../../components/data-table/ActionsMenu';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -32,10 +33,16 @@ export default function PurchaseOrdersPage() {
   const cursor = page > 0 ? pageCursors[page - 1] : undefined;
   const { data: listData, isLoading, error, refetch } = usePurchaseOrderList({ cursor, pageSize: 20, status: statusFilter || undefined, search: search || undefined });
   const { data: suppliersData } = useSupplierList({ pageSize: 200 });
+  const { data: productsData } = useProductList({ pageSize: 500 });
 
   const supplierOptions = (suppliersData?.data ?? []).map((s) => ({
     value: s.id,
     label: `${s.name} (${s.code})`,
+  }));
+
+  const productOptions = (productsData?.data ?? []).map((p) => ({
+    value: p.id,
+    label: `${p.name} (${p.code})`,
   }));
 
   const createMutation = useCreatePurchaseOrder();
@@ -181,6 +188,8 @@ export default function PurchaseOrdersPage() {
           onSave={handleCreate}
           isLoading={isMutationLoading}
           supplierOptions={supplierOptions}
+          productOptions={productOptions}
+          products={productsData?.data ?? []}
         />
       }
       confirmations={[

@@ -3,6 +3,7 @@ import { useAuthStore } from '../../../stores/authStore';
 import { useGoodsReceiptList, useGoodsReceiptById, useCreateGoodsReceipt, usePostGoodsReceipt, useCancelGoodsReceipt } from '../hooks/useProcurement';
 import { usePurchaseOrderList } from '../hooks/useProcurement';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
+import { useProductList } from '../../../hooks/useProducts';
 import { PageTemplate } from '../../../components/page/PageTemplate';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -31,6 +32,7 @@ export default function GoodsReceiptsPage() {
   const { data: listData, isLoading, error, refetch } = useGoodsReceiptList({ cursor, pageSize: 20, status: statusFilter || undefined });
   const { data: poData } = usePurchaseOrderList({ pageSize: 200 });
   const { data: warehousesData } = useWarehouseList({ pageSize: 200 });
+  const { data: productsData } = useProductList({ pageSize: 500 });
   const { data: detailsData } = useGoodsReceiptById(detailsId);
 
   const purchaseOrderOptions = (poData?.data ?? []).map((po) => ({
@@ -41,6 +43,11 @@ export default function GoodsReceiptsPage() {
   const warehouseOptions = (warehousesData?.data ?? []).map((w) => ({
     value: w.id,
     label: w.name,
+  }));
+
+  const productOptions = (productsData?.data ?? []).map((p) => ({
+    value: p.id,
+    label: `${p.name} (${p.code})`,
   }));
 
   const createMutation = useCreateGoodsReceipt();
@@ -162,6 +169,8 @@ export default function GoodsReceiptsPage() {
           isLoading={isMutationLoading}
           purchaseOrderOptions={purchaseOrderOptions}
           warehouseOptions={warehouseOptions}
+          productOptions={productOptions}
+          products={productsData?.data ?? []}
         />
       }
       confirmations={[
