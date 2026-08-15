@@ -25,7 +25,7 @@ export default function DocumentsPage() {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const queryClient = useQueryClient();
 
-  const pageSize = 20;
+  const [pageSize, setPageSize] = useState(20);
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('documents:write');
 
@@ -44,6 +44,12 @@ export default function DocumentsPage() {
 
   const handleSearch = useCallback((value: string) => {
     setSearch(value);
+    setPage(0);
+    setPageCursors({});
+  }, []);
+
+  const handlePageSizeChange = useCallback((size: number) => {
+    setPageSize(size);
     setPage(0);
     setPageCursors({});
   }, []);
@@ -178,7 +184,7 @@ export default function DocumentsPage() {
         totalItems={-1}
         pageSize={pageSize}
         onPageChange={setPage}
-        onPageSizeChange={() => {}}
+        onPageSizeChange={handlePageSizeChange}
       />
 
       <FormDialog

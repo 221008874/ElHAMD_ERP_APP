@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { useSalesOrders } from '../hooks/useSales';
+import { useReferenceData } from '../../../hooks/useReferenceData';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -8,6 +9,7 @@ import { exportToCsv } from '../../../lib/exportCsv';
 export default function SalesOrdersPage() {
   const navigate = useNavigate();
   const { data: orders, isLoading } = useSalesOrders();
+  const { customerName } = useReferenceData();
 
   return (
     <EntityPageLayout
@@ -49,19 +51,19 @@ export default function SalesOrdersPage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
-                <th className="px-4 py-2 text-left font-medium text-muted-foreground">رقم الأمر</th>
-                <th className="px-4 py-2 text-left font-medium text-muted-foreground">العميل</th>
-                <th className="px-4 py-2 text-left font-medium text-muted-foreground">الإجمالي</th>
-                <th className="px-4 py-2 text-left font-medium text-muted-foreground">الحالة</th>
-                <th className="px-4 py-2 text-left font-medium text-muted-foreground">طلب بواسطة</th>
-                <th className="px-4 py-2 text-left font-medium text-muted-foreground">إجراءات</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم الأمر</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">العميل</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">الإجمالي</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">طلب بواسطة</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">إجراءات</th>
               </tr>
             </thead>
             <tbody>
               {orders.map((o) => (
                 <tr key={o.id} className="border-b hover:bg-muted/30">
                   <td className="px-4 py-2 font-medium">{o.soNumber}</td>
-                  <td className="px-4 py-2">{o.customerId}</td>
+                  <td className="px-4 py-2">{customerName(o.customerId)}</td>
                   <td className="px-4 py-2">{o.total.toLocaleString()} ر.س</td>
                   <td className="px-4 py-2"><StatusBadge status={o.status} /></td>
                   <td className="px-4 py-2 text-muted-foreground">{o.orderedBy}</td>

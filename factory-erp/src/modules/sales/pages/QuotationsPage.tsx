@@ -1,15 +1,134 @@
-import { useNavigate } from 'react-router-dom';
-import { useSalesQuotations } from '../hooks/useSales';
+import { useMemo, useState } from 'react';
+import { addDays } from 'date-fns';
+import { useSalesQuotations, useSalesCustomers, useCreateQuotation, useConvertToOrder } from '../hooks/useSales';
+import { useProductList } from '../../../hooks/useProducts';
+import { useReferenceData } from '../../../hooks/useReferenceData';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { FormDialog } from '../../../components/feedback/FormDialog';
+import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
+import { TextField } from '../../../components/forms/TextField';
+import { SelectField } from '../../../components/forms/SelectField';
+import { useToast } from '../../../components/feedback/toast/Toast';
 import { useAuthStore } from '../../../stores/authStore';
+import type { Quotation } from '../../../types/firebase/quotations';
+
+const emptyForm = () => ({
+  customerId: '',
+  productId: '',
+  quantity: '1',
+  unitPrice: '0',
+  validUntil: addDays(new Date(), 30).toISOString().slice(0, 10),
+  notes: '',
+});
 
 export default function QuotationsPage() {
   const { hasPermission } = useAuthStore();
-  const navigate = useNavigate();
+  const { toast } = useToast();
   const { data: quotations, isLoading } = useSalesQuotations();
+  const { data: customers } = useSalesCustomers();
+  const { data: productsData } = useProductList({ pageSize: 500 });
+  const { customerName } = useReferenceData();
+  const createQuotation = useCreateQuotation();
+  const convertToOrder = useConvertToOrder();
+
   const canWrite = hasPermission('sales:write');
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [form, setForm] = useState(emptyForm);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [convertTarget, setConvertTarget] = useState<Quotation | null>(null);
+  const [convertError, setConvertError] = useState<string | null>(null);
+
+  const productOptions = useMemo(
+    () =>
+      (productsData?.data ?? [])
+        .filter((p) => p.isActive)
+        .map((p) => ({ value: p.id, label: `${p.code} - ${p.name}` })),
+    [productsData],
+  );
+
+  const selectedProduct = useMemo(
+    () => (productsData?.data ?? []).find((p) => p.id === form.productId),
+    [productsData, form.productId],
+  );
+
+  const subtotal = (Number(form.quantity) || 0) * (Number(form.unitPrice) || 0);
+
+  const handleProductChange = (productId: string) => {
+    const product = (productsData?.data ?? []).find((p) => p.id === productId);
+    setForm((prev) => ({
+      ...prev,
+      productId,
+      unitPrice: product ? String(product.unitPrice) : '0',
+    }));
+  };
+
+  const handleCreate = async () => {
+    if (!form.customerId || !form.productId) {
+      setFormError('اختر العميل والمنتج');
+      return;
+    }
+    if ((Number(form.quantity) || 0) <= 0) {
+      setFormError('الكمية يجب أن تكون أكبر من صفر');
+      return;
+    }
+    if (!selectedProduct) {
+      setFormError('تعذر العثور على المنتج المحدد');
+      return;
+    }
+    setFormError(null);
+    try {
+      await createQuotation.mutateAsync({
+        customerId: form.customerId,
+        validUntil: new Date(form.validUntil),
+        items: [
+          {
+            productId: selectedProduct.id,
+            productCode: selectedProduct.code,
+            productName: selectedProduct.name,
+            quantity: Number(form.quantity),
+            unit: selectedProduct.unit,
+            unitPrice: Number(form.unitPrice),
+            totalPrice: subtotal,
+          },
+        ],
+        subtotal,
+        tax: 0,
+        total: subtotal,
+        notes: form.notes || undefined,
+      });
+      toast({ type: 'success', title: 'تم إنشاء عرض السعر', description: 'تم الحفظ بنجاح.' });
+      setCreateOpen(false);
+      setForm(emptyForm());
+    } catch {
+      setFormError('فشل في إنشاء عرض السعر');
+    }
+  };
+
+  const handleConvert = async () => {
+    if (!convertTarget) return;
+    setConvertError(null);
+    try {
+      await convertToOrder.mutateAsync({
+        quotationId: convertTarget.id,
+        data: {
+          customerId: convertTarget.customerId,
+          quotationId: convertTarget.id,
+          items: convertTarget.items,
+          subtotal: convertTarget.subtotal,
+          tax: convertTarget.tax,
+          total: convertTarget.total,
+          notes: convertTarget.notes,
+        },
+      });
+      toast({ type: 'success', title: 'تم تحويل العرض لأمر', description: 'تم إنشاء أمر البيع.' });
+      setConvertTarget(null);
+    } catch {
+      setConvertError('فشل في تحويل العرض إلى أمر');
+    }
+  };
 
   return (
     <EntityPageLayout
@@ -17,7 +136,14 @@ export default function QuotationsPage() {
       description="إنشاء ومتابعة عروض الأسعار"
       actions={
         canWrite && (
-          <button className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+          <button
+            onClick={() => {
+              setForm(emptyForm());
+              setFormError(null);
+              setCreateOpen(true);
+            }}
+            className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          >
             + عرض سعر جديد
           </button>
         )
@@ -30,24 +156,38 @@ export default function QuotationsPage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
-                <th className="px-4 py-2 text-left font-medium text-muted-foreground">رقم العرض</th>
-                <th className="px-4 py-2 text-left font-medium text-muted-foreground">العميل</th>
-                <th className="px-4 py-2 text-left font-medium text-muted-foreground">الإجمالي</th>
-                <th className="px-4 py-2 text-left font-medium text-muted-foreground">الحالة</th>
-                <th className="px-4 py-2 text-left font-medium text-muted-foreground">صالح حتى</th>
-                <th className="px-4 py-2 text-left font-medium text-muted-foreground">إجراءات</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم العرض</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">العميل</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">الإجمالي</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">صالح حتى</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">إجراءات</th>
               </tr>
             </thead>
             <tbody>
               {quotations.map((q) => (
                 <tr key={q.id} className="border-b hover:bg-muted/30">
                   <td className="px-4 py-2 font-medium">{q.quoteNumber}</td>
-                  <td className="px-4 py-2">{q.customerId}</td>
+                  <td className="px-4 py-2">{customerName(q.customerId)}</td>
                   <td className="px-4 py-2">{q.total.toLocaleString()} ر.س</td>
                   <td className="px-4 py-2"><StatusBadge status={q.status} /></td>
-                  <td className="px-4 py-2 text-muted-foreground">{q.validUntil?.toDate().toLocaleDateString('ar-EG') ?? '-'}</td>
+                  <td className="px-4 py-2 text-muted-foreground">
+                    {q.validUntil?.toDate().toLocaleDateString('ar-EG') ?? '-'}
+                  </td>
                   <td className="px-4 py-2">
-                    <button onClick={() => navigate('/sales/orders')} className="text-xs text-blue-600 hover:underline">تحويل لأمر</button>
+                    {q.status === 'draft' && canWrite ? (
+                      <button
+                        onClick={() => {
+                          setConvertTarget(q);
+                          setConvertError(null);
+                        }}
+                        className="text-xs text-blue-600 hover:underline"
+                      >
+                        تحويل لأمر
+                      </button>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">-</span>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -57,6 +197,85 @@ export default function QuotationsPage() {
       ) : (
         <p className="text-sm text-muted-foreground">لا توجد عروض أسعار بعد.</p>
       )}
+
+      <FormDialog
+        open={createOpen}
+        onOpenChange={(open) => {
+          setCreateOpen(open);
+          if (!open) {
+            setForm(emptyForm());
+            setFormError(null);
+          }
+        }}
+        title="عرض سعر جديد"
+        description="اختر العميل والمنتج ثم أدخل الكمية والسعر"
+        onSave={handleCreate}
+        saveLabel="إنشاء العرض"
+        isLoading={createQuotation.isPending}
+        error={formError}
+      >
+        <SelectField
+          label="العميل"
+          options={(customers ?? []).filter((c) => c.isActive).map((c) => ({ value: c.id, label: c.name }))}
+          value={form.customerId}
+          onChange={(e) => setForm({ ...form, customerId: e.target.value })}
+          placeholder="اختر العميل"
+        />
+        <SelectField
+          label="المنتج"
+          options={productOptions}
+          value={form.productId}
+          onChange={(e) => handleProductChange(e.target.value)}
+          placeholder="اختر المنتج"
+        />
+        <div className="grid grid-cols-2 gap-4">
+          <TextField
+            label="الكمية"
+            type="number"
+            min="1"
+            value={form.quantity}
+            onChange={(e) => setForm({ ...form, quantity: e.target.value })}
+          />
+          <TextField
+            label="سعر الوحدة (ر.س)"
+            type="number"
+            min="0"
+            step="0.01"
+            value={form.unitPrice}
+            onChange={(e) => setForm({ ...form, unitPrice: e.target.value })}
+          />
+        </div>
+        <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm">
+          <span className="text-muted-foreground">الإجمالي: </span>
+          <span className="font-semibold">{subtotal.toLocaleString()} ر.س</span>
+        </div>
+        <TextField
+          label="صالح حتى"
+          type="date"
+          value={form.validUntil}
+          onChange={(e) => setForm({ ...form, validUntil: e.target.value })}
+        />
+        <TextField
+          label="ملاحظات"
+          value={form.notes}
+          onChange={(e) => setForm({ ...form, notes: e.target.value })}
+          placeholder="ملاحظات (اختياري)"
+        />
+      </FormDialog>
+
+      <ConfirmDialog
+        open={!!convertTarget}
+        onOpenChange={() => setConvertTarget(null)}
+        title="تحويل العرض إلى أمر بيع"
+        description={`سيتم إنشاء أمر بيع بحالة قيد الانتظار من العرض ${convertTarget?.quoteNumber ?? ''}. هل تريد المتابعة؟`}
+        confirmLabel="تحويل"
+        onConfirm={handleConvert}
+        isLoading={convertToOrder.isPending}
+      >
+        {convertError && (
+          <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{convertError}</p>
+        )}
+      </ConfirmDialog>
     </EntityPageLayout>
   );
 }

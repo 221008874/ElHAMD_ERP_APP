@@ -41,7 +41,6 @@ const MaintenanceDashboardPage = lazy(() => import('../../modules/assets/pages/M
 const AssetsPage = lazy(() => import('../../modules/assets/pages/AssetsPage'));
 const WorkOrdersPage = lazy(() => import('../../modules/assets/pages/WorkOrdersPage'));
 const SparePartsPage = lazy(() => import('../../modules/assets/pages/SparePartsPage'));
-const SalesPage = lazy(() => import('../../modules/sales/pages/SalesPage'));
 const SalesDashboardPage = lazy(() => import('../../modules/sales/pages/SalesDashboardPage'));
 const QuotationsPage = lazy(() => import('../../modules/sales/pages/QuotationsPage'));
 const SalesOrdersPage = lazy(() => import('../../modules/sales/pages/SalesOrdersPage'));
@@ -173,7 +172,7 @@ export const router = createBrowserRouter([
           <LazyLoad><Outlet /></LazyLoad>
         </ProtectedRouteConfig>,
         children: [
-          { index: true, element: <SalesPage /> },
+          { index: true, element: <Navigate to="/sales/dashboard" replace /> },
           { path: 'dashboard', element: <SalesDashboardPage /> },
           { path: 'quotations', element: <QuotationsPage /> },
           { path: 'orders', element: <SalesOrdersPage /> },

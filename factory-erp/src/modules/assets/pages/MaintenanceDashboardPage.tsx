@@ -76,15 +76,15 @@ export default function MaintenanceDashboardPage() {
 
             {/* Quick Links */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <button onClick={() => navigate('/assets/list')} className="rounded-lg border bg-card p-6 text-left text-card-foreground shadow-sm hover:bg-accent/50 transition-colors">
+              <button onClick={() => navigate('/assets/list')} className="rounded-lg border bg-card p-6 text-start text-card-foreground shadow-sm hover:bg-accent/50 transition-colors">
                 <h4 className="text-lg font-semibold">سجل الأصول</h4>
                 <p className="mt-1 text-sm text-muted-foreground">عرض وإدارة جميع معدات ومعدات المصنع.</p>
               </button>
-              <button onClick={() => navigate('/assets/work-orders')} className="rounded-lg border bg-card p-6 text-left text-card-foreground shadow-sm hover:bg-accent/50 transition-colors">
+              <button onClick={() => navigate('/assets/work-orders')} className="rounded-lg border bg-card p-6 text-start text-card-foreground shadow-sm hover:bg-accent/50 transition-colors">
                 <h4 className="text-lg font-semibold">أوامر العمل</h4>
                 <p className="mt-1 text-sm text-muted-foreground">تتبع مهام الصيانة الوقائية والتصحيحية.</p>
               </button>
-              <button onClick={() => navigate('/assets/spare-parts')} className="rounded-lg border bg-card p-6 text-left text-card-foreground shadow-sm hover:bg-accent/50 transition-colors">
+              <button onClick={() => navigate('/assets/spare-parts')} className="rounded-lg border bg-card p-6 text-start text-card-foreground shadow-sm hover:bg-accent/50 transition-colors">
                 <h4 className="text-lg font-semibold">قطع الغيار</h4>
                 <p className="mt-1 text-sm text-muted-foreground">إدارة مخزون قطع الغيار وتتبع الاستخدام.</p>
               </button>

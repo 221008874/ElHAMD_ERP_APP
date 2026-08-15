@@ -92,13 +92,13 @@ export default function MrpDashboardPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b">
-                    <th className="px-4 py-2 text-left font-medium text-muted-foreground">رقم التشغيل</th>
-                    <th className="px-4 py-2 text-left font-medium text-muted-foreground">الحالة</th>
-                    <th className="px-4 py-2 text-left font-medium text-muted-foreground">الأوامر</th>
-                    <th className="px-4 py-2 text-left font-medium text-muted-foreground">المكونات</th>
-                    <th className="px-4 py-2 text-left font-medium text-muted-foreground">النقص</th>
-                    <th className="px-4 py-2 text-left font-medium text-muted-foreground">أوامر مخططة</th>
-                    <th className="px-4 py-2 text-left font-medium text-muted-foreground">إجراءات</th>
+                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم التشغيل</th>
+                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
+                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">الأوامر</th>
+                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">المكونات</th>
+                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">النقص</th>
+                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">أوامر مخططة</th>
+                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">إجراءات</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -151,13 +151,13 @@ export default function MrpDashboardPage() {
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b">
-                        <th className="px-4 py-2 text-left font-medium text-muted-foreground">المكون</th>
-                        <th className="px-4 py-2 text-right font-medium text-muted-foreground">الاحتياج الإجمالي</th>
-                        <th className="px-4 py-2 text-right font-medium text-muted-foreground">المتوفر</th>
-                        <th className="px-4 py-2 text-right font-medium text-muted-foreground">الاحتياج الصافي</th>
-                        <th className="px-4 py-2 text-right font-medium text-muted-foreground">الكمية المقترحة</th>
-                        <th className="px-4 py-2 text-right font-medium text-muted-foreground">تكلفة النقص</th>
-                        <th className="px-4 py-2 text-left font-medium text-muted-foreground">الحالة</th>
+                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">المكون</th>
+                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">الاحتياج الإجمالي</th>
+                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">المتوفر</th>
+                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">الاحتياج الصافي</th>
+                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">الكمية المقترحة</th>
+                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">تكلفة النقص</th>
+                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -166,18 +166,18 @@ export default function MrpDashboardPage() {
                           <td className="px-4 py-2">
                             <div>
                               <span className="font-medium">{r.productName}</span>
-                              <span className="ml-2 text-muted-foreground">{r.productCode}</span>
+                              <span className="me-2 text-muted-foreground">{r.productCode}</span>
                             </div>
                           </td>
-                          <td className="px-4 py-2 text-right">{r.grossRequirement.toFixed(1)} {r.unit}</td>
-                          <td className="px-4 py-2 text-right">{r.availableStock.toFixed(1)} {r.unit}</td>
-                          <td className="px-4 py-2 text-right font-medium">
+                          <td className="px-4 py-2 text-start">{r.grossRequirement.toFixed(1)} {r.unit}</td>
+                          <td className="px-4 py-2 text-start">{r.availableStock.toFixed(1)} {r.unit}</td>
+                          <td className="px-4 py-2 text-start font-medium">
                             <span className={r.netRequirement > 0 ? 'text-red-600' : 'text-emerald-700 dark:text-emerald-400'}>
                               {r.netRequirement.toFixed(1)} {r.unit}
                             </span>
                           </td>
-                          <td className="px-4 py-2 text-right">{r.suggestedOrderQuantity} {r.unit}</td>
-                          <td className="px-4 py-2 text-right">
+                          <td className="px-4 py-2 text-start">{r.suggestedOrderQuantity} {r.unit}</td>
+                          <td className="px-4 py-2 text-start">
                             {r.shortageCost > 0
                               ? r.shortageCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
                               : '-'}
@@ -205,15 +205,15 @@ export default function MrpDashboardPage() {
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b">
-                        <th className="px-4 py-2 text-left font-medium text-muted-foreground">رقم الأمر</th>
-                        <th className="px-4 py-2 text-left font-medium text-muted-foreground">المنتج</th>
-                        <th className="px-4 py-2 text-right font-medium text-muted-foreground">الكمية</th>
-                        <th className="px-4 py-2 text-right font-medium text-muted-foreground">تكلفة الوحدة</th>
-                        <th className="px-4 py-2 text-right font-medium text-muted-foreground">التكلفة الإجمالية</th>
-                        <th className="px-4 py-2 text-left font-medium text-muted-foreground">مدة التسليم</th>
-                        <th className="px-4 py-2 text-left font-medium text-muted-foreground">مطلوب بحلول</th>
-                        <th className="px-4 py-2 text-left font-medium text-muted-foreground">الحالة</th>
-                        <th className="px-4 py-2 text-left font-medium text-muted-foreground">إجراءات</th>
+                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم الأمر</th>
+                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">المنتج</th>
+                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">الكمية</th>
+                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">تكلفة الوحدة</th>
+                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">التكلفة الإجمالية</th>
+                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">مدة التسليم</th>
+                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">مطلوب بحلول</th>
+                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
+                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">إجراءات</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -223,12 +223,12 @@ export default function MrpDashboardPage() {
                           <td className="px-4 py-2">
                             <div>
                               <span className="font-medium">{po.productName}</span>
-                              <span className="ml-2 text-muted-foreground">{po.productCode}</span>
+                              <span className="me-2 text-muted-foreground">{po.productCode}</span>
                             </div>
                           </td>
-                          <td className="px-4 py-2 text-right">{po.quantity} {po.unit}</td>
-                          <td className="px-4 py-2 text-right">{po.unitCost.toLocaleString()}</td>
-                          <td className="px-4 py-2 text-right font-medium">
+                          <td className="px-4 py-2 text-start">{po.quantity} {po.unit}</td>
+                          <td className="px-4 py-2 text-start">{po.unitCost.toLocaleString()}</td>
+                          <td className="px-4 py-2 text-start font-medium">
                             {po.totalCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </td>
                           <td className="px-4 py-2">{po.leadTimeDays} يوم</td>

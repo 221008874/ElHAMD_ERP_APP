@@ -25,12 +25,12 @@ export default function LotsPage() {
     lotNumber: '',
     productId: '',
     warehouseId: '',
-    quantity: '0',
+    quantity: '',
     expiryDate: '',
   });
   const [formError, setFormError] = useState('');
 
-  const pageSize = 20;
+  const [pageSize, setPageSize] = useState(20);
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('inventory:write');
 
@@ -58,6 +58,12 @@ export default function LotsPage() {
     setPageCursors({});
   }, []);
 
+  const handlePageSizeChange = useCallback((size: number) => {
+    setPageSize(size);
+    setPage(0);
+    setPageCursors({});
+  }, []);
+
   const handleQuarantine = async (lotId: string) => {
     try {
       await updateLotMutation.mutateAsync({ id: lotId, data: { status: 'quarantine', qualityStatus: 'failed' } });
@@ -80,7 +86,7 @@ export default function LotsPage() {
         expiryDate: form.expiryDate ? new Date(form.expiryDate) : undefined,
       } as any);
       setFormOpen(false);
-      setForm({ lotNumber: '', productId: '', warehouseId: '', quantity: '0', expiryDate: '' });
+      setForm({ lotNumber: '', productId: '', warehouseId: '', quantity: '', expiryDate: '' });
       setFormError('');
     } catch {
       setFormError('فشل في إنشاء الدفعة');
@@ -89,7 +95,7 @@ export default function LotsPage() {
 
   const openCreate = () => {
     const autoNumber = nextCode((listData?.data ?? []).map((l) => l.lotNumber), { prefix: 'LOT' });
-    setForm({ lotNumber: autoNumber, productId: '', warehouseId: '', quantity: '0', expiryDate: '' });
+    setForm({ lotNumber: autoNumber, productId: '', warehouseId: '', quantity: '', expiryDate: '' });
     setFormError('');
     setFormOpen(true);
   };
@@ -157,7 +163,7 @@ export default function LotsPage() {
         totalItems={-1}
         pageSize={pageSize}
         onPageChange={setPage}
-        onPageSizeChange={() => {}}
+        onPageSizeChange={handlePageSizeChange}
       />
 
       <FormDialog

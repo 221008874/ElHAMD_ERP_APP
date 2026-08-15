@@ -5,8 +5,10 @@ import { productionService } from '../../../services/ProductionService';
 import { qualityService } from '../../../services/QualityService';
 import { procurementService } from '../../../services/ProcurementService';
 import { useFactoryKpis } from '../../../hooks/useAnalytics';
+import { useReferenceData } from '../../../hooks/useReferenceData';
 import { exportToCsv } from '../../../lib/exportCsv';
 import { LoadingState } from '../../../components/feedback/LoadingState';
+import { StatusBadge } from '../../../components/data-display/StatusBadge';
 
 type ReportTab = 'overview' | 'stock' | 'production' | 'quality' | 'procurement';
 
@@ -142,6 +144,7 @@ function StockTab() {
     queryKey: ['report-stock-levels'],
     queryFn: () => inventoryService.stockLevels.getAll(),
   });
+  const { productName, warehouseName } = useReferenceData();
 
   if (isLoading) return <LoadingState />;
   if (!levels) return null;
@@ -154,15 +157,15 @@ function StockTab() {
           onClick={() =>
             exportToCsv(
                levels.map((l) => ({
-                 productId: l.productId,
-                 warehouseId: l.warehouseId,
-                 locationBin: l.locationBin ?? '',
-                 quantity: l.quantity,
-                 minimumStockLevel: l.minimumStockLevel,
-                 batchNumber: l.batchNumber ?? '',
-                 lotNumber: l.lotNumber ?? '',
-                 expiryDate: l.expiryDate ?? '',
-               })),
+                  productId: l.productId,
+                  warehouseId: l.warehouseId,
+                  locationBin: l.locationBin ?? '',
+                  quantity: l.quantity,
+                  minimumStockLevel: l.minimumStockLevel,
+                  batchNumber: l.batchNumber ?? '',
+                  lotNumber: l.lotNumber ?? '',
+                  expiryDate: l.expiryDate ?? '',
+                })),
               [
                 { key: 'productId', label: 'رقم المنتج' },
                 { key: 'warehouseId', label: 'المستودع' },
@@ -170,7 +173,7 @@ function StockTab() {
                 { key: 'quantity', label: 'الكمية' },
                 { key: 'minimumStockLevel', label: 'الحد الأدنى' },
                 { key: 'batchNumber', label: 'الدفعة' },
-                { key: 'lotNumber', label: 'الlot' },
+                { key: 'lotNumber', label: 'اللوت' },
                 { key: 'expiryDate', label: 'الانتهاء' },
               ],
               'stock-levels-report',
@@ -185,23 +188,21 @@ function StockTab() {
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b bg-muted/50">
-              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">المنتج</th>
-              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">المستودع</th>
-              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">الكمية</th>
-              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">الحد الأدنى</th>
-              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">الحد الأقصى</th>
-              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">الدفعة/الlot</th>
+              <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المنتج</th>
+              <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المستودع</th>
+              <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الكمية</th>
+              <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الحد الأدنى</th>
+              <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الدفعة/اللوت</th>
             </tr>
           </thead>
           <tbody>
             {levels.slice(0, 100).map((l) => (
               <tr key={l.id} className="border-b hover:bg-muted/30">
-                <td className="px-3 py-2">{l.productId}</td>
-                <td className="px-3 py-2">{l.warehouseId}</td>
+                <td className="px-3 py-2">{productName(l.productId)}</td>
+                <td className="px-3 py-2">{warehouseName(l.warehouseId)}</td>
                 <td className={`px-3 py-2 font-medium ${l.quantity < 0 ? 'text-red-600' : l.quantity <= l.minimumStockLevel ? 'text-amber-700 dark:text-amber-400' : ''}`}>
                   {l.quantity}
                 </td>
-                <td className="px-3 py-2">{l.minimumStockLevel}</td>
                 <td className="px-3 py-2">{l.minimumStockLevel}</td>
                 <td className="px-3 py-2 text-muted-foreground">{l.batchNumber || l.lotNumber || '-'}</td>
               </tr>
@@ -221,6 +222,7 @@ function ProductionTab() {
     queryKey: ['report-production-orders'],
     queryFn: () => productionService.productionOrders.getAll(),
   });
+  const { productName } = useReferenceData();
 
   if (isLoading) return <LoadingState />;
   if (!orders) return null;
@@ -247,7 +249,7 @@ function ProductionTab() {
                 { key: 'productId', label: 'المنتج' },
                 { key: 'status', label: 'الحالة' },
                 { key: 'quantity', label: 'الكمية' },
-                { key: 'producedQuantity', label: 'المنتج' },
+                { key: 'producedQuantity', label: 'المنتج الفعلي' },
                 { key: 'startDate', label: 'البداية' },
                 { key: 'endDate', label: 'النهاية' },
                 { key: 'createdBy', label: 'أنشئ بواسطة' },
@@ -264,21 +266,21 @@ function ProductionTab() {
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b bg-muted/50">
-              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">رقم الأمر</th>
-              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">المنتج</th>
-              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">الحالة</th>
-              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">الكمية</th>
-              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">المنتج</th>
-              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">البداية</th>
-              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">النهاية</th>
+              <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">رقم الأمر</th>
+              <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المنتج</th>
+              <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الحالة</th>
+              <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الكمية</th>
+              <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المنتج الفعلي</th>
+              <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">البداية</th>
+              <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">النهاية</th>
             </tr>
           </thead>
           <tbody>
             {orders.slice(0, 100).map((o) => (
               <tr key={o.id} className="border-b hover:bg-muted/30">
                 <td className="px-3 py-2 font-medium">{o.orderNumber}</td>
-                <td className="px-3 py-2">{o.productId}</td>
-                <td className="px-3 py-2">{o.status}</td>
+                <td className="px-3 py-2">{productName(o.productId)}</td>
+                <td className="px-3 py-2"><StatusBadge status={o.status} /></td>
                 <td className="px-3 py-2">{o.quantity}</td>
                 <td className="px-3 py-2">{o.producedQuantity}</td>
                 <td className="px-3 py-2 text-muted-foreground">{o.startDate?.toDate().toLocaleDateString('ar-EG') ?? '-'}</td>
@@ -318,8 +320,8 @@ function QualityTab() {
               exportToCsv(
                 inspections.map((i) => ({
                   inspectionNumber: i.inspectionNumber,
-type: i.inspectionType,
-                   status: i.status,
+                  type: i.inspectionType,
+                  status: i.status,
                    result: i.result ?? '',
                    inspectorId: i.inspectorId,
                    scheduledDate: i.scheduledDate ?? '',
@@ -346,11 +348,11 @@ type: i.inspectionType,
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">رقم الفحص</th>
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">النوع</th>
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">الحالة</th>
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">النتيجة</th>
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">الفاحص</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">رقم الفحص</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">النوع</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الحالة</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">النتيجة</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الفاحص</th>
               </tr>
             </thead>
             <tbody>
@@ -358,8 +360,8 @@ type: i.inspectionType,
                 <tr key={i.id} className="border-b hover:bg-muted/30">
                   <td className="px-3 py-2 font-medium">{i.inspectionNumber}</td>
                   <td className="px-3 py-2">{i.inspectionType}</td>
-                  <td className="px-3 py-2">{i.status}</td>
-                  <td className="px-3 py-2">{i.result ?? '-'}</td>
+                  <td className="px-3 py-2"><StatusBadge status={i.status} /></td>
+                  <td className="px-3 py-2"><StatusBadge status={i.result ?? 'inactive'} /></td>
                   <td className="px-3 py-2 text-muted-foreground">{i.inspectorId}</td>
                 </tr>
               ))}
@@ -408,11 +410,11 @@ type: i.inspectionType,
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">رقم التقرير</th>
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">العنوان</th>
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">الخطورة</th>
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">الحالة</th>
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">المصدر</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">رقم التقرير</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">العنوان</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الخطورة</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الحالة</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المصدر</th>
               </tr>
             </thead>
             <tbody>
@@ -420,8 +422,8 @@ type: i.inspectionType,
                 <tr key={n.id} className="border-b hover:bg-muted/30">
                   <td className="px-3 py-2 font-medium">{n.ncrNumber}</td>
                   <td className="px-3 py-2">{n.title}</td>
-                  <td className="px-3 py-2">{n.severity}</td>
-                  <td className="px-3 py-2">{n.status}</td>
+                  <td className="px-3 py-2"><StatusBadge status={n.severity} /></td>
+                  <td className="px-3 py-2"><StatusBadge status={n.status} /></td>
                   <td className="px-3 py-2 text-muted-foreground">{n.source}</td>
                 </tr>
               ))}
@@ -438,6 +440,7 @@ function ProcurementTab() {
     queryKey: ['report-purchase-orders'],
     queryFn: () => procurementService.purchaseOrders.getAll(),
   });
+  const { supplierName } = useReferenceData();
 
   if (isLoading) return <LoadingState />;
   if (!purchaseOrders) return null;
@@ -450,13 +453,13 @@ function ProcurementTab() {
           onClick={() =>
             exportToCsv(
                purchaseOrders.map((po) => ({
-                 orderNumber: po.poNumber,
-                 supplierId: po.supplierId,
-                 status: po.status,
-                 total: po.total,
-                 expectedDelivery: po.expectedDelivery ?? '',
-                 createdBy: po.orderedBy,
-               })),
+                  orderNumber: po.poNumber,
+                  supplierId: po.supplierId,
+                  status: po.status,
+                  total: po.total,
+                  expectedDelivery: po.expectedDelivery ?? '',
+                  createdBy: po.orderedBy,
+                })),
               [
                 { key: 'orderNumber', label: 'رقم أمر الشراء' },
                 { key: 'supplierId', label: 'المورد' },
@@ -477,19 +480,19 @@ function ProcurementTab() {
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b bg-muted/50">
-              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">رقم أمر الشراء</th>
-              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">المورد</th>
-              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">الحالة</th>
-              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">المبلغ</th>
-              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">المتوقع</th>
+              <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">رقم أمر الشراء</th>
+              <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المورد</th>
+              <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الحالة</th>
+              <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المبلغ</th>
+              <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المتوقع</th>
             </tr>
           </thead>
           <tbody>
             {purchaseOrders.slice(0, 100).map((po) => (
               <tr key={po.id} className="border-b hover:bg-muted/30">
                 <td className="px-3 py-2 font-medium">{po.poNumber}</td>
-                <td className="px-3 py-2">{po.supplierId}</td>
-                <td className="px-3 py-2">{po.status}</td>
+                <td className="px-3 py-2">{supplierName(po.supplierId)}</td>
+                <td className="px-3 py-2"><StatusBadge status={po.status} /></td>
                 <td className="px-3 py-2">{po.total?.toLocaleString()}</td>
                 <td className="px-3 py-2 text-muted-foreground">{po.expectedDelivery?.toDate().toLocaleDateString('ar-EG') ?? '-'}</td>
               </tr>

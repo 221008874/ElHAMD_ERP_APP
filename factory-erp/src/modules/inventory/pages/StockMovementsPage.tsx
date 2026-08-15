@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { useReactTable, getCoreRowModel, type ColumnDef } from '@tanstack/react-table';
 import { useAuthStore } from '../../../stores/authStore';
 import { useMovementList, useCreateMovement } from '../hooks/useInventory';
+import { useReferenceData } from '../../../hooks/useReferenceData';
 import { DataTable } from '../../../components/data-table/DataTable';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
@@ -51,6 +52,7 @@ export default function StockMovementsPage() {
   });
 
   const createMutation = useCreateMovement();
+  const { productName, warehouseName } = useReferenceData();
 
   useEffect(() => {
     if (listData?.lastCursor && !isLoading) {
@@ -101,8 +103,16 @@ export default function StockMovementsPage() {
         <span className="capitalize">{row.original.movementType.replace(/_/g, ' ')}</span>
       ),
     },
-    { accessorKey: 'productId', header: 'المنتج' },
-    { accessorKey: 'warehouseId', header: 'المستودع' },
+    {
+      id: 'productId',
+      header: 'المنتج',
+      cell: ({ row }) => productName(row.original.productId),
+    },
+    {
+      id: 'warehouseId',
+      header: 'المستودع',
+      cell: ({ row }) => warehouseName(row.original.warehouseId),
+    },
     {
       id: 'quantity',
       header: 'الكمية',
@@ -114,7 +124,7 @@ export default function StockMovementsPage() {
     { accessorKey: 'referenceType', header: 'نوع المرجع' },
     { accessorKey: 'referenceId', header: 'رقم المرجع' },
     { accessorKey: 'createdBy', header: 'بواسطة' },
-  ], []);
+  ], [productName, warehouseName]);
 
   const table = useReactTable({
     data: listData?.data ?? [],

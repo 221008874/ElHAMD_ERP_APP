@@ -1,4 +1,5 @@
 import { useSalesDeliveries, useCompleteDelivery } from '../hooks/useSales';
+import { useReferenceData } from '../../../hooks/useReferenceData';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -10,6 +11,7 @@ export default function DeliveriesPage() {
   const { data: deliveries, isLoading } = useSalesDeliveries();
   const completeDelivery = useCompleteDelivery();
   const canWrite = hasPermission('sales:write');
+  const { customerName, warehouseName } = useReferenceData();
 
   return (
     <EntityPageLayout
@@ -53,12 +55,12 @@ export default function DeliveriesPage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
-                <th className="px-4 py-2 text-left font-medium text-muted-foreground">رقم التوصيل</th>
-                <th className="px-4 py-2 text-left font-medium text-muted-foreground">أمر البيع</th>
-                <th className="px-4 py-2 text-left font-medium text-muted-foreground">العميل</th>
-                <th className="px-4 py-2 text-left font-medium text-muted-foreground">الحالة</th>
-                <th className="px-4 py-2 text-left font-medium text-muted-foreground">المستودع</th>
-                <th className="px-4 py-2 text-left font-medium text-muted-foreground">إجراءات</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم التوصيل</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">أمر البيع</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">العميل</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">المستودع</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">إجراءات</th>
               </tr>
             </thead>
             <tbody>
@@ -66,9 +68,9 @@ export default function DeliveriesPage() {
                 <tr key={d.id} className="border-b hover:bg-muted/30">
                   <td className="px-4 py-2 font-medium">{d.deliveryNumber}</td>
                   <td className="px-4 py-2">{d.salesOrderId}</td>
-                  <td className="px-4 py-2">{d.customerId}</td>
+                  <td className="px-4 py-2">{customerName(d.customerId)}</td>
                   <td className="px-4 py-2"><StatusBadge status={d.status} /></td>
-                  <td className="px-4 py-2 text-muted-foreground">{d.warehouseId}</td>
+                  <td className="px-4 py-2 text-muted-foreground">{warehouseName(d.warehouseId)}</td>
                   <td className="px-4 py-2">
                     {canWrite && d.status === 'pending' && (
                       <button

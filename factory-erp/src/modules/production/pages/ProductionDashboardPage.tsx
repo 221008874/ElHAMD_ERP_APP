@@ -93,10 +93,10 @@ export default function ProductionDashboardPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b">
-                    <th className="px-4 py-2 text-left font-medium text-muted-foreground">رقم الأمر</th>
-                    <th className="px-4 py-2 text-left font-medium text-muted-foreground">الحالة</th>
-                    <th className="px-4 py-2 text-left font-medium text-muted-foreground">الكمية</th>
-                    <th className="px-4 py-2 text-left font-medium text-muted-foreground">إجراءات</th>
+                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم الأمر</th>
+                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
+                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">الكمية</th>
+                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">إجراءات</th>
                   </tr>
                 </thead>
                 <tbody>

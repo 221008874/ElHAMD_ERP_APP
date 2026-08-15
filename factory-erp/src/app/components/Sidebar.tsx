@@ -181,13 +181,13 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                   <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <path d={iconMap[item.icon]} />
                   </svg>
-                  <span className="flex-1 text-right">{t(item.labelKey)}</span>
+                  <span className="flex-1 text-start">{t(item.labelKey)}</span>
                   <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform ${isExpanded ? 'rotate-180' : ''}`}>
                     <path d={iconMap['chevron-down']} />
                   </svg>
                 </button>
                 {isExpanded && (
-                  <div className="mr-6 mt-1 space-y-1">
+                  <div className="ms-6 mt-1 space-y-1">
                     {item.children.map((child) => (
                       <NavLink
                         key={child.to}

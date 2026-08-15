@@ -87,15 +87,15 @@ export default function SparePartsPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b">
-                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">الكود</th>
-                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">الاسم</th>
-                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">الفئة</th>
-                  <th className="px-4 py-2 text-right font-medium text-muted-foreground">المخزون</th>
-                  <th className="px-4 py-2 text-right font-medium text-muted-foreground">الحد الأدنى</th>
-                  <th className="px-4 py-2 text-right font-medium text-muted-foreground">إعادة الطلب</th>
-                  <th className="px-4 py-2 text-right font-medium text-muted-foreground">تكلفة الوحدة</th>
-                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">المورد</th>
-                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">الموقع</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الكود</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الاسم</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الفئة</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">المخزون</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحد الأدنى</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">إعادة الطلب</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">تكلفة الوحدة</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">المورد</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الموقع</th>
                 </tr>
               </thead>
               <tbody>
@@ -104,12 +104,12 @@ export default function SparePartsPage() {
                     <td className="px-4 py-2 font-medium">{p.code}</td>
                     <td className="px-4 py-2">{p.name}</td>
                     <td className="px-4 py-2 capitalize">{p.category}</td>
-                    <td className="px-4 py-2 text-right font-medium">
+                    <td className="px-4 py-2 text-start font-medium">
                       <span className={isLowStock(p) ? 'text-red-600' : ''}>{p.stockQuantity}</span>
                     </td>
-                    <td className="px-4 py-2 text-right">{p.minimumStock}</td>
-                    <td className="px-4 py-2 text-right">{p.reorderQuantity}</td>
-                    <td className="px-4 py-2 text-right">{p.unitCost.toLocaleString()}</td>
+                    <td className="px-4 py-2 text-start">{p.minimumStock}</td>
+                    <td className="px-4 py-2 text-start">{p.reorderQuantity}</td>
+                    <td className="px-4 py-2 text-start">{p.unitCost.toLocaleString()}</td>
                     <td className="px-4 py-2">{p.supplierName || '-'}</td>
                     <td className="px-4 py-2">{p.storageLocation || '-'}</td>
                   </tr>

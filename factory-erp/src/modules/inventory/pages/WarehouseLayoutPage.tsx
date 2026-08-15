@@ -34,7 +34,7 @@ export default function WarehouseLayoutPage() {
   const [binForm, setBinForm] = useState({ name: '', code: '', zoneId: '', warehouseId: '', aisle: '', rack: '', shelf: '' });
   const [formError, setFormError] = useState('');
 
-  const pageSize = 20;
+  const [pageSize, setPageSize] = useState(20);
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('warehouses:write');
 
@@ -61,6 +61,12 @@ export default function WarehouseLayoutPage() {
 
   const handleSearch = useCallback((value: string) => {
     setSearch(value);
+    setPage(0);
+    setPageCursors({});
+  }, []);
+
+  const handlePageSizeChange = useCallback((size: number) => {
+    setPageSize(size);
     setPage(0);
     setPageCursors({});
   }, []);
@@ -202,7 +208,7 @@ export default function WarehouseLayoutPage() {
         totalItems={-1}
         pageSize={pageSize}
         onPageChange={setPage}
-        onPageSizeChange={() => {}}
+        onPageSizeChange={handlePageSizeChange}
       />
 
       <FormDialog

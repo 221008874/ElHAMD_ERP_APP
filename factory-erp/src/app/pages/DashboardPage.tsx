@@ -78,7 +78,7 @@ export default function DashboardPage() {
                   <button
                     key={mod.to}
                     onClick={() => navigate(mod.to)}
-                    className="group flex items-start gap-4 rounded-lg border bg-card p-5 text-right shadow-sm transition-all hover:border-primary/50 hover:shadow-md"
+                    className="group flex items-start gap-4 rounded-lg border bg-card p-5 text-start shadow-sm transition-all hover:border-primary/50 hover:shadow-md"
                   >
                     <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg ${mod.color} text-white shadow-sm`}>
                       <span className="text-sm font-bold">{mod.label.charAt(0)}</span>

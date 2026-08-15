@@ -97,15 +97,15 @@ export default function AssetsPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b">
-                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">رمز الأصل</th>
-                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">الاسم</th>
-                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">الفئة</th>
-                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">ال manufacturer</th>
-                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">الموقع</th>
-                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">الأولوية</th>
-                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">الساعات</th>
-                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">الحالة</th>
-                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">الإجراءات</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">رمز الأصل</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الاسم</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الفئة</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الشركة المصنعة</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الموقع</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الأولوية</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الساعات</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الإجراءات</th>
                 </tr>
               </thead>
               <tbody>

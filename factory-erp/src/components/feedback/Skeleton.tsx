@@ -18,7 +18,7 @@ export function TableSkeleton({ rows = 5, cols = 4 }: { rows?: number; cols?: nu
           <thead>
             <tr className="border-b">
               {Array.from({ length: cols }).map((_, i) => (
-                <th key={i} className="h-12 px-4 text-left align-middle">
+                <th key={i} className="h-12 px-4 text-start align-middle">
                   <Skeleton className="h-4 w-20" />
                 </th>
               ))}

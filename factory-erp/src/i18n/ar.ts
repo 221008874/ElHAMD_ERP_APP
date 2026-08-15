@@ -473,7 +473,7 @@ export const ar = {
     },
     goodsReceipts: {
       title: 'استلام البضائع',
-      description: 'تسجيل استلام البضائع כנגד أوامر الشراء',
+      description: 'تسجيل استلام البضائع مقابل أوامر الشراء',
       newReceipt: 'استلام جديد',
       receiptNumber: 'رقم الاستلام',
       poNumber: 'رقم أمر الشراء',
@@ -665,7 +665,7 @@ export const ar = {
       failedDelete: 'فشل حذف الدور.',
       confirmDelete: 'هل أنت متأكد من حذف هذا الدور؟',
       systemRoles: 'الأدوار النظامية',
-       customRoles: 'الأدوار المخصصة',
+      customRoles: 'الأدوار المخصصة',
     },
     loading: 'جاري التحميل...',
   },

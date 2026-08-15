@@ -164,15 +164,15 @@ export default function NcrsPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b">
-                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">رقم التقرير</th>
-                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">العنوان</th>
-                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">الخطورة</th>
-                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">المصدر</th>
-                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">المنتج</th>
-                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">المبلِّغ</th>
-                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">الحالة</th>
-                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">الإجراء</th>
-                  <th className="px-4 py-2 text-left font-medium text-muted-foreground">الإجراءات</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم التقرير</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">العنوان</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الخطورة</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">المصدر</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">المنتج</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">المبلِّغ</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الإجراء</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الإجراءات</th>
                 </tr>
               </thead>
               <tbody>

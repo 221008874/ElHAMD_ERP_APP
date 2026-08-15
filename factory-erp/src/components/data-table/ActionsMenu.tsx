@@ -29,14 +29,14 @@ export function ActionsMenu({ items }: ActionsMenuProps) {
       {open && (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 top-full z-20 mt-1 w-40 rounded-md border bg-background py-1 shadow-lg">
+          <div className="absolute start-0 top-full z-20 mt-1 w-40 rounded-md border bg-background py-1 shadow-lg">
             {items.map((item) => (
               <button
                 key={item.label}
                 onClick={() => { setOpen(false); item.onClick(); }}
                 disabled={item.disabled}
                 className={cn(
-                  'block w-full px-3 py-1.5 text-left text-sm transition-colors',
+                  'block w-full px-3 py-1.5 text-start text-sm transition-colors',
                   item.variant === 'destructive'
                     ? 'text-destructive hover:bg-destructive/10'
                     : 'text-foreground hover:bg-accent',

@@ -84,7 +84,7 @@ export function NotificationBell() {
           <path d="M10.3 21a1.94 1.94 0 003.4 0" />
         </svg>
         {unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-xs font-bold text-white">
+          <span className="absolute -top-1 -start-1 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-xs font-bold text-white">
             {unreadCount > 99 ? '99+' : unreadCount}
           </span>
         )}
@@ -93,7 +93,7 @@ export function NotificationBell() {
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute left-0 top-full z-50 mt-2 w-80 rounded-lg border bg-background shadow-lg">
+          <div className="absolute end-0 top-full z-50 mt-2 w-80 rounded-lg border bg-background shadow-lg">
             <div className="flex items-center justify-between border-b px-4 py-2">
               <span className="text-sm font-semibold">{t('settings.notifications.title')}</span>
               {unreadCount > 0 && (
@@ -119,7 +119,7 @@ export function NotificationBell() {
                       setOpen(false);
                       if (n.link) navigate(n.link);
                     }}
-                    className={`flex w-full items-start gap-3 border-b px-4 py-3 text-left transition-colors hover:bg-accent last:border-b-0 ${n.isRead ? '' : 'bg-muted/30'}`}
+                    className={`flex w-full items-start gap-3 border-b px-4 py-3 text-start transition-colors hover:bg-accent last:border-b-0 ${n.isRead ? '' : 'bg-muted/30'}`}
                   >
                     <div className={`mt-1 h-2 w-2 rounded-full flex-shrink-0 ${n.isRead ? 'bg-muted' : 'bg-primary'}`} />
                     <div className="flex-1">

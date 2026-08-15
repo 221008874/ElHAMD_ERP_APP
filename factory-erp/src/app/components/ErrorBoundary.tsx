@@ -59,7 +59,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               </p>
             </div>
 
-            <div className="rounded-md bg-muted p-4 text-left">
+            <div className="rounded-md bg-muted p-4 text-start">
               <p className="text-xs font-mono text-muted-foreground break-all">
                 {this.state.error?.message ?? 'خطأ غير معروف'}
               </p>

@@ -22,7 +22,7 @@ export function AppLayout() {
           />
         )}
         <div
-          className={`fixed inset-y-0 right-0 z-50 w-64 transform transition-transform duration-200 md:static md:z-auto md:translate-x-0 ${
+          className={`fixed inset-y-0 start-0 z-50 w-64 transform transition-transform duration-200 md:static md:z-auto md:translate-x-0 ${
             sidebarOpen ? 'translate-x-0' : 'translate-x-full md:translate-x-0'
           }`}
         >

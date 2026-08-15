@@ -31,11 +31,11 @@ export function MovementHistoryTable({ movements, isLoading }: MovementHistoryTa
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
-          <tr className="border-b text-left text-muted-foreground">
+          <tr className="border-b text-start text-muted-foreground">
             <th className="pb-2 font-medium">النوع</th>
             <th className="pb-2 font-medium">المنتج</th>
             <th className="pb-2 font-medium">المستودع</th>
-            <th className="pb-2 font-medium text-right">الكمية</th>
+            <th className="pb-2 font-medium text-start">الكمية</th>
             <th className="pb-2 font-medium">المرجع</th>
             <th className="pb-2 font-medium">التاريخ</th>
             <th className="pb-2 font-medium">ملاحظات</th>
@@ -44,21 +44,21 @@ export function MovementHistoryTable({ movements, isLoading }: MovementHistoryTa
         <tbody>
           {movements.map((m) => (
             <tr key={m.id} className="border-b last:border-0 hover:bg-muted/50">
-              <td className="py-2.5 pr-4">
+              <td className="py-2.5 ps-4">
                 <StatusBadge status={m.movementType} />
               </td>
-              <td className="py-2.5 pr-4 font-medium">{m.productId}</td>
-              <td className="py-2.5 pr-4">{m.warehouseId}</td>
+              <td className="py-2.5 ps-4 font-medium">{m.productId}</td>
+              <td className="py-2.5 ps-4">{m.warehouseId}</td>
               <td className={cn(
-                'py-2.5 pr-4 text-right font-medium tabular-nums',
+                'py-2.5 ps-4 text-start font-medium tabular-nums',
                 m.quantity > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600',
               )}>
                 {m.quantity > 0 ? '+' : ''}{m.quantity}
               </td>
-              <td className="py-2.5 pr-4 text-muted-foreground">
+              <td className="py-2.5 ps-4 text-muted-foreground">
                 {m.referenceType}/{m.referenceId}
               </td>
-              <td className="py-2.5 pr-4 text-muted-foreground whitespace-nowrap">
+              <td className="py-2.5 ps-4 text-muted-foreground whitespace-nowrap">
                 {formatDate(m.createdAt)}
               </td>
               <td className="py-2.5 text-muted-foreground max-w-[200px] truncate">

@@ -95,7 +95,7 @@ export default function QualityDashboardPage() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <button
             onClick={() => navigate('/quality/inspections')}
-            className="rounded-lg border bg-card p-6 text-left text-card-foreground shadow-sm hover:bg-accent/50 transition-colors"
+            className="rounded-lg border bg-card p-6 text-start text-card-foreground shadow-sm hover:bg-accent/50 transition-colors"
           >
             <h4 className="text-lg font-semibold">فحوصات الجودة</h4>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -104,7 +104,7 @@ export default function QualityDashboardPage() {
           </button>
           <button
             onClick={() => navigate('/quality/ncrs')}
-            className="rounded-lg border bg-card p-6 text-left text-card-foreground shadow-sm hover:bg-accent/50 transition-colors"
+            className="rounded-lg border bg-card p-6 text-start text-card-foreground shadow-sm hover:bg-accent/50 transition-colors"
           >
             <h4 className="text-lg font-semibold">تقارير عدم المطابقة</h4>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -113,7 +113,7 @@ export default function QualityDashboardPage() {
           </button>
           <button
             onClick={() => navigate('/quality/capas')}
-            className="rounded-lg border bg-card p-6 text-left text-card-foreground shadow-sm hover:bg-accent/50 transition-colors"
+            className="rounded-lg border bg-card p-6 text-start text-card-foreground shadow-sm hover:bg-accent/50 transition-colors"
           >
             <h4 className="text-lg font-semibold">الإجراءات التصحيحية والوقائية</h4>
             <p className="mt-1 text-sm text-muted-foreground">

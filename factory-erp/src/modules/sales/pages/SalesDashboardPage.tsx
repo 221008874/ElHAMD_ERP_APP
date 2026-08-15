@@ -50,15 +50,15 @@ export default function SalesDashboardPage() {
         )}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <button onClick={() => navigate('/sales/quotations')} className="rounded-lg border bg-card p-6 text-left text-card-foreground shadow-sm hover:bg-accent/50 transition-colors">
+          <button onClick={() => navigate('/sales/quotations')} className="rounded-lg border bg-card p-6 text-start text-card-foreground shadow-sm hover:bg-accent/50 transition-colors">
             <h4 className="text-lg font-semibold">عروض الأسعار</h4>
             <p className="mt-1 text-sm text-muted-foreground">إنشاء ومتابعة عروض الأسعار للعملاء.</p>
           </button>
-          <button onClick={() => navigate('/sales/orders')} className="rounded-lg border bg-card p-6 text-left text-card-foreground shadow-sm hover:bg-accent/50 transition-colors">
+          <button onClick={() => navigate('/sales/orders')} className="rounded-lg border bg-card p-6 text-start text-card-foreground shadow-sm hover:bg-accent/50 transition-colors">
             <h4 className="text-lg font-semibold">أوامر البيع</h4>
             <p className="mt-1 text-sm text-muted-foreground">إدارة ومتابعة أوامر البيع والتسليم.</p>
           </button>
-          <button onClick={() => navigate('/sales/deliveries')} className="rounded-lg border bg-card p-6 text-left text-card-foreground shadow-sm hover:bg-accent/50 transition-colors">
+          <button onClick={() => navigate('/sales/deliveries')} className="rounded-lg border bg-card p-6 text-start text-card-foreground shadow-sm hover:bg-accent/50 transition-colors">
             <h4 className="text-lg font-semibold">التوصيلات</h4>
             <p className="mt-1 text-sm text-muted-foreground">متابعة توصيل الطلبات للعملاء.</p>
           </button>
