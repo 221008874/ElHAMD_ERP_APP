@@ -82,20 +82,20 @@ export function DataTable<TData>({
   }
 
   return (
-    <div className="rounded-md border">
+    <div className="rounded-xl border bg-card shadow-sm">
       <div className="overflow-x-auto">
         <table className="w-full caption-bottom text-sm">
           <thead>
             {table.getHeaderGroups().map((headerGroup) => (
-              <tr key={headerGroup.id} className="border-b transition-colors hover:bg-muted/50">
+              <tr key={headerGroup.id} className="border-b bg-muted/50 transition-colors">
                 {headerGroup.headers.map((header) => {
                   const canSort = header.column.getCanSort();
                   return (
                     <th
                       key={header.id}
                       className={cn(
-                        'h-12 px-4 text-start align-middle font-medium text-muted-foreground',
-                        canSort && 'cursor-pointer select-none hover:text-foreground',
+                        'h-12 px-4 text-start align-middle font-semibold text-muted-foreground',
+                        canSort && 'cursor-pointer select-none hover:text-primary',
                       )}
                       onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
                     >
@@ -127,7 +127,7 @@ export function DataTable<TData>({
             {rows.map((row) => (
               <tr
                 key={row.id}
-                className="border-b transition-colors hover:bg-muted/50 data-[state=selected]:bg-muted"
+                className="border-b transition-colors hover:bg-primary/5 data-[state=selected]:bg-muted last:border-b-0"
               >
                 {row.getVisibleCells().map((cell) => (
                   <td key={cell.id} className="p-4 align-middle">

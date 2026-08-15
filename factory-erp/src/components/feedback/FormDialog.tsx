@@ -59,13 +59,13 @@ export function FormDialog({
         role="dialog"
         aria-modal="true"
         className={cn(
-          'relative z-50 flex max-h-[85dvh] w-full flex-col rounded-lg border bg-card text-card-foreground shadow-xl',
+          'relative z-50 flex max-h-[85dvh] w-full flex-col rounded-xl border bg-card text-card-foreground shadow-2xl',
           sizeClasses[size],
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b px-6 py-4">
+        <div className="flex items-start justify-between gap-4 border-b bg-muted/30 px-6 py-4">
           <div>
-            <h2 className="text-lg font-semibold leading-none">{title}</h2>
+            <h2 className="text-lg font-bold leading-none">{title}</h2>
             {description && (
               <p className="mt-1.5 text-sm text-muted-foreground">{description}</p>
             )}
@@ -107,7 +107,7 @@ export function FormDialog({
             <button
               onClick={onSave}
               disabled={isLoading}
-              className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground ring-offset-background transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+              className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-md shadow-primary/25 ring-offset-background transition-all hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
             >
               {isLoading ? (
                 <div className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />

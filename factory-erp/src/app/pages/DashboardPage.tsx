@@ -13,12 +13,12 @@ interface ModuleLink {
 }
 
 const MODULE_LINKS: ModuleLink[] = [
-  { label: 'المخزون', description: 'مستويات المخزون والحركات والتحويلات', to: '/inventory/dashboard', permission: 'inventory:read', color: 'bg-blue-500' },
-  { label: 'المشتريات', description: 'طلبات الشراء وأوامر الشراء والبضائع', to: '/procurement/dashboard', permission: 'procurement:read', color: 'bg-emerald-500' },
-  { label: 'الإنتاج', description: 'قوائم المواد وأوامر الإنتاج', to: '/production/dashboard', permission: 'production:read', color: 'bg-amber-500' },
-  { label: 'الجودة', description: 'الفحوصات وتقارير عدم المطابقة والإجراءات التصحيحية', to: '/quality/dashboard', permission: 'quality:read', color: 'bg-purple-500' },
-  { label: 'الأصول والصيانة', description: 'الأصول وأوامر الصيانة وقطع الغيار', to: '/assets/dashboard', permission: 'assets:read', color: 'bg-red-500' },
-  { label: 'المبيعات', description: 'الطلبات والفواتير', to: '/sales', permission: 'sales:read', color: 'bg-cyan-500' },
+  { label: 'المخزون', description: 'مستويات المخزون والحركات والتحويلات', to: '/inventory/dashboard', permission: 'inventory:read', color: 'bg-linear-to-br from-blue-500 to-blue-600' },
+  { label: 'المشتريات', description: 'طلبات الشراء وأوامر الشراء والبضائع', to: '/procurement/dashboard', permission: 'procurement:read', color: 'bg-linear-to-br from-emerald-500 to-emerald-600' },
+  { label: 'الإنتاج', description: 'قوائم المواد وأوامر الإنتاج', to: '/production/dashboard', permission: 'production:read', color: 'bg-linear-to-br from-amber-500 to-orange-500' },
+  { label: 'الجودة', description: 'الفحوصات وتقارير عدم المطابقة والإجراءات التصحيحية', to: '/quality/dashboard', permission: 'quality:read', color: 'bg-linear-to-br from-violet-500 to-purple-600' },
+  { label: 'الأصول والصيانة', description: 'الأصول وأوامر الصيانة وقطع الغيار', to: '/assets/dashboard', permission: 'assets:read', color: 'bg-linear-to-br from-rose-500 to-red-600' },
+  { label: 'المبيعات', description: 'الطلبات والفواتير', to: '/sales', permission: 'sales:read', color: 'bg-linear-to-br from-cyan-500 to-sky-600' },
 ];
 
 export default function DashboardPage() {
@@ -61,7 +61,7 @@ export default function DashboardPage() {
               {kpiCards.map((card) => (
                 <div
                   key={card.label}
-                  className={`rounded-lg border bg-card p-5 shadow-sm transition-shadow hover:shadow-md ${card.alert ? 'border-destructive/30 bg-destructive/5' : ''}`}
+                  className={`rounded-xl border bg-card p-5 shadow-sm transition-all hover:shadow-md hover:-translate-y-0.5 ${card.alert ? 'border-destructive/30 bg-destructive/5' : ''}`}
                 >
                   <p className="text-sm font-medium text-muted-foreground">{card.label}</p>
                   <p className={`mt-2 text-3xl font-bold tracking-tight ${card.color}`}>
@@ -78,9 +78,9 @@ export default function DashboardPage() {
                   <button
                     key={mod.to}
                     onClick={() => navigate(mod.to)}
-                    className="group flex items-start gap-4 rounded-lg border bg-card p-5 text-start shadow-sm transition-all hover:border-primary/50 hover:shadow-md"
+                    className="group flex items-start gap-4 rounded-xl border bg-card p-5 text-start shadow-sm transition-all hover:border-primary/50 hover:shadow-md hover:-translate-y-0.5"
                   >
-                    <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg ${mod.color} text-white shadow-sm`}>
+                    <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg ${mod.color} text-white shadow-md transition-transform group-hover:scale-110`}>
                       <span className="text-sm font-bold">{mod.label.charAt(0)}</span>
                     </div>
                     <div className="min-w-0 flex-1">

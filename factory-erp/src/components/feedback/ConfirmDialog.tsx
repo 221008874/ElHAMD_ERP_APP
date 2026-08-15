@@ -50,10 +50,10 @@ export function ConfirmDialog({
       <div
         role="dialog"
         aria-modal="true"
-        className="relative z-50 flex max-h-[85dvh] w-full max-w-md flex-col rounded-lg border bg-card text-card-foreground shadow-xl"
+        className="relative z-50 flex max-h-[85dvh] w-full max-w-md flex-col rounded-xl border bg-card text-card-foreground shadow-2xl"
       >
-        <div className="shrink-0 border-b px-6 py-4">
-          <h2 className="text-lg font-semibold leading-none">{title}</h2>
+        <div className="shrink-0 border-b bg-muted/30 px-6 py-4">
+          <h2 className="text-lg font-bold leading-none">{title}</h2>
           <p className="mt-1.5 text-sm text-muted-foreground">{description}</p>
         </div>
 
@@ -71,10 +71,10 @@ export function ConfirmDialog({
             onClick={onConfirm}
             disabled={isLoading}
             className={cn(
-              'inline-flex h-9 items-center justify-center rounded-md px-4 py-2 text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
+              'inline-flex h-9 items-center justify-center rounded-md px-4 py-2 text-sm font-semibold ring-offset-background transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
               variant === 'destructive'
-                ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90'
-                : 'bg-primary text-primary-foreground hover:bg-primary/90',
+                ? 'bg-destructive text-white shadow-md shadow-destructive/25 hover:bg-destructive/90'
+                : 'bg-primary text-primary-foreground shadow-md shadow-primary/25 hover:bg-primary/90',
             )}
           >
             {isLoading ? (

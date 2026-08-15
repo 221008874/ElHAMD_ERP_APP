@@ -3,6 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../../stores/authStore';
 import { ThemeToggle } from '../../components/layout/ThemeToggle';
 import { useTranslation } from '../../i18n';
+import { cn } from '../../lib/utils';
 import type { Permission } from '../../types/firebase/roles';
 
 interface NavItem {
@@ -163,8 +164,11 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
 
   return (
     <aside className="relative flex h-full w-64 flex-col border-l bg-sidebar sidebar-texture overflow-hidden">
-      <div className="relative z-10 flex h-14 items-center border-b px-6">
-        <span className="text-lg font-semibold tracking-tight text-sidebar-accent-foreground">{t('appName')}</span>
+      <div className="relative z-10 flex h-16 items-center gap-2 border-b border-sidebar-accent/40 px-6">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-linear-to-br from-primary to-accent text-sm font-bold text-white shadow-md shadow-primary/40">
+          {t('appName').charAt(0)}
+        </div>
+        <span className="text-base font-bold tracking-tight text-sidebar-foreground">{t('appName')}</span>
         <ThemeToggle className="ms-auto text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground" />
       </div>
 
@@ -176,7 +180,12 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               <div key={item.to}>
                 <button
                   onClick={() => toggleSection(item.to)}
-                  className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-sidebar-foreground transition-colors hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
+                  className={cn(
+                    'flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+                    isExpanded
+                      ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                      : 'text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground',
+                  )}
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <path d={iconMap[item.icon]} />
@@ -187,16 +196,16 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                   </svg>
                 </button>
                 {isExpanded && (
-                  <div className="ms-6 mt-1 space-y-1">
+                  <div className="ms-4 mt-1 space-y-1 border-s border-sidebar-accent/40 ps-2">
                     {item.children.map((child) => (
                       <NavLink
                         key={child.to}
                         to={child.to}
                         onClick={onNavigate}
                         className={({ isActive }) =>
-                          `flex items-center gap-3 rounded-md px-3 py-1.5 text-sm transition-colors ${
+                          `flex items-center gap-3 rounded-lg px-3 py-1.5 text-sm transition-colors ${
                             isActive
-                              ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium'
+                              ? 'bg-primary text-primary-foreground font-medium shadow-md shadow-primary/30'
                               : 'text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground'
                           }`
                         }
@@ -216,9 +225,9 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               to={item.to}
               onClick={onNavigate}
               className={({ isActive }) =>
-                `flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
+                `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-all ${
                   isActive
-                    ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                    ? 'bg-primary text-primary-foreground shadow-md shadow-primary/30'
                     : 'text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground'
                 }`
               }
@@ -233,14 +242,14 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       </nav>
 
       {user && (
-        <div className="relative z-10 border-t p-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-xs font-medium text-accent-foreground">
+        <div className="relative z-10 border-t border-sidebar-accent/40 p-4">
+          <div className="flex items-center gap-3 rounded-lg bg-sidebar-accent/40 p-2">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-primary to-accent text-sm font-bold text-white shadow-md shadow-primary/30">
               {user.displayName.charAt(0).toUpperCase()}
             </div>
             <div className="flex-1 truncate">
-              <p className="text-sm font-medium">{user.displayName}</p>
-              <p className="text-xs text-muted-foreground truncate">{user.email}</p>
+              <p className="text-sm font-semibold text-sidebar-foreground">{user.displayName}</p>
+              <p className="text-xs text-sidebar-foreground/60 truncate">{user.email}</p>
             </div>
           </div>
         </div>
