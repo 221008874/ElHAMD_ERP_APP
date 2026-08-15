@@ -10,7 +10,7 @@ interface UploadState {
   previewMimeType: string;
   setCurrentFile: (file: File | null) => void;
   clearCurrentFile: () => void;
-  uploadDocument: (params: { file: File; userId: string; userEmail: string }) => Promise<void>;
+  uploadDocument: (params: { file: File; module: string; referenceType: string; referenceId: string; userId: string; userEmail: string }) => Promise<void>;
   downloadDocument: (id: string, userId: string, userEmail: string) => Promise<void>;
   deleteDocument: (id: string, userId: string, userEmail: string) => Promise<void>;
   setPreview: (content: string, mimeType: string) => void;
@@ -31,10 +31,10 @@ export const useDocumentStore = create<UploadState>((set) => ({
   setCurrentFile: (file) => set({ currentFile: file }),
   clearCurrentFile: () => set({ currentFile: null }),
 
-  uploadDocument: async ({ file, userId, userEmail }) => {
+  uploadDocument: async ({ file, module, referenceType, referenceId, userId, userEmail }) => {
     set({ isUploading: true });
     try {
-      await documentService.upload(file, '', '', '', userId, userEmail);
+      await documentService.upload(file, module, referenceType, referenceId, userId, userEmail);
     } finally {
       set({ isUploading: false });
     }

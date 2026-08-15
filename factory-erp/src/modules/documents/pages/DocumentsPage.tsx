@@ -15,6 +15,24 @@ import { useDocumentStore } from '../stores/documentStore';
 import type { DocumentRecord } from '../../../types/firebase/documents';
 import { documentService } from '../../../services/DocumentService';
 
+const MODULE_OPTIONS = [
+  { value: 'general', label: 'عام' },
+  { value: 'inventory', label: 'المخزون' },
+  { value: 'production', label: 'الإنتاج' },
+  { value: 'procurement', label: 'المشتريات' },
+  { value: 'sales', label: 'المبيعات' },
+  { value: 'quality', label: 'الجودة' },
+  { value: 'master-data', label: 'البيانات الأساسية' },
+];
+
+const REF_TYPE_OPTIONS = [
+  { value: 'general', label: 'عام' },
+  { value: 'product', label: 'منتج' },
+  { value: 'order', label: 'أمر' },
+  { value: 'customer', label: 'عميل' },
+  { value: 'supplier', label: 'مورد' },
+];
+
 export default function DocumentsPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -23,6 +41,10 @@ export default function DocumentsPage() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [uploadModule, setUploadModule] = useState('');
+  const [uploadRefType, setUploadRefType] = useState('general');
+  const [uploadRefId, setUploadRefId] = useState('');
   const queryClient = useQueryClient();
 
   const [pageSize, setPageSize] = useState(20);
@@ -68,15 +90,26 @@ export default function DocumentsPage() {
   const handleUploadSelected = useCallback(async (file: File) => {
     setCurrentFile(file);
     setUploadError(null);
+    setDownloadError(null);
     setFormOpen(true);
   }, [setCurrentFile]);
 
   const handleUploadSubmit = useCallback(async () => {
     if (!currentFile) return;
+    const module = uploadModule.trim();
+    if (!module) {
+      setUploadError('يرجى اختيار الوحدة.');
+      return;
+    }
     setUploadError(null);
+    const referenceType = uploadRefType || 'general';
+    const referenceId = uploadRefId.trim() || 'general';
     try {
       await uploadDocument({
         file: currentFile,
+        module,
+        referenceType,
+        referenceId,
         userId: user?.id ?? '',
         userEmail: user?.email ?? '',
       });
@@ -86,26 +119,31 @@ export default function DocumentsPage() {
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'فشل رفع المستند.');
     }
-  }, [currentFile, user, uploadDocument, queryClient, clearCurrentFile]);
+  }, [currentFile, uploadModule, uploadRefType, uploadRefId, user, uploadDocument, queryClient, clearCurrentFile]);
 
   const handleDownload = useCallback(async (doc: DocumentRecord) => {
     const userId = user?.id ?? '';
     const userEmail = user?.email ?? '';
-    const result = await documentService.getDownloadUrl(doc.id, userId, userEmail);
-    const binaryStr = atob(result.content);
-    const bytes = new Uint8Array(binaryStr.length);
-    for (let i = 0; i < binaryStr.length; i++) {
-      bytes[i] = binaryStr.charCodeAt(i);
+    try {
+      setDownloadError(null);
+      const result = await documentService.getDownloadUrl(doc.id, userId, userEmail);
+      const binaryStr = atob(result.content);
+      const bytes = new Uint8Array(binaryStr.length);
+      for (let i = 0; i < binaryStr.length; i++) {
+        bytes[i] = binaryStr.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: result.mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = doc.name;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setDownloadError(err instanceof Error ? err.message : 'فشل تحميل المستند.');
     }
-    const blob = new Blob([bytes], { type: result.mimeType });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = doc.name;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
   }, [user]);
 
   const pageCount = listData?.hasMore ? page + 2 : page + 1;
@@ -126,7 +164,7 @@ export default function DocumentsPage() {
     <EntityPageLayout
       title="المستندات"
       description="إدارة رفع المستندات والتخزين"
-      actions={canWrite ? <button onClick={() => { setCurrentFile(null); setFormOpen(true); }} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">رفع مستند</button> : undefined}
+      actions={canWrite ? <button onClick={() => { setCurrentFile(null); setUploadModule(''); setUploadRefType('general'); setUploadRefId(''); setUploadError(null); setFormOpen(true); }} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">رفع مستند</button> : undefined}
     >
       <TableToolbar searchValue={search} onSearchChange={handleSearch} searchPlaceholder="بحث في المستندات..." />
 
@@ -178,6 +216,10 @@ export default function DocumentsPage() {
         </div>
       )}
 
+      {downloadError && (
+        <p className="py-2 text-center text-sm text-destructive">{downloadError}</p>
+      )}
+
       <PaginationControls
         pageIndex={page}
         pageCount={pageCount}
@@ -197,6 +239,43 @@ export default function DocumentsPage() {
         error={uploadError}
       >
         <DocumentUploader onUpload={handleUploadSelected} isLoading={isUploading} error={null} />
+        <div className="space-y-3">
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium">الوحدة *</label>
+            <select
+              value={uploadModule}
+              onChange={(e) => setUploadModule(e.target.value)}
+              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="">اختر الوحدة...</option>
+              {MODULE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium">نوع المرجع</label>
+            <select
+              value={uploadRefType}
+              onChange={(e) => setUploadRefType(e.target.value)}
+              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {REF_TYPE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium">رقم المرجع</label>
+            <input
+              type="text"
+              value={uploadRefId}
+              onChange={(e) => setUploadRefId(e.target.value)}
+              placeholder="اختياري"
+              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </div>
+        </div>
         {currentFile && (
           <div className="rounded-lg border p-3">
             <p className="text-sm font-medium">{currentFile.name}</p>
