@@ -53,6 +53,7 @@ const AuditLogsPage = lazy(() => import('../../modules/admin/pages/AuditLogsPage
 const RolesPage = lazy(() => import('../../modules/admin/pages/RolesPage'));
 const DocumentsPage = lazy(() => import('../../modules/documents/pages/DocumentsPage'));
 const UsersPage = lazy(() => import('../../modules/admin/pages/UsersPage'));
+const UserManualPage = lazy(() => import('../../modules/help/pages/UserManualPage'));
 
 function LazyLoad({ children }: { children: ReactNode }) {
   return (
@@ -206,6 +207,7 @@ export const router = createBrowserRouter([
         ],
       },
       { path: 'reports', element: <ProtectedRouteConfig requiredPermissions={['reports:read']}><ReportsPage /></ProtectedRouteConfig> },
+      { path: 'user-manual', element: <UserManualPage /> },
       { path: 'documents', element: <ProtectedRouteConfig requiredPermissions={['documents:read']}><DocumentsPage /></ProtectedRouteConfig> },
       { path: 'users', element: <ProtectedRouteConfig requiredPermissions={['users:read']}><UsersPage /></ProtectedRouteConfig> },
       { path: 'audit-logs', element: <ProtectedRouteConfig requiredPermissions={['audit:read']}><AuditLogsPage /></ProtectedRouteConfig> },

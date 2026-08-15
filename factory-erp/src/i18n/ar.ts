@@ -36,6 +36,7 @@ export const ar = {
     roles: 'الأدوار',
     quality: 'الجودة',
     assets: 'الأصول والصيانة',
+    userManual: 'دليل الاستخدام',
   },
 
   // Sidebar
@@ -740,6 +741,13 @@ export const ar = {
     bytesLabel: 'B',
     kb: 'KB',
     mb: 'MB',
+  },
+
+  // User manual
+  userManual: {
+    title: 'دليل الاستخدام',
+    description: 'كل ما تحتاج معرفته لاستخدام نظام إدارة المصنع بوضوح',
+    quickStartTitle: 'البداية السريعة',
   },
 
   // Validation messages
