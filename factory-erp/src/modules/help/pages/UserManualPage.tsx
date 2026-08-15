@@ -24,6 +24,8 @@ interface SectionDef {
 
 const SECTIONS: SectionDef[] = [
   { id: 'getting-started', icon: 'log-in', title: 'البدء', subtitle: 'تسجيل الدخول وأول خطواتك داخل النظام', keywords: 'دخول تسجيل بدء سجل خروج كلمة مرور حساب دور' },
+  { id: 'usability', icon: 'mouse-pointer', title: 'استخدام الواجهة', subtitle: 'الأزرار والجداول والنوافذ والبحث وكيفية التعامل مع كل عنصر', keywords: 'استخدام واجهة جدول بحث فرز فلترة زر نافذة إنشاء سريع إشعار ترقيم صفحات' },
+  { id: 'workflows', icon: 'git-branch', title: 'سير العمل الشامل', subtitle: 'سيناريوهات كاملة من البداية للنهاية عبر الوحدات', keywords: 'سير عمل سيناريو رحلة تدفق توريد إنتاج بيع جودة صيانة خطوات كاملة' },
   { id: 'dashboard', icon: 'layout-dashboard', title: 'لوحة التحكم', subtitle: 'المؤشرات الرئيسية والانتقال السريع للوحدات', keywords: 'لوحة مؤشر إحصائية منتجات مخزون أوامر مفتوح تنبيه' },
   { id: 'users', icon: 'user-plus', title: 'المستخدمون', subtitle: 'إنشاء الحسابات وتعديلها وتعطيلها', keywords: 'مستخدم حساب إضافة تعديل تعطيل تفعيل حذف بريد' },
   { id: 'roles', icon: 'users', title: 'الأدوار والصلاحيات', subtitle: 'من يستطيع رؤية وتنفيذ ماذا', keywords: 'دور صلاحية مالك مسؤول مدير مستخدم عرض كتابة حذف موافقة' },
@@ -240,6 +242,10 @@ function SectionContent({ id }: { id: string }) {
   switch (id) {
     case 'getting-started':
       return <GettingStartedContent />;
+    case 'usability':
+      return <UsabilityContent />;
+    case 'workflows':
+      return <WorkflowsContent />;
     case 'dashboard':
       return <DashboardContent />;
     case 'users':
@@ -313,6 +319,143 @@ function GettingStartedContent() {
           ]}
         />
       </div>
+    </>
+  );
+}
+
+function UsabilityContent() {
+  return (
+    <>
+      <div>
+        <h3 className="mb-2 text-sm font-semibold">الجدول — البحث والفرز والترقيم</h3>
+        <Bullets
+          items={[
+            <><strong>البحث</strong>: حقل أعلى الجدول يفلتر النتائج لحظياً بمطابقة النص في السجلات (مثل الاسم أو الكود).</>,
+            <><strong>الفرز</strong>: اضغط على <strong>رأس أي عمود</strong> للترتيب تصاعدياً ثم تنازلياً (الاسم، الكود، التاريخ...).</>,
+            <><strong>ترقيم الصفحات</strong>: أزرار التالي/السابق أسفل الجدول؛ بعض الشاشات تعرض عدد الصفحات والبعض يتنقل بالمسح.</>,
+            <><strong>صفوف قابلة للنقر</strong>: في شاشات مثل المستخدمين، زر <strong>عرض</strong> يفتح لوحة التفاصيل الجانبية.</>,
+          ]}
+        />
+      </div>
+      <div>
+        <h3 className="mb-2 text-sm font-semibold">النوافذ (Dialogs)</h3>
+        <Bullets
+          items={[
+            <><strong>إنشاء/تعديل</strong>: يفتحان نافذة نموذج بنفس النموذج — عند التعديل تكون الحقول معبأة مسبقاً، والحقول غير القابلة للتغيير (مثل البريد) معطّلة.</>,
+            <><strong>التأكيد</strong>: كل عملية حذف أو تعطيل أو موافقة تعرض نافذة تأكيد قبل التنفيذ؛ الأزرار الخطرة بلون أحمر.</>,
+            <><strong>الإغلاق</strong>: زر × أعلى النافذة أو النقر خارجها يلغي العملية دون حفظ.</>,
+            <><strong>أخطاء النموذج</strong>: تظهر رسالة حمراء داخل النافذة أو أسفل الحقل (مثل «الاسم مطلوب»).</>,
+          ]}
+        />
+      </div>
+      <div>
+        <h3 className="mb-2 text-sm font-semibold">الإجراءات السريعة</h3>
+        <Bullets
+          items={[
+            <><strong>الإنشاء السريع</strong>: الزر العائم أسفل الشاشة (Plus) يفتح قائمة إجراءات: منتج، تحويل، أمر شراء، أمر إنتاج، عرض سعر — كل إجراء يظهر فقط إذا كنت تملك صلاحيته.</>,
+            <><strong>جرس الإشعارات</strong>: في الشريط العلوي يعرض عدد غير المقروءة، يتحدّث كل 30 ثانية. اضغط الإشعار لفتح رابطه أو «عرض الكل» للصفحة الكاملة.</>,
+            <><strong>زر التحديث</strong>: في صفحات القوائم يعيد جلب البيانات يدوياً دون إعادة تحميل الصفحة.</>,
+            <><strong>التصدير</strong>: زر تصدير CSV يظهر فقط لمن يملك صلاحية التصدير في وحدة التقارير.</>,
+          ]}
+        />
+      </div>
+      <div>
+        <h3 className="mb-2 text-sm font-semibold">الحالات العامة</h3>
+        <Bullets
+          items={[
+            <><strong>تحميل</strong>: عند فتح أي صفحة يظهر هيكل تحميل (Skeleton) حتى تجهز البيانات.</>,
+            <><strong>فارغ</strong>: لا توجد بيانات — رسالة توضيحية في منتصف الصفحة.</>,
+            <><strong>خطأ</strong>: فشل الاتصال بالخادم — رسالة خطأ مع زر إعادة المحاولة.</>,
+            <><strong>غير مصرح</strong>: صلاحية ناقصة — الواجهة تخفي الصفحة/الزر، وإن وصلت برابط مباشر يعرض «غير مصرح». القواعد الخلفية ترفض أيضاً برسالة permission denied.</>,
+          ]}
+        />
+      </div>
+      <Callout tone="info" title="حالات الحفظ والفشل">
+        <p className="text-sm leading-relaxed">
+          عند إرسال أي عملية ناجحة تظهر رسالة تأكيد قصيرة أعلى الصفحة. عند الفشل (مثل نفاد الكمية أو الموافقة الذاتية) تظهر رسالة
+          توضح السبب — اقرأها قبل إعادة المحاولة، فبعض القيود مقصودة (فصل المهام بين منشئ وموافق).
+        </p>
+      </Callout>
+    </>
+  );
+}
+
+function WorkflowsContent() {
+  return (
+    <>
+      <Callout tone="info" title="كيف تقرأ هذا القسم">
+        <p className="text-sm leading-relaxed">
+          سيناريوهات متكاملة تعبر وحدات متعددة. كل سيناريو يبدأ من حالة شائعة وينتهي بحالة مكتملة، مع الإشارة إلى
+          الصلاحيات المطلوبة في كل خطوة.
+        </p>
+      </Callout>
+
+      <div>
+        <h3 className="mb-2 text-sm font-semibold">١) من مخزون منخفض إلى بضاعة في المستودع</h3>
+        <Steps
+          items={[
+            <>راقب <strong>مستويات المخزون</strong> — المنتجات ذات الكمية دون الحد الأدنى تظهر بحالة <strong>مخزون منخفض</strong>.</>,
+            <>أنشئ <strong>طلب شراء (PR)</strong> بالمخزون المطلوب (يتطلب <PermChip>procurement:write</PermChip>) وأرسله.</>,
+            <>موظف آخر (يملك <PermChip>procurement:approve</PermChip>) <strong>يعتمد</strong> الطلب — لا يمكنك اعتماد طلب أنشأته بنفسك.</>,
+            <>حول الطلب المعتمد إلى <strong>أمر شراء (PO)</strong>، اعتمده وأرسله للمورد.</>,
+            <>عند وصول البضاعة سجّل <strong>إشعار استلام (GR)</strong> مقابل الأمر المُرسل ورحّله — تُكتب حركات الوارد وتزيد الكميات.</>,
+          ]}
+        />
+      </div>
+
+      <div>
+        <h3 className="mb-2 text-sm font-semibold">٢) من قائمة مواد إلى إنتاج مكتمل</h3>
+        <Steps
+          items={[
+            <>جهّز <strong>قائمة مواد (BOM)</strong> للمنتج النهائي و<strong>فعّلها</strong> (يتطلب <PermChip>production:write</PermChip>).</>,
+            <>أنشئ <strong>أمر إنتاج</strong> للكمية المطلوبة.</>,
+            <>موظف آخر <strong>يعتمد</strong> الأمر (<PermChip>production:approve</PermChip>)، ثم <strong>ابدأ المعالجة</strong> — تُضبط المراحل على قيد التنفيذ.</>,
+            <>أنجز المهام على مراكز العمل ثم <strong>أكمل الأمر</strong> — تُستهلك مواد قائمة المواد وتزداد كمية المنتج النهائي في المخزون.</>,
+          ]}
+        />
+      </div>
+
+      <div>
+        <h3 className="mb-2 text-sm font-semibold">٣) من عرض سعر إلى تسليم</h3>
+        <Steps
+          items={[
+            <>أنشئ <strong>عرض سعر</strong> للعميل (يتطلب <PermChip>sales:write</PermChip>).</>,
+            <>وافق العميل — <strong>حوّل العرض إلى أمر بيع</strong>، وحدّد المستودع ثم <strong>أكّد</strong> (يتطلب <PermChip>sales:approve</PermChip>) — التأكيد <strong>يحجز المخزون</strong>.</>,
+            <>أنشئ <strong>تسليماً</strong> للأمر، ثم <strong>أكمله</strong> — يُنقص المخزون (يحرر الحجز) ويتحول الأمر إلى مكتمل.</>,
+          ]}
+        />
+      </div>
+
+      <div>
+        <h3 className="mb-2 text-sm font-semibold">٤) من عيب إلى إجراء تصحيحي</h3>
+        <Steps
+          items={[
+            <>سجّل <strong>تقرير عدم مطابقة (NCR)</strong> عند اكتشاف عيب (يتطلب <PermChip>quality:write</PermChip>).</>,
+            <>ابدأ <strong>التحقيق</strong> لتحديد السبب الجذري، ثم اتخذ الإجراء المناسب (خردة / إعادة عمل / استخدام كما هو / إرجاع).</>,
+            <>أنشئ <strong>CAPA</strong> من NCR لمعالجة المسبب الجذري، ونفّذ بنوده.</>,
+            <>بعد التنفيذ <strong>تحقق</strong> من الفعالية — النجاح يجعل الإجراء <strong>فعالاً</strong> ويُغلق، والفشل يعيده إلى <strong>مفتوح</strong>.</>,
+          ]}
+        />
+      </div>
+
+      <div>
+        <h3 className="mb-2 text-sm font-semibold">٥) من عطل آلة إلى إصلاحها</h3>
+        <Steps
+          items={[
+            <>افتح سجل الأصول وحدد الآلة المتعطلة (يتطلب <PermChip>assets:read</PermChip>).</>,
+            <>أنشئ <strong>أمر عمل</strong> يدوياً (أو من خطة صيانة) وسجّل التكلفة المتوقعة وساعات التعطل.</>,
+            <>عيّن الفني، وابدأ <strong>قيد التنفيذ</strong>.</>,
+            <>عند الانتهاء <strong>أكمل الأمر</strong> — تُرصد التكلفة الفعلية، وتُحدّث حالة التوفر في لوحة الصيانة.</>,
+          ]}
+        />
+      </div>
+
+      <Callout tone="warning" title="قاعدة فصل المهام">
+        <p className="text-sm leading-relaxed">
+          في التحويلات وأوامر الشراء وأوامر الإنتاج: <strong>لا يمكنك الموافقة على ما أنشأته</strong> — تحتاج مستخدماً ثانياً.
+          الاستثناء الوحيد هو تأكيد أوامر البيع (يسمح لنفس المستخدم). صمّم أدوارك بحيث يكون لكل منشئ موافق مختلف.
+        </p>
+      </Callout>
     </>
   );
 }
