@@ -55,7 +55,7 @@ Single-page app, Arabic-first RTL UI (`src/i18n/ar.ts` + `useTranslation`), depl
 
 > **Segregation of duty:** approve permissions are separate from write permissions, so approvers can't approve their own requests.
 >
-> **Dead permissions:** `sales:approve` and `production:approve`'s counterpart usage differ — `production:approve` is enforced in `approveProductionOrder`, but **`sales:approve` is defined yet never used** by any sales service or page (see §10 and §14).
+> **Approval permissions:** `procurement:approve`, `production:approve`, and `sales:approve` are all enforced — in the service layer (`requirePermission`) and in `firestore.rules` (`hasPerm`). `sales:approve` gates `SalesService.confirmSalesOrder` (pending → approved).
 
 ---
 
@@ -213,9 +213,11 @@ Thin CRUD services (`CategoriesService`, `ProductsService`, `SuppliersService`, 
 
 - **Quotations:** `draft` status, auto `QTE-<ts>` number, `validUntil` date.
 - **`convertToOrder`** (the interesting one): creates the sales order (`SO-<ts>`, `pending`, `orderedBy`) and flips the source quotation to `approved` in one batch (`:75-103`).
-- **Deliveries:** `pending` → `completed` — `completeDelivery` validates stock per line, decrements stock levels, writes `out` movements (`referenceType: delivery`), and auto-completes the linked sales order if it's still pending (`:141-193`).
+- **`confirmSalesOrder`** (`:125-172`): the approval step — `pending` → `approved`, reserves stock per line via `InventoryTransactionService.reserveStock`, records `approvedBy`. Requires `sales:approve` (not just `sales:write`); mirrors `procurement:approve` / `production:approve`.
+- **`cancelSalesOrder`** (`:174-224`): `pending|approved` → `cancelled`, releases reserved stock if approved. Requires `sales:write`.
+- **Deliveries:** `pending` → `completed` — `completeDelivery` validates stock per line, decrements stock levels, writes `out` movements (`referenceType: delivery`), and auto-completes the linked sales order if it's `pending` or `approved` (`:226-300`).
 
-> **No approval workflow exists.** The sales order lifecycle is only `pending` → `completed` (driven by delivery completion). The `sales:approve` permission is defined in the RBAC model but **unused** by any sales service or page (see §14).
+> **Approval workflow:** the sales order lifecycle is `pending` → `approved` (confirm, reserves stock) → `completed` (delivery completion). `sales:approve` gates the confirm step at both the service layer and `firestore.rules`.
 
 ---
 
@@ -265,6 +267,5 @@ Verified against the code; included so readers aren't misled by the design inten
 
 ### Remaining
 
-1. **`sales:approve` permission is dead** — defined in `roles.ts` (and exercised only in tests), never referenced by sales services or pages; the sales module has no approval step.
-2. **`updateStockQuantity` is transactional but unaudited** — no `audit` option passed to `runBusinessTransaction` (`InventoryService.ts:44-67`).
-3. **NCR transitions are not strictly enforced** — `updateNcrStatus` permits arbitrary jumps across the full status set; `dispositionNcr` records a disposition without moving status.
+1. **`updateStockQuantity` is transactional but unaudited** — no `audit` option passed to `runBusinessTransaction` (`InventoryService.ts:44-67`).
+2. **NCR transitions are not strictly enforced** — `updateNcrStatus` permits arbitrary jumps across the full status set; `dispositionNcr` records a disposition without moving status.

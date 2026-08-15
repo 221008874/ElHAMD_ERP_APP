@@ -28,6 +28,5 @@ The static `BaseService<StockLevel>` instance is shared across all service insta
 The self-approval guard calls `requirePermission` first, then checks `createdBy === userId`. This means a user with `production:approve` permission cannot approve their own orders even if they have the permission. The error message reveals the creator's identity via `Cannot approve your own...`.
 - **Impact**: Low — intended behavior.
 
-## 7. `SalesService.completeDelivery` does not check delivery status before completion
-Unlike other completion methods, `completeDelivery` does not read the current delivery doc to validate its status before updating. It just calls `ctx.get(ref)`, checks `if (!data) throw`, and updates to `completed`. This allows completing an already-completed delivery silently.
-- **Impact**: Low — idempotent update with no side effects (no stock mutations).
+## 7. ~~`SalesService.completeDelivery` does not check delivery status before completion~~ — RESOLVED
+`completeDelivery` now re-reads the delivery doc inside the business transaction and throws `Only pending deliveries can be completed` unless `status === 'pending'` — closing the double-complete TOCTOU window before any stock decrement or movement write (`SalesService.ts`).

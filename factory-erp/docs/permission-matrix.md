@@ -199,11 +199,9 @@ Maps all 39 permissions to Firestore collections and allowed operations.
 |------------|------|--------|--------|--------|
 | `sales:read` | ✓ | — | — | — |
 | `sales:write` | — | ✓ | ✓¹ | ✓ |
-| `sales:approve` | — | — | ✓² | — |
 | no perm | — | — | — | — |
 
-¹ `sales:write` allows: update drafts freely, `draft→approved`  
-² `sales:approve` allows: `draft→approved` when converting to order
+¹ `sales:write` allows: update drafts freely, `draft→approved` (converting to order)
 
 ---
 
@@ -212,8 +210,12 @@ Maps all 39 permissions to Firestore collections and allowed operations.
 | Permission | Read | Create | Update | Delete |
 |------------|------|--------|--------|--------|
 | `sales:read` | ✓ | — | — | — |
-| `sales:write` | — | ✓ | ✓ | — |
+| `sales:write` | — | ✓ | ✓¹ | — |
+| `sales:approve` | — | — | ✓² | — |
 | no perm | — | — | — | ✗ |
+
+¹ `sales:write` allows: edit pending orders in place, cancel (`pending|approved → cancelled`), and `pending|approved → completed` (via delivery completion)  
+² `sales:approve` allows: `pending → approved` (confirm sales order, reserves stock)
 
 ---
 

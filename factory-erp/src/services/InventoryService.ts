@@ -202,7 +202,10 @@ export class InventoryService {
     const transfer = await this.stockTransfers.getById(id);
     if (!transfer) throw new Error('Transfer not found');
 
-    await AuthorizationService.requirePermission('inventory:write');
+    const authCtx = await AuthorizationService.requirePermission('inventory:write');
+    if (transfer.createdBy === authCtx.userId) {
+      throw new Error('Cannot approve your own transfer');
+    }
 
     await runBusinessTransaction({
       operation: async (ctx) => {

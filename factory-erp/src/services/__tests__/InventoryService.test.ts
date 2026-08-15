@@ -1,5 +1,6 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { COLLECTIONS } from '../../constants/collections';
+import { AuthorizationService } from '../AuthorizationService';
 
 const mockStore = vi.hoisted(() => ({
   data: {} as Record<string, Record<string, Record<string, unknown>>>,
@@ -287,6 +288,7 @@ describe('InventoryService', () => {
       expect(audits).toHaveLength(1);
       expect(audits[0]!.action).toBe('TRANSFER_CREATED');
 
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce({ ...mockAuthCtx, userId: 'user-2' });
       await service.approveTransfer(transfer.id);
       const approved = await service.stockTransfers.getById(transfer.id);
       expect(approved!.status).toBe('approved');
@@ -315,6 +317,20 @@ describe('InventoryService', () => {
 
       audits = getAuditLogs();
       expect(audits.filter((a) => a.action === 'TRANSFER_COMPLETED')).toHaveLength(1);
+    });
+
+    it('should reject approving a transfer created by the same user', async () => {
+      seedStockLevel('prod-3', 'wh-source', 50);
+      seedStockLevel('prod-3', 'wh-dest', 10);
+
+      const transfer = await service.createTransfer({
+        sourceWarehouseId: 'wh-source',
+        destinationWarehouseId: 'wh-dest',
+        items: [{ productId: 'prod-3', productName: 'Widget', quantity: 5 }],
+        notes: 'Self-approval guard test',
+      });
+
+      await expect(service.approveTransfer(transfer.id)).rejects.toThrow('Cannot approve your own transfer');
     });
   });
 

@@ -7,6 +7,7 @@ import { procurementService } from '../../../services/ProcurementService';
 import { useFactoryKpis } from '../../../hooks/useAnalytics';
 import { useReferenceData } from '../../../hooks/useReferenceData';
 import { exportToCsv } from '../../../lib/exportCsv';
+import { useAuthStore } from '../../../stores/authStore';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 
@@ -23,6 +24,8 @@ const TABS: { key: ReportTab; label: string }[] = [
 export default function ReportsPage() {
   const [activeTab, setActiveTab] = useState<ReportTab>('overview');
   const { data: kpis, isLoading: kpisLoading } = useFactoryKpis();
+  const { hasPermission } = useAuthStore();
+  const canExport = hasPermission('reports:export');
 
   return (
     <div className="space-y-6">
@@ -48,10 +51,10 @@ export default function ReportsPage() {
       </div>
 
       {activeTab === 'overview' && <OverviewTab kpis={kpis} isLoading={kpisLoading} />}
-      {activeTab === 'stock' && <StockTab />}
-      {activeTab === 'production' && <ProductionTab />}
-      {activeTab === 'quality' && <QualityTab />}
-      {activeTab === 'procurement' && <ProcurementTab />}
+      {activeTab === 'stock' && <StockTab canExport={canExport} />}
+      {activeTab === 'production' && <ProductionTab canExport={canExport} />}
+      {activeTab === 'quality' && <QualityTab canExport={canExport} />}
+      {activeTab === 'procurement' && <ProcurementTab canExport={canExport} />}
     </div>
   );
 }
@@ -139,7 +142,7 @@ function OverviewTab({ kpis, isLoading }: { kpis: ReturnType<typeof useFactoryKp
   );
 }
 
-function StockTab() {
+function StockTab({ canExport }: { canExport: boolean }) {
   const { data: levels, isLoading } = useQuery({
     queryKey: ['report-stock-levels'],
     queryFn: () => inventoryService.stockLevels.getAll(),
@@ -153,8 +156,9 @@ function StockTab() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h3 className="font-semibold">مستويات المخزون ({levels.length})</h3>
-        <button
-          onClick={() =>
+        <ExportCsvButton
+          canExport={canExport}
+          onExport={() =>
             exportToCsv(
                levels.map((l) => ({
                   productId: l.productId,
@@ -179,10 +183,7 @@ function StockTab() {
               'stock-levels-report',
             )
           }
-          className="rounded-md border bg-card px-3 py-1.5 text-sm font-medium hover:bg-accent"
-        >
-          تصدير CSV
-        </button>
+        />
       </div>
       <div className="overflow-x-auto rounded-lg border">
         <table className="w-full text-sm">
@@ -217,7 +218,7 @@ function StockTab() {
   );
 }
 
-function ProductionTab() {
+function ProductionTab({ canExport }: { canExport: boolean }) {
   const { data: orders, isLoading } = useQuery({
     queryKey: ['report-production-orders'],
     queryFn: () => productionService.productionOrders.getAll(),
@@ -231,8 +232,9 @@ function ProductionTab() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h3 className="font-semibold">أوامر الإنتاج ({orders.length})</h3>
-        <button
-          onClick={() =>
+        <ExportCsvButton
+          canExport={canExport}
+          onExport={() =>
             exportToCsv(
               orders.map((o) => ({
                 orderNumber: o.orderNumber,
@@ -257,10 +259,7 @@ function ProductionTab() {
               'production-orders-report',
             )
           }
-          className="rounded-md border bg-card px-3 py-1.5 text-sm font-medium hover:bg-accent"
-        >
-          تصدير CSV
-        </button>
+        />
       </div>
       <div className="overflow-x-auto rounded-lg border">
         <table className="w-full text-sm">
@@ -297,7 +296,7 @@ function ProductionTab() {
   );
 }
 
-function QualityTab() {
+function QualityTab({ canExport }: { canExport: boolean }) {
   const { data: inspections, isLoading: inspectionsLoading } = useQuery({
     queryKey: ['report-quality-inspections'],
     queryFn: () => qualityService.inspections.getAll(),
@@ -315,8 +314,9 @@ function QualityTab() {
       <div>
         <div className="flex items-center justify-between mb-3">
           <h3 className="font-semibold">الفحوصات ({inspections.length})</h3>
-          <button
-            onClick={() =>
+          <ExportCsvButton
+            canExport={canExport}
+            onExport={() =>
               exportToCsv(
                 inspections.map((i) => ({
                   inspectionNumber: i.inspectionNumber,
@@ -339,10 +339,7 @@ function QualityTab() {
                 'quality-inspections-report',
               )
             }
-            className="rounded-md border bg-card px-3 py-1.5 text-sm font-medium hover:bg-accent"
-          >
-            تصدير CSV
-          </button>
+          />
         </div>
         <div className="overflow-x-auto rounded-lg border">
           <table className="w-full text-sm">
@@ -373,8 +370,9 @@ function QualityTab() {
       <div>
         <div className="flex items-center justify-between mb-3">
           <h3 className="font-semibold">NCRs ({ncrs.length})</h3>
-          <button
-            onClick={() =>
+          <ExportCsvButton
+            canExport={canExport}
+            onExport={() =>
               exportToCsv(
                 ncrs.map((n) => ({
                   ncrNumber: n.ncrNumber,
@@ -401,10 +399,7 @@ function QualityTab() {
                 'quality-ncrs-report',
               )
             }
-            className="rounded-md border bg-card px-3 py-1.5 text-sm font-medium hover:bg-accent"
-          >
-            تصدير CSV
-          </button>
+          />
         </div>
         <div className="overflow-x-auto rounded-lg border">
           <table className="w-full text-sm">
@@ -435,7 +430,7 @@ function QualityTab() {
   );
 }
 
-function ProcurementTab() {
+function ProcurementTab({ canExport }: { canExport: boolean }) {
   const { data: purchaseOrders, isLoading } = useQuery({
     queryKey: ['report-purchase-orders'],
     queryFn: () => procurementService.purchaseOrders.getAll(),
@@ -449,8 +444,9 @@ function ProcurementTab() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h3 className="font-semibold">أوامر الشراء ({purchaseOrders.length})</h3>
-        <button
-          onClick={() =>
+        <ExportCsvButton
+          canExport={canExport}
+          onExport={() =>
             exportToCsv(
                purchaseOrders.map((po) => ({
                   orderNumber: po.poNumber,
@@ -471,10 +467,7 @@ function ProcurementTab() {
               'purchase-orders-report',
             )
           }
-          className="rounded-md border bg-card px-3 py-1.5 text-sm font-medium hover:bg-accent"
-        >
-          تصدير CSV
-        </button>
+        />
       </div>
       <div className="overflow-x-auto rounded-lg border">
         <table className="w-full text-sm">
@@ -504,5 +497,17 @@ function ProcurementTab() {
         <p className="text-xs text-muted-foreground">عرض أول 100 من أصل {purchaseOrders.length} أمر. تصدير CSV للحصول على الكل.</p>
       )}
     </div>
+  );
+}
+
+function ExportCsvButton({ canExport, onExport }: { canExport: boolean; onExport: () => void }) {
+  if (!canExport) return null;
+  return (
+    <button
+      onClick={onExport}
+      className="rounded-md border bg-card px-3 py-1.5 text-sm font-medium hover:bg-accent"
+    >
+      تصدير CSV
+    </button>
   );
 }

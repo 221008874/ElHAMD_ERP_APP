@@ -194,7 +194,7 @@ The following bugs documented in `docs/workflow-validation.md` have been **fixed
 |---|---|---|
 | `activateBom()` duplicate-active-BOM race | workflow-validation.md §Production | Check if duplicate check is now inside a transaction |
 | `resolveStockLevelId()` outside transactions | workflow-validation.md §Inventory | Check if ID generation is now inside transaction |
-| `completeDelivery()` idempotent (no status check) | remaining-risks-report.md §7 | Verify current `completeDelivery` checks status before completing |
+  | `completeDelivery()` idempotent (no status check) | ✅ **Fixed** | in-transaction status re-check now throws `Only pending deliveries can be completed` for non-pending deliveries |
 | `convertToOrder()` no data continuity | workflow-validation.md §Sales | Verify current `convertToOrder` copies quotation data |
 | `createDelivery()` takes caller items | workflow-validation.md §Sales | Verify current `createDelivery` pulls from sales order |
 

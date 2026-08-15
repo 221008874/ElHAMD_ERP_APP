@@ -71,7 +71,7 @@ Firestore rules enforce the same permission model for all collections. The lack 
 | `production:approve` | ✅ | | | | | ✅ | |
 | `sales:read` | ✅ | ✅ | ✅ | | | | ✅ |
 | `sales:write` | ✅ | ✅ | | | | | ✅ |
-| `sales:approve` | ✅ | ✅¹ | | | | | ✅¹ |
+| `sales:approve` | ✅ | ✅ | | | | | ✅ |
 | `reports:read` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `reports:export` | ✅ | ✅ | | | | | |
 | `audit:read` | ✅ | ✅ | ✅ | | | | |
@@ -80,49 +80,47 @@ Firestore rules enforce the same permission model for all collections. The lack 
 | `documents:read` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `documents:write` | ✅ | ✅ | | | ✅ | ✅ | ✅ |
 
-¹ `sales:approve` is granted to Manager and Sales Rep but is **never enforced** anywhere (see below).
-
 ## Findings
 
-### 🔴 Critical: `sales:approve` is completely unenforced
+### ✅ Resolved: `sales:approve` is now enforced
 
-The permission `sales:approve` is:
+`sales:approve` is now enforced at **both** layers, mirroring `procurement:approve` / `production:approve`:
 - ✅ Defined in the `Permission` type (`roles.ts:15`)
 - ✅ Granted to Admin, Manager, and Sales Rep in the seed data
-- ❌ **Never checked** in `firestore.rules` (no `hasPerm('sales:approve')`)
-- ❌ **Never checked** in service code (no `requirePermission('sales:approve')`)
+- ✅ **Enforced in `firestore.rules`** — `sales_orders` update: the `pending → approved` transition requires `hasPerm('sales:approve')`
+- ✅ **Enforced in service code** — `SalesService.confirmSalesOrder` requires `requirePermission('sales:approve')`
 
-Compare with `procurement:approve` and `production:approve` which are fully enforced at both layers. Sales approval is a dead permission — it grants nothing.
+`confirmSalesOrder` (pending → approved + stock reservation + `approvedBy`) is the sales order approval step — the exact analog of `approveProductionOrder` / `production:approve`.
 
 ### 🔴 Critical: Audit logs cannot be written from client
 
 `firestore.rules:321`: `allow create: if false` for `audit_logs`. The comment says "written atomically by runBusinessTransaction" but `TransactionContext.ts` uses the client-side Firestore SDK. Every audit log write will fail with permission denied.
 
-### 🟡 Self-approval guard missing in service code for transfers
+### ✅ Resolved: transfer self-approval now guarded in service code
 
-`InventoryService.approveTransfer()` does not check for self-approval, though `firestore.rules` enforces `notSelfApprove('createdBy')`. The rules catch it, but the user gets a cryptic permission-denied error instead of a clean "cannot approve own request" message.
+`InventoryService.approveTransfer()` calls `requirePermission('inventory:write')`, then throws `Cannot approve your own transfer` when `transfer.createdBy === authCtx.userId` — mirroring `firestore.rules` `notSelfApprove('createdBy')` with a clean client-side error instead of a cryptic permission-denied.
 
-### 🟡 Sales orders have no status state machine
+### ✅ Resolved: sales orders now have a status state machine
 
-Unlike procurement (requisitions, POs) and production (orders) which enforce `validTransition()` checks, `sales_orders` allow any update with `sales:write`. No status-based rules.
+`sales_orders` updates are now restricted (mirroring the quotations/deliveries `validTransition()` pattern): `sales:write` can edit pending orders in place, cancel (`pending|approved → cancelled`), and drive `pending|approved → completed` via delivery completion; only the `pending → approved` confirmation requires `sales:approve`.
 
 ### ℹ️ Permissions defined but never enforced
 
 | Permission | Defined? | In Rules? | In Service? | Notes |
 |------------|----------|-----------|-------------|-------|
 | `reports:read` | ✅ | ❌ | ❌ | Granted to all 7 roles, never enforced |
-| `reports:export` | ✅ | ❌ | ❌ | Granted to Admin + Manager, never enforced |
+| `reports:export` | ✅ | ❌ | ✅ (ReportsPage) | Granted to Admin + Manager; the five export-CSV buttons in `ReportsPage.tsx` now render only with `reports:export` |
 | `settings:read` | ✅ | ❌ | ❌ | Granted to Admin + Manager, never enforced |
 | `settings:write` | ✅ | ✅ (for notifications) | ❌ | Only used for notification permission, not settings |
 
-These are harmless — they represent features not yet built — but create a false sense of security.
+These remaining two are harmless — they represent features not yet built — but create a false sense of security.
 
 ## Verdict
 
 | Assessment | Status |
 |------------|--------|
 | Service layer and firestore.rules aligned? | ✅ Yes, for the 4 services that have TypeScript checks |
-| All permissions enforced in at least one layer? | ❌ No — `sales:approve`, `reports:read`, `reports:export`, `settings:read` are not enforced anywhere |
-| Self-approval guards work? | ⚠️ Partially — production order self-approval broken (createdBy never stored) |
+| All permissions enforced in at least one layer? | ⚠️ No — `reports:read`, `settings:read` are not enforced anywhere (`sales:approve` and `reports:export` now are) |
+| Self-approval guards work? | ✅ Yes — requisitions, POs, production orders, and now transfers reject self-approval (`createdBy` stored from `ctx.userId` at creation) |
 | Audit log protection? | ❌ **Broken** — rules block client writes but service writes via client SDK |
-| Document API authenticated? | ❌ **No auth** on Vercel serverless functions |
+| Document API authenticated? | ✅ **Yes** — all 5 Vercel functions (`users/create`, `users/update-role`, `documents/upload|delete|download`) verify Firebase ID tokens via `requirePermission` (`users:write`, `documents:read`, `documents:write`); `owner` bypasses via custom claims; role assignment validated against the Firestore `roles` collection (`api/lib/roles.ts`) |

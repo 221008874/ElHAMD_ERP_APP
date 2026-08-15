@@ -123,7 +123,7 @@ export class SalesService {
   }
 
   async confirmSalesOrder(id: string): Promise<void> {
-    await AuthorizationService.requirePermission('sales:write');
+    await AuthorizationService.requirePermission('sales:approve');
 
     const order = await this.salesOrders.getById(id);
     if (!order) throw new Error('Sales order not found');
@@ -241,6 +241,12 @@ export class SalesService {
 
     await runBusinessTransaction({
       operation: async (ctx) => {
+        const deliveryRef = ctx.docRef(COLLECTIONS.DELIVERIES, id);
+        const deliverySnap = await ctx.get(deliveryRef);
+        const deliveryData = deliverySnap.data();
+        if (!deliveryData) throw new Error('Delivery not found');
+        if (deliveryData.status !== 'pending') throw new Error('Only pending deliveries can be completed');
+
         for (const item of preFetched) {
           const levelRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId);
           const snap = await ctx.get(levelRef);
@@ -274,7 +280,7 @@ export class SalesService {
           });
         }
 
-        ctx.update(ctx.docRef(COLLECTIONS.DELIVERIES, id), { status: 'completed' });
+        ctx.update(deliveryRef, { status: 'completed' });
 
         if (delivery.salesOrderId) {
           const soRef = ctx.docRef(COLLECTIONS.SALES_ORDERS, delivery.salesOrderId);

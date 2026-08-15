@@ -91,6 +91,17 @@ const salesRepRole = {
   isSystem: true,
 };
 
+const salesWriterRole = {
+  name: 'Sales Writer',
+  permissions: [
+    'products:read', 'customers:read',
+    'inventory:read',
+    'sales:read', 'sales:write',
+    'reports:read', 'documents:read',
+  ],
+  isSystem: true,
+};
+
 async function seedRoles() {
   await testEnv.clearFirestore();
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
@@ -102,6 +113,7 @@ async function seedRoles() {
       'procurement-officer-role': procurementOfficerRole,
       'production-supervisor-role': productionSupervisorRole,
       'sales-rep-role': salesRepRole,
+      'sales-writer-role': salesWriterRole,
     };
     for (const [roleId, data] of Object.entries(roles)) {
       await setDoc(doc(seedDb, 'roles', roleId), data);
@@ -649,11 +661,72 @@ describe('Status transition validation', () => {
     });
   });
 
+  describe('Sales orders', () => {
+    it('should allow pending → approved for admin (sales:approve)', async () => {
+      await setDoc(doc(adminDb(), 'sales_orders', 'so-v1'), { status: 'pending', warehouseId: 'wh-1' });
+      await assertSucceeds(updateDoc(doc(adminDb(), 'sales_orders', 'so-v1'), { status: 'approved', approvedBy: 'other-user' }));
+    });
+
+    it('should allow pending → completed (delivery completion)', async () => {
+      await setDoc(doc(adminDb(), 'sales_orders', 'so-v2'), { status: 'pending' });
+      await assertSucceeds(updateDoc(doc(adminDb(), 'sales_orders', 'so-v2'), { status: 'completed' }));
+    });
+
+    it('should allow approved → cancelled (cancel releases reserved stock)', async () => {
+      await setDoc(doc(adminDb(), 'sales_orders', 'so-v3'), { status: 'approved' });
+      await assertSucceeds(updateDoc(doc(adminDb(), 'sales_orders', 'so-v3'), { status: 'cancelled' }));
+    });
+  });
+
   describe('Deliveries', () => {
     it('should allow pending → completed', async () => {
       await setDoc(doc(adminDb(), 'deliveries', 'del-v1'), { status: 'pending' });
       await assertSucceeds(updateDoc(doc(adminDb(), 'deliveries', 'del-v1'), { status: 'completed' }));
     });
+  });
+});
+
+// ── Sales Order Approval Permission ───────────────────────────────────────────
+
+describe('Sales order approval permission', () => {
+  const adminCtx = () => testEnv.authenticatedContext('admin-user', { roleId: 'admin-role' });
+  const adminDb = () => adminCtx().firestore();
+  const clerkCtx = () => testEnv.authenticatedContext('sales-clerk', { roleId: 'sales-writer-role' });
+  const clerkDb = () => clerkCtx().firestore();
+  const repCtx = () => testEnv.authenticatedContext('sales-rep', { roleId: 'sales-rep-role' });
+  const repDb = () => repCtx().firestore();
+
+  beforeAll(async () => {
+    await seedRoles();
+  });
+
+  it('should allow creating a pending sales order with sales:write', async () => {
+    await assertSucceeds(setDoc(doc(clerkDb(), 'sales_orders', 'so-w1'), { status: 'pending' }));
+  });
+
+  it('should deny pending → approved without sales:approve', async () => {
+    await setDoc(doc(adminDb(), 'sales_orders', 'so-w2'), { status: 'pending' });
+    await assertFails(updateDoc(doc(clerkDb(), 'sales_orders', 'so-w2'), { status: 'approved' }));
+  });
+
+  it('should allow pending → approved with sales:approve', async () => {
+    await setDoc(doc(adminDb(), 'sales_orders', 'so-w5'), { status: 'pending' });
+    await assertSucceeds(updateDoc(doc(repDb(), 'sales_orders', 'so-w5'), { status: 'approved', approvedBy: 'sales-rep' }));
+  });
+
+  it('should allow same-status pending edit without sales:approve', async () => {
+    await setDoc(doc(adminDb(), 'sales_orders', 'so-w3'), { status: 'pending' });
+    await assertSucceeds(updateDoc(doc(clerkDb(), 'sales_orders', 'so-w3'), { notes: 'edited before approval' }));
+  });
+
+  it('should allow approved → cancelled with sales:write (releases stock)', async () => {
+    await setDoc(doc(adminDb(), 'sales_orders', 'so-w4'), { status: 'approved' });
+    await assertSucceeds(updateDoc(doc(clerkDb(), 'sales_orders', 'so-w4'), { status: 'cancelled' }));
+  });
+
+  it('should allow pending → completed with sales:write (delivery completion)', async () => {
+    await setDoc(doc(adminDb(), 'sales_orders', 'so-w6'), { status: 'pending' });
+    await assertSucceeds(updateDoc(doc(clerkDb(), 'sales_orders', 'so-w6'), { status: 'completed' }));
   });
 });
 

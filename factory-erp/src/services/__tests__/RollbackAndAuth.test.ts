@@ -1,5 +1,6 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { COLLECTIONS } from '../../constants/collections';
+import { AuthorizationService } from '../AuthorizationService';
 
 const mockStore = vi.hoisted(() => ({
   data: {} as Record<string, Record<string, Record<string, unknown>>>,
@@ -228,10 +229,12 @@ describe('Rollback tests — no audit entries on failure', () => {
       notes: 'Test',
     });
 
+    vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce({ ...mockAuthCtx, userId: 'user-2' });
     await inventoryService.approveTransfer(transfer.id);
 
     const auditsBefore = getAuditLogs().length;
 
+    vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce({ ...mockAuthCtx, userId: 'user-2' });
     await expect(inventoryService.approveTransfer(transfer.id))
       .rejects.toThrow('Only draft transfers can be approved');
 

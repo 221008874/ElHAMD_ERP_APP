@@ -510,7 +510,21 @@ service cloud.firestore {
     match /sales_orders/{orderId} {
       allow read: if hasPerm('sales:read');
       allow create: if hasPerm('sales:write');
-      allow update: if hasPerm('sales:write');
+
+      allow update: if hasPerm('sales:write') && (
+        // pending → approved (confirm sales order) — approval action, requires sales:approve
+        validTransition('pending', 'approved') && hasPerm('sales:approve')
+        ||
+        // can edit a pending order freely without changing its status
+        prevStatus('pending') && newStatus('pending')
+        ||
+        // cancel (pending or approved) — releases reserved stock if approved
+        validTransition('pending', 'cancelled') || validTransition('approved', 'cancelled')
+        ||
+        // pending|approved → completed (driven by delivery completion)
+        validTransition('pending', 'completed') || validTransition('approved', 'completed')
+      );
+
       allow delete: if false;
     }
 

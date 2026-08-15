@@ -208,6 +208,5 @@ All 4 critical blockers identified in Sprint 4 have been resolved:
 **Remaining pre-existing issues** (not blockers — known from Sprint 2.5):
 - `npm run build` has pre-existing TS errors (parameter properties with `erasableSyntaxOnly`, test file type mismatches)
 - `production.endDate` not set on completion
-- `sales:approve` permission is defined in rules but unenforced in service layer
 - No CI/CD pipeline configured
 - GITHUB_* env vars not set for document features

@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ServiceAccount } from 'firebase-admin/app';
-import { requirePermission } from '../lib/auth.js';
+import { requirePermission, type AuthResult } from '../lib/auth.js';
+import { evaluateRoleAssignment } from '../lib/roles.js';
 
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -17,11 +18,9 @@ function respond(res: ServerResponse, status: number, data: unknown): void {
   res.end(JSON.stringify(data));
 }
 
-// 'owner' is intentionally NOT assignable here — it can only be granted via the
-// Admin SDK bootstrap script (scripts/bootstrap-owner.ts). Assigning 'admin'
-// requires the elevated 'roles:write' permission.
-const ALLOWED_ROLES = ['admin', 'manager', 'operator', 'viewer'];
-const ELEVATED_ROLES = ['admin'];
+// Role assignment is validated against the Firestore `roles` collection (the
+// single source of truth). 'owner' is bootstrap-only; elevated roles need
+// 'roles:write'. See api/lib/roles.ts.
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method !== 'POST') {
@@ -29,8 +28,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
+  let auth: AuthResult;
   try {
-    await requirePermission(req, 'users:write');
+    auth = await requirePermission(req, 'users:write');
   } catch (err: unknown) {
     const status = err instanceof Error && err.message.startsWith('Forbidden') ? 403 : 401;
     respond(res, status, { error: 'Unauthorized' });
@@ -56,18 +56,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  if (!ALLOWED_ROLES.includes(body.roleId)) {
-    respond(res, 400, { error: 'Invalid role' });
+  const roleCheck = await evaluateRoleAssignment(body.roleId, auth);
+  if (!roleCheck.ok) {
+    respond(res, roleCheck.status!, { error: roleCheck.error! });
     return;
-  }
-
-  if (ELEVATED_ROLES.includes(body.roleId)) {
-    try {
-      await requirePermission(req, 'roles:write');
-    } catch {
-      respond(res, 403, { error: 'Insufficient permissions to assign this role' });
-      return;
-    }
   }
 
   try {

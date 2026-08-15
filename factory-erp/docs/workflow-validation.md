@@ -45,7 +45,7 @@ Requisitions stay at `approved` after PO creation. No way to tell if the requisi
 |------|--------|--------|-------|
 | Adjust stock | `createAdjustment()` | ✅ Works | Calculates delta, creates movement, atomic |
 | Create transfer | `createTransfer()` | ✅ Works | draft status |
-| Approve transfer | `approveTransfer()` | ✅ Works | draft → approved |
+| Approve transfer | `approveTransfer()` | ✅ Works | draft → approved; self-approval blocked |
 | Complete transfer | `completeTransfer()` | ✅ Works | Decrements source, increments destination, 2 movements |
 | Cancel transfer | `cancelTransfer()` | ✅ Works | |
 
@@ -119,11 +119,11 @@ Materials are only decremented at `completeProduction`. If stock runs out betwee
 | Create quotation | `createQuotation()` | ✅ Works | draft status |
 | Convert to order | `convertToOrder()` | ⚠️ Bug | Creates order + updates quotation draft→approved |
 | Create delivery | `createDelivery()` | ✅ Works | pending status |
-| Complete delivery | `completeDelivery()` | 🔴 **Bug** | Does NOT decrement inventory |
+| Complete delivery | `completeDelivery()` | ✅ Works | pending → completed; decrements stock, writes out movements, auto-completes linked order; rejects non-pending deliveries |
 
-### 🔴 Bug: `completeDelivery()` does not update inventory
+### ✅ Resolved: `completeDelivery()` updates inventory and validates status
 
-**File**: `SalesService.ts:124-143` — only sets delivery status to `completed`. No call to `InventoryTransactionService.ensureAndUpdateStock()` or `createMovement()`. Delivered goods remain in stock forever, making inventory perpetually overstated.
+**File**: `SalesService.ts` — resolves stock level IDs per item, checks sufficient stock, decrements `quantity`/`availableQuantity`, writes `out` movement records (`referenceType: delivery`), auto-completes the linked sales order when `pending`/`approved`, and re-checks the delivery status inside the business transaction so a double-complete is rejected (`Only pending deliveries can be completed`).
 
 ### 🔴 Missing: No data continuity between stages
 
