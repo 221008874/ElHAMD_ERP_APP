@@ -1,0 +1,193 @@
+import { useState } from 'react';
+import { FormDialog } from '../../../components/feedback/FormDialog';
+import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
+import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import {
+  useRevisionsByBom,
+  useCreateBomRevision,
+  useApproveBomRevision,
+  useSupersedeBomRevision,
+} from '../hooks/useProduction';
+import type { Bom } from '../../../types/firebase/boms';
+
+interface BomRevisionsDialogProps {
+  bom: Bom | null;
+  onOpenChange: (open: boolean) => void;
+  canWrite?: boolean;
+}
+
+export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomRevisionsDialogProps) {
+  const open = !!bom;
+  const { data: revisions = [], isLoading } = useRevisionsByBom(bom?.id ?? null);
+
+  const [version, setVersion] = useState('');
+  const [reason, setReason] = useState('');
+  const [approveId, setApproveId] = useState<string | null>(null);
+  const [supersedeId, setSupersedeId] = useState<string | null>(null);
+
+  const createMutation = useCreateBomRevision();
+  const approveMutation = useApproveBomRevision();
+  const supersedeMutation = useSupersedeBomRevision();
+
+  const resetForm = () => {
+    setVersion('');
+    setReason('');
+  };
+
+  const handleCreate = async () => {
+    if (!bom) return;
+    if (!version.trim() || !reason.trim()) return;
+    await createMutation.mutateAsync({
+      bomId: bom.id,
+      version: version.trim(),
+      items: bom.items,
+      totalCost: bom.totalCost,
+      changeReason: reason.trim(),
+    });
+    resetForm();
+  };
+
+  return (
+    <>
+      <FormDialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) {
+            onOpenChange(false);
+            resetForm();
+          }
+        }}
+        title="مراجعات قائمة المواد"
+        description={bom ? `${bom.name} — الإصدار الحالي ${bom.version}` : undefined}
+        size="lg"
+        error={
+          createMutation.isError
+            ? createMutation.error instanceof Error
+              ? createMutation.error.message
+              : 'فشل إنشاء المراجعة.'
+            : undefined
+        }
+      >
+        {isLoading ? (
+          <div className="flex items-center justify-center py-8">
+            <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="rounded-md border">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b bg-muted/30 text-start text-muted-foreground">
+                    <th className="px-4 py-2 text-start">المراجعة</th>
+                    <th className="px-4 py-2 text-start">الإصدار</th>
+                    <th className="px-4 py-2 text-start">سبب التغيير</th>
+                    <th className="px-4 py-2 text-start">بواسطة</th>
+                    <th className="px-4 py-2 text-start">الحالة</th>
+                    {canWrite && <th className="px-4 py-2 text-start">إجراءات</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {revisions.length === 0 && (
+                    <tr>
+                      <td colSpan={canWrite ? 6 : 5} className="px-4 py-6 text-center text-muted-foreground">
+                        لا توجد مراجعات بعد.
+                      </td>
+                    </tr>
+                  )}
+                  {revisions.map((rev) => (
+                    <tr key={rev.id} className="border-b last:border-0">
+                      <td className="px-4 py-2">v{rev.revisionNumber}</td>
+                      <td className="px-4 py-2">{rev.version}</td>
+                      <td className="px-4 py-2">{rev.changeReason}</td>
+                      <td className="px-4 py-2">{rev.changedByName ?? rev.changedBy}</td>
+                      <td className="px-4 py-2">
+                        <StatusBadge status={rev.status} />
+                      </td>
+                      {canWrite && (
+                        <td className="px-4 py-2">
+                          <div className="flex gap-2">
+                            {rev.status === 'draft' && (
+                              <>
+                                <button
+                                  onClick={() => setApproveId(rev.id)}
+                                  className="text-xs text-green-700 hover:underline dark:text-green-400"
+                                >
+                                  اعتماد
+                                </button>
+                                <button
+                                  onClick={() => setSupersedeId(rev.id)}
+                                  className="text-xs text-muted-foreground hover:underline"
+                                >
+                                  إلغاء
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {canWrite && (
+              <div className="space-y-3 rounded-md border border-dashed p-4">
+                <p className="text-sm font-medium">إنشاء مراجعة جديدة</p>
+                <div className="grid gap-3 sm:grid-cols-[120px_1fr]">
+                  <input
+                    value={version}
+                    onChange={(e) => setVersion(e.target.value)}
+                    placeholder="الإصدار (مثال: 2.0)"
+                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                  <input
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    placeholder="سبب التغيير"
+                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                </div>
+                <button
+                  onClick={handleCreate}
+                  disabled={createMutation.isPending || !version.trim() || !reason.trim()}
+                  className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-md shadow-primary/25 ring-offset-background transition-all hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                >
+                  {createMutation.isPending ? 'جاري الإنشاء...' : 'إنشاء المراجعة'}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </FormDialog>
+
+      <ConfirmDialog
+        open={!!approveId}
+        title="اعتماد المراجعة"
+        description="هل أنت متأكد من اعتماد هذه المراجعة؟ ستكون معتمدة رسمياً."
+        onConfirm={async () => {
+          if (approveId) await approveMutation.mutateAsync(approveId);
+          setApproveId(null);
+        }}
+        onOpenChange={(next) => {
+          if (!next) setApproveId(null);
+        }}
+        isLoading={approveMutation.isPending}
+      />
+      <ConfirmDialog
+        open={!!supersedeId}
+        title="إلغاء المراجعة"
+        description="هل أنت متأكد من إلغاء هذه المراجعة؟"
+        variant="destructive"
+        onConfirm={async () => {
+          if (supersedeId) await supersedeMutation.mutateAsync(supersedeId);
+          setSupersedeId(null);
+        }}
+        onOpenChange={(next) => {
+          if (!next) setSupersedeId(null);
+        }}
+        isLoading={supersedeMutation.isPending}
+      />
+    </>
+  );
+}

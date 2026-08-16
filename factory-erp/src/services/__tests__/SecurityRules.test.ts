@@ -102,6 +102,18 @@ const salesWriterRole = {
   isSystem: true,
 };
 
+const assetManagerRole = {
+  name: 'Asset Manager',
+  permissions: ['assets:read', 'assets:write'],
+  isSystem: true,
+};
+
+const settingsReaderRole = {
+  name: 'Settings Reader',
+  permissions: ['settings:read'],
+  isSystem: true,
+};
+
 async function seedRoles() {
   await testEnv.clearFirestore();
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
@@ -114,6 +126,8 @@ async function seedRoles() {
       'production-supervisor-role': productionSupervisorRole,
       'sales-rep-role': salesRepRole,
       'sales-writer-role': salesWriterRole,
+      'asset-manager-role': assetManagerRole,
+      'settings-reader-role': settingsReaderRole,
     };
     for (const [roleId, data] of Object.entries(roles)) {
       await setDoc(doc(seedDb, 'roles', roleId), data);
@@ -127,7 +141,7 @@ beforeAll(async () => {
 
   testEnv = await initializeTestEnvironment({
     projectId: PROJECT_ID,
-    firestore: { rules },
+    firestore: { rules, host: '127.0.0.1', port: 8081 },
   });
 });
 
@@ -900,5 +914,84 @@ describe('Audit log anti-forgery', () => {
 
   it('should allow writing an audit log as the authenticated user', async () => {
     await assertSucceeds(setDoc(doc(adminDb(), 'audit_logs', 'own-log'), { action: 'x', resource: 'x', resourceId: '1', userId: 'admin-user', timestamp: new Date() }));
+  });
+});
+
+// ── General Settings (singleton: settings/general) ────────────────────────────
+
+describe('General settings rules', () => {
+  const adminCtx = () => testEnv.authenticatedContext('admin-user', { roleId: 'admin-role' });
+  const adminDb = () => adminCtx().firestore();
+  const readerCtx = () => testEnv.authenticatedContext('settings-reader', { roleId: 'settings-reader-role' });
+  const readerDb = () => readerCtx().firestore();
+
+  beforeAll(async () => {
+    await seedRoles();
+  });
+
+  it('should allow admin to create settings/general', async () => {
+    await assertSucceeds(setDoc(doc(adminDb(), 'settings', 'general'), { companyName: 'ELHAMD ERP', currency: 'EGP' }));
+  });
+
+  it('should allow admin to read and update settings/general', async () => {
+    const snap = await getDoc(doc(adminDb(), 'settings', 'general'));
+    expect(snap.data()?.companyName).toBe('ELHAMD ERP');
+    await assertSucceeds(updateDoc(doc(adminDb(), 'settings', 'general'), { currency: 'USD' }));
+  });
+
+  it('should deny admin deleting settings', async () => {
+    await assertFails(deleteDoc(doc(adminDb(), 'settings', 'general')));
+  });
+
+  it('should allow settings:read-only user to read settings', async () => {
+    const snap = await getDoc(doc(readerDb(), 'settings', 'general'));
+    expect(snap.data()?.currency).toBe('USD');
+  });
+
+  it('should deny settings:read-only user from creating settings', async () => {
+    await assertFails(setDoc(doc(readerDb(), 'settings', 'other'), { companyName: 'X' }));
+  });
+
+  it('should deny a role without settings:read from reading settings', async () => {
+    const viewerDb = testEnv.authenticatedContext('viewer-user', { roleId: 'viewer-role' }).firestore();
+    await assertFails(getDoc(doc(viewerDb, 'settings', 'general')));
+  });
+});
+
+// ── Spare Part Usage ──────────────────────────────────────────────────────────
+
+describe('Spare part usage rules', () => {
+  const assetCtx = () => testEnv.authenticatedContext('asset-manager', { roleId: 'asset-manager-role' });
+  const assetDb = () => assetCtx().firestore();
+
+  beforeAll(async () => {
+    await seedRoles();
+  });
+
+  it('should allow asset:write role to create spare_part_usage', async () => {
+    await assertSucceeds(setDoc(doc(assetDb(), 'spare_part_usage', 'usage-1'), { workOrderId: 'wo-1', sparePartId: 'sp-1', quantity: 2 }));
+  });
+
+  it('should allow asset:read role to read spare_part_usage', async () => {
+    const snap = await getDoc(doc(assetDb(), 'spare_part_usage', 'usage-1'));
+    expect(snap.data()?.quantity).toBe(2);
+  });
+
+  it('should deny update of spare_part_usage (append-only)', async () => {
+    await assertFails(updateDoc(doc(assetDb(), 'spare_part_usage', 'usage-1'), { quantity: 5 }));
+  });
+
+  it('should deny delete of spare_part_usage', async () => {
+    await assertFails(deleteDoc(doc(assetDb(), 'spare_part_usage', 'usage-1')));
+  });
+
+  it('should deny creation without assets:write', async () => {
+    const viewerDb = testEnv.authenticatedContext('viewer-user', { roleId: 'viewer-role' }).firestore();
+    await assertFails(setDoc(doc(viewerDb, 'spare_part_usage', 'usage-2'), { workOrderId: 'wo-1', sparePartId: 'sp-1', quantity: 1 }));
+  });
+
+  it('should deny reading spare_part_usage without assets:read', async () => {
+    const viewerDb = testEnv.authenticatedContext('viewer-user', { roleId: 'viewer-role' }).firestore();
+    await assertFails(getDoc(doc(viewerDb, 'spare_part_usage', 'usage-1')));
   });
 });

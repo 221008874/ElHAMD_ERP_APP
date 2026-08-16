@@ -186,24 +186,81 @@ vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
 const { InventoryService } = await import('../InventoryService');
 
-function seedStockLevel(productId: string, warehouseId: string, quantity: number, opts?: { productName?: string; productCode?: string }) {
+function seedStockLevel(productId: string, warehouseId: string, quantity: number, opts?: { productName?: string; productCode?: string; reservedQuantity?: number; omitAvailable?: boolean }) {
   const col = COLLECTIONS.STOCK_LEVELS;
   if (!mockStore.data[col]) mockStore.data[col] = {};
   const id = 'seed-' + (++mockStore.docCounter);
-  mockStore.data[col][id] = {
+  const entry: Record<string, unknown> = {
     id,
     productId,
     warehouseId,
     productName: opts?.productName ?? 'Test Product',
     productCode: opts?.productCode ?? 'TP-001',
     quantity,
-    reservedQuantity: 0,
-    availableQuantity: quantity,
+    reservedQuantity: opts?.reservedQuantity ?? 0,
     minimumStockLevel: 5,
     createdAt: mockTimestamp,
     updatedAt: mockTimestamp,
   };
+  if (!opts?.omitAvailable) entry.availableQuantity = quantity - (opts?.reservedQuantity ?? 0);
+  mockStore.data[col][id] = entry;
   return mockStore.data[col][id];
+}
+
+function seedMovement(opts: {
+  productId: string;
+  warehouseId: string;
+  movementType: 'in' | 'out';
+  quantity: number;
+  referenceType: string;
+  referenceId: string;
+  notes?: string;
+  createdBy?: string;
+}) {
+  const col = COLLECTIONS.STOCK_MOVEMENTS;
+  if (!mockStore.data[col]) mockStore.data[col] = {};
+  const id = 'seed-mv-' + (++mockStore.docCounter);
+  const entry: Record<string, unknown> = {
+    id,
+    productId: opts.productId,
+    warehouseId: opts.warehouseId,
+    movementType: opts.movementType,
+    quantity: opts.quantity,
+    referenceType: opts.referenceType,
+    referenceId: opts.referenceId,
+    notes: opts.notes ?? '',
+    createdBy: opts.createdBy ?? 'user-1',
+    createdAt: mockTimestamp,
+    updatedAt: mockTimestamp,
+  };
+  mockStore.data[col][id] = entry;
+  return entry;
+}
+
+function seedTransfer(opts: {
+  sourceWarehouseId: string;
+  destinationWarehouseId: string;
+  items: Array<{ productId: string; productName: string; quantity: number }>;
+  status: 'draft' | 'approved' | 'completed' | 'cancelled';
+  notes?: string;
+  createdBy?: string;
+}) {
+  const col = COLLECTIONS.STOCK_TRANSFERS;
+  if (!mockStore.data[col]) mockStore.data[col] = {};
+  const id = 'seed-tf-' + (++mockStore.docCounter);
+  const entry: Record<string, unknown> = {
+    id,
+    sourceWarehouseId: opts.sourceWarehouseId,
+    destinationWarehouseId: opts.destinationWarehouseId,
+    items: opts.items,
+    status: opts.status,
+    notes: opts.notes ?? '',
+    createdBy: opts.createdBy ?? 'user-1',
+    createdAt: mockTimestamp,
+    updatedAt: mockTimestamp,
+  };
+  mockStore.data[col][id] = entry;
+  return entry;
 }
 
 function getAuditLogs(): Record<string, unknown>[] {
@@ -224,7 +281,9 @@ describe('InventoryService', () => {
   });
 
   describe('Create Stock Movement (IN)', () => {
-    it('should create an IN movement record with atomic audit', async () => {
+    it('should create an IN movement record, update stock level, and audit atomically', async () => {
+      seedStockLevel('prod-1', 'wh-1', 10);
+
       await service.createMovement({
         productId: 'prod-1',
         warehouseId: 'wh-1',
@@ -241,14 +300,39 @@ describe('InventoryService', () => {
       expect(movements[0]!.quantity).toBe(5);
       expect(movements[0]!.createdBy).toBe('user-1');
 
+      const levels = await service.stockLevels.getAll();
+      const level = levels.find((l) => l.productId === 'prod-1' && l.warehouseId === 'wh-1');
+      expect(level).toBeDefined();
+      expect(level!.quantity).toBe(15);
+      expect(level!.availableQuantity).toBe(15);
+
       const audits = getAuditLogs();
       expect(audits).toHaveLength(1);
       expect(audits[0]!.action).toBe('CREATE_MOVEMENT');
     });
+
+    it('should create a stock level when the movement references a new product/warehouse', async () => {
+      await service.createMovement({
+        productId: 'prod-1',
+        warehouseId: 'wh-1',
+        movementType: 'in',
+        quantity: 5,
+        referenceType: 'purchase_order',
+        referenceId: 'PO-001',
+        notes: 'Received goods',
+      });
+
+      const levels = await service.stockLevels.getAll();
+      expect(levels).toHaveLength(1);
+      expect(levels[0]!.quantity).toBe(5);
+      expect(levels[0]!.availableQuantity).toBe(5);
+    });
   });
 
   describe('Create Stock Movement (OUT)', () => {
-    it('should create an OUT movement record with atomic audit', async () => {
+    it('should create an OUT movement record, decrement stock level, and audit atomically', async () => {
+      seedStockLevel('prod-2', 'wh-1', 10);
+
       await service.createMovement({
         productId: 'prod-2',
         warehouseId: 'wh-1',
@@ -263,6 +347,12 @@ describe('InventoryService', () => {
       expect(movements).toHaveLength(1);
       expect(movements[0]!.movementType).toBe('out');
       expect(movements[0]!.quantity).toBe(-3);
+
+      const levels = await service.stockLevels.getAll();
+      const level = levels.find((l) => l.productId === 'prod-2' && l.warehouseId === 'wh-1');
+      expect(level).toBeDefined();
+      expect(level!.quantity).toBe(7);
+      expect(level!.availableQuantity).toBe(7);
 
       const audits = getAuditLogs();
       expect(audits).toHaveLength(1);
@@ -357,6 +447,149 @@ describe('InventoryService', () => {
 
       const audits = getAuditLogs();
       expect(audits.filter((a) => a.action === 'STOCK_ADJUSTED')).toHaveLength(1);
+    });
+
+    it('should reject adjusting below reserved stock', async () => {
+      seedStockLevel('prod-5', 'wh-1', 10, { reservedQuantity: 4 });
+
+      await expect(
+        service.createAdjustment('prod-5', 'wh-1', 3, 'COUNT_CORRECTION', 'Trying to dip below reserved'),
+      ).rejects.toThrow('Cannot adjust below reserved stock: 4 units are reserved, new quantity 3');
+
+      const levels = await service.stockLevels.getAll();
+      const level = levels.find((l) => l.productId === 'prod-5' && l.warehouseId === 'wh-1');
+      expect(level!.quantity).toBe(10);
+      expect(level!.availableQuantity).toBe(6);
+      expect(getAuditLogs()).toHaveLength(0);
+    });
+
+    it('should allow adjusting down to the reserved boundary', async () => {
+      seedStockLevel('prod-6', 'wh-1', 10, { reservedQuantity: 4 });
+
+      await service.createAdjustment('prod-6', 'wh-1', 4, 'COUNT_CORRECTION', 'Down to exactly the reserved amount');
+
+      const levels = await service.stockLevels.getAll();
+      const level = levels.find((l) => l.productId === 'prod-6' && l.warehouseId === 'wh-1');
+      expect(level!.quantity).toBe(4);
+      expect(level!.availableQuantity).toBe(0);
+    });
+
+    it('should reconstruct availableQuantity for legacy seed docs that lack the field', async () => {
+      seedStockLevel('prod-7', 'wh-1', 10, { omitAvailable: true, reservedQuantity: 3 });
+
+      await service.createAdjustment('prod-7', 'wh-1', 20, 'COUNT_CORRECTION', 'Legacy doc, no available field');
+
+      const levels = await service.stockLevels.getAll();
+      const level = levels.find((l) => l.productId === 'prod-7' && l.warehouseId === 'wh-1');
+      expect(level!.quantity).toBe(20);
+      expect(level!.availableQuantity).toBe(17);
+      expect(Number.isFinite(level!.availableQuantity)).toBe(true);
+    });
+  });
+
+  describe('Set Minimum Stock Level', () => {
+    it('should update minimumStockLevel with an atomic audit', async () => {
+      const seeded = seedStockLevel('prod-8', 'wh-1', 10);
+
+      await service.setMinimumStockLevel(seeded.id, 25);
+
+      const level = await service.stockLevels.getById(seeded.id);
+      expect(level!.minimumStockLevel).toBe(25);
+
+      const audits = getAuditLogs();
+      expect(audits).toHaveLength(1);
+      expect(audits[0]!.action).toBe('STOCK_MINIMUM_UPDATED');
+    });
+
+    it('should reject a negative minimum', async () => {
+      const seeded = seedStockLevel('prod-8', 'wh-1', 10);
+
+      await expect(service.setMinimumStockLevel(seeded.id, -5)).rejects.toThrow(
+        'Minimum stock level must be a non-negative number',
+      );
+
+      const level = await service.stockLevels.getById(seeded.id);
+      expect(level!.minimumStockLevel).toBe(5);
+      expect(getAuditLogs()).toHaveLength(0);
+    });
+
+    it('should reject updating a missing stock level', async () => {
+      await expect(service.setMinimumStockLevel('missing-id', 10)).rejects.toThrow('Stock level not found');
+      expect(getAuditLogs()).toHaveLength(0);
+    });
+  });
+
+  describe('List Stock Levels', () => {
+    it('should return only low-stock levels when lowStockOnly is set', async () => {
+      seedStockLevel('prod-9', 'wh-1', 5, { productName: 'Low Product' });
+      seedStockLevel('prod-10', 'wh-1', 100, { productName: 'Healthy Product' });
+      seedStockLevel('prod-11', 'wh-1', 4, { productName: 'Borderline Product' });
+
+      const low = await service.listStockLevels({ lowStockOnly: true });
+
+      expect(low.data).toHaveLength(2);
+      expect(low.data.map((l) => l.productName).sort()).toEqual(['Borderline Product', 'Low Product']);
+      expect(low.hasMore).toBe(false);
+    });
+
+    it('should honor search and warehouse filters within the low-stock view', async () => {
+      seedStockLevel('prod-9', 'wh-1', 5, { productName: 'Low Product' });
+      seedStockLevel('prod-9', 'wh-2', 5, { productName: 'Low Product' });
+
+      const low = await service.listStockLevels({ lowStockOnly: true, warehouseId: 'wh-2', search: 'low' });
+
+      expect(low.data).toHaveLength(1);
+      expect(low.data[0]!.warehouseId).toBe('wh-2');
+    });
+  });
+
+  describe('List Stock Movements (search)', () => {
+    it('should filter movements by search term across reference id and notes', async () => {
+      seedMovement({ productId: 'prod-a', warehouseId: 'wh-1', movementType: 'in', quantity: 5, referenceType: 'purchase_order', referenceId: 'PO-001', notes: 'Received goods' });
+      seedMovement({ productId: 'prod-b', warehouseId: 'wh-2', movementType: 'out', quantity: -2, referenceType: 'sales_order', referenceId: 'SO-001', notes: 'Shipped to customer' });
+      seedMovement({ productId: 'prod-c', warehouseId: 'wh-3', movementType: 'in', quantity: 3, referenceType: 'adjustment', referenceId: 'ADJ-001', notes: 'Manual count correction' });
+
+      const res = await service.listMovements({ search: 'SO-001' });
+      expect(res.data).toHaveLength(1);
+      expect(res.data[0]!.referenceId).toBe('SO-001');
+      expect(res.hasMore).toBe(false);
+    });
+
+    it('should combine search with the movement type filter', async () => {
+      seedMovement({ productId: 'prod-a', warehouseId: 'wh-1', movementType: 'in', quantity: 5, referenceType: 'purchase_order', referenceId: 'PO-001' });
+      seedMovement({ productId: 'prod-b', warehouseId: 'wh-1', movementType: 'out', quantity: -2, referenceType: 'purchase_order', referenceId: 'PO-002' });
+
+      const res = await service.listMovements({ search: 'wh-1', movementType: 'out' });
+      expect(res.data).toHaveLength(1);
+      expect(res.data[0]!.movementType).toBe('out');
+    });
+
+    it('should be case-insensitive', async () => {
+      seedMovement({ productId: 'prod-a', warehouseId: 'wh-1', movementType: 'in', quantity: 5, referenceType: 'purchase_order', referenceId: 'PO-001', notes: 'Received Goods' });
+
+      const res = await service.listMovements({ search: 'goods' });
+      expect(res.data).toHaveLength(1);
+    });
+  });
+
+  describe('List Transfers (search)', () => {
+    it('should filter transfers by search term across items and createdBy', async () => {
+      seedTransfer({ sourceWarehouseId: 'wh-src', destinationWarehouseId: 'wh-dst', items: [{ productId: 'prod-a', productName: 'Widget', quantity: 5 }], status: 'draft', createdBy: 'user-1' });
+      seedTransfer({ sourceWarehouseId: 'wh-src', destinationWarehouseId: 'wh-dst', items: [{ productId: 'prod-b', productName: 'Gadget', quantity: 3 }], status: 'approved', createdBy: 'user-2' });
+
+      const res = await service.listTransfers({ search: 'Gadget' });
+      expect(res.data).toHaveLength(1);
+      expect(res.data[0]!.items[0]!.productName).toBe('Gadget');
+      expect(res.hasMore).toBe(false);
+    });
+
+    it('should combine transfer search with the status filter', async () => {
+      seedTransfer({ sourceWarehouseId: 'wh-src', destinationWarehouseId: 'wh-dst', items: [{ productId: 'prod-a', productName: 'Widget', quantity: 5 }], status: 'draft', createdBy: 'user-1' });
+      seedTransfer({ sourceWarehouseId: 'wh-src', destinationWarehouseId: 'wh-dst', items: [{ productId: 'prod-a', productName: 'Widget', quantity: 5 }], status: 'approved', createdBy: 'user-1' });
+
+      const res = await service.listTransfers({ search: 'user-1', status: 'approved' });
+      expect(res.data).toHaveLength(1);
+      expect(res.data[0]!.status).toBe('approved');
     });
   });
 });

@@ -22,3 +22,22 @@ export const changePasswordSchema = z.object({
 });
 
 export type ChangePasswordFormData = z.infer<typeof changePasswordSchema>;
+
+const optionalString = z.string().trim().optional().or(z.literal(''));
+
+export const generalSettingsSchema = z.object({
+  companyName: z.string().min(2, 'يجب إدخال اسم الشركة'),
+  companyNameEn: optionalString,
+  taxId: optionalString,
+  currency: z.string().min(3, 'رمز العملة مطلوب (مثل SAR)').max(5),
+  defaultWarehouseId: optionalString,
+  lowStockThreshold: z.number().min(0).max(100).optional(),
+  contactEmail: optionalString,
+  contactPhone: optionalString,
+  address: optionalString,
+  fiscalYear: optionalString,
+  allowNegativeStock: z.boolean().optional(),
+  expiryAlertDays: z.number().min(0).max(365).optional(),
+});
+
+export type GeneralSettingsFormData = z.infer<typeof generalSettingsSchema>;

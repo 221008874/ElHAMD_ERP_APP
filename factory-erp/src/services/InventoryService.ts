@@ -26,8 +26,19 @@ export interface MovementFilters {
   movementType?: InventoryMovementType;
   fromDate?: Date;
   toDate?: Date;
+  search?: string;
   pageSize?: number;
   cursor?: unknown;
+}
+
+function tsMillis(value: unknown): number {
+  if (value && typeof value === 'object') {
+    const o = value as { toMillis?: () => number; getTime?: () => number; seconds?: number };
+    if (typeof o.toMillis === 'function') return o.toMillis();
+    if (typeof o.getTime === 'function') return o.getTime();
+    if (typeof o.seconds === 'number') return o.seconds * 1000;
+  }
+  return 0;
 }
 
 export class InventoryService {
@@ -103,6 +114,29 @@ export class InventoryService {
     };
   }
 
+  async setMinimumStockLevel(id: string, minimum: number): Promise<void> {
+    await AuthorizationService.requirePermission('inventory:write');
+
+    if (!Number.isFinite(minimum) || minimum < 0) {
+      throw new Error('Minimum stock level must be a non-negative number');
+    }
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.STOCK_LEVELS, id);
+        const snap = await ctx.get(ref);
+        if (!snap.data()) throw new Error('Stock level not found');
+        ctx.update(ref, { minimumStockLevel: minimum });
+      },
+      audit: {
+        action: 'STOCK_MINIMUM_UPDATED',
+        resource: COLLECTIONS.STOCK_LEVELS,
+        resourceId: id,
+        metadata: { minimum },
+      },
+    });
+  }
+
   async listStockLevels(options?: {
     search?: string;
     cursor?: unknown;
@@ -110,6 +144,25 @@ export class InventoryService {
     warehouseId?: string;
     lowStockOnly?: boolean;
   }): Promise<PaginatedResult<StockLevel>> {
+    // Firestore cannot express `quantity <= minimumStockLevel` as a query
+    // (inequality across two fields), so the low-stock view filters client-side.
+    if (options?.lowStockOnly) {
+      const search = options.search?.trim().toLowerCase();
+      let result = (await this.stockLevels.getAll()).filter((s) => s.quantity <= s.minimumStockLevel);
+      if (options.warehouseId) {
+        result = result.filter((s) => s.warehouseId === options.warehouseId);
+      }
+      if (search) {
+        result = result.filter(
+          (s) =>
+            (s.productName ?? '').toLowerCase().includes(search) ||
+            (s.productCode ?? '').toLowerCase().includes(search) ||
+            s.productId.toLowerCase().includes(search),
+        );
+      }
+      return { data: result, hasMore: false };
+    }
+
     const constraints: QueryConstraint[] = [];
     if (options?.warehouseId) {
       constraints.push(where('warehouseId', '==', options.warehouseId));
@@ -131,8 +184,18 @@ export class InventoryService {
   async createMovement(data: StockMovementCreate): Promise<StockMovement> {
     await AuthorizationService.requirePermission('inventory:write');
 
-    return runBusinessBatch({
+    const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(data.productId, data.warehouseId);
+
+    return runBusinessTransaction({
       operation: async (ctx) => {
+        // A manual movement must affect stock, otherwise the ledger records
+        // activity the stock levels never reflect. The movement's signed
+        // quantity (negative for out/transfer_out) is applied to the level.
+        await InventoryTransactionService.ensureAndUpdateStock(
+          ctx, stockLevelId, data.productId, data.warehouseId,
+          data.quantity,
+        );
+
         const ref = doc(ctx.collectionRef(COLLECTIONS.STOCK_MOVEMENTS));
         const docData = {
           ...data,
@@ -163,6 +226,23 @@ export class InventoryService {
     if (filters.movementType) {
       constraints.push(where('movementType', '==', filters.movementType));
     }
+
+    if (filters.search?.trim()) {
+      const term = filters.search.trim().toLowerCase();
+      const all = await this.stockMovements.getAll();
+      const matched = all.filter((m) => {
+        if (filters.productId && m.productId !== filters.productId) return false;
+        if (filters.warehouseId && m.warehouseId !== filters.warehouseId) return false;
+        if (filters.movementType && m.movementType !== filters.movementType) return false;
+        const haystack = [m.referenceId, m.referenceType, m.productId, m.warehouseId, m.notes, m.createdBy]
+          .join(' ')
+          .toLowerCase();
+        return haystack.includes(term);
+      });
+      matched.sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt));
+      return { data: matched.slice(0, filters.pageSize ?? 20), hasMore: false };
+    }
+
     return this.stockMovements.queryPaginated({
       constraints,
       orderByField: 'createdAt',
@@ -327,11 +407,30 @@ export class InventoryService {
     cursor?: unknown;
     pageSize?: number;
     status?: TransferStatus;
+    search?: string;
   }): Promise<PaginatedResult<StockTransfer>> {
     const constraints: QueryConstraint[] = [];
     if (options?.status) {
       constraints.push(where('status', '==', options.status));
     }
+
+    if (options?.search?.trim()) {
+      const term = options.search.trim().toLowerCase();
+      const all = await this.stockTransfers.getAll();
+      const matched = all.filter((t) => {
+        if (options?.status && t.status !== options.status) return false;
+        const itemsText = (t.items ?? [])
+          .map((i) => `${i.productName ?? ''} ${i.productId ?? ''}`)
+          .join(' ');
+        const haystack = [t.createdBy, t.notes, t.sourceWarehouseId, t.destinationWarehouseId, t.status, itemsText]
+          .join(' ')
+          .toLowerCase();
+        return haystack.includes(term);
+      });
+      matched.sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt));
+      return { data: matched.slice(0, options?.pageSize ?? 20), hasMore: false };
+    }
+
     return this.stockTransfers.queryPaginated({
       constraints,
       orderByField: 'createdAt',
@@ -375,9 +474,21 @@ export class InventoryService {
             minimumStockLevel: 0,
           });
         } else {
+          const reservedQuantity = (data.reservedQuantity as number) || 0;
+          if (newQuantity < reservedQuantity) {
+            throw new Error(
+              `Cannot adjust below reserved stock: ${reservedQuantity} units are reserved, new quantity ${newQuantity}`,
+            );
+          }
+          // Seed docs predate availableQuantity; reconstruct it from quantity - reserved
+          // rather than letting the update write NaN.
+          const oldAvailable =
+            typeof data.availableQuantity === 'number' && Number.isFinite(data.availableQuantity)
+              ? (data.availableQuantity as number)
+              : oldQuantity - reservedQuantity;
           ctx.update(ref, {
             quantity: newQuantity,
-            availableQuantity: (data.availableQuantity as number) + delta,
+            availableQuantity: oldAvailable + delta,
           });
         }
 

@@ -14,10 +14,29 @@ interface QuickAction {
 
 const QUICK_ACTIONS: QuickAction[] = [
   { labelKey: 'quickCreate.newProduct', to: '/master-data/products', permission: 'products:write', icon: 'package' },
-  { labelKey: 'quickCreate.newTransfer', to: '/inventory/transfers', permission: 'inventory:write', icon: 'archive' },
+  { labelKey: 'quickCreate.newCategory', to: '/master-data/categories', permission: 'categories:write', icon: 'folder' },
+  { labelKey: 'quickCreate.newSupplier', to: '/master-data/suppliers', permission: 'suppliers:write', icon: 'truck' },
+  { labelKey: 'quickCreate.newCustomer', to: '/master-data/customers', permission: 'customers:write', icon: 'users' },
+  { labelKey: 'quickCreate.newWarehouse', to: '/master-data/warehouses', permission: 'warehouses:write', icon: 'building' },
+  { labelKey: 'quickCreate.newLocation', to: '/master-data/locations', permission: 'locations:write', icon: 'map-pin' },
+  { labelKey: 'quickCreate.newTransfer', to: '/inventory/transfers', permission: 'inventory:transfer', icon: 'archive' },
+  { labelKey: 'quickCreate.newRequisition', to: '/procurement/requisitions', permission: 'procurement:write', icon: 'shopping-cart' },
   { labelKey: 'quickCreate.newPurchaseOrder', to: '/procurement/purchase-orders', permission: 'procurement:write', icon: 'shopping-cart' },
+  { labelKey: 'quickCreate.newGoodsReceipt', to: '/procurement/goods-receipts', permission: 'procurement:write', icon: 'shopping-cart' },
+  { labelKey: 'quickCreate.newBom', to: '/production/boms', permission: 'production:write', icon: 'factory' },
   { labelKey: 'quickCreate.newProductionOrder', to: '/production/orders', permission: 'production:write', icon: 'factory' },
+  { labelKey: 'quickCreate.newSalesOrder', to: '/sales/orders', permission: 'sales:write', icon: 'shopping-cart' },
+  { labelKey: 'quickCreate.newDelivery', to: '/sales/deliveries', permission: 'sales:write', icon: 'truck' },
   { labelKey: 'quickCreate.newQuotation', to: '/sales/quotations', permission: 'sales:write', icon: 'receipt' },
+  { labelKey: 'quickCreate.newInspection', to: '/quality/inspections', permission: 'quality:write', icon: 'shield' },
+  { labelKey: 'quickCreate.newNcr', to: '/quality/ncrs', permission: 'quality:write', icon: 'shield' },
+  { labelKey: 'quickCreate.newCapa', to: '/quality/capas', permission: 'quality:write', icon: 'shield' },
+  { labelKey: 'quickCreate.newAsset', to: '/assets/list', permission: 'assets:write', icon: 'wrench' },
+  { labelKey: 'quickCreate.newWorkOrder', to: '/assets/work-orders', permission: 'assets:write', icon: 'wrench' },
+  { labelKey: 'quickCreate.newSparePart', to: '/assets/spare-parts', permission: 'assets:write', icon: 'wrench' },
+  { labelKey: 'quickCreate.newDocument', to: '/documents', permission: 'documents:write', icon: 'file-text' },
+  { labelKey: 'quickCreate.newUser', to: '/users', permission: 'users:write', icon: 'users' },
+  { labelKey: 'quickCreate.newRole', to: '/roles', permission: 'roles:write', icon: 'settings' },
 ];
 
 export function QuickCreateFab() {
@@ -37,7 +56,7 @@ export function QuickCreateFab() {
       {open && (
         <>
           <div className="fixed inset-0 z-40 bg-black/20 backdrop-blur-xs" onClick={() => setOpen(false)} />
-          <div className="absolute bottom-16 end-0 z-50 flex flex-col gap-2 min-w-[180px] rounded-lg border bg-background p-2 shadow-xl animate-in fade-in slide-in-from-bottom-2">
+          <div className="absolute bottom-16 end-0 z-50 flex max-h-[70dvh] flex-col gap-2 min-w-[180px] overflow-y-auto rounded-lg border bg-background p-2 shadow-xl animate-in fade-in slide-in-from-bottom-2">
             <span className="px-3 py-1 text-xs font-semibold text-muted-foreground">{t('quickCreate.title')}</span>
             {allowedActions.map((action) => (
               <button

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useWorkOrderList, useCreateWorkOrder, useStartWorkOrder, useCompleteWorkOrder, useCancelWorkOrder } from '../hooks/useMaintenance';
+import { useSparePartList, useRecordSparePartUsage } from '../hooks/useAsset';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -8,7 +9,12 @@ import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useAuthStore } from '../../../stores/authStore';
-import type { MaintenanceWorkOrder, MaintenanceStatus, MaintenanceType, MaintenancePriority } from '../../../types/firebase';
+import type { MaintenanceWorkOrder, MaintenanceStatus, MaintenanceType, MaintenancePriority, SparePart } from '../../../types/firebase';
+
+interface PartLine {
+  sparePart: SparePart;
+  quantity: number;
+}
 
 const statusFilters = [
   { value: '', label: 'جميع الحالات' },
@@ -45,13 +51,34 @@ export default function WorkOrdersPage() {
   });
   const [completeTarget, setCompleteTarget] = useState<MaintenanceWorkOrder | null>(null);
   const [completeForm, setCompleteForm] = useState({ completionNotes: '', actualCost: '', downtimeHours: '', actualDurationMinutes: '' });
+  const [partsLines, setPartsLines] = useState<PartLine[]>([]);
+  const [selectedPartId, setSelectedPartId] = useState('');
+  const [selectedPartQty, setSelectedPartQty] = useState('1');
   const [formError, setFormError] = useState('');
 
   const { data: workOrders, isLoading } = useWorkOrderList({ status: (statusFilter || undefined) as MaintenanceStatus | undefined });
+  const { data: spareParts } = useSparePartList({ limit: 500 });
   const createMutation = useCreateWorkOrder();
   const startMutation = useStartWorkOrder();
   const completeMutation = useCompleteWorkOrder();
   const cancelMutation = useCancelWorkOrder();
+  const recordUsageMutation = useRecordSparePartUsage();
+
+  const addPartLine = () => {
+    if (!selectedPartId) return;
+    const part = (spareParts ?? []).find((p) => p.id === selectedPartId);
+    if (!part) return;
+    const qty = Math.max(1, Number(selectedPartQty) || 1);
+    setPartsLines((prev) => {
+      const existing = prev.find((l) => l.sparePart.id === part.id);
+      if (existing) {
+        return prev.map((l) => (l.sparePart.id === part.id ? { ...l, quantity: l.quantity + qty } : l));
+      }
+      return [...prev, { sparePart: part, quantity: qty }];
+    });
+    setSelectedPartId('');
+    setSelectedPartQty('1');
+  };
 
   const handleCreate = async () => {
     if (!form.title || !form.assetTag || !form.assetName) { setFormError('العنوان ورمز الأصل واسم الأصل مطلوبان'); return; }
@@ -72,15 +99,45 @@ export default function WorkOrdersPage() {
 
   const handleComplete = async () => {
     if (!completeTarget) return;
+
+    // Record spare part usage (decrements stock + writes usage records)
+    for (const line of partsLines) {
+      await recordUsageMutation.mutateAsync({
+        sparePartId: line.sparePart.id,
+        sparePartCode: line.sparePart.code,
+        sparePartName: line.sparePart.name,
+        workOrderId: completeTarget.id,
+        workOrderNumber: completeTarget.workOrderNumber,
+        assetId: completeTarget.assetId,
+        assetName: completeTarget.assetName,
+        quantityUsed: line.quantity,
+        unitCost: line.sparePart.unitCost,
+        totalCost: line.quantity * line.sparePart.unitCost,
+        usedBy: completeTarget.assignedToName || 'System',
+        usedByName: completeTarget.assignedToName || 'System',
+      });
+    }
+
     await completeMutation.mutateAsync({
       id: completeTarget.id,
       completionNotes: completeForm.completionNotes || undefined,
       actualCost: completeForm.actualCost ? Number(completeForm.actualCost) : undefined,
       downtimeHours: completeForm.downtimeHours ? Number(completeForm.downtimeHours) : undefined,
       actualDurationMinutes: completeForm.actualDurationMinutes ? Number(completeForm.actualDurationMinutes) : undefined,
+      partsUsed: partsLines.map((l) => ({
+        sparePartId: l.sparePart.id,
+        sparePartCode: l.sparePart.code,
+        sparePartName: l.sparePart.name,
+        quantity: l.quantity,
+        unitCost: l.sparePart.unitCost,
+        totalCost: l.quantity * l.sparePart.unitCost,
+      })),
     });
     setCompleteTarget(null);
     setCompleteForm({ completionNotes: '', actualCost: '', downtimeHours: '', actualDurationMinutes: '' });
+    setPartsLines([]);
+    setSelectedPartId('');
+    setSelectedPartQty('1');
   };
 
   return (
@@ -157,11 +214,67 @@ export default function WorkOrdersPage() {
         <TextField label="وصف المهمة" value={form.taskDescription} onChange={(e) => setForm((f) => ({ ...f, taskDescription: e.target.value }))} />
       </FormDialog>
 
-      <FormDialog open={!!completeTarget} onOpenChange={(open) => setCompleteTarget(open ? completeTarget : null)} title={`إكمال ${completeTarget?.workOrderNumber ?? ''}`} onSave={handleComplete} saveLabel="إكمال" isLoading={completeMutation.isPending}>
+      <FormDialog open={!!completeTarget} onOpenChange={(open) => setCompleteTarget(open ? completeTarget : null)} title={`إكمال ${completeTarget?.workOrderNumber ?? ''}`} onSave={handleComplete} saveLabel="إكمال" isLoading={completeMutation.isPending || recordUsageMutation.isPending}>
         <TextAreaField label="ملاحظات الإكمال" value={completeForm.completionNotes} onChange={(e) => setCompleteForm((f) => ({ ...f, completionNotes: e.target.value }))} />
         <TextField label="التكلفة الفعلية" type="number" value={completeForm.actualCost} onChange={(e) => setCompleteForm((f) => ({ ...f, actualCost: e.target.value }))} />
         <TextField label="ساعات التوقف" type="number" value={completeForm.downtimeHours} onChange={(e) => setCompleteForm((f) => ({ ...f, downtimeHours: e.target.value }))} />
         <TextField label="المدة الفعلية (دقيقة)" type="number" value={completeForm.actualDurationMinutes} onChange={(e) => setCompleteForm((f) => ({ ...f, actualDurationMinutes: e.target.value }))} />
+
+        <div className="space-y-2 rounded-md border border-dashed p-3">
+          <p className="text-sm font-medium">قطع الغيار المستخدمة</p>
+          <div className="flex items-end gap-2">
+            <div className="flex-1">
+              <SelectField
+                label="القطعة"
+                value={selectedPartId}
+                onChange={(e) => setSelectedPartId(e.target.value)}
+                options={(spareParts ?? [])
+                  .filter((p) => p.stockQuantity > 0)
+                  .map((p) => ({
+                    value: p.id,
+                    label: `${p.name} (${p.code}) — متوفر: ${p.stockQuantity}`,
+                  }))}
+                placeholder="اختر قطعة"
+              />
+            </div>
+            <div className="w-24">
+              <TextField
+                label="الكمية"
+                type="number"
+                min={1}
+                value={selectedPartQty}
+                onChange={(e) => setSelectedPartQty(e.target.value)}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={addPartLine}
+              disabled={!selectedPartId}
+              className="inline-flex h-9 items-center justify-center rounded-md border border-input bg-background px-3 py-2 text-sm font-medium ring-offset-background transition-colors hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50"
+            >
+              إضافة
+            </button>
+          </div>
+          {partsLines.length > 0 && (
+            <div className="space-y-1">
+              {partsLines.map((line) => (
+                <div key={line.sparePart.id} className="flex items-center justify-between rounded-md bg-muted/50 px-3 py-2 text-sm">
+                  <span className="font-medium">{line.sparePart.name}</span>
+                  <span className="text-muted-foreground">
+                    {line.quantity} × {line.sparePart.unitCost.toFixed(2)} = {(line.quantity * line.sparePart.unitCost).toFixed(2)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPartsLines((prev) => prev.filter((l) => l.sparePart.id !== line.sparePart.id))}
+                    className="text-xs text-red-600 hover:underline"
+                  >
+                    إزالة
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </FormDialog>
     </EntityPageLayout>
   );

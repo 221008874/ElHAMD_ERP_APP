@@ -30,11 +30,13 @@ export default function StockTransfersPage() {
   const pageSize = 20;
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('inventory:write');
+  const canCreateTransfer = hasPermission('inventory:transfer');
   const { toast } = useToast();
 
   const { data: listData, isLoading, error, refetch } = useTransferList({
     cursor: page > 0 ? pageCursors[page - 1] : undefined,
     pageSize,
+    search: search || undefined,
   });
 
   const createMutation = useCreateTransfer();
@@ -181,7 +183,7 @@ export default function StockTransfersPage() {
     <EntityPageLayout
       title="تحويلات المخزون"
       description="تحويل المخزون بين المستودعات"
-      actions={canWrite ?         <button onClick={openCreate} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">إنشاء تحويل</button> : undefined}
+      actions={canCreateTransfer ?         <button onClick={openCreate} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">إنشاء تحويل</button> : undefined}
     >
       <TableToolbar searchValue={search} onSearchChange={handleSearch} searchPlaceholder="بحث في التحويلات..." />
       <DataTable table={table} isLoading={isLoading} error={error instanceof Error ? error : null} onRefresh={refetch} />

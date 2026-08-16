@@ -78,11 +78,11 @@ const LOCATIONS = [
 ];
 
 const STOCK = [
-  { productId: 'SS-001', productName: 'Steel Sheet A', warehouseId: 'WH-001', quantity: 500, minStock: 100, maxStock: 1000 },
-  { productId: 'AL-002', productName: 'Aluminum Rod B', warehouseId: 'WH-001', quantity: 300, minStock: 50, maxStock: 600 },
-  { productId: 'WG-100', productName: 'Widget X100', warehouseId: 'WH-001', quantity: 150, minStock: 20, maxStock: 400 },
-  { productId: 'PKG-001', productName: 'Cardboard Box L', warehouseId: 'WH-001', quantity: 1000, minStock: 200, maxStock: 5000 },
-  { productId: 'WG-200', productName: 'Widget X200', warehouseId: 'WH-002', quantity: 75, minStock: 10, maxStock: 200 },
+  { productId: 'SS-001', productName: 'Steel Sheet A', warehouseId: 'WH-001', quantity: 500, minimumStockLevel: 100, reservedQuantity: 0, availableQuantity: 500 },
+  { productId: 'AL-002', productName: 'Aluminum Rod B', warehouseId: 'WH-001', quantity: 300, minimumStockLevel: 50, reservedQuantity: 0, availableQuantity: 300 },
+  { productId: 'WG-100', productName: 'Widget X100', warehouseId: 'WH-001', quantity: 150, minimumStockLevel: 20, reservedQuantity: 0, availableQuantity: 150 },
+  { productId: 'PKG-001', productName: 'Cardboard Box L', warehouseId: 'WH-001', quantity: 1000, minimumStockLevel: 200, reservedQuantity: 0, availableQuantity: 1000 },
+  { productId: 'WG-200', productName: 'Widget X200', warehouseId: 'WH-002', quantity: 75, minimumStockLevel: 10, reservedQuantity: 0, availableQuantity: 75 },
 ];
 
 async function seed() {

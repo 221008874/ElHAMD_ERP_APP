@@ -30,6 +30,7 @@ export { SalesService, salesService } from './SalesService';
 export { InventoryTransactionService } from './InventoryTransactionService';
 export { DocumentService, documentService } from './DocumentService';
 export { NotificationService, notificationService } from './NotificationService';
+export { SettingsService, settingsService } from './SettingsService';
 export { AuthorizationService } from './AuthorizationService';
 export type { AuthorizationContext } from './AuthorizationService';
 export {

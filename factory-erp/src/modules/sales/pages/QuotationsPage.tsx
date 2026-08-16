@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { addDays } from 'date-fns';
 import { useSalesQuotations, useSalesCustomers, useCreateQuotation, useConvertToOrder } from '../hooks/useSales';
 import { useProductList } from '../../../hooks/useProducts';
@@ -6,6 +6,7 @@ import { useReferenceData } from '../../../hooks/useReferenceData';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { TextField } from '../../../components/forms/TextField';
@@ -40,6 +41,21 @@ export default function QuotationsPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [convertTarget, setConvertTarget] = useState<Quotation | null>(null);
   const [convertError, setConvertError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+
+  const handleSearch = useCallback((value: string) => setSearch(value), []);
+
+  const filteredQuotations = useMemo(() => {
+    const list = quotations ?? [];
+    const term = search.trim().toLowerCase();
+    if (!term) return list;
+    return list.filter((q) =>
+      [q.quoteNumber, q.customerId, q.status]
+        .join(' ')
+        .toLowerCase()
+        .includes(term),
+    );
+  }, [quotations, search]);
 
   const productOptions = useMemo(
     () =>
@@ -149,9 +165,14 @@ export default function QuotationsPage() {
         )
       }
     >
+      <TableToolbar
+        searchValue={search}
+        onSearchChange={handleSearch}
+        searchPlaceholder="بحث في عروض الأسعار..."
+      />
       {isLoading ? (
         <LoadingState />
-      ) : quotations && quotations.length > 0 ? (
+      ) : filteredQuotations.length > 0 ? (
         <div className="overflow-x-auto rounded-lg border">
           <table className="w-full text-sm">
             <thead>
@@ -165,7 +186,7 @@ export default function QuotationsPage() {
               </tr>
             </thead>
             <tbody>
-              {quotations.map((q) => (
+              {filteredQuotations.map((q) => (
                 <tr key={q.id} className="border-b hover:bg-muted/30">
                   <td className="px-4 py-2 font-medium">{q.quoteNumber}</td>
                   <td className="px-4 py-2">{customerName(q.customerId)}</td>
@@ -195,7 +216,7 @@ export default function QuotationsPage() {
           </table>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">لا توجد عروض أسعار بعد.</p>
+        <p className="text-sm text-muted-foreground">{search ? 'لا توجد نتائج مطابقة للبحث.' : 'لا توجد عروض أسعار بعد.'}</p>
       )}
 
       <FormDialog

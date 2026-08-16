@@ -207,6 +207,18 @@ export class AssetService {
     return this.spareParts.getById(id);
   }
 
+  async listSparePartUsage(filters: { workOrderId?: string; sparePartId?: string; limit?: number } = {}): Promise<SparePartUsage[]> {
+    const constraints = [];
+    if (filters.workOrderId) constraints.push(where('workOrderId', '==', filters.workOrderId));
+    if (filters.sparePartId) constraints.push(where('sparePartId', '==', filters.sparePartId));
+    return this.sparePartUsage.query({
+      constraints,
+      orderByField: 'createdAt',
+      orderDirection: 'desc',
+      limitCount: filters.limit ?? 100,
+    });
+  }
+
   async recordSparePartUsage(usage: Omit<SparePartUsage, 'id' | 'createdAt' | 'updatedAt' | 'createdBy'>): Promise<SparePartUsage> {
     await AuthorizationService.requirePermission('assets:write');
 

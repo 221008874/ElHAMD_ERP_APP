@@ -36,6 +36,7 @@ export type { Delivery, DeliveryCreate, DeliveryUpdate } from './deliveries';
 export type { DocumentRecord, DocumentCreate } from './documents';
 export type { AuditLog } from './audit_logs';
 export type { Notification, NotificationCreate, NotificationUpdate } from './notifications';
+export type { GeneralSettings, GeneralSettingsUpdate } from './general_settings';
 export type {
   Timestamps, Status, DocumentStatus,
   OrderStatus, InventoryMovementType, TransferStatus,

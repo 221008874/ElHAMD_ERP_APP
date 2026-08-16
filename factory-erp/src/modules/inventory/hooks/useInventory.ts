@@ -77,7 +77,7 @@ export function useMovementsByProduct(productId: string | null) {
   });
 }
 
-export function useTransferList(params: { cursor?: unknown; pageSize?: number; status?: TransferStatus } = {}) {
+export function useTransferList(params: { cursor?: unknown; pageSize?: number; status?: TransferStatus; search?: string } = {}) {
   return useQuery({
     queryKey: ['stockTransfers', 'list', params],
     queryFn: () => inventoryService.listTransfers(params),
@@ -181,6 +181,18 @@ export function useCreateAdjustment() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['stockLevels'] });
       queryClient.invalidateQueries({ queryKey: ['stockMovements'] });
+      queryClient.invalidateQueries({ queryKey: ['inventory'] });
+    },
+  });
+}
+
+export function useUpdateStockMinimum() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; minimum: number }) =>
+      inventoryService.setMinimumStockLevel(input.id, input.minimum),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['stockLevels'] });
       queryClient.invalidateQueries({ queryKey: ['inventory'] });
     },
   });

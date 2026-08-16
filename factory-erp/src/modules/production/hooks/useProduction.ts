@@ -297,6 +297,26 @@ export function useCreateBomRevision() {
   });
 }
 
+export function useApproveBomRevision() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => bomRevisionService.approveRevision(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['production', 'bomRevisions'] });
+    },
+  });
+}
+
+export function useSupersedeBomRevision() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => bomRevisionService.supersedeRevision(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['production', 'bomRevisions'] });
+    },
+  });
+}
+
 export function useProductionStageList(params: ProductionStageListParams = {}) {
   return useQuery({
     queryKey: ['production', 'stages', 'list', params],

@@ -28,6 +28,8 @@ export default function UsersPage() {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingUid, setEditingUid] = useState<string | null>(null);
+  const [editingRoleId, setEditingRoleId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [toggleId, setToggleId] = useState<string | null>(null);
   const [isTogglingActive, setIsTogglingActive] = useState(false);
@@ -64,13 +66,20 @@ export default function UsersPage() {
   }, []);
 
   const roleOptions: SelectOption[] = useMemo(() => {
-    // 'owner' is bootstrap-only (API rejects it); assigning 'admin' requires roles:write
+    // 'owner' is bootstrap-only (API rejects it); assigning 'admin' requires roles:write.
+    // In edit mode the user's current role is always kept selectable so an admin
+    // without roles:write can still leave an existing admin role untouched.
     const canAssignAdmin = hasPermission('roles:write');
-    return (roles ?? [])
+    const filtered = (roles ?? [])
       .filter((r) => r.id !== 'owner')
       .filter((r) => r.id !== 'admin' || canAssignAdmin)
       .map((r) => ({ value: r.id, label: r.name }));
-  }, [roles, hasPermission]);
+    if (editingRoleId && !filtered.some((o) => o.value === editingRoleId)) {
+      const current = roles?.find((r) => r.id === editingRoleId);
+      if (current) filtered.push({ value: current.id, label: current.name });
+    }
+    return filtered;
+  }, [roles, hasPermission, editingRoleId]);
 
   const form = useForm<UserFormData>({
     resolver: zodResolver(userFormSchema),
@@ -79,12 +88,16 @@ export default function UsersPage() {
 
   const openCreate = useCallback(() => {
     setEditingId(null);
+    setEditingUid(null);
+    setEditingRoleId(null);
     form.reset({ email: '', password: '', displayName: '', roleId: '', phone: '' });
     setFormOpen(true);
   }, [form]);
 
   const openEdit = useCallback((user: User) => {
     setEditingId(user.id);
+    setEditingUid(user.firebaseUid);
+    setEditingRoleId(user.roleId);
     form.reset({
       email: user.email,
       password: '',
@@ -95,7 +108,7 @@ export default function UsersPage() {
     setFormOpen(true);
   }, [form]);
 
-  const [createError, setCreateError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const handleSave = useCallback(async () => {
     const values = form.getValues();
@@ -103,18 +116,48 @@ export default function UsersPage() {
     const userEmail = currentUser?.email ?? '';
 
     if (editingId) {
-      const payload: Record<string, unknown> = {
-        displayName: values.displayName,
-        phone: values.phone ?? '',
-      };
-      await updateMutation.mutateAsync({ id: editingId, values: payload, userId, userEmail });
-      setFormOpen(false);
-      setEditingId(null);
+      setFormError(null);
+      const roleChanged = editingRoleId !== null && values.roleId !== editingRoleId;
+      try {
+        if (roleChanged) {
+          if (!editingUid) {
+            setFormError('لا يمكن تحديث الدور');
+            return;
+          }
+          const token = await auth.currentUser?.getIdToken();
+          if (!token) {
+            setFormError('غير مسجل الدخول');
+            return;
+          }
+          const res = await fetch('/api/users/update-role', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ uid: editingUid, roleId: values.roleId }),
+          });
+          if (!res.ok) {
+            const err = await res.json();
+            setFormError(err.error ?? 'فشل تحديث الدور');
+            return;
+          }
+        }
+        const payload: Record<string, unknown> = {
+          displayName: values.displayName,
+          phone: values.phone ?? '',
+        };
+        await updateMutation.mutateAsync({ id: editingId, values: payload, userId, userEmail });
+        queryClient.invalidateQueries({ queryKey: ['users'] });
+        setFormOpen(false);
+        setEditingId(null);
+        setEditingUid(null);
+        setEditingRoleId(null);
+      } catch (err) {
+        setFormError(err instanceof Error ? err.message : 'خطأ في تحديث المستخدم');
+      }
     } else {
-      setCreateError(null);
+      setFormError(null);
       const token = await auth.currentUser?.getIdToken();
       if (!token) {
-        setCreateError('غير مسجل الدخول');
+        setFormError('غير مسجل الدخول');
         return;
       }
       try {
@@ -131,17 +174,17 @@ export default function UsersPage() {
         });
         if (!res.ok) {
           const err = await res.json();
-          setCreateError(err.error ?? 'فشل إنشاء المستخدم');
+          setFormError(err.error ?? 'فشل إنشاء المستخدم');
           return;
         }
         queryClient.invalidateQueries({ queryKey: ['users'] });
         setFormOpen(false);
         setEditingId(null);
       } catch (err) {
-        setCreateError(err instanceof Error ? err.message : 'خطأ في الشبكة');
+        setFormError(err instanceof Error ? err.message : 'خطأ في الشبكة');
       }
     }
-  }, [form, editingId, currentUser, updateMutation, queryClient]);
+  }, [form, editingId, editingUid, editingRoleId, currentUser, updateMutation, queryClient]);
 
   const handleToggleActive = useCallback(async () => {
     if (!toggleId) return;
@@ -250,11 +293,11 @@ export default function UsersPage() {
       dialogTitle={editingId ? 'تعديل مستخدم' : 'إضافة مستخدم'}
       canCreate={canWrite}
       createOpen={formOpen}
-      onOpenChange={(open) => { setFormOpen(open); if (!open) setEditingId(null); }}
+      onOpenChange={(open) => { setFormOpen(open); if (!open) { setEditingId(null); setEditingUid(null); setEditingRoleId(null); } }}
       onCreateOpen={openCreate}
       onSave={handleSave}
       createLoading={mutationLoading}
-      createError={createError}
+      createError={formError}
       createSize="md"
       createChildren={
         <>

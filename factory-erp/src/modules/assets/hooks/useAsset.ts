@@ -107,3 +107,28 @@ export function useLowStockSpareParts() {
     queryFn: () => assetService.getLowStockSpareParts(),
   });
 }
+
+// ── Spare Part Usage ──────────────────────────────────────────────────────────
+
+export function useSparePartUsageList(filters: {
+  workOrderId?: string;
+  sparePartId?: string;
+  limit?: number;
+} = {}) {
+  return useQuery({
+    queryKey: ['assets', 'spare-part-usage', filters],
+    queryFn: () => assetService.listSparePartUsage(filters),
+  });
+}
+
+export function useRecordSparePartUsage() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: Parameters<typeof assetService.recordSparePartUsage>[0]) =>
+      assetService.recordSparePartUsage(data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['assets', 'spare-part-usage'] });
+      qc.invalidateQueries({ queryKey: ['assets', 'spare-parts'] });
+    },
+  });
+}

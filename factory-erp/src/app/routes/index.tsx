@@ -3,6 +3,7 @@ import { createBrowserRouter, Navigate, Outlet } from 'react-router-dom';
 import { AppLayout } from '../layouts/AppLayout';
 import { AuthLayout } from '../layouts/AuthLayout';
 import { ProtectedRoute } from '../components/ProtectedRoute';
+import { RouteError } from '../components/RouteError';
 import { PageTransition } from '../../components/motion/PageTransition';
 import type { Permission } from '../../types/firebase/roles';
 
@@ -47,6 +48,7 @@ const SalesOrdersPage = lazy(() => import('../../modules/sales/pages/SalesOrders
 const DeliveriesPage = lazy(() => import('../../modules/sales/pages/DeliveriesPage'));
 const ReportsPage = lazy(() => import('../../modules/reports/pages/ReportsPage'));
 const ProfilePage = lazy(() => import('../../modules/settings/pages/ProfilePage'));
+const GeneralSettingsPage = lazy(() => import('../../modules/settings/pages/GeneralSettingsPage'));
 const ChangePasswordPage = lazy(() => import('../../modules/settings/pages/ChangePasswordPage'));
 const NotificationsPage = lazy(() => import('../../modules/settings/pages/NotificationsPage'));
 const AuditLogsPage = lazy(() => import('../../modules/admin/pages/AuditLogsPage'));
@@ -99,6 +101,7 @@ export const router = createBrowserRouter([
   {
     path: '/auth',
     element: <AuthOutlet />,
+    errorElement: <RouteError />,
     children: [
       { index: true, element: <Navigate to="/auth/login" replace /> },
       { path: 'login', element: <LoginPage /> },
@@ -107,6 +110,7 @@ export const router = createBrowserRouter([
   {
     path: '/',
     element: <AppOutlet />,
+    errorElement: <RouteError />,
     children: [
       { index: true, element: <Navigate to="/dashboard" replace /> },
       { path: 'dashboard', element: <DashboardPage /> },
@@ -219,6 +223,11 @@ export const router = createBrowserRouter([
           { path: 'profile', element: <ProfilePage /> },
           { path: 'password', element: <ChangePasswordPage /> },
           { path: 'notifications', element: <NotificationsPage /> },
+          { path: 'general', element: (
+            <ProtectedRouteConfig requiredPermissions={['settings:read']}>
+              <GeneralSettingsPage />
+            </ProtectedRouteConfig>
+          ) },
         ],
       },
     ],

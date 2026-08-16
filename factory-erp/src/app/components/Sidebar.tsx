@@ -11,7 +11,7 @@ interface NavItem {
   to: string;
   icon: string;
   permission?: Permission;
-  children?: { labelKey: string; to: string }[];
+  children?: { labelKey: string; to: string; permission?: Permission }[];
 }
 
 const navItems: NavItem[] = [
@@ -114,6 +114,7 @@ const navItems: NavItem[] = [
       { labelKey: 'nav.profile', to: '/settings/profile' },
       { labelKey: 'nav.changePassword', to: '/settings/password' },
       { labelKey: 'nav.notifications', to: '/settings/notifications' },
+      { labelKey: 'nav.generalSettings', to: '/settings/general', permission: 'settings:read' },
     ],
   },
 ];
@@ -199,7 +200,9 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                 </button>
                 {isExpanded && (
                   <div className="ms-4 mt-1 space-y-1 border-s border-sidebar-accent/40 ps-2">
-                    {item.children.map((child) => (
+                    {item.children
+                      .filter((child) => !child.permission || hasPermission(child.permission))
+                      .map((child) => (
                       <NavLink
                         key={child.to}
                         to={child.to}

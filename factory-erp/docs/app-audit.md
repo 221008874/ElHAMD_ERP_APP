@@ -26,12 +26,10 @@ Generated from current codebase state (2026-08-02).
 - **Impact**: Permission changes require code changes or API calls, not admin UI.
 - **Evidence**: `src/app/routes/index.tsx` has no roles management route. `Sidebar.tsx` has no roles nav item.
 
-### 1.4 General Settings Page
-- `src/modules/settings/` has only `ProfilePage` and `ChangePasswordPage`.
-- No company/settings page (warehouse defaults, currency, business name, etc.).
-- No `settings` collection in `COLLECTIONS` constant.
-- `useSettings.ts` hook file exists but exports `useUpdateProfile` and `useChangePassword` — no general settings hook.
-- **Impact**: No way to configure system-wide settings from the UI.
+### 1.4 General Settings Page — ✅ ADDRESSED (2026-08-16)
+- `src/modules/settings/pages/GeneralSettingsPage.tsx` + `SettingsService.ts` (singleton doc `settings/general`), route `/settings/general` (`settings:read`), sidebar item with child-level permission filter.
+- Settings: company name, currency, default warehouse, low-stock/expiry/negative-stock toggles.
+- Rules: `settings` read = `settings:read||settings:write`, write = `settings:write`, delete denied.
 
 ### 1.5 Invoicing / Accounts Payable / Accounts Receivable
 - Procurement ends at Goods Receipt (no purchase invoice, no AP tracking).
@@ -43,8 +41,8 @@ Generated from current codebase state (2026-08-02).
 | Collection | Rules | Types | Service | UI |
 |---|---|---|---|---|
 | `production_stages` | Yes | Yes | **None** | None |
-| `bom_revisions` | Yes | Yes | **None** | None |
-| `spare_part_usage` | Yes | Yes | **None** | None |
+| `bom_revisions` | Yes | Yes | BomRevisionService | BomRevisionsDialog (BomsPage) |
+| `spare_part_usage` | Yes | Yes | AssetService | WorkOrdersPage parts-used picker |
 | `warehouse_zones` | Yes | Yes | **None** | None |
 | `warehouse_bins` | Yes | Yes | **None** | None |
 | `mrp_runs` | Yes | Yes | MrpService (reads) | MrpDashboardPage (partial) |
@@ -55,8 +53,8 @@ Generated from current codebase state (2026-08-02).
 | `quality_metrics` | Yes | Yes | AnalyticsService + QualityService | No dedicated metrics page |
 
 - **production_stages**: The `ProductionOrder` lifecycle (pending→approved→processing→completed) has no stage tracking despite the collection and rules existing.
-- **bom_revisions**: BOM updates overwrite the live BOM without creating a revision record. No version history.
-- **spare_part_usage**: Maintenance work orders can reference spare parts but usage is never recorded against the spare parts inventory.
+- **bom_revisions**: ✅ ADDRESSED (2026-08-16) — `BomRevisionsDialog` on BomsPage: list, create new revision (version + reason), approve/supersede.
+- **spare_part_usage**: ✅ ADDRESSED (2026-08-16) — work-order completion dialog records per-part usage (`recordSparePartUsage`); `spare_part_usage` composite indexes added.
 - **warehouse_zones/bins**: The WarehouseLayoutPage exists as a route but has no service to create/manage zones or bins.
 - **mrp_planned_orders**: MRP generates planned orders but there is no UI to review/act on them.
 
@@ -86,11 +84,9 @@ Generated from current codebase state (2026-08-02).
 - The sidebar Inventory section omits lots, serial numbers, and warehouse layout.
 - **Impact**: Users cannot discover these features; they must know the URL or be directed externally.
 
-### 2.2 QuickCreateFab Gaps
-The floating action button offers only 5 quick-create actions:
-- New product, new inventory transfer, new purchase order, new production order, new quotation.
-
-Missing quick actions for: requisition, goods receipt, sales order, delivery, BOM, inspection, NCR, CAPA, asset, maintenance work order, spare part, category, supplier, customer, warehouse, location, document, user, role.
+### 2.2 QuickCreateFab Gaps — ✅ ADDRESSED (2026-08-16)
+- FAB now offers **24** quick-create actions: product, category, supplier, customer, warehouse, location, transfer, requisition, PO, goods receipt, BOM, production order, sales order, delivery, quotation, inspection, NCR, CAPA, asset, work order, spare part, document, user, role.
+- Popup is scrollable (`max-h-[70dvh] overflow-y-auto`); each action role-gated by permission.
 
 ### 2.3 Sales Order Status Lifecycle
 - Sales orders have no status transitions in the service layer (`SalesService`).
@@ -244,4 +240,17 @@ All top-5 actionable items are **DONE**:
 
 **Verification:** `tsc` clean, build passes, eslint clean on changed service files, 170 tests pass (101 skipped), SecurityRules **101/101** green under emulator (8099) including 2 new reservation-write tests.
 
-**Remaining backlog (not addressed):** page-level i18n on remaining modules; General Settings page; orphaned collections (`bom_revisions`, `spare_part_usage`, `warehouse_zones/bins`, `mrp_planned_orders`); QuickCreateFab action gaps; invoicing (by-design absent).
+## 8. EXECUTION STATUS — round 2026-08-16 (General Settings + orphaned collections + FAB)
+
+| Item | Status | Where |
+|---|---|---|
+| General Settings page | ✅ | `src/modules/settings/pages/GeneralSettingsPage.tsx`, `src/services/SettingsService.ts`, route `/settings/general` (`settings:read`), sidebar child-level permission filter |
+| `bom_revisions` UI | ✅ | `BomRevisionsDialog` on BomsPage; `useApproveBomRevision`/`useSupersedeBomRevision` |
+| `spare_part_usage` UI | ✅ | parts-used picker in WorkOrdersPage completion dialog; `useSparePartUsageList`/`useRecordSparePartUsage`; 2 composite indexes in `firestore.indexes.json` |
+| QuickCreateFab expansion | ✅ | 5 → 24 actions, scrollable popup |
+
+**Rule tests added** (`SecurityRules.test.ts`, now 122 green under emulator): `settings` read/write/delete semantics (settings-reader role + admin) and `spare_part_usage` append-only semantics (asset-manager role). Test env now targets the project's configured emulator port (127.0.0.1:8081).
+
+**Verification:** `tsc -b` clean; vitest 185 non-rules tests pass; SecurityRules **122/122** green under emulator; `firestore.indexes.json` parses (93 indexes).
+
+**Remaining backlog (not addressed):** page-level i18n on remaining modules; orphaned collections (`warehouse_zones/bins`, `mrp_planned_orders`); invoicing (by-design absent).

@@ -41,4 +41,5 @@ export const COLLECTIONS = {
   DOCUMENTS: 'documents',
   AUDIT_LOGS: 'audit_logs',
   NOTIFICATIONS: 'notifications',
+  SETTINGS: 'settings',
 } as const;

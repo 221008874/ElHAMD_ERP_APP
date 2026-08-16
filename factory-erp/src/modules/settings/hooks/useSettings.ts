@@ -1,6 +1,25 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authService } from '../../../services/AuthService';
+import { settingsService } from '../../../services/SettingsService';
 import { useAuthStore } from '../../../stores/authStore';
+import type { GeneralSettingsUpdate } from '../../../types/firebase';
+
+export function useGeneralSettings() {
+  return useQuery({
+    queryKey: ['settings', 'general'],
+    queryFn: () => settingsService.getGeneralSettings(),
+  });
+}
+
+export function useUpdateGeneralSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: GeneralSettingsUpdate) => settingsService.saveGeneralSettings(data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['settings', 'general'] });
+    },
+  });
+}
 
 export function useUpdateProfile() {
   const { setUser } = useAuthStore();

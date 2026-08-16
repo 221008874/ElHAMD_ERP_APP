@@ -49,6 +49,7 @@ export default function StockMovementsPage() {
   const { data: listData, isLoading, error, refetch } = useMovementList({
     cursor: page > 0 ? pageCursors[page - 1] : undefined,
     pageSize,
+    search: search || undefined,
   });
 
   const createMutation = useCreateMovement();

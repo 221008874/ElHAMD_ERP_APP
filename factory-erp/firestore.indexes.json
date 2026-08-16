@@ -781,6 +781,23 @@
         { "fieldPath": "salesOrderId", "order": "ASCENDING" },
         { "fieldPath": "status", "order": "ASCENDING" }
       ]
+    },
+    // ── Spare Part Usage ─────────────────────────────────────────
+    {
+      "collectionGroup": "spare_part_usage",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "workOrderId", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "spare_part_usage",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "sparePartId", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

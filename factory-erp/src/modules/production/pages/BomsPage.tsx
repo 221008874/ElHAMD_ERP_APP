@@ -5,6 +5,7 @@ import { useProductList } from '../../../hooks/useProducts';
 import { PageTemplate } from '../../../components/page/PageTemplate';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { BomForm } from '../components/BomForm';
+import { BomRevisionsDialog } from '../components/BomRevisionsDialog';
 import { useReactTable, getCoreRowModel, getSortedRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import type { Bom } from '../../../types/firebase/boms';
 import type { BomFormData } from '../../../schemas/bomSchema';
@@ -23,6 +24,7 @@ export default function BomsPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [activateId, setActivateId] = useState<string | null>(null);
   const [archiveId, setArchiveId] = useState<string | null>(null);
+  const [revisionsBom, setRevisionsBom] = useState<Bom | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('');
 
   const cursor = page > 0 ? pageCursors[page - 1] : undefined;
@@ -114,6 +116,7 @@ export default function BomsPage() {
         const row = info.row.original;
         return (
           <div className="flex gap-2">
+            <button onClick={() => setRevisionsBom(row)} className="text-xs text-blue-600 hover:underline dark:text-blue-400">المراجعات</button>
             {row.status === 'draft' && canWrite && (
               <button onClick={() => setActivateId(row.id)} className="text-xs text-green-700 dark:text-green-400 hover:underline">تفعيل</button>
             )}
@@ -140,9 +143,10 @@ export default function BomsPage() {
   const pageCount = listData?.hasMore ? -1 : 1;
 
   return (
-    <PageTemplate<Bom>
-      title="قوائم المواد"
-      description="إدارة قوائم المواد ومكونات المنتجات"
+    <>
+      <PageTemplate<Bom>
+        title="قوائم المواد"
+        description="إدارة قوائم المواد ومكونات المنتجات"
       createLabel="قائمة مواد جديدة"
       canCreate={canWrite}
       createOpen={formOpen}
@@ -194,5 +198,13 @@ export default function BomsPage() {
       onPageChange={setPage}
       onPageSizeChange={setPageSize}
     />
+    <BomRevisionsDialog
+      bom={revisionsBom}
+      onOpenChange={(open) => {
+        if (!open) setRevisionsBom(null);
+      }}
+      canWrite={canWrite}
+    />
+    </>
   );
 }
