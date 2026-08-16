@@ -18,6 +18,19 @@ export default defineConfig([
     languageOptions: {
       globals: globals.browser,
     },
+    rules: {
+      // React Hook Form's watch()/useFieldArray are not memoizable by design;
+      // the compiler-analysis rule is pure noise on the forms in this app.
+      'react-hooks/incompatible-library': 'off',
+    },
+  },
+  {
+    // TanStack Router route files legitimately export components, loaders,
+    // search-params types and the route tree together.
+    files: ['src/app/routes/**/*.{ts,tsx}'],
+    rules: {
+      'react-refresh/only-export-components': 'off',
+    },
   },
   {
     files: ['src/components/ui/**/*.{ts,tsx}'],

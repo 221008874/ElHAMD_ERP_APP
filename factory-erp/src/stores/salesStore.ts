@@ -19,21 +19,15 @@ interface SalesState {
   fetchDeliveries: () => Promise<void>;
   createQuotation: (
     data: Parameters<typeof salesService.createQuotation>[0],
-    userId: string,
-    userEmail: string,
   ) => Promise<Quotation>;
   convertToOrder: (
     quotationId: string,
     data: Parameters<typeof salesService.convertToOrder>[1],
-    userId: string,
-    userEmail: string,
   ) => Promise<SalesOrder>;
   createDelivery: (
     data: Parameters<typeof salesService.createDelivery>[0],
-    userId: string,
-    userEmail: string,
   ) => Promise<Delivery>;
-  completeDelivery: (id: string, userId: string, userEmail: string) => Promise<void>;
+  completeDelivery: (id: string) => Promise<void>;
   setError: (error: string | null) => void;
 }
 
@@ -93,7 +87,7 @@ export const useSalesStore = create<SalesState>((set) => ({
     }
   },
 
-  createQuotation: async (data, _userId, _userEmail) => {
+  createQuotation: async (data) => {
     set({ isLoading: true, error: null });
     try {
       const quotation = await salesService.createQuotation(data);
@@ -107,7 +101,7 @@ export const useSalesStore = create<SalesState>((set) => ({
     }
   },
 
-  convertToOrder: async (quotationId, data, _userId, _userEmail) => {
+  convertToOrder: async (quotationId, data) => {
     set({ isLoading: true, error: null });
     try {
       const order = await salesService.convertToOrder(quotationId, data);
@@ -121,7 +115,7 @@ export const useSalesStore = create<SalesState>((set) => ({
     }
   },
 
-  createDelivery: async (data, _userId, _userEmail) => {
+  createDelivery: async (data) => {
     set({ isLoading: true, error: null });
     try {
       const delivery = await salesService.createDelivery(data);
@@ -135,7 +129,7 @@ export const useSalesStore = create<SalesState>((set) => ({
     }
   },
 
-  completeDelivery: async (id, _userId, _userEmail) => {
+  completeDelivery: async (id) => {
     set({ error: null });
     try {
       await salesService.completeDelivery(id);

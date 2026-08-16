@@ -1,4 +1,4 @@
-import { where, Timestamp, doc } from 'firebase/firestore';
+import { where, Timestamp, doc, serverTimestamp } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
@@ -90,7 +90,7 @@ export class SalesService {
         ctx.set(orderRef, orderData);
 
         const quoteRef = ctx.docRef(COLLECTIONS.QUOTATIONS, quotationId);
-        ctx.update(quoteRef, { status: 'approved' });
+        ctx.update(quoteRef, { status: 'approved', updatedAt: serverTimestamp() });
 
         return { id: orderRef.id, ...orderData } as SalesOrder;
       },
@@ -155,7 +155,7 @@ export class SalesService {
           );
         }
 
-        ctx.update(ref, { status: 'approved', approvedBy: ctx.userId });
+        ctx.update(ref, { status: 'approved', approvedBy: ctx.userId, updatedAt: serverTimestamp() });
       },
       audit: {
         action: 'CONFIRMED',
@@ -208,7 +208,7 @@ export class SalesService {
           }
         }
 
-        ctx.update(ref, { status: 'cancelled' });
+        ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
       },
       audit: {
         action: 'CANCELLED',
@@ -281,14 +281,14 @@ export class SalesService {
           });
         }
 
-        ctx.update(deliveryRef, { status: 'completed' });
+        ctx.update(deliveryRef, { status: 'completed', updatedAt: serverTimestamp() });
 
         if (delivery.salesOrderId) {
           const soRef = ctx.docRef(COLLECTIONS.SALES_ORDERS, delivery.salesOrderId);
           const soSnap = await ctx.get(soRef);
           const soData = soSnap.data();
           if (soData && (soData.status === 'pending' || soData.status === 'approved')) {
-            ctx.update(soRef, { status: 'completed' });
+            ctx.update(soRef, { status: 'completed', updatedAt: serverTimestamp() });
           }
         }
       },

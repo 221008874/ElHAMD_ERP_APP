@@ -12,7 +12,7 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { nextCode } from '../../../lib/codeGenerator';
 import { useAuthStore } from '../../../stores/authStore';
-import type { WarehouseZone, WarehouseBin } from '../../../types/firebase';
+import type { WarehouseZone, WarehouseBin, ZoneType } from '../../../types/firebase';
 
 const zoneTypeOptions = [
   { value: 'storage', label: 'تخزين' },
@@ -81,7 +81,7 @@ export default function WarehouseLayoutPage() {
         name: zoneForm.name,
         code: zoneForm.code,
         warehouseId: zoneForm.warehouseId,
-        type: zoneForm.type as any,
+        type: zoneForm.type as ZoneType,
         description: zoneForm.description || undefined,
       });
       setZoneFormOpen(false);

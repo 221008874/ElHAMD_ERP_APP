@@ -1,4 +1,4 @@
-import { where, Timestamp, doc, query, collection } from 'firebase/firestore';
+import { where, Timestamp, doc, query, collection, serverTimestamp } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
@@ -165,7 +165,7 @@ export class ProcurementService {
         if (!data) throw new Error('Requisition not found');
         if (data.status !== 'draft') throw new Error('Only draft requisitions can be submitted');
 
-        ctx.update(ref, { status: 'submitted' });
+        ctx.update(ref, { status: 'submitted', updatedAt: serverTimestamp() });
       },
       audit: {
         action: 'REQUISITION_SUBMITTED',
@@ -197,6 +197,7 @@ export class ProcurementService {
           status: 'approved',
           approvedBy: ctx.userId,
           approvedAt: Timestamp.now(),
+          updatedAt: serverTimestamp(),
         });
       },
       audit: {
@@ -230,6 +231,7 @@ export class ProcurementService {
           rejectedBy: ctx.userId,
           rejectedAt: Timestamp.now(),
           rejectionReason: reason,
+          updatedAt: serverTimestamp(),
         });
       },
       audit: {
@@ -258,7 +260,7 @@ export class ProcurementService {
            throw new Error('Only draft or submitted requisitions can be cancelled');
          }
 
-         ctx.update(ref, { status: 'cancelled' });
+         ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
        },
       audit: {
         action: 'REQUISITION_CANCELLED',
@@ -374,6 +376,7 @@ export class ProcurementService {
           status: 'approved',
           approvedBy: ctx.userId,
           approvedAt: Timestamp.now(),
+          updatedAt: serverTimestamp(),
         });
       },
       audit: {
@@ -402,6 +405,7 @@ export class ProcurementService {
         ctx.update(ref, {
           status: 'sent',
           sentAt: Timestamp.now(),
+          updatedAt: serverTimestamp(),
         });
       },
       audit: {
@@ -432,7 +436,7 @@ export class ProcurementService {
            throw new Error('Cannot cancel a completed or already cancelled purchase order');
          }
 
-         ctx.update(ref, { status: 'cancelled' });
+         ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
        },
       audit: {
         action: 'PO_CANCELLED',
@@ -553,8 +557,8 @@ export class ProcurementService {
         );
         const newPoStatus = allProductsReceived ? 'completed' : 'partially_received';
 
-        ctx.update(poRef, { status: newPoStatus });
-        ctx.update(grRef, { status: 'posted', postedAt: Timestamp.now() });
+        ctx.update(poRef, { status: newPoStatus, updatedAt: serverTimestamp() });
+        ctx.update(grRef, { status: 'posted', postedAt: Timestamp.now(), updatedAt: serverTimestamp() });
       },
       audit: {
         action: 'GOODS_RECEIPT_POSTED',
@@ -585,7 +589,7 @@ export class ProcurementService {
         const data = snap.data();
         if (!data) throw new Error('Goods receipt not found');
 
-        ctx.update(ref, { status: 'cancelled' });
+        ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
       },
       audit: {
         action: 'GOODS_RECEIPT_CANCELLED',

@@ -51,7 +51,6 @@ export default function ProductsPage() {
     pageSize,
   });
 
-  const { data: _editingProduct } = useProduct(editingId);
   const { data: detailsProduct } = useProduct(detailsId);
   const { data: categoriesData } = useCategoryList({ pageSize: 200 });
 

@@ -2,6 +2,7 @@ import { where, type QueryConstraint } from 'firebase/firestore';
 import { BaseService, type PaginatedResult } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
 import type { ProductionRouting, ProductionRoutingCreate, ProductionRoutingUpdate, ProductionRoutingListParams } from '../types/firebase';
+import type { RoutingStep } from '../types/firebase/production_routings';
 import { workCenterService } from './WorkCenterService';
 
 export class RoutingService extends BaseService<ProductionRouting> {
@@ -29,16 +30,17 @@ export class RoutingService extends BaseService<ProductionRouting> {
     const routing = await this.getById(id);
     if (!routing) throw new Error('Routing not found');
 
+    const updateData: Partial<ProductionRouting> & Record<string, unknown> = { ...data };
     if (data.steps) {
       const stepsWithNames = await this.resolveWorkCenterNames(data.steps);
       const totals = this.calculateTotals(stepsWithNames);
-      data.steps = stepsWithNames;
-      (data as any).totalSetupTime = totals.totalSetupTime;
-      (data as any).totalRunTime = totals.totalRunTime;
-      (data as any).totalLeadTime = totals.totalSetupTime + totals.totalRunTime;
+      updateData.steps = stepsWithNames;
+      updateData.totalSetupTime = totals.totalSetupTime;
+      updateData.totalRunTime = totals.totalRunTime;
+      updateData.totalLeadTime = totals.totalSetupTime + totals.totalRunTime;
     }
 
-    await this.update(id, data as Partial<ProductionRouting> & Record<string, unknown>);
+    await this.update(id, updateData);
   }
 
   async listRoutings(params: ProductionRoutingListParams = {}): Promise<PaginatedResult<ProductionRouting>> {
@@ -94,7 +96,7 @@ export class RoutingService extends BaseService<ProductionRouting> {
     });
   }
 
-  private async resolveWorkCenterNames(steps: any[]): Promise<any[]> {
+  private async resolveWorkCenterNames(steps: RoutingStep[]): Promise<RoutingStep[]> {
     const workCenterIds = [...new Set(steps.map((s) => s.workCenterId))];
     const workCenters = await Promise.all(
       workCenterIds.map((id) => workCenterService.getById(id)),
@@ -107,7 +109,7 @@ export class RoutingService extends BaseService<ProductionRouting> {
     }));
   }
 
-  private calculateTotals(steps: any[]) {
+  private calculateTotals(steps: RoutingStep[]) {
     return steps.reduce(
       (acc, step) => ({
         totalSetupTime: acc.totalSetupTime + (step.setupTimeMinutes || 0),

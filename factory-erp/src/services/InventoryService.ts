@@ -296,7 +296,7 @@ export class InventoryService {
         if (!data) throw new Error('Transfer not found');
         if (data.status !== 'draft') throw new Error('Only draft transfers can be approved');
 
-        ctx.update(ref, { status: 'approved', approvedBy: ctx.userId });
+        ctx.update(ref, { status: 'approved', approvedBy: ctx.userId, updatedAt: serverTimestamp() });
       },
       audit: {
         action: 'TRANSFER_APPROVED',
@@ -369,6 +369,7 @@ export class InventoryService {
         ctx.update(ctx.docRef(COLLECTIONS.STOCK_TRANSFERS, id), {
           status: 'completed',
           completedBy: ctx.userId,
+          updatedAt: serverTimestamp(),
         });
       },
       audit: {
@@ -394,7 +395,7 @@ export class InventoryService {
         const data = snap.data();
         if (!data) throw new Error('Transfer not found');
 
-        ctx.update(ref, { status: 'cancelled' });
+        ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
       },
       audit: {
         action: 'TRANSFER_CANCELLED',

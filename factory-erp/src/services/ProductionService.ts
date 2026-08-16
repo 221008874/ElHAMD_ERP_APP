@@ -152,7 +152,7 @@ export class ProductionService {
         if (!data) throw new Error('Production order not found');
         if (data.status !== 'pending') throw new Error('Only pending orders can be approved');
 
-        ctx.update(ref, { status: 'approved' });
+        ctx.update(ref, { status: 'approved', updatedAt: serverTimestamp() });
       },
       audit: {
         action: 'APPROVED',
@@ -352,7 +352,7 @@ export class ProductionService {
           );
         }
 
-        ctx.update(ref, { status: 'active' });
+        ctx.update(ref, { status: 'active', updatedAt: serverTimestamp() });
       },
       audit: {
         action: 'ACTIVATED',
@@ -377,7 +377,7 @@ export class ProductionService {
         if (!data) throw new Error('BOM not found');
         if (data.status === 'archived') throw new Error('BOM is already archived');
 
-        ctx.update(ref, { status: 'archived' });
+        ctx.update(ref, { status: 'archived', updatedAt: serverTimestamp() });
       },
       audit: {
         action: 'ARCHIVED',
@@ -410,7 +410,7 @@ export class ProductionService {
            throw new Error('Cannot cancel a completed or already cancelled order');
          }
 
-         ctx.update(ref, { status: 'cancelled' });
+         ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
 
          for (const stage of openStages) {
            ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, stage.id), {

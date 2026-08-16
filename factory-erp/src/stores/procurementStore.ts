@@ -19,19 +19,13 @@ interface ProcurementState {
   fetchGoodsReceipts: () => Promise<void>;
   createRequisition: (
     data: Parameters<typeof procurementService.createRequisition>[0],
-    userId: string,
-    userEmail: string,
   ) => Promise<PurchaseRequisition>;
-  approveRequisition: (id: string, userId: string, userEmail: string) => Promise<void>;
+  approveRequisition: (id: string) => Promise<void>;
   createPurchaseOrder: (
     data: Parameters<typeof procurementService.createPurchaseOrder>[0],
-    userId: string,
-    userEmail: string,
   ) => Promise<PurchaseOrder>;
   createGoodsReceipt: (
     data: Parameters<typeof procurementService.createGoodsReceipt>[0],
-    userId: string,
-    userEmail: string,
   ) => Promise<GoodsReceipt>;
   setError: (error: string | null) => void;
 }
@@ -92,7 +86,7 @@ export const useProcurementStore = create<ProcurementState>((set) => ({
     }
   },
 
-  createRequisition: async (data, _userId, _userEmail) => {
+  createRequisition: async (data) => {
     set({ isLoading: true, error: null });
     try {
       const req = await procurementService.createRequisition(data);
@@ -106,7 +100,7 @@ export const useProcurementStore = create<ProcurementState>((set) => ({
     }
   },
 
-  approveRequisition: async (id, _userId, _userEmail) => {
+  approveRequisition: async (id) => {
     set({ error: null });
     try {
       await procurementService.approveRequisition(id);
@@ -120,7 +114,7 @@ export const useProcurementStore = create<ProcurementState>((set) => ({
     }
   },
 
-  createPurchaseOrder: async (data, _userId, _userEmail) => {
+  createPurchaseOrder: async (data) => {
     set({ isLoading: true, error: null });
     try {
       const po = await procurementService.createPurchaseOrder(data);
@@ -134,7 +128,7 @@ export const useProcurementStore = create<ProcurementState>((set) => ({
     }
   },
 
-  createGoodsReceipt: async (data, _userId, _userEmail) => {
+  createGoodsReceipt: async (data) => {
     set({ isLoading: true, error: null });
     try {
       const gr = await procurementService.createGoodsReceipt(data);

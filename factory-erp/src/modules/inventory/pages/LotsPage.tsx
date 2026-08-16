@@ -84,7 +84,7 @@ export default function LotsPage() {
         warehouseId: form.warehouseId,
         quantity: Number(form.quantity) || 0,
         expiryDate: form.expiryDate ? new Date(form.expiryDate) : undefined,
-      } as any);
+      });
       setFormOpen(false);
       setForm({ lotNumber: '', productId: '', warehouseId: '', quantity: '', expiryDate: '' });
       setFormError('');

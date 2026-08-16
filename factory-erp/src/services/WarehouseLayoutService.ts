@@ -12,6 +12,7 @@ import type {
   WarehouseBinListParams,
   BinLocation,
   Warehouse,
+  ZoneType,
 } from '../types/firebase';
 
 export class WarehouseZoneService extends BaseService<WarehouseZone> {
@@ -190,7 +191,7 @@ export class WarehouseBinService extends BaseService<WarehouseBin> {
       zones: Array<{
         name: string;
         code: string;
-        type: string;
+        type: ZoneType;
         bins: Array<{
           name: string;
           code: string;
@@ -210,7 +211,7 @@ export class WarehouseBinService extends BaseService<WarehouseBin> {
         warehouseId,
         name: zoneDef.name,
         code: zoneDef.code,
-        type: zoneDef.type as any,
+        type: zoneDef.type,
       });
       createdZones.push(zone);
 
