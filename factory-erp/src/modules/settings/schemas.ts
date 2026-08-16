@@ -31,7 +31,6 @@ export const generalSettingsSchema = z.object({
   taxId: optionalString,
   currency: z.string().min(3, 'رمز العملة مطلوب (مثل SAR)').max(5),
   defaultWarehouseId: optionalString,
-  lowStockThreshold: z.number().min(0).max(100).optional(),
   contactEmail: optionalString,
   contactPhone: optionalString,
   address: optionalString,

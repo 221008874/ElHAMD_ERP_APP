@@ -16,8 +16,6 @@ export interface GeneralSettings extends Timestamps {
   currency?: string;
   /** Default warehouse ID for new transactions */
   defaultWarehouseId?: string;
-  /** Low-stock threshold % used for alerts when a stock level has no minStock */
-  lowStockThreshold?: number;
   /** Contact email */
   contactEmail?: string;
   /** Contact phone */
@@ -40,7 +38,6 @@ export interface GeneralSettingsUpdate {
   taxId?: string;
   currency?: string;
   defaultWarehouseId?: string;
-  lowStockThreshold?: number;
   contactEmail?: string;
   contactPhone?: string;
   address?: string;

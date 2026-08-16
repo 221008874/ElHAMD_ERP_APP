@@ -10,8 +10,6 @@ export interface Product extends Timestamps {
   unitPrice: number;
   costPrice: number;
   unit: string;
-  minStock: number;
-  maxStock: number;
   isActive: boolean;
   imageURL?: string;
   barcode?: string;
@@ -27,8 +25,6 @@ export interface ProductCreate {
   unitPrice: number;
   costPrice: number;
   unit: string;
-  minStock: number;
-  maxStock: number;
   barcode?: string;
   notes?: string;
 }
@@ -41,8 +37,6 @@ export interface ProductUpdate {
   unitPrice?: number;
   costPrice?: number;
   unit?: string;
-  minStock?: number;
-  maxStock?: number;
   isActive?: boolean;
   imageURL?: string;
   barcode?: string;

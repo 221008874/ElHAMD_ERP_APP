@@ -42,7 +42,6 @@ export default function GeneralSettingsPage() {
       taxId: settings?.taxId ?? '',
       currency: settings?.currency ?? 'SAR',
       defaultWarehouseId: settings?.defaultWarehouseId ?? '',
-      lowStockThreshold: settings?.lowStockThreshold ?? 10,
       contactEmail: settings?.contactEmail ?? '',
       contactPhone: settings?.contactPhone ?? '',
       address: settings?.address ?? '',
@@ -75,7 +74,6 @@ export default function GeneralSettingsPage() {
         taxId: data.taxId || undefined,
         currency: data.currency,
         defaultWarehouseId: data.defaultWarehouseId || undefined,
-        lowStockThreshold: data.lowStockThreshold ?? undefined,
         contactEmail: data.contactEmail || undefined,
         contactPhone: data.contactPhone || undefined,
         address: data.address || undefined,
@@ -184,20 +182,6 @@ export default function GeneralSettingsPage() {
                     </option>
                   ))}
                 </select>
-              </Field>
-              <Field
-                id="lowStockThreshold"
-                label="حد التنبيه عند انخفاض المخزون (%)"
-                error={errors.lowStockThreshold?.message}
-              >
-                <input
-                  id="lowStockThreshold"
-                  type="number"
-                  min={0}
-                  max={100}
-                  className={inputCls}
-                  {...register('lowStockThreshold', { valueAsNumber: true })}
-                />
               </Field>
               <Field
                 id="expiryAlertDays"

@@ -83,7 +83,7 @@
 
 | البند | الوضع |
 |---|---|
-| حد أدنى مزدوج | `Product.minStock` (`products.ts:13`) **و** `stock_levels.minimumStockLevel` (`InventoryService.ts:94,107,151`) — الفعلي المعمول به هو `minimumStockLevel`، مع نسبة احتياطية في الإعدادات عند غيابه (`general_settings.ts:19`) — توحيد مطلوب |
+| حد أدنى مزدوج | `Product.minStock` (`products.ts:13`) **و** `stock_levels.minimumStockLevel` (`InventoryService.ts:94,107,151`) — الفعلي المعمول به هو `minimumStockLevel` — ✅ موحَّد (Phase 3): حُذف حقل المنتج الميت وإعداد الاحتياطي غير المطبَّق |
 | الحجز | الحجز/الإطلاق سليم؛ منع التخفيض تحت المحجوز (`InventoryService.ts:478`) وإعادة بناء `availableQuantity` للمستندات القديمة (سطور 483–488) ✅ |
 | النقل | دورة `draft → approved → completed` مع منع إلغاء المنتهي (سطور 296،311،385) ✅ |
 | ملاحظة تدقيق | دلالات الحركة اليدوية (إنقاص/زيادة) موثقة وتعمل عبر `updateStockQuantity` — تبقى بلا تغيير |
@@ -100,7 +100,7 @@
 | 4 | جودة | مرتفعة | `startInspection`/`completeInspection` بلا حراسة الحالة | `QualityService.ts:63,78` | ✅ مُصلحة (Phase 1) |
 | 5 | صيانة | متوسطة | حقل `nextPreventiveMaintenance` لا يُكتب أبداً | `assets.ts:64` | مفتوحة |
 | 6 | صيانة | منخفضة | حالة `overdue` تُحسب ولا تُكتب — هل نحتاجها كحالة؟ | `maintenance.ts:17` | مفتوحة |
-| 7 | مخزون | متوسطة | ازدواجية `Product.minStock` vs `minimumStockLevel` | `products.ts:13`، `InventoryService.ts:94` | مفتوحة |
+| 7 | مخزون | متوسطة | ازدواجية `Product.minStock` vs `minimumStockLevel` | `products.ts:13`، `InventoryService.ts:94` | ✅ مُصلحة (Phase 3) |
 | 8 | مبيعات | منخفضة | حالات عرض سعر معرّفة وغير مستخدمة | أنواع الاقتباس | مفتوحة |
 | 9 | مبيعات/إنتاج | متوسطة | تنسيق انتقالات حالة الطلب عبر الوحدات | تدقيق المبيعات | مفتوحة |
 | 10 | جودة | منخفضة | ربط NCR اختياري غير مُلزَم | حقول NCR | مفتوحة |
@@ -132,7 +132,7 @@
 
 **ملاحظات:**
 - مسارات الانتقال في المشتريات (submit/approve/send/cancel/post) لم تُلمس — تحديث `updatedAt` عليها يمكن أن يكون جزءاً من مرحلة لاحقة.
-- تبقى القضايا المفتوحة للمراحل التالية: #5 (حقل ميت)، #7 (توحيد الحد الأدنى)، #11 (اختبار القواعد)، #12 (دين lint).
+- تبقى القضايا المفتوحة للمراحل التالية: #5 (حقل ميت)، #11 (اختبار القواعد)، #12 (دين lint).
 
 ## 7. المرحلة 2 — الترقيم التسلسلي للمستندات (مُنفَّذة 2026-08-16)
 
@@ -155,6 +155,19 @@
 - العداد يعمل بمعاملة منفصلة عن كتابة المستند؛ قد تحدث فجوات أرقام عند فشل الإنشاء لاحقاً — مقصود (يضمن التفرد، لا اللا-فجوات).
 - بقي رقم الأمر المخطط داخل التشغيل (`MrpService.ts:222`) كما هو — تسلسلي ضمن التشغيل أصلاً.
 - الأرقام التسلسلية تخص المستندات الجديدة فقط؛ المستندات الحالية تحتفظ بأرقامها القديمة.
+
+## 8. المرحلة 3 — توحيد حد المخزون الأدنى (مُنفَّذة 2026-08-16)
+
+| التغيير | التفاصيل |
+|---|---|
+| حذف الحقل الميت | حُذف `minStock`/`maxStock` من `Product`/`ProductCreate`/`ProductUpdate` (`src/types/firebase/products.ts`) — لم يكن أي كود يقرؤهما أو يكتبهما (لا schema ولا نموذج ولا خدمة ولا بيانات بذر) — فأصبح `stock_levels.minimumStockLevel` هو **المصدر الوحيد** لحد المخزون |
+| حذف الإعداد الميت | حُذف `lowStockThreshold` من `GeneralSettings`/`GeneralSettingsUpdate` (`general_settings.ts`) ومن schema الإعدادات (`modules/settings/schemas.ts`) ومن نموذج صفحة الإعدادات العامة — كان التوثيق يدّعي أنه نسبة احتياطية عند غياب الحد الأدنى لكن **لا يستهلكه أي كود** (فحص grep شامل) — إزالة بلا فقدان وظيفة فعلية |
+| إبقاء المعمول به | `minimumStockLevel` هو الفعلي في `getLowStock`/`getStockSummary`/`listStockLevels(lowStockOnly)` ويُعدَّل من صفحة مستويات المخزون (`setMinimumStockLevel`) — لم يُلمس |
+
+**التحقق:** `npx tsc -b` ✅ · اختبارات الوحدة **198 ناجحة** (كما في المرحلة 2) + 122 متخطاة (قواعد الأمان، بلا محاكي) ✅ · `grep` كامل للمشروع: لا مراجع متبقية لـ `minStock`/`maxStock`/`lowStockThreshold` خارج تسمية i18n غير المستخدمة لمستويات المخزون (`ar.ts:311`)
+
+**ملاحظات:**
+- تبقى القضايا المفتوحة: #5 (حقل ميت)، #6 (حالة `overdue`)، #8، #9، #10، #11، #12.
 
 ## الملفات ذات الصلة
 - `src/services/ProcurementService.ts`، `src/services/QualityService.ts`، `src/services/MaintenanceService.ts`
