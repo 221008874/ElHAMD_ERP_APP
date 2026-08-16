@@ -8,10 +8,35 @@ import {
 } from '@firebase/rules-unit-testing';
 import type { RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, setDoc, getDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+import net from 'net';
 
-let testEnv: RulesTestEnvironment;
+let testEnv: RulesTestEnvironment | undefined;
 
 const PROJECT_ID = 'demo-factory-erp';
+
+const EMULATOR_HOST = '127.0.0.1';
+const EMULATOR_PORT = 8081;
+
+function probeEmulator(timeoutMs = 1000): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = new net.Socket();
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(timeoutMs);
+    socket.once('connect', () => finish(true));
+    socket.once('timeout', () => finish(false));
+    socket.once('error', () => finish(false));
+    socket.connect(EMULATOR_PORT, EMULATOR_HOST);
+  });
+}
+
+const EMULATOR_UP = await probeEmulator();
+const maybeDescribe = EMULATOR_UP ? describe : describe.skip;
 
 // ── Role data seeded before each test ────────────────────────────────────────
 const adminRole = {
@@ -136,22 +161,24 @@ async function seedRoles() {
 }
 
 beforeAll(async () => {
+  if (!EMULATOR_UP) return;
+
   const rulesPath = path.resolve(__dirname, '../../..', 'firestore.rules');
   const rules = fs.readFileSync(rulesPath, 'utf8');
 
   testEnv = await initializeTestEnvironment({
     projectId: PROJECT_ID,
-    firestore: { rules, host: '127.0.0.1', port: 8081 },
+    firestore: { rules, host: EMULATOR_HOST, port: EMULATOR_PORT },
   });
 });
 
 afterAll(async () => {
-  await testEnv.cleanup();
+  if (testEnv) await testEnv.cleanup();
 });
 
 // ── Unauthenticated Access ───────────────────────────────────────────────────
 
-describe('Unauthenticated access', () => {
+  maybeDescribe('Unauthenticated access', () => {
   const ctx = () => testEnv.unauthenticatedContext();
   const db = () => ctx().firestore();
 
@@ -166,7 +193,7 @@ describe('Unauthenticated access', () => {
 
 // ── Authentication Without Role ──────────────────────────────────────────────
 
-describe('Authenticated without roleId claim', () => {
+  maybeDescribe('Authenticated without roleId claim', () => {
   const ctx = () => testEnv.authenticatedContext('user-no-role', {});
   const db = () => ctx().firestore();
 
@@ -181,7 +208,7 @@ describe('Authenticated without roleId claim', () => {
 
 // ── Role with No Permissions ─────────────────────────────────────────────────
 
-describe('Role with empty permissions', () => {
+  maybeDescribe('Role with empty permissions', () => {
   const ctx = () => testEnv.authenticatedContext('user-empty-role', { roleId: 'empty-role' });
   const db = () => ctx().firestore();
 
@@ -204,7 +231,7 @@ describe('Role with empty permissions', () => {
 
 // ── Admin: Full Access ───────────────────────────────────────────────────────
 
-describe('Admin role — full access', () => {
+  maybeDescribe('Admin role — full access', () => {
   const ctx = () => testEnv.authenticatedContext('admin-user', { roleId: 'admin-role' });
   const db = () => ctx().firestore();
 
@@ -300,7 +327,7 @@ describe('Admin role — full access', () => {
 
 // ── Viewer: Read-Only ────────────────────────────────────────────────────────
 
-describe('Viewer role — read-only', () => {
+  maybeDescribe('Viewer role — read-only', () => {
   const ctx = () => testEnv.authenticatedContext('viewer-user', { roleId: 'viewer-role' });
   const db = () => ctx().firestore();
 
@@ -358,7 +385,7 @@ describe('Viewer role — read-only', () => {
 
 // ── Inventory Clerk ──────────────────────────────────────────────────────────
 
-describe('Inventory Clerk role', () => {
+  maybeDescribe('Inventory Clerk role', () => {
   const ctx = () => testEnv.authenticatedContext('clerk-user', { roleId: 'inventory-clerk-role' });
   const db = () => ctx().firestore();
 
@@ -393,7 +420,7 @@ describe('Inventory Clerk role', () => {
 
 // ── Procurement Officer ──────────────────────────────────────────────────────
 
-describe('Procurement Officer role', () => {
+  maybeDescribe('Procurement Officer role', () => {
   const ctx = () => testEnv.authenticatedContext('proc-user', { roleId: 'procurement-officer-role' });
   const db = () => ctx().firestore();
 
@@ -424,7 +451,7 @@ describe('Procurement Officer role', () => {
 
 // ── Production Supervisor ────────────────────────────────────────────────────
 
-describe('Production Supervisor role', () => {
+  maybeDescribe('Production Supervisor role', () => {
   const ctx = () => testEnv.authenticatedContext('prod-user', { roleId: 'production-supervisor-role' });
   const db = () => ctx().firestore();
 
@@ -447,7 +474,7 @@ describe('Production Supervisor role', () => {
 
 // ── Sales Rep ────────────────────────────────────────────────────────────────
 
-describe('Sales Rep role', () => {
+  maybeDescribe('Sales Rep role', () => {
   const ctx = () => testEnv.authenticatedContext('sales-user', { roleId: 'sales-rep-role' });
   const db = () => ctx().firestore();
 
@@ -492,7 +519,7 @@ describe('Sales Rep role', () => {
 
 // ── Self-Approval Guards ─────────────────────────────────────────────────────
 
-describe('Self-approval guards', () => {
+  maybeDescribe('Self-approval guards', () => {
   const adminCtx = () => testEnv.authenticatedContext('admin-user', { roleId: 'admin-role' });
   const adminDb = () => adminCtx().firestore();
 
@@ -559,7 +586,7 @@ describe('Self-approval guards', () => {
 
 // ── Status Transition Validation ─────────────────────────────────────────────
 
-describe('Status transition validation', () => {
+  maybeDescribe('Status transition validation', () => {
   const adminCtx = () => testEnv.authenticatedContext('admin-user', { roleId: 'admin-role' });
   const adminDb = () => adminCtx().firestore();
 
@@ -702,7 +729,7 @@ describe('Status transition validation', () => {
 
 // ── Sales Order Approval Permission ───────────────────────────────────────────
 
-describe('Sales order approval permission', () => {
+  maybeDescribe('Sales order approval permission', () => {
   const adminCtx = () => testEnv.authenticatedContext('admin-user', { roleId: 'admin-role' });
   const adminDb = () => adminCtx().firestore();
   const clerkCtx = () => testEnv.authenticatedContext('sales-clerk', { roleId: 'sales-writer-role' });
@@ -746,7 +773,7 @@ describe('Sales order approval permission', () => {
 
 // ── Ownership-Based Access ────────────────────────────────────────────────────
 
-describe('Ownership-based access — notifications', () => {
+  maybeDescribe('Ownership-based access — notifications', () => {
   const adminCtx = () => testEnv.authenticatedContext('admin-user', { roleId: 'admin-role' });
   const adminDb = () => adminCtx().firestore();
 
@@ -799,7 +826,7 @@ describe('Ownership-based access — notifications', () => {
 
 // ── Audit Log Protection ─────────────────────────────────────────────────────
 
-describe('Audit log protection', () => {
+  maybeDescribe('Audit log protection', () => {
   const adminCtx = () => testEnv.authenticatedContext('admin-user', { roleId: 'admin-role' });
   const adminDb = () => adminCtx().firestore();
 
@@ -824,7 +851,7 @@ describe('Audit log protection', () => {
 
 // ── User Role Escalation Guards ───────────────────────────────────────────────
 
-describe('User role escalation guards', () => {
+  maybeDescribe('User role escalation guards', () => {
   const adminCtx = () => testEnv.authenticatedContext('admin-user', { roleId: 'admin-role' });
   const adminDb = () => adminCtx().firestore();
 
@@ -880,7 +907,7 @@ describe('User role escalation guards', () => {
 
 // ── Role Self-Escalation Guards ───────────────────────────────────────────────
 
-describe('Role self-escalation guards', () => {
+  maybeDescribe('Role self-escalation guards', () => {
   const adminCtx = () => testEnv.authenticatedContext('admin-user', { roleId: 'admin-role' });
   const adminDb = () => adminCtx().firestore();
 
@@ -900,7 +927,7 @@ describe('Role self-escalation guards', () => {
 
 // ── Audit Log Anti-Forgery ────────────────────────────────────────────────────
 
-describe('Audit log anti-forgery', () => {
+  maybeDescribe('Audit log anti-forgery', () => {
   const adminCtx = () => testEnv.authenticatedContext('admin-user', { roleId: 'admin-role' });
   const adminDb = () => adminCtx().firestore();
 
@@ -919,7 +946,7 @@ describe('Audit log anti-forgery', () => {
 
 // ── General Settings (singleton: settings/general) ────────────────────────────
 
-describe('General settings rules', () => {
+  maybeDescribe('General settings rules', () => {
   const adminCtx = () => testEnv.authenticatedContext('admin-user', { roleId: 'admin-role' });
   const adminDb = () => adminCtx().firestore();
   const readerCtx = () => testEnv.authenticatedContext('settings-reader', { roleId: 'settings-reader-role' });
@@ -960,7 +987,7 @@ describe('General settings rules', () => {
 
 // ── Spare Part Usage ──────────────────────────────────────────────────────────
 
-describe('Spare part usage rules', () => {
+  maybeDescribe('Spare part usage rules', () => {
   const assetCtx = () => testEnv.authenticatedContext('asset-manager', { roleId: 'asset-manager-role' });
   const assetDb = () => assetCtx().firestore();
 
