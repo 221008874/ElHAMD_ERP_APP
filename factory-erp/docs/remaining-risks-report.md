@@ -6,10 +6,8 @@ The mock `runTransaction` immediately executes the callback with an in-memory st
 - **Serializable isolation** — in-progress reads are not visible. The mock shows all writes immediately.
 - **Mitigation**: The transaction pattern is structurally correct (all reads inside the callback). Real integration tests with the Firestore emulator would catch retry bugs.
 
-## 2. Stock movement reference IDs generated outside transactions
-`createAdjustment` and other methods compute `referenceId: \`ADJ-${Date.now()}\`` outside the transaction. If the transaction fails and is retried, the same `Date.now()` value produces the same reference ID. Since this is a string field, duplicate reference IDs are possible on retry.
-- **Impact**: Low — reference IDs are informational, not primary keys. Firestore auto-IDs are used as the document key.
-- **Mitigation**: Move reference ID generation inside the transaction callback.
+## 2. ~~Stock movement reference IDs generated outside transactions~~ — RESOLVED
+`createAdjustment` previously computed `referenceId: \`ADJ-${Date.now()}\`` outside the transaction, so a failed/retried transaction reused the same `Date.now()` value and produced duplicate reference IDs. Reference IDs are now issued by the atomic `DocumentNumberService` counter (`ADJ-000001`, …) before the transaction — every attempt (including a retry) consumes a fresh, unique number. Duplicate reference IDs on retry are no longer possible.
 
 ## 3. `completeProduction` reads stock level then checks inside transaction
 The `preFetchedLevels` uses `resolveStockLevelId` to generate IDs. Inside the transaction, each consumption item does a `ctx.get(levelRef)` to read the current quantity. This is correct under serializable isolation, but if the stock level was updated between `resolveStockLevelId` and the transaction start, the in-transaction read will see the latest data.

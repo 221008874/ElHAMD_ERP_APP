@@ -2,6 +2,7 @@ import { where, doc, serverTimestamp, type QueryConstraint } from 'firebase/fire
 import { BaseService, type PaginatedResult } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
+import { documentNumberService } from './DocumentNumberService';
 import { InventoryTransactionService } from './InventoryTransactionService';
 import { COLLECTIONS } from '../constants/collections';
 import type { StockLevel } from '../types/firebase/stock_levels';
@@ -453,6 +454,8 @@ export class InventoryService {
 
     const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(productId, warehouseId);
 
+    const adjustmentRef = await documentNumberService.next('ADJ');
+
     await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId);
@@ -498,7 +501,7 @@ export class InventoryService {
           movementType: 'adjustment',
           quantity: delta,
           referenceType: 'stock_adjustment',
-          referenceId: `ADJ-${Date.now()}`,
+          referenceId: adjustmentRef,
           notes: `Adjustment reason: ${reason}${notes ? `. ${notes}` : ''}`,
         });
 

@@ -3,6 +3,7 @@ import { db } from '../lib/firebase';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
+import { documentNumberService } from './DocumentNumberService';
 import { InventoryTransactionService } from './InventoryTransactionService';
 import { COLLECTIONS } from '../constants/collections';
 import type { Supplier } from '../types/firebase/suppliers';
@@ -127,7 +128,7 @@ export class ProcurementService {
   async createRequisition(data: PurchaseRequisitionCreate): Promise<PurchaseRequisition> {
     await AuthorizationService.requirePermission('procurement:write');
 
-    const prNumber = `PR-${Date.now()}`;
+    const prNumber = await documentNumberService.next('PR');
     return runBusinessBatch({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.PURCHASE_REQUISITIONS));
@@ -271,7 +272,7 @@ export class ProcurementService {
   async createPurchaseOrder(data: PurchaseOrderCreate): Promise<PurchaseOrder> {
     await AuthorizationService.requirePermission('procurement:write');
 
-    const poNumber = `PO-${Date.now()}`;
+    const poNumber = await documentNumberService.next('PO', COLLECTIONS.PURCHASE_ORDERS);
     return runBusinessBatch({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.PURCHASE_ORDERS));
@@ -320,7 +321,7 @@ export class ProcurementService {
 
     const subtotal = items.reduce((s, i) => s + i.totalPrice, 0);
     const total = subtotal;
-    const poNumber = `PO-${Date.now()}`;
+    const poNumber = await documentNumberService.next('PO', COLLECTIONS.PURCHASE_ORDERS);
 
     return runBusinessBatch({
       operation: async (ctx) => {
@@ -451,7 +452,7 @@ export class ProcurementService {
 
     await AuthorizationService.requirePermission('procurement:write');
 
-    const grNumber = `GR-${Date.now()}`;
+    const grNumber = await documentNumberService.next('GR');
     return runBusinessBatch({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.GOODS_RECEIPTS));

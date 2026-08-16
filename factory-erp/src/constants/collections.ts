@@ -42,4 +42,5 @@ export const COLLECTIONS = {
   AUDIT_LOGS: 'audit_logs',
   NOTIFICATIONS: 'notifications',
   SETTINGS: 'settings',
+  DOCUMENT_COUNTERS: 'document_counters',
 } as const;

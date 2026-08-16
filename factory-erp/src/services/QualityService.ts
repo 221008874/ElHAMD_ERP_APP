@@ -2,6 +2,7 @@ import { where, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
+import { documentNumberService } from './DocumentNumberService';
 import { COLLECTIONS } from '../constants/collections';
 import type {
   QualityInspection,
@@ -28,7 +29,7 @@ export class QualityService {
   async createInspection(data: QualityInspectionCreate): Promise<QualityInspection> {
     await AuthorizationService.requirePermission('quality:write');
 
-    const inspectionNumber = `QI-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(Date.now()).slice(-3)}`;
+    const inspectionNumber = await documentNumberService.next('QI');
 
     return runBusinessBatch({
       operation: async (ctx) => {
@@ -158,7 +159,7 @@ export class QualityService {
   async createNcr(data: NcrCreate): Promise<Ncr> {
     await AuthorizationService.requirePermission('quality:write');
 
-    const ncrNumber = `NCR-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(Date.now()).slice(-3)}`;
+    const ncrNumber = await documentNumberService.next('NCR');
 
     return runBusinessBatch({
       operation: async (ctx) => {
@@ -280,7 +281,7 @@ export class QualityService {
   async createCapa(data: CapaCreate): Promise<Capa> {
     await AuthorizationService.requirePermission('quality:write');
 
-    const capaNumber = `CAPA-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(Date.now()).slice(-3)}`;
+    const capaNumber = await documentNumberService.next('CAPA');
 
     return runBusinessBatch({
       operation: async (ctx) => {

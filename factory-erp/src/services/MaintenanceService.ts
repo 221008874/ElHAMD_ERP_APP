@@ -2,6 +2,7 @@ import { where, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
+import { documentNumberService } from './DocumentNumberService';
 import { COLLECTIONS } from '../constants/collections';
 import type {
   MaintenancePlan,
@@ -30,7 +31,7 @@ export class MaintenanceService {
   async createPlan(data: MaintenancePlanCreate): Promise<MaintenancePlan> {
     await AuthorizationService.requirePermission('assets:write');
 
-    const planNumber = `MP-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(Date.now()).slice(-3)}`;
+    const planNumber = await documentNumberService.next('MP');
 
     return runBusinessBatch({
       operation: async (ctx) => {
@@ -86,7 +87,7 @@ export class MaintenanceService {
     const plan = await this.plans.getById(planId);
     if (!plan) throw new Error('Maintenance plan not found');
 
-    const woNumber = `WO-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(Date.now()).slice(-3)}`;
+    const woNumber = await documentNumberService.next('WO', COLLECTIONS.MAINTENANCE_WORK_ORDERS);
 
     return runBusinessBatch({
       operation: async (ctx) => {
@@ -145,7 +146,7 @@ export class MaintenanceService {
   async createWorkOrder(data: MaintenanceWorkOrderCreate): Promise<MaintenanceWorkOrder> {
     await AuthorizationService.requirePermission('assets:write');
 
-    const woNumber = `WO-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(Date.now()).slice(-3)}`;
+    const woNumber = await documentNumberService.next('WO', COLLECTIONS.MAINTENANCE_WORK_ORDERS);
 
     return runBusinessBatch({
       operation: async (ctx) => {

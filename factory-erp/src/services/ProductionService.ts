@@ -2,6 +2,7 @@ import { where, doc, serverTimestamp, Timestamp, type QueryConstraint } from 'fi
 import { BaseService, type PaginatedResult } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
+import { documentNumberService } from './DocumentNumberService';
 import { InventoryTransactionService } from './InventoryTransactionService';
 import { productionStageService } from './ProductionStageService';
 import { routingService } from './RoutingService';
@@ -78,7 +79,7 @@ export class ProductionService {
   async createProductionOrder(data: ProductionOrderCreate): Promise<ProductionOrder> {
     await AuthorizationService.requirePermission('production:write');
 
-    const orderNumber = `PO-${Date.now()}`;
+    const orderNumber = await documentNumberService.next('PO', COLLECTIONS.PRODUCTION_ORDERS);
     const { startDate, ...rest } = data;
 
     let routing: ProductionRouting | null = null;

@@ -587,6 +587,16 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ── Document Number Counters (internal; written by DocumentNumberService) ─────
+
+    // Single-document atomic counters that produce sequential document numbers.
+    // Writes are gated by the calling business service's own permission checks,
+    // so any authenticated user may touch the counter itself; delete is denied.
+    match /document_counters/{counterId} {
+      allow read, create, update: if isAuth();
+      allow delete: if false;
+    }
+
     // ── Deny all unmatched paths ─────────────────────────────────────────────────
 
     match /{document=**} {

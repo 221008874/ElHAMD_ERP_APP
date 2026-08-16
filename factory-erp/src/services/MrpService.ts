@@ -2,6 +2,7 @@ import { where, Timestamp, doc, updateDoc, serverTimestamp } from 'firebase/fire
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessBatch } from './TransactionContext';
+import { documentNumberService } from './DocumentNumberService';
 import { COLLECTIONS } from '../constants/collections';
 import { db } from '../lib/firebase';
 import type { Bom } from '../types/firebase/boms';
@@ -52,7 +53,7 @@ export class MrpService {
   }): Promise<MrpRun> {
     await AuthorizationService.requirePermission('production:write');
 
-    const runNumber = `MRP-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(Date.now()).slice(-3)}`;
+    const runNumber = await documentNumberService.next('MRP');
 
     // 1. Create the run record (status: running)
     const runRef = doc(db, COLLECTIONS.MRP_RUNS);

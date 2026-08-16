@@ -95,7 +95,7 @@
 | # | التدفق | الخطورة | القضية | الدليل | الحالة |
 |---|---|---|---|---|---|
 | 1 | مشتريات | مرتفعة | إنشاء الطلب بدون `createdAt/updatedAt` مع ترتيب قوائم عليه | `ProcurementService.ts:134` | ✅ مُصلحة (Phase 1) |
-| 2 | مشتريات | متوسطة | ترقيم غير تسلسلي `Date.now()` | `ProcurementService.ts:130` | مفتوحة |
+| 2 | مشتريات | متوسطة | ترقيم غير تسلسلي `Date.now()` | `ProcurementService.ts:130` | ✅ مُصلحة (Phase 2) |
 | 3 | مشتريات | متوسطة | يُراجع نمط الطوابع في التحويلات/أوامر الشراء (269،317،445) | `ProcurementService.ts` | ✅ مُصلحة (Phase 1) |
 | 4 | جودة | مرتفعة | `startInspection`/`completeInspection` بلا حراسة الحالة | `QualityService.ts:63,78` | ✅ مُصلحة (Phase 1) |
 | 5 | صيانة | متوسطة | حقل `nextPreventiveMaintenance` لا يُكتب أبداً | `assets.ts:64` | مفتوحة |
@@ -132,11 +132,35 @@
 
 **ملاحظات:**
 - مسارات الانتقال في المشتريات (submit/approve/send/cancel/post) لم تُلمس — تحديث `updatedAt` عليها يمكن أن يكون جزءاً من مرحلة لاحقة.
-- تبقى القضايا المفتوحة للمراحل التالية: #2 (ترقيم تسلسلي)، #5 (حقل ميت)، #7 (توحيد الحد الأدنى)، #11 (اختبار القواعد)، #12 (دين lint).
+- تبقى القضايا المفتوحة للمراحل التالية: #5 (حقل ميت)، #7 (توحيد الحد الأدنى)، #11 (اختبار القواعد)، #12 (دين lint).
+
+## 7. المرحلة 2 — الترقيم التسلسلي للمستندات (مُنفَّذة 2026-08-16)
+
+| التغيير | التفاصيل |
+|---|---|
+| خدمة عداد المستندات | `src/services/DocumentNumberService.ts` (جديدة): `documentNumberService.next(prefix, sequenceId?)` تُصدر أرقاماً تسلسلية (`PR-000001`, `SO-000002`) عبر معاملة Firestore ذرّية على مستند عداد `document_counters/<sequenceId>` — قراءة + زيادة داخل معاملة واحدة (متسلسلة، بلا تصادم تحت التزامن). معامل `sequenceId` يفصل العدّادات المتشاركة في البادئة (أوامر الشراء vs أوامر الإنتاج، كلاهما `PO-`) |
+| قاعدة Firestore | أُضيفت قاعدة `document_counters` (قراءة/إنشاء/تحديث للمصادق، حذف مرفوض) + ثابت `DOCUMENT_COUNTERS` |
+| المشتريات | `PR` (`createRequisition`)، `PO`×2 (`createPurchaseOrder` + `createPurchaseOrderFromRequisition`، عدّاد `purchase_orders`)، `GR` (`createGoodsReceipt`) |
+| الإنتاج | رقم أمر الإنتاج `PO` بعدّاد منفصل `production_orders` |
+| المبيعات | `QTE`، `SO`، `DEL` |
+| المخزون | مرجع تسوية المخزون `ADJ` — أُخرج توليده من داخل المعاملة إلى أعلى `createAdjustment` (فشل/إعادة محاولة لن تُنتج مرجعاً مكرراً) |
+| الجودة | `QI`، `NCR`، `CAPA` |
+| الصيانة | `MP`، `WO`×2 (عدّاد `maintenance_work_orders` مشترك) |
+| MRP | رقم تشغيل `MRP` |
+| الاختبارات | `DocumentNumberService.test.ts` (جديدة، 8 اختبارات: أول رقم، التسلسل، فصل البادئات، فصل `sequenceId`، حشو مخصص، الاستمرار عبر مثيلات، التعافي من قيمة تالفة، كتابة القيمة) + اختبار تكامل تسلسلي في المشتريات (`PR-000001` ثم `PR-000002`) + mock `runTransaction` في `MrpService.test.ts` |
+
+**التحقق:** `npx tsc -b` ✅ · اختبارات الوحدة **198 ناجحة** (كانت 189) + 122 متخطاة (قواعد الأمان، بلا محاكي) ✅ · ملفات المصدر الملموسة نظيفة من ESLint ✅
+
+**ملاحظات:**
+- العداد يعمل بمعاملة منفصلة عن كتابة المستند؛ قد تحدث فجوات أرقام عند فشل الإنشاء لاحقاً — مقصود (يضمن التفرد، لا اللا-فجوات).
+- بقي رقم الأمر المخطط داخل التشغيل (`MrpService.ts:222`) كما هو — تسلسلي ضمن التشغيل أصلاً.
+- الأرقام التسلسلية تخص المستندات الجديدة فقط؛ المستندات الحالية تحتفظ بأرقامها القديمة.
 
 ## الملفات ذات الصلة
 - `src/services/ProcurementService.ts`، `src/services/QualityService.ts`، `src/services/MaintenanceService.ts`
 - `src/services/MrpService.ts`، `src/services/InventoryService.ts`، `src/services/InventoryTransactionService.ts`
+- `src/services/DocumentNumberService.ts`، `src/services/__tests__/DocumentNumberService.test.ts` (جديدة)
+- `src/services/ProductionService.ts`، `src/services/SalesService.ts`، `src/constants/collections.ts`، `firestore.rules`
 - `src/types/firebase/assets.ts`، `maintenance.ts`، `products.ts`، `general_settings.ts`
 - `src/services/__tests__/SecurityRules.test.ts`
 - `docs/feature-report.md` — جرد الميزات الكامل (رفيق هذه المرحلة)

@@ -2,6 +2,7 @@ import { where, Timestamp, doc } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
+import { documentNumberService } from './DocumentNumberService';
 import { InventoryTransactionService } from './InventoryTransactionService';
 import { COLLECTIONS } from '../constants/collections';
 import type { Customer } from '../types/firebase/customers';
@@ -49,7 +50,7 @@ export class SalesService {
   async createQuotation(data: QuotationCreate): Promise<Quotation> {
     await AuthorizationService.requirePermission('sales:write');
 
-    const quoteNumber = `QTE-${Date.now()}`;
+    const quoteNumber = await documentNumberService.next('QTE');
     return runBusinessBatch({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.QUOTATIONS));
@@ -75,7 +76,7 @@ export class SalesService {
   async convertToOrder(quotationId: string, data: SalesOrderCreate): Promise<SalesOrder> {
     await AuthorizationService.requirePermission('sales:write');
 
-    const soNumber = `SO-${Date.now()}`;
+    const soNumber = await documentNumberService.next('SO');
     return runBusinessBatch({
       operation: async (ctx) => {
         const orderRef = doc(ctx.collectionRef(COLLECTIONS.SALES_ORDERS));
@@ -105,7 +106,7 @@ export class SalesService {
   async createDelivery(data: DeliveryCreate): Promise<Delivery> {
     await AuthorizationService.requirePermission('sales:write');
 
-    const deliveryNumber = `DEL-${Date.now()}`;
+    const deliveryNumber = await documentNumberService.next('DEL');
     return runBusinessBatch({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.DELIVERIES));

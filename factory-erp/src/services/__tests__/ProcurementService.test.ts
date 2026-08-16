@@ -246,6 +246,19 @@ describe('ProcurementService', () => {
       expect(audits.some((a) => a.action === 'REQUISITION_CREATED')).toBeTruthy();
     });
 
+    it('should issue sequential, non-colliding requisition numbers', async () => {
+      const req1 = await service.createRequisition({
+        requestedBy: 'user-1', department: 'Engineering', items: [],
+      });
+      const req2 = await service.createRequisition({
+        requestedBy: 'user-1', department: 'Engineering', items: [],
+      });
+
+      expect(req1.prNumber).toBe('PR-000001');
+      expect(req2.prNumber).toBe('PR-000002');
+      expect(req1.prNumber).not.toBe(req2.prNumber);
+    });
+
     it('should submit a draft requisition', async () => {
       const req = await service.createRequisition({
         requestedBy: 'user-1', department: 'Engineering', items: [],
