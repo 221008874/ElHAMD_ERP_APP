@@ -131,7 +131,13 @@ export class ProcurementService {
     return runBusinessBatch({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.PURCHASE_REQUISITIONS));
-        const docData = { ...data, prNumber, status: 'draft' as const };
+        const docData = {
+          ...data,
+          prNumber,
+          status: 'draft' as const,
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+        };
         ctx.set(ref, docData);
         return { id: ref.id, ...docData } as PurchaseRequisition;
       },
@@ -275,6 +281,8 @@ export class ProcurementService {
           poNumber,
           status: 'draft' as const,
           orderedBy: ctx.userId,
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
         };
         ctx.set(ref, docData);
         return { id: ref.id, ...docData } as PurchaseOrder;
@@ -329,6 +337,8 @@ export class ProcurementService {
           orderedBy: ctx.userId,
           expectedDelivery: expectedDelivery ? Timestamp.fromDate(expectedDelivery) : undefined,
           notes,
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
         };
         ctx.set(ref, docData);
         return { id: ref.id, ...docData } as PurchaseOrder;
@@ -445,7 +455,14 @@ export class ProcurementService {
     return runBusinessBatch({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.GOODS_RECEIPTS));
-        const docData = { ...data, grNumber, status: 'draft' as const, receivedBy: ctx.userId };
+        const docData = {
+          ...data,
+          grNumber,
+          status: 'draft' as const,
+          receivedBy: ctx.userId,
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+        };
         ctx.set(ref, docData);
         return { id: ref.id, ...docData } as GoodsReceipt;
       },

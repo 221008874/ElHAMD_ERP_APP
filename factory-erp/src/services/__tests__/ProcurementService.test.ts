@@ -239,6 +239,8 @@ describe('ProcurementService', () => {
       expect(req.status).toBe('draft');
       expect(req.prNumber).toMatch(/^PR-/);
       expect(req.requestedBy).toBe('user-1');
+      expect(req.createdAt).toBeDefined();
+      expect(req.updatedAt).toBeDefined();
 
       const audits = getAuditLogs();
       expect(audits.some((a) => a.action === 'REQUISITION_CREATED')).toBeTruthy();
@@ -339,6 +341,8 @@ describe('ProcurementService', () => {
 
       expect(po.status).toBe('draft');
       expect(po.poNumber).toMatch(/^PO-/);
+      expect(po.createdAt).toBeDefined();
+      expect(po.updatedAt).toBeDefined();
 
       const audits = getAuditLogs();
       expect(audits.some((a) => a.action === 'PO_CREATED')).toBeTruthy();
@@ -363,6 +367,8 @@ describe('ProcurementService', () => {
       expect(po.requisitionId).toBe(req.id);
       expect(po.items).toHaveLength(1);
       expect(po.items[0]!.productName).toBe('Widget');
+      expect(po.createdAt).toBeDefined();
+      expect(po.updatedAt).toBeDefined();
     });
 
     it('should approve and send a purchase order', async () => {
@@ -429,6 +435,8 @@ describe('ProcurementService', () => {
 
       expect(gr.status).toBe('draft');
       expect(gr.grNumber).toMatch(/^GR-/);
+      expect(gr.createdAt).toBeDefined();
+      expect(gr.updatedAt).toBeDefined();
 
       const audits = getAuditLogs();
       expect(audits.some((a) => a.action === 'GOODS_RECEIPT_CREATED')).toBeTruthy();

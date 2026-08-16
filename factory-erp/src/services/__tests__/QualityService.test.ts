@@ -128,6 +128,29 @@ vi.mock('firebase/firestore', () => {
       now: vi.fn(() => mockTimestamp),
       fromDate: vi.fn((date: Date) => date),
     },
+    runTransaction: vi.fn(async (_db: unknown, callback: (txn: { get: Function; set: Function; update: Function; delete: Function }) => Promise<unknown>) => {
+      const txn = {
+        get: async (ref: { col: string; id: string }) => {
+          const colData = mockStore.data[ref.col];
+          const docData = colData?.[ref.id];
+          if (!docData) return { id: ref.id, exists: () => false, data: () => undefined };
+          return { id: ref.id, exists: () => true, data: () => ({ ...docData }) };
+        },
+        set: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {};
+          mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
+        },
+        update: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          if (mockStore.data[ref.col]?.[ref.id]) {
+            mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp };
+          }
+        },
+        delete: (ref: { col: string; id: string }) => {
+          delete mockStore.data[ref.col]?.[ref.id];
+        },
+      };
+      return callback(txn);
+    }),
     writeBatch: vi.fn(() => {
       const ops: (() => void)[] = [];
       return {
@@ -218,6 +241,26 @@ describe('QualityService', () => {
       const audits = getAuditLogs();
       expect(audits.some((a) => a.action === 'start')).toBeTruthy();
     });
+
+    it('should reject starting an inspection that is not scheduled', async () => {
+      const inspection = await service.createInspection({
+        inspectionType: 'incoming',
+        productId: 'prod-1',
+        productName: 'Widget',
+        productCode: 'WDG-001',
+        scheduledDate: new Date('2026-06-25'),
+        inspectedQuantity: 100,
+        checks: [],
+      } as any);
+
+      await service.startInspection(inspection.id);
+
+      await expect(service.startInspection(inspection.id)).rejects.toThrow(
+        'Only scheduled inspections can be started',
+      );
+      const updated = await service.getInspectionById(inspection.id);
+      expect(updated!.status).toBe('in_progress');
+    });
   });
 
   describe('completeInspection', () => {
@@ -254,6 +297,43 @@ describe('QualityService', () => {
       const audits = getAuditLogs();
       expect(audits.some((a) => a.action === 'complete')).toBeTruthy();
     });
+
+    it('should reject completing an inspection that is not in progress', async () => {
+      const inspection = await service.createInspection({
+        inspectionType: 'incoming',
+        productId: 'prod-1',
+        productName: 'Widget',
+        productCode: 'WDG-001',
+        scheduledDate: new Date('2026-06-25'),
+        inspectedQuantity: 100,
+        checks: [],
+      } as any);
+
+      await expect(
+        service.completeInspection(inspection.id, 'pass', [], 100, 0, 0),
+      ).rejects.toThrow('Only in-progress inspections can be completed');
+      expect((await service.getInspectionById(inspection.id))!.status).toBe('scheduled');
+    });
+
+    it('should reject completing an already completed inspection', async () => {
+      const inspection = await service.createInspection({
+        inspectionType: 'incoming',
+        productId: 'prod-1',
+        productName: 'Widget',
+        productCode: 'WDG-001',
+        scheduledDate: new Date('2026-06-25'),
+        inspectedQuantity: 100,
+        checks: [],
+      } as any);
+
+      await service.startInspection(inspection.id);
+      await service.completeInspection(inspection.id, 'pass', [], 100, 0, 0);
+
+      await expect(
+        service.completeInspection(inspection.id, 'pass', [], 100, 0, 0),
+      ).rejects.toThrow('Only in-progress inspections can be completed');
+      expect((await service.getInspectionById(inspection.id))!.result).toBe('pass');
+    });
   });
 
   describe('cancelInspection', () => {
@@ -272,6 +352,26 @@ describe('QualityService', () => {
 
       const updated = await service.getInspectionById(inspection.id);
       expect(updated!.status).toBe('cancelled');
+    });
+
+    it('should reject cancelling a completed inspection', async () => {
+      const inspection = await service.createInspection({
+        inspectionType: 'incoming',
+        productId: 'prod-1',
+        productName: 'Widget',
+        productCode: 'WDG-001',
+        scheduledDate: new Date('2026-06-25'),
+        inspectedQuantity: 100,
+        checks: [],
+      } as any);
+
+      await service.startInspection(inspection.id);
+      await service.completeInspection(inspection.id, 'pass', [], 100, 0, 0);
+
+      await expect(service.cancelInspection(inspection.id)).rejects.toThrow(
+        'Only scheduled or in-progress inspections can be cancelled',
+      );
+      expect((await service.getInspectionById(inspection.id))!.status).toBe('completed');
     });
   });
 

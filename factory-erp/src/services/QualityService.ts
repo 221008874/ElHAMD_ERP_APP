@@ -1,7 +1,7 @@
 import { where, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
-import { runBusinessBatch } from './TransactionContext';
+import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
 import { COLLECTIONS } from '../constants/collections';
 import type {
   QualityInspection,
@@ -62,9 +62,13 @@ export class QualityService {
 
   async startInspection(id: string): Promise<void> {
     await AuthorizationService.requirePermission('quality:write');
-    await runBusinessBatch({
+    await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.QUALITY_INSPECTIONS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Inspection not found');
+        if (data.status !== 'scheduled') throw new Error('Only scheduled inspections can be started');
         ctx.update(ref, {
           status: 'in_progress',
           performedDate: Timestamp.now(),
@@ -85,9 +89,13 @@ export class QualityService {
     notes?: string,
   ): Promise<void> {
     await AuthorizationService.requirePermission('quality:write');
-    await runBusinessBatch({
+    await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.QUALITY_INSPECTIONS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Inspection not found');
+        if (data.status !== 'in_progress') throw new Error('Only in-progress inspections can be completed');
         ctx.update(ref, {
           status: 'completed',
           result,
@@ -105,9 +113,15 @@ export class QualityService {
 
   async cancelInspection(id: string): Promise<void> {
     await AuthorizationService.requirePermission('quality:write');
-    await runBusinessBatch({
+    await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.QUALITY_INSPECTIONS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data();
+        if (!data) throw new Error('Inspection not found');
+        if (data.status !== 'scheduled' && data.status !== 'in_progress') {
+          throw new Error('Only scheduled or in-progress inspections can be cancelled');
+        }
         ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
       },
       audit: { action: 'cancel', resource: COLLECTIONS.QUALITY_INSPECTIONS, resourceId: () => id },
