@@ -14,7 +14,7 @@ export type MaintenancePriority = 'low' | 'medium' | 'high' | 'critical';
 /**
  * Status of maintenance work order
  */
-export type MaintenanceStatus = 'scheduled' | 'in_progress' | 'completed' | 'cancelled' | 'overdue';
+export type MaintenanceStatus = 'scheduled' | 'in_progress' | 'completed' | 'cancelled';
 
 /**
  * Preventive maintenance plan — defines recurring schedule for an asset
