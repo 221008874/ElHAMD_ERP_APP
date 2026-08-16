@@ -60,8 +60,6 @@ export interface Asset extends Timestamps {
   lastPreventiveMaintenance?: Timestamp;
   /** Date of last corrective maintenance */
   lastCorrectiveMaintenance?: Timestamp;
-  /** Date of next scheduled preventive maintenance */
-  nextPreventiveMaintenance?: Timestamp;
   /** Attached document IDs */
   documentIds?: string[];
   /** Custom attributes */

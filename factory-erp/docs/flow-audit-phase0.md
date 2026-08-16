@@ -74,7 +74,7 @@
 
 | البند | الوضع |
 |---|---|
-| حقل ميت | `nextPreventiveMaintenance` معرّف على نوع الأصل (`assets.ts:64`) لكن **لا يوجد أي كود يكتبه** — إما يكتب عند إنشاء خطة وقائية أو يحذف |
+| حقل ميت | `nextPreventiveMaintenance` معرّف على نوع الأصل (`assets.ts:64`) لكن **لا يوجد أي كود يكتبه** — ✅ حُذف (Phase 4): موعد الصيانة القادمة مملوك لـ `MaintenancePlan.nextScheduledDate` والأخيرة لـ `lastPreventiveMaintenance` |
 | حالة ميتة | `'overdue'` ضمن `MaintenanceStatus` (`maintenance.ts:17`) لكن **لا يكتبها أي سطر**؛ المتأخر يُحسب ديناميكياً بفحص `scheduledDate < now` في المقاييس (`MaintenanceService.ts:323,345`) |
 | آلة حالات أوامر العمل | محمية بشكل صحيح: `scheduled → in_progress → completed` بحراسات الحالة (سطور 192،227) ومنع إلغاء المنتهي (سطر 265) ✅ — النمط المرجعي للجودة |
 | إنشاء الخطة | يكتب `createdAt/updatedAt` بشكل صحيح (`MaintenanceService.ts:46–47`) ✅ |
@@ -98,7 +98,7 @@
 | 2 | مشتريات | متوسطة | ترقيم غير تسلسلي `Date.now()` | `ProcurementService.ts:130` | ✅ مُصلحة (Phase 2) |
 | 3 | مشتريات | متوسطة | يُراجع نمط الطوابع في التحويلات/أوامر الشراء (269،317،445) | `ProcurementService.ts` | ✅ مُصلحة (Phase 1) |
 | 4 | جودة | مرتفعة | `startInspection`/`completeInspection` بلا حراسة الحالة | `QualityService.ts:63,78` | ✅ مُصلحة (Phase 1) |
-| 5 | صيانة | متوسطة | حقل `nextPreventiveMaintenance` لا يُكتب أبداً | `assets.ts:64` | مفتوحة |
+| 5 | صيانة | متوسطة | حقل `nextPreventiveMaintenance` لا يُكتب أبداً | `assets.ts:64` | ✅ مُصلحة (Phase 4) |
 | 6 | صيانة | منخفضة | حالة `overdue` تُحسب ولا تُكتب — هل نحتاجها كحالة؟ | `maintenance.ts:17` | مفتوحة |
 | 7 | مخزون | متوسطة | ازدواجية `Product.minStock` vs `minimumStockLevel` | `products.ts:13`، `InventoryService.ts:94` | ✅ مُصلحة (Phase 3) |
 | 8 | مبيعات | منخفضة | حالات عرض سعر معرّفة وغير مستخدمة | أنواع الاقتباس | مفتوحة |
@@ -167,7 +167,21 @@
 **التحقق:** `npx tsc -b` ✅ · اختبارات الوحدة **198 ناجحة** (كما في المرحلة 2) + 122 متخطاة (قواعد الأمان، بلا محاكي) ✅ · `grep` كامل للمشروع: لا مراجع متبقية لـ `minStock`/`maxStock`/`lowStockThreshold` خارج تسمية i18n غير المستخدمة لمستويات المخزون (`ar.ts:311`)
 
 **ملاحظات:**
-- تبقى القضايا المفتوحة: #5 (حقل ميت)، #6 (حالة `overdue`)، #8، #9، #10، #11، #12.
+- تبقى القضايا المفتوحة: #6 (حالة `overdue`)، #8، #9، #10، #11، #12.
+
+## 9. المرحلة 4 — حذف حقل `nextPreventiveMaintenance` الميت (مُنفَّذة 2026-08-16)
+
+| التغيير | التفاصيل |
+|---|---|
+| حذف الحقل الميت | حُذف `nextPreventiveMaintenance` من نوع `Asset` (`src/types/firebase/assets.ts:64`) — **لا يقرؤه أو يكتبه أي كود** (فحص grep شامل: المطابقة الوحيدة كانت تعريف النوع نفسه) |
+| المصدر الوحيد للموعد القادم | `MaintenancePlan.nextScheduledDate` — مملوك للخطة ومستهلك في `generateWorkOrder` (`MaintenanceService.ts:113`) — بلا حالة مكررة قابلة للانحراف على مستوى الأصل |
+| الإبقاء | `Asset.lastPreventiveMaintenance` (تاريخ آخر صيانة وقائية) مكتوب عند إكمال أمر العمل الوقائي (`MaintenanceService.ts:247`) — لم يُلمس |
+
+**التحقق:** `npx tsc -b` ✅ · اختبارات الوحدة **198 ناجحة** + 122 متخطاة (قواعد الأمان، بلا محاكي) ✅ · `grep` كامل للمشروع: لا مراجع متبقية لـ `nextPreventiveMaintenance` ✅
+
+**ملاحظات:**
+- لا واجهة خطط صيانة بعد (خطافات `useMaintenancePlan*` معرّفة لكن لا صفحة تستدعيها) — عند بناء واجهة الخطط لاحقاً، يكون الموعد القادم من `MaintenancePlan.nextScheduledDate` مباشرة.
+- تبقى القضايا المفتوحة: #6 (حالة `overdue`)، #8، #9، #10، #11، #12.
 
 ## الملفات ذات الصلة
 - `src/services/ProcurementService.ts`، `src/services/QualityService.ts`، `src/services/MaintenanceService.ts`
