@@ -101,7 +101,7 @@
 | 5 | صيانة | متوسطة | حقل `nextPreventiveMaintenance` لا يُكتب أبداً | `assets.ts:64` | ✅ مُصلحة (Phase 4) |
 | 6 | صيانة | منخفضة | حالة `overdue` تُحسب ولا تُكتب — هل نحتاجها كحالة؟ | `maintenance.ts:17` | ✅ مُصلحة (Phase 5) |
 | 7 | مخزون | متوسطة | ازدواجية `Product.minStock` vs `minimumStockLevel` | `products.ts:13`، `InventoryService.ts:94` | ✅ مُصلحة (Phase 3) |
-| 8 | مبيعات | منخفضة | حالات عرض سعر معرّفة وغير مستخدمة | أنواع الاقتباس | مفتوحة |
+| 8 | مبيعات | منخفضة | حالات عرض سعر معرّفة وغير مستخدمة | أنواع الاقتباس | ✅ مُصلحة (Phase 6) |
 | 9 | مبيعات/إنتاج | متوسطة | تنسيق انتقالات حالة الطلب عبر الوحدات | تدقيق المبيعات | مفتوحة |
 | 10 | جودة | منخفضة | ربط NCR اختياري غير مُلزَم | حقول NCR | مفتوحة |
 | 11 | نظام | متوسطة | `SecurityRules.test.ts` ينهار عند غياب المحاكي بدل التخطي | `SecurityRules.test.ts:149` | مفتوحة |
@@ -198,11 +198,25 @@
 - كتابة الحالة الفعلية كانت ستتطلب بنية تحتية غير موجودة (مؤقّت/دالة سحابية) + انتقال كسول + تحديث الفلتر و `startWorkOrder` — تجنّبناه لأن الحساب الديناميكي أصدق وأبسط.
 - تبقى القضايا المفتوحة: #8، #9، #10، #11، #12.
 
+## 11. المرحلة 6 — تضييق حالات عرض السعر إلى دورته الفعلية (مُنفَّذة 2026-08-16)
+
+| التغيير | التفاصيل |
+|---|---|
+| نوع حالة مخصص | `QuotationStatus = 'draft' \| 'approved'` جديد في `src/types/firebase/quotations.ts` — يُستخدم في `Quotation.status` و `QuotationUpdate.status` |
+| حذف الحالات الميتة | حُذفت `DocumentStatus` من `src/types/firebase/common.ts` وإعادة تصديرها من `index.ts` — **كانت معرّفة لعروض الأسعار حصرياً** (فحص grep: لا مستهلك آخر) لكن دورة الاقتباس لا تستخدم منها سوى `draft → approved` |
+| توافق قواعد Firestore | القواعد تُلزم فعلياً النطاق نفسه (`firestore.rules:497-503`): تحديث مسموح فقط `draft → approved` (التحويل إلى أمر بيع) أو تعديل حر ضمن `draft` — `pending/rejected/cancelled` لم تكن مسموحة أصلاً |
+| مسارات الكتابة | `createQuotation` → `status: 'draft'` (`SalesService.ts:61`) و `convertToOrder` → `status: 'approved'` (`SalesService.ts:93`) — فقط هاتان القيمتان تُكتبان |
+
+**التحقق:** `npx tsc -b` ✅ · `eslint` نظيف على الملفات الملموسة ✅ · اختبارات الوحدة **198 ناجحة** + 122 متخطاة (قواعد الأمان، بلا محاكي) ✅
+
+**ملاحظات:**
+- تبقى القضايا المفتوحة: #9، #10، #11، #12.
+
 ## الملفات ذات الصلة
 - `src/services/ProcurementService.ts`، `src/services/QualityService.ts`، `src/services/MaintenanceService.ts`
 - `src/services/MrpService.ts`، `src/services/InventoryService.ts`، `src/services/InventoryTransactionService.ts`
 - `src/services/DocumentNumberService.ts`، `src/services/__tests__/DocumentNumberService.test.ts` (جديدة)
 - `src/services/ProductionService.ts`، `src/services/SalesService.ts`، `src/constants/collections.ts`، `firestore.rules`
-- `src/types/firebase/assets.ts`، `maintenance.ts`، `products.ts`، `general_settings.ts`
+- `src/types/firebase/assets.ts`، `maintenance.ts`، `products.ts`، `general_settings.ts`، `quotations.ts`، `common.ts`
 - `src/services/__tests__/SecurityRules.test.ts`
 - `docs/feature-report.md` — جرد الميزات الكامل (رفيق هذه المرحلة)

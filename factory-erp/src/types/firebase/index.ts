@@ -30,7 +30,7 @@ export type { Asset, AssetCreate, AssetUpdate, AssetListParams, AssetStatus, Ass
 export type { MaintenancePlan, MaintenancePlanCreate, MaintenancePlanUpdate, MaintenanceWorkOrder, MaintenanceWorkOrderCreate, MaintenanceWorkOrderUpdate, MaintenanceWorkOrderListParams, MaintenanceMetrics, MaintenanceTask, MaintenanceWorkOrderTask, PartsUsed, MaintenanceType, MaintenancePriority, MaintenanceStatus } from './maintenance';
 export type { SparePart, SparePartCreate, SparePartUpdate, SparePartListParams, SparePartUsage } from './spare_parts';
 export type { ProductionOrder, ProductionOrderCreate, ProductionOrderUpdate } from './production_orders';
-export type { Quotation, QuotationCreate, QuotationUpdate } from './quotations';
+export type { Quotation, QuotationCreate, QuotationUpdate, QuotationStatus } from './quotations';
 export type { SalesOrder, SalesOrderCreate, SalesOrderUpdate } from './sales_orders';
 export type { Delivery, DeliveryCreate, DeliveryUpdate } from './deliveries';
 export type { DocumentRecord, DocumentCreate } from './documents';
@@ -38,7 +38,7 @@ export type { AuditLog } from './audit_logs';
 export type { Notification, NotificationCreate, NotificationUpdate } from './notifications';
 export type { GeneralSettings, GeneralSettingsUpdate } from './general_settings';
 export type {
-  Timestamps, Status, DocumentStatus,
+  Timestamps, Status,
   OrderStatus, InventoryMovementType, TransferStatus,
   LotStatus, SerialStatus, QualityStatus, ZoneType,
   LineItem, Address, ContactInfo,

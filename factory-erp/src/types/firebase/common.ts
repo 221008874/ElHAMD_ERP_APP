@@ -9,8 +9,6 @@ export interface Timestamps {
 
 export type Status = 'active' | 'inactive' | 'draft' | 'archived';
 
-export type DocumentStatus = 'draft' | 'pending' | 'approved' | 'rejected' | 'cancelled';
-
 export type OrderStatus = 'draft' | 'pending' | 'approved' | 'processing' | 'completed' | 'cancelled' | 'partial';
 
 export type TransferStatus = 'draft' | 'approved' | 'completed' | 'cancelled';
