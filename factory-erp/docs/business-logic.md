@@ -180,7 +180,7 @@ Thin CRUD services (`CategoriesService`, `ProductsService`, `SuppliersService`, 
 
 **NCRs (Non-Conformance Reports):** status machine is `open | investigating | containment | corrective_action | verified | closed | cancelled`.
 - `createNcr` (severity, source, affected quantity), `investigateNcr` (root cause + category → `investigating`), `dispositionNcr` (disposition, by, date, notes — records the decision **without** changing status), `updateNcrStatus` (allows any jump between the statuses above), `closeNcr` (optional `actualCost`).
-- NCRs link to CAPAs (`capaId`/`capaNumber`).
+- CAPAs optionally link back to their source NCR (`Capa.ncrId`/`capaNumber`); the NCR side keeps **no** stored back-pointer — the CAPA document is the single source of the link.
 
 **CAPAs (Corrective & Preventive Actions):**
 - Status set: `open | investigating | action_planned | implementing | verifying | effective | closed`.

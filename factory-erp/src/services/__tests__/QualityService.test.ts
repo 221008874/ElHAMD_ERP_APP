@@ -489,7 +489,9 @@ describe('QualityService', () => {
         priority: 'high',
         title: 'Fix tooling process',
         description: 'Root cause identified as tool wear',
-        sourceNcrId: 'ncr-1',
+        source: 'ncr',
+        ncrId: 'ncr-1',
+        ncrNumber: 'NCR-20260715-001',
         assignedTo: 'user-2',
         targetDate: new Date('2026-07-15'),
         actions: [
@@ -500,6 +502,8 @@ describe('QualityService', () => {
 
       expect(capa.status).toBe('open');
       expect(capa.capaNumber).toMatch(/^CAPA-/);
+      expect(capa.ncrId).toBe('ncr-1');
+      expect(capa.ncrNumber).toBe('NCR-20260715-001');
       expect(capa.actions).toHaveLength(2);
       expect(capa.actions[0].id).toBe('action-1');
       expect(capa.actions[0].status).toBe('pending');

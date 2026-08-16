@@ -74,10 +74,6 @@ export interface Ncr extends Timestamps {
   dispositionBy?: string;
   /** When disposition was decided */
   dispositionDate?: Timestamp;
-  /** CAPA ID if linked */
-  capaId?: string;
-  /** CAPA number if linked */
-  capaNumber?: string;
   /** Attached document IDs */
   documentIds?: string[];
   /** Estimated cost of the non-conformance */
@@ -117,8 +113,6 @@ export interface NcrUpdate {
   dispositionNotes?: string;
   dispositionBy?: string;
   dispositionDate?: Date;
-  capaId?: string;
-  capaNumber?: string;
   actualCost?: number;
   documentIds?: string[];
 }

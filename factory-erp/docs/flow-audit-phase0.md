@@ -67,7 +67,7 @@
 |---|---|
 | بدء الفحص | `startInspection` يضبط الحالة إلى `in_progress` **دون فحص الحالة السابقة** (`QualityService.ts:63–76`) — يمكن بدء فحص منتهٍ أو ملغي |
 | إكمال الفحص | `completeInspection` (سطر 78) بلا حراسة الحالة المسبقة كذلك |
-| ربط NCR | الحقول موجودة: `productionOrderId`، `goodsReceiptId`، `customerId`، `capaId` — الربط الاختياري غير مُلزَم |
+| ربط NCR | الحقول موجودة: `productionOrderId`، `goodsReceiptId`، `customerId` — الربط الاختياري غير مُلزَم. رَأبطة NCR↔CAPA الخلفية (`capaId`/`capaNumber`) **كانت ميتة** → ✅ حُذفت (Phase 8)؛ رابط CAPA→NCR الأمامي (`Capa.ncrId`/`ncrNumber`) هو مصدر الحقيقة الوحيد |
 | التوصية | إدخال آلة حالات مصغرة للفحص (مجدول → قيد التنفيذ → مكتمل/فشل) مثل نمط أوامر العمل في الصيانة |
 
 ### 3.5 الأصول والصيانة (Maintenance)
@@ -103,7 +103,7 @@
 | 7 | مخزون | متوسطة | ازدواجية `Product.minStock` vs `minimumStockLevel` | `products.ts:13`، `InventoryService.ts:94` | ✅ مُصلحة (Phase 3) |
 | 8 | مبيعات | منخفضة | حالات عرض سعر معرّفة وغير مستخدمة | أنواع الاقتباس | ✅ مُصلحة (Phase 6) |
 | 9 | مبيعات/إنتاج | متوسطة | تنسيق انتقالات حالة الطلب عبر الوحدات | تدقيق المبيعات | مفتوحة |
-| 10 | جودة | منخفضة | ربط NCR اختياري غير مُلزَم | حقول NCR | مفتوحة |
+| 10 | جودة | منخفضة | ربط NCR اختياري غير مُلزَم | حقول NCR | ✅ مُصلحة (Phase 8) |
 | 11 | نظام | متوسطة | `SecurityRules.test.ts` ينهار عند غياب المحاكي بدل التخطي | `SecurityRules.test.ts:149` | ✅ مُصلحة (Phase 7) |
 | 12 | نظام | مرتفعة | دين lint: 240 خطأ + 25 تحذيراً | `npm run lint` | مفتوحة |
 
@@ -224,13 +224,30 @@
 
 **ملاحظات:**
 - أصبح `npx vitest run --exclude '**/SecurityRules.test.ts'` الموصى به في `go-live-checklist.md` اختيارياً (لا يضر) — البقاء به إجراء حماية إضافي لا ضرر منه.
-- تبقى القضايا المفتوحة: #9، #10، #12.
+- تبقى القضايا المفتوحة: #9، #12.
+
+## 13. المرحلة 8 — حذف رابطة NCR↔CAPA الخلفية الميتة (مُنفَّذة 2026-08-16)
+
+| التغيير | التفاصيل |
+|---|---|
+| حذف الحقول الميتة | حُذف `capaId`/`capaNumber` من `Ncr` و `NcrUpdate` (`src/types/firebase/ncr.ts`) — **لا يقرؤهما أو يكتبهما أي سطر** (فحص grep شامل: المطابقات الوحيدة كانت تعريفات النوع نفسه) |
+| مصدر الحقيقة الوحيد | الرابط الرسمي هو **اتجاه CAPA→NCR** (`Capa.ncrId`/`capaNumber`، `CapaCreate.ncrId`/`ncrNumber`) — `createCapa` ينشر `...data` فيخزّن الرابط؛ لا نسخة مكررة على جانب NCR قابلة للانحراف |
+| إبقاء المسار الأمامي | لم يُفرض `source === 'ncr'` ⇒ `ncrId` لأن نموذج إنشاء CAPA في الواجهة (`CapasPage.tsx`) يبدأ بـ `source: 'ncr'` افتراضياً **دون** `ncrId` — فرضه سيكسر التدفق الواقعي؛ الواجهة تبقى كتحديث لاحق اختياري |
+| اختبار مصحّح | اختبار `createCapa` كان يمرر حقلاً وهمياً `sourceNcrId` (غير موجود في `CapaCreate`، يسقط بصمت عبر `as any`) → استُبدل بالحقول الفعلية `source: 'ncr'` + `ncrId` + `ncrNumber` مع تأكيد تخزينها على وثيقة CAPA |
+| التوثيق | `docs/business-logic.md:183` كانت تزعم رابطة NCR→CAPA (لا وجود لها) → حُدّثت لتوثيق الاتجاه الفعلي |
+
+**التحقق:** `npx tsc -b` ✅ · `eslint` نظيف على الملفات الملموسة ✅ · اختبارات الوحدة **198 ناجحة** + 122 متخطاة (قواعد الأمان، بلا محاكي) ✅
+
+**ملاحظات:**
+- `Ncr.productId/productCode/productName` و `productionOrderId` و `goodsReceiptId` و `customerId` و `warehouseId` روابط اختيارية لكنها مكتوبة فعلاً عبر `NcrCreate` → لم تُلمس.
+- تبقى القضايا المفتوحة: #9 (تنسيق انتقالات الحالة عبر الوحدات)، #12 (دين lint: 240 خطأ + 25 تحذيراً).
 
 ## الملفات ذات الصلة
 - `src/services/ProcurementService.ts`، `src/services/QualityService.ts`، `src/services/MaintenanceService.ts`
 - `src/services/MrpService.ts`، `src/services/InventoryService.ts`، `src/services/InventoryTransactionService.ts`
 - `src/services/DocumentNumberService.ts`، `src/services/__tests__/DocumentNumberService.test.ts` (جديدة)
 - `src/services/ProductionService.ts`، `src/services/SalesService.ts`، `src/constants/collections.ts`، `firestore.rules`
-- `src/types/firebase/assets.ts`، `maintenance.ts`، `products.ts`، `general_settings.ts`، `quotations.ts`، `common.ts`
-- `src/services/__tests__/SecurityRules.test.ts`
+- `src/types/firebase/assets.ts`، `maintenance.ts`، `products.ts`، `general_settings.ts`، `quotations.ts`، `common.ts`، `ncr.ts`
+- `src/services/__tests__/SecurityRules.test.ts`، `src/services/__tests__/QualityService.test.ts`
+- `docs/business-logic.md` — توثيق رابطة CAPA→NCR الفعلية
 - `docs/feature-report.md` — جرد الميزات الكامل (رفيق هذه المرحلة)
