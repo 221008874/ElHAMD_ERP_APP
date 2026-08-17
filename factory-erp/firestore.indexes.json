@@ -804,7 +804,7 @@
       "collectionGroup": "accounts",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "type", "order": "ASCENDING" },
+        { "fieldPath": "deletedAt", "order": "ASCENDING" },
         { "fieldPath": "code", "order": "ASCENDING" }
       ]
     },
