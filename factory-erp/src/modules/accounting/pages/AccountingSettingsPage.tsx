@@ -92,25 +92,26 @@ export default function AccountingSettingsPage() {
 
   const onSubmit = async (data: AccountingSettingsFormData) => {
     try {
-      await saveSettings.mutateAsync({
+      const payload: Record<string, unknown> = {
         currency: data.currency,
         fiscalYearStartMonth: data.fiscalYearStartMonth,
-        defaultCashAccountId: data.defaultCashAccountId || undefined,
-        defaultBankAccountId: data.defaultBankAccountId || undefined,
-        defaultReceivablesAccountId: data.defaultReceivablesAccountId || undefined,
-        defaultPayablesAccountId: data.defaultPayablesAccountId || undefined,
-        defaultInventoryAccountId: data.defaultInventoryAccountId || undefined,
-        defaultRetainedEarningsAccountId: data.defaultRetainedEarningsAccountId || undefined,
-        defaultRevenueAccountId: data.defaultRevenueAccountId || undefined,
-        defaultCostOfGoodsSoldAccountId: data.defaultCostOfGoodsSoldAccountId || undefined,
-        defaultWorkInProgressAccountId: data.defaultWorkInProgressAccountId || undefined,
-        defaultFinishedGoodsAccountId: data.defaultFinishedGoodsAccountId || undefined,
-        defaultManufacturingOverheadAccountId: data.defaultManufacturingOverheadAccountId || undefined,
-        defaultScrapAccountId: data.defaultScrapAccountId || undefined,
-        defaultProductionVarianceAccountId: data.defaultProductionVarianceAccountId || undefined,
         autoPostEnabled: data.autoPostEnabled,
-        updatedBy: user?.email ?? undefined,
-      });
+      };
+      if (data.defaultCashAccountId) payload.defaultCashAccountId = data.defaultCashAccountId;
+      if (data.defaultBankAccountId) payload.defaultBankAccountId = data.defaultBankAccountId;
+      if (data.defaultReceivablesAccountId) payload.defaultReceivablesAccountId = data.defaultReceivablesAccountId;
+      if (data.defaultPayablesAccountId) payload.defaultPayablesAccountId = data.defaultPayablesAccountId;
+      if (data.defaultInventoryAccountId) payload.defaultInventoryAccountId = data.defaultInventoryAccountId;
+      if (data.defaultRetainedEarningsAccountId) payload.defaultRetainedEarningsAccountId = data.defaultRetainedEarningsAccountId;
+      if (data.defaultRevenueAccountId) payload.defaultRevenueAccountId = data.defaultRevenueAccountId;
+      if (data.defaultCostOfGoodsSoldAccountId) payload.defaultCostOfGoodsSoldAccountId = data.defaultCostOfGoodsSoldAccountId;
+      if (data.defaultWorkInProgressAccountId) payload.defaultWorkInProgressAccountId = data.defaultWorkInProgressAccountId;
+      if (data.defaultFinishedGoodsAccountId) payload.defaultFinishedGoodsAccountId = data.defaultFinishedGoodsAccountId;
+      if (data.defaultManufacturingOverheadAccountId) payload.defaultManufacturingOverheadAccountId = data.defaultManufacturingOverheadAccountId;
+      if (data.defaultScrapAccountId) payload.defaultScrapAccountId = data.defaultScrapAccountId;
+      if (data.defaultProductionVarianceAccountId) payload.defaultProductionVarianceAccountId = data.defaultProductionVarianceAccountId;
+      if (user?.email) payload.updatedBy = user.email;
+      await saveSettings.mutateAsync(payload as AccountingSettingsUpdate);
     } catch {
       // error handled by mutation state
     }
