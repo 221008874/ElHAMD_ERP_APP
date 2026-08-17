@@ -21,41 +21,15 @@ import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
 import type { CustomerInvoiceStatus, CustomerInvoiceLine } from '../../../types/firebase/customer_invoices';
 
-interface InvoiceFormData {
-  customerId: string;
-  invoiceDate: Date;
-  dueDate: Date;
-  currency: string;
-  exchangeRate: number;
-  paymentTerms: string;
-  deliveryId: string;
-  salesOrderId: string;
-  lines: Omit<CustomerInvoiceLine, 'id'>[];
-  notes: string;
-}
-
-const emptyDefaults: InvoiceFormData = {
-  customerId: '',
-  invoiceDate: new Date(),
-  dueDate: new Date(Date.now() + 30 * 86400000),
-  currency: 'SAR',
-  exchangeRate: 1,
-  paymentTerms: 'Net 30',
-  deliveryId: '',
-  salesOrderId: '',
-  lines: [{ productId: '', productCode: '', productName: '', unit: 'unit', quantity: 1, unitPrice: 0, totalPrice: 0 }],
-  notes: '',
-};
-
 const invoiceFormSchema = z.object({
   customerId: z.string().min(1, 'العميل مطلوب'),
   invoiceDate: z.date(),
   dueDate: z.date(),
   currency: z.string().min(1),
   exchangeRate: z.number().min(0),
-  paymentTerms: z.string().default(''),
-  deliveryId: z.string().default(''),
-  salesOrderId: z.string().default(''),
+  paymentTerms: z.string(),
+  deliveryId: z.string(),
+  salesOrderId: z.string(),
   lines: z.array(z.object({
     productId: z.string(),
     productCode: z.string(),
@@ -70,8 +44,23 @@ const invoiceFormSchema = z.object({
     discountRate: z.number().optional(),
     description: z.string().optional(),
   })).min(1, 'يجب إضافة صنف واحد على الأقل'),
-  notes: z.string().default(''),
+  notes: z.string(),
 });
+
+type InvoiceFormData = z.infer<typeof invoiceFormSchema>;
+
+const emptyDefaults: InvoiceFormData = {
+  customerId: '',
+  invoiceDate: new Date(),
+  dueDate: new Date(Date.now() + 30 * 86400000),
+  currency: 'SAR',
+  exchangeRate: 1,
+  paymentTerms: 'Net 30',
+  deliveryId: '',
+  salesOrderId: '',
+  lines: [{ productId: '', productCode: '', productName: '', unit: 'unit', quantity: 1, unitPrice: 0, totalPrice: 0 }],
+  notes: '',
+};
 
 const STATUS_LABELS: Record<CustomerInvoiceStatus, string> = {
   draft: 'مسودة',
