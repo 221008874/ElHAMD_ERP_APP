@@ -1,0 +1,322 @@
+import { where, Timestamp } from 'firebase/firestore';
+import { BaseEntityService } from './BaseEntityService';
+import { AuthorizationService } from './AuthorizationService';
+import { documentNumberService } from './DocumentNumberService';
+import { journalService } from './JournalService';
+import { accountingSettingsService } from './AccountingService';
+import { COLLECTIONS } from '../constants/collections';
+import type {
+  FiscalPeriod,
+  FiscalPeriodCreate,
+  FiscalPeriodUpdate,
+  FiscalPeriodStatus,
+} from '../types/firebase/fiscal_periods';
+import type { JournalLine } from '../types/firebase/journal_entries';
+
+export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
+  private static instance: FiscalPeriodService;
+
+  private constructor() {
+    super(COLLECTIONS.FISCAL_PERIODS);
+  }
+
+  static getInstance(): FiscalPeriodService {
+    if (!FiscalPeriodService.instance) {
+      FiscalPeriodService.instance = new FiscalPeriodService();
+    }
+    return FiscalPeriodService.instance;
+  }
+
+  /** All non-deleted periods, ordered by startDate asc. */
+  async getAll(): Promise<FiscalPeriod[]> {
+    return this.query({
+      orderByField: 'startDate',
+      orderDirection: 'asc',
+    });
+  }
+
+  /** Find the open period that contains the given date. */
+  async getOpenPeriodForDate(date: Date): Promise<FiscalPeriod | null> {
+    const ts = Timestamp.fromDate(date);
+    const periods = await this.query({
+      constraints: [
+        where('status', '==', 'open'),
+        where('startDate', '<=', ts),
+        where('endDate', '>=', ts),
+      ],
+    });
+    return periods[0] ?? null;
+  }
+
+  /** Find the period that contains the given date (any status). */
+  async getPeriodForDate(date: Date): Promise<FiscalPeriod | null> {
+    const ts = Timestamp.fromDate(date);
+    const periods = await this.query({
+      constraints: [
+        where('startDate', '<=', ts),
+        where('endDate', '>=', ts),
+      ],
+    });
+    return periods[0] ?? null;
+  }
+
+  /** Create a new fiscal period. Validates no overlapping periods exist. */
+  async createPeriod(data: FiscalPeriodCreate, _userId: string, _userEmail: string): Promise<FiscalPeriod> {
+    await AuthorizationService.requirePermission('accounting:write');
+
+    const existing = await this.getAll();
+
+    // Check for overlapping periods
+    const newStart = data.startDate.getTime();
+    const newEnd = data.endDate.getTime();
+    if (newEnd < newStart) {
+      throw new Error('تاريخ النهاية يجب أن يكون بعد تاريخ البداية');
+    }
+
+    for (const p of existing) {
+      const pStart = (p.startDate as Timestamp).toDate().getTime();
+      const pEnd = (p.endDate as Timestamp).toDate().getTime();
+      if (newStart <= pEnd && newEnd >= pStart) {
+        throw new Error(
+          `الفترة "${p.name}" تتداخل مع الفترة الجديدة`
+        );
+      }
+    }
+
+    const periodNumber = await documentNumberService.next('FP');
+    const docData = {
+      periodNumber,
+      name: data.name,
+      startDate: Timestamp.fromDate(data.startDate),
+      endDate: Timestamp.fromDate(data.endDate),
+      granularity: data.granularity,
+      status: 'open' as FiscalPeriodStatus,
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+    };
+
+    return this.create(docData as unknown as Partial<FiscalPeriod> & Record<string, unknown>);
+  }
+
+  /** Update period name or status. Status transitions are validated. */
+  async updatePeriod(id: string, data: FiscalPeriodUpdate): Promise<void> {
+    await AuthorizationService.requirePermission('accounting:write');
+
+    const existing = await this.getById(id);
+    if (!existing) throw new Error('الفترة المحاسبية غير موجودة');
+
+    if (data.status && data.status !== existing.status) {
+      this.validateStatusTransition(existing.status, data.status);
+    }
+
+    const payload: Record<string, unknown> = { updatedAt: Timestamp.now() };
+    if (data.name) payload.name = data.name;
+    if (data.status) payload.status = data.status;
+
+    await this.update(id, payload);
+  }
+
+  /**
+   * Close a fiscal period:
+   * 1. Create a closing journal entry transferring net income/loss to retained earnings
+   * 2. Lock all accounts — period status → 'closed'
+   *
+   * The closing entry sums all revenue and expense account balances for the period
+   * and transfers the net to the Retained Earnings account (3200).
+   */
+  async closePeriod(id: string, userId: string, _userEmail: string): Promise<string> {
+    await AuthorizationService.requirePermission('accounting:post');
+
+    const period = await this.getById(id);
+    if (!period) throw new Error('الفترة المحاسبية غير موجودة');
+    if (period.status !== 'open') throw new Error('يمكن إغلاق الفترات المفتوحة فقط');
+
+    // Fetch accounting settings to resolve the real retained-earnings account ID
+    const settings = await accountingSettingsService.getSettings();
+    const retainedEarningsAccountId = settings?.defaultRetainedEarningsAccountId ?? '';
+
+    // Gather all posted journal entries for this period
+    const from = (period.startDate as Timestamp).toDate();
+    const to = (period.endDate as Timestamp).toDate();
+    const entries = await journalService.getPostedEntriesByDateRange(from, to);
+
+    // Sum revenue and expense lines
+    let totalRevenue = 0;
+    let totalExpense = 0;
+    const revenueLines: JournalLine[] = [];
+    const expenseLines: JournalLine[] = [];
+
+    for (const entry of entries) {
+      for (const line of entry.lines) {
+        // Revenue accounts: credit balance is income
+        if (line.accountCode.startsWith('4')) {
+          totalRevenue += line.credit - line.debit;
+          revenueLines.push(line);
+        }
+        // Expense accounts: debit balance is expense
+        if (line.accountCode.startsWith('5')) {
+          totalExpense += line.debit - line.credit;
+          expenseLines.push(line);
+        }
+      }
+    }
+
+    const netIncome = totalRevenue - totalExpense;
+
+    // Build closing entry lines
+    const closingLines: JournalLine[] = [];
+    let lineIdx = 1;
+
+    // Close revenue accounts: debit them to zero out
+    const revenueByAccount = this.aggregateByAccount(revenueLines, 'revenue');
+    for (const [accountId, amount] of revenueByAccount) {
+      if (amount !== 0) {
+        closingLines.push({
+          id: `close-${lineIdx++}`,
+          accountId,
+          accountCode: revenueLines.find(l => l.accountId === accountId)?.accountCode ?? '',
+          accountName: revenueLines.find(l => l.accountId === accountId)?.accountName ?? '',
+          debit: amount < 0 ? Math.abs(amount) : 0,
+          credit: amount > 0 ? amount : 0,
+          description: 'إغلاق إيرادات',
+        });
+      }
+    }
+
+    // Close expense accounts: credit them to zero out
+    const expenseByAccount = this.aggregateByAccount(expenseLines, 'expense');
+    for (const [accountId, amount] of expenseByAccount) {
+      if (amount !== 0) {
+        closingLines.push({
+          id: `close-${lineIdx++}`,
+          accountId,
+          accountCode: expenseLines.find(l => l.accountId === accountId)?.accountCode ?? '',
+          accountName: expenseLines.find(l => l.accountId === accountId)?.accountName ?? '',
+          debit: amount > 0 ? 0 : Math.abs(amount),
+          credit: amount > 0 ? amount : 0,
+          description: 'إغلاق مصروفات',
+        });
+      }
+    }
+
+    // Transfer net income/loss to Retained Earnings
+    if (netIncome > 0) {
+      closingLines.push({
+        id: `close-${lineIdx++}`,
+        accountId: retainedEarningsAccountId,
+        accountCode: '3200',
+        accountName: 'الأرباح المحتجزة',
+        debit: 0,
+        credit: netIncome,
+        description: 'تحويل صافي الدخل',
+      });
+    } else if (netIncome < 0) {
+      closingLines.push({
+        id: `close-${lineIdx++}`,
+        accountId: retainedEarningsAccountId,
+        accountCode: '3200',
+        accountName: 'الأرباح المحتجزة',
+        debit: Math.abs(netIncome),
+        credit: 0,
+        description: 'تحويل الخسارة الصافية',
+      });
+    }
+
+    if (closingLines.length === 0) {
+      // No revenue or expense — just close the period
+      await this.update(id, {
+        status: 'closed',
+        closedBy: userId,
+        closedAt: Timestamp.now(),
+        updatedAt: Timestamp.now(),
+      });
+      return '';
+    }
+
+    // Post the closing entry directly
+    const result = await journalService.createDraft({
+      entryDate: to,
+      sourceModule: 'manual',
+      sourceDocumentId: `closing-${id}`,
+      sourceDocumentType: 'period_closing',
+      description: `إغلاق الفترة ${period.name}`,
+      lines: closingLines.map(l => ({
+        accountId: l.accountId,
+        accountCode: l.accountCode,
+        accountName: l.accountName,
+        debit: l.debit,
+        credit: l.credit,
+        description: l.description,
+      })),
+    });
+
+    const posted = await journalService.postEntry(result.id);
+
+    // Close the period
+    await this.update(id, {
+      status: 'closed',
+      closingEntryId: posted.entry.id,
+      closedBy: userId,
+      closedAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+    });
+
+    return posted.entry.id;
+  }
+
+  /**
+   * Lock a closed period permanently (year-end). Locked periods cannot be reopened.
+   */
+  async lockPeriod(id: string, userId: string): Promise<void> {
+    await AuthorizationService.requirePermission('accounting:post');
+
+    const period = await this.getById(id);
+    if (!period) throw new Error('الفترة المحاسبية غير موجودة');
+    if (period.status !== 'closed') {
+      throw new Error('يمكن قفل الفترات المغلقة فقط');
+    }
+
+    await this.update(id, {
+      status: 'locked',
+      closedBy: userId,
+      updatedAt: Timestamp.now(),
+    });
+  }
+
+  /** Validate that a given date falls within an open period. Throws if not. */
+  async requireOpenPeriod(date: Date): Promise<FiscalPeriod> {
+    const period = await this.getOpenPeriodForDate(date);
+    if (!period) {
+      throw new Error(
+        'لا توجد فترة محاسبية مفتوحة لهذا التاريخ. يرجى إنشاء فترة أو فتح فترة موجودة.'
+      );
+    }
+    return period;
+  }
+
+  // ── Private helpers ────────────────────────────────────────
+
+  private validateStatusTransition(current: FiscalPeriodStatus, next: FiscalPeriodStatus): void {
+    const allowed: Record<FiscalPeriodStatus, FiscalPeriodStatus[]> = {
+      open: ['closed'],
+      closed: ['locked', 'open'],
+      locked: [],
+    };
+    if (!allowed[current].includes(next)) {
+      throw new Error(
+        `لا يمكن تغيير الحالة من "${current}" إلى "${next}"`
+      );
+    }
+  }
+
+  private aggregateByAccount(lines: JournalLine[], _side: 'revenue' | 'expense'): Map<string, number> {
+    const map = new Map<string, number>();
+    for (const line of lines) {
+      const amount = line.debit - line.credit; // net debit
+      map.set(line.accountId, (map.get(line.accountId) ?? 0) + amount);
+    }
+    return map;
+  }
+}
+
+export const fiscalPeriodService = FiscalPeriodService.getInstance();

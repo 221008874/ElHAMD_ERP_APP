@@ -11,6 +11,8 @@ export interface WorkCenter extends Timestamps {
   capacity: number;
   capacityUnit: string;
   costPerHour: number;
+  /** Manufacturing overhead cost per hour (rent, utilities, depreciation, indirect labor). Defaults to 0. */
+  overheadRate: number;
   costCurrency: string;
   setupTimeMinutes: number;
   status: WorkCenterStatus;
@@ -31,6 +33,7 @@ export interface WorkCenterCreate {
   capacity: number;
   capacityUnit: string;
   costPerHour: number;
+  overheadRate?: number;
   costCurrency?: string;
   setupTimeMinutes?: number;
   status?: WorkCenterStatus;
@@ -46,6 +49,7 @@ export interface WorkCenterUpdate {
   capacity?: number;
   capacityUnit?: string;
   costPerHour?: number;
+  overheadRate?: number;
   setupTimeMinutes?: number;
   status?: WorkCenterStatus;
   efficiency?: number;

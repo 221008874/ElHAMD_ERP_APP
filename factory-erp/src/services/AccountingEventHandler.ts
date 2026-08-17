@@ -1,0 +1,367 @@
+import { journalService } from './JournalService';
+import { accountingService, accountingSettingsService } from './AccountingService';
+import type { AccountingEvent } from '../types/firebase/accounting_events';
+import type { AccountingSettings } from '../types/firebase';
+import type { Account } from '../types/firebase/accounts';
+
+/**
+ * AccountingEventHandler — processes AccountingEvents and posts Journal Entries.
+ *
+ * Business modules emit events; this handler resolves accounts from
+ * AccountingSettings and builds the journal entry lines. Account mappings
+ * can be changed in Accounting Settings without modifying any business
+ * module code.
+ */
+class AccountingEventHandler {
+  private static instance: AccountingEventHandler;
+  private constructor() {}
+  static getInstance(): AccountingEventHandler {
+    if (!AccountingEventHandler.instance) AccountingEventHandler.instance = new AccountingEventHandler();
+    return AccountingEventHandler.instance;
+  }
+
+  async emit(event: AccountingEvent): Promise<string | null> {
+    try {
+      const settings = await accountingSettingsService.getSettings();
+      if (!settings?.autoPostEnabled) return null;
+
+      const accountCache = new Map<string, Account>();
+      const resolveAccount = async (id: string): Promise<Account> => {
+        if (accountCache.has(id)) return accountCache.get(id)!;
+        const acc = await accountingService.getById(id);
+        if (!acc) throw new Error(`Account not found: ${id}`);
+        accountCache.set(id, acc);
+        return acc;
+      };
+
+      const lineBuilder = await this.buildLines(event, settings, resolveAccount);
+      if (!lineBuilder) return null;
+
+      const entry = await journalService.createDraft({
+        entryDate: event.entryDate,
+        sourceModule: event.sourceModule,
+        sourceDocumentId: event.sourceDocumentId,
+        sourceDocumentType: event.eventType.toLowerCase(),
+        description: event.description,
+        lines: lineBuilder,
+      });
+
+      await journalService.postEntry(entry.id);
+      return entry.id;
+    } catch (err) {
+      console.error(`AccountingEventHandler: failed to process ${event.eventType}:`, err);
+      return null;
+    }
+  }
+
+  private async buildLines(
+    event: AccountingEvent,
+    settings: AccountingSettings,
+    resolveAccount: (id: string) => Promise<Account>,
+  ): Promise<Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number; description?: string }> | null> {
+    const d = event.data;
+
+    switch (event.eventType) {
+      case 'PURCHASE_RECEIPT':
+        return this.purchaseReceipt(d, settings, resolveAccount);
+      case 'SUPPLIER_INVOICE':
+        return this.supplierInvoice(d, settings, resolveAccount);
+      case 'PAYMENT_PAYABLE':
+        return this.paymentPayable(d, settings, resolveAccount);
+      case 'PAYMENT_RECEIVABLE':
+        return this.paymentReceivable(d, settings, resolveAccount);
+      case 'SALES_DELIVERY':
+        return this.salesDelivery(d, settings, resolveAccount);
+      case 'MATERIAL_ISSUE':
+        return this.materialIssue(d, settings, resolveAccount);
+      case 'LABOR_ABSORPTION':
+        return this.laborAbsorption(d, settings, resolveAccount);
+      case 'OVERHEAD_ABSORPTION':
+        return this.overheadAbsorption(d, settings, resolveAccount);
+      case 'FINISHED_GOODS_RECEIPT':
+        return this.finishedGoodsReceipt(d, settings, resolveAccount);
+      case 'PRODUCTION_VARIANCE':
+        return this.productionVariance(d, settings, resolveAccount);
+      case 'ASSET_ACQUISITION':
+        return this.assetAcquisition(d, settings, resolveAccount);
+      case 'ASSET_DISPOSAL':
+        return this.assetDisposal(d, settings, resolveAccount);
+      case 'DEPRECIATION':
+        return this.depreciation(d, settings, resolveAccount);
+      default:
+        return null;
+    }
+  }
+
+  // ── Purchase Receipt: Dr Inventory / Cr Accounts Payable ──────────
+  private async purchaseReceipt(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const invId = s.defaultInventoryAccountId;
+    const apId = s.defaultPayablesAccountId;
+    if (!invId || !apId) return null;
+
+    const items = d.items as Array<{ productName: string; quantity: number; unitCost: number; totalCost: number }>;
+    const invAcc = await r(invId);
+    const apAcc = await r(apId);
+
+    const lines = items.map((item) => ({
+      accountId: invId, accountCode: invAcc.code, accountName: invAcc.name,
+      debit: item.totalCost, credit: 0,
+      description: `${d.grNumber} - ${item.productName} (${item.quantity} × ${item.unitCost})`,
+    }));
+
+    const apTotal = items.reduce((sum, i) => sum + i.totalCost, 0);
+    lines.push({
+      accountId: apId, accountCode: apAcc.code, accountName: apAcc.name,
+      debit: 0, credit: apTotal,
+      description: `Goods Receipt ${d.grNumber} - ${d.supplierName}`,
+    });
+    return lines;
+  }
+
+  // ── Supplier Invoice: Dr Inventory / Cr Accounts Payable ──────────
+  private async supplierInvoice(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const invId = s.defaultInventoryAccountId;
+    const apId = s.defaultPayablesAccountId;
+    if (!invId || !apId) return null;
+
+    const lines = d.lines as Array<{ productName: string; quantity: number; unitPrice: number; totalPrice: number; taxAmount?: number }>;
+    const invAcc = await r(invId);
+    const apAcc = await r(apId);
+
+    const invLines = lines.map((line) => ({
+      accountId: invId, accountCode: invAcc.code, accountName: invAcc.name,
+      debit: line.totalPrice + (line.taxAmount ?? 0), credit: 0,
+      description: `${d.invoiceNumber} - ${line.productName} (${line.quantity} × ${line.unitPrice})`,
+    }));
+
+    const total = d.total as number;
+    invLines.push({
+      accountId: apId, accountCode: apAcc.code, accountName: apAcc.name,
+      debit: 0, credit: total,
+      description: `Supplier Invoice ${d.invoiceNumber} - ${d.supplierName}`,
+    });
+    return invLines;
+  }
+
+  // ── Payment Payable: Dr Accounts Payable / Cr Cash-Bank ──────────
+  private async paymentPayable(d: Record<string, unknown>, _s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const accountId = d.accountId as string;
+    const counterpartyAccountId = d.counterpartyAccountId as string;
+    if (!accountId || !counterpartyAccountId) return null;
+
+    const cashAcc = await r(accountId);
+    const apAcc = await r(counterpartyAccountId);
+    const amount = d.amount as number;
+
+    return [
+      { accountId: counterpartyAccountId, accountCode: apAcc.code, accountName: apAcc.name, debit: amount, credit: 0, description: `Payment to ${d.counterpartyName}` },
+      { accountId, accountCode: cashAcc.code, accountName: cashAcc.name, debit: 0, credit: amount, description: `Payment to ${d.counterpartyName}` },
+    ];
+  }
+
+  // ── Payment Receivable: Dr Cash-Bank / Cr Accounts Receivable ──────
+  private async paymentReceivable(d: Record<string, unknown>, _s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const accountId = d.accountId as string;
+    const counterpartyAccountId = d.counterpartyAccountId as string;
+    if (!accountId || !counterpartyAccountId) return null;
+
+    const cashAcc = await r(accountId);
+    const arAcc = await r(counterpartyAccountId);
+    const amount = d.amount as number;
+
+    return [
+      { accountId, accountCode: cashAcc.code, accountName: cashAcc.name, debit: amount, credit: 0, description: `Payment from ${d.counterpartyName}` },
+      { accountId: counterpartyAccountId, accountCode: arAcc.code, accountName: arAcc.name, debit: 0, credit: amount, description: `Payment from ${d.counterpartyName}` },
+    ];
+  }
+
+  // ── Sales Delivery: Dr AR / Cr Revenue + Dr COGS / Cr Inventory ──
+  private async salesDelivery(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const arId = s.defaultReceivablesAccountId;
+    const revId = s.defaultRevenueAccountId;
+    const cogsId = s.defaultCostOfGoodsSoldAccountId;
+    const invId = s.defaultInventoryAccountId;
+    if (!arId || !revId || !cogsId || !invId) return null;
+
+    const items = d.items as Array<{ totalPrice: number; totalCost: number; productName: string }>;
+    const arAcc = await r(arId);
+    const revAcc = await r(revId);
+    const cogsAcc = await r(cogsId);
+    const invAcc = await r(invId);
+
+    const receivablesTotal = items.reduce((sum, i) => sum + i.totalPrice, 0);
+    const cogsTotal = items.reduce((sum, i) => sum + i.totalCost, 0);
+
+    return [
+      { accountId: arId, accountCode: arAcc.code, accountName: arAcc.name, debit: receivablesTotal, credit: 0, description: `Delivery ${d.deliveryNumber} - ${d.customerName}` },
+      { accountId: revId, accountCode: revAcc.code, accountName: revAcc.name, debit: 0, credit: receivablesTotal, description: `Sales Revenue from ${d.soNumber}` },
+      { accountId: cogsId, accountCode: cogsAcc.code, accountName: cogsAcc.name, debit: cogsTotal, credit: 0, description: `COGS for ${d.soNumber}` },
+      { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: 0, credit: cogsTotal, description: `Inventory reduction for ${d.soNumber}` },
+    ];
+  }
+
+  // ── Material Issue: Dr WIP / Cr Inventory ─────────────────────────
+  private async materialIssue(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const wipId = s.defaultWorkInProgressAccountId;
+    const invId = s.defaultInventoryAccountId;
+    if (!wipId || !invId) return null;
+
+    const wipAcc = await r(wipId);
+    const invAcc = await r(invId);
+    const amount = d.amount as number;
+
+    return [
+      { accountId: wipId, accountCode: wipAcc.code, accountName: wipAcc.name, debit: amount, credit: 0, description: `Material Issue - ${d.orderNumber}` },
+      { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: 0, credit: amount, description: `Material Issue - ${d.orderNumber}` },
+    ];
+  }
+
+  // ── Labor Absorption: Dr WIP / Cr Labor Clearing ──────────────────
+  private async laborAbsorption(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const wipId = s.defaultWorkInProgressAccountId;
+    const lcId = s.defaultLaborClearingAccountId;
+    if (!wipId || !lcId) return null;
+
+    const wipAcc = await r(wipId);
+    const lcAcc = await r(lcId);
+    const amount = d.amount as number;
+
+    return [
+      { accountId: wipId, accountCode: wipAcc.code, accountName: wipAcc.name, debit: amount, credit: 0, description: `Labor Absorption - ${d.orderNumber}` },
+      { accountId: lcId, accountCode: lcAcc.code, accountName: lcAcc.name, debit: 0, credit: amount, description: `Labor Absorption - ${d.orderNumber}` },
+    ];
+  }
+
+  // ── Overhead Absorption: Dr WIP / Cr Manufacturing Overhead ───────
+  private async overheadAbsorption(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const wipId = s.defaultWorkInProgressAccountId;
+    const ohId = s.defaultManufacturingOverheadAccountId;
+    if (!wipId || !ohId) return null;
+
+    const wipAcc = await r(wipId);
+    const ohAcc = await r(ohId);
+    const amount = d.amount as number;
+
+    return [
+      { accountId: wipId, accountCode: wipAcc.code, accountName: wipAcc.name, debit: amount, credit: 0, description: `Overhead Absorption - ${d.orderNumber}` },
+      { accountId: ohId, accountCode: ohAcc.code, accountName: ohAcc.name, debit: 0, credit: amount, description: `Overhead Absorption - ${d.orderNumber}` },
+    ];
+  }
+
+  // ── Finished Goods Receipt: Dr FG Inventory / Cr WIP ──────────────
+  private async finishedGoodsReceipt(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const fgId = s.defaultFinishedGoodsAccountId;
+    const wipId = s.defaultWorkInProgressAccountId;
+    if (!fgId || !wipId) return null;
+
+    const fgAcc = await r(fgId);
+    const wipAcc = await r(wipId);
+    const amount = d.amount as number;
+    const producedQuantity = d.producedQuantity as number;
+
+    return [
+      { accountId: fgId, accountCode: fgAcc.code, accountName: fgAcc.name, debit: amount, credit: 0, description: `FG Receipt - ${d.orderNumber} (${producedQuantity} units)` },
+      { accountId: wipId, accountCode: wipAcc.code, accountName: wipAcc.name, debit: 0, credit: amount, description: `FG Receipt - ${d.orderNumber}` },
+    ];
+  }
+
+  // ── Production Variance: adjusts FG from actual to standard cost ──
+  // Positive variance (unfavorable, actual > expected): Dr Variance / Cr FG
+  // Negative variance (favorable, actual < expected):  Dr FG / Cr Variance
+  private async productionVariance(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const varianceAccountId = s.defaultProductionVarianceAccountId;
+    const fgId = s.defaultFinishedGoodsAccountId;
+    if (!varianceAccountId || !fgId) return null;
+
+    const varianceAcc = await r(varianceAccountId);
+    const fgAcc = await r(fgId);
+    const amount = Math.abs(d.amount as number);
+    const isUnfavorable = (d.amount as number) > 0;
+
+    if (isUnfavorable) {
+      return [
+        { accountId: varianceAccountId, accountCode: varianceAcc.code, accountName: varianceAcc.name, debit: amount, credit: 0, description: `Production Variance - ${d.orderNumber} (unfavorable)` },
+        { accountId: fgId, accountCode: fgAcc.code, accountName: fgAcc.name, debit: 0, credit: amount, description: `Production Variance - ${d.orderNumber} (unfavorable)` },
+      ];
+    }
+    return [
+      { accountId: fgId, accountCode: fgAcc.code, accountName: fgAcc.name, debit: amount, credit: 0, description: `Production Variance - ${d.orderNumber} (favorable)` },
+      { accountId: varianceAccountId, accountCode: varianceAcc.code, accountName: varianceAcc.name, debit: 0, credit: amount, description: `Production Variance - ${d.orderNumber} (favorable)` },
+    ];
+  }
+
+  // ── Asset Acquisition: Dr Fixed Asset / Cr AP or Cash ─────────────
+  private async assetAcquisition(d: Record<string, unknown>, _s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const linkedAccountId = d.linkedAccountId as string;
+    const counterpartyAccountId = d.counterpartyAccountId as string;
+    if (!linkedAccountId || !counterpartyAccountId) return null;
+
+    const fixedAcc = await r(linkedAccountId);
+    const counterAcc = await r(counterpartyAccountId);
+    const amount = d.amount as number;
+    const assetTag = d.assetTag as string;
+
+    return [
+      { accountId: linkedAccountId, accountCode: fixedAcc.code, accountName: fixedAcc.name, debit: amount, credit: 0, description: `Acquisition - ${assetTag}` },
+      { accountId: counterpartyAccountId, accountCode: counterAcc.code, accountName: counterAcc.name, debit: 0, credit: amount, description: `Acquisition - ${assetTag}` },
+    ];
+  }
+
+  // ── Asset Disposal: Dr Accum Dep + Dr Cash + Dr Loss / Cr Fixed Asset + Cr Gain ──
+  private async assetDisposal(d: Record<string, unknown>, _s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const linkedAccountId = d.linkedAccountId as string;
+    const counterpartyAccountId = d.counterpartyAccountId as string;
+    const accumDepAccountId = d.accumDepAccountId as string;
+    const disposalAccountId = d.disposalAccountId as string;
+    if (!linkedAccountId || !counterpartyAccountId || !accumDepAccountId) return null;
+
+    const fixedAcc = await r(linkedAccountId);
+    const accumAcc = await r(accumDepAccountId);
+    const counterAcc = await r(counterpartyAccountId);
+    const disposalAcc = disposalAccountId ? await r(disposalAccountId) : null;
+
+    const cost = d.cost as number;
+    const accumDep = d.accumulatedDepreciation as number;
+    const proceeds = d.proceeds as number;
+    const gainLoss = d.gainLoss as number;
+    const assetTag = d.assetTag as string;
+
+    const lines: Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number; description: string }> = [];
+
+    if (accumDep > 0.005) {
+      lines.push({ accountId: accumDepAccountId, accountCode: accumAcc.code, accountName: accumAcc.name, debit: accumDep, credit: 0, description: `Remove accum dep. - ${assetTag}` });
+    }
+    if (proceeds > 0.005) {
+      lines.push({ accountId: counterpartyAccountId, accountCode: counterAcc.code, accountName: counterAcc.name, debit: proceeds, credit: 0, description: `Disposal proceeds - ${assetTag}` });
+    }
+    if (gainLoss < -0.005 && disposalAcc) {
+      lines.push({ accountId: disposalAccountId!, accountCode: disposalAcc.code, accountName: disposalAcc.name, debit: Math.abs(gainLoss), credit: 0, description: `Loss on disposal - ${assetTag}` });
+    }
+    lines.push({ accountId: linkedAccountId, accountCode: fixedAcc.code, accountName: fixedAcc.name, debit: 0, credit: cost, description: `Remove asset cost - ${assetTag}` });
+    if (gainLoss > 0.005 && disposalAcc) {
+      lines.push({ accountId: disposalAccountId!, accountCode: disposalAcc.code, accountName: disposalAcc.name, debit: 0, credit: gainLoss, description: `Gain on disposal - ${assetTag}` });
+    }
+
+    return lines;
+  }
+
+  // ── Depreciation: Dr Depreciation Expense / Cr Accumulated Depreciation ──
+  private async depreciation(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const expenseId = s.defaultDepreciationExpenseAccountId;
+    const accumId = s.defaultAccumulatedDepreciationAccountId;
+    if (!expenseId || !accumId) return null;
+
+    const expAcc = await r(expenseId);
+    const accumAcc = await r(accumId);
+    const amount = d.amount as number;
+    const assetTag = d.assetTag as string;
+    const period = d.period as string;
+
+    return [
+      { accountId: expenseId, accountCode: expAcc.code, accountName: expAcc.name, debit: amount, credit: 0, description: `Depreciation ${period} - ${assetTag}` },
+      { accountId: accumId, accountCode: accumAcc.code, accountName: accumAcc.name, debit: 0, credit: amount, description: `Depreciation ${period} - ${assetTag}` },
+    ];
+  }
+}
+
+export const accountingEventHandler = AccountingEventHandler.getInstance();

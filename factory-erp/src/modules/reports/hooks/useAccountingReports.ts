@@ -1,0 +1,73 @@
+import { useQuery } from '@tanstack/react-query';
+import { accountingReportService } from '../../../services/AccountingReportService';
+
+export function useGeneralLedger(from: Date | null, to: Date | null) {
+  return useQuery({
+    queryKey: ['report-general-ledger', from?.toISOString(), to?.toISOString()],
+    queryFn: () => accountingReportService.getGeneralLedger(from!, to!),
+    enabled: !!from && !!to,
+    staleTime: 2 * 60_000,
+  });
+}
+
+export function useTrialBalance(from: Date | null, to: Date | null) {
+  return useQuery({
+    queryKey: ['report-trial-balance', from?.toISOString(), to?.toISOString()],
+    queryFn: () => accountingReportService.getTrialBalance(from!, to!),
+    enabled: !!from && !!to,
+    staleTime: 2 * 60_000,
+  });
+}
+
+export function useIncomeStatement(from: Date | null, to: Date | null) {
+  return useQuery({
+    queryKey: ['report-income-statement', from?.toISOString(), to?.toISOString()],
+    queryFn: () => accountingReportService.getIncomeStatement(from!, to!),
+    enabled: !!from && !!to,
+    staleTime: 2 * 60_000,
+  });
+}
+
+export function useBalanceSheet(asOfDate: Date | null) {
+  return useQuery({
+    queryKey: ['report-balance-sheet', asOfDate?.toISOString()],
+    queryFn: () => accountingReportService.getBalanceSheet(asOfDate!),
+    enabled: !!asOfDate,
+    staleTime: 2 * 60_000,
+  });
+}
+
+export function useCashFlow(from: Date | null, to: Date | null) {
+  return useQuery({
+    queryKey: ['report-cash-flow', from?.toISOString(), to?.toISOString()],
+    queryFn: () => accountingReportService.getCashFlow(from!, to!),
+    enabled: !!from && !!to,
+    staleTime: 2 * 60_000,
+  });
+}
+
+export function useArAging(asOfDate: Date | null) {
+  return useQuery({
+    queryKey: ['report-ar-aging', asOfDate?.toISOString()],
+    queryFn: () => accountingReportService.getArAging(asOfDate!),
+    enabled: !!asOfDate,
+    staleTime: 2 * 60_000,
+  });
+}
+
+export function useApAging(asOfDate: Date | null) {
+  return useQuery({
+    queryKey: ['report-ap-aging', asOfDate?.toISOString()],
+    queryFn: () => accountingReportService.getApAging(asOfDate!),
+    enabled: !!asOfDate,
+    staleTime: 2 * 60_000,
+  });
+}
+
+export function useInventoryValuation() {
+  return useQuery({
+    queryKey: ['report-inventory-valuation'],
+    queryFn: () => accountingReportService.getInventoryValuation(),
+    staleTime: 2 * 60_000,
+  });
+}

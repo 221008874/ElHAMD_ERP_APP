@@ -1,0 +1,406 @@
+import { where, Timestamp, doc, getDoc } from 'firebase/firestore';
+import { BaseEntityService } from './BaseEntityService';
+import { AuthorizationService } from './AuthorizationService';
+import { runBusinessBatch } from './TransactionContext';
+import { documentNumberService } from './DocumentNumberService';
+import { journalService } from './JournalService';
+import { COLLECTIONS } from '../constants/collections';
+import type {
+  CustomerInvoice,
+  CustomerInvoiceLine,
+  CustomerInvoiceStatus,
+  CustomerInvoiceListParams,
+  ArAgingBucket,
+} from '../types/firebase/customer_invoices';
+import type { Customer } from '../types/firebase/customers';
+import { db } from '../lib/firebase';
+
+export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
+  private static instance: CustomerInvoiceService;
+
+  private constructor() {
+    super(COLLECTIONS.CUSTOMER_INVOICES);
+  }
+
+  static getInstance(): CustomerInvoiceService {
+    if (!CustomerInvoiceService.instance) {
+      CustomerInvoiceService.instance = new CustomerInvoiceService();
+    }
+    return CustomerInvoiceService.instance;
+  }
+
+  /** List invoices with pagination and filters. */
+  async listInvoices(params: CustomerInvoiceListParams = {}): Promise<{
+    data: CustomerInvoice[];
+    hasMore: boolean;
+    nextCursor?: unknown;
+  }> {
+    const constraints: any[] = [];
+    if (params.status) {
+      constraints.push(where('status', '==', params.status));
+    }
+    if (params.customerId) {
+      constraints.push(where('customerId', '==', params.customerId));
+    }
+    if (params.deliveryId) {
+      constraints.push(where('deliveryId', '==', params.deliveryId));
+    }
+    if (params.salesOrderId) {
+      constraints.push(where('salesOrderId', '==', params.salesOrderId));
+    }
+    if (params.dateFrom || params.dateTo) {
+      if (params.dateFrom) {
+        constraints.push(where('invoiceDate', '>=', Timestamp.fromDate(params.dateFrom)));
+      }
+      if (params.dateTo) {
+        constraints.push(where('invoiceDate', '<=', Timestamp.fromDate(params.dateTo)));
+      }
+    }
+    if (params.search) {
+      constraints.push(
+        where('invoiceNumber', '>=', params.search),
+        where('invoiceNumber', '<=', params.search + '\uf8ff'),
+      );
+    }
+    return this.queryPaginated({
+      constraints,
+      orderByField: 'invoiceDate',
+      orderDirection: 'desc',
+      limitCount: params.pageSize ?? 20,
+      cursor: params.cursor,
+    });
+  }
+
+  /** Get invoices by customer. */
+  async getInvoicesByCustomer(customerId: string): Promise<CustomerInvoice[]> {
+    return this.query({
+      constraints: [where('customerId', '==', customerId)],
+      orderByField: 'invoiceDate',
+      orderDirection: 'desc',
+    });
+  }
+
+  /** Get invoices by delivery. */
+  async getInvoicesByDelivery(deliveryId: string): Promise<CustomerInvoice[]> {
+    return this.query({
+      constraints: [where('deliveryId', '==', deliveryId)],
+      orderByField: 'invoiceDate',
+      orderDirection: 'desc',
+    });
+  }
+
+  /** Create a draft customer invoice. */
+  async createInvoice(
+    data: {
+      customerId: string;
+      invoiceDate: Date;
+      dueDate: Date;
+      currency?: string;
+      exchangeRate?: number;
+      paymentTerms?: string;
+      deliveryId?: string;
+      salesOrderId?: string;
+      lines: Omit<CustomerInvoiceLine, 'id'>[];
+      notes?: string;
+    },
+    _userId: string,
+    _userEmail: string,
+  ): Promise<CustomerInvoice> {
+    void _userId;
+    void _userEmail;
+    await AuthorizationService.requirePermission('sales:write');
+
+    const invoiceNumber = await documentNumberService.next('CIN');
+
+    // Validate delivery/SO references if provided
+    if (data.deliveryId) {
+      const deliverySnap = await getDoc(doc(db, COLLECTIONS.DELIVERIES, data.deliveryId));
+      if (!deliverySnap.exists()) throw new Error('Referenced Delivery not found');
+    }
+    if (data.salesOrderId) {
+      const soSnap = await getDoc(doc(db, COLLECTIONS.SALES_ORDERS, data.salesOrderId));
+      if (!soSnap.exists()) throw new Error('Referenced Sales Order not found');
+    }
+
+    const customer = await this.getCustomerById(data.customerId);
+    if (!customer) throw new Error('Customer not found');
+
+    // Fetch delivery/SO info before batch (since batch doesn't support reads)
+    let deliveryNumber: string | undefined;
+    let salesOrderNumber: string | undefined;
+    if (data.deliveryId) {
+      const deliverySnap = await getDoc(doc(db, COLLECTIONS.DELIVERIES, data.deliveryId));
+      if (deliverySnap.exists()) {
+        const deliveryData = deliverySnap.data() as { deliveryNumber: string };
+        deliveryNumber = deliveryData.deliveryNumber;
+      }
+    }
+    if (data.salesOrderId) {
+      const soSnap = await getDoc(doc(db, COLLECTIONS.SALES_ORDERS, data.salesOrderId));
+      if (soSnap.exists()) {
+        const soData = soSnap.data() as { soNumber: string };
+        salesOrderNumber = soData.soNumber;
+      }
+    }
+
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = doc(ctx.collectionRef(COLLECTIONS.CUSTOMER_INVOICES));
+
+        const linesWithId: CustomerInvoiceLine[] = data.lines.map((l, idx) => ({
+          ...l,
+          id: `line-${idx + 1}`,
+        }));
+
+        const subtotal = linesWithId.reduce((sum, l) => sum + l.totalPrice, 0);
+        const discountTotal = linesWithId.reduce((sum, l) => sum + (l.discountAmount ?? 0), 0);
+        const taxTotal = linesWithId.reduce((sum, l) => sum + (l.taxAmount ?? 0), 0);
+        const total = subtotal - discountTotal + taxTotal;
+
+        const docData = {
+          invoiceNumber,
+          customerId: data.customerId,
+          customerName: customer.name,
+          customerTaxId: customer.taxId,
+          invoiceDate: Timestamp.fromDate(data.invoiceDate),
+          dueDate: Timestamp.fromDate(data.dueDate),
+          currency: data.currency ?? 'SAR',
+          exchangeRate: data.exchangeRate ?? 1,
+          paymentTerms: data.paymentTerms,
+          deliveryId: data.deliveryId,
+          deliveryNumber,
+          salesOrderId: data.salesOrderId,
+          salesOrderNumber,
+          lines: linesWithId,
+          subtotal,
+          discountTotal,
+          taxTotal,
+          total,
+          paidAmount: 0,
+          balance: total,
+          status: 'draft' as CustomerInvoiceStatus,
+          notes: data.notes,
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+          deletedAt: undefined,
+        };
+
+        ctx.set(ref, docData);
+        return { id: ref.id, ...docData } as CustomerInvoice;
+      },
+      audit: {
+        action: 'CUSTOMER_INVOICE_CREATED',
+        resource: COLLECTIONS.CUSTOMER_INVOICES,
+        resourceId: (r) => r.id,
+        metadata: { invoiceNumber, customerId: data.customerId, total: data.lines.reduce((s, l) => s + l.totalPrice, 0) },
+      },
+    });
+  }
+
+  /** Update a draft customer invoice. */
+  async updateInvoice(
+    id: string,
+    data: {
+      invoiceDate?: Date;
+      dueDate?: Date;
+      currency?: string;
+      exchangeRate?: number;
+      paymentTerms?: string;
+      deliveryId?: string;
+      salesOrderId?: string;
+      lines?: Omit<CustomerInvoiceLine, 'id'>[];
+      notes?: string;
+    },
+    userId: string,
+    userEmail: string,
+  ): Promise<void> {
+    await AuthorizationService.requirePermission('sales:write');
+
+    const existing = await this.getById(id);
+    if (!existing) throw new Error('Invoice not found');
+    if (existing.status !== 'draft') throw new Error('Only draft invoices can be updated');
+
+    const linesWithId: CustomerInvoiceLine[] = (data.lines ?? existing.lines).map((l, idx) => ({
+      ...l,
+      id: `line-${idx + 1}`,
+    }));
+
+    const subtotal = linesWithId.reduce((sum, l) => sum + l.totalPrice, 0);
+    const discountTotal = linesWithId.reduce((sum, l) => sum + (l.discountAmount ?? 0), 0);
+    const taxTotal = linesWithId.reduce((sum, l) => sum + (l.taxAmount ?? 0), 0);
+    const total = subtotal - discountTotal + taxTotal;
+
+    const payload: Record<string, unknown> = {
+      lines: linesWithId,
+      subtotal,
+      discountTotal,
+      taxTotal,
+      total,
+      balance: total - existing.paidAmount,
+      updatedAt: Timestamp.now(),
+    };
+    if (data.invoiceDate) payload.invoiceDate = Timestamp.fromDate(data.invoiceDate);
+    if (data.dueDate) payload.dueDate = Timestamp.fromDate(data.dueDate);
+    if (data.currency) payload.currency = data.currency;
+    if (data.exchangeRate) payload.exchangeRate = data.exchangeRate;
+    if (data.paymentTerms) payload.paymentTerms = data.paymentTerms;
+    if (data.deliveryId) payload.deliveryId = data.deliveryId;
+    if (data.salesOrderId) payload.salesOrderId = data.salesOrderId;
+    if (data.notes !== undefined) payload.notes = data.notes;
+
+    await this.updateWithAudit(id, payload, userId, userEmail);
+  }
+
+  /** Post a draft invoice: links to existing delivery journal entry. */
+  async postInvoice(id: string, userId: string, userEmail: string): Promise<CustomerInvoice> {
+    const invoice = await this.getById(id);
+    if (!invoice) throw new Error('Invoice not found');
+    if (invoice.status !== 'draft') throw new Error('Only draft invoices can be posted');
+
+    await AuthorizationService.requirePermission('accounting:write');
+
+    // Find the linked delivery's journal entry
+    let postedEntryId = invoice.postedEntryId;
+    if (!postedEntryId && invoice.deliveryId) {
+      const deliveryEntries = await journalService.getEntriesBySource(invoice.deliveryId);
+      const postedDeliveryEntry = deliveryEntries.find((e) => e.status === 'posted' && e.sourceDocumentType === 'delivery');
+      if (postedDeliveryEntry) {
+        postedEntryId = postedDeliveryEntry.id;
+      }
+    }
+
+    await this.updateWithAudit(id, {
+      status: 'posted' as CustomerInvoiceStatus,
+      postedEntryId,
+      updatedAt: Timestamp.now(),
+    }, userId, userEmail);
+
+    const updatedInvoice = await this.getById(id);
+    if (!updatedInvoice) throw new Error('Invoice not found after update');
+    return updatedInvoice;
+  }
+
+  /** Cancel an invoice (only draft). */
+  async cancelInvoice(id: string, userId: string, userEmail: string): Promise<void> {
+    const invoice = await this.getById(id);
+    if (!invoice) throw new Error('Invoice not found');
+    if (invoice.status === 'posted' || invoice.status === 'partially_paid' || invoice.status === 'paid') {
+      throw new Error('Cannot cancel an invoice that has been posted or paid');
+    }
+    if (invoice.status === 'cancelled') throw new Error('Invoice is already cancelled');
+
+    await AuthorizationService.requirePermission('sales:write');
+
+    await this.updateWithAudit(id, {
+      status: 'cancelled' as CustomerInvoiceStatus,
+      updatedAt: Timestamp.now(),
+    }, userId, userEmail);
+  }
+
+  /** Apply payment to invoice (updates paidAmount, balance, status). */
+  async applyPayment(
+    invoiceId: string,
+    amount: number,
+    _paymentId: string,
+    userId: string,
+    userEmail: string,
+  ): Promise<CustomerInvoice> {
+    const invoice = await this.getById(invoiceId);
+    if (!invoice) throw new Error('Invoice not found');
+    if (invoice.status === 'cancelled') throw new Error('Cannot apply payment to cancelled invoice');
+
+    const newPaidAmount = invoice.paidAmount + amount;
+    const newBalance = invoice.total - newPaidAmount;
+
+    let newStatus: CustomerInvoiceStatus;
+    if (newBalance <= 0.005) {
+      newStatus = 'paid';
+    } else if (newPaidAmount > 0) {
+      newStatus = 'partially_paid';
+    } else {
+      newStatus = invoice.status;
+    }
+
+    await this.updateWithAudit(invoiceId, {
+      paidAmount: newPaidAmount,
+      balance: Math.max(0, newBalance),
+      status: newStatus,
+      updatedAt: Timestamp.now(),
+    }, userId, userEmail);
+
+    const updatedInvoice = await this.getById(invoiceId);
+    if (!updatedInvoice) throw new Error('Invoice not found after update');
+    return updatedInvoice;
+  }
+
+  /** Get AR Aging report. */
+  async getArAging(asOfDate: Date = new Date()): Promise<ArAgingBucket[]> {
+    const allInvoices = await this.query({
+      constraints: [where('status', 'in', ['posted', 'partially_paid'])],
+      orderByField: 'invoiceDate',
+      orderDirection: 'asc',
+    });
+
+    const customerBalances = new Map<string, ArAgingBucket>();
+
+    for (const invoice of allInvoices) {
+      if (invoice.balance <= 0.005) continue;
+
+      let bucket = customerBalances.get(invoice.customerId);
+      if (!bucket) {
+        bucket = {
+          customerId: invoice.customerId,
+          customerName: invoice.customerName,
+          customerCode: '',
+          current: 0,
+          days1_30: 0,
+          days31_60: 0,
+          days61_90: 0,
+          days90_plus: 0,
+          total: 0,
+        };
+        customerBalances.set(invoice.customerId, bucket);
+      }
+
+      const dueDate = invoice.dueDate.toDate();
+      const diffDays = Math.ceil((asOfDate.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));
+
+      if (diffDays <= 0) {
+        bucket.current += invoice.balance;
+      } else if (diffDays <= 30) {
+        bucket.days1_30 += invoice.balance;
+      } else if (diffDays <= 60) {
+        bucket.days31_60 += invoice.balance;
+      } else if (diffDays <= 90) {
+        bucket.days61_90 += invoice.balance;
+      } else {
+        bucket.days90_plus += invoice.balance;
+      }
+      bucket.total += invoice.balance;
+    }
+
+    return Array.from(customerBalances.values()).sort((a, b) => b.total - a.total);
+  }
+
+  /** Get customer statement (all invoices with balance > 0). */
+  async getCustomerStatement(customerId: string): Promise<{
+    invoices: CustomerInvoice[];
+    totalOutstanding: number;
+  }> {
+    const invoices = await this.getInvoicesByCustomer(customerId);
+    const outstanding = invoices
+      .filter((i) => i.status !== 'cancelled' && i.balance > 0.005)
+      .sort((a, b) => a.dueDate.toDate().getTime() - b.dueDate.toDate().getTime());
+    const totalOutstanding = outstanding.reduce((sum, i) => sum + i.balance, 0);
+    return { invoices: outstanding, totalOutstanding };
+  }
+
+  /** Helper: get customer by ID. */
+  private async getCustomerById(id: string): Promise<Customer | null> {
+    const snap = await getDoc(doc(db, COLLECTIONS.CUSTOMERS, id));
+    if (!snap.exists()) return null;
+    return snap.data() as Customer;
+  }
+}
+
+export const customerInvoiceService = CustomerInvoiceService.getInstance();

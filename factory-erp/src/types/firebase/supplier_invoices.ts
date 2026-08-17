@@ -1,0 +1,183 @@
+import type { Timestamps } from './common';
+import type { Timestamp } from 'firebase/firestore';
+
+/**
+ * Supplier Invoice status lifecycle:
+ * - draft: created but not validated
+ * - matched: three-way match passed (PO ↔ GR ↔ Invoice)
+ * - posted: journal entry created, liability recorded
+ * - partially_paid: some payments applied
+ * - paid: fully paid
+ * - cancelled: voided
+ */
+export type SupplierInvoiceStatus =
+  | 'draft'
+  | 'matched'
+  | 'posted'
+  | 'partially_paid'
+  | 'paid'
+  | 'cancelled';
+
+/**
+ * Three-way match result for each line.
+ */
+export type MatchResult = 'matched' | 'price_variance' | 'qty_variance' | 'missing_gr' | 'mismatch' | 'pending';
+
+/**
+ * A single line on a supplier invoice.
+ * Links to PO line (via productId + PO reference) and GR line.
+ */
+export interface SupplierInvoiceLine {
+  id: string;
+  /** Product reference */
+  productId: string;
+  productCode: string;
+  productName: string;
+  /** Unit of measure */
+  unit: string;
+  /** Quantity on invoice */
+  quantity: number;
+  /** Unit price on invoice */
+  unitPrice: number;
+  /** Line total (qty × unitPrice) */
+  totalPrice: number;
+  /** Tax amount for this line */
+  taxAmount?: number;
+  /** Tax rate applied (e.g., 0.15 for 15%) */
+  taxRate?: number;
+  /** Reference to Purchase Order line (by productId + PO) */
+  purchaseOrderId?: string;
+  /** Reference to Goods Receipt line */
+  goodsReceiptId?: string;
+  /** Three-way match result */
+  matchResult?: MatchResult;
+  /** Variance details if not matched */
+  varianceNotes?: string;
+  /** Optional description */
+  description?: string;
+}
+
+/**
+ * Supplier Invoice - the financial document from supplier requesting payment.
+ * Links to PO (commercial terms) and GR (physical receipt).
+ */
+export interface SupplierInvoice extends Timestamps {
+  id: string;
+  /** Sequential invoice number (e.g., SI-2026-0001) */
+  invoiceNumber: string;
+  /** Supplier's own invoice number */
+  supplierInvoiceNumber: string;
+  /** Supplier reference */
+  supplierId: string;
+  supplierName: string;
+  /** Supplier's tax ID (denormalized) */
+  supplierTaxId?: string;
+  /** Invoice date (from supplier) */
+  invoiceDate: Timestamp;
+  /** Due date based on payment terms */
+  dueDate: Timestamp;
+  /** Currency code */
+  currency: string;
+  /** Exchange rate to base currency (if foreign currency) */
+  exchangeRate?: number;
+  /** Payment terms (e.g., "Net 30", "2/10 Net 30") */
+  paymentTerms?: string;
+  /** Reference Purchase Order */
+  purchaseOrderId?: string;
+  purchaseOrderNumber?: string;
+  /** Reference Goods Receipts (can be multiple GRs per invoice) */
+  goodsReceiptIds: string[];
+  /** Invoice lines */
+  lines: SupplierInvoiceLine[];
+  /** Subtotal before tax */
+  subtotal: number;
+  /** Total tax amount */
+  taxTotal: number;
+  /** Invoice total (subtotal + tax) */
+  total: number;
+  /** Amount paid so far */
+  paidAmount: number;
+  /** Remaining balance */
+  balance: number;
+  /** Status */
+  status: SupplierInvoiceStatus;
+  /** Overall three-way match status */
+  matchStatus?: 'fully_matched' | 'partial_match' | 'mismatch' | 'pending';
+  /** Matching tolerance config used */
+  matchTolerance?: {
+    priceTolerancePct: number;
+    qtyTolerancePct: number;
+  };
+  /** Notes */
+  notes?: string;
+  /** Posted journal entry reference */
+  postedEntryId?: string;
+}
+
+/** Data to create a new supplier invoice (draft). */
+export interface SupplierInvoiceCreate {
+  supplierId: string;
+  supplierInvoiceNumber: string;
+  invoiceDate: Date;
+  dueDate: Date;
+  currency?: string;
+  exchangeRate?: number;
+  paymentTerms?: string;
+  purchaseOrderId?: string;
+  goodsReceiptIds: string[];
+  lines: Omit<SupplierInvoiceLine, 'id'>[];
+  notes?: string;
+}
+
+/** Data to update a draft supplier invoice. */
+export interface SupplierInvoiceUpdate {
+  supplierInvoiceNumber?: string;
+  invoiceDate?: Date;
+  dueDate?: Date;
+  currency?: string;
+  exchangeRate?: number;
+  paymentTerms?: string;
+  purchaseOrderId?: string;
+  goodsReceiptIds?: string[];
+  lines?: Omit<SupplierInvoiceLine, 'id'>[];
+  notes?: string;
+}
+
+/** Three-way match result summary. */
+export interface ThreeWayMatchResult {
+  invoiceId: string;
+  purchaseOrderId: string;
+  goodsReceiptIds: string[];
+  overallStatus: 'fully_matched' | 'partial_match' | 'mismatch' | 'pending';
+  lineResults: Array<{
+    lineId: string;
+    productId: string;
+    productCode: string;
+    productName: string;
+    poQty: number;
+    grQty: number;
+    invQty: number;
+    poPrice: number;
+    invPrice: number;
+    matchResult: MatchResult;
+    priceVariance?: number;
+    qtyVariance?: number;
+    notes?: string;
+  }>;
+  totalPriceVariance: number;
+  totalQtyVariance: number;
+  matchedAt: Timestamp;
+  matchedBy: string;
+}
+
+/** Supplier Invoice list query params. */
+export interface SupplierInvoiceListParams {
+  cursor?: unknown;
+  pageSize?: number;
+  status?: SupplierInvoiceStatus;
+  supplierId?: string;
+  purchaseOrderId?: string;
+  dateFrom?: Date;
+  dateTo?: Date;
+  search?: string;
+}

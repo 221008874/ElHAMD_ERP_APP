@@ -28,6 +28,9 @@ export interface ProductionRouting extends Timestamps {
   totalRunTime: number;
   totalLeadTime: number;
   estimatedCostPerUnit: number;
+  standardMaterialCostPerUnit?: number;
+  standardLaborCostPerUnit?: number;
+  standardOverheadCostPerUnit?: number;
   notes?: string;
 }
 
@@ -36,6 +39,9 @@ export interface ProductionRoutingCreate {
   name: string;
   version: string;
   steps: RoutingStep[];
+  standardMaterialCostPerUnit?: number;
+  standardLaborCostPerUnit?: number;
+  standardOverheadCostPerUnit?: number;
   notes?: string;
 }
 
@@ -44,6 +50,9 @@ export interface ProductionRoutingUpdate {
   version?: string;
   status?: Status;
   steps?: RoutingStep[];
+  standardMaterialCostPerUnit?: number;
+  standardLaborCostPerUnit?: number;
+  standardOverheadCostPerUnit?: number;
   notes?: string;
 }
 

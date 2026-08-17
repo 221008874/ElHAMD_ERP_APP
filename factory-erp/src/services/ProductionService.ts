@@ -4,6 +4,12 @@ import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { InventoryTransactionService } from './InventoryTransactionService';
+import { accountingEventHandler } from './AccountingEventHandler';
+import { accountingSettingsService } from './AccountingService';
+import { materialCostingService } from './MaterialCostingService';
+import { laborCostingService } from './LaborCostingService';
+import { overheadAllocationService } from './OverheadAllocationService';
+import { productionVarianceService } from './ProductionVarianceService';
 import { productionStageService } from './ProductionStageService';
 import { routingService } from './RoutingService';
 import { COLLECTIONS } from '../constants/collections';
@@ -94,6 +100,16 @@ export class ProductionService {
     return runBusinessBatch({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.PRODUCTION_ORDERS));
+
+        // Snapshot expected costs from routing standard costs × quantity
+        const expectedMaterialCost = routing?.standardMaterialCostPerUnit != null ? routing.standardMaterialCostPerUnit * data.quantity : undefined;
+        const expectedLaborCost = routing?.standardLaborCostPerUnit != null ? routing.standardLaborCostPerUnit * data.quantity : undefined;
+        const expectedOverheadCost = routing?.standardOverheadCostPerUnit != null ? routing.standardOverheadCostPerUnit * data.quantity : undefined;
+        const expectedProductionCost =
+          expectedMaterialCost != null || expectedLaborCost != null || expectedOverheadCost != null
+            ? (expectedMaterialCost ?? 0) + (expectedLaborCost ?? 0) + (expectedOverheadCost ?? 0)
+            : undefined;
+
         const docData = {
           ...rest,
           routingId: routing?.id,
@@ -102,6 +118,10 @@ export class ProductionService {
           producedQuantity: 0,
           startDate: startDate ? Timestamp.fromDate(startDate) : undefined,
           createdBy: ctx.userId,
+          expectedMaterialCost,
+          expectedLaborCost,
+          expectedOverheadCost,
+          expectedProductionCost,
         };
         ctx.set(ref, docData);
 
@@ -323,6 +343,107 @@ export class ProductionService {
         },
       },
     });
+
+    // --- Production Accounting: create journal entries after stock transaction ---
+    // F1: delegate material costing to MaterialCostingService (uses Product.costPrice, falls back to BOM snapshot)
+    const settings = await accountingSettingsService.getSettings();
+    if (settings?.autoPostEnabled && settings.defaultWorkInProgressAccountId) {
+      try {
+        // --- F1: Material costing (Dr WIP / Cr Inventory) ---
+        let totalMaterialCost = 0;
+        let materialEntryId: string | undefined;
+        let costResult: Awaited<ReturnType<typeof materialCostingService.computeMaterialCost>> | undefined;
+        try {
+          costResult = await materialCostingService.computeMaterialCost(id);
+          totalMaterialCost = costResult.totalMaterialCost;
+          if (totalMaterialCost > 0) {
+            const entryId = await materialCostingService.emitMaterialIssue(costResult);
+            materialEntryId = entryId ?? undefined;
+          }
+        } catch (matErr) {
+          console.error(`Material costing failed for order ${order.orderNumber}:`, matErr);
+        }
+
+        // --- F2: Labor costing (Dr WIP / Cr Labor Clearing) ---
+        let totalLaborCost = 0;
+        let laborEntryId: string | undefined;
+        if (order.routingId) {
+          try {
+            const laborResult = await laborCostingService.computeLaborCost(id);
+            totalLaborCost = laborResult.totalLaborCost;
+            if (totalLaborCost > 0) {
+              laborEntryId = await laborCostingService.emitLaborAbsorption(laborResult) ?? undefined;
+            }
+          } catch (laborErr) {
+            console.error(`Labor costing failed for order ${order.orderNumber}:`, laborErr);
+          }
+        }
+
+        // --- F3: Overhead allocation (Dr WIP / Cr Manufacturing Overhead) ---
+        let totalOverheadCost = 0;
+        let overheadEntryId: string | undefined;
+        if (order.routingId) {
+          try {
+            const overheadResult = await overheadAllocationService.computeOverheadCost(id);
+            totalOverheadCost = overheadResult.totalOverheadCost;
+            if (totalOverheadCost > 0) {
+              overheadEntryId = await overheadAllocationService.emitOverheadAbsorption(overheadResult) ?? undefined;
+            }
+          } catch (ohErr) {
+            console.error(`Overhead allocation failed for order ${order.orderNumber}:`, ohErr);
+          }
+        }
+
+        // --- F4: Finished Goods receipt (Dr FG / Cr WIP) ---
+        const totalProductionCost = totalMaterialCost + totalLaborCost + totalOverheadCost;
+        const producedQty = producedQuantity;
+        let completionEntryId: string | undefined;
+        if (totalProductionCost > 0) {
+          const entryId = await accountingEventHandler.emit({
+            eventType: 'FINISHED_GOODS_RECEIPT',
+            sourceDocumentId: id,
+            sourceModule: 'production',
+            description: `FG Receipt for ${order.orderNumber} - ${bom.name}`,
+            entryDate: new Date(),
+            data: { orderNumber: order.orderNumber, amount: totalProductionCost, producedQuantity: producedQty },
+          });
+          completionEntryId = entryId ?? undefined;
+        }
+
+        // --- F5: Production Variance (Dr/Cr Variance Account) ---
+        let productionVariance = 0;
+        let varianceEntryId: string | undefined;
+        if (order.expectedProductionCost != null) {
+          try {
+            const varianceResult = await productionVarianceService.computeProductionVariance(id);
+            if (varianceResult && varianceResult.variance !== 0) {
+              productionVariance = varianceResult.variance;
+              varianceEntryId = await productionVarianceService.emitProductionVariance(varianceResult) ?? undefined;
+            }
+          } catch (varErr) {
+            console.error(`Production variance failed for order ${order.orderNumber}:`, varErr);
+          }
+        }
+
+        // Update order with cost tracking
+        const unitCost = producedQty > 0 ? totalProductionCost / producedQty : 0;
+        await this.productionOrders.update(id, {
+          totalMaterialCost,
+          totalLaborCost,
+          totalOverheadCost,
+          totalProductionCost,
+          unitCost,
+          productionVariance,
+          materialIssueEntryId: materialEntryId ?? undefined,
+          laborEntryId: laborEntryId ?? undefined,
+          overheadEntryId: overheadEntryId ?? undefined,
+          completionEntryId: completionEntryId ?? undefined,
+          varianceEntryId: varianceEntryId ?? undefined,
+        });
+      } catch (costErr) {
+        console.error(`Material costing failed for order ${order.orderNumber}:`, costErr);
+      }
+    }
   }
 
   async activateBom(id: string): Promise<void> {

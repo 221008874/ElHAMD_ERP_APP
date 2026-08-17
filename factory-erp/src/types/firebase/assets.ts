@@ -12,6 +12,11 @@ export type AssetStatus = 'active' | 'inactive' | 'maintenance' | 'breakdown' | 
 export type AssetCategory = 'equipment' | 'tooling' | 'vehicle' | 'it' | 'facility' | 'other';
 
 /**
+ * Depreciation method
+ */
+export type DepreciationMethod = 'straight_line' | 'declining_balance';
+
+/**
  * Factory asset / equipment record
  */
 export interface Asset extends Timestamps {
@@ -64,6 +69,30 @@ export interface Asset extends Timestamps {
   documentIds?: string[];
   /** Custom attributes */
   customAttributes?: Record<string, string>;
+
+  // ── Phase F: Accounting fields ──────────────────────────────────
+  /** Salvage/residual value at end of useful life */
+  salvageValue?: number;
+  /** Depreciation method (default: straight_line) */
+  depreciationMethod?: DepreciationMethod;
+  /** Accumulated depreciation total */
+  accumulatedDepreciation?: number;
+  /** When depreciation starts (may differ from purchaseDate) */
+  depreciationStartDate?: Timestamp;
+  /** Fixed-asset CoA account this asset posts to (e.g. 1220 Machinery) */
+  linkedAccountId?: string;
+  linkedAccountCode?: string;
+  linkedAccountName?: string;
+  /** Disposal date (set when retired) */
+  disposalDate?: Timestamp;
+  /** Proceeds from disposal */
+  disposalProceeds?: number;
+  /** Gain/loss on disposal */
+  disposalGainLoss?: number;
+  /** Journal entry ID for acquisition */
+  acquisitionEntryId?: string;
+  /** Journal entry ID for disposal */
+  disposalEntryId?: string;
 }
 
 export interface AssetCreate {
@@ -86,6 +115,11 @@ export interface AssetCreate {
   workCenterId?: string;
   workCenterName?: string;
   criticality?: number;
+  // Phase F
+  salvageValue?: number;
+  depreciationMethod?: DepreciationMethod;
+  depreciationStartDate?: Date;
+  linkedAccountId?: string;
 }
 
 export interface AssetUpdate {
@@ -106,6 +140,10 @@ export interface AssetUpdate {
   currentValue?: number;
   documentIds?: string[];
   customAttributes?: Record<string, string>;
+  // Phase F
+  salvageValue?: number;
+  depreciationMethod?: DepreciationMethod;
+  linkedAccountId?: string;
 }
 
 export interface AssetListParams {
@@ -117,4 +155,63 @@ export interface AssetListParams {
   search?: string;
   limit?: number;
   cursor?: unknown;
+}
+
+// ── Phase F: Depreciation Run ──────────────────────────────────────
+
+/**
+ * A single depreciation run — represents one period's depreciation
+ * for one or more assets.
+ */
+export interface DepreciationRun extends Timestamps {
+  id: string;
+  /** Sequential run number, e.g. DR-2026-0001 */
+  runNumber: string;
+  /** Run date */
+  runDate: Timestamp;
+  /** Fiscal period (YYYY-MM) */
+  period: string;
+  /** Status */
+  status: 'draft' | 'posted' | 'reversed';
+  /** Individual asset line items */
+  lines: DepreciationRunLine[];
+  /** Total depreciation amount for this run */
+  totalAmount: number;
+  /** Journal entry ID after posting */
+  journalEntryId?: string;
+  /** Notes */
+  notes?: string;
+}
+
+/**
+ * A single line in a depreciation run — one asset's depreciation.
+ */
+export interface DepreciationRunLine {
+  assetId: string;
+  assetTag: string;
+  assetName: string;
+  /** Asset cost */
+  cost: number;
+  /** Salvage value */
+  salvageValue: number;
+  /** Useful life in years */
+  usefulLifeYears: number;
+  /** Accumulated depreciation BEFORE this run */
+  accumulatedBefore: number;
+  /** Depreciation amount for this period */
+  depreciationAmount: number;
+  /** Accumulated depreciation AFTER this run */
+  accumulatedAfter: number;
+  /** Book value after this run */
+  bookValueAfter: number;
+  /** Whether the asset is fully depreciated */
+  fullyDepreciated: boolean;
+}
+
+export interface DepreciationRunCreate {
+  period: string;
+  runDate: Date;
+  notes?: string;
+  /** Optional: only depreciate these asset IDs (default: all active assets) */
+  assetIds?: string[];
 }

@@ -1,0 +1,33 @@
+import { z } from 'zod';
+
+export const supplierInvoiceLineSchema = z.object({
+  id: z.string().optional(),
+  productId: z.string().min(1, 'المنتج مطلوب'),
+  productCode: z.string().optional(),
+  productName: z.string().optional(),
+  quantity: z.number().min(0.001, 'الكمية يجب أن تكون أكبر من صفر'),
+  unit: z.string().min(1, 'الوحدة مطلوبة'),
+  unitPrice: z.number().min(0, 'سعر الوحدة يجب أن يكون صفراً أو أكثر'),
+  taxAmount: z.number().min(0).optional(),
+  taxRate: z.number().min(0).max(100).optional(),
+  purchaseOrderId: z.string().optional(),
+  goodsReceiptId: z.string().optional(),
+  description: z.string().optional(),
+});
+
+export const supplierInvoiceFormSchema = z.object({
+  supplierId: z.string().min(1, 'المورد مطلوب'),
+  supplierInvoiceNumber: z.string().min(1, 'رقم فاتورة المورد مطلوب'),
+  invoiceDate: z.date({ error: 'تاريخ الفاتورة مطلوب' }),
+  dueDate: z.date({ error: 'تاريخ الاستحقاق مطلوب' }),
+  currency: z.string().min(3, 'العملة مطلوبة').max(5).optional(),
+  exchangeRate: z.number().min(0.0001).optional(),
+  paymentTerms: z.string().optional(),
+  purchaseOrderId: z.string().optional(),
+  goodsReceiptIds: z.array(z.string()).optional(),
+  lines: z.array(supplierInvoiceLineSchema).min(1, 'يجب إضافة بند واحد على الأقل'),
+  notes: z.string().optional(),
+});
+
+export type SupplierInvoiceFormData = z.infer<typeof supplierInvoiceFormSchema>;
+export type SupplierInvoiceLineFormData = z.infer<typeof supplierInvoiceLineSchema>;

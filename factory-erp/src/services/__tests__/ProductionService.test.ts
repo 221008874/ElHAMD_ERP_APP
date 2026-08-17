@@ -131,7 +131,7 @@ vi.mock('firebase/firestore', () => {
     serverTimestamp: vi.fn(() => mockTimestamp),
     Timestamp: {
       now: vi.fn(() => mockTimestamp),
-      fromDate: vi.fn((date: Date) => date),
+      fromDate: vi.fn((date: Date) => ({ toDate: () => date, valueOf: () => date.getTime() })),
     },
     runTransaction: vi.fn(async (_db: unknown, callback: (txn: { get: Function; set: Function; update: Function; delete: Function }) => Promise<unknown>) => {
       const txn = {
@@ -156,6 +156,7 @@ vi.mock('firebase/firestore', () => {
       };
       return callback(txn);
     }),
+    serverTimestamp: vi.fn(() => mockTimestamp),
     writeBatch: vi.fn(() => {
       const ops: (() => void)[] = [];
       return {
@@ -420,6 +421,147 @@ describe('ProductionService', () => {
 
       await expect(service.completeProduction(order.id, 2, 'wh-1'))
         .rejects.toThrow(/Insufficient stock/);
+    });
+
+    it('should complete with zero production cost: physical receipt YES, JE NO', async () => {
+      // Seed accounting settings so the accounting block runs
+      mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS] = {
+        default: {
+          id: 'default', currency: 'SAR', autoPostEnabled: true,
+          fiscalYearStartMonth: 1, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+          defaultWorkInProgressAccountId: 'acc-wip',
+          defaultFinishedGoodsAccountId: 'acc-fg',
+        },
+      };
+      mockStore.data[COLLECTIONS.ACCOUNTS] = {
+        'acc-wip': { id: 'acc-wip', code: '1145', name: 'WIP', isActive: true, deletedAt: null, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+        'acc-fg': { id: 'acc-fg', code: '1150', name: 'FG', isActive: true, deletedAt: null, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+      };
+
+      // BOM with zero-cost item (unitCost=0, no product costPrice)
+      const bom = await service.createBom({
+        productId: 'prod-finished',
+        name: 'Zero Cost Widget',
+        version: '1.0',
+        items: [{
+          productId: 'prod-free',
+          productName: 'Free Part',
+          productCode: 'FP-001',
+          quantity: 1,
+          unit: 'pcs',
+          unitCost: 0,
+          wastePercentage: 0,
+        }],
+      });
+
+      const order = await service.createProductionOrder({
+        productId: 'prod-finished',
+        bomId: bom.id,
+        quantity: 10,
+        createdBy: 'user-1',
+      });
+
+      const approverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approverCtx);
+      vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(approverCtx);
+      await service.approveProductionOrder(order.id);
+      await service.startProduction(order.id);
+
+      // No routing → labor=0, overhead=0
+      seedStockLevel('prod-free', 'wh-1', 100, { productName: 'Free Part', productCode: 'FP-001' });
+
+      await service.completeProduction(order.id, 10, 'wh-1');
+
+      // Physical completion: YES
+      const updatedOrder = await service.productionOrders.getById(order.id);
+      expect(updatedOrder!.status).toBe('completed');
+      expect(updatedOrder!.producedQuantity).toBe(10);
+
+      // FG stock increased
+      const finishedLevel = Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS] || {})
+        .find((l: any) => l.productId === 'prod-finished');
+      expect(finishedLevel).toBeDefined();
+      expect((finishedLevel as any).quantity).toBe(10);
+
+      // Cost tracking: all zero
+      expect(updatedOrder!.totalMaterialCost).toBe(0);
+      expect(updatedOrder!.totalLaborCost).toBe(0);
+      expect(updatedOrder!.totalOverheadCost).toBe(0);
+      expect(updatedOrder!.totalProductionCost).toBe(0);
+      expect(updatedOrder!.unitCost).toBe(0);
+
+      // Accounting JE: NO completion entry
+      expect(updatedOrder!.completionEntryId).toBeUndefined();
+    });
+
+    it('should store unitCost when production cost is non-zero', async () => {
+      mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS] = {
+        default: {
+          id: 'default', currency: 'SAR', autoPostEnabled: true,
+          fiscalYearStartMonth: 1, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+          defaultWorkInProgressAccountId: 'acc-wip',
+          defaultFinishedGoodsAccountId: 'acc-fg',
+          defaultInventoryAccountId: 'acc-inv',
+        },
+      };
+      mockStore.data[COLLECTIONS.ACCOUNTS] = {
+        'acc-wip': { id: 'acc-wip', code: '1145', name: 'WIP', isActive: true, allowPosting: true, isGroup: false, deletedAt: null, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+        'acc-fg': { id: 'acc-fg', code: '1150', name: 'FG', isActive: true, allowPosting: true, isGroup: false, deletedAt: null, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+        'acc-inv': { id: 'acc-inv', code: '1141', name: 'Inv', isActive: true, allowPosting: true, isGroup: false, deletedAt: null, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+      };
+      mockStore.data[COLLECTIONS.FISCAL_PERIODS] = {
+        'fp-2026': {
+          id: 'fp-2026', periodNumber: 'FP-2026', name: 'FY 2026',
+          startDate: { toDate: () => new Date('2026-01-01'), valueOf: () => new Date('2026-01-01').getTime() },
+          endDate: { toDate: () => new Date('2026-12-31'), valueOf: () => new Date('2026-12-31').getTime() },
+          granularity: 'yearly', status: 'open',
+          createdAt: mockTimestamp, updatedAt: mockTimestamp,
+        },
+      };
+
+      const bom = await service.createBom({
+        productId: 'prod-finished',
+        name: 'Costed Widget',
+        version: '1.0',
+        items: [{
+          productId: 'prod-paid',
+          productName: 'Paid Part',
+          productCode: 'PP-001',
+          quantity: 2,
+          unit: 'pcs',
+          unitCost: 25,
+          wastePercentage: 0,
+        }],
+      });
+
+      const order = await service.createProductionOrder({
+        productId: 'prod-finished',
+        bomId: bom.id,
+        quantity: 20,
+        createdBy: 'user-1',
+      });
+
+      const approverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approverCtx);
+      vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(approverCtx);
+      await service.approveProductionOrder(order.id);
+      await service.startProduction(order.id);
+
+      seedStockLevel('prod-paid', 'wh-1', 100, { productName: 'Paid Part', productCode: 'PP-001' });
+
+      await service.completeProduction(order.id, 20, 'wh-1');
+
+      const updatedOrder = await service.productionOrders.getById(order.id);
+
+      // material: 40 units × 25 = 1000
+      expect(updatedOrder!.totalMaterialCost).toBe(1000);
+      expect(updatedOrder!.totalLaborCost).toBe(0);
+      expect(updatedOrder!.totalOverheadCost).toBe(0);
+      expect(updatedOrder!.totalProductionCost).toBe(1000);
+      expect(updatedOrder!.unitCost).toBe(50); // 1000 / 20
+
+      // FG JE should be created (non-zero)
+      expect(updatedOrder!.completionEntryId).toBeDefined();
     });
   });
 

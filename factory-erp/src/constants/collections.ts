@@ -43,4 +43,13 @@ export const COLLECTIONS = {
   NOTIFICATIONS: 'notifications',
   SETTINGS: 'settings',
   DOCUMENT_COUNTERS: 'document_counters',
+  ACCOUNTS: 'accounts',
+  ACCOUNTING_SETTINGS: 'accounting_settings',
+  JOURNAL_ENTRIES: 'journal_entries',
+  FISCAL_PERIODS: 'fiscal_periods',
+  ACCOUNT_BALANCES: 'account_balances',
+  SUPPLIER_INVOICES: 'supplier_invoices',
+  CUSTOMER_INVOICES: 'customer_invoices',
+  PAYMENTS: 'payments',
+  DEPRECIATION_RUNS: 'depreciation_runs',
 } as const;

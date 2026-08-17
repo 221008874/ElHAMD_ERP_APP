@@ -2,6 +2,7 @@ import { where, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessBatch } from './TransactionContext';
+import { accountingEventHandler } from './AccountingEventHandler';
 import { COLLECTIONS } from '../constants/collections';
 import type { Asset, AssetCreate, AssetUpdate, AssetStatus } from '../types/firebase/assets';
 import type { SparePart, SparePartCreate, SparePartUpdate } from '../types/firebase/spare_parts';
@@ -37,6 +38,7 @@ export class AssetService {
           updatedAt: Timestamp.now(),
           purchaseDate: data.purchaseDate ? Timestamp.fromDate(data.purchaseDate) : undefined,
           warrantyExpiry: data.warrantyExpiry ? Timestamp.fromDate(data.warrantyExpiry) : undefined,
+          depreciationStartDate: data.depreciationStartDate ? Timestamp.fromDate(data.depreciationStartDate) : undefined,
         };
         ctx.set(ref, docData);
         return docData;
@@ -259,6 +261,104 @@ export class AssetService {
   async getLowStockSpareParts(): Promise<SparePart[]> {
     const all = await this.spareParts.getAll();
     return all.filter((p) => p.stockQuantity <= p.minimumStock);
+  }
+
+  // ── Phase F: Asset Accounting ──────────────────────────────────────
+
+  /**
+   * Capitalize an asset — create the acquisition journal entry.
+   * Dr Fixed Asset / Cr AP or Cash (determined by counterpartyAccountId).
+   */
+  async capitalizeAsset(id: string, counterpartyAccountId: string): Promise<void> {
+    await AuthorizationService.requirePermission('assets:write');
+
+    const asset = await this.assets.getById(id);
+    if (!asset) throw new Error('Asset not found');
+    if (!asset.purchaseCost || asset.purchaseCost <= 0) throw new Error('Asset must have a purchase cost');
+    if (!asset.linkedAccountId) throw new Error('Asset must have a linked fixed-asset account');
+
+    // Emit accounting event (accounting handler resolves accounts from settings)
+    await accountingEventHandler.emit({
+      eventType: 'ASSET_ACQUISITION',
+      sourceDocumentId: id,
+      sourceModule: 'assets',
+      description: `Asset Acquisition - ${asset.assetTag} - ${asset.name}`,
+      entryDate: asset.purchaseDate?.toDate() ?? new Date(),
+      data: {
+        assetId: id,
+        assetTag: asset.assetTag,
+        assetName: asset.name,
+        purchaseCost: asset.purchaseCost,
+        linkedAccountId: asset.linkedAccountId,
+        counterpartyAccountId,
+      },
+    });
+
+    await runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.ASSETS, id);
+        ctx.update(ref, {
+          currentValue: asset.purchaseCost,
+          accumulatedDepreciation: 0,
+          updatedAt: serverTimestamp(),
+        });
+      },
+      audit: { action: 'capitalize_asset', resource: COLLECTIONS.ASSETS, resourceId: () => id },
+    });
+  }
+
+  /**
+   * Retire (dispose) an asset — create disposal journal entry and set status to retired.
+   * gainLoss = proceeds - (cost - accumulatedDepreciation)
+   */
+  async retireAsset(id: string, proceeds: number, counterpartyAccountId: string, disposalDate?: Date): Promise<void> {
+    await AuthorizationService.requirePermission('assets:write');
+
+    const asset = await this.assets.getById(id);
+    if (!asset) throw new Error('Asset not found');
+    if (asset.status === 'retired') throw new Error('Asset is already retired');
+    if (!asset.linkedAccountId) throw new Error('Asset must have a linked fixed-asset account');
+
+    const cost = asset.purchaseCost ?? 0;
+    const accumDep = asset.accumulatedDepreciation ?? 0;
+    const bookValue = cost - accumDep;
+    const gainLoss = proceeds - bookValue;
+
+    // Emit accounting event (accounting handler resolves accounts from settings)
+    await accountingEventHandler.emit({
+      eventType: 'ASSET_DISPOSAL',
+      sourceDocumentId: id,
+      sourceModule: 'assets',
+      description: `Asset Disposal - ${asset.assetTag} - ${asset.name}`,
+      entryDate: disposalDate ?? new Date(),
+      data: {
+        assetId: id,
+        assetTag: asset.assetTag,
+        assetName: asset.name,
+        cost,
+        accumulatedDepreciation: accumDep,
+        proceeds,
+        gainLoss,
+        linkedAccountId: asset.linkedAccountId,
+        counterpartyAccountId,
+        accumDepAccountId: undefined, // handler resolves from settings
+        disposalAccountId: undefined,
+      },
+    });
+
+    await runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.ASSETS, id);
+        ctx.update(ref, {
+          status: 'retired' as AssetStatus,
+          disposalDate: Timestamp.fromDate(disposalDate ?? new Date()),
+          disposalProceeds: proceeds,
+          disposalGainLoss: gainLoss,
+          updatedAt: serverTimestamp(),
+        });
+      },
+      audit: { action: 'retire_asset', resource: COLLECTIONS.ASSETS, resourceId: () => id, metadata: { proceeds, gainLoss } },
+    });
   }
 }
 

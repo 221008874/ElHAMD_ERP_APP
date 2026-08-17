@@ -4,6 +4,7 @@ import { workCenterService } from '../../../services/WorkCenterService';
 import { routingService } from '../../../services/RoutingService';
 import { bomRevisionService } from '../../../services/BomRevisionService';
 import { productionStageService } from '../../../services/ProductionStageService';
+import { productionCostSummaryService } from '../../../services/ProductionCostSummaryService';
 import type { ListParams } from '../../../services/ProductionService';
 import type { WorkCenterListParams, ProductionRoutingListParams, BomRevisionListParams, ProductionStageListParams } from '../../../types/firebase';
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
@@ -373,5 +374,30 @@ export function useCompleteStage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['production', 'stages'] });
     },
+  });
+}
+
+export function useProductionOrderById(id: string | null) {
+  return useQuery({
+    queryKey: ['production', 'orders', id],
+    queryFn: () => {
+      if (!id) return null;
+      return productionService.productionOrders.getById(id);
+    },
+    enabled: !!id,
+  });
+}
+
+export function useProductionCostSummary() {
+  return useQuery({
+    queryKey: ['production', 'costSummary'],
+    queryFn: () => productionCostSummaryService.getCompletedOrdersCostSummary(),
+  });
+}
+
+export function useProductionCostTrend(months: number = 6) {
+  return useQuery({
+    queryKey: ['production', 'costTrend', months],
+    queryFn: () => productionCostSummaryService.getCostTrend(months),
   });
 }

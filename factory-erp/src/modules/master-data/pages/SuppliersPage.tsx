@@ -96,7 +96,7 @@ export default function SuppliersPage() {
         country: sup.address.country,
       },
       taxId: sup.taxId ?? '',
-      paymentTerms: sup.paymentTerms ?? '',
+      paymentTerms: sup.paymentTerms ? (typeof sup.paymentTerms === 'string' ? sup.paymentTerms : sup.paymentTermsText ?? `${sup.paymentTerms.days} يوم`) : '',
       notes: sup.notes ?? '',
     });
     setFormOpen(true);
@@ -175,7 +175,7 @@ export default function SuppliersPage() {
     { label: 'الهاتف', value: detailsSupplier.phone },
     { label: 'العنوان', value: formatAddress(detailsSupplier.address) },
     { label: 'الرقم الضريبي', value: detailsSupplier.taxId ?? '-' },
-    { label: 'شروط الدفع', value: detailsSupplier.paymentTerms ?? '-' },
+    { label: 'شروط الدفع', value: detailsSupplier.paymentTerms ? (typeof detailsSupplier.paymentTerms === 'string' ? detailsSupplier.paymentTerms : detailsSupplier.paymentTermsText ?? `${detailsSupplier.paymentTerms.days} يوم`) : '-' },
     { label: 'الحالة', value: <StatusBadge status={detailsSupplier.isActive ? 'active' : 'inactive'} /> },
   ] : [];
 

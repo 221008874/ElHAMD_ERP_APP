@@ -17,7 +17,7 @@ export const customerFormSchema = z.object({
   phone: z.string().min(1, 'الهاتف مطلوب'),
   address: addressSchema,
   taxId: z.string().optional(),
-  creditLimit: z.coerce.number().min(0).optional(),
+  creditLimit: z.number().min(0).optional(),
   paymentTerms: z.string().optional(),
   notes: z.string().optional(),
 });

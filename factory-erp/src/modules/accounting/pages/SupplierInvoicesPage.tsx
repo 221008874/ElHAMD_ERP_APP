@@ -1,0 +1,374 @@
+import { useCallback, useMemo, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useAuthStore } from '../../../stores/authStore';
+import {
+  useInvoices,
+  useCreateInvoice,
+  useMatchInvoice,
+  usePostInvoice,
+  useCancelInvoice,
+  useSuppliers,
+  usePurchaseOrders,
+  useGoodsReceipts,
+} from '../hooks/useInvoices';
+import {
+  supplierInvoiceFormSchema,
+  type SupplierInvoiceFormData,
+} from '../schemas/supplierInvoiceSchema';
+import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
+import { FormDialog } from '../../../components/feedback/FormDialog';
+import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
+import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
+import type { DetailField } from '../../../components/master-data/DetailsDrawer';
+import { TextField } from '../../../components/forms/TextField';
+import { TextAreaField } from '../../../components/forms/TextAreaField';
+import { SelectField } from '../../../components/forms/SelectField';
+import type { SupplierInvoice, SupplierInvoiceStatus } from '../../../types/firebase';
+
+interface InvoiceLineRowProps {
+  line: SupplierInvoiceFormData['lines'][0];
+  index: number;
+  onRemove: (idx: number) => void;
+  onUpdate: (idx: number, data: Partial<SupplierInvoiceFormData['lines'][0]>) => void;
+  products: any[];
+}
+
+function InvoiceLineRow({ line, index, onRemove, onUpdate, products }: InvoiceLineRowProps) {
+  return (
+    <div className="flex flex-col gap-2 p-3 border rounded-lg bg-muted/20">
+      <div className="flex items-center gap-2">
+        <span className="font-mono text-xs text-muted-foreground w-8">{index + 1}</span>
+        <SelectField
+          label=""
+          options={products.map(p => ({ value: p.id, label: `${p.code} — ${p.name}` }))}
+          value={line.productId}
+          onChange={(e) => onUpdate(index, { productId: e.target.value, productCode: products.find(p => p.id === e.target.value)?.code ?? '', productName: products.find(p => p.id === e.target.value)?.name ?? '' })}
+          placeholder="منتج"
+          className="flex-1"
+        />
+        <TextField label="الكود" value={line.productCode} onChange={(e) => onUpdate(index, { productCode: e.target.value })} className="w-24" readOnly />
+        <TextField label="الكمية" type="number" value={line.quantity} onChange={(e) => onUpdate(index, { quantity: parseFloat(e.target.value) || 0 })} className="w-24" />
+        <TextField label="الوحدة" value={line.unit} onChange={(e) => onUpdate(index, { unit: e.target.value })} className="w-20" />
+        <TextField label="سعر الوحدة" type="number" value={line.unitPrice} onChange={(e) => onUpdate(index, { unitPrice: parseFloat(e.target.value) || 0 })} className="w-28" />
+        <TextField label="الضريبة %" type="number" value={line.taxRate ?? 0} onChange={(e) => onUpdate(index, { taxRate: parseFloat(e.target.value) || 0 })} className="w-20" />
+        <button
+          onClick={() => onRemove(index)}
+          className="ml-auto text-destructive hover:text-destructive/80"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const emptyDefaults = (): SupplierInvoiceFormData => ({
+  supplierId: '',
+  supplierInvoiceNumber: '',
+  invoiceDate: new Date(),
+  dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+  currency: 'SAR',
+  exchangeRate: 1,
+  paymentTerms: '',
+  purchaseOrderId: '',
+  goodsReceiptIds: [],
+  lines: [],
+  notes: '',
+});
+
+export default function SupplierInvoicesPage() {
+  const { hasPermission } = useAuthStore();
+  const canWrite = hasPermission('procurement:write');
+
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<SupplierInvoiceStatus | ''>('');
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [detailsId, setDetailsId] = useState<string | null>(null);
+  const [matchId, setMatchId] = useState<string | null>(null);
+  const [matchResult, setMatchResult] = useState<any>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const { data: invoices, isLoading, error, refetch } = useInvoices({ search: search || undefined, status: statusFilter || undefined });
+  const { data: suppliers } = useSuppliers();
+  const { data: purchaseOrders } = usePurchaseOrders();
+  const { data: goodsReceipts } = useGoodsReceipts();
+  const createMutation = useCreateInvoice();
+  const matchMutation = useMatchInvoice();
+  const postMutation = usePostInvoice();
+  const cancelMutation = useCancelInvoice();
+
+  const form = useForm<SupplierInvoiceFormData>({
+    resolver: zodResolver(supplierInvoiceFormSchema),
+    defaultValues: emptyDefaults(),
+  });
+
+  const supplierOptions = useMemo(() => suppliers?.map(s => ({ value: s.id, label: `${s.code} — ${s.name}` })) ?? [], [suppliers]);
+  const poOptions = useMemo(() => purchaseOrders?.filter(p => p.status === 'sent' || p.status === 'partially_received').map(p => ({ value: p.id, label: `${p.poNumber} — ${p.supplierId ? 'مورد' : ''}` })) ?? [], [purchaseOrders]);
+  const grOptions = useMemo(() => goodsReceipts?.filter(g => g.status === 'posted').map(g => ({ value: g.id, label: `${g.grNumber} — ${g.purchaseOrderId ? 'PO' : ''}` })) ?? [], [goodsReceipts]);
+  const productOptions = useMemo(() => [
+    { value: '', label: 'اختر منتج' },
+    ...(purchaseOrders?.flatMap(p => p.items.map(i => ({ value: i.productId, label: `${i.productCode} — ${i.productName}` }))) ?? []),
+  ], [purchaseOrders]);
+
+  const openCreate = useCallback(() => {
+    setEditingId(null);
+    setFormError(null);
+    form.reset(emptyDefaults());
+    setFormOpen(true);
+  }, [form]);
+
+  const openEdit = useCallback((invoice: SupplierInvoice) => {
+    setEditingId(invoice.id);
+    setFormError(null);
+    form.reset({
+      supplierId: invoice.supplierId,
+      supplierInvoiceNumber: invoice.supplierInvoiceNumber,
+      invoiceDate: invoice.invoiceDate.toDate(),
+      dueDate: invoice.dueDate.toDate(),
+      currency: invoice.currency,
+      exchangeRate: invoice.exchangeRate ?? 1,
+      paymentTerms: invoice.paymentTerms ?? '',
+      purchaseOrderId: invoice.purchaseOrderId ?? '',
+      goodsReceiptIds: invoice.goodsReceiptIds,
+      lines: invoice.lines.map(l => ({
+        id: l.id,
+        productId: l.productId,
+        productCode: l.productCode,
+        productName: l.productName,
+        quantity: l.quantity,
+        unit: l.unit,
+        unitPrice: l.unitPrice,
+        taxAmount: l.taxAmount ?? 0,
+        taxRate: l.taxRate ?? 0,
+        purchaseOrderId: l.purchaseOrderId,
+        goodsReceiptId: l.goodsReceiptId,
+        description: l.description ?? '',
+      })),
+      notes: invoice.notes ?? '',
+    });
+    setFormOpen(true);
+  }, [form]);
+
+  const handleSave = useCallback(async () => {
+    const valid = await form.trigger();
+    if (!valid) return;
+    const values = form.getValues();
+
+    const lines = values.lines.map((l, idx) => ({
+      ...l,
+      id: l.id ?? `line-${idx + 1}`,
+      totalPrice: l.quantity * l.unitPrice + (l.taxAmount ?? 0),
+    }));
+
+    const payload = {
+      ...values,
+      lines,
+    };
+
+    try {
+      if (editingId) {
+        await createMutation.mutateAsync({ id: editingId, data: payload });
+      } else {
+        await createMutation.mutateAsync({ data: payload });
+      }
+      setFormOpen(false);
+      setEditingId(null);
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : 'فشل حفظ الفاتورة');
+    }
+  }, [form, editingId, createMutation]);
+
+  const handleMatch = useCallback(async (id: string) => {
+    try {
+      const result = await matchMutation.mutateAsync(id);
+      setMatchResult(result);
+      setMatchId(id);
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : 'فشل المطابقة');
+    }
+  }, [matchMutation]);
+
+  const handlePost = useCallback(async (id: string) => {
+    try {
+      await postMutation.mutateAsync(id);
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : 'فشل ترحيل الفاتورة');
+    }
+  }, [postMutation]);
+
+  const handleCancel = useCallback(async (id: string) => {
+    setDeleteId(id);
+  }, []);
+
+  const handleConfirmCancel = useCallback(async () => {
+    if (!deleteId) return;
+    try {
+      await cancelMutation.mutateAsync(deleteId);
+      setDeleteId(null);
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : 'فشل إلغاء الفاتورة');
+      setDeleteId(null);
+    }
+  }, [deleteId, cancelMutation]);
+
+  const rows = useMemo(() => {
+    if (!invoices) return [];
+    let filtered = invoices;
+    if (statusFilter) filtered = filtered.filter(i => i.status === statusFilter);
+    return filtered.map(inv => (
+      <div key={inv.id} className="flex items-center gap-2 border-b px-3 py-2 text-sm hover:bg-muted/40">
+        <span className="w-24 shrink-0 font-mono text-xs text-muted-foreground">{inv.invoiceNumber}</span>
+        <span className="min-w-0 flex-1 truncate">{inv.supplierName}</span>
+        <span className="w-20 shrink-0">{inv.supplierInvoiceNumber}</span>
+        <span className="w-28 shrink-0">{inv.invoiceDate.toDate().toLocaleDateString('ar-SA')}</span>
+        <span className="w-28 shrink-0">{inv.dueDate.toDate().toLocaleDateString('ar-SA')}</span>
+        <span className="w-24 shrink-0 text-right font-mono text-sm">{inv.total.toLocaleString()} {inv.currency}</span>
+        <StatusBadge status={inv.status === 'paid' ? 'active' : inv.status === 'cancelled' ? 'inactive' : inv.status === 'posted' ? 'active' : 'pending'} />
+        <div className="flex shrink-0 justify-end gap-1">
+          <button onClick={() => setDetailsId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
+          {canWrite && inv.status === 'draft' && (
+            <>
+              <button onClick={() => openEdit(inv)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">تعديل</button>
+              <button onClick={() => handleMatch(inv.id)} disabled={matchMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-blue-600 hover:bg-blue-50">مطابقة</button>
+              <button onClick={() => handlePost(inv.id)} disabled={postMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-green-600 hover:bg-green-50">ترحيل</button>
+              <button onClick={() => handleCancel(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">حذف</button>
+            </>
+          )}
+        </div>
+      </div>
+    ));
+  }, [invoices, statusFilter, canWrite, openEdit, handleMatch, handlePost, handleCancel, matchMutation.isPending, postMutation.isPending]);
+
+  const detailsInvoice = detailsId ? invoices?.find(i => i.id === detailsId) : undefined;
+  const detailsFields: DetailField[] = detailsInvoice ? [
+    { label: 'رقم الفاتورة', value: detailsInvoice.invoiceNumber },
+    { label: 'فاتورة المورد', value: detailsInvoice.supplierInvoiceNumber },
+    { label: 'المورد', value: detailsInvoice.supplierName },
+    { label: 'الرقم الضريبي', value: detailsInvoice.supplierTaxId ?? '-' },
+    { label: 'تاريخ الفاتورة', value: detailsInvoice.invoiceDate.toDate().toLocaleDateString('ar-SA') },
+    { label: 'تاريخ الاستحقاق', value: detailsInvoice.dueDate.toDate().toLocaleDateString('ar-SA') },
+    { label: 'شروط الدفع', value: detailsInvoice.paymentTerms ?? '-' },
+    { label: 'أمر الشراء', value: detailsInvoice.purchaseOrderNumber ?? '-' },
+    { label: 'استلام البضائع', value: detailsInvoice.goodsReceiptIds.join(', ') ?? '-' },
+    { label: 'الحالة', value: <StatusBadge status={detailsInvoice.status === 'paid' ? 'active' : detailsInvoice.status === 'cancelled' ? 'inactive' : detailsInvoice.status === 'posted' ? 'active' : 'pending'} /> },
+    { label: 'مطابقة', value: detailsInvoice.matchStatus ?? '-' },
+    { label: 'المجموع', value: `${detailsInvoice.total.toLocaleString()} ${detailsInvoice.currency}` },
+    { label: 'المدفوع', value: `${detailsInvoice.paidAmount.toLocaleString()} ${detailsInvoice.currency}` },
+    { label: 'الرصيد', value: `${detailsInvoice.balance.toLocaleString()} ${detailsInvoice.currency}` },
+    { label: 'الملاحظات', value: detailsInvoice.notes ?? '-' },
+  ] : [];
+
+  return (
+    <EntityPageLayout
+      title="فواتير الموردين"
+      description="إدارة فواتير الموردين، المطابقة الثلاثية، والترحيل المحاسبي"
+      actions={
+        <>
+          {canWrite && (
+            <button
+              onClick={openCreate}
+              className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            >
+              إضافة فاتورة
+            </button>
+          )}
+        </>
+      }
+    >
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="بحث برقم الفاتورة أو المورد..." className="h-9 w-64 rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
+        <select value={statusFilter} onChange={e => setStatusFilter(e.target.value as any)} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
+          <option value="">جميع الحالات</option>
+          <option value="draft">مسودة</option>
+          <option value="matched">مطابق</option>
+          <option value="posted">مرحل</option>
+          <option value="partially_paid">مدفوعة جزئياً</option>
+          <option value="paid">مدفوعة</option>
+          <option value="cancelled">ملغي</option>
+        </select>
+      </div>
+
+      <div className="overflow-hidden rounded-lg border bg-card">
+        {isLoading ? (
+          <div className="flex items-center justify-center py-16"><div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" /></div>
+        ) : error ? (
+          <div className="flex items-center justify-between gap-3 px-4 py-8">
+            <p className="text-sm text-destructive">{error instanceof Error ? error.message : 'فشل تحميل الفواتير'}</p>
+            <button onClick={() => refetch()} className="inline-flex h-8 items-center justify-center rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-accent">إعادة المحاولة</button>
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="px-6 py-12 text-center">
+            <p className="text-lg font-semibold">لا توجد فواتير</p>
+            <p className="mt-1 text-sm text-muted-foreground">ابدأ بإضافة فاتورة مورد جديدة.</p>
+          </div>
+        ) : (
+          <div className="max-h-[70vh] overflow-y-auto">
+            <div className="grid grid-cols-[auto_1fr_auto_auto_auto_auto_auto_auto_auto] gap-2 px-3 py-2 text-xs font-medium text-muted-foreground border-b bg-muted/50">
+              <span className="w-24">رقم الفاتورة</span>
+              <span>المورد</span>
+              <span className="w-20">فاتورة المورد</span>
+              <span className="w-28">التاريخ</span>
+              <span className="w-28">الاستحقاق</span>
+              <span className="w-24 text-right">المجموع</span>
+              <span className="w-20">الحالة</span>
+              <span className="w-48">الإجراءات</span>
+            </div>
+            {rows}
+          </div>
+        )}
+      </div>
+
+      <FormDialog open={formOpen} onOpenChange={open => { setFormOpen(open); if (!open) { setEditingId(null); setFormError(null); } }} title={editingId ? 'تعديل فاتورة' : 'إضافة فاتورة'} description="أدخل بيانات الفاتورة وأضف البنود. اختر أمر شراء لاستلام البضائع المرتبطين." onSave={handleSave} isLoading={createMutation.isPending} error={formError} size="lg">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <SelectField label="المورد" options={supplierOptions} value={form.watch('supplierId')} onChange={e => form.setValue('supplierId', e.target.value)} placeholder="اختر المورد" />
+          <TextField label="رقم فاتورة المورد" {...form.register('supplierInvoiceNumber')} placeholder="مثال: INV-2026-001" />
+          <TextField label="العملة" {...form.register('currency')} placeholder="SAR" />
+          <TextField label="سعر الصرف" type="number" {...form.register('exchangeRate', { valueAsNumber: true })} placeholder="1" />
+          <TextField label="تاريخ الفاتورة" type="date" {...form.register('invoiceDate')} />
+          <TextField label="تاريخ الاستحقاق" type="date" {...form.register('dueDate')} />
+          <TextField label="شروط الدفع" {...form.register('paymentTerms')} placeholder="مثال: Net 30" />
+          <SelectField label="أمر الشراء" options={poOptions} value={form.watch('purchaseOrderId')} onChange={e => form.setValue('purchaseOrderId', e.target.value)} placeholder="اختر أمر الشراء (اختياري)" />
+        </div>
+        <div className="space-y-2">
+          <label className="text-sm font-medium">استلام البضائع المرتبطة</label>
+          <div className="flex flex-wrap gap-2">
+            {grOptions.map(g => (
+              <label key={g.value} className="inline-flex items-center gap-1.5 rounded border px-2 py-1 text-xs hover:bg-accent cursor-pointer">
+                <input type="checkbox" value={g.value} {...form.register('goodsReceiptIds')} />
+                {g.label}
+              </label>
+            ))}
+          </div>
+        </div>
+        <div className="border-t pt-4">
+          <div className="flex items-center justify-between mb-2">
+            <h3 className="font-medium">البنود</h3>
+            <button type="button" onClick={() => form.setValue('lines', [...form.getValues('lines'), { id: `line-${form.getValues('lines').length + 1}`, productId: '', productCode: '', productName: '', quantity: 0, unit: '', unitPrice: 0, taxRate: 0, taxAmount: 0, description: '' }])} className="text-sm text-primary hover:underline">إضافة بند</button>
+          </div>
+          {form.getValues('lines').map((line, idx) => (
+            <InvoiceLineRow key={line.id} line={line} index={idx} onRemove={idx => form.setValue('lines', form.getValues('lines').filter((_, i) => i !== idx))} onUpdate={(idx, data) => form.setValue('lines', form.getValues('lines').map((l, i) => i === idx ? { ...l, ...data } : l))} products={productOptions.slice(1)} />
+          ))}
+        </div>
+        <TextAreaField label="ملاحظات" {...form.register('notes')} />
+      </FormDialog>
+
+      <ConfirmDialog open={!!deleteId} onOpenChange={() => setDeleteId(null)} title="إلغاء الفاتورة" description="سيتم إلغاء هذه الفاتورة. لا يمكن إلغاء فاتورة مرحل أو مدفوعة." confirmLabel="إلغاء" variant="destructive" onConfirm={handleConfirmCancel} isLoading={cancelMutation.isPending} />
+
+      {matchResult && (
+        <DetailsDrawer open={!!matchId} onOpenChange={() => { setMatchId(null); setMatchResult(null); }} title="نتيجة المطابقة الثلاثية" fields={[
+          { label: 'الحالة العامة', value: matchResult.overallStatus },
+          { label: 'تباين السعر الإجمالي', value: matchResult.totalPriceVariance.toLocaleString() },
+          { label: 'تباين الكمية الإجمالي', value: matchResult.totalQtyVariance.toLocaleString() },
+          { label: 'البنود المطابقة', value: matchResult.lineResults.filter((r: any) => r.matchResult === 'matched').length },
+          { label: 'البنود ذات التباين', value: matchResult.lineResults.filter((r: any) => r.matchResult !== 'matched').length },
+        ]} />
+      )}
+
+      <DetailsDrawer open={!!detailsId} onOpenChange={() => setDetailsId(null)} title={detailsInvoice?.supplierInvoiceNumber ?? 'تفاصيل الفاتورة'} fields={detailsFields} />
+    </EntityPageLayout>
+  );
+}

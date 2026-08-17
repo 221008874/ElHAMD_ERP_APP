@@ -26,7 +26,7 @@ export type { QualityInspection, QualityInspectionCreate, QualityInspectionUpdat
 export type { Ncr, NcrCreate, NcrUpdate, NcrListParams, NcrSeverity, NcrSource } from './ncr';
 export type { Capa, CapaCreate, CapaUpdate, CapaListParams, CapaAction, CapaType, CapaStatus } from './capa';
 export type { QualityMetric, QualityMetricCreate, QualityDashboardSummary } from './quality_metrics';
-export type { Asset, AssetCreate, AssetUpdate, AssetListParams, AssetStatus, AssetCategory } from './assets';
+export type { Asset, AssetCreate, AssetUpdate, AssetListParams, AssetStatus, AssetCategory, DepreciationMethod, DepreciationRun, DepreciationRunLine, DepreciationRunCreate } from './assets';
 export type { MaintenancePlan, MaintenancePlanCreate, MaintenancePlanUpdate, MaintenanceWorkOrder, MaintenanceWorkOrderCreate, MaintenanceWorkOrderUpdate, MaintenanceWorkOrderListParams, MaintenanceMetrics, MaintenanceTask, MaintenanceWorkOrderTask, PartsUsed, MaintenanceType, MaintenancePriority, MaintenanceStatus } from './maintenance';
 export type { SparePart, SparePartCreate, SparePartUpdate, SparePartListParams, SparePartUsage } from './spare_parts';
 export type { ProductionOrder, ProductionOrderCreate, ProductionOrderUpdate } from './production_orders';
@@ -37,9 +37,56 @@ export type { DocumentRecord, DocumentCreate } from './documents';
 export type { AuditLog } from './audit_logs';
 export type { Notification, NotificationCreate, NotificationUpdate } from './notifications';
 export type { GeneralSettings, GeneralSettingsUpdate } from './general_settings';
+export type { Account, AccountCreate, AccountUpdate, AccountListParams, AccountType } from './accounts';
+export type { FiscalPeriod, FiscalPeriodCreate, FiscalPeriodUpdate, FiscalPeriodStatus } from './fiscal_periods';
+export type { AccountBalance } from './account_balances';
+export type { AccountingSettings, AccountingSettingsUpdate } from './accounting_settings';
+export type {
+  SupplierInvoice,
+  SupplierInvoiceCreate,
+  SupplierInvoiceUpdate,
+  SupplierInvoiceLine,
+  SupplierInvoiceStatus,
+  MatchResult,
+  ThreeWayMatchResult,
+  SupplierInvoiceListParams,
+} from './supplier_invoices';
+export type {
+  CustomerInvoice,
+  CustomerInvoiceCreate,
+  CustomerInvoiceUpdate,
+  CustomerInvoiceLine,
+  CustomerInvoiceStatus,
+  CustomerInvoiceListParams,
+  ArAgingBucket,
+} from './customer_invoices';
+export type {
+  Payment,
+  PaymentCreate,
+  PaymentUpdate,
+  PaymentAllocation,
+  PaymentMethod,
+  PaymentStatus,
+  PaymentDirection,
+  PaymentListParams,
+  PaymentRun,
+} from './payments';
+export type {
+  JournalEntry,
+  JournalEntryCreate,
+  JournalEntryUpdate,
+  JournalEntryStatus,
+  JournalSourceModule,
+  JournalLine,
+  JournalEntryPostResult,
+} from './journal_entries';
 export type {
   Timestamps, Status,
   OrderStatus, InventoryMovementType, TransferStatus,
   LotStatus, SerialStatus, QualityStatus, ZoneType,
   LineItem, Address, ContactInfo,
 } from './common';
+export type { MaterialCostItem, MaterialCostResult, MaterialCostSource } from './material_costing';
+export type { LaborCostStageItem, LaborCostResult, TimeSource } from './labor_costing';
+export type { OverheadCostStageItem, OverheadCostResult } from './overhead_costing';
+export type { ProductionVarianceResult, VarianceDirection } from './production_variance';

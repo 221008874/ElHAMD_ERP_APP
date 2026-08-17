@@ -1,5 +1,5 @@
 import { useAuthStore } from '../../../stores/authStore';
-import { useProductionDashboard, useOrdersByStatus } from '../hooks/useProduction';
+import { useProductionDashboard, useOrdersByStatus, useProductionCostSummary } from '../hooks/useProduction';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -11,13 +11,22 @@ export default function ProductionDashboardPage() {
   const navigate = useNavigate();
   const { data: summary, isLoading } = useProductionDashboard();
   const { data: recentOrders, isLoading: ordersLoading } = useOrdersByStatus('processing');
+  const { data: costSummary, isLoading: costLoading } = useProductionCostSummary();
   const canWrite = hasPermission('production:write');
+
+  const fmt = (v: number) => v.toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   const cards = [
     { label: 'قوائم مواد نشطة', value: summary?.activeBoms ?? 0, color: 'text-blue-600 dark:text-blue-400' },
     { label: 'أوامر معلقة', value: summary?.pendingOrders ?? 0, color: 'text-amber-700 dark:text-amber-400' },
     { label: 'قيد التنفيذ', value: summary?.processingOrders ?? 0, color: 'text-emerald-700 dark:text-emerald-400' },
     { label: 'مكتمل اليوم', value: summary?.completedToday ?? 0, color: 'text-purple-600 dark:text-purple-400' },
+  ];
+
+  const costCards = [
+    { label: 'إجمالي التكلفة', value: fmt(costSummary?.totalProductionCost ?? 0), color: 'text-blue-600 dark:text-blue-400', sub: `${costSummary?.orderCount ?? 0} أمر مكتمل` },
+    { label: 'متوسط تكلفة الوحدة', value: fmt(costSummary?.avgUnitCost ?? 0), color: 'text-emerald-700 dark:text-emerald-400' },
+    { label: 'إجمالي الانحراف', value: fmt(costSummary?.totalVariance ?? 0), color: (costSummary?.totalVariance ?? 0) < 0 ? 'text-green-700 dark:text-green-400' : 'text-red-600', sub: (costSummary?.totalVariance ?? 0) < 0 ? 'م有利' : 'غير م有利' },
   ];
 
   return (
@@ -71,6 +80,27 @@ export default function ProductionDashboardPage() {
               </p>
             </div>
           ))}
+        </div>
+
+        <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
+          <h3 className="mb-3 text-sm font-semibold text-muted-foreground">ملخص تكاليف الإنتاج</h3>
+          {costLoading ? (
+            <LoadingState />
+          ) : costSummary && costSummary.orderCount > 0 ? (
+            <div className="grid grid-cols-3 gap-4">
+              {costCards.map((card) => (
+                <div key={card.label}>
+                  <p className="text-xs text-muted-foreground">{card.label}</p>
+                  <p className={`mt-1 text-lg font-bold ${card.color}`}>
+                    {card.value}
+                  </p>
+                  {card.sub && <p className="text-xs text-muted-foreground">{card.sub}</p>}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">لا توجد بيانات تكاليف (أكمل أمر إنتاج واحد على الأقل).</p>
+          )}
         </div>
 
         <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">

@@ -104,8 +104,23 @@ const navItems: NavItem[] = [
           { labelKey: 'sidebar.assetsList', to: '/assets/list' },
           { labelKey: 'sidebar.workOrders', to: '/assets/work-orders' },
           { labelKey: 'sidebar.spareParts', to: '/assets/spare-parts' },
+          { labelKey: 'sidebar.depreciationSchedule', to: '/assets/depreciation', permission: 'accounting:read' },
         ],
       },
+  {
+    labelKey: 'nav.accounting',
+    to: '/accounting/chart-of-accounts',
+    icon: 'book-open',
+    permission: 'accounting:read',
+    children: [
+      { labelKey: 'sidebar.chartOfAccounts', to: '/accounting/chart-of-accounts' },
+      { labelKey: 'sidebar.accountingSettings', to: '/accounting/settings' },
+      { labelKey: 'sidebar.supplierInvoices', to: '/accounting/supplier-invoices', permission: 'procurement:read' },
+      { labelKey: 'sidebar.payments', to: '/accounting/payments' },
+      { labelKey: 'sidebar.journalEntries', to: '/accounting/journal-entries' },
+      { labelKey: 'sidebar.customerInvoices', to: '/accounting/customer-invoices', permission: 'sales:write' },
+    ],
+  },
   {
     labelKey: 'nav.settings',
     to: '/settings/profile',
@@ -137,6 +152,7 @@ const iconMap: Record<string, string> = {
   'settings': 'M12 15a3 3 0 100-6 3 3 0 000 6zm0 0l.01 0M3.75 12.75l1.5-.25a8.7 8.7 0 00.36-1.5l-1.2-1a.75.75 0 01-.18-1.01l.77-1.33a.75.75 0 011.02-.28l1.2.6c.47-.28.97-.5 1.5-.65l.3-1.5a.75.75 0 01.74-.58h1.54a.75.75 0 01.74.58l.3 1.5c.53.15 1.03.37 1.5.65l1.2-.6a.75.75 0 011.02.28l.77 1.33a.75.75 0 01-.18 1.01l-1.2.99c.14.5.27 1 .36 1.5l1.5.25a.75.75 0 01.58.74v1.54a.75.75 0 01-.58.74l-1.5.25a8.7 8.7 0 01-.36 1.5l1.2 1a.75.75 0 01.18 1.01l-.77 1.33a.75.75 0 01-1.02.28l-1.2-.6c-.47.28-.97.5-1.5.65l-.3 1.5a.75.75 0 01-.74.58H8.83a.75.75 0 01-.74-.58l-.3-1.5a8.7 8.7 0 01-1.5-.65l-1.2.6a.75.75 0 01-1.02-.28l-.77-1.33a.75.75 0 01.18-1.01l1.2-.99c-.14-.5-.27-1-.36-1.5l-1.5-.25a.75.75 0 01-.58-.74v-1.54a.75.75 0 01.58-.74z',
   'shield': 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
   'wrench': 'M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z',
+  'book-open': 'M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253',
   'chevron-down': 'M19 9l-7 7-7-7',
 };
 
@@ -152,6 +168,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       ...(location.pathname.startsWith('/sales') ? { '/sales/dashboard': true } : {}),
       ...(location.pathname.startsWith('/quality') ? { '/quality/dashboard': true } : {}),
       ...(location.pathname.startsWith('/assets') ? { '/assets/dashboard': true } : {}),
+      ...(location.pathname.startsWith('/accounting') ? { '/accounting/chart-of-accounts': true } : {}),
       ...(location.pathname.startsWith('/settings') ? { '/settings/profile': true } : {}),
     }),
   );

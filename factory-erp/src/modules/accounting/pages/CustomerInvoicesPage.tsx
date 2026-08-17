@@ -1,0 +1,318 @@
+import { useCallback, useMemo, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useAuthStore } from '../../../stores/authStore';
+import {
+  useCustomerInvoices,
+  useCreateCustomerInvoice,
+  usePostCustomerInvoice,
+  useCancelCustomerInvoice,
+  useCustomers,
+} from '../hooks/useCustomerInvoices';
+import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
+import { FormDialog } from '../../../components/feedback/FormDialog';
+import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
+import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
+import type { DetailField } from '../../../components/master-data/DetailsDrawer';
+import { TextField } from '../../../components/forms/TextField';
+import { TextAreaField } from '../../../components/forms/TextAreaField';
+import { SelectField } from '../../../components/forms/SelectField';
+import type { CustomerInvoiceStatus, CustomerInvoiceLine } from '../../../types/firebase/customer_invoices';
+
+interface InvoiceFormData {
+  customerId: string;
+  invoiceDate: Date;
+  dueDate: Date;
+  currency: string;
+  exchangeRate: number;
+  paymentTerms: string;
+  deliveryId: string;
+  salesOrderId: string;
+  lines: Omit<CustomerInvoiceLine, 'id'>[];
+  notes: string;
+}
+
+const emptyDefaults: InvoiceFormData = {
+  customerId: '',
+  invoiceDate: new Date(),
+  dueDate: new Date(Date.now() + 30 * 86400000),
+  currency: 'SAR',
+  exchangeRate: 1,
+  paymentTerms: 'Net 30',
+  deliveryId: '',
+  salesOrderId: '',
+  lines: [{ productId: '', productCode: '', productName: '', unit: 'unit', quantity: 1, unitPrice: 0, totalPrice: 0 }],
+  notes: '',
+};
+
+const invoiceFormSchema = {
+  parse: (data: InvoiceFormData) => {
+    if (!data.customerId) throw new Error('العميل مطلوب');
+    if (!data.lines.length) throw new Error('يجب إضافة صنف واحد على الأقل');
+    return data;
+  },
+};
+
+const STATUS_LABELS: Record<CustomerInvoiceStatus, string> = {
+  draft: 'مسودة',
+  posted: 'مرحل',
+  partially_paid: 'مدفوع جزئياً',
+  paid: 'مدفوع',
+  cancelled: 'ملغي',
+};
+
+function formatDate(ts: { toDate(): Date } | undefined): string {
+  if (!ts) return '-';
+  try { return ts.toDate().toLocaleDateString('ar-SA'); } catch { return '-'; }
+}
+
+export default function CustomerInvoicesPage() {
+  const { hasPermission } = useAuthStore();
+  const canWrite = hasPermission('sales:write');
+
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<CustomerInvoiceStatus | ''>('');
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [cancelId, setCancelId] = useState<string | null>(null);
+  const [detailsId, setDetailsId] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const { data: invoices, isLoading, error, refetch } = useCustomerInvoices({
+    search: search || undefined,
+    status: statusFilter || undefined,
+  });
+  const { data: customers } = useCustomers();
+  const createMutation = useCreateCustomerInvoice();
+  const postMutation = usePostCustomerInvoice();
+  const cancelMutation = useCancelCustomerInvoice();
+
+  const form = useForm<InvoiceFormData>({
+    resolver: zodResolver(invoiceFormSchema as any),
+    defaultValues: emptyDefaults,
+  });
+
+  const customerOptions = useMemo(() =>
+    customers?.map(c => ({ value: c.id, label: `${c.code} — ${c.name}` })) ?? [],
+  [customers]);
+
+  const openCreate = useCallback(() => {
+    setEditingId(null);
+    setFormError(null);
+    form.reset(emptyDefaults);
+    setFormOpen(true);
+  }, [form]);
+
+  const openEdit = useCallback((inv: any) => {
+    setEditingId(inv.id);
+    setFormError(null);
+    form.reset({
+      customerId: inv.customerId,
+      invoiceDate: inv.invoiceDate.toDate(),
+      dueDate: inv.dueDate.toDate(),
+      currency: inv.currency,
+      exchangeRate: inv.exchangeRate ?? 1,
+      paymentTerms: inv.paymentTerms ?? '',
+      deliveryId: inv.deliveryId ?? '',
+      salesOrderId: inv.salesOrderId ?? '',
+      lines: inv.lines.map((l: CustomerInvoiceLine) => ({
+        productId: l.productId,
+        productCode: l.productCode,
+        productName: l.productName,
+        unit: l.unit,
+        quantity: l.quantity,
+        unitPrice: l.unitPrice,
+        totalPrice: l.totalPrice,
+        taxAmount: l.taxAmount,
+        taxRate: l.taxRate,
+        discountAmount: l.discountAmount,
+        discountRate: l.discountRate,
+        description: l.description,
+      })),
+      notes: inv.notes ?? '',
+    });
+    setFormOpen(true);
+  }, [form]);
+
+  const handleSave = useCallback(async () => {
+    setFormError(null);
+    try {
+      const values = form.getValues();
+      invoiceFormSchema.parse(values);
+
+      const payload = {
+        customerId: values.customerId,
+        invoiceDate: values.invoiceDate,
+        dueDate: values.dueDate,
+        currency: values.currency,
+        exchangeRate: values.exchangeRate,
+        paymentTerms: values.paymentTerms || undefined,
+        deliveryId: values.deliveryId || undefined,
+        salesOrderId: values.salesOrderId || undefined,
+        lines: values.lines,
+        notes: values.notes || undefined,
+      };
+
+      if (editingId) {
+        await createMutation.mutateAsync({ id: editingId, data: payload });
+      } else {
+        await createMutation.mutateAsync(payload);
+      }
+      setFormOpen(false);
+      setEditingId(null);
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : 'فشل حفظ الفاتورة');
+    }
+  }, [form, editingId, createMutation]);
+
+  const handlePost = useCallback(async (id: string) => {
+    try {
+      await postMutation.mutateAsync(id);
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : 'فشل ترحيل الفاتورة');
+    }
+  }, [postMutation]);
+
+  const handleConfirmCancel = useCallback(async () => {
+    if (!cancelId) return;
+    try {
+      await cancelMutation.mutateAsync(cancelId);
+      setCancelId(null);
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : 'فشل إلغاء الفاتورة');
+      setCancelId(null);
+    }
+  }, [cancelId, cancelMutation]);
+
+  const rows = useMemo(() => {
+    if (!invoices) return [];
+    return invoices.map((inv) => (
+      <div key={inv.id} className="flex items-center gap-2 border-b px-3 py-2 text-sm hover:bg-muted/40">
+        <span className="w-24 shrink-0 font-mono text-xs text-muted-foreground">{inv.invoiceNumber}</span>
+        <span className="min-w-0 flex-1 truncate">{inv.customerName}</span>
+        <span className="w-24 shrink-0 text-right font-mono">{inv.total.toLocaleString()} {inv.currency}</span>
+        <span className="w-24 shrink-0 text-right font-mono">{inv.balance.toLocaleString()}</span>
+        <span className="w-24 shrink-0">{formatDate(inv.invoiceDate)}</span>
+        <span className="w-24 shrink-0">{formatDate(inv.dueDate)}</span>
+        <StatusBadge status={STATUS_LABELS[inv.status] ?? inv.status} />
+        <div className="flex shrink-0 justify-end gap-1">
+          <button onClick={() => setDetailsId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
+          {canWrite && inv.status === 'draft' && (
+            <>
+              <button onClick={() => openEdit(inv)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">تعديل</button>
+              <button onClick={() => handlePost(inv.id)} disabled={postMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-green-600 hover:bg-green-50">ترحيل</button>
+              <button onClick={() => setCancelId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">إلغاء</button>
+            </>
+          )}
+        </div>
+      </div>
+    ));
+  }, [invoices, canWrite, openEdit, handlePost, postMutation.isPending]);
+
+  const detailsInv = detailsId ? invoices?.find(i => i.id === detailsId) : undefined;
+  const detailsFields: DetailField[] = detailsInv ? [
+    { label: 'رقم الفاتورة', value: detailsInv.invoiceNumber },
+    { label: 'العميل', value: detailsInv.customerName },
+    { label: 'تاريخ الفاتورة', value: formatDate(detailsInv.invoiceDate) },
+    { label: 'تاريخ الاستحقاق', value: formatDate(detailsInv.dueDate) },
+    { label: 'العملة', value: detailsInv.currency },
+    { label: 'المجموع', value: `${detailsInv.total.toLocaleString()} ${detailsInv.currency}` },
+    { label: 'المدفوع', value: `${detailsInv.paidAmount.toLocaleString()} ${detailsInv.currency}` },
+    { label: 'المتبقي', value: `${detailsInv.balance.toLocaleString()} ${detailsInv.currency}` },
+    { label: 'الحالة', value: <StatusBadge status={STATUS_LABELS[detailsInv.status] ?? detailsInv.status} /> },
+    { label: 'رقم التوصيلة', value: detailsInv.deliveryNumber ?? '-' },
+    { label: 'رقم أمر البيع', value: detailsInv.salesOrderNumber ?? '-' },
+    { label: 'الصنف', value: detailsInv.lines.map(l => `${l.productName} ×${l.quantity}`).join(', ') },
+    { label: 'ملاحظات', value: detailsInv.notes ?? '-' },
+  ] : [];
+
+  const mutationLoading = createMutation.isPending || postMutation.isPending || cancelMutation.isPending;
+
+  return (
+    <EntityPageLayout
+      title="فواتير العملاء"
+      description="إدارة فواتير العملاء — الإنشاء والترحيل والتوزيع"
+      actions={
+        <>
+          {canWrite && (
+            <button onClick={openCreate} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+              إضافة فاتورة
+            </button>
+          )}
+        </>
+      }
+    >
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="بحث برقم الفاتورة أو اسم العميل..." className="h-9 w-64 rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
+        <select value={statusFilter} onChange={e => setStatusFilter(e.target.value as any)} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
+          <option value="">جميع الحالات</option>
+          <option value="draft">مسودة</option>
+          <option value="posted">مرحل</option>
+          <option value="partially_paid">مدفوع جزئياً</option>
+          <option value="paid">مدفوع</option>
+          <option value="cancelled">ملغي</option>
+        </select>
+      </div>
+
+      <div className="overflow-hidden rounded-lg border bg-card">
+        {isLoading ? (
+          <div className="flex items-center justify-center py-16"><div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" /></div>
+        ) : error ? (
+          <div className="flex items-center justify-between gap-3 px-4 py-8">
+            <p className="text-sm text-destructive">{error instanceof Error ? error.message : 'فشل تحميل الفواتير'}</p>
+            <button onClick={() => refetch()} className="inline-flex h-8 items-center justify-center rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-accent">إعادة المحاولة</button>
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="px-6 py-12 text-center">
+            <p className="text-lg font-semibold">لا توجد فواتير عملاء</p>
+            <p className="mt-1 text-sm text-muted-foreground">ابدأ بإنشاء فاتورة جديدة.</p>
+          </div>
+        ) : (
+          <div className="max-h-[70vh] overflow-y-auto">
+            <div className="grid grid-cols-[auto_1fr_auto_auto_auto_auto_auto_auto] gap-2 px-3 py-2 text-xs font-medium text-muted-foreground border-b bg-muted/50">
+              <span className="w-24">رقم الفاتورة</span>
+              <span>العميل</span>
+              <span className="w-24 text-right">المبلغ</span>
+              <span className="w-24 text-right">المتبقي</span>
+              <span className="w-24">التاريخ</span>
+              <span className="w-24">الاستحقاق</span>
+              <span className="w-20">الحالة</span>
+              <span className="w-40">الإجراءات</span>
+            </div>
+            {rows}
+          </div>
+        )}
+      </div>
+
+      <FormDialog open={formOpen} onOpenChange={open => { setFormOpen(open); if (!open) { setEditingId(null); setFormError(null); } }} title={editingId ? 'تعديل فاتورة' : 'إضافة فاتورة عملاء'} onSave={handleSave} isLoading={mutationLoading} error={formError} size="lg">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <SelectField label="العميل" options={customerOptions} value={form.watch('customerId')} onChange={e => form.setValue('customerId', e.target.value)} placeholder="اختر العميل" />
+          <TextField label="شروط الدفع" {...form.register('paymentTerms')} placeholder="Net 30" />
+          <TextField label="تاريخ الفاتورة" type="date" {...form.register('invoiceDate')} />
+          <TextField label="تاريخ الاستحقاق" type="date" {...form.register('dueDate')} />
+          <TextField label="العملة" {...form.register('currency')} placeholder="SAR" />
+          <TextField label="سعر الصرف" type="number" {...form.register('exchangeRate', { valueAsNumber: true })} />
+        </div>
+        <div className="space-y-2">
+          <label className="text-sm font-medium">الأصناف</label>
+          {(form.watch('lines') ?? []).map((line, idx) => (
+            <div key={idx} className="flex gap-2 items-end p-2 border rounded">
+              <TextField label="المنتج" value={line.productName} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; arr[idx] = { productId: prev.productId, productCode: prev.productCode, productName: e.target.value, unit: prev.unit, quantity: prev.quantity, unitPrice: prev.unitPrice, totalPrice: prev.totalPrice, taxAmount: prev.taxAmount, taxRate: prev.taxRate, discountAmount: prev.discountAmount, discountRate: prev.discountRate, description: prev.description }; form.setValue('lines', arr); }} className="flex-1" />
+              <TextField label="الكمية" type="number" value={line.quantity} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; const qty = parseFloat(e.target.value) || 0; arr[idx] = { productId: prev.productId, productCode: prev.productCode, productName: prev.productName, unit: prev.unit, quantity: qty, unitPrice: prev.unitPrice, totalPrice: qty * prev.unitPrice, taxAmount: prev.taxAmount, taxRate: prev.taxRate, discountAmount: prev.discountAmount, discountRate: prev.discountRate, description: prev.description }; form.setValue('lines', arr); }} className="w-20" />
+              <TextField label="السعر" type="number" value={line.unitPrice} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; const price = parseFloat(e.target.value) || 0; arr[idx] = { productId: prev.productId, productCode: prev.productCode, productName: prev.productName, unit: prev.unit, quantity: prev.quantity, unitPrice: price, totalPrice: prev.quantity * price, taxAmount: prev.taxAmount, taxRate: prev.taxRate, discountAmount: prev.discountAmount, discountRate: prev.discountRate, description: prev.description }; form.setValue('lines', arr); }} className="w-24" />
+              <span className="text-sm font-mono w-24 text-right">{line.totalPrice.toLocaleString()}</span>
+              <button type="button" onClick={() => form.setValue('lines', (form.getValues('lines') ?? []).filter((_, i) => i !== idx))} className="text-destructive hover:text-destructive/80 text-xs">حذف</button>
+            </div>
+          ))}
+          <button type="button" className="text-sm text-primary hover:underline" onClick={() => form.setValue('lines', [...(form.getValues('lines') ?? []), { productId: '', productCode: '', productName: '', unit: 'unit', quantity: 1, unitPrice: 0, totalPrice: 0 }])}>+ إضافة صنف</button>
+        </div>
+        <TextAreaField label="ملاحظات" {...form.register('notes')} />
+      </FormDialog>
+
+      <ConfirmDialog open={!!cancelId} onOpenChange={() => setCancelId(null)} title="إلغاء الفاتورة" description="سيتم إلغاء هذه الفاتورة." confirmLabel="إلغاء" variant="destructive" onConfirm={handleConfirmCancel} isLoading={cancelMutation.isPending} />
+
+      <DetailsDrawer open={!!detailsId} onOpenChange={() => setDetailsId(null)} title={detailsInv?.invoiceNumber ?? 'تفاصيل الفاتورة'} fields={detailsFields} />
+    </EntityPageLayout>
+  );
+}

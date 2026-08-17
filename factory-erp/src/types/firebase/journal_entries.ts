@@ -1,0 +1,103 @@
+import type { Timestamps } from './common';
+import type { Timestamp } from 'firebase/firestore';
+
+/**
+ * Journal Entry status lifecycle:
+ * - draft: created but not posted (can be edited)
+ * - posted: balanced and posted to GL (immutable)
+ * - reversed: a reversing entry was created (original remains posted)
+ */
+export type JournalEntryStatus = 'draft' | 'posted' | 'reversed';
+
+/**
+ * Source module that originated the journal entry.
+ * Used for audit trail and filtering.
+ */
+export type JournalSourceModule =
+  | 'procurement'
+  | 'sales'
+  | 'inventory'
+  | 'production'
+  | 'assets'
+  | 'manual';
+
+/**
+ * A single line in a journal entry.
+ * Must reference a valid posting account (allowPosting: true, !isGroup).
+ */
+export interface JournalLine {
+  /** Unique line identifier within the entry. */
+  id: string;
+  /** Reference to Chart of Accounts account ID. */
+  accountId: string;
+  /** Denormalized account code for readability. */
+  accountCode: string;
+  /** Denormalized account name for readability. */
+  accountName: string;
+  /** Debit amount in entry currency. */
+  debit: number;
+  /** Credit amount in entry currency. */
+  credit: number;
+  /** Optional description for this specific line. */
+  description?: string;
+  /** Optional dimension tags for reporting (cost center, project, etc.). */
+  dimensions?: Record<string, string>;
+}
+
+/**
+ * A journal entry representing a balanced double-entry posting.
+ * All amounts in the entry currency (from AccountingSettings.currency).
+ */
+export interface JournalEntry extends Timestamps {
+  id: string;
+  /** Sequential entry number (per fiscal year or global). */
+  entryNumber: string;
+  /** Date of the entry (when the economic event occurred). */
+  entryDate: Timestamp;
+  /** Status of the entry. */
+  status: JournalEntryStatus;
+  /** Module that originated this entry. */
+  sourceModule: JournalSourceModule;
+  /** Reference to the source document (e.g., GR number, SO number). */
+  sourceDocumentId: string;
+  /** Type of source document. */
+  sourceDocumentType: string;
+  /** Human-readable description of the entry. */
+  description: string;
+  /** Currency code (from AccountingSettings at time of posting). */
+  currency: string;
+  /** Journal lines - must balance (sum debit === sum credit). */
+  lines: JournalLine[];
+  /** Total debit amount (denormalized for quick display). */
+  totalDebit: number;
+  /** Total credit amount (denormalized for quick display). */
+  totalCredit: number;
+  /** ID of the reversing entry (if this entry was reversed). */
+  reversedByEntryId?: string;
+  /** ID of the entry this entry reverses (if this is a reversal). */
+  reversesEntryId?: string;
+}
+
+/** Data needed to create a new journal entry (draft). */
+export interface JournalEntryCreate {
+  entryDate: Date;
+  sourceModule: JournalSourceModule;
+  sourceDocumentId: string;
+  sourceDocumentType: string;
+  description: string;
+  lines: Omit<JournalLine, 'id'>[];
+}
+
+/** Data for updating a draft journal entry. */
+export interface JournalEntryUpdate {
+  entryDate?: Date;
+  description?: string;
+  lines?: Omit<JournalLine, 'id'>[];
+}
+
+/** Result of posting a journal entry. */
+export interface JournalEntryPostResult {
+  entry: JournalEntry;
+  /** Updated accounts with new running balances (if tracked). */
+  affectedAccounts: Array<{ accountId: string; accountCode: string; debit: number; credit: number }>;
+}

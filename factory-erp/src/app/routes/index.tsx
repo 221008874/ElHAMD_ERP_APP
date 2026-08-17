@@ -33,6 +33,7 @@ const BomsPage = lazy(() => import('../../modules/production/pages/BomsPage'));
 const ProductionOrdersPage = lazy(() => import('../../modules/production/pages/ProductionOrdersPage'));
 const WorkCentersPage = lazy(() => import('../../modules/production/pages/WorkCentersPage'));
 const RoutingsPage = lazy(() => import('../../modules/production/pages/RoutingsPage'));
+const ProductionOrderDetailPage = lazy(() => import('../../modules/production/pages/ProductionOrderDetailPage'));
 const MrpDashboardPage = lazy(() => import('../../modules/production/pages/MrpDashboardPage'));
 const QualityDashboardPage = lazy(() => import('../../modules/quality/pages/QualityDashboardPage'));
 const InspectionsPage = lazy(() => import('../../modules/quality/pages/InspectionsPage'));
@@ -53,6 +54,13 @@ const ChangePasswordPage = lazy(() => import('../../modules/settings/pages/Chang
 const NotificationsPage = lazy(() => import('../../modules/settings/pages/NotificationsPage'));
 const AuditLogsPage = lazy(() => import('../../modules/admin/pages/AuditLogsPage'));
 const RolesPage = lazy(() => import('../../modules/admin/pages/RolesPage'));
+const ChartOfAccountsPage = lazy(() => import('../../modules/accounting/pages/ChartOfAccountsPage'));
+const AccountingSettingsPage = lazy(() => import('../../modules/accounting/pages/AccountingSettingsPage'));
+const SupplierInvoicesPage = lazy(() => import('../../modules/accounting/pages/SupplierInvoicesPage'));
+const PaymentsPage = lazy(() => import('../../modules/accounting/pages/PaymentsPage'));
+const JournalEntriesPage = lazy(() => import('../../modules/accounting/pages/JournalEntriesPage'));
+const CustomerInvoicesPage = lazy(() => import('../../modules/accounting/pages/CustomerInvoicesPage'));
+const DepreciationSchedulePage = lazy(() => import('../../modules/assets/pages/DepreciationSchedulePage'));
 const DocumentsPage = lazy(() => import('../../modules/documents/pages/DocumentsPage'));
 const UsersPage = lazy(() => import('../../modules/admin/pages/UsersPage'));
 const UserManualPage = lazy(() => import('../../modules/help/pages/UserManualPage'));
@@ -166,6 +174,7 @@ export const router = createBrowserRouter([
           { path: 'dashboard', element: <ProductionDashboardPage /> },
           { path: 'boms', element: <BomsPage /> },
           { path: 'orders', element: <ProductionOrdersPage /> },
+          { path: 'orders/:id', element: <ProtectedRouteConfig requiredPermissions={['production:read']}><ProductionOrderDetailPage /></ProtectedRouteConfig> },
           { path: 'work-centers', element: <WorkCentersPage /> },
           { path: 'routings', element: <RoutingsPage /> },
           { path: 'mrp', element: <MrpDashboardPage /> },
@@ -208,9 +217,25 @@ export const router = createBrowserRouter([
           { path: 'list', element: <AssetsPage /> },
           { path: 'work-orders', element: <WorkOrdersPage /> },
           { path: 'spare-parts', element: <SparePartsPage /> },
+          { path: 'depreciation', element: <DepreciationSchedulePage /> },
         ],
       },
       { path: 'reports', element: <ProtectedRouteConfig requiredPermissions={['reports:read']}><ReportsPage /></ProtectedRouteConfig> },
+      {
+        path: 'accounting',
+        element: <ProtectedRouteConfig requiredPermissions={['accounting:read']}>
+          <LazyLoad><Outlet /></LazyLoad>
+        </ProtectedRouteConfig>,
+        children: [
+          { index: true, element: <Navigate to="/accounting/chart-of-accounts" replace /> },
+          { path: 'chart-of-accounts', element: <ChartOfAccountsPage /> },
+          { path: 'settings', element: <AccountingSettingsPage /> },
+          { path: 'supplier-invoices', element: <ProtectedRouteConfig requiredPermissions={['procurement:read']}><SupplierInvoicesPage /></ProtectedRouteConfig> },
+          { path: 'payments', element: <ProtectedRouteConfig requiredPermissions={['procurement:write', 'sales:write']} requireAll={false}><PaymentsPage /></ProtectedRouteConfig> },
+          { path: 'journal-entries', element: <JournalEntriesPage /> },
+          { path: 'customer-invoices', element: <ProtectedRouteConfig requiredPermissions={['sales:write']}><CustomerInvoicesPage /></ProtectedRouteConfig> },
+        ],
+      },
       { path: 'user-manual', element: <UserManualPage /> },
       { path: 'documents', element: <ProtectedRouteConfig requiredPermissions={['documents:read']}><DocumentsPage /></ProtectedRouteConfig> },
       { path: 'users', element: <ProtectedRouteConfig requiredPermissions={['users:read']}><UsersPage /></ProtectedRouteConfig> },

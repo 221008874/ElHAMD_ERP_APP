@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
 import {
   useProductionOrderList, useCreateProductionOrder,
@@ -25,6 +26,7 @@ const columnHelper = createColumnHelper<ProductionOrder>();
 
 export default function ProductionOrdersPage() {
   const { user, hasPermission } = useAuthStore();
+  const navigate = useNavigate();
   const canWrite = hasPermission('production:write');
 
   const [search, setSearch] = useState('');
@@ -138,6 +140,26 @@ export default function ProductionOrdersPage() {
       header: 'الحالة',
       cell: (info) => <StatusBadge status={info.getValue()} />,
     }),
+    columnHelper.accessor('unitCost', {
+      header: 'تكلفة الوحدة',
+      cell: (info) => {
+        const val = info.getValue();
+        return val != null && val > 0 ? val.toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-';
+      },
+    }),
+    columnHelper.accessor('productionVariance', {
+      header: 'الانحراف',
+      cell: (info) => {
+        const val = info.getValue();
+        if (val == null) return '-';
+        const isFavorable = val < 0;
+        return (
+          <span className={`font-mono text-xs font-medium ${isFavorable ? 'text-green-700 dark:text-green-400' : 'text-red-600'}`}>
+            {isFavorable ? '-' : '+'}{Math.abs(val).toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          </span>
+        );
+      },
+    }),
     columnHelper.accessor('createdAt', {
       header: 'أنشئ في',
       cell: (info) => {
@@ -152,22 +174,28 @@ export default function ProductionOrdersPage() {
         const row = info.row.original;
         return (
           <div className="flex gap-2">
+            <button
+              onClick={(e) => { e.stopPropagation(); navigate(`/production/orders/${row.id}`); }}
+              className="text-xs text-blue-600 hover:underline"
+            >
+              تفاصيل
+            </button>
             {row.status === 'pending' && canWrite && (
-              <button onClick={() => setApproveId(row.id)} className="text-xs text-green-700 dark:text-green-400 hover:underline">موافقة</button>
+              <button onClick={(e) => { e.stopPropagation(); setApproveId(row.id); }} className="text-xs text-green-700 dark:text-green-400 hover:underline">موافقة</button>
             )}
             {row.status === 'approved' && canWrite && (
-              <button onClick={() => setStartId(row.id)} className="text-xs text-blue-600 hover:underline">بدء</button>
+              <button onClick={(e) => { e.stopPropagation(); setStartId(row.id); }} className="text-xs text-blue-600 hover:underline">بدء</button>
             )}
             {row.status === 'processing' && canWrite && (
               <button
-                onClick={() => { setCompleteId(row.id); setCompleteQty(row.quantity); setCompleteWarehouse(''); }}
+                onClick={(e) => { e.stopPropagation(); setCompleteId(row.id); setCompleteQty(row.quantity); setCompleteWarehouse(''); }}
                 className="text-xs text-green-700 dark:text-green-400 hover:underline"
               >
                 إكمال
               </button>
             )}
             {(row.status === 'pending' || row.status === 'approved' || row.status === 'processing') && canWrite && (
-              <button onClick={() => setCancelId(row.id)} className="text-xs text-red-600 hover:underline">إلغاء</button>
+              <button onClick={(e) => { e.stopPropagation(); setCancelId(row.id); }} className="text-xs text-red-600 hover:underline">إلغاء</button>
             )}
           </div>
         );

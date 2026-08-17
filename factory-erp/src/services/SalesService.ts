@@ -4,6 +4,8 @@ import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { InventoryTransactionService } from './InventoryTransactionService';
+import { accountingEventHandler } from './AccountingEventHandler';
+import { ProductsService } from './ProductsService';
 import { COLLECTIONS } from '../constants/collections';
 import type { Customer } from '../types/firebase/customers';
 import type { Quotation, QuotationCreate } from '../types/firebase/quotations';
@@ -15,12 +17,14 @@ export class SalesService {
   readonly quotations: BaseService<Quotation>;
   readonly salesOrders: BaseService<SalesOrder>;
   readonly deliveries: BaseService<Delivery>;
+  private readonly productsService: ProductsService;
 
   constructor() {
     this.customers = new BaseService<Customer>(COLLECTIONS.CUSTOMERS);
     this.quotations = new BaseService<Quotation>(COLLECTIONS.QUOTATIONS);
     this.salesOrders = new BaseService<SalesOrder>(COLLECTIONS.SALES_ORDERS);
     this.deliveries = new BaseService<Delivery>(COLLECTIONS.DELIVERIES);
+    this.productsService = ProductsService.getInstance();
   }
 
   async getCustomersByStatus(isActive: boolean): Promise<Customer[]> {
@@ -240,6 +244,24 @@ export class SalesService {
       }),
     );
 
+    // Fetch product costs for COGS calculation
+    const productCosts = new Map<string, number>();
+    for (const item of delivery.items) {
+      const product = await this.productsService.getById(item.productId);
+      if (product) {
+        productCosts.set(item.productId, product.costPrice);
+      } else {
+        productCosts.set(item.productId, 0);
+      }
+    }
+
+    const customer = await this.customers.getById(delivery.customerId);
+    if (!customer) throw new Error('Customer not found');
+
+    const soNumber = delivery.salesOrderId
+      ? (await this.salesOrders.getById(delivery.salesOrderId))?.soNumber ?? ''
+      : '';
+
     await runBusinessTransaction({
       operation: async (ctx) => {
         const deliveryRef = ctx.docRef(COLLECTIONS.DELIVERIES, id);
@@ -302,6 +324,32 @@ export class SalesService {
           items: delivery.items,
           warehouseId: delivery.warehouseId,
         },
+      },
+    });
+
+    // Emit accounting event (accounting handler resolves accounts from settings)
+    await accountingEventHandler.emit({
+      eventType: 'SALES_DELIVERY',
+      sourceDocumentId: id,
+      sourceModule: 'sales',
+      description: `Delivery ${delivery.deliveryNumber} - ${customer.name}`,
+      entryDate: new Date(),
+      data: {
+        deliveryNumber: delivery.deliveryNumber,
+        deliveryId: id,
+        soNumber,
+        customerId: delivery.customerId,
+        customerName: customer.name,
+        items: delivery.items.map((item) => ({
+          productId: item.productId,
+          productCode: item.productCode,
+          productName: item.productName,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          unitCost: productCosts.get(item.productId) ?? 0,
+          totalPrice: item.totalPrice,
+          totalCost: (productCosts.get(item.productId) ?? 0) * item.quantity,
+        })),
       },
     });
   }

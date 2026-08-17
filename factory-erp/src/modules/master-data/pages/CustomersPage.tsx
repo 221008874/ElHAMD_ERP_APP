@@ -223,7 +223,7 @@ export default function CustomersPage() {
             <TextField label="الرقم الضريبي" {...form.register('taxId')} />
             <TextField label="شروط الدفع" {...form.register('paymentTerms')} />
           </div>
-          <TextField label="حد الائتمان" type="number" error={form.formState.errors.creditLimit?.message} {...form.register('creditLimit')} />
+          <TextField label="حد الائتمان" type="number" error={form.formState.errors.creditLimit?.message} {...form.register('creditLimit', { setValueAs: (v) => (v === '' ? 0 : Number(v)) })} />
           <TextAreaField label="ملاحظات" {...form.register('notes')} />
         </>
       }

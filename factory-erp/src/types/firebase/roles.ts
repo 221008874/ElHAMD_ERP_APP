@@ -15,6 +15,7 @@ export type Permission =
   | 'quality:read' | 'quality:write'
   | 'assets:read' | 'assets:write'
   | 'sales:read' | 'sales:write' | 'sales:approve'
+  | 'accounting:read' | 'accounting:write' | 'accounting:post'
   | 'reports:read' | 'reports:export'
   | 'audit:read'
   | 'settings:read' | 'settings:write'
@@ -35,6 +36,7 @@ export const ALL_PERMISSIONS: Permission[] = [
   'quality:read', 'quality:write',
   'assets:read', 'assets:write',
   'sales:read', 'sales:write', 'sales:approve',
+  'accounting:read', 'accounting:write', 'accounting:post',
   'reports:read', 'reports:export',
   'audit:read',
   'settings:read', 'settings:write',

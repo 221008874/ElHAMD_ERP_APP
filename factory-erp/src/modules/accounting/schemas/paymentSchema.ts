@@ -1,0 +1,26 @@
+import { z } from 'zod';
+
+export const paymentAllocationSchema = z.object({
+  invoiceId: z.string().optional(),
+  invoiceNumber: z.string().optional(),
+  supplierId: z.string().optional(),
+  supplierName: z.string().optional(),
+  amountAllocated: z.number().min(0.01, 'المبلغ المخصص يجب أن يكون أكبر من صفر'),
+});
+
+export const paymentFormSchema = z.object({
+  direction: z.enum(['payable', 'receivable']),
+  counterpartyId: z.string().min(1, 'الطرف المقابل مطلوب'),
+  paymentDate: z.date({ error: 'تاريخ الدفعة مطلوب' }),
+  valueDate: z.date().optional(),
+  method: z.enum(['cash', 'bank_transfer', 'check', 'credit_card', 'online', 'other']),
+  accountId: z.string().min(1, 'الحساب مطلوب'),
+  currency: z.string().min(3, 'العملة مطلوبة').max(5),
+  exchangeRate: z.number().min(0.0001).optional(),
+  amount: z.number().min(0.01, 'المبلغ يجب أن يكون أكبر من صفر'),
+  reference: z.string().optional(),
+  description: z.string().optional(),
+  allocations: z.array(paymentAllocationSchema).optional(),
+});
+
+export type PaymentFormData = z.infer<typeof paymentFormSchema>;

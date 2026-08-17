@@ -1,0 +1,336 @@
+import { where } from 'firebase/firestore';
+import { BaseEntityService } from './BaseEntityService';
+import { BaseService } from './BaseService';
+import { COLLECTIONS } from '../constants/collections';
+import { AuthorizationService } from './AuthorizationService';
+import { journalService } from './JournalService';
+import { accountBalanceService } from './AccountBalanceService';
+import type {
+  Account,
+  AccountCreate,
+  AccountUpdate,
+  AccountType,
+  AccountingSettings,
+  AccountingSettingsUpdate,
+} from '../types/firebase';
+
+interface SeedAccountDef {
+  code: string;
+  name: string;
+  accountType: AccountType;
+  level: number;
+  parentCode?: string;
+  isGroup: boolean;
+  allowPosting: boolean;
+  description?: string;
+}
+
+const DEFAULT_CHART: SeedAccountDef[] = [
+  { code: '1000', name: 'الأصول', accountType: 'asset', level: 1, isGroup: true, allowPosting: false, description: 'الموارد المملوكة للمنشأة' },
+  { code: '1100', name: 'الأصول المتداولة', accountType: 'asset', level: 2, parentCode: '1000', isGroup: true, allowPosting: false },
+  { code: '1110', name: 'النقدية', accountType: 'asset', level: 3, parentCode: '1100', isGroup: false, allowPosting: true },
+  { code: '1120', name: 'البنوك', accountType: 'asset', level: 3, parentCode: '1100', isGroup: false, allowPosting: true },
+  { code: '1130', name: 'حسابات القبض', accountType: 'asset', level: 3, parentCode: '1100', isGroup: false, allowPosting: true, description: 'المبالغ المستحقة للعملاء' },
+  { code: '1140', name: 'المخزون', accountType: 'asset', level: 3, parentCode: '1100', isGroup: true, allowPosting: false },
+  { code: '1141', name: 'المواد الخام', accountType: 'asset', level: 4, parentCode: '1140', isGroup: false, allowPosting: true, description: 'المخزون من المواد الخام المستخدمة في الإنتاج' },
+  { code: '1145', name: 'المخزون تحت التشغيل (WIP)', accountType: 'asset', level: 4, parentCode: '1140', isGroup: false, allowPosting: true, description: 'تكلفة المواد والعمالة والmişروفات المحملة على الإنتاج الجاري' },
+  { code: '1150', name: 'البضائع التامة الصنع', accountType: 'asset', level: 4, parentCode: '1140', isGroup: false, allowPosting: true, description: 'تكلفة المنتجات المكتملة الإنتاج' },
+  { code: '1200', name: 'الأصول غير المتداولة', accountType: 'asset', level: 2, parentCode: '1000', isGroup: true, allowPosting: false },
+  { code: '1210', name: 'المباني', accountType: 'asset', level: 3, parentCode: '1200', isGroup: false, allowPosting: true },
+  { code: '1220', name: 'الآلات والمعدات', accountType: 'asset', level: 3, parentCode: '1200', isGroup: false, allowPosting: true },
+  { code: '1230', name: 'المركبات', accountType: 'asset', level: 3, parentCode: '1200', isGroup: false, allowPosting: true },
+  { code: '1290', name: 'إهلاك الأصول الثابتة', accountType: 'asset', level: 2, parentCode: '1000', isGroup: true, allowPosting: false, description: 'حسابات الإهلاك التراكمي (حساب خصم)' },
+  { code: '1291', name: 'إهلاك المباني', accountType: 'asset', level: 3, parentCode: '1290', isGroup: false, allowPosting: true, description: 'الإهلاك التراكمي للمباني' },
+  { code: '1292', name: 'إهلاك الآلات والمعدات', accountType: 'asset', level: 3, parentCode: '1290', isGroup: false, allowPosting: true, description: 'الإهلاك التراكمي للآلات والمعدات' },
+  { code: '1293', name: 'إهلاك المركبات', accountType: 'asset', level: 3, parentCode: '1290', isGroup: false, allowPosting: true, description: 'الإهلاك التراكمي للمركبات' },
+  { code: '2000', name: 'الخصوم', accountType: 'liability', level: 1, isGroup: true, allowPosting: false, description: 'الالتزامات المالية على المنشأة' },
+  { code: '2100', name: 'الخصوم المتداولة', accountType: 'liability', level: 2, parentCode: '2000', isGroup: true, allowPosting: false },
+  { code: '2110', name: 'حسابات الدفع', accountType: 'liability', level: 3, parentCode: '2100', isGroup: false, allowPosting: true, description: 'المبالغ المستحقة للموردين' },
+  { code: '2120', name: 'الاستحقاقات', accountType: 'liability', level: 3, parentCode: '2100', isGroup: false, allowPosting: true },
+  { code: '2200', name: 'الخصوم غير المتداولة', accountType: 'liability', level: 2, parentCode: '2000', isGroup: true, allowPosting: false },
+  { code: '2210', name: 'القروض طويلة الأجل', accountType: 'liability', level: 3, parentCode: '2200', isGroup: false, allowPosting: true },
+  { code: '3000', name: 'حقوق الملكية', accountType: 'equity', level: 1, isGroup: true, allowPosting: false },
+  { code: '3100', name: 'رأس المال', accountType: 'equity', level: 2, parentCode: '3000', isGroup: false, allowPosting: true },
+  { code: '3200', name: 'الأرباح المحتجزة', accountType: 'equity', level: 2, parentCode: '3000', isGroup: false, allowPosting: true },
+  { code: '4000', name: 'الإيرادات', accountType: 'revenue', level: 1, isGroup: true, allowPosting: false },
+  { code: '4100', name: 'إيرادات المبيعات', accountType: 'revenue', level: 2, parentCode: '4000', isGroup: false, allowPosting: true },
+  { code: '5000', name: 'المصروفات', accountType: 'expense', level: 1, isGroup: true, allowPosting: false },
+  { code: '5100', name: 'تكلفة البضاعة المباعة', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true },
+  { code: '5200', name: 'مصروفات التشغيل', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true },
+  { code: '5300', name: 'الرواتب والأجور', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true },
+  { code: '5400', name: 'الإيجار والمرافق', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true },
+  { code: '5500', name: 'مصروفات التصنيع', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'تكلفة العمالة والآلات المحملة على الإنتاج' },
+  { code: '5600', name: 'البواقي الإنتاجية', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'تكلفة المواد والمنتجات التالفة أثناء الإنتاج' },
+  { code: '5700', name: 'فروقات التكلفة الإنتاجية', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'الفرق بين التكلفة الفعلية والتكلفة المعيارية' },
+  { code: '5800', name: 'مصروف الإهلاك', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'تكلفة إهلاك الأصول الثابتة' },
+  { code: '5900', name: 'خسارة التخلص من الأصول', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'الخسارة الناتجة عن التخلص من أصل低于القيمة الدفترية' },
+];
+
+const ACCOUNTING_SETTINGS_ID = 'default';
+
+export class AccountingService extends BaseEntityService<Account> {
+  private static instance: AccountingService;
+
+  private constructor() {
+    super(COLLECTIONS.ACCOUNTS);
+  }
+
+  static getInstance(): AccountingService {
+    if (!AccountingService.instance) {
+      AccountingService.instance = new AccountingService();
+    }
+    return AccountingService.instance;
+  }
+
+  /** Full active chart, ordered by hierarchical code. */
+  async getChart(): Promise<Account[]> {
+    return this.query({
+      constraints: [where('deletedAt', '==', null)],
+      orderByField: 'code',
+    });
+  }
+
+  /** Posting (leaf) accounts eligible to carry journal postings. */
+  async getPostingAccounts(): Promise<Account[]> {
+    const chart = await this.getChart();
+    return chart.filter((a) => a.allowPosting && a.isActive);
+  }
+
+  async createAccount(data: AccountCreate, userId: string, userEmail: string): Promise<Account> {
+    const chart = await this.getChart();
+    const code = data.code.trim();
+    if (chart.some((a) => a.code.trim() === code)) {
+      throw new Error(`رقم الحساب "${code}" مستخدم بالفعل`);
+    }
+
+    let parent: Account | undefined;
+    let level = 1;
+    if (data.parentId) {
+      parent = chart.find((a) => a.id === data.parentId) ?? (await this.getById(data.parentId)) ?? undefined;
+      if (!parent) throw new Error('الحساب الأب غير موجود');
+      level = parent.level + 1;
+
+      // Validate child code must start with parent code (hierarchy prefix rule)
+      if (!code.startsWith(parent.code)) {
+        throw new Error(
+          `رقم الحساب "${code}" يجب أن يبدأ بـ "${parent.code}" (رمز الحساب الأب)`
+        );
+      }
+    }
+
+    const isGroup = data.isGroup ?? !data.parentId;
+    const accountType = data.accountType ?? parent?.accountType ?? 'asset';
+    if (parent && accountType !== parent.accountType) {
+      throw new Error('نوع الحساب يجب أن يطابق نوع الحساب الأب');
+    }
+    if (isGroup && data.allowPosting) {
+      throw new Error('لا يمكن ترحيل القيود على حساب مجموعة');
+    }
+    const allowPosting = isGroup ? false : (data.allowPosting ?? true);
+
+    const payload: Record<string, unknown> = {
+      code,
+      name: data.name.trim(),
+      parentId: parent?.id ?? null,
+      parentCode: parent?.code ?? null,
+      parentName: parent?.name ?? null,
+      accountType,
+      level,
+      isGroup,
+      allowPosting,
+      isActive: true,
+      deletedAt: null,
+      description: data.description ?? null,
+    };
+    return this.createWithAudit(payload, userId, userEmail);
+  }
+
+  async updateAccount(id: string, data: AccountUpdate, userId: string, userEmail: string): Promise<void> {
+    const existing = await this.getById(id);
+    if (!existing) throw new Error('الحساب غير موجود');
+    const chart = await this.getChart();
+
+    const code = data.code?.trim() || existing.code;
+    if (chart.some((a) => a.id !== id && a.code.trim() === code)) {
+      throw new Error(`رقم الحساب "${code}" مستخدم بالفعل`);
+    }
+
+    const parentId = data.parentId !== undefined ? (data.parentId || null) : (existing.parentId ?? null);
+
+    // Validate code-prefix when reparenting or changing code
+    if (parentId || data.code) {
+      const effectiveParentId = parentId ?? existing.parentId;
+      if (effectiveParentId) {
+        const parent = chart.find(a => a.id === effectiveParentId);
+        if (parent && !code.startsWith(parent.code)) {
+          throw new Error(
+            `رقم الحساب "${code}" يجب أن يبدأ بـ "${parent.code}" (رمز الحساب الأب)`
+          );
+        }
+      }
+    }
+
+    const children = chart.filter((a) => a.parentId === id);
+    if (children.length > 0 && data.accountType && data.accountType !== existing.accountType) {
+      throw new Error('لا يمكن تغيير نوع حساب له فروع');
+    }
+
+    let parent: Account | undefined;
+    let level = existing.level;
+    if (parentId) {
+      if (parentId === id) throw new Error('لا يمكن أن يكون الحساب أباً لنفسه');
+      parent = chart.find((a) => a.id === parentId) ?? (await this.getById(parentId)) ?? undefined;
+      if (!parent) throw new Error('الحساب الأب غير موجود');
+
+      let cursor: Account | undefined = parent;
+      const guard = new Set<string>();
+      while (cursor?.parentId) {
+        if (guard.has(cursor.id)) break;
+        guard.add(cursor.id);
+        if (cursor.parentId === id) throw new Error('لا يمكن نقل الحساب تحت أحد فروعه');
+        cursor = chart.find((a) => a.id === cursor!.parentId) ?? undefined;
+      }
+      level = parent.level + 1;
+    }
+
+    const accountType = data.accountType ?? existing.accountType;
+    if (parent && accountType !== parent.accountType) {
+      throw new Error('نوع الحساب يجب أن يطابق نوع الحساب الأب');
+    }
+
+    const isGroup = data.isGroup ?? existing.isGroup;
+    if (!parentId) {
+      if (!isGroup) throw new Error('الحسابات الرئيسية (المستوى الأول) يجب أن تكون حسابات مجموعة');
+    }
+    if (data.allowPosting && isGroup) {
+      throw new Error('لا يمكن ترحيل القيود على حساب مجموعة');
+    }
+    if (!isGroup && children.length > 0) {
+      throw new Error('لا يمكن تحويل حساب له فروع إلى حساب تفصيلي');
+    }
+    if (level !== existing.level && children.length > 0) {
+      throw new Error('لا يمكن نقل حساب له فروع إلى مستوى مختلف');
+    }
+    const allowPosting = isGroup ? false : (data.allowPosting ?? existing.allowPosting);
+
+    const payload: Record<string, unknown> = {
+      code,
+      name: data.name?.trim() || existing.name,
+      parentId: parentId ?? null,
+      parentCode: parent?.code ?? null,
+      parentName: parent?.name ?? null,
+      accountType,
+      level,
+      isGroup,
+      allowPosting,
+      description: data.description !== undefined ? (data.description || null) : (existing.description ?? null),
+    };
+    if (data.isActive !== undefined) payload.isActive = data.isActive;
+
+    await this.updateWithAudit(id, payload, userId, userEmail);
+  }
+
+  async deleteAccount(id: string, userId: string, userEmail: string): Promise<void> {
+    await AuthorizationService.requirePermission('accounting:write');
+
+    const existing = await this.getById(id);
+    if (!existing) throw new Error('الحساب غير موجود');
+    const chart = await this.getChart();
+    if (chart.some((a) => a.parentId === id)) {
+      throw new Error('لا يمكن حذف حساب له فروع');
+    }
+
+    // Cannot delete account that has journal entries referencing it
+    const entries = await journalService.getEntriesBySource(id);
+    if (entries.length > 0) {
+      throw new Error(
+        `لا يمكن حذف الحساب "${existing.code} - ${existing.name}" لأنه مرتبط بقيود محاسبية`
+      );
+    }
+
+    // Cannot delete account with non-zero balance
+    const hasBalance = await accountBalanceService.hasNonZeroBalance(id);
+    if (hasBalance) {
+      throw new Error(
+        `لا يمكن حذف الحساب "${existing.code} - ${existing.name}" لأنه يحتوي على أرصدة`
+      );
+    }
+
+    await this.softDeleteWithAudit(id, userId, userEmail);
+  }
+
+  /**
+   * Seeds the default Chart of Accounts (five classes + example posting
+   * accounts) when the chart is empty. Level-by-level creation keeps the
+   * parent links correct.
+   */
+  async seedDefaultChart(userId: string, userEmail: string): Promise<Account[]> {
+    const chart = await this.getChart();
+    if (chart.length > 0) throw new Error('دليل الحسابات يحتوي بالفعل على حسابات');
+
+    const byCode = new Map<string, Account>();
+    const created: Account[] = [];
+    const ordered = [...DEFAULT_CHART].sort((a, b) => a.level - b.level);
+
+    for (const def of ordered) {
+      const parent = def.parentCode ? byCode.get(def.parentCode) : undefined;
+      const payload: Record<string, unknown> = {
+        code: def.code,
+        name: def.name,
+        parentId: parent?.id ?? null,
+        parentCode: parent?.code ?? null,
+        parentName: parent?.name ?? null,
+        accountType: def.accountType,
+        level: def.level,
+        isGroup: def.isGroup,
+        allowPosting: def.allowPosting,
+        isActive: true,
+        deletedAt: null,
+        description: def.description ?? null,
+      };
+      const acc = await this.createWithAudit(payload, userId, userEmail);
+      byCode.set(acc.code, acc);
+      created.push(acc);
+    }
+    return created;
+  }
+}
+
+export class AccountingSettingsService extends BaseService<AccountingSettings> {
+  private static instance: AccountingSettingsService;
+
+  private constructor() {
+    super(COLLECTIONS.ACCOUNTING_SETTINGS);
+  }
+
+  static getInstance(): AccountingSettingsService {
+    if (!AccountingSettingsService.instance) {
+      AccountingSettingsService.instance = new AccountingSettingsService();
+    }
+    return AccountingSettingsService.instance;
+  }
+
+  async getSettings(): Promise<AccountingSettings | null> {
+    return this.getById(ACCOUNTING_SETTINGS_ID);
+  }
+
+  async saveSettings(data: AccountingSettingsUpdate): Promise<AccountingSettings> {
+    const ctx = await AuthorizationService.resolveAuthContext().catch(() => null);
+    const update = {
+      ...data,
+      updatedBy: data.updatedBy ?? ctx?.userId ?? 'system',
+    } as AccountingSettingsUpdate & Record<string, unknown>;
+
+    const existing = await this.getById(ACCOUNTING_SETTINGS_ID);
+    if (!existing) {
+      return this.createWithId(ACCOUNTING_SETTINGS_ID, update as Partial<AccountingSettings> & Record<string, unknown>);
+    }
+    await this.update(ACCOUNTING_SETTINGS_ID, update);
+    const refreshed = await this.getById(ACCOUNTING_SETTINGS_ID);
+    if (!refreshed) throw new Error('فشل حفظ إعدادات المحاسبة');
+    return refreshed;
+  }
+}
+
+export const accountingService = AccountingService.getInstance();
+export const accountingSettingsService = AccountingSettingsService.getInstance();

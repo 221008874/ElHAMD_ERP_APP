@@ -5,8 +5,9 @@ import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { InventoryTransactionService } from './InventoryTransactionService';
-import { COLLECTIONS } from '../constants/collections';
+import { accountingEventHandler } from './AccountingEventHandler';
 import type { Supplier } from '../types/firebase/suppliers';
+import { COLLECTIONS } from '../constants/collections';
 import type { PurchaseRequisition, PurchaseRequisitionCreate } from '../types/firebase/purchase_requisitions';
 import type { PurchaseOrder, PurchaseOrderCreate } from '../types/firebase/purchase_orders';
 import type { GoodsReceipt, GoodsReceiptCreate } from '../types/firebase/goods_receipts';
@@ -488,6 +489,10 @@ export class ProcurementService {
     const po = await this.purchaseOrders.getById(gr.purchaseOrderId);
     if (!po) throw new Error('Associated purchase order not found');
 
+    // Get supplier for journal entry
+    const supplier = await this.suppliers.getById(po.supplierId);
+    if (!supplier) throw new Error('Supplier not found');
+
     await AuthorizationService.requirePermission('procurement:write');
 
     const preFetched = await Promise.all(
@@ -570,6 +575,30 @@ export class ProcurementService {
           items: gr.items,
           inventoryUpdated: true,
         },
+      },
+    });
+
+    // Emit accounting event (accounting handler resolves accounts from settings)
+    await accountingEventHandler.emit({
+      eventType: 'PURCHASE_RECEIPT',
+      sourceDocumentId: id,
+      sourceModule: 'procurement',
+      description: `Goods Receipt ${gr.grNumber} - ${supplier.name}`,
+      entryDate: new Date(),
+      data: {
+        grNumber: gr.grNumber,
+        grId: id,
+        warehouseId: gr.warehouseId,
+        supplierId: po.supplierId,
+        supplierName: supplier.name,
+        items: gr.items.map((item) => ({
+          productId: item.productId,
+          productCode: item.productCode,
+          productName: item.productName,
+          quantity: item.quantity,
+          unitCost: item.unitPrice,
+          totalCost: item.totalPrice,
+        })),
       },
     });
   }
