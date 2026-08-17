@@ -53,9 +53,9 @@ const invoiceFormSchema = z.object({
   dueDate: z.date(),
   currency: z.string().min(1),
   exchangeRate: z.number().min(0),
-  paymentTerms: z.string().optional(),
-  deliveryId: z.string().optional(),
-  salesOrderId: z.string().optional(),
+  paymentTerms: z.string().default(''),
+  deliveryId: z.string().default(''),
+  salesOrderId: z.string().default(''),
   lines: z.array(z.object({
     productId: z.string(),
     productCode: z.string(),
@@ -70,7 +70,7 @@ const invoiceFormSchema = z.object({
     discountRate: z.number().optional(),
     description: z.string().optional(),
   })).min(1, 'يجب إضافة صنف واحد على الأقل'),
-  notes: z.string().optional(),
+  notes: z.string().default(''),
 });
 
 const STATUS_LABELS: Record<CustomerInvoiceStatus, string> = {
