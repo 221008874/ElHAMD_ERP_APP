@@ -545,6 +545,86 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ── Accounts (Chart of Accounts) ─────────────────────────────────────────────
+
+    match /accounts/{accountId} {
+      allow read: if hasPerm('accounting:read');
+      allow create: if hasPerm('accounting:write');
+      allow update: if hasPerm('accounting:write');
+      allow delete: if hasPerm('accounting:write');
+    }
+
+    // ── Accounting Settings (singleton: settings/accounting) ─────────────────────
+
+    match /accounting_settings/{settingId} {
+      allow read: if hasPerm('accounting:read') || hasPerm('accounting:write');
+      allow create, update: if hasPerm('accounting:write');
+      allow delete: if false;
+    }
+
+    // ── Journal Entries ─────────────────────────────────────────────────────────
+
+    match /journal_entries/{entryId} {
+      allow read: if hasPerm('accounting:read');
+      allow create: if hasPerm('accounting:write');
+      allow update: if hasPerm('accounting:write');
+      allow delete: if false;
+    }
+
+    // ── Fiscal Periods ──────────────────────────────────────────────────────────
+
+    match /fiscal_periods/{periodId} {
+      allow read: if hasPerm('accounting:read');
+      allow create: if hasPerm('accounting:write');
+      allow update: if hasPerm('accounting:write');
+      allow delete: if false;
+    }
+
+    // ── Account Balances ────────────────────────────────────────────────────────
+
+    match /account_balances/{balanceId} {
+      allow read: if hasPerm('accounting:read');
+      allow create: if hasPerm('accounting:write');
+      allow update: if hasPerm('accounting:write');
+      allow delete: if false;
+    }
+
+    // ── Supplier Invoices ───────────────────────────────────────────────────────
+
+    match /supplier_invoices/{invoiceId} {
+      allow read: if hasPerm('accounting:read') || hasPerm('procurement:read');
+      allow create: if hasPerm('accounting:write') || hasPerm('procurement:write');
+      allow update: if hasPerm('accounting:write') || hasPerm('procurement:write');
+      allow delete: if false;
+    }
+
+    // ── Customer Invoices ───────────────────────────────────────────────────────
+
+    match /customer_invoices/{invoiceId} {
+      allow read: if hasPerm('accounting:read') || hasPerm('sales:read');
+      allow create: if hasPerm('accounting:write') || hasPerm('sales:write');
+      allow update: if hasPerm('accounting:write') || hasPerm('sales:write');
+      allow delete: if false;
+    }
+
+    // ── Payments ────────────────────────────────────────────────────────────────
+
+    match /payments/{paymentId} {
+      allow read: if hasPerm('accounting:read') || hasPerm('sales:read') || hasPerm('procurement:read');
+      allow create: if hasPerm('accounting:write') || hasPerm('sales:write') || hasPerm('procurement:write');
+      allow update: if hasPerm('accounting:write');
+      allow delete: if false;
+    }
+
+    // ── Depreciation Runs ───────────────────────────────────────────────────────
+
+    match /depreciation_runs/{runId} {
+      allow read: if hasPerm('accounting:read') || hasPerm('assets:read');
+      allow create: if hasPerm('accounting:write') || hasPerm('assets:write');
+      allow update: if hasPerm('accounting:write');
+      allow delete: if false;
+    }
+
     // ── Audit Logs (append-only, read with permission) ───────────────────────────
 
     match /audit_logs/{logId} {
