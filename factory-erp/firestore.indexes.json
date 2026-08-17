@@ -902,6 +902,14 @@
         { "fieldPath": "paymentDate", "order": "DESCENDING" }
       ]
     },
+    {
+      "collectionGroup": "payments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "direction", "order": "ASCENDING" },
+        { "fieldPath": "paymentDate", "order": "DESCENDING" }
+      ]
+    },
     // ── Depreciation Runs ───────────────────────────────────────
     {
       "collectionGroup": "depreciation_runs",
