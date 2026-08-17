@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import { useAuthStore } from '../../../stores/authStore';
 import {
   useCustomerInvoices,
@@ -46,13 +47,31 @@ const emptyDefaults: InvoiceFormData = {
   notes: '',
 };
 
-const invoiceFormSchema = {
-  parse: (data: InvoiceFormData) => {
-    if (!data.customerId) throw new Error('العميل مطلوب');
-    if (!data.lines.length) throw new Error('يجب إضافة صنف واحد على الأقل');
-    return data;
-  },
-};
+const invoiceFormSchema = z.object({
+  customerId: z.string().min(1, 'العميل مطلوب'),
+  invoiceDate: z.date(),
+  dueDate: z.date(),
+  currency: z.string().min(1),
+  exchangeRate: z.number().min(0),
+  paymentTerms: z.string().optional(),
+  deliveryId: z.string().optional(),
+  salesOrderId: z.string().optional(),
+  lines: z.array(z.object({
+    productId: z.string(),
+    productCode: z.string(),
+    productName: z.string(),
+    unit: z.string(),
+    quantity: z.number(),
+    unitPrice: z.number(),
+    totalPrice: z.number(),
+    taxAmount: z.number().optional(),
+    taxRate: z.number().optional(),
+    discountAmount: z.number().optional(),
+    discountRate: z.number().optional(),
+    description: z.string().optional(),
+  })).min(1, 'يجب إضافة صنف واحد على الأقل'),
+  notes: z.string().optional(),
+});
 
 const STATUS_LABELS: Record<CustomerInvoiceStatus, string> = {
   draft: 'مسودة',
@@ -89,7 +108,7 @@ export default function CustomerInvoicesPage() {
   const cancelMutation = useCancelCustomerInvoice();
 
   const form = useForm<InvoiceFormData>({
-    resolver: zodResolver(invoiceFormSchema as any),
+    resolver: zodResolver(invoiceFormSchema),
     defaultValues: emptyDefaults,
   });
 
