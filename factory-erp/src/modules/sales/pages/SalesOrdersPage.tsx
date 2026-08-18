@@ -8,6 +8,7 @@ import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { useAuthStore } from '../../../stores/authStore';
 import { exportToCsv } from '../../../lib/exportCsv';
 import type { SalesOrder } from '../../../types/firebase/sales_orders';
@@ -22,6 +23,7 @@ export default function SalesOrdersPage() {
   const canCancel = hasPermission('sales:write');
   const { customerName } = useReferenceData();
   const { toast } = useToast();
+  const fmtCurrency = useFormatCurrency();
 
   const [search, setSearch] = useState('');
   const [cancelTarget, setCancelTarget] = useState<SalesOrder | null>(null);
@@ -124,7 +126,7 @@ export default function SalesOrdersPage() {
                 <tr key={o.id} className="border-b hover:bg-muted/30">
                   <td className="px-4 py-2 font-medium">{o.soNumber}</td>
                   <td className="px-4 py-2">{customerName(o.customerId)}</td>
-                  <td className="px-4 py-2">{o.total.toLocaleString()} ر.س</td>
+                   <td className="px-4 py-2">{fmtCurrency(o.total)}</td>
                   <td className="px-4 py-2"><StatusBadge status={o.status} /></td>
                   <td className="px-4 py-2 text-muted-foreground">{o.orderedBy}</td>
                   <td className="px-4 py-2">

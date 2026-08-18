@@ -71,6 +71,10 @@ export default function AccountingSettingsPage() {
       defaultManufacturingOverheadAccountId: settings?.defaultManufacturingOverheadAccountId ?? '',
       defaultScrapAccountId: settings?.defaultScrapAccountId ?? '',
       defaultProductionVarianceAccountId: settings?.defaultProductionVarianceAccountId ?? '',
+      defaultAccumulatedDepreciationAccountId: settings?.defaultAccumulatedDepreciationAccountId ?? '',
+      defaultDepreciationExpenseAccountId: settings?.defaultDepreciationExpenseAccountId ?? '',
+      defaultDisposalGainLossAccountId: settings?.defaultDisposalGainLossAccountId ?? '',
+      defaultLaborClearingAccountId: settings?.defaultLaborClearingAccountId ?? '',
       autoPostEnabled: settings?.autoPostEnabled ?? true,
     }),
     [settings],
@@ -110,6 +114,10 @@ export default function AccountingSettingsPage() {
       if (data.defaultManufacturingOverheadAccountId) payload.defaultManufacturingOverheadAccountId = data.defaultManufacturingOverheadAccountId;
       if (data.defaultScrapAccountId) payload.defaultScrapAccountId = data.defaultScrapAccountId;
       if (data.defaultProductionVarianceAccountId) payload.defaultProductionVarianceAccountId = data.defaultProductionVarianceAccountId;
+      if (data.defaultAccumulatedDepreciationAccountId) payload.defaultAccumulatedDepreciationAccountId = data.defaultAccumulatedDepreciationAccountId;
+      if (data.defaultDepreciationExpenseAccountId) payload.defaultDepreciationExpenseAccountId = data.defaultDepreciationExpenseAccountId;
+      if (data.defaultDisposalGainLossAccountId) payload.defaultDisposalGainLossAccountId = data.defaultDisposalGainLossAccountId;
+      if (data.defaultLaborClearingAccountId) payload.defaultLaborClearingAccountId = data.defaultLaborClearingAccountId;
       if (user?.email) payload.updatedBy = user.email;
       await saveSettings.mutateAsync(payload as AccountingSettingsUpdate);
     } catch {
@@ -308,6 +316,14 @@ export default function AccountingSettingsPage() {
               </Field>
               <Field id="defaultManufacturingOverheadAccountId" label="حساب مصروفات التصنيع">
                 <select id="defaultManufacturingOverheadAccountId" className={inputCls} {...register('defaultManufacturingOverheadAccountId')}>
+                  <option value="">غير محدد</option>
+                  {accountOptions.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field id="defaultLaborClearingAccountId" label="حساب تسوية أجور التحويلات">
+                <select id="defaultLaborClearingAccountId" className={inputCls} {...register('defaultLaborClearingAccountId')}>
                   <option value="">غير محدد</option>
                   {accountOptions.map((o) => (
                     <option key={o.value} value={o.value}>{o.label}</option>

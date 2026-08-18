@@ -205,7 +205,8 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         await accountBalanceService.upsertBalances(
           period.id,
           existing.lines,
-          accounts
+          accounts,
+          ctx,
         );
       },
       audit: {
@@ -294,7 +295,8 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         await accountBalanceService.upsertBalances(
           reversalPeriod.id,
           reversingLines,
-          accounts
+          accounts,
+          ctx,
         );
 
         return { id: ref.id, ...docData } as JournalEntry;

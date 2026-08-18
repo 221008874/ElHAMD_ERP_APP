@@ -1,9 +1,11 @@
-import { where } from 'firebase/firestore';
+import { where, doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
+import { db } from '../lib/firebase';
 import type { AccountBalance } from '../types/firebase/account_balances';
 import type { Account } from '../types/firebase/accounts';
 import type { JournalLine } from '../types/firebase/journal_entries';
+import type { TransactionContext } from './TransactionContext';
 
 /**
  * Manages denormalized account balances per fiscal period.
@@ -28,16 +30,20 @@ export class AccountBalanceService extends BaseService<AccountBalance> {
 
   /**
    * Upsert balance records for all accounts affected by a journal entry.
-   * Called inside the same transaction as postEntry.
+   * When a TransactionContext is provided, all reads/writes go through
+   * the Firestore transaction for isolation. Without ctx, falls back to
+   * standalone operations (use only outside a transaction).
    *
    * @param periodId - the fiscal period ID
    * @param lines - the journal entry lines
    * @param accounts - the resolved Account objects (same order as unique accountIds)
+   * @param ctx - optional Firestore transaction context for atomic reads/writes
    */
   async upsertBalances(
     periodId: string,
     lines: JournalLine[],
-    accounts: (Account | null)[]
+    accounts: (Account | null)[],
+    ctx?: TransactionContext,
   ): Promise<void> {
     const accountMap = new Map<string, Account>();
     for (const acc of accounts) {
@@ -56,45 +62,81 @@ export class AccountBalanceService extends BaseService<AccountBalance> {
     // Upsert each balance
     for (const [accountId, agg] of aggMap) {
       const balanceId = `${accountId}_${periodId}`;
-      const existing = await this.getById(balanceId);
-
       const acc = accountMap.get(accountId);
       const accountCode = acc?.code ?? '';
       const accountName = acc?.name ?? '';
 
-      if (existing) {
-        // Update existing balance
-        const newPeriodDebit = existing.periodDebit + agg.debit;
-        const newPeriodCredit = existing.periodCredit + agg.credit;
-        const closingDebit = existing.openingDebit + newPeriodDebit;
-        const closingCredit = existing.openingCredit + newPeriodCredit;
-        const netBalance = closingDebit - closingCredit;
+      if (ctx) {
+        // Transactional path: use ctx.get / ctx.set / ctx.update
+        const balanceRef = doc(db, COLLECTIONS.ACCOUNT_BALANCES, balanceId);
+        const snapshot = await ctx.get(balanceRef);
+        const existing = snapshot.exists() ? snapshot.data() as AccountBalance : null;
 
-        await this.update(balanceId, {
-          periodDebit: newPeriodDebit,
-          periodCredit: newPeriodCredit,
-          closingDebit,
-          closingCredit,
-          netBalance,
-          balanceSide: netBalance >= 0 ? 'debit' : 'credit',
-        });
+        if (existing) {
+          const newPeriodDebit = existing.periodDebit + agg.debit;
+          const newPeriodCredit = existing.periodCredit + agg.credit;
+          const closingDebit = existing.openingDebit + newPeriodDebit;
+          const closingCredit = existing.openingCredit + newPeriodCredit;
+          const netBalance = closingDebit - closingCredit;
+          ctx.update(balanceRef, {
+            periodDebit: newPeriodDebit,
+            periodCredit: newPeriodCredit,
+            closingDebit,
+            closingCredit,
+            netBalance,
+            balanceSide: netBalance >= 0 ? 'debit' : 'credit',
+          });
+        } else {
+          ctx.set(balanceRef, {
+            id: balanceId,
+            accountId,
+            accountCode,
+            accountName,
+            periodId,
+            openingDebit: 0,
+            openingCredit: 0,
+            periodDebit: agg.debit,
+            periodCredit: agg.credit,
+            closingDebit: agg.debit,
+            closingCredit: agg.credit,
+            netBalance: agg.debit - agg.credit,
+            balanceSide: (agg.debit - agg.credit) >= 0 ? 'debit' : 'credit',
+          });
+        }
       } else {
-        // Create new balance record
-        await this.create({
-          id: balanceId,
-          accountId,
-          accountCode,
-          accountName,
-          periodId,
-          openingDebit: 0,
-          openingCredit: 0,
-          periodDebit: agg.debit,
-          periodCredit: agg.credit,
-          closingDebit: agg.debit,
-          closingCredit: agg.credit,
-          netBalance: agg.debit - agg.credit,
-          balanceSide: (agg.debit - agg.credit) >= 0 ? 'debit' : 'credit',
-        } as unknown as Partial<AccountBalance> & Record<string, unknown>);
+        // Non-transactional fallback (standalone operations)
+        const existing = await this.getById(balanceId);
+        if (existing) {
+          const newPeriodDebit = existing.periodDebit + agg.debit;
+          const newPeriodCredit = existing.periodCredit + agg.credit;
+          const closingDebit = existing.openingDebit + newPeriodDebit;
+          const closingCredit = existing.openingCredit + newPeriodCredit;
+          const netBalance = closingDebit - closingCredit;
+          await this.update(balanceId, {
+            periodDebit: newPeriodDebit,
+            periodCredit: newPeriodCredit,
+            closingDebit,
+            closingCredit,
+            netBalance,
+            balanceSide: netBalance >= 0 ? 'debit' : 'credit',
+          });
+        } else {
+          await this.create({
+            id: balanceId,
+            accountId,
+            accountCode,
+            accountName,
+            periodId,
+            openingDebit: 0,
+            openingCredit: 0,
+            periodDebit: agg.debit,
+            periodCredit: agg.credit,
+            closingDebit: agg.debit,
+            closingCredit: agg.credit,
+            netBalance: agg.debit - agg.credit,
+            balanceSide: (agg.debit - agg.credit) >= 0 ? 'debit' : 'credit',
+          } as unknown as Partial<AccountBalance> & Record<string, unknown>);
+        }
       }
     }
   }

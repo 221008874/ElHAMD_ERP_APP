@@ -13,6 +13,7 @@ import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { useAuthStore } from '../../../stores/authStore';
+import { useFormatCurrency, useCurrencySymbol } from '../../../hooks/useCurrencySymbol';
 import type { Quotation } from '../../../types/firebase/quotations';
 
 const emptyForm = () => ({
@@ -35,6 +36,8 @@ export default function QuotationsPage() {
   const convertToOrder = useConvertToOrder();
 
   const canWrite = hasPermission('sales:write');
+  const fmtCurrency = useFormatCurrency();
+  const currencySymbol = useCurrencySymbol();
 
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
@@ -190,7 +193,7 @@ export default function QuotationsPage() {
                 <tr key={q.id} className="border-b hover:bg-muted/30">
                   <td className="px-4 py-2 font-medium">{q.quoteNumber}</td>
                   <td className="px-4 py-2">{customerName(q.customerId)}</td>
-                  <td className="px-4 py-2">{q.total.toLocaleString()} ر.س</td>
+                   <td className="px-4 py-2">{fmtCurrency(q.total)}</td>
                   <td className="px-4 py-2"><StatusBadge status={q.status} /></td>
                   <td className="px-4 py-2 text-muted-foreground">
                     {q.validUntil?.toDate().toLocaleDateString('ar-EG') ?? '-'}
@@ -258,7 +261,7 @@ export default function QuotationsPage() {
             onChange={(e) => setForm({ ...form, quantity: e.target.value })}
           />
           <TextField
-            label="سعر الوحدة (ر.س)"
+            label={`سعر الوحدة (${currencySymbol})`}
             type="number"
             min="0"
             step="0.01"
@@ -268,7 +271,7 @@ export default function QuotationsPage() {
         </div>
         <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm">
           <span className="text-muted-foreground">الإجمالي: </span>
-          <span className="font-semibold">{subtotal.toLocaleString()} ر.س</span>
+          <span className="font-semibold">{fmtCurrency(subtotal)}</span>
         </div>
         <TextField
           label="صالح حتى"

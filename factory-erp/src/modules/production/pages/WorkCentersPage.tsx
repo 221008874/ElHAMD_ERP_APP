@@ -11,6 +11,7 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { nextCode } from '../../../lib/codeGenerator';
 import { useAuthStore } from '../../../stores/authStore';
+import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import type { WorkCenter } from '../../../types/firebase';
 
 const capacityUnitOptions = [
@@ -41,6 +42,7 @@ export default function WorkCentersPage() {
   const pageSize = 20;
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('production:write');
+  const fmtCurrency = useFormatCurrency();
 
   const { data: listData, isLoading, error, refetch } = useWorkCenterList({
     search: search || undefined,
@@ -94,7 +96,7 @@ export default function WorkCentersPage() {
     { accessorKey: 'code', header: 'الكود' },
     { accessorKey: 'name', header: 'الاسم' },
     { accessorKey: 'capacity', header: 'السعة', cell: ({ row }) => `${row.original.capacity} ${row.original.capacityUnit}` },
-    { accessorKey: 'costPerHour', header: 'التكلفة/ساعة', cell: ({ row }) => `$${row.original.costPerHour.toFixed(2)}` },
+    { accessorKey: 'costPerHour', header: 'التكلفة/ساعة', cell: ({ row }) => fmtCurrency(row.original.costPerHour) },
     { accessorKey: 'efficiency', header: 'الكفاءة', cell: ({ row }) => `${row.original.efficiency || 100}%` },
     { accessorKey: 'status', header: 'الحالة', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
   ], []);

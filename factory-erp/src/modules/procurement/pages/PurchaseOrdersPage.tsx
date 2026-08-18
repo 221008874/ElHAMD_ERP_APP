@@ -8,6 +8,7 @@ import { ActionsMenu } from '../../../components/data-table/ActionsMenu';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { PurchaseOrderForm } from '../components/PurchaseOrderForm';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import type { PurchaseOrder } from '../../../types/firebase/purchase_orders';
 import type { PurchaseOrderFormData } from '../../../schemas/purchaseOrderSchema';
@@ -19,6 +20,7 @@ export default function PurchaseOrdersPage() {
   const canWrite = hasPermission('procurement:write');
   const canApprove = hasPermission('procurement:approve');
   const { toast } = useToast();
+  const fmtCurrency = useFormatCurrency();
 
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -130,7 +132,7 @@ export default function PurchaseOrdersPage() {
     }),
     columnHelper.accessor('total', {
       header: 'الإجمالي',
-      cell: (info) => `$${info.getValue().toFixed(2)}`,
+      cell: (info) => fmtCurrency(info.getValue()),
     }),
     columnHelper.accessor('createdAt', {
       header: 'أنشئ في',

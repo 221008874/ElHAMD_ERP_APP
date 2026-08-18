@@ -70,6 +70,8 @@ class AccountingEventHandler {
         return this.paymentPayable(d, settings, resolveAccount);
       case 'PAYMENT_RECEIVABLE':
         return this.paymentReceivable(d, settings, resolveAccount);
+      case 'PAYMENT_REVERSAL':
+        return this.paymentReversal(d, settings, resolveAccount);
       case 'SALES_DELIVERY':
         return this.salesDelivery(d, settings, resolveAccount);
       case 'MATERIAL_ISSUE':
@@ -172,6 +174,32 @@ class AccountingEventHandler {
     return [
       { accountId, accountCode: cashAcc.code, accountName: cashAcc.name, debit: amount, credit: 0, description: `Payment from ${d.counterpartyName}` },
       { accountId: counterpartyAccountId, accountCode: arAcc.code, accountName: arAcc.name, debit: 0, credit: amount, description: `Payment from ${d.counterpartyName}` },
+    ];
+  }
+
+  // ── Payment Reversal: swaps debit/credit of the original payment ──
+  private async paymentReversal(d: Record<string, unknown>, _s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const accountId = d.accountId as string;
+    const counterpartyAccountId = d.counterpartyAccountId as string;
+    if (!accountId || !counterpartyAccountId) return null;
+
+    const cashAcc = await r(accountId);
+    const counterAcc = await r(counterpartyAccountId);
+    const amount = d.amount as number;
+    const direction = d.direction as string;
+    const counterpartyName = d.counterpartyName as string;
+
+    if (direction === 'payable') {
+      // Reversing a payable payment: original was Dr AP / Cr Cash → reversal is Dr Cash / Cr AP
+      return [
+        { accountId, accountCode: cashAcc.code, accountName: cashAcc.name, debit: amount, credit: 0, description: `Payment reversal to ${counterpartyName}` },
+        { accountId: counterpartyAccountId, accountCode: counterAcc.code, accountName: counterAcc.name, debit: 0, credit: amount, description: `Payment reversal to ${counterpartyName}` },
+      ];
+    }
+    // Reversing a receivable payment: original was Dr Cash / Cr AR → reversal is Dr AR / Cr Cash
+    return [
+      { accountId: counterpartyAccountId, accountCode: counterAcc.code, accountName: counterAcc.name, debit: amount, credit: 0, description: `Payment reversal from ${counterpartyName}` },
+      { accountId, accountCode: cashAcc.code, accountName: cashAcc.name, debit: 0, credit: amount, description: `Payment reversal from ${counterpartyName}` },
     ];
   }
 
@@ -308,11 +336,11 @@ class AccountingEventHandler {
   }
 
   // ── Asset Disposal: Dr Accum Dep + Dr Cash + Dr Loss / Cr Fixed Asset + Cr Gain ──
-  private async assetDisposal(d: Record<string, unknown>, _s: AccountingSettings, r: (id: string) => Promise<Account>) {
+  private async assetDisposal(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
     const linkedAccountId = d.linkedAccountId as string;
     const counterpartyAccountId = d.counterpartyAccountId as string;
-    const accumDepAccountId = d.accumDepAccountId as string;
-    const disposalAccountId = d.disposalAccountId as string;
+    const accumDepAccountId = (d.accumDepAccountId as string) || s.defaultAccumulatedDepreciationAccountId;
+    const disposalAccountId = (d.disposalAccountId as string) || s.defaultDisposalGainLossAccountId;
     if (!linkedAccountId || !counterpartyAccountId || !accumDepAccountId) return null;
 
     const fixedAcc = await r(linkedAccountId);
@@ -353,7 +381,7 @@ class AccountingEventHandler {
 
     const expAcc = await r(expenseId);
     const accumAcc = await r(accumId);
-    const amount = d.amount as number;
+    const amount = d.depreciationAmount as number;
     const assetTag = d.assetTag as string;
     const period = d.period as string;
 

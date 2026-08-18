@@ -3,12 +3,14 @@ import { useSalesDashboard } from '../hooks/useSales';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { useAuthStore } from '../../../stores/authStore';
+import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 
 export default function SalesDashboardPage() {
   const { hasPermission } = useAuthStore();
   const navigate = useNavigate();
   const { data: summary, isLoading } = useSalesDashboard();
   const canWrite = hasPermission('sales:write');
+  const fmtCurrency = useFormatCurrency();
 
   const cards = summary
     ? [
@@ -17,7 +19,7 @@ export default function SalesDashboardPage() {
         { label: 'أوامر قيد التنفيذ', value: summary.processingOrders, color: 'text-purple-600 dark:text-purple-400' },
         { label: 'أوامر مكتملة', value: summary.completedOrders, color: 'text-emerald-700 dark:text-emerald-400' },
         { label: 'توصيلات معلقة', value: summary.pendingDeliveries, color: 'text-cyan-600 dark:text-cyan-400' },
-        { label: 'إجمالي الإيرادات', value: `${summary.totalRevenue.toLocaleString()} ر.س`, color: 'text-emerald-700 dark:text-emerald-400' },
+        { label: 'إجمالي الإيرادات', value: fmtCurrency(summary.totalRevenue), color: 'text-emerald-700 dark:text-emerald-400' },
       ]
     : [];
 

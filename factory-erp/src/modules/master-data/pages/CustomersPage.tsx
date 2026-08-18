@@ -10,6 +10,7 @@ import {
   type SortingState,
 } from '@tanstack/react-table';
 import { useAuthStore } from '../../../stores/authStore';
+import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { useCustomerList, useCustomer, useCreateCustomer, useUpdateCustomer, useDeleteCustomer } from '../../../hooks/useCustomers';
 import { customerFormSchema, type CustomerFormData } from '../../../schemas/customerSchema';
 import { PageTemplate } from '../../../components/page/PageTemplate';
@@ -34,6 +35,7 @@ export default function CustomersPage() {
   const pageSize = 20;
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('customers:write');
+  const fmtCurrency = useFormatCurrency();
 
   const { data: listData, isLoading, error, refetch } = useCustomerList({
     search: search || undefined,
@@ -176,7 +178,7 @@ export default function CustomersPage() {
     { label: 'الهاتف', value: detailsCustomer.phone },
     { label: 'العنوان', value: formatAddress(detailsCustomer.address) },
     { label: 'الرقم الضريبي', value: detailsCustomer.taxId ?? '-' },
-    { label: 'حد الائتمان', value: detailsCustomer.creditLimit ? `$${detailsCustomer.creditLimit}` : '-' },
+    { label: 'حد الائتمان', value: detailsCustomer.creditLimit ? fmtCurrency(detailsCustomer.creditLimit) : '-' },
     { label: 'شروط الدفع', value: detailsCustomer.paymentTerms ?? '-' },
     { label: 'الحالة', value: <StatusBadge status={detailsCustomer.isActive ? 'active' : 'inactive'} /> },
   ] : [];

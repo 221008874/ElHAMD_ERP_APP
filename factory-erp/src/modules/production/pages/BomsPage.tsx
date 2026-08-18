@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useAuthStore } from '../../../stores/authStore';
+import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { useBomList, useCreateBom, useActivateBom, useArchiveBom } from '../hooks/useProduction';
 import { useProductList } from '../../../hooks/useProducts';
 import { PageTemplate } from '../../../components/page/PageTemplate';
@@ -15,6 +16,7 @@ const columnHelper = createColumnHelper<Bom>();
 export default function BomsPage() {
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('production:write');
+  const fmtCurrency = useFormatCurrency();
 
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -100,7 +102,7 @@ export default function BomsPage() {
     }),
     columnHelper.accessor('totalCost', {
       header: 'التكلفة الإجمالية',
-      cell: (info) => `$${info.getValue().toFixed(2)}`,
+      cell: (info) => fmtCurrency(info.getValue()),
     }),
     columnHelper.accessor('createdAt', {
       header: 'أنشئ في',

@@ -14,6 +14,7 @@ export const accountingSettingsSchema = z.object({
   defaultWorkInProgressAccountId: z.string().optional(),
   defaultFinishedGoodsAccountId: z.string().optional(),
   defaultManufacturingOverheadAccountId: z.string().optional(),
+  defaultLaborClearingAccountId: z.string().optional(),
   defaultScrapAccountId: z.string().optional(),
   defaultProductionVarianceAccountId: z.string().optional(),
   defaultAccumulatedDepreciationAccountId: z.string().optional(),
