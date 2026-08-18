@@ -316,10 +316,15 @@ export class AccountingSettingsService extends BaseService<AccountingSettings> {
 
   async saveSettings(data: AccountingSettingsUpdate): Promise<AccountingSettings> {
     const ctx = await AuthorizationService.resolveAuthContext().catch(() => null);
-    const update = {
+    const raw: Record<string, unknown> = {
       ...data,
       updatedBy: data.updatedBy ?? ctx?.userId ?? 'system',
-    } as AccountingSettingsUpdate & Record<string, unknown>;
+    };
+
+    // Firestore rejects undefined values — strip them
+    const update = Object.fromEntries(
+      Object.entries(raw).filter(([, v]) => v !== undefined),
+    ) as AccountingSettingsUpdate & Record<string, unknown>;
 
     const existing = await this.getById(ACCOUNTING_SETTINGS_ID);
     if (!existing) {

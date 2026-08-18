@@ -100,24 +100,24 @@ export default function AccountingSettingsPage() {
         currency: data.currency,
         fiscalYearStartMonth: data.fiscalYearStartMonth,
         autoPostEnabled: data.autoPostEnabled,
+        defaultCashAccountId: data.defaultCashAccountId || null,
+        defaultBankAccountId: data.defaultBankAccountId || null,
+        defaultReceivablesAccountId: data.defaultReceivablesAccountId || null,
+        defaultPayablesAccountId: data.defaultPayablesAccountId || null,
+        defaultInventoryAccountId: data.defaultInventoryAccountId || null,
+        defaultRetainedEarningsAccountId: data.defaultRetainedEarningsAccountId || null,
+        defaultRevenueAccountId: data.defaultRevenueAccountId || null,
+        defaultCostOfGoodsSoldAccountId: data.defaultCostOfGoodsSoldAccountId || null,
+        defaultWorkInProgressAccountId: data.defaultWorkInProgressAccountId || null,
+        defaultFinishedGoodsAccountId: data.defaultFinishedGoodsAccountId || null,
+        defaultManufacturingOverheadAccountId: data.defaultManufacturingOverheadAccountId || null,
+        defaultScrapAccountId: data.defaultScrapAccountId || null,
+        defaultProductionVarianceAccountId: data.defaultProductionVarianceAccountId || null,
+        defaultAccumulatedDepreciationAccountId: data.defaultAccumulatedDepreciationAccountId || null,
+        defaultDepreciationExpenseAccountId: data.defaultDepreciationExpenseAccountId || null,
+        defaultDisposalGainLossAccountId: data.defaultDisposalGainLossAccountId || null,
+        defaultLaborClearingAccountId: data.defaultLaborClearingAccountId || null,
       };
-      if (data.defaultCashAccountId) payload.defaultCashAccountId = data.defaultCashAccountId;
-      if (data.defaultBankAccountId) payload.defaultBankAccountId = data.defaultBankAccountId;
-      if (data.defaultReceivablesAccountId) payload.defaultReceivablesAccountId = data.defaultReceivablesAccountId;
-      if (data.defaultPayablesAccountId) payload.defaultPayablesAccountId = data.defaultPayablesAccountId;
-      if (data.defaultInventoryAccountId) payload.defaultInventoryAccountId = data.defaultInventoryAccountId;
-      if (data.defaultRetainedEarningsAccountId) payload.defaultRetainedEarningsAccountId = data.defaultRetainedEarningsAccountId;
-      if (data.defaultRevenueAccountId) payload.defaultRevenueAccountId = data.defaultRevenueAccountId;
-      if (data.defaultCostOfGoodsSoldAccountId) payload.defaultCostOfGoodsSoldAccountId = data.defaultCostOfGoodsSoldAccountId;
-      if (data.defaultWorkInProgressAccountId) payload.defaultWorkInProgressAccountId = data.defaultWorkInProgressAccountId;
-      if (data.defaultFinishedGoodsAccountId) payload.defaultFinishedGoodsAccountId = data.defaultFinishedGoodsAccountId;
-      if (data.defaultManufacturingOverheadAccountId) payload.defaultManufacturingOverheadAccountId = data.defaultManufacturingOverheadAccountId;
-      if (data.defaultScrapAccountId) payload.defaultScrapAccountId = data.defaultScrapAccountId;
-      if (data.defaultProductionVarianceAccountId) payload.defaultProductionVarianceAccountId = data.defaultProductionVarianceAccountId;
-      if (data.defaultAccumulatedDepreciationAccountId) payload.defaultAccumulatedDepreciationAccountId = data.defaultAccumulatedDepreciationAccountId;
-      if (data.defaultDepreciationExpenseAccountId) payload.defaultDepreciationExpenseAccountId = data.defaultDepreciationExpenseAccountId;
-      if (data.defaultDisposalGainLossAccountId) payload.defaultDisposalGainLossAccountId = data.defaultDisposalGainLossAccountId;
-      if (data.defaultLaborClearingAccountId) payload.defaultLaborClearingAccountId = data.defaultLaborClearingAccountId;
       if (user?.email) payload.updatedBy = user.email;
       await saveSettings.mutateAsync(payload as AccountingSettingsUpdate);
     } catch {

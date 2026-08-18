@@ -29,10 +29,15 @@ export class SettingsService extends BaseService<GeneralSettings> {
    */
   async saveGeneralSettings(data: GeneralSettingsUpdate): Promise<GeneralSettings> {
     const ctx = await AuthorizationService.resolveAuthContext().catch(() => null);
-    const update = {
+    const raw: Record<string, unknown> = {
       ...data,
       updatedBy: data.updatedBy ?? ctx?.userId ?? 'system',
-    } as GeneralSettingsUpdate & Record<string, unknown>;
+    };
+
+    // Firestore rejects undefined values — strip them
+    const update = Object.fromEntries(
+      Object.entries(raw).filter(([, v]) => v !== undefined),
+    ) as GeneralSettingsUpdate & Record<string, unknown>;
 
     const existing = await this.getById(GENERAL_DOC_ID);
     if (!existing) {
