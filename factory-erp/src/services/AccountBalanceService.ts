@@ -1,11 +1,11 @@
-import { where, doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
+import { where, doc } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
 import { db } from '../lib/firebase';
 import type { AccountBalance } from '../types/firebase/account_balances';
 import type { Account } from '../types/firebase/accounts';
 import type { JournalLine } from '../types/firebase/journal_entries';
-import type { TransactionContext } from './TransactionContext';
+import type { TransactionContext, BatchContext } from './TransactionContext';
 
 /**
  * Manages denormalized account balances per fiscal period.
@@ -43,7 +43,7 @@ export class AccountBalanceService extends BaseService<AccountBalance> {
     periodId: string,
     lines: JournalLine[],
     accounts: (Account | null)[],
-    ctx?: TransactionContext,
+    ctx?: TransactionContext | BatchContext,
   ): Promise<void> {
     const accountMap = new Map<string, Account>();
     for (const acc of accounts) {
@@ -66,7 +66,7 @@ export class AccountBalanceService extends BaseService<AccountBalance> {
       const accountCode = acc?.code ?? '';
       const accountName = acc?.name ?? '';
 
-      if (ctx) {
+      if (ctx && 'get' in ctx) {
         // Transactional path: use ctx.get / ctx.set / ctx.update
         const balanceRef = doc(db, COLLECTIONS.ACCOUNT_BALANCES, balanceId);
         const snapshot = await ctx.get(balanceRef);
