@@ -100,6 +100,8 @@ export const ar = {
     supplierInvoices: 'فواتير الموردين',
     payments: 'المدفوعات',
     customerInvoices: 'فواتير العملاء',
+    accountingReports: 'التقارير المحاسبية',
+    fiscalPeriods: 'الفترات المحاسبية',
   },
 
   // Common

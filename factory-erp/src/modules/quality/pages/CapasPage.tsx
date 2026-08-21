@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Timestamp } from 'firebase/firestore';
 import { useCapaList, useCreateCapa, useCompleteCapaAction, useVerifyCapa, useUpdateCapaStatus } from '../hooks/useQuality';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
@@ -43,17 +44,24 @@ const verificationOptions = [
 export default function CapasPage() {
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('quality:write');
+  const [searchParams] = useSearchParams();
   const [statusFilter, setStatusFilter] = useState('');
   const [formOpen, setFormOpen] = useState('');
   const [form, setForm] = useState(() => {
     const now = Date.now();
+    const ncrId = searchParams.get('ncrId') ?? '';
+    const ncrNumber = searchParams.get('ncrNumber') ?? '';
     return {
-      title: '',
+      title: ncrId ? `CAPA لـ ${ncrNumber}` : '',
       description: '',
       capaType: 'corrective' as CapaType,
-      source: 'ncr' as Capa['source'],
-      rootCause: '',
-      rootCauseCategory: 'process',
+      source: (ncrId ? 'ncr' : 'ncr') as Capa['source'],
+      ncrId,
+      ncrNumber,
+      productId: searchParams.get('productId') ?? '',
+      productName: searchParams.get('productName') ?? '',
+      rootCause: searchParams.get('rootCause') ?? '',
+      rootCauseCategory: searchParams.get('rootCauseCategory') ?? 'process',
       assignedTo: '',
       assignedToName: '',
       targetDate: new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
@@ -85,6 +93,8 @@ export default function CapasPage() {
         description: form.description,
         capaType: form.capaType,
         source: form.source,
+        ncrId: form.ncrId || undefined,
+        ncrNumber: form.ncrNumber || undefined,
         rootCause: form.rootCause || undefined,
         rootCauseCategory: form.rootCauseCategory as Capa['rootCauseCategory'],
         actions: [
@@ -103,7 +113,7 @@ export default function CapasPage() {
       });
       setFormOpen('');
       setForm({
-        title: '', description: '', capaType: 'corrective', source: 'ncr', rootCause: '', rootCauseCategory: 'process',
+        title: '', description: '', capaType: 'corrective', source: 'ncr', ncrId: '', ncrNumber: '', productId: '', productName: '', rootCause: '', rootCauseCategory: 'process',
         assignedTo: '', assignedToName: '', targetDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
         priority: 'medium', verificationCriteria: '', actionDescription: '', actionResponsible: '',
         actionDueDate: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
@@ -163,6 +173,9 @@ export default function CapasPage() {
                       <StatusBadge status={capa.status} />
                       <StatusBadge status={capa.priority} />
                       <StatusBadge status={capa.capaType} />
+                      {capa.ncrNumber && (
+                        <Link to="/quality/ncrs" className="text-xs text-primary hover:underline">NCR: {capa.ncrNumber}</Link>
+                      )}
                       {isOverdue(capa) && (
                         <span className="rounded bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-900 dark:text-red-300">
                           متأخر
@@ -171,6 +184,12 @@ export default function CapasPage() {
                     </div>
                     <p className="mt-1 text-sm font-medium">{capa.title}</p>
                     <p className="mt-0.5 text-xs text-muted-foreground line-clamp-2">{capa.description}</p>
+
+                    {capa.productId && capa.productName && (
+                      <p className="mt-1 text-xs">
+                        <Link to={`/inventory/stock-levels?productId=${capa.productId}`} className="text-primary hover:underline">{capa.productName}</Link>
+                      </p>
+                    )}
 
                     {capa.rootCause && (
                       <p className="mt-2 text-xs"><span className="font-medium">السبب الجذري:</span> {capa.rootCause}</p>

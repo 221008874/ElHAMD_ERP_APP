@@ -274,6 +274,15 @@ describe('SalesService', () => {
   });
 
   describe('completeDelivery', () => {
+    beforeEach(() => {
+      mockStore.data[COLLECTIONS.CUSTOMERS] = {
+        'cust-1': {
+          id: 'cust-1', name: 'Test Customer', code: 'CUST-001',
+          status: 'active', createdAt: mockTimestamp, updatedAt: mockTimestamp,
+        },
+      };
+    });
+
     it('should complete a delivery with stock decrement and atomic audit', async () => {
       const stockCol = COLLECTIONS.STOCK_LEVELS;
       mockStore.data[stockCol] = {};

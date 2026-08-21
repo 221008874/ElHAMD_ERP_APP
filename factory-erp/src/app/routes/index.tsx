@@ -59,7 +59,10 @@ const AccountingSettingsPage = lazy(() => import('../../modules/accounting/pages
 const SupplierInvoicesPage = lazy(() => import('../../modules/accounting/pages/SupplierInvoicesPage'));
 const PaymentsPage = lazy(() => import('../../modules/accounting/pages/PaymentsPage'));
 const JournalEntriesPage = lazy(() => import('../../modules/accounting/pages/JournalEntriesPage'));
+const JournalEntryDetailPage = lazy(() => import('../../modules/accounting/pages/JournalEntryDetailPage'));
+const FiscalPeriodsPage = lazy(() => import('../../modules/accounting/pages/FiscalPeriodsPage'));
 const CustomerInvoicesPage = lazy(() => import('../../modules/accounting/pages/CustomerInvoicesPage'));
+const AccountingReportsPage = lazy(() => import('../../modules/accounting/pages/AccountingReportsPage'));
 const DepreciationSchedulePage = lazy(() => import('../../modules/assets/pages/DepreciationSchedulePage'));
 const DocumentsPage = lazy(() => import('../../modules/documents/pages/DocumentsPage'));
 const UsersPage = lazy(() => import('../../modules/admin/pages/UsersPage'));
@@ -229,11 +232,14 @@ export const router = createBrowserRouter([
         children: [
           { index: true, element: <Navigate to="/accounting/chart-of-accounts" replace /> },
           { path: 'chart-of-accounts', element: <ChartOfAccountsPage /> },
+          { path: 'fiscal-periods', element: <FiscalPeriodsPage /> },
           { path: 'settings', element: <AccountingSettingsPage /> },
           { path: 'supplier-invoices', element: <ProtectedRouteConfig requiredPermissions={['procurement:read']}><SupplierInvoicesPage /></ProtectedRouteConfig> },
           { path: 'payments', element: <ProtectedRouteConfig requiredPermissions={['procurement:write', 'sales:write']} requireAll={false}><PaymentsPage /></ProtectedRouteConfig> },
           { path: 'journal-entries', element: <JournalEntriesPage /> },
+          { path: 'journal-entries/:id', element: <JournalEntryDetailPage /> },
           { path: 'customer-invoices', element: <ProtectedRouteConfig requiredPermissions={['sales:write']}><CustomerInvoicesPage /></ProtectedRouteConfig> },
+          { path: 'reports', element: <AccountingReportsPage /> },
         ],
       },
       { path: 'user-manual', element: <UserManualPage /> },

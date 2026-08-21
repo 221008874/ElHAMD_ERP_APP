@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
-import { usePurchaseOrderList, useCreatePurchaseOrder, useApprovePurchaseOrder, useSendPurchaseOrder, useCancelPurchaseOrder } from '../hooks/useProcurement';
+import { usePurchaseOrderList, useCreatePurchaseOrder, useApprovePurchaseOrder, useSendPurchaseOrder, useCancelPurchaseOrder, useGoodsReceiptList } from '../hooks/useProcurement';
 import { useSupplierList } from '../../../hooks/useSuppliers';
 import { useProductList } from '../../../hooks/useProducts';
 import { PageTemplate } from '../../../components/page/PageTemplate';
@@ -21,6 +22,7 @@ export default function PurchaseOrdersPage() {
   const canApprove = hasPermission('procurement:approve');
   const { toast } = useToast();
   const fmtCurrency = useFormatCurrency();
+  const navigate = useNavigate();
 
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -36,6 +38,7 @@ export default function PurchaseOrdersPage() {
   const { data: listData, isLoading, error, refetch } = usePurchaseOrderList({ cursor, pageSize: 20, status: statusFilter || undefined, search: search || undefined });
   const { data: suppliersData } = useSupplierList({ pageSize: 200 });
   const { data: productsData } = useProductList({ pageSize: 500 });
+  const { data: grData } = useGoodsReceiptList({ pageSize: 200 });
 
   const supplierOptions = (suppliersData?.data ?? []).map((s) => ({
     value: s.id,
@@ -46,6 +49,20 @@ export default function PurchaseOrdersPage() {
     value: p.id,
     label: `${p.name} (${p.code})`,
   }));
+
+  const supplierMap = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const s of suppliersData?.data ?? []) m.set(s.id, `${s.name} (${s.code})`);
+    return m;
+  }, [suppliersData?.data]);
+
+  const grCountByPO = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const gr of grData?.data ?? []) {
+      m.set(gr.purchaseOrderId, (m.get(gr.purchaseOrderId) ?? 0) + 1);
+    }
+    return m;
+  }, [grData?.data]);
 
   const createMutation = useCreatePurchaseOrder();
   const approveMutation = useApprovePurchaseOrder();
@@ -125,7 +142,34 @@ export default function PurchaseOrdersPage() {
 
   const columns = [
     columnHelper.accessor('poNumber', { header: 'رقم الأمر', enableSorting: true }),
-    columnHelper.accessor('supplierId', { header: 'المورد' }),
+    columnHelper.accessor('supplierId', {
+      header: 'المورد',
+      cell: (info) => {
+        const id = info.getValue();
+        const name = supplierMap.get(id) ?? id;
+        return <Link to="/master-data/suppliers" className="text-primary hover:underline text-xs">{name}</Link>;
+      },
+    }),
+    columnHelper.accessor('requisitionId', {
+      header: 'طلب الشراء',
+      cell: (info) => {
+        const id = info.getValue();
+        if (!id) return <span className="text-xs text-muted-foreground">-</span>;
+        return <Link to="/procurement/requisitions" className="text-primary hover:underline text-xs">عرض الطلب</Link>;
+      },
+    }),
+    columnHelper.display({
+      id: 'grCount',
+      header: 'استلامات',
+      cell: (info) => {
+        const count = grCountByPO.get(info.row.original.id) ?? 0;
+        return count > 0 ? (
+          <Link to="/procurement/goods-receipts" className="text-xs text-primary hover:underline">{count}</Link>
+        ) : (
+          <span className="text-xs text-muted-foreground">-</span>
+        );
+      },
+    }),
     columnHelper.accessor('status', {
       header: 'الحالة',
       cell: (info) => <StatusBadge status={info.getValue()} />,
@@ -155,6 +199,9 @@ export default function PurchaseOrdersPage() {
         if (row.status === 'approved' && canWrite) {
           items.push({ label: 'إرسال', onClick: () => setSendId(row.id) });
           items.push({ label: 'إلغاء', onClick: () => setCancelId(row.id), variant: 'destructive' });
+        }
+        if (row.status === 'sent' && canWrite) {
+          items.push({ label: 'إنشاء استلام', onClick: () => navigate(`/procurement/goods-receipts?purchaseOrderId=${row.id}`) });
         }
         if (items.length === 0) return <span className="text-xs text-muted-foreground">-</span>;
         return <ActionsMenu items={items} />;

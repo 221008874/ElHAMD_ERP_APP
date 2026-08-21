@@ -640,7 +640,7 @@ describe('Phase E — Financial-Flow Verification', () => {
         description: 'Monthly depreciation',
         entryDate: new Date('2026-06-30'),
         data: {
-          amount: 2000,
+          depreciationAmount: 2000,
           assetTag: 'CNC-001',
           period: '2026-06',
         },
@@ -984,6 +984,274 @@ describe('Phase E — Financial-Flow Verification', () => {
       });
 
       expect(getJournalEntries().length).toBe(0);
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────
+  // FLOW 8: PAYMENT_PAYABLE
+  // ───────────────────────────────────────────────────────────
+
+  describe('Flow 8 — Payment Payable (PAYMENT_PAYABLE)', () => {
+    it('open period → Dr AP / Cr Cash with balanced JE + balance update', async () => {
+      await handler.emit({
+        eventType: 'PAYMENT_PAYABLE',
+        sourceDocumentId: 'pay-001',
+        sourceModule: 'procurement',
+        description: 'Payment to Al-Rashid Trading',
+        entryDate: new Date('2026-06-15'),
+        data: {
+          accountId: 'acc-cash',
+          counterpartyAccountId: 'acc-ap',
+          amount: 5000,
+          counterpartyName: 'Al-Rashid Trading',
+        },
+      });
+
+      const entries = getJournalEntries();
+      expect(entries.length).toBe(1);
+
+      const je = entries[0];
+      expect(je.status).toBe('posted');
+      expect(je.sourceModule).toBe('procurement');
+      expect(je.sourceDocumentId).toBe('pay-001');
+
+      const lines = je.lines as any[];
+      expect(lines.length).toBe(2);
+
+      const totalDebit = lines.reduce((s: number, l: any) => s + l.debit, 0);
+      const totalCredit = lines.reduce((s: number, l: any) => s + l.credit, 0);
+      expect(totalDebit).toBeCloseTo(totalCredit);
+      expect(totalDebit).toBe(5000);
+
+      // Dr AP / Cr Cash
+      const apLine = lines.find((l: any) => l.accountId === 'acc-ap');
+      const cashLine = lines.find((l: any) => l.accountId === 'acc-cash');
+      expect(apLine).toBeDefined();
+      expect(apLine.debit).toBe(5000);
+      expect(apLine.credit).toBe(0);
+      expect(cashLine).toBeDefined();
+      expect(cashLine.debit).toBe(0);
+      expect(cashLine.credit).toBe(5000);
+
+      // Balance updated
+      const balances = getAccountBalances();
+      const apBal = balances.find((b: any) => b.accountId === 'acc-ap');
+      const cashBal = balances.find((b: any) => b.accountId === 'acc-cash');
+      expect(apBal).toBeDefined();
+      expect(apBal!.periodDebit).toBe(5000);
+      expect(cashBal).toBeDefined();
+      expect(cashBal!.periodCredit).toBe(5000);
+    });
+
+    it('missing accountId → returns null', async () => {
+      const result = await handler.emit({
+        eventType: 'PAYMENT_PAYABLE',
+        sourceDocumentId: 'pay-002',
+        sourceModule: 'procurement',
+        description: 'Missing account',
+        entryDate: new Date('2026-06-15'),
+        data: {
+          counterpartyAccountId: 'acc-ap',
+          amount: 1000,
+          counterpartyName: 'Test',
+        },
+      });
+      expect(result).toBeNull();
+    });
+
+    it('closed period → rejected (no posted JE)', async () => {
+      seedFiscalPeriod('fp-1', 'closed');
+
+      await handler.emit({
+        eventType: 'PAYMENT_PAYABLE',
+        sourceDocumentId: 'pay-003',
+        sourceModule: 'procurement',
+        description: 'Closed period payment',
+        entryDate: new Date('2026-06-15'),
+        data: {
+          accountId: 'acc-cash',
+          counterpartyAccountId: 'acc-ap',
+          amount: 1000,
+          counterpartyName: 'Test',
+        },
+      });
+
+      const posted = getJournalEntries().filter((e: any) => e.status === 'posted');
+      expect(posted.length).toBe(0);
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────
+  // FLOW 9: PAYMENT_RECEIVABLE
+  // ───────────────────────────────────────────────────────────
+
+  describe('Flow 9 — Payment Receivable (PAYMENT_RECEIVABLE)', () => {
+    it('open period → Dr Cash / Cr AR with balanced JE + balance update', async () => {
+      await handler.emit({
+        eventType: 'PAYMENT_RECEIVABLE',
+        sourceDocumentId: 'pay-recv-001',
+        sourceModule: 'sales',
+        description: 'Payment from Customer A',
+        entryDate: new Date('2026-06-15'),
+        data: {
+          accountId: 'acc-cash',
+          counterpartyAccountId: 'acc-ar',
+          amount: 3000,
+          counterpartyName: 'Customer A',
+        },
+      });
+
+      const entries = getJournalEntries();
+      expect(entries.length).toBe(1);
+
+      const je = entries[0];
+      expect(je.status).toBe('posted');
+      expect(je.sourceModule).toBe('sales');
+      expect(je.sourceDocumentId).toBe('pay-recv-001');
+
+      const lines = je.lines as any[];
+      expect(lines.length).toBe(2);
+
+      const totalDebit = lines.reduce((s: number, l: any) => s + l.debit, 0);
+      const totalCredit = lines.reduce((s: number, l: any) => s + l.credit, 0);
+      expect(totalDebit).toBeCloseTo(totalCredit);
+      expect(totalDebit).toBe(3000);
+
+      // Dr Cash / Cr AR
+      const cashLine = lines.find((l: any) => l.accountId === 'acc-cash');
+      const arLine = lines.find((l: any) => l.accountId === 'acc-ar');
+      expect(cashLine).toBeDefined();
+      expect(cashLine.debit).toBe(3000);
+      expect(cashLine.credit).toBe(0);
+      expect(arLine).toBeDefined();
+      expect(arLine.debit).toBe(0);
+      expect(arLine.credit).toBe(3000);
+
+      // Balance updated
+      const balances = getAccountBalances();
+      const cashBal = balances.find((b: any) => b.accountId === 'acc-cash');
+      const arBal = balances.find((b: any) => b.accountId === 'acc-ar');
+      expect(cashBal).toBeDefined();
+      expect(cashBal!.periodDebit).toBe(3000);
+      expect(arBal).toBeDefined();
+      expect(arBal!.periodCredit).toBe(3000);
+    });
+
+    it('missing counterpartyAccountId → returns null', async () => {
+      const result = await handler.emit({
+        eventType: 'PAYMENT_RECEIVABLE',
+        sourceDocumentId: 'pay-recv-002',
+        sourceModule: 'sales',
+        description: 'Missing AR account',
+        entryDate: new Date('2026-06-15'),
+        data: {
+          accountId: 'acc-cash',
+          amount: 1000,
+          counterpartyName: 'Test',
+        },
+      });
+      expect(result).toBeNull();
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────
+  // FLOW 10: PAYMENT_REVERSAL
+  // ───────────────────────────────────────────────────────────
+
+  describe('Flow 10 — Payment Reversal (PAYMENT_REVERSAL)', () => {
+    it('reversing payable → Dr Cash / Cr AP (swapped from original)', async () => {
+      await handler.emit({
+        eventType: 'PAYMENT_REVERSAL',
+        sourceDocumentId: 'pay-rev-001',
+        sourceModule: 'procurement',
+        description: 'Reversal of payment to supplier',
+        entryDate: new Date('2026-06-20'),
+        data: {
+          accountId: 'acc-cash',
+          counterpartyAccountId: 'acc-ap',
+          amount: 5000,
+          direction: 'payable',
+          counterpartyName: 'Al-Rashid Trading',
+        },
+      });
+
+      const entries = getJournalEntries();
+      expect(entries.length).toBe(1);
+
+      const je = entries[0];
+      expect(je.status).toBe('posted');
+
+      const lines = je.lines as any[];
+      const totalDebit = lines.reduce((s: number, l: any) => s + l.debit, 0);
+      const totalCredit = lines.reduce((s: number, l: any) => s + l.credit, 0);
+      expect(totalDebit).toBeCloseTo(totalCredit);
+      expect(totalDebit).toBe(5000);
+
+      // Reversal of payable: Dr Cash / Cr AP
+      const cashLine = lines.find((l: any) => l.accountId === 'acc-cash');
+      const apLine = lines.find((l: any) => l.accountId === 'acc-ap');
+      expect(cashLine.debit).toBe(5000);
+      expect(cashLine.credit).toBe(0);
+      expect(apLine.debit).toBe(0);
+      expect(apLine.credit).toBe(5000);
+    });
+
+    it('reversing receivable → Dr AR / Cr Cash (swapped from original)', async () => {
+      await handler.emit({
+        eventType: 'PAYMENT_REVERSAL',
+        sourceDocumentId: 'pay-rev-002',
+        sourceModule: 'sales',
+        description: 'Reversal of payment from customer',
+        entryDate: new Date('2026-06-20'),
+        data: {
+          accountId: 'acc-cash',
+          counterpartyAccountId: 'acc-ar',
+          amount: 3000,
+          direction: 'receivable',
+          counterpartyName: 'Customer A',
+        },
+      });
+
+      const entries = getJournalEntries();
+      expect(entries.length).toBe(1);
+
+      const lines = entries[0].lines as any[];
+      const totalDebit = lines.reduce((s: number, l: any) => s + l.debit, 0);
+      const totalCredit = lines.reduce((s: number, l: any) => s + l.credit, 0);
+      expect(totalDebit).toBeCloseTo(totalCredit);
+      expect(totalDebit).toBe(3000);
+
+      // Reversal of receivable: Dr AR / Cr Cash
+      const arLine = lines.find((l: any) => l.accountId === 'acc-ar');
+      const cashLine = lines.find((l: any) => l.accountId === 'acc-cash');
+      expect(arLine.debit).toBe(3000);
+      expect(arLine.credit).toBe(0);
+      expect(cashLine.debit).toBe(0);
+      expect(cashLine.credit).toBe(3000);
+    });
+
+    it('missing direction → uses receivable path (default)', async () => {
+      await handler.emit({
+        eventType: 'PAYMENT_REVERSAL',
+        sourceDocumentId: 'pay-rev-003',
+        sourceModule: 'sales',
+        description: 'No direction',
+        entryDate: new Date('2026-06-20'),
+        data: {
+          accountId: 'acc-cash',
+          counterpartyAccountId: 'acc-ar',
+          amount: 1000,
+          counterpartyName: 'Test',
+        },
+      });
+
+      const entries = getJournalEntries();
+      expect(entries.length).toBe(1);
+      const lines = entries[0].lines as any[];
+      expect(lines.length).toBe(2);
+
+      const totalDebit = lines.reduce((s: number, l: any) => s + l.debit, 0);
+      expect(totalDebit).toBe(1000);
     });
   });
 

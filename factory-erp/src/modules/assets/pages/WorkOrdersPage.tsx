@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useWorkOrderList, useCreateWorkOrder, useStartWorkOrder, useCompleteWorkOrder, useCancelWorkOrder } from '../hooks/useMaintenance';
 import { useSparePartList, useRecordSparePartUsage } from '../hooks/useAsset';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
@@ -163,6 +164,7 @@ export default function WorkOrdersPage() {
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">الأصل</th>
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">المجدول</th>
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">المسؤول</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">قطع الغيار</th>
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">الإجراءات</th>
                 </tr>
@@ -177,6 +179,25 @@ export default function WorkOrdersPage() {
                     <td className="px-4 py-2">{wo.assetName}</td>
                     <td className="px-4 py-2">{new Date(wo.scheduledDate.seconds * 1000).toLocaleDateString()}</td>
                     <td className="px-4 py-2">{wo.assignedToName || '-'}</td>
+                    <td className="px-4 py-2">
+                      {wo.partsUsed && wo.partsUsed.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {wo.partsUsed.map((p) => (
+                            <Link
+                              key={p.sparePartId}
+                              to="/assets/spare-parts"
+                              className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-300 dark:hover:bg-blue-900"
+                              title={`${p.sparePartName} (${p.sparePartCode}) — ${p.quantity}`}
+                            >
+                              {p.sparePartName}
+                              <span className="text-blue-500 dark:text-blue-400">×{p.quantity}</span>
+                            </Link>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </td>
                     <td className="px-4 py-2"><StatusBadge status={wo.status} /></td>
                     <td className="px-4 py-2">
                       {canWrite && (

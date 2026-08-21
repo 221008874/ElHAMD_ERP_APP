@@ -114,11 +114,13 @@ const navItems: NavItem[] = [
     permission: 'accounting:read',
     children: [
       { labelKey: 'sidebar.chartOfAccounts', to: '/accounting/chart-of-accounts' },
+      { labelKey: 'sidebar.fiscalPeriods', to: '/accounting/fiscal-periods' },
       { labelKey: 'sidebar.accountingSettings', to: '/accounting/settings' },
       { labelKey: 'sidebar.supplierInvoices', to: '/accounting/supplier-invoices', permission: 'procurement:read' },
       { labelKey: 'sidebar.payments', to: '/accounting/payments' },
       { labelKey: 'sidebar.journalEntries', to: '/accounting/journal-entries' },
       { labelKey: 'sidebar.customerInvoices', to: '/accounting/customer-invoices', permission: 'sales:write' },
+      { labelKey: 'sidebar.accountingReports', to: '/accounting/reports' },
     ],
   },
   {

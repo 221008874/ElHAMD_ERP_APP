@@ -426,6 +426,15 @@ describe('ProcurementService', () => {
   });
 
   describe('Goods Receipt Workflow with Inventory Integration', () => {
+    beforeEach(() => {
+      mockStore.data[COLLECTIONS.SUPPLIERS] = {
+        'supplier-1': {
+          id: 'supplier-1', name: 'Test Supplier', code: 'SUP-001',
+          status: 'active', createdAt: mockTimestamp, updatedAt: mockTimestamp,
+        },
+      };
+    });
+
     it('should create a goods receipt in draft', async () => {
       const po = await service.createPurchaseOrder({
         supplierId: 'supplier-1',

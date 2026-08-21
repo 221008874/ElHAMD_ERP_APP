@@ -1,0 +1,16 @@
+export type AccountingSubTab = 'general-ledger' | 'trial-balance' | 'income-statement' | 'balance-sheet' | 'cash-flow' | 'ar-aging' | 'ap-aging' | 'inventory-valuation';
+
+export const ACCOUNTING_SUB_TABS: { key: AccountingSubTab; label: string }[] = [
+  { key: 'general-ledger', label: 'دفتر الأستاذ العام' },
+  { key: 'trial-balance', label: 'ميزان المراجعة' },
+  { key: 'income-statement', label: 'قائمة الدخل' },
+  { key: 'balance-sheet', label: 'الميزانية العمومية' },
+  { key: 'cash-flow', label: 'التدفقات النقدية' },
+  { key: 'ar-aging', label: 'أعمار الذمم المدينة' },
+  { key: 'ap-aging', label: 'أعمار الذمم الدائنة' },
+  { key: 'inventory-valuation', label: 'تقييم المخزون' },
+];
+
+export function today() { return new Date(); }
+export function startOfYear() { return new Date(today().getFullYear(), 0, 1); }
+export function toInputDate(d: Date) { return d.toISOString().slice(0, 10); }

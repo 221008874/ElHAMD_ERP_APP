@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useInspectionList, useCreateInspection, useStartInspection, useCompleteInspection, useCancelInspection } from '../hooks/useQuality';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
@@ -153,7 +154,13 @@ export default function InspectionsPage() {
                   <tr key={insp.id} className="border-b hover:bg-muted/50">
                     <td className="px-4 py-2 font-medium">{insp.inspectionNumber}</td>
                     <td className="px-4 py-2"><StatusBadge status={insp.inspectionType} /></td>
-                    <td className="px-4 py-2">{insp.productName}</td>
+                    <td className="px-4 py-2">
+                      {insp.productId ? (
+                        <Link to={`/inventory/stock-levels?productId=${insp.productId}`} className="text-primary hover:underline">{insp.productName}</Link>
+                      ) : (
+                        insp.productName
+                      )}
+                    </td>
                     <td className="px-4 py-2">{insp.inspectorName}</td>
                     <td className="px-4 py-2">
                       {new Date(insp.scheduledDate.seconds * 1000).toLocaleDateString()}

@@ -42,6 +42,8 @@ class AccountingReportService {
           entryDate: entry.entryDate.toDate(),
           description: line.description ?? entry.description,
           sourceModule: entry.sourceModule,
+          sourceDocumentId: entry.sourceDocumentId,
+          sourceDocumentType: entry.sourceDocumentType,
           debit: line.debit,
           credit: line.credit,
           balance: 0,
@@ -125,27 +127,31 @@ class AccountingReportService {
       }
     }
 
-    const getNet = (accs: Account[]) =>
-      accs.map((a) => ({
-        accountId: a.id,
-        accountCode: a.code,
-        accountName: a.name,
-        amount: Math.round(((creditMap.get(a.id) ?? 0) - (debitMap.get(a.id) ?? 0)) * 100) / 100,
-      })).filter((l) => Math.abs(l.amount) > 0.005);
+    const getNet = (accs: Account[], debitNormal = false) =>
+      accs.map((a) => {
+        const debit = debitMap.get(a.id) ?? 0;
+        const credit = creditMap.get(a.id) ?? 0;
+        return {
+          accountId: a.id,
+          accountCode: a.code,
+          accountName: a.name,
+          amount: Math.round(((debitNormal ? debit - credit : credit - debit)) * 100) / 100,
+        };
+      }).filter((l) => Math.abs(l.amount) > 0.005);
 
     const revenue = getNet(revenueAccounts);
     const totalRevenue = Math.round(revenue.reduce((s, l) => s + l.amount, 0) * 100) / 100;
 
-    const cogs = getNet(cogsAccounts);
+    const cogs = getNet(cogsAccounts, true);
     const totalCogs = Math.round(cogs.reduce((s, l) => s + l.amount, 0) * 100) / 100;
 
-    const operatingExpenses = getNet(operatingExpenseAccounts);
+    const operatingExpenses = getNet(operatingExpenseAccounts, true);
     const totalOperatingExpenses = Math.round(operatingExpenses.reduce((s, l) => s + l.amount, 0) * 100) / 100;
 
     const otherIncome = getNet(otherIncomeAccounts);
     const totalOtherIncome = Math.round(otherIncome.reduce((s, l) => s + l.amount, 0) * 100) / 100;
 
-    const otherExpenses = getNet(otherExpenseAccounts);
+    const otherExpenses = getNet(otherExpenseAccounts, true);
     const totalOtherExpenses = Math.round(otherExpenses.reduce((s, l) => s + l.amount, 0) * 100) / 100;
 
     const grossProfit = Math.round((totalRevenue - totalCogs) * 100) / 100;
@@ -191,7 +197,7 @@ class AccountingReportService {
     // accumulated depreciation is a contra-asset (credit balance = positive net, but we show as negative asset)
     const totalAccumDep = Math.round(accumDep.reduce((s, l) => s + l.amount, 0) * 100) / 100;
     const totalCurrentAssets = Math.round(currentAssets.reduce((s, l) => s + l.amount, 0) * 100) / 100;
-    const totalNonCurrentAssets = Math.round(nonCurrentAssets.reduce((s, l) => s + l.amount, 0) * 100) / 100 - totalAccumDep;
+    const totalNonCurrentAssets = Math.round((nonCurrentAssets.reduce((s, l) => s + l.amount, 0) + totalAccumDep) * 100) / 100;
     const totalAssets = Math.round((totalCurrentAssets + totalNonCurrentAssets) * 100) / 100;
 
     const currentLiabilities = getNet(currentLiabAccounts);

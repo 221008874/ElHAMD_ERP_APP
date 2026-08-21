@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -229,6 +230,7 @@ export default function CustomerInvoicesPage() {
     { label: 'المدفوع', value: `${detailsInv.paidAmount.toLocaleString()} ${detailsInv.currency}` },
     { label: 'المتبقي', value: `${detailsInv.balance.toLocaleString()} ${detailsInv.currency}` },
     { label: 'الحالة', value: <StatusBadge status={STATUS_LABELS[detailsInv.status] ?? detailsInv.status} /> },
+    ...(detailsInv.postedEntryId ? [{ label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsInv.postedEntryId}`} className="text-primary hover:underline">عرض القيد ←</Link> }] : []),
     { label: 'رقم التوصيلة', value: detailsInv.deliveryNumber ?? '-' },
     { label: 'رقم أمر البيع', value: detailsInv.salesOrderNumber ?? '-' },
     { label: 'الصنف', value: detailsInv.lines.map(l => `${l.productName} ×${l.quantity}`).join(', ') },

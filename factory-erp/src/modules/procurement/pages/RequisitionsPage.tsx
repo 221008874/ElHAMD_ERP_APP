@@ -1,10 +1,13 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
-import { useRequisitionList, useCreateRequisition, useSubmitRequisition, useApproveRequisition, useRejectRequisition, useCancelRequisition } from '../hooks/useProcurement';
+import { useRequisitionList, useCreateRequisition, useSubmitRequisition, useApproveRequisition, useRejectRequisition, useCancelRequisition, useCreatePurchaseOrderFromRequisition } from '../hooks/useProcurement';
+import { useSupplierList } from '../../../hooks/useSuppliers';
 import { useProductList } from '../../../hooks/useProducts';
 import { PageTemplate } from '../../../components/page/PageTemplate';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { RequisitionForm } from '../components/RequisitionForm';
+import { useToast } from '../../../components/feedback/toast/Toast';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import type { PurchaseRequisition } from '../../../types/firebase/purchase_requisitions';
 import type { RequisitionFormData } from '../../../schemas/requisitionSchema';
@@ -15,6 +18,8 @@ export default function RequisitionsPage() {
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('procurement:write');
   const canApprove = hasPermission('procurement:approve');
+  const navigate = useNavigate();
+  const { toast } = useToast();
 
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -25,16 +30,20 @@ export default function RequisitionsPage() {
   const [submitId, setSubmitId] = useState<string | null>(null);
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('');
+  const [createPORequisitionId, setCreatePORequisitionId] = useState<string | null>(null);
+  const [supplierId, setSupplierId] = useState('');
 
   const cursor = page > 0 ? pageCursors[page - 1] : undefined;
   const { data: listData, isLoading, error, refetch } = useRequisitionList({ cursor, pageSize: 20, status: statusFilter || undefined, search: search || undefined });
   const { data: productsData } = useProductList({ pageSize: 500 });
+  const { data: suppliersData } = useSupplierList({ pageSize: 200 });
 
   const createMutation = useCreateRequisition();
   const submitMutation = useSubmitRequisition();
   const approveMutation = useApproveRequisition();
   const rejectMutation = useRejectRequisition();
   const cancelMutation = useCancelRequisition();
+  const createPOMutation = useCreatePurchaseOrderFromRequisition();
 
   const handleSearch = (value: string) => {
     setSearch(value);
@@ -76,7 +85,25 @@ export default function RequisitionsPage() {
     setCancelId(null);
   };
 
-  const isMutationLoading = createMutation.isPending || submitMutation.isPending || approveMutation.isPending || rejectMutation.isPending || cancelMutation.isPending;
+  const handleCreatePO = async () => {
+    if (!user || !createPORequisitionId || !supplierId) return;
+    try {
+      const po = await createPOMutation.mutateAsync({
+        requisitionId: createPORequisitionId,
+        supplierId,
+        userId: user.id,
+        userEmail: user.email,
+      });
+      toast({ type: 'success', title: 'تم إنشاء أمر الشراء', description: `رقم الأمر: ${po.poNumber}` });
+      setCreatePORequisitionId(null);
+      setSupplierId('');
+      navigate('/procurement/purchase-orders');
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء أمر الشراء.' });
+    }
+  };
+
+  const isMutationLoading = createMutation.isPending || submitMutation.isPending || approveMutation.isPending || rejectMutation.isPending || cancelMutation.isPending || createPOMutation.isPending;
 
   const productOptions = (productsData?.data ?? []).map((p) => ({
     value: p.id,
@@ -116,6 +143,9 @@ export default function RequisitionsPage() {
                 <button onClick={() => setApproveId(row.id)} className="text-xs text-green-700 dark:text-green-400 hover:underline">موافقة</button>
                 <button onClick={() => handleReject(row.id)} className="text-xs text-red-600 hover:underline">رفض</button>
               </>
+            )}
+            {row.status === 'approved' && canWrite && (
+              <button onClick={() => setCreatePORequisitionId(row.id)} className="text-xs text-blue-600 hover:underline">إنشاء أمر شراء</button>
             )}
           </div>
         );
@@ -195,6 +225,49 @@ export default function RequisitionsPage() {
       pageCount={pageCount}
       pageSize={20}
       onPageChange={setPage}
+      extra={
+        createPORequisitionId && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center">
+            <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={() => { setCreatePORequisitionId(null); setSupplierId(''); }} />
+            <div className="relative z-50 w-full max-w-md rounded-lg border bg-card p-6 shadow-xl">
+              <h2 className="text-lg font-semibold mb-4">إنشاء أمر شراء من الطلب</h2>
+              <p className="text-sm text-muted-foreground mb-4">
+                سيتم نقل بنود الطلب المعتمد إلى أمر شراء جديد. اختر المورد أولاً.
+              </p>
+              <div className="mb-4">
+                <label className="text-sm font-medium">المورد</label>
+                <select
+                  value={supplierId}
+                  onChange={(e) => setSupplierId(e.target.value)}
+                  className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
+                >
+                  <option value="">اختر المورد...</option>
+                  {(suppliersData?.data ?? []).map((s) => (
+                    <option key={s.id} value={s.id}>{s.name} ({s.code})</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => { setCreatePORequisitionId(null); setSupplierId(''); }}
+                  className="rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-accent"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="button"
+                  disabled={!supplierId || createPOMutation.isPending}
+                  onClick={handleCreatePO}
+                  className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                >
+                  {createPOMutation.isPending ? 'جاري الإنشاء...' : 'إنشاء أمر شراء'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )
+      }
     />
   );
 }

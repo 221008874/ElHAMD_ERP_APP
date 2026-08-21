@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useJournalEntries } from '../hooks/useJournalEntries';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { resolveSourceDocument, sourceDocumentTypeLabel } from '../../../lib/sourceDocumentResolver';
 import type { JournalLine, JournalSourceModule } from '../../../types/firebase/journal_entries';
 
 const SOURCE_MODULE_LABELS: Record<JournalSourceModule | 'all', string> = {
@@ -33,6 +35,7 @@ function formatMoney(amount: number): string {
 }
 
 export default function JournalEntriesPage() {
+  const navigate = useNavigate();
   const [statusFilter, setStatusFilter] = useState<'draft' | 'posted' | 'reversed' | ''>('posted');
   const [sourceFilter, setSourceFilter] = useState<JournalSourceModule | ''>('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -116,10 +119,15 @@ export default function JournalEntriesPage() {
                 className="flex w-full items-center justify-between p-4 text-right hover:bg-muted/30 transition-colors"
               >
                 <div className="flex items-center gap-4">
-                  <span className="font-mono text-xs text-muted-foreground w-24">{entry.entryNumber}</span>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); navigate(`/accounting/journal-entries/${entry.id}`); }}
+                    className="font-mono text-xs text-primary hover:underline w-24 text-right"
+                  >
+                    {entry.entryNumber}
+                  </button>
                   <span className="text-sm">{formatDate(entry.entryDate)}</span>
                   <span className="text-xs text-muted-foreground">{SOURCE_MODULE_LABELS[entry.sourceModule] ?? entry.sourceModule}</span>
-                  <span className="text-xs text-muted-foreground">{entry.sourceDocumentType}</span>
+                  <span className="text-xs text-muted-foreground">{sourceDocumentTypeLabel(entry.sourceDocumentType)}</span>
                 </div>
                 <div className="flex items-center gap-4">
                   <span className="text-sm font-medium">{entry.description}</span>
@@ -138,6 +146,20 @@ export default function JournalEntriesPage() {
 
               {expandedId === entry.id && (
                 <div className="border-t px-4 pb-4">
+                  {/* Source document link */}
+                  {(() => {
+                    const sourceLink = resolveSourceDocument(entry.sourceModule, entry.sourceDocumentType, entry.sourceDocumentId);
+                    return sourceLink ? (
+                      <div className="mb-3 pt-3">
+                        <button
+                          onClick={() => navigate(sourceLink.route)}
+                          className="text-sm font-medium text-primary hover:underline"
+                        >
+                          {sourceLink.label} ← عرض المستند
+                        </button>
+                      </div>
+                    ) : null;
+                  })()}
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="text-xs text-muted-foreground border-b">

@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { useSparePartList, useCreateSparePart } from '../hooks/useAsset';
+import { useState, useMemo } from 'react';
+import { Link } from 'react-router-dom';
+import { useSparePartList, useCreateSparePart, useSparePartUsageList } from '../hooks/useAsset';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { FormDialog } from '../../../components/feedback/FormDialog';
@@ -32,7 +33,18 @@ export default function SparePartsPage() {
   const [formError, setFormError] = useState('');
 
   const { data: parts, isLoading } = useSparePartList({ lowStock: showLowStock || undefined });
+  const { data: allUsage } = useSparePartUsageList({ limit: 1000 });
   const createMutation = useCreateSparePart();
+
+  const usageStats = useMemo(() => {
+    const stats: Record<string, { totalUsed: number; workOrderCount: number }> = {};
+    for (const u of allUsage ?? []) {
+      const entry = stats[u.sparePartId] ?? (stats[u.sparePartId] = { totalUsed: 0, workOrderCount: 0 });
+      entry.totalUsed += u.quantityUsed;
+      entry.workOrderCount += 1;
+    }
+    return stats;
+  }, [allUsage]);
 
   const openCreate = () => {
     const autoCode = nextCode((parts ?? []).map((p) => p.code), { prefix: 'SP' });
@@ -96,24 +108,57 @@ export default function SparePartsPage() {
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">تكلفة الوحدة</th>
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">المورد</th>
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">الموقع</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الاستهلاك</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">المخزون العام</th>
                 </tr>
               </thead>
               <tbody>
-                {parts.map((p: SparePart) => (
-                  <tr key={p.id} className={`border-b hover:bg-muted/50 ${isLowStock(p) ? 'bg-red-50/50 dark:bg-red-950/30' : ''}`}>
-                    <td className="px-4 py-2 font-medium">{p.code}</td>
-                    <td className="px-4 py-2">{p.name}</td>
-                    <td className="px-4 py-2 capitalize">{p.category}</td>
-                    <td className="px-4 py-2 text-start font-medium">
-                      <span className={isLowStock(p) ? 'text-red-600' : ''}>{p.stockQuantity}</span>
-                    </td>
-                    <td className="px-4 py-2 text-start">{p.minimumStock}</td>
-                    <td className="px-4 py-2 text-start">{p.reorderQuantity}</td>
-                    <td className="px-4 py-2 text-start">{p.unitCost.toLocaleString()}</td>
-                    <td className="px-4 py-2">{p.supplierName || '-'}</td>
-                    <td className="px-4 py-2">{p.storageLocation || '-'}</td>
-                  </tr>
-                ))}
+                {parts.map((p: SparePart) => {
+                  const usage = usageStats[p.id];
+                  return (
+                    <tr key={p.id} className={`border-b hover:bg-muted/50 ${isLowStock(p) ? 'bg-red-50/50 dark:bg-red-950/30' : ''}`}>
+                      <td className="px-4 py-2 font-medium">{p.code}</td>
+                      <td className="px-4 py-2">{p.name}</td>
+                      <td className="px-4 py-2 capitalize">{p.category}</td>
+                      <td className="px-4 py-2 text-start font-medium">
+                        <span className={isLowStock(p) ? 'text-red-600' : ''}>{p.stockQuantity}</span>
+                      </td>
+                      <td className="px-4 py-2 text-start">{p.minimumStock}</td>
+                      <td className="px-4 py-2 text-start">{p.reorderQuantity}</td>
+                      <td className="px-4 py-2 text-start">{p.unitCost.toLocaleString()}</td>
+                      <td className="px-4 py-2">{p.supplierName || '-'}</td>
+                      <td className="px-4 py-2">{p.storageLocation || '-'}</td>
+                      <td className="px-4 py-2">
+                        {usage ? (
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-medium">{usage.totalUsed}</span>
+                            <Link
+                              to="/assets/work-orders"
+                              className="text-xs text-blue-600 hover:underline dark:text-blue-400"
+                              title={`${usage.workOrderCount} أوامر عمل`}
+                            >
+                              {usage.workOrderCount} أمر عمل
+                            </Link>
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-2">
+                        {p.linkedProductId ? (
+                          <Link
+                            to={`/inventory/stock-levels`}
+                            className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950 dark:text-emerald-300 dark:hover:bg-emerald-900"
+                          >
+                            عرض المخزون
+                          </Link>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuthStore } from '../../../stores/authStore';
@@ -219,6 +220,7 @@ export default function PaymentsPage() {
     { label: 'المبلغ الأساسي', value: `${detailsPayment.baseAmount.toLocaleString()} ${detailsPayment.currency}` },
     { label: 'المرجع', value: detailsPayment.reference ?? '-' },
     { label: 'الحالة', value: <StatusBadge status={detailsPayment.status === 'posted' ? 'active' : detailsPayment.status === 'cancelled' ? 'inactive' : detailsPayment.status === 'reversed' ? 'inactive' : 'pending'} /> },
+    ...(detailsPayment.postedEntryId ? [{ label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsPayment.postedEntryId}`} className="text-primary hover:underline">عرض القيد ←</Link> }] : []),
     { label: 'إجمالي الموزع', value: `${detailsPayment.totalAllocated.toLocaleString()} ${detailsPayment.currency}` },
     { label: 'غير الموزع', value: `${detailsPayment.unallocatedAmount.toLocaleString()} ${detailsPayment.currency}` },
     { label: 'التوزيعات', value: detailsPayment.allocations.map(a => `${a.invoiceNumber}: ${a.amountAllocated}`).join('; ') ?? '-' },

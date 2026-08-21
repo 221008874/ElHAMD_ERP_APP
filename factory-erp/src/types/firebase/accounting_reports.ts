@@ -8,6 +8,8 @@ export interface GeneralLedgerRow {
   entryDate: Date;
   description: string;
   sourceModule: string;
+  sourceDocumentId: string;
+  sourceDocumentType: string;
   debit: number;
   credit: number;
   balance: number;

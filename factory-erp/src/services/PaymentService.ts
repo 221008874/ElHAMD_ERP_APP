@@ -4,6 +4,7 @@ import { AuthorizationService } from './AuthorizationService';
 import { runBusinessBatch } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { journalService } from './JournalService';
+import { accountingEventHandler } from './AccountingEventHandler';
 import { invoiceService } from './InvoiceService';
 import { customerInvoiceService } from './CustomerInvoiceService';
 import { COLLECTIONS } from '../constants/collections';
@@ -278,60 +279,22 @@ export class PaymentService extends BaseEntityService<Payment> {
       throw new Error('Counterparty account must be configured');
     }
 
-    const apAccount = await accountingService.getById(counterpartyAccountId);
-    const cashBankAccount = await accountingService.getById(paymentAccountId);
-    if (!apAccount || !cashBankAccount) {
-      throw new Error('Payment accounts not found');
-    }
-
-    const lines =
-      payment.direction === 'payable'
-        ? [
-            {
-              accountId: counterpartyAccountId,
-              accountCode: apAccount.code,
-              accountName: apAccount.name,
-              debit: payment.baseAmount,
-              credit: 0,
-              description: 'Payment to ' + payment.counterpartyName,
-            },
-            {
-              accountId: paymentAccountId,
-              accountCode: cashBankAccount.code,
-              accountName: cashBankAccount.name,
-              debit: 0,
-              credit: payment.baseAmount,
-              description: 'Payment to ' + payment.counterpartyName,
-            },
-          ]
-        : [
-            {
-              accountId: paymentAccountId,
-              accountCode: cashBankAccount.code,
-              accountName: cashBankAccount.name,
-              debit: payment.baseAmount,
-              credit: 0,
-              description: 'Payment from ' + payment.counterpartyName,
-            },
-            {
-              accountId: counterpartyAccountId,
-              accountCode: apAccount.code,
-              accountName: apAccount.name,
-              debit: 0,
-              credit: payment.baseAmount,
-              description: 'Payment from ' + payment.counterpartyName,
-            },
-          ];
-
-    const entry = await journalService.createDraft({
-      entryDate: payment.paymentDate.toDate(),
-      sourceModule: payment.direction === 'payable' ? 'procurement' : 'sales',
+    const entryId = await accountingEventHandler.emit({
+      eventType: payment.direction === 'payable' ? 'PAYMENT_PAYABLE' : 'PAYMENT_RECEIVABLE',
       sourceDocumentId: payment.id,
-      sourceDocumentType: 'payment',
+      sourceModule: payment.direction === 'payable' ? 'procurement' : 'sales',
       description: 'Payment - ' + payment.counterpartyName,
-      lines,
+      entryDate: payment.paymentDate.toDate(),
+      data: {
+        accountId: paymentAccountId,
+        counterpartyAccountId,
+        amount: payment.baseAmount,
+        counterpartyName: payment.counterpartyName,
+      },
     });
-    await journalService.postEntry(entry.id);
+    if (!entryId) {
+      throw new Error('Failed to create accounting journal entry');
+    }
 
     for (const alloc of payment.allocations) {
       if (payment.direction === 'payable') {
@@ -355,14 +318,14 @@ export class PaymentService extends BaseEntityService<Payment> {
 
     await this.updateWithAudit(
       id,
-      { status: 'posted' as PaymentStatus, postedEntryId: entry.id, unallocatedAmount: 0, updatedAt: Timestamp.now() },
+      { status: 'posted' as PaymentStatus, postedEntryId: entryId, unallocatedAmount: 0, updatedAt: Timestamp.now() },
       userId,
       userEmail
     );
 
     const updatedPayment = await this.getById(id);
     if (!updatedPayment) throw new Error('Payment not found after update');
-    return { ...payment, ...updatedPayment, status: 'posted', postedEntryId: entry.id };
+    return { ...payment, ...updatedPayment, status: 'posted', postedEntryId: entryId };
   }
 
   async cancelPayment(

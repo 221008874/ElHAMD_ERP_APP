@@ -1,6 +1,8 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { useReactTable, getCoreRowModel, type ColumnDef } from '@tanstack/react-table';
 import { useStockLevelList, useUpdateStockMinimum } from '../hooks/useInventory';
+import { useSparePartList, useSparePartUsageList } from '../../assets/hooks/useAsset';
 import { DataTable } from '../../../components/data-table/DataTable';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
@@ -30,6 +32,27 @@ export default function StockLevelsPage() {
     pageSize,
     lowStockOnly,
   });
+
+  const { data: spareParts } = useSparePartList({ limit: 500 });
+  const { data: sparePartUsage } = useSparePartUsageList({ limit: 1000 });
+
+  const sparePartByProductId = useMemo(() => {
+    const map: Record<string, { id: string; code: string; name: string }> = {};
+    for (const sp of spareParts ?? []) {
+      if (sp.linkedProductId) map[sp.linkedProductId] = { id: sp.id, code: sp.code, name: sp.name };
+    }
+    return map;
+  }, [spareParts]);
+
+  const usageBySparePartId = useMemo(() => {
+    const stats: Record<string, { totalUsed: number; workOrderCount: number }> = {};
+    for (const u of sparePartUsage ?? []) {
+      const entry = stats[u.sparePartId] ?? (stats[u.sparePartId] = { totalUsed: 0, workOrderCount: 0 });
+      entry.totalUsed += u.quantityUsed;
+      entry.workOrderCount += 1;
+    }
+    return stats;
+  }, [sparePartUsage]);
 
   useEffect(() => {
     if (listData?.lastCursor && !isLoading) {
@@ -78,6 +101,26 @@ export default function StockLevelsPage() {
       header: 'الحد الأدنى',
       cell: ({ row }) => row.original.minimumStockLevel ?? '-',
     },
+    {
+      id: 'maintenanceUsage',
+      header: 'الاستهلاك (صيانة)',
+      cell: ({ row }) => {
+        const sparePart = sparePartByProductId[row.original.productId];
+        if (!sparePart) return <span className="text-muted-foreground">—</span>;
+        const usage = usageBySparePartId[sparePart.id];
+        if (!usage) return (
+          <Link to="/assets/spare-parts" className="text-xs text-emerald-600 hover:underline dark:text-emerald-400">
+            قطعة غيار ({sparePart.code})
+          </Link>
+        );
+        return (
+          <Link to="/assets/spare-parts" className="flex items-center gap-1.5 text-xs text-blue-600 hover:underline dark:text-blue-400" title={`${usage.workOrderCount} أوامر عمل — ${usage.totalUsed} وحدة مستهلكة`}>
+            <span className="font-medium">{usage.totalUsed}</span>
+            <span className="text-muted-foreground">({usage.workOrderCount} أمر)</span>
+          </Link>
+        );
+      },
+    } as ColumnDef<StockLevel>,
     ...(canWrite
       ? [{
           id: 'actions',
@@ -95,7 +138,7 @@ export default function StockLevelsPage() {
           ),
         } as ColumnDef<StockLevel>]
       : []),
-  ], [canWrite]);
+  ], [canWrite, sparePartByProductId, usageBySparePartId]);
 
   const table = useReactTable({
     data: listData?.data ?? [],

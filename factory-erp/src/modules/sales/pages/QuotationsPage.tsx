@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { addDays } from 'date-fns';
 import { useSalesQuotations, useSalesCustomers, useCreateQuotation, useConvertToOrder } from '../hooks/useSales';
 import { useProductList } from '../../../hooks/useProducts';
@@ -28,6 +29,7 @@ const emptyForm = () => ({
 export default function QuotationsPage() {
   const { hasPermission } = useAuthStore();
   const { toast } = useToast();
+  const navigate = useNavigate();
   const { data: quotations, isLoading } = useSalesQuotations();
   const { data: customers } = useSalesCustomers();
   const { data: productsData } = useProductList({ pageSize: 500 });
@@ -130,7 +132,7 @@ export default function QuotationsPage() {
     if (!convertTarget) return;
     setConvertError(null);
     try {
-      await convertToOrder.mutateAsync({
+      const so = await convertToOrder.mutateAsync({
         quotationId: convertTarget.id,
         data: {
           customerId: convertTarget.customerId,
@@ -142,8 +144,9 @@ export default function QuotationsPage() {
           notes: convertTarget.notes,
         },
       });
-      toast({ type: 'success', title: 'تم تحويل العرض لأمر', description: 'تم إنشاء أمر البيع.' });
+      toast({ type: 'success', title: 'تم تحويل العرض لأمر', description: `رقم الأمر: ${so.soNumber}` });
       setConvertTarget(null);
+      navigate('/sales/orders');
     } catch {
       setConvertError('فشل في تحويل العرض إلى أمر');
     }

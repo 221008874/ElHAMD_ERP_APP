@@ -25,6 +25,8 @@ export interface MovementFilters {
   productId?: string;
   warehouseId?: string;
   movementType?: InventoryMovementType;
+  referenceId?: string;
+  referenceType?: string;
   fromDate?: Date;
   toDate?: Date;
   search?: string;
@@ -227,6 +229,12 @@ export class InventoryService {
     if (filters.movementType) {
       constraints.push(where('movementType', '==', filters.movementType));
     }
+    if (filters.referenceId) {
+      constraints.push(where('referenceId', '==', filters.referenceId));
+    }
+    if (filters.referenceType) {
+      constraints.push(where('referenceType', '==', filters.referenceType));
+    }
 
     if (filters.search?.trim()) {
       const term = filters.search.trim().toLowerCase();
@@ -235,6 +243,8 @@ export class InventoryService {
         if (filters.productId && m.productId !== filters.productId) return false;
         if (filters.warehouseId && m.warehouseId !== filters.warehouseId) return false;
         if (filters.movementType && m.movementType !== filters.movementType) return false;
+        if (filters.referenceId && m.referenceId !== filters.referenceId) return false;
+        if (filters.referenceType && m.referenceType !== filters.referenceType) return false;
         const haystack = [m.referenceId, m.referenceType, m.productId, m.warehouseId, m.notes, m.createdBy]
           .join(' ')
           .toLowerCase();

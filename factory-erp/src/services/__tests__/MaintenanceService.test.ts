@@ -256,6 +256,44 @@ function seedAsset(id: string, overrides: Record<string, unknown> = {}) {
   };
 }
 
+function seedSparePart(id: string, overrides: Record<string, unknown> = {}) {
+  const col = COLLECTIONS.SPARE_PARTS;
+  if (!mockStore.data[col]) mockStore.data[col] = {};
+  mockStore.data[col][id] = {
+    id,
+    code: `SP-${id}`,
+    name: `Part ${id}`,
+    category: 'mechanical',
+    stockQuantity: 20,
+    minimumStock: 5,
+    reorderQuantity: 10,
+    unit: 'pcs',
+    unitCost: 10,
+    compatibleAssetIds: [],
+    createdBy: 'user-1',
+    createdAt: mockTimestamp,
+    updatedAt: mockTimestamp,
+    ...overrides,
+  };
+}
+
+function seedSettings(overrides: Record<string, unknown> = {}) {
+  const col = COLLECTIONS.SETTINGS;
+  if (!mockStore.data[col]) mockStore.data[col] = {};
+  mockStore.data[col]['general'] = {
+    id: 'general',
+    companyName: 'Test',
+    allowNegativeStock: false,
+    ...overrides,
+  };
+}
+
+function getSparePartUsageRecords() {
+  const col = COLLECTIONS.SPARE_PART_USAGE;
+  if (!mockStore.data[col]) return [];
+  return Object.values(mockStore.data[col]);
+}
+
 describe('MaintenanceService', () => {
   let service: InstanceType<typeof MaintenanceService>;
 
@@ -426,6 +464,222 @@ describe('MaintenanceService', () => {
     it('should throw if work order not found', async () => {
       await expect(service.completeWorkOrder('non-existent', {}))
         .rejects.toThrow('Work order not found');
+    });
+
+    it('should deduct spare-part stock and create usage record for one part', async () => {
+      seedAsset('asset-1', { status: 'active' });
+      seedSparePart('sp-1', { stockQuantity: 20 });
+      seedSettings();
+
+      const wo = await service.createWorkOrder({
+        assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
+        maintenanceType: 'corrective', priority: 'high',
+        title: 'Fix bearing', scheduledDate: new Date(), estimatedDurationMinutes: 60,
+        tasks: [{ description: 'Replace', stepNumber: 1 }],
+        assignedTo: 'u', assignedToName: 'U',
+      } as any);
+
+      await service.startWorkOrder(wo.id);
+      await service.completeWorkOrder(wo.id, {
+        partsUsed: [
+          { sparePartId: 'sp-1', sparePartCode: 'SP-1', sparePartName: 'Bearing', quantity: 3, unitCost: 10, totalCost: 30 },
+        ],
+        actualCost: 30,
+      });
+
+      const part = mockStore.data[COLLECTIONS.SPARE_PARTS]!['sp-1']!;
+      expect(part.stockQuantity).toBe(17);
+
+      const usageRecords = getSparePartUsageRecords();
+      expect(usageRecords).toHaveLength(1);
+      expect(usageRecords[0].sparePartId).toBe('sp-1');
+      expect(usageRecords[0].quantityUsed).toBe(3);
+      expect(usageRecords[0].workOrderId).toBe(wo.id);
+
+      const updated = await service.getWorkOrderById(wo.id);
+      expect(updated!.status).toBe('completed');
+      expect(updated!.partsUsed).toHaveLength(1);
+    });
+
+    it('should deduct multiple spare parts atomically', async () => {
+      seedAsset('asset-1', { status: 'active' });
+      seedSparePart('sp-1', { stockQuantity: 20 });
+      seedSparePart('sp-2', { stockQuantity: 10 });
+      seedSettings();
+
+      const wo = await service.createWorkOrder({
+        assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
+        maintenanceType: 'corrective', priority: 'high',
+        title: 'Overhaul', scheduledDate: new Date(), estimatedDurationMinutes: 120,
+        tasks: [{ description: 'Full overhaul', stepNumber: 1 }],
+        assignedTo: 'u', assignedToName: 'U',
+      } as any);
+
+      await service.startWorkOrder(wo.id);
+      await service.completeWorkOrder(wo.id, {
+        partsUsed: [
+          { sparePartId: 'sp-1', sparePartCode: 'SP-1', sparePartName: 'Bearing', quantity: 2, unitCost: 10, totalCost: 20 },
+          { sparePartId: 'sp-2', sparePartCode: 'SP-2', sparePartName: 'Seal', quantity: 5, unitCost: 5, totalCost: 25 },
+        ],
+      });
+
+      expect(mockStore.data[COLLECTIONS.SPARE_PARTS]!['sp-1']!.stockQuantity).toBe(18);
+      expect(mockStore.data[COLLECTIONS.SPARE_PARTS]!['sp-2']!.stockQuantity).toBe(5);
+
+      const usageRecords = getSparePartUsageRecords();
+      expect(usageRecords).toHaveLength(2);
+    });
+
+    it('should throw when spare-part stock is insufficient', async () => {
+      seedAsset('asset-1', { status: 'active' });
+      seedSparePart('sp-1', { stockQuantity: 2 });
+      seedSettings();
+
+      const wo = await service.createWorkOrder({
+        assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
+        maintenanceType: 'corrective', priority: 'high',
+        title: 'Fix', scheduledDate: new Date(), estimatedDurationMinutes: 60,
+        tasks: [{ description: 'Fix', stepNumber: 1 }],
+        assignedTo: 'u', assignedToName: 'U',
+      } as any);
+
+      await service.startWorkOrder(wo.id);
+
+      await expect(
+        service.completeWorkOrder(wo.id, {
+          partsUsed: [
+            { sparePartId: 'sp-1', sparePartCode: 'SP-1', sparePartName: 'Bearing', quantity: 5, unitCost: 10, totalCost: 50 },
+          ],
+        }),
+      ).rejects.toThrow('Insufficient stock for spare part SP-1: have 2, need 5');
+
+      // Work order must NOT be completed
+      const woData = mockStore.data[COLLECTIONS.MAINTENANCE_WORK_ORDERS]![wo.id]!;
+      expect(woData.status).toBe('in_progress');
+
+      // Stock must NOT be deducted
+      expect(mockStore.data[COLLECTIONS.SPARE_PARTS]!['sp-1']!.stockQuantity).toBe(2);
+    });
+
+    it('should allow negative stock when allowNegativeStock setting is true', async () => {
+      seedAsset('asset-1', { status: 'active' });
+      seedSparePart('sp-1', { stockQuantity: 2 });
+      seedSettings({ allowNegativeStock: true });
+
+      const wo = await service.createWorkOrder({
+        assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
+        maintenanceType: 'corrective', priority: 'high',
+        title: 'Fix', scheduledDate: new Date(), estimatedDurationMinutes: 60,
+        tasks: [{ description: 'Fix', stepNumber: 1 }],
+        assignedTo: 'u', assignedToName: 'U',
+      } as any);
+
+      await service.startWorkOrder(wo.id);
+      await service.completeWorkOrder(wo.id, {
+        partsUsed: [
+          { sparePartId: 'sp-1', sparePartCode: 'SP-1', sparePartName: 'Bearing', quantity: 5, unitCost: 10, totalCost: 50 },
+        ],
+      });
+
+      expect(mockStore.data[COLLECTIONS.SPARE_PARTS]!['sp-1']!.stockQuantity).toBe(-3);
+
+      const updated = await service.getWorkOrderById(wo.id);
+      expect(updated!.status).toBe('completed');
+    });
+
+    it('should skip parts with missing sparePartId', async () => {
+      seedAsset('asset-1', { status: 'active' });
+      seedSettings();
+
+      const wo = await service.createWorkOrder({
+        assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
+        maintenanceType: 'preventive', priority: 'medium',
+        title: 'PM', scheduledDate: new Date(), estimatedDurationMinutes: 30,
+        tasks: [{ description: 'Check', stepNumber: 1 }],
+        assignedTo: 'u', assignedToName: 'U',
+      } as any);
+
+      await service.startWorkOrder(wo.id);
+      await service.completeWorkOrder(wo.id, {
+        partsUsed: [
+          { sparePartId: '', sparePartCode: '', sparePartName: 'Misc', quantity: 1, unitCost: 0, totalCost: 0 },
+        ],
+      });
+
+      const updated = await service.getWorkOrderById(wo.id);
+      expect(updated!.status).toBe('completed');
+
+      const usageRecords = getSparePartUsageRecords();
+      expect(usageRecords).toHaveLength(0);
+    });
+
+    it('should throw when spare part document not found', async () => {
+      seedAsset('asset-1', { status: 'active' });
+      seedSettings();
+
+      const wo = await service.createWorkOrder({
+        assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
+        maintenanceType: 'corrective', priority: 'high',
+        title: 'Fix', scheduledDate: new Date(), estimatedDurationMinutes: 60,
+        tasks: [{ description: 'Fix', stepNumber: 1 }],
+        assignedTo: 'u', assignedToName: 'U',
+      } as any);
+
+      await service.startWorkOrder(wo.id);
+
+      await expect(
+        service.completeWorkOrder(wo.id, {
+          partsUsed: [
+            { sparePartId: 'non-existent', sparePartCode: 'SP-X', sparePartName: 'Ghost', quantity: 1, unitCost: 10, totalCost: 10 },
+          ],
+        }),
+      ).rejects.toThrow('Spare part not found: non-existent');
+    });
+
+    it('should prevent duplicate completion (concurrent guard)', async () => {
+      seedAsset('asset-1', { status: 'active' });
+      seedSettings();
+
+      const wo = await service.createWorkOrder({
+        assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
+        maintenanceType: 'preventive', priority: 'medium',
+        title: 'PM', scheduledDate: new Date(), estimatedDurationMinutes: 30,
+        tasks: [{ description: 'Check', stepNumber: 1 }],
+        assignedTo: 'u', assignedToName: 'U',
+      } as any);
+
+      await service.startWorkOrder(wo.id);
+      await service.completeWorkOrder(wo.id, { completionNotes: 'First' });
+
+      await expect(
+        service.completeWorkOrder(wo.id, { completionNotes: 'Second' }),
+      ).rejects.toThrow('Only in-progress work orders can be completed');
+    });
+
+    it('should create audit log entry on completion with parts', async () => {
+      seedAsset('asset-1', { status: 'active' });
+      seedSparePart('sp-1', { stockQuantity: 10 });
+      seedSettings();
+
+      const wo = await service.createWorkOrder({
+        assetId: 'asset-1', assetTag: 'AST-001', assetName: 'CNC',
+        maintenanceType: 'corrective', priority: 'high',
+        title: 'Fix', scheduledDate: new Date(), estimatedDurationMinutes: 60,
+        tasks: [{ description: 'Fix', stepNumber: 1 }],
+        assignedTo: 'u', assignedToName: 'U',
+      } as any);
+
+      await service.startWorkOrder(wo.id);
+      await service.completeWorkOrder(wo.id, {
+        partsUsed: [
+          { sparePartId: 'sp-1', sparePartCode: 'SP-1', sparePartName: 'Bearing', quantity: 2, unitCost: 10, totalCost: 20 },
+        ],
+      });
+
+      const audits = getAuditLogs();
+      const completeAudit = audits.find((a) => a.action === 'complete');
+      expect(completeAudit).toBeDefined();
+      expect(completeAudit!.resource).toBe(COLLECTIONS.MAINTENANCE_WORK_ORDERS);
     });
   });
 

@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuthStore } from '../../../stores/authStore';
@@ -255,6 +256,7 @@ export default function SupplierInvoicesPage() {
     { label: 'أمر الشراء', value: detailsInvoice.purchaseOrderNumber ?? '-' },
     { label: 'استلام البضائع', value: detailsInvoice.goodsReceiptIds.join(', ') ?? '-' },
     { label: 'الحالة', value: <StatusBadge status={detailsInvoice.status === 'paid' ? 'active' : detailsInvoice.status === 'cancelled' ? 'inactive' : detailsInvoice.status === 'posted' ? 'active' : 'pending'} /> },
+    ...(detailsInvoice.postedEntryId ? [{ label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsInvoice.postedEntryId}`} className="text-primary hover:underline">عرض القيد ←</Link> }] : []),
     { label: 'مطابقة', value: detailsInvoice.matchStatus ?? '-' },
     { label: 'المجموع', value: `${detailsInvoice.total.toLocaleString()} ${detailsInvoice.currency}` },
     { label: 'المدفوع', value: `${detailsInvoice.paidAmount.toLocaleString()} ${detailsInvoice.currency}` },

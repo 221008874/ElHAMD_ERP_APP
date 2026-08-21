@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -28,6 +29,16 @@ const movementSchema = z.object({
 
 type MovementFormData = z.infer<typeof movementSchema>;
 
+const REFERENCE_ROUTE_MAP: Record<string, { to: string; label: string }> = {
+  purchase_order: { to: '/procurement/purchase-orders', label: 'أمر شراء' },
+  goods_receipt: { to: '/procurement/goods-receipts', label: 'استلام بضائع' },
+  production_order: { to: '/production/orders', label: 'أمر إنتاج' },
+  sales_order: { to: '/sales/orders', label: 'أمر بيع' },
+  delivery: { to: '/sales/deliveries', label: 'توصيل' },
+  transfer: { to: '/inventory/transfers', label: 'تحويل' },
+  adjustment: { to: '/inventory/adjustments', label: 'تعديل' },
+};
+
 const typeOptions = [
   { value: 'in', label: 'وارد' },
   { value: 'out', label: 'صادر' },
@@ -37,6 +48,9 @@ const typeOptions = [
 ];
 
 export default function StockMovementsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const referenceIdFilter = searchParams.get('referenceId') ?? '';
+
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
@@ -50,6 +64,7 @@ export default function StockMovementsPage() {
     cursor: page > 0 ? pageCursors[page - 1] : undefined,
     pageSize,
     search: search || undefined,
+    referenceId: referenceIdFilter || undefined,
   });
 
   const createMutation = useCreateMovement();
@@ -122,8 +137,33 @@ export default function StockMovementsPage() {
         return <span className={q > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600'}>{q > 0 ? '+' : ''}{q}</span>;
       },
     },
-    { accessorKey: 'referenceType', header: 'نوع المرجع' },
-    { accessorKey: 'referenceId', header: 'رقم المرجع' },
+    {
+      accessorKey: 'referenceType',
+      header: 'نوع المرجع',
+      cell: ({ row }) => {
+        const refType = row.original.referenceType;
+        const mapped = REFERENCE_ROUTE_MAP[refType];
+        return mapped ? (
+          <Link to={mapped.to} className="text-primary hover:underline text-xs">{mapped.label}</Link>
+        ) : (
+          <span className="text-xs">{refType || '-'}</span>
+        );
+      },
+    },
+    {
+      accessorKey: 'referenceId',
+      header: 'رقم المرجع',
+      cell: ({ row }) => {
+        const refType = row.original.referenceType;
+        const refId = row.original.referenceId;
+        const mapped = REFERENCE_ROUTE_MAP[refType];
+        return mapped && refId ? (
+          <Link to={mapped.to} className="text-primary hover:underline text-xs">{refId}</Link>
+        ) : (
+          <span className="text-xs">{refId || '-'}</span>
+        );
+      },
+    },
     { accessorKey: 'createdBy', header: 'بواسطة' },
   ], [productName, warehouseName]);
 
@@ -148,6 +188,17 @@ export default function StockMovementsPage() {
       ) : undefined}
     >
       <TableToolbar searchValue={search} onSearchChange={handleSearch} searchPlaceholder="بحث في الحركات..." />
+      {referenceIdFilter && (
+        <div className="mb-2 flex items-center gap-2 rounded-md bg-primary/10 px-3 py-1.5 text-sm">
+          <span>مرجع: <strong>{referenceIdFilter}</strong></span>
+          <button
+            onClick={() => { setSearchParams({}); setPage(0); setPageCursors({}); }}
+            className="text-xs text-primary hover:underline"
+          >
+            إزالة الفلتر
+          </button>
+        </div>
+      )}
       <DataTable table={table} isLoading={isLoading} error={error instanceof Error ? error : null} onRefresh={refetch} />
       <PaginationControls
         pageIndex={page}

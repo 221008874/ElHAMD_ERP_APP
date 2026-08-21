@@ -219,6 +219,8 @@ export class MaintenanceService {
      const wo = await this.workOrders.getById(id);
      if (!wo) throw new Error('Work order not found');
 
+     const partsUsed = params.partsUsed ?? [];
+
      await runBusinessTransaction({
        operation: async (ctx) => {
          const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_WORK_ORDERS, id);
@@ -229,13 +231,65 @@ export class MaintenanceService {
            throw new Error('Only in-progress work orders can be completed');
          }
 
+         // Check allowNegativeStock setting
+         const settingsRef = ctx.docRef(COLLECTIONS.SETTINGS, 'general');
+         const settingsSnap = await ctx.get(settingsRef);
+         const settings = settingsSnap.data();
+         const allowNegativeStock = settings?.allowNegativeStock === true;
+
+         // Validate and deduct spare-part stock for each consumed part
+         for (const part of partsUsed) {
+           if (!part.sparePartId) continue;
+
+           const partRef = ctx.docRef(COLLECTIONS.SPARE_PARTS, part.sparePartId);
+           const partSnap = await ctx.get(partRef);
+           const partData = partSnap.data();
+           if (!partData) {
+             throw new Error(`Spare part not found: ${part.sparePartId}`);
+           }
+
+           const currentStock = (partData.stockQuantity as number) ?? 0;
+           if (!allowNegativeStock && currentStock < part.quantity) {
+             throw new Error(
+               `Insufficient stock for spare part ${part.sparePartCode}: have ${currentStock}, need ${part.quantity}`,
+             );
+           }
+
+           // Deduct stock atomically within the transaction
+           ctx.update(partRef, {
+             stockQuantity: currentStock - part.quantity,
+             updatedAt: serverTimestamp(),
+           });
+
+           // Create spare_part_usage record for audit trail
+           const usageRef = ctx.docRef(COLLECTIONS.SPARE_PART_USAGE);
+           ctx.set(usageRef, {
+             sparePartId: part.sparePartId,
+             sparePartCode: part.sparePartCode,
+             sparePartName: part.sparePartName,
+             workOrderId: id,
+             workOrderNumber: data.workOrderNumber,
+             assetId: data.assetId,
+             assetName: data.assetName,
+             quantityUsed: part.quantity,
+             unitCost: part.unitCost,
+             totalCost: part.totalCost,
+             usedBy: ctx.userId,
+             usedByName: ctx.userEmail,
+             createdBy: ctx.userId,
+             createdAt: Timestamp.now(),
+             updatedAt: Timestamp.now(),
+           });
+         }
+
+         // Update work order status
          ctx.update(ref, {
            status: 'completed',
            completedDate: Timestamp.now(),
            completionNotes: params.completionNotes,
            actualCost: params.actualCost,
            downtimeHours: params.downtimeHours,
-           partsUsed: params.partsUsed ?? [],
+           partsUsed,
            actualDurationMinutes: params.actualDurationMinutes,
            updatedAt: serverTimestamp(),
          });

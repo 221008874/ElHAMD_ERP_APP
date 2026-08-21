@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
 import { useGoodsReceiptList, useGoodsReceiptById, useCreateGoodsReceipt, usePostGoodsReceipt, useCancelGoodsReceipt } from '../hooks/useProcurement';
 import { usePurchaseOrderList } from '../hooks/useProcurement';
@@ -17,12 +18,14 @@ const columnHelper = createColumnHelper<GoodsReceipt>();
 export default function GoodsReceiptsPage() {
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('procurement:write');
+  const [searchParams] = useSearchParams();
+  const preselectedPOId = searchParams.get('purchaseOrderId') ?? '';
 
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
   const [sorting, setSorting] = useState<SortingState>([]);
-  const [formOpen, setFormOpen] = useState(false);
+  const [formOpen, setFormOpen] = useState(!!preselectedPOId);
   const [postId, setPostId] = useState<string | null>(null);
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
@@ -49,6 +52,12 @@ export default function GoodsReceiptsPage() {
     value: p.id,
     label: `${p.name} (${p.code})`,
   }));
+
+  const poNumberMap = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const po of poData?.data ?? []) m.set(po.id, po.poNumber);
+    return m;
+  }, [poData?.data]);
 
   const createMutation = useCreateGoodsReceipt();
   const postMutation = usePostGoodsReceipt();
@@ -97,7 +106,18 @@ export default function GoodsReceiptsPage() {
 
   const columns = [
     columnHelper.accessor('grNumber', { header: 'رقم الاستلام', enableSorting: true }),
-    columnHelper.accessor('purchaseOrderId', { header: 'رقم أمر الشراء' }),
+    columnHelper.accessor('purchaseOrderId', {
+      header: 'رقم أمر الشراء',
+      cell: (info) => {
+        const id = info.getValue();
+        const poNum = poNumberMap.get(id);
+        return poNum ? (
+          <Link to="/procurement/purchase-orders" className="text-primary hover:underline text-xs">{poNum}</Link>
+        ) : (
+          <span className="text-xs text-muted-foreground">-</span>
+        );
+      },
+    }),
     columnHelper.accessor('warehouseId', { header: 'المستودع' }),
     columnHelper.accessor('status', {
       header: 'الحالة',
@@ -123,6 +143,14 @@ export default function GoodsReceiptsPage() {
             )}
             {row.status === 'draft' && canWrite && (
               <button onClick={() => setCancelId(row.id)} className="text-xs text-red-600 hover:underline">إلغاء</button>
+            )}
+            {row.status === 'posted' && (
+              <Link
+                to={`/inventory/movements?referenceId=${encodeURIComponent(row.grNumber)}`}
+                className="text-xs text-primary hover:underline"
+              >
+                عرض تأثير المخزون
+              </Link>
             )}
           </div>
         );

@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { useSalesDeliveries, useSalesOrders, useCompleteDelivery } from '../hooks/useSales';
 import { useReferenceData } from '../../../hooks/useReferenceData';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
@@ -113,20 +114,32 @@ export default function DeliveriesPage() {
               {filteredDeliveries.map((d) => (
                 <tr key={d.id} className="border-b hover:bg-muted/30">
                   <td className="px-4 py-2 font-medium">{d.deliveryNumber}</td>
-                  <td className="px-4 py-2">{soNumber(d.salesOrderId)}</td>
+                  <td className="px-4 py-2">
+                    <Link to="/sales/orders" className="text-primary hover:underline text-xs">{soNumber(d.salesOrderId)}</Link>
+                  </td>
                   <td className="px-4 py-2">{customerName(d.customerId)}</td>
                   <td className="px-4 py-2"><StatusBadge status={d.status} /></td>
                   <td className="px-4 py-2 text-muted-foreground">{warehouseName(d.warehouseId)}</td>
                   <td className="px-4 py-2">
-                    {canWrite && d.status === 'pending' && (
-                      <button
-                        onClick={() => setCompleteTarget(d)}
-                        disabled={completeDelivery.isPending}
-                        className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
-                      >
-                        إتمام
-                      </button>
-                    )}
+                    <div className="flex items-center gap-3">
+                      {canWrite && d.status === 'pending' && (
+                        <button
+                          onClick={() => setCompleteTarget(d)}
+                          disabled={completeDelivery.isPending}
+                          className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
+                        >
+                          إتمام
+                        </button>
+                      )}
+                      {d.status === 'completed' && (
+                        <Link
+                          to={`/inventory/movements?referenceId=${d.deliveryNumber}`}
+                          className="text-xs text-blue-600 hover:underline"
+                        >
+                          تأثير المخزون
+                        </Link>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useNcrList, useCreateNcr, useInvestigateNcr, useDispositionNcr, useCloseNcr } from '../hooks/useQuality';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
@@ -54,6 +55,7 @@ const dispositionOptions = [
 ];
 
 export default function NcrsPage() {
+  const navigate = useNavigate();
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('quality:write');
   const [statusFilter, setStatusFilter] = useState('');
@@ -169,10 +171,12 @@ export default function NcrsPage() {
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">الخطورة</th>
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">المصدر</th>
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">المنتج</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">أمر الإنتاج</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">العميل</th>
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">المبلِّغ</th>
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">الإجراء</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الإجراءات</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">إجراءات</th>
                 </tr>
               </thead>
               <tbody>
@@ -182,7 +186,27 @@ export default function NcrsPage() {
                     <td className="px-4 py-2 max-w-[200px] truncate">{ncr.title}</td>
                     <td className="px-4 py-2"><StatusBadge status={ncr.severity} /></td>
                     <td className="px-4 py-2"><StatusBadge status={ncr.source} /></td>
-                    <td className="px-4 py-2">{ncr.productName || '-'}</td>
+                    <td className="px-4 py-2">
+                      {ncr.productId ? (
+                        <Link to={`/inventory/stock-levels?productId=${ncr.productId}`} className="text-primary hover:underline">{ncr.productName}</Link>
+                      ) : (
+                        ncr.productName || '-'
+                      )}
+                    </td>
+                    <td className="px-4 py-2">
+                      {ncr.productionOrderId ? (
+                        <Link to={`/production/orders/${ncr.productionOrderId}`} className="text-primary hover:underline text-xs">عرض</Link>
+                      ) : (
+                        <span className="text-muted-foreground text-xs">-</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2">
+                      {ncr.customerId ? (
+                        <Link to="/customers" className="text-primary hover:underline text-xs">{ncr.customerName}</Link>
+                      ) : (
+                        <span className="text-muted-foreground text-xs">-</span>
+                      )}
+                    </td>
                     <td className="px-4 py-2">{ncr.reportedByName}</td>
                     <td className="px-4 py-2"><StatusBadge status={ncr.status} /></td>
                     <td className="px-4 py-2">{ncr.disposition ? <StatusBadge status={ncr.disposition} /> : '-'}</td>
@@ -212,6 +236,23 @@ export default function NcrsPage() {
                               className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
                             >
                               إغلاق
+                            </button>
+                          )}
+                          {(ncr.status === 'corrective_action' || ncr.status === 'verified') && (
+                            <button
+                              onClick={() => {
+                                const params = new URLSearchParams();
+                                params.set('ncrId', ncr.id);
+                                params.set('ncrNumber', ncr.ncrNumber);
+                                if (ncr.productId) params.set('productId', ncr.productId);
+                                if (ncr.productName) params.set('productName', ncr.productName);
+                                if (ncr.rootCause) params.set('rootCause', ncr.rootCause);
+                                if (ncr.rootCauseCategory) params.set('rootCauseCategory', ncr.rootCauseCategory);
+                                navigate(`/quality/capas?${params.toString()}`);
+                              }}
+                              className="text-xs text-blue-600 hover:underline"
+                            >
+                              إنشاء CAPA
                             </button>
                           )}
                         </div>

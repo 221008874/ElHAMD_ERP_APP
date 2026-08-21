@@ -1,6 +1,6 @@
 import { useState, useCallback, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { useSalesOrders, useConfirmSalesOrder, useCancelSalesOrder } from '../hooks/useSales';
+import { Link } from 'react-router-dom';
+import { useSalesOrders, useSalesDeliveries, useConfirmSalesOrder, useCancelSalesOrder, useCreateDelivery } from '../hooks/useSales';
 import { useReferenceData } from '../../../hooks/useReferenceData';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
@@ -14,21 +14,56 @@ import { exportToCsv } from '../../../lib/exportCsv';
 import type { SalesOrder } from '../../../types/firebase/sales_orders';
 
 export default function SalesOrdersPage() {
-  const navigate = useNavigate();
-  const { hasPermission } = useAuthStore();
+  const { user, hasPermission } = useAuthStore();
   const { data: orders, isLoading } = useSalesOrders();
+  const { data: deliveries } = useSalesDeliveries();
   const confirmSalesOrder = useConfirmSalesOrder();
   const cancelSalesOrder = useCancelSalesOrder();
+  const createDelivery = useCreateDelivery();
   const canApprove = hasPermission('sales:approve');
-  const canCancel = hasPermission('sales:write');
+  const canWrite = hasPermission('sales:write');
   const { customerName } = useReferenceData();
   const { toast } = useToast();
   const fmtCurrency = useFormatCurrency();
 
   const [search, setSearch] = useState('');
   const [cancelTarget, setCancelTarget] = useState<SalesOrder | null>(null);
+  const [createDeliveryTarget, setCreateDeliveryTarget] = useState<SalesOrder | null>(null);
+  const [deliveryWarehouseId, setDeliveryWarehouseId] = useState('');
+  const [deliveryRecipient, setDeliveryRecipient] = useState('');
+  const [deliveryNotes, setDeliveryNotes] = useState('');
 
   const handleSearch = useCallback((value: string) => setSearch(value), []);
+
+  const deliveryCountBySO = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const d of deliveries ?? []) {
+      m.set(d.salesOrderId, (m.get(d.salesOrderId) ?? 0) + 1);
+    }
+    return m;
+  }, [deliveries]);
+
+  const handleCreateDelivery = async () => {
+    if (!createDeliveryTarget || !user) return;
+    try {
+      await createDelivery.mutateAsync({
+        salesOrderId: createDeliveryTarget.id,
+        customerId: createDeliveryTarget.customerId,
+        items: createDeliveryTarget.items,
+        deliveredBy: user.id,
+        recipient: deliveryRecipient || undefined,
+        warehouseId: deliveryWarehouseId || createDeliveryTarget.warehouseId || '',
+        notes: deliveryNotes || undefined,
+      });
+      toast({ type: 'success', title: 'تم إنشاء التوصيل', description: 'تم إنشاء طلب التوصيل بنجاح.' });
+      setCreateDeliveryTarget(null);
+      setDeliveryWarehouseId('');
+      setDeliveryRecipient('');
+      setDeliveryNotes('');
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء التوصيل.' });
+    }
+  };
 
   const filteredOrders = useMemo(() => {
     const list = orders ?? [];
@@ -66,7 +101,7 @@ export default function SalesOrdersPage() {
     }
   }, [cancelTarget, cancelSalesOrder, toast]);
 
-  const mutationLoading = confirmSalesOrder.isPending || cancelSalesOrder.isPending;
+  const mutationLoading = confirmSalesOrder.isPending || cancelSalesOrder.isPending || createDelivery.isPending;
 
   return (
     <EntityPageLayout
@@ -115,9 +150,10 @@ export default function SalesOrdersPage() {
               <tr className="border-b bg-muted/50">
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم الأمر</th>
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">العميل</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">عرض السعر</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">التوصيلات</th>
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">الإجمالي</th>
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">طلب بواسطة</th>
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">إجراءات</th>
               </tr>
             </thead>
@@ -126,9 +162,24 @@ export default function SalesOrdersPage() {
                 <tr key={o.id} className="border-b hover:bg-muted/30">
                   <td className="px-4 py-2 font-medium">{o.soNumber}</td>
                   <td className="px-4 py-2">{customerName(o.customerId)}</td>
-                   <td className="px-4 py-2">{fmtCurrency(o.total)}</td>
+                  <td className="px-4 py-2">
+                    {o.quotationId ? (
+                      <Link to="/sales/quotations" className="text-primary hover:underline text-xs">عرض السعر</Link>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">-</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-2">
+                    {(deliveryCountBySO.get(o.id) ?? 0) > 0 ? (
+                      <Link to="/sales/deliveries" className="text-primary hover:underline text-xs">
+                        {deliveryCountBySO.get(o.id)}
+                      </Link>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">-</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-2">{fmtCurrency(o.total)}</td>
                   <td className="px-4 py-2"><StatusBadge status={o.status} /></td>
-                  <td className="px-4 py-2 text-muted-foreground">{o.orderedBy}</td>
                   <td className="px-4 py-2">
                     <div className="flex items-center gap-3">
                       {canApprove && o.status === 'pending' && (
@@ -140,7 +191,7 @@ export default function SalesOrdersPage() {
                           تأكيد
                         </button>
                       )}
-                      {canCancel && (o.status === 'pending' || o.status === 'approved') && (
+                      {canWrite && (o.status === 'pending' || o.status === 'approved') && (
                         <button
                           onClick={() => setCancelTarget(o)}
                           disabled={mutationLoading}
@@ -149,7 +200,18 @@ export default function SalesOrdersPage() {
                           إلغاء
                         </button>
                       )}
-                      <button onClick={() => navigate('/sales/deliveries')} className="text-xs text-blue-600 hover:underline">توصيل</button>
+                      {canWrite && o.status !== 'cancelled' && (
+                        <button
+                          onClick={() => {
+                            setCreateDeliveryTarget(o);
+                            setDeliveryWarehouseId(o.warehouseId ?? '');
+                          }}
+                          disabled={mutationLoading}
+                          className="text-xs text-blue-600 hover:underline disabled:opacity-50"
+                        >
+                          إنشاء توصيل
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -171,6 +233,56 @@ export default function SalesOrdersPage() {
         onConfirm={handleCancel}
         isLoading={cancelSalesOrder.isPending}
       />
+
+      <ConfirmDialog
+        open={!!createDeliveryTarget}
+        onOpenChange={(open) => {
+          if (!open) {
+            setCreateDeliveryTarget(null);
+            setDeliveryWarehouseId('');
+            setDeliveryRecipient('');
+            setDeliveryNotes('');
+          }
+        }}
+        title="إنشاء طلب توصيل"
+        description={createDeliveryTarget ? `توصيل للطلب ${createDeliveryTarget.soNumber}` : ''}
+        confirmLabel="إنشاء"
+        onConfirm={handleCreateDelivery}
+        isLoading={createDelivery.isPending}
+      >
+        <div className="space-y-3 mt-2">
+          <div>
+            <label className="block text-xs font-medium mb-1">المستودع</label>
+            <select
+              value={deliveryWarehouseId}
+              onChange={(e) => setDeliveryWarehouseId(e.target.value)}
+              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm"
+            >
+              <option value="">اختر المستودع...</option>
+              <option value="main">المستودع الرئيسي</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">المستلم</label>
+            <input
+              value={deliveryRecipient}
+              onChange={(e) => setDeliveryRecipient(e.target.value)}
+              placeholder="اسم المستلم..."
+              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">ملاحظات</label>
+            <textarea
+              value={deliveryNotes}
+              onChange={(e) => setDeliveryNotes(e.target.value)}
+              placeholder="ملاحظات التوصيل..."
+              rows={2}
+              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm"
+            />
+          </div>
+        </div>
+      </ConfirmDialog>
     </EntityPageLayout>
   );
 }

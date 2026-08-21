@@ -1,0 +1,51 @@
+import { useState } from 'react';
+import { useAuthStore } from '../../../stores/authStore';
+import { GeneralLedgerTab, TrialBalanceTab, IncomeStatementTab, BalanceSheetTab, CashFlowTab, ArAgingTab, ApAgingTab, InventoryValuationTab } from '../../reports/components/AccountingReportComponents';
+import { ACCOUNTING_SUB_TABS } from '../../reports/components/accountingReportConstants';
+import type { AccountingSubTab } from '../../reports/components/accountingReportConstants';
+
+const TAB_COMPONENTS: Record<AccountingSubTab, React.FC<{ canExport: boolean }>> = {
+  'general-ledger': GeneralLedgerTab,
+  'trial-balance': TrialBalanceTab,
+  'income-statement': IncomeStatementTab,
+  'balance-sheet': BalanceSheetTab,
+  'cash-flow': CashFlowTab,
+  'ar-aging': ArAgingTab,
+  'ap-aging': ApAgingTab,
+  'inventory-valuation': InventoryValuationTab,
+};
+
+export default function AccountingReportsPage() {
+  const [subTab, setSubTab] = useState<AccountingSubTab>('general-ledger');
+  const { hasPermission } = useAuthStore();
+  const canExport = hasPermission('reports:export');
+
+  const ActiveTab = TAB_COMPONENTS[subTab];
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">التقارير المحاسبية</h1>
+        <p className="text-muted-foreground">عرض التقارير المالية والمحاسبية.</p>
+      </div>
+
+      <div className="flex flex-wrap gap-1 rounded-lg border bg-muted p-1">
+        {ACCOUNTING_SUB_TABS.map((tab) => (
+          <button
+            key={tab.key}
+            onClick={() => setSubTab(tab.key)}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              subTab === tab.key
+                ? 'bg-background text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      <ActiveTab canExport={canExport} />
+    </div>
+  );
+}

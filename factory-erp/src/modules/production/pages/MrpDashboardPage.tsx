@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMrpDashboard, useMrpRuns, useMrpResults, useMrpPlannedOrders, useRunMrp, useApprovePlannedOrder, useCancelPlannedOrder, useConvertToRequisition } from '../hooks/useMrp';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
@@ -165,12 +166,18 @@ export default function MrpDashboardPage() {
                         <tr key={r.id} className="border-b hover:bg-muted/50">
                           <td className="px-4 py-2">
                             <div>
-                              <span className="font-medium">{r.productName}</span>
+                              {r.productionOrderId ? (
+                                <Link to={`/production/orders/${r.productionOrderId}`} className="font-medium text-primary hover:underline">{r.orderNumber}</Link>
+                              ) : (
+                                <span className="font-medium">{r.orderNumber}</span>
+                              )}
                               <span className="me-2 text-muted-foreground">{r.productCode}</span>
                             </div>
                           </td>
                           <td className="px-4 py-2 text-start">{r.grossRequirement.toFixed(1)} {r.unit}</td>
-                          <td className="px-4 py-2 text-start">{r.availableStock.toFixed(1)} {r.unit}</td>
+                          <td className="px-4 py-2 text-start">
+                            <Link to={`/inventory/stock-levels?productId=${r.productId}`} className="text-primary hover:underline">{r.availableStock.toFixed(1)} {r.unit}</Link>
+                          </td>
                           <td className="px-4 py-2 text-start font-medium">
                             <span className={r.netRequirement > 0 ? 'text-red-600' : 'text-emerald-700 dark:text-emerald-400'}>
                               {r.netRequirement.toFixed(1)} {r.unit}
@@ -213,13 +220,20 @@ export default function MrpDashboardPage() {
                         <th className="px-4 py-2 text-start font-medium text-muted-foreground">مدة التسليم</th>
                         <th className="px-4 py-2 text-start font-medium text-muted-foreground">مطلوب بحلول</th>
                         <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
+                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">طلب الشراء</th>
                         <th className="px-4 py-2 text-start font-medium text-muted-foreground">إجراءات</th>
                       </tr>
                     </thead>
                     <tbody>
                       {plannedOrders.map((po: MrpPlannedOrder) => (
                         <tr key={po.id} className="border-b hover:bg-muted/50">
-                          <td className="px-4 py-2 font-medium">{po.orderNumber}</td>
+                          <td className="px-4 py-2 font-medium">
+                            {po.sourceOrderIds.length > 0 ? (
+                              <Link to={`/production/orders/${po.sourceOrderIds[0]}`} className="text-primary hover:underline">{po.orderNumber}</Link>
+                            ) : (
+                              po.orderNumber
+                            )}
+                          </td>
                           <td className="px-4 py-2">
                             <div>
                               <span className="font-medium">{po.productName}</span>
@@ -237,6 +251,13 @@ export default function MrpDashboardPage() {
                           </td>
                           <td className="px-4 py-2">
                             <StatusBadge status={po.status} />
+                          </td>
+                          <td className="px-4 py-2">
+                            {po.prNumber && po.purchaseRequisitionId ? (
+                              <Link to="/procurement/requisitions" className="text-primary hover:underline text-xs">{po.prNumber}</Link>
+                            ) : (
+                              <span className="text-muted-foreground text-xs">-</span>
+                            )}
                           </td>
                           <td className="px-4 py-2">
                             {po.status === 'pending' && (

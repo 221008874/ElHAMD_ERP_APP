@@ -1088,4 +1088,525 @@ describe('F1–F6 End-to-End Production Costing Audit', () => {
       expect(wipBal!.netBalance).toBeCloseTo(0, 2); // WIP cleared
     });
   });
+
+  // ═══════════════════════════════════════════════════════════
+  // SCENARIO K: ProductionCostTrendService (F6 trend layer)
+  // ═══════════════════════════════════════════════════════════
+
+  describe('Scenario K — ProductionCostSummaryService.getCostTrend buckets orders by month', () => {
+    it('orders across two months produce correct monthly buckets', async () => {
+      const orderCol = COLLECTIONS.PRODUCTION_ORDERS;
+      if (!mockStore.data[orderCol]) mockStore.data[orderCol] = {};
+
+      const now = new Date();
+      const thisMonth = new Date(now.getFullYear(), now.getMonth(), 15);
+      const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 10);
+
+      // Order 1: completed this month
+      mockStore.data[orderCol]['order-k1'] = {
+        id: 'order-k1', orderNumber: 'PO-K1', status: 'completed',
+        totalMaterialCost: 1000, totalLaborCost: 500, totalOverheadCost: 200,
+        totalProductionCost: 1700, unitCost: 34, productionVariance: 100,
+        endDate: { toDate: () => thisMonth, valueOf: () => thisMonth.getTime() },
+        createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      };
+
+      // Order 2: completed this month
+      mockStore.data[orderCol]['order-k2'] = {
+        id: 'order-k2', orderNumber: 'PO-K2', status: 'completed',
+        totalMaterialCost: 800, totalLaborCost: 400, totalOverheadCost: 100,
+        totalProductionCost: 1300, unitCost: 26, productionVariance: -50,
+        endDate: { toDate: () => thisMonth, valueOf: () => thisMonth.getTime() },
+        createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      };
+
+      // Order 3: completed last month
+      mockStore.data[orderCol]['order-k3'] = {
+        id: 'order-k3', orderNumber: 'PO-K3', status: 'completed',
+        totalMaterialCost: 2000, totalLaborCost: 1000, totalOverheadCost: 500,
+        totalProductionCost: 3500, unitCost: 70, productionVariance: 200,
+        endDate: { toDate: () => lastMonth, valueOf: () => lastMonth.getTime() },
+        createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      };
+
+      // Order 4: pending — should be excluded
+      mockStore.data[orderCol]['order-k4'] = {
+        id: 'order-k4', orderNumber: 'PO-K4', status: 'pending',
+        totalProductionCost: 5000, unitCost: 50,
+        createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      };
+
+      const { productionCostSummaryService } = await import('../ProductionCostSummaryService');
+      const trend = await productionCostSummaryService.getCostTrend(6);
+
+      expect(trend.length).toBe(6);
+
+      const thisMonthKey = `${thisMonth.getFullYear()}-${String(thisMonth.getMonth() + 1).padStart(2, '0')}`;
+      const lastMonthKey = `${lastMonth.getFullYear()}-${String(lastMonth.getMonth() + 1).padStart(2, '0')}`;
+
+      const thisMonthBucket = trend.find((t) => t.month === thisMonthKey);
+      expect(thisMonthBucket).toBeDefined();
+      expect(thisMonthBucket!.orderCount).toBe(2);
+      expect(thisMonthBucket!.totalProductionCost).toBe(3000); // 1700 + 1300
+      expect(thisMonthBucket!.avgUnitCost).toBeCloseTo(30, 1); // (34 + 26) / 2
+      expect(thisMonthBucket!.totalVariance).toBe(50); // 100 + (-50)
+
+      const lastMonthBucket = trend.find((t) => t.month === lastMonthKey);
+      expect(lastMonthBucket).toBeDefined();
+      expect(lastMonthBucket!.orderCount).toBe(1);
+      expect(lastMonthBucket!.totalProductionCost).toBe(3500);
+      expect(lastMonthBucket!.avgUnitCost).toBeCloseTo(70, 1);
+      expect(lastMonthBucket!.totalVariance).toBe(200);
+    });
+
+    it('empty month buckets show zero counts and zero costs', async () => {
+      const orderCol = COLLECTIONS.PRODUCTION_ORDERS;
+      if (!mockStore.data[orderCol]) mockStore.data[orderCol] = {};
+
+      // No completed orders — all buckets should be empty
+      const { productionCostSummaryService } = await import('../ProductionCostSummaryService');
+      const trend = await productionCostSummaryService.getCostTrend(3);
+
+      expect(trend.length).toBe(3);
+      for (const bucket of trend) {
+        expect(bucket.orderCount).toBe(0);
+        expect(bucket.totalProductionCost).toBe(0);
+        expect(bucket.avgUnitCost).toBe(0);
+        expect(bucket.totalVariance).toBe(0);
+      }
+    });
+
+    it('orders without endDate are excluded from trend buckets', async () => {
+      const orderCol = COLLECTIONS.PRODUCTION_ORDERS;
+      if (!mockStore.data[orderCol]) mockStore.data[orderCol] = {};
+
+      // Completed order but no endDate — should be skipped by getCostTrend
+      mockStore.data[orderCol]['order-k5'] = {
+        id: 'order-k5', orderNumber: 'PO-K5', status: 'completed',
+        totalProductionCost: 2000, unitCost: 40,
+        // no endDate
+        createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      };
+
+      const { productionCostSummaryService } = await import('../ProductionCostSummaryService');
+      const trend = await productionCostSummaryService.getCostTrend(3);
+
+      for (const bucket of trend) {
+        expect(bucket.orderCount).toBe(0);
+      }
+    });
+  });
+
+  // ═══════════════════════════════════════════════════════════
+  // SCENARIO L: Two concurrent orders — independent WIP + balances
+  // ═══════════════════════════════════════════════════════════
+
+  describe('Scenario L — Two concurrent production orders with independent F1–F4 chains', () => {
+    it('both orders have independent WIP flows; combined balances are correct', async () => {
+      // ── Order A: 200 units, large material cost ──────────
+      const matA = 8000, labA = 4000, ohA = 500;
+      const totalA = matA + labA + ohA; // 12500
+
+      await handler.emit({
+        eventType: 'MATERIAL_ISSUE', sourceDocumentId: 'order-la',
+        sourceModule: 'production', description: 'Material Issue PO-A',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-A', amount: matA },
+      });
+      await handler.emit({
+        eventType: 'LABOR_ABSORPTION', sourceDocumentId: 'order-la',
+        sourceModule: 'production', description: 'Labor PO-A',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-A', amount: labA },
+      });
+      await handler.emit({
+        eventType: 'OVERHEAD_ABSORPTION', sourceDocumentId: 'order-la',
+        sourceModule: 'production', description: 'Overhead PO-A',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-A', amount: ohA },
+      });
+
+      // ── Order B: 50 units, smaller cost ──────────────────
+      const matB = 1500, labB = 800, ohB = 200;
+      const totalB = matB + labB + ohB; // 2500
+
+      await handler.emit({
+        eventType: 'MATERIAL_ISSUE', sourceDocumentId: 'order-lb',
+        sourceModule: 'production', description: 'Material Issue PO-B',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-B', amount: matB },
+      });
+      await handler.emit({
+        eventType: 'LABOR_ABSORPTION', sourceDocumentId: 'order-lb',
+        sourceModule: 'production', description: 'Labor PO-B',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-B', amount: labB },
+      });
+      await handler.emit({
+        eventType: 'OVERHEAD_ABSORPTION', sourceDocumentId: 'order-lb',
+        sourceModule: 'production', description: 'Overhead PO-B',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-B', amount: ohB },
+      });
+
+      // ── Verify WIP after F1+F2+F3 for both ──────────────
+      const wipBalMid = getBalanceForAccount('acc-wip');
+      expect(wipBalMid).toBeDefined();
+      expect(wipBalMid!.periodDebit).toBe(totalA + totalB); // 15000
+
+      // ── Complete Order A (F4) ────────────────────────────
+      await handler.emit({
+        eventType: 'FINISHED_GOODS_RECEIPT', sourceDocumentId: 'order-la',
+        sourceModule: 'production', description: 'FG PO-A',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-A', amount: totalA, producedQuantity: 200 },
+      });
+
+      // WIP after A's F4: debited 15000, credited 12500 → net 2500 (Order B still in WIP)
+      const wipBalAfterA = getBalanceForAccount('acc-wip');
+      expect(wipBalAfterA!.periodCredit).toBe(totalA);
+      expect(wipBalAfterA!.netBalance).toBeCloseTo(totalB, 2);
+
+      // ── Complete Order B (F4) ────────────────────────────
+      await handler.emit({
+        eventType: 'FINISHED_GOODS_RECEIPT', sourceDocumentId: 'order-lb',
+        sourceModule: 'production', description: 'FG PO-B',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-B', amount: totalB, producedQuantity: 50 },
+      });
+
+      // WIP after both F4: net = 0
+      const wipBalFinal = getBalanceForAccount('acc-wip');
+      expect(wipBalFinal!.periodDebit).toBe(totalA + totalB);
+      expect(wipBalFinal!.periodCredit).toBe(totalA + totalB);
+      expect(wipBalFinal!.netBalance).toBeCloseTo(0, 2);
+
+      // ── FG account: debited by both F4s ──────────────────
+      const fgBal = getBalanceForAccount('acc-fg');
+      expect(fgBal).toBeDefined();
+      expect(fgBal!.periodDebit).toBe(totalA + totalB);
+      expect(fgBal!.netBalance).toBeCloseTo(totalA + totalB, 2);
+
+      // ── Inventory: credited by both F1s ──────────────────
+      const invBal = getBalanceForAccount('acc-inv');
+      expect(invBal).toBeDefined();
+      expect(invBal!.periodCredit).toBe(matA + matB);
+
+      // ── Total JEs: 8 (F1+F2+F3+F4 per order × 2) ───────
+      const entries = getJournalEntries();
+      expect(entries.length).toBe(8);
+      for (const je of entries) {
+        expect(je.status).toBe('posted');
+        const lines = je.lines as any[];
+        const totalDebit = lines.reduce((s: number, l: any) => s + l.debit, 0);
+        const totalCredit = lines.reduce((s: number, l: any) => s + l.credit, 0);
+        expect(totalDebit).toBeCloseTo(totalCredit, 2);
+      }
+    });
+  });
+
+  // ═══════════════════════════════════════════════════════════
+  // SCENARIO M: Intermediate WIP balance snapshots
+  // ═══════════════════════════════════════════════════════════
+
+  describe('Scenario M — WIP balance snapshots at each F1→F2→F3→F4 stage', () => {
+    it('WIP accumulates through F1/F2/F3 then drains to zero on F4', async () => {
+      const material = 3000;
+      const labor = 1500;
+      const overhead = 600;
+      const total = material + labor + overhead; // 5100
+
+      // ── After F1: WIP debited by material only ───────────
+      await handler.emit({
+        eventType: 'MATERIAL_ISSUE', sourceDocumentId: 'order-m1',
+        sourceModule: 'production', description: 'Material Issue PO-M1',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-M1', amount: material },
+      });
+
+      let wip = getBalanceForAccount('acc-wip');
+      expect(wip!.periodDebit).toBe(material);
+      expect(wip!.periodCredit).toBe(0);
+      expect(wip!.netBalance).toBeCloseTo(material, 2);
+
+      // ── After F2: WIP += labor ───────────────────────────
+      await handler.emit({
+        eventType: 'LABOR_ABSORPTION', sourceDocumentId: 'order-m1',
+        sourceModule: 'production', description: 'Labor PO-M1',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-M1', amount: labor },
+      });
+
+      wip = getBalanceForAccount('acc-wip');
+      expect(wip!.periodDebit).toBe(material + labor);
+      expect(wip!.netBalance).toBeCloseTo(material + labor, 2);
+
+      // ── After F3: WIP += overhead ────────────────────────
+      await handler.emit({
+        eventType: 'OVERHEAD_ABSORPTION', sourceDocumentId: 'order-m1',
+        sourceModule: 'production', description: 'Overhead PO-M1',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-M1', amount: overhead },
+      });
+
+      wip = getBalanceForAccount('acc-wip');
+      expect(wip!.periodDebit).toBe(total);
+      expect(wip!.netBalance).toBeCloseTo(total, 2);
+
+      // ── After F4: WIP credited → net = 0 ─────────────────
+      await handler.emit({
+        eventType: 'FINISHED_GOODS_RECEIPT', sourceDocumentId: 'order-m1',
+        sourceModule: 'production', description: 'FG PO-M1',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-M1', amount: total, producedQuantity: 150 },
+      });
+
+      wip = getBalanceForAccount('acc-wip');
+      expect(wip!.periodDebit).toBe(total);
+      expect(wip!.periodCredit).toBe(total);
+      expect(wip!.netBalance).toBeCloseTo(0, 2);
+    });
+  });
+
+  // ═══════════════════════════════════════════════════════════
+  // SCENARIO N: Partial production (scrapped quantity)
+  // ═══════════════════════════════════════════════════════════
+
+  describe('Scenario N — Partial production: only produced quantity drives costs', () => {
+    it('F4 amount reflects producedQty, not orderedQty; variance adjusts to expected', async () => {
+      const orderedQty = 500;
+      const producedQty = 400; // 100 scrapped
+      const materialCost = 4000;
+      const laborCost = 2000;
+      const overheadCost = 800;
+      const totalActual = materialCost + laborCost + overheadCost; // 6800
+
+      // Expected cost was based on orderedQty: 500 × $20 = $10000
+      const expectedMaterialCost = 5000;
+      const expectedLaborCost = 3000;
+      const expectedOverheadCost = 2000;
+      const expectedTotalCost = expectedMaterialCost + expectedLaborCost + expectedOverheadCost; // 10000
+      // Variance = 6800 − 10000 = −3200 (favorable — we produced fewer units so total actual is lower)
+
+      await handler.emit({
+        eventType: 'MATERIAL_ISSUE', sourceDocumentId: 'order-n1',
+        sourceModule: 'production', description: 'Material Issue PO-N1',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-N1', amount: materialCost, producedQuantity: producedQty },
+      });
+
+      await handler.emit({
+        eventType: 'LABOR_ABSORPTION', sourceDocumentId: 'order-n1',
+        sourceModule: 'production', description: 'Labor PO-N1',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-N1', amount: laborCost, producedQuantity: producedQty },
+      });
+
+      await handler.emit({
+        eventType: 'OVERHEAD_ABSORPTION', sourceDocumentId: 'order-n1',
+        sourceModule: 'production', description: 'Overhead PO-N1',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-N1', amount: overheadCost, producedQuantity: producedQty },
+      });
+
+      await handler.emit({
+        eventType: 'FINISHED_GOODS_RECEIPT', sourceDocumentId: 'order-n1',
+        sourceModule: 'production', description: 'FG PO-N1',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-N1', amount: totalActual, producedQuantity: producedQty },
+      });
+
+      await handler.emit({
+        eventType: 'PRODUCTION_VARIANCE', sourceDocumentId: 'order-n1',
+        sourceModule: 'production', description: 'Variance PO-N1 — favorable',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-N1', amount: totalActual - expectedTotalCost, actualTotalCost: totalActual, expectedTotalCost, direction: 'favorable' },
+      });
+
+      const entries = getJournalEntries();
+      expect(entries.length).toBe(5);
+
+      // ── F4 JE amount equals actual (not ordered × unit cost) ──
+      const f4JE = entries.find((e: any) => e.description?.includes('FG PO-N1'));
+      expect(f4JE).toBeDefined();
+      const f4Lines = f4JE!.lines as any[];
+      const f4Fg = f4Lines.find((l: any) => l.accountId === 'acc-fg');
+      expect(f4Fg!.debit).toBe(totalActual); // 6800, not 10000
+
+      // ── FG balance: F4 debits 6800, F5 (favorable) debits 3200 → total 10000 ──
+      const fgBal = getBalanceForAccount('acc-fg');
+      expect(fgBal!.periodDebit).toBeCloseTo(expectedTotalCost, 2); // 6800 + 3200 = 10000
+      expect(fgBal!.periodCredit).toBe(0); // favorable variance credits Variance, not FG
+      expect(fgBal!.netBalance).toBeCloseTo(expectedTotalCost, 2); // standard cost retained
+
+      // ── WIP still nets to zero ──
+      const wipBal = getBalanceForAccount('acc-wip');
+      expect(wipBal!.netBalance).toBeCloseTo(0, 2);
+    });
+  });
+
+  // ═══════════════════════════════════════════════════════════
+  // SCENARIO O: Account codes verified in JE lines
+  // ═══════════════════════════════════════════════════════════
+
+  describe('Scenario O — JE lines carry correct account codes and names', () => {
+    it('all 5 production JE types carry matching accountCode and accountName on every line', async () => {
+      await handler.emit({
+        eventType: 'MATERIAL_ISSUE', sourceDocumentId: 'order-o1',
+        sourceModule: 'production', description: 'Material Issue PO-O1',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-O1', amount: 5000 },
+      });
+
+      await handler.emit({
+        eventType: 'LABOR_ABSORPTION', sourceDocumentId: 'order-o1',
+        sourceModule: 'production', description: 'Labor PO-O1',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-O1', amount: 2000 },
+      });
+
+      await handler.emit({
+        eventType: 'OVERHEAD_ABSORPTION', sourceDocumentId: 'order-o1',
+        sourceModule: 'production', description: 'Overhead PO-O1',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-O1', amount: 800 },
+      });
+
+      await handler.emit({
+        eventType: 'FINISHED_GOODS_RECEIPT', sourceDocumentId: 'order-o1',
+        sourceModule: 'production', description: 'FG PO-O1',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-O1', amount: 7800, producedQuantity: 100 },
+      });
+
+      await handler.emit({
+        eventType: 'PRODUCTION_VARIANCE', sourceDocumentId: 'order-o1',
+        sourceModule: 'production', description: 'Variance PO-O1',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-O1', amount: -2200, actualTotalCost: 7800, expectedTotalCost: 10000, direction: 'favorable' },
+      });
+
+      const entries = getJournalEntries();
+      expect(entries.length).toBe(5);
+
+      // Known account code mappings from seedChart()
+      const codeMap: Record<string, { code: string; name: string }> = {
+        'acc-wip': { code: '1145', name: 'المخزون تحت التشغيل' },
+        'acc-inv': { code: '1141', name: 'المواد الخام' },
+        'acc-labor-clearing': { code: '2130', name: 'حساب التسوية للعمالة' },
+        'acc-oh': { code: '5500', name: 'مصروفات التصنيع' },
+        'acc-fg': { code: '1150', name: 'البضائع التامة الصنع' },
+        'acc-variance': { code: '5600', name: 'فرق التكلفة' },
+      };
+
+      for (const je of entries) {
+        const lines = je.lines as any[];
+        for (const line of lines) {
+          const expected = codeMap[line.accountId];
+          if (expected) {
+            expect(line.accountCode).toBe(expected.code);
+            expect(line.accountName).toBe(expected.name);
+          }
+        }
+      }
+    });
+  });
+
+  // ═══════════════════════════════════════════════════════════
+  // SCENARIO P: Zero-amount events across all 5 production types
+  // ═══════════════════════════════════════════════════════════
+
+  describe('Scenario P — Zero-amount events produce balanced 0/0 JEs', () => {
+    it('each production event type with amount=0 still creates a balanced JE', async () => {
+      const events = [
+        { eventType: 'MATERIAL_ISSUE' as const, desc: 'Material Issue', data: { orderNumber: 'PO-Z1', amount: 0 } },
+        { eventType: 'LABOR_ABSORPTION' as const, desc: 'Labor', data: { orderNumber: 'PO-Z1', amount: 0 } },
+        { eventType: 'OVERHEAD_ABSORPTION' as const, desc: 'Overhead', data: { orderNumber: 'PO-Z1', amount: 0 } },
+        { eventType: 'FINISHED_GOODS_RECEIPT' as const, desc: 'FG', data: { orderNumber: 'PO-Z1', amount: 0, producedQuantity: 0 } },
+        { eventType: 'PRODUCTION_VARIANCE' as const, desc: 'Variance', data: { orderNumber: 'PO-Z1', amount: 0, actualTotalCost: 0, expectedTotalCost: 0, direction: 'unfavorable' } },
+      ];
+
+      for (const evt of events) {
+        const entryId = await handler.emit({
+          eventType: evt.eventType,
+          sourceDocumentId: 'order-z1',
+          sourceModule: 'production',
+          description: `${evt.desc} for PO-Z1`,
+          entryDate: new Date('2026-07-01'),
+          data: evt.data,
+        });
+
+        expect(entryId).toBeTruthy();
+
+        const entries = getJournalEntries();
+        const je = entries.find((e: any) => e.description?.includes(evt.desc));
+        expect(je).toBeDefined();
+        expect(je!.status).toBe('posted');
+
+        const lines = je!.lines as any[];
+        const totalDebit = lines.reduce((s: number, l: any) => s + l.debit, 0);
+        const totalCredit = lines.reduce((s: number, l: any) => s + l.credit, 0);
+        expect(totalDebit).toBe(0);
+        expect(totalCredit).toBe(0);
+        expect(totalDebit).toBeCloseTo(totalCredit, 2);
+      }
+
+      // All 5 JEs created
+      expect(getJournalEntries().length).toBe(5);
+    });
+  });
+
+  // ═══════════════════════════════════════════════════════════
+  // SCENARIO Q: Missing secondary accounts (e.g. labor clearing)
+  // ═══════════════════════════════════════════════════════════
+
+  describe('Scenario Q — Missing secondary production accounts suppress JEs', () => {
+    it('LABOR_ABSORPTION returns null when labor clearing account is not configured', async () => {
+      seedSettings({ defaultLaborClearingAccountId: undefined });
+
+      const entryId = await handler.emit({
+        eventType: 'LABOR_ABSORPTION',
+        sourceDocumentId: 'order-q1',
+        sourceModule: 'production',
+        description: 'Should fail',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-Q1', amount: 1000 },
+      });
+
+      expect(entryId).toBeNull();
+      expect(getJournalEntries().length).toBe(0);
+    });
+
+    it('OVERHEAD_ABSORPTION returns null when overhead account is not configured', async () => {
+      seedSettings({ defaultManufacturingOverheadAccountId: undefined });
+
+      const entryId = await handler.emit({
+        eventType: 'OVERHEAD_ABSORPTION',
+        sourceDocumentId: 'order-q2',
+        sourceModule: 'production',
+        description: 'Should fail',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-Q2', amount: 1000 },
+      });
+
+      expect(entryId).toBeNull();
+      expect(getJournalEntries().length).toBe(0);
+    });
+
+    it('PRODUCTION_VARIANCE returns null when FG account is not configured', async () => {
+      seedSettings({ defaultFinishedGoodsAccountId: undefined });
+
+      const entryId = await handler.emit({
+        eventType: 'PRODUCTION_VARIANCE',
+        sourceDocumentId: 'order-q3',
+        sourceModule: 'production',
+        description: 'Should fail',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-Q3', amount: 500, direction: 'unfavorable' },
+      });
+
+      expect(entryId).toBeNull();
+      expect(getJournalEntries().length).toBe(0);
+    });
+  });
 });

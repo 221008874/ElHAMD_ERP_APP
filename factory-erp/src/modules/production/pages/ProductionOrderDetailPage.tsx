@@ -1,4 +1,4 @@
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useProductionOrderById, useStagesByOrder } from '../hooks/useProduction';
 import { useProductList } from '../../../hooks/useProducts';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
@@ -10,7 +10,12 @@ const fmt = (v: number) => v.toLocaleString('ar-EG', { minimumFractionDigits: 2,
 function JournalEntryLink({ entryId, label }: { entryId?: string; label: string }) {
   if (!entryId) return <span className="text-muted-foreground">-</span>;
   return (
-    <span className="font-mono text-xs text-blue-600 dark:text-blue-400">{label}: {entryId.slice(0, 8)}</span>
+    <Link
+      to={`/accounting/journal-entries/${entryId}`}
+      className="font-mono text-xs text-primary hover:underline"
+    >
+      {label}: {entryId.slice(0, 8)} ←
+    </Link>
   );
 }
 
