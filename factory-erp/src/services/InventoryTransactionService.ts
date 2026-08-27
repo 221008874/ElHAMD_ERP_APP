@@ -5,7 +5,7 @@ import { db } from '../lib/firebase';
 import type { TransactionContext, BatchContext } from './TransactionContext';
 import type { StockLevel } from '../types/firebase/stock_levels';
 import type { InventoryMovementType } from '../types/firebase/common';
-+import { settingsService } from './SettingsService';
+import { settingsService } from './SettingsService';
 
 export class InventoryTransactionService {
   private static stockLevels = new BaseService<StockLevel>(COLLECTIONS.STOCK_LEVELS);
@@ -93,7 +93,7 @@ export class InventoryTransactionService {
 
     if (availableNow < quantity) {
       throw new Error(
-        `Insufficient available stock for ${productName ?? productId}: have ${availableNow}, need ${quantity}`,
+        `Insufficient available stock for ${productName ?? productId}: have ${availableNow}, need ${quantity}`
       );
     }
 
