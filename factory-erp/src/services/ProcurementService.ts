@@ -8,10 +8,11 @@ import { InventoryTransactionService } from './InventoryTransactionService';
 import { accountingEventHandler } from './AccountingEventHandler';
 import type { Supplier } from '../types/firebase/suppliers';
 import { COLLECTIONS } from '../constants/collections';
-import type { PurchaseRequisition, PurchaseRequisitionCreate } from '../types/firebase/purchase_requisitions';
-import type { PurchaseOrder, PurchaseOrderCreate } from '../types/firebase/purchase_orders';
-import type { GoodsReceipt, GoodsReceiptCreate } from '../types/firebase/goods_receipts';
-import type { PaginatedResult } from './BaseService';
++import { Permissions } from '../constants/permissions';
+ import type { PurchaseRequisition, PurchaseRequisitionCreate } from '../types/firebase/purchase_requisitions';
+ import type { PurchaseOrder, PurchaseOrderCreate } from '../types/firebase/purchase_orders';
+ import type { GoodsReceipt, GoodsReceiptCreate } from '../types/firebase/goods_receipts';
+ import type { PaginatedResult } = require('./BaseService');
 
 export interface ProcurementDashboardSummary {
   openRequisitions: number;
@@ -127,7 +128,7 @@ export class ProcurementService {
   }
 
   async createRequisition(data: PurchaseRequisitionCreate): Promise<PurchaseRequisition> {
-    await AuthorizationService.requirePermission('procurement:write');
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
 
     const prNumber = await documentNumberService.next('PR');
     return runBusinessBatch({
@@ -156,7 +157,7 @@ export class ProcurementService {
     const req = await this.requisitions.getById(id);
     if (!req) throw new Error('Requisition not found');
 
-    await AuthorizationService.requirePermission('procurement:write');
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
 
     await runBusinessTransaction({
       operation: async (ctx) => {
@@ -249,7 +250,7 @@ export class ProcurementService {
     if (!req) throw new Error('Requisition not found');
     if (req.status === 'cancelled') throw new Error('Requisition is already cancelled');
 
-    await AuthorizationService.requirePermission('procurement:write');
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
 
      await runBusinessTransaction({
        operation: async (ctx) => {
@@ -273,7 +274,7 @@ export class ProcurementService {
   }
 
   async createPurchaseOrder(data: PurchaseOrderCreate): Promise<PurchaseOrder> {
-    await AuthorizationService.requirePermission('procurement:write');
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
 
     const poNumber = await documentNumberService.next('PO', COLLECTIONS.PURCHASE_ORDERS);
     return runBusinessBatch({
@@ -310,7 +311,7 @@ export class ProcurementService {
     if (!req) throw new Error('Requisition not found');
     if (req.status !== 'approved') throw new Error('Only approved requisitions can be converted to PO');
 
-    await AuthorizationService.requirePermission('procurement:write');
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
 
     const items = req.items.map((item) => ({
       productId: item.productId,
@@ -393,7 +394,7 @@ export class ProcurementService {
     const po = await this.purchaseOrders.getById(id);
     if (!po) throw new Error('Purchase order not found');
 
-    await AuthorizationService.requirePermission('procurement:write');
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
 
     await runBusinessTransaction({
       operation: async (ctx) => {
@@ -425,7 +426,7 @@ export class ProcurementService {
       throw new Error('Cannot cancel a completed or already cancelled purchase order');
     }
 
-    await AuthorizationService.requirePermission('procurement:write');
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
 
      await runBusinessTransaction({
        operation: async (ctx) => {
@@ -455,7 +456,7 @@ export class ProcurementService {
       throw new Error('Goods receipt can only be created against a sent purchase order');
     }
 
-    await AuthorizationService.requirePermission('procurement:write');
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
 
     const grNumber = await documentNumberService.next('GR');
     return runBusinessBatch({
@@ -493,7 +494,7 @@ export class ProcurementService {
     const supplier = await this.suppliers.getById(po.supplierId);
     if (!supplier) throw new Error('Supplier not found');
 
-    await AuthorizationService.requirePermission('procurement:write');
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
 
     const preFetched = await Promise.all(
       gr.items.map(async (item) => {
@@ -609,7 +610,7 @@ export class ProcurementService {
     if (gr.status === 'posted') throw new Error('Cannot cancel a posted goods receipt');
     if (gr.status === 'cancelled') throw new Error('Goods receipt is already cancelled');
 
-    await AuthorizationService.requirePermission('procurement:write');
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
 
     await runBusinessTransaction({
       operation: async (ctx) => {
