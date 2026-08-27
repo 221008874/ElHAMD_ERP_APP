@@ -8,11 +8,11 @@ import { InventoryTransactionService } from './InventoryTransactionService';
 import { accountingEventHandler } from './AccountingEventHandler';
 import type { Supplier } from '../types/firebase/suppliers';
 import { COLLECTIONS } from '../constants/collections';
-+import { Permissions } from '../constants/permissions';
- import type { PurchaseRequisition, PurchaseRequisitionCreate } from '../types/firebase/purchase_requisitions';
- import type { PurchaseOrder, PurchaseOrderCreate } from '../types/firebase/purchase_orders';
- import type { GoodsReceipt, GoodsReceiptCreate } from '../types/firebase/goods_receipts';
- import type { PaginatedResult } = require('./BaseService');
+import { Permissions } from '../constants/permissions';
+import type { PurchaseRequisition, PurchaseRequisitionCreate } from '../types/firebase/purchase_requisitions';
+import type { PurchaseOrder, PurchaseOrderCreate } from '../types/firebase/purchase_orders';
+import type { GoodsReceipt, GoodsReceiptCreate } from '../types/firebase/goods_receipts';
+import type { PaginatedResult } from './BaseService';
 
 export interface ProcurementDashboardSummary {
   openRequisitions: number;
@@ -182,7 +182,7 @@ export class ProcurementService {
     const req = await this.requisitions.getById(id);
     if (!req) throw new Error('Requisition not found');
 
-    const authCtx = await AuthorizationService.requirePermission('procurement:approve');
+    const authCtx = await AuthorizationService.requirePermission(Permissions.PROCUREMENT_APPROVE);
     if (req.requestedBy === authCtx.userId) {
       throw new Error('Cannot approve your own requisition');
     }
@@ -215,7 +215,7 @@ export class ProcurementService {
     const req = await this.requisitions.getById(id);
     if (!req) throw new Error('Requisition not found');
 
-    const authCtx = await AuthorizationService.requirePermission('procurement:approve');
+    const authCtx = await AuthorizationService.requirePermission(Permissions.PROCUREMENT_APPROVE);
     if (req.requestedBy === authCtx.userId) {
       throw new Error('Cannot reject your own requisition');
     }
@@ -361,7 +361,7 @@ export class ProcurementService {
     const po = await this.purchaseOrders.getById(id);
     if (!po) throw new Error('Purchase order not found');
 
-    const authCtx = await AuthorizationService.requirePermission('procurement:approve');
+    const authCtx = await AuthorizationService.requirePermission(Permissions.PROCUREMENT_APPROVE);
     if (po.orderedBy === authCtx.userId) {
       throw new Error('Cannot approve your own purchase order');
     }
