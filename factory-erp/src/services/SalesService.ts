@@ -7,6 +7,7 @@ import { InventoryTransactionService } from './InventoryTransactionService';
 import { accountingEventHandler } from './AccountingEventHandler';
 import { ProductsService } from './ProductsService';
 import { COLLECTIONS } from '../constants/collections';
+import { Permissions } from '../constants/permissions';
 import type { Customer } from '../types/firebase/customers';
 import type { Quotation, QuotationCreate } from '../types/firebase/quotations';
 import type { SalesOrder, SalesOrderCreate } from '../types/firebase/sales_orders';
@@ -52,7 +53,7 @@ export class SalesService {
   }
 
   async createQuotation(data: QuotationCreate): Promise<Quotation> {
-    await AuthorizationService.requirePermission('sales:write');
+    await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
 
     const quoteNumber = await documentNumberService.next('QTE');
     return runBusinessBatch({
@@ -78,7 +79,7 @@ export class SalesService {
   }
 
   async convertToOrder(quotationId: string, data: SalesOrderCreate): Promise<SalesOrder> {
-    await AuthorizationService.requirePermission('sales:write');
+    await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
 
     const soNumber = await documentNumberService.next('SO');
     return runBusinessBatch({
@@ -108,7 +109,7 @@ export class SalesService {
   }
 
   async createDelivery(data: DeliveryCreate): Promise<Delivery> {
-    await AuthorizationService.requirePermission('sales:write');
+    await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
 
     const deliveryNumber = await documentNumberService.next('DEL');
     return runBusinessBatch({
@@ -128,7 +129,7 @@ export class SalesService {
   }
 
   async confirmSalesOrder(id: string): Promise<void> {
-    await AuthorizationService.requirePermission('sales:approve');
+    await AuthorizationService.requirePermission(Permissions.SALES_APPROVE);
 
     const order = await this.salesOrders.getById(id);
     if (!order) throw new Error('Sales order not found');
@@ -177,7 +178,7 @@ export class SalesService {
   }
 
   async cancelSalesOrder(id: string): Promise<void> {
-    await AuthorizationService.requirePermission('sales:write');
+    await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
 
     const order = await this.salesOrders.getById(id);
     if (!order) throw new Error('Sales order not found');
@@ -229,7 +230,7 @@ export class SalesService {
   }
 
   async completeDelivery(id: string): Promise<void> {
-    await AuthorizationService.requirePermission('sales:write');
+    await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
 
     const delivery = await this.deliveries.getById(id);
     if (!delivery) throw new Error('Delivery not found');

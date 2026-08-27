@@ -6,16 +6,17 @@ import { documentNumberService } from './DocumentNumberService';
 import { InventoryTransactionService } from './InventoryTransactionService';
 import { accountingEventHandler } from './AccountingEventHandler';
 import { accountingSettingsService } from './AccountingService';
-import { materialCostingService } from './MaterialCostingService';
-import { laborCostingService } from './LaborCostingService';
-import { overheadAllocationService } from './OverheadAllocationService';
-import { productionVarianceService } from './ProductionVarianceService';
-import { productionStageService } from './ProductionStageService';
-import { routingService } from './RoutingService';
-import { COLLECTIONS } from '../constants/collections';
-import type { Bom, BomCreate } from '../types/firebase/boms';
-import type { ProductionOrder, ProductionOrderCreate } from '../types/firebase/production_orders';
-import type { ProductionRouting } from '../types/firebase/production_routings';
+import { materialCostingService } = require('./MaterialCostingService');
+import { laborCostingService } = require('./LaborCostingService');
+import { overheadAllocationService } = require('./OverheadAllocationService');
+import { productionVarianceService } = require('./ProductionVarianceService');
+import { productionStageService } = require('./ProductionStageService');
+import { routingService } = require('./RoutingService');
+import { COLLECTIONS } = require('../constants/collections');
+import type { Bom, BomCreate } = require('../types/firebase/boms');
+import type { ProductionOrder, ProductionOrderCreate } = require('../types/firebase/production_orders');
+import type { ProductionRouting } = require('../types/firebase/production_routings');
+import { Permissions } = require('../constants/permissions');
 
 export interface ProductionDashboardSummary {
   activeBoms: number;
@@ -64,7 +65,7 @@ export class ProductionService {
   }
 
   async createBom(data: BomCreate): Promise<Bom> {
-    await AuthorizationService.requirePermission('production:write');
+    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
 
     return runBusinessBatch({
       operation: async (ctx) => {
@@ -83,7 +84,7 @@ export class ProductionService {
   }
 
   async createProductionOrder(data: ProductionOrderCreate): Promise<ProductionOrder> {
-    await AuthorizationService.requirePermission('production:write');
+    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
 
     const orderNumber = await documentNumberService.next('PO', COLLECTIONS.PRODUCTION_ORDERS);
     const { startDate, ...rest } = data;
@@ -159,7 +160,7 @@ export class ProductionService {
     const order = await this.productionOrders.getById(id);
     if (!order) throw new Error('Production order not found');
 
-    const authCtx = await AuthorizationService.requirePermission('production:approve');
+    const authCtx = await AuthorizationService.requirePermission(Permissions.PRODUCTION_APPROVE);
     if (order.createdBy === authCtx.userId) {
       throw new Error('Cannot approve your own production order');
     }
@@ -187,7 +188,7 @@ export class ProductionService {
     const order = await this.productionOrders.getById(id);
     if (!order) throw new Error('Production order not found');
 
-    await AuthorizationService.requirePermission('production:write');
+    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
 
     const stages = await productionStageService.getStagesByOrder(id);
     const firstPending = stages.find((s) => s.status === 'pending');
@@ -240,7 +241,7 @@ export class ProductionService {
     const bom = await this.boms.getById(order.bomId);
     if (!bom) throw new Error('Associated BOM not found');
 
-    await AuthorizationService.requirePermission('production:write');
+    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
 
     const stages = await productionStageService.getStagesByOrder(id);
     const openStages = stages.filter((s) => s.status === 'pending' || s.status === 'in_progress');
@@ -450,7 +451,7 @@ export class ProductionService {
     const bom = await this.boms.getById(id);
     if (!bom) throw new Error('BOM not found');
 
-    await AuthorizationService.requirePermission('production:write');
+    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
 
     await runBusinessTransaction({
       operation: async (ctx) => {
@@ -488,7 +489,7 @@ export class ProductionService {
     const bom = await this.boms.getById(id);
     if (!bom) throw new Error('BOM not found');
 
-    await AuthorizationService.requirePermission('production:write');
+    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
 
     await runBusinessTransaction({
       operation: async (ctx) => {
@@ -516,7 +517,7 @@ export class ProductionService {
       throw new Error('Cannot cancel a completed or already cancelled order');
     }
 
-    await AuthorizationService.requirePermission('production:write');
+    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
 
     const stages = await productionStageService.getStagesByOrder(id);
     const openStages = stages.filter((s) => s.status === 'pending' || s.status === 'in_progress');

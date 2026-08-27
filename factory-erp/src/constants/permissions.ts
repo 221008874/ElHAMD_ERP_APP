@@ -74,6 +74,10 @@ export const Permissions = {
   // Documents
   DOCUMENTS_READ: 'documents:read' as const,
   DOCUMENTS_WRITE: 'documents:write' as const,
+
+  // Accounting
+  ACCOUNTING_WRITE: 'accounting:write' as const,
+  ACCOUNTING_POST: 'accounting:post' as const,
 } as const;
 
 export type Permission = typeof Permissions[keyof typeof Permissions];

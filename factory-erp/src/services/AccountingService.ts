@@ -13,6 +13,7 @@ import type {
   AccountingSettings,
   AccountingSettingsUpdate,
 } from '../types/firebase';
+import { Permissions } from '../constants/permissions';
 
 interface SeedAccountDef {
   code: string;
@@ -231,7 +232,7 @@ export class AccountingService extends BaseEntityService<Account> {
   }
 
   async deleteAccount(id: string, userId: string, userEmail: string): Promise<void> {
-    await AuthorizationService.requirePermission('accounting:write');
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
 
     const existing = await this.getById(id);
     if (!existing) throw new Error('الحساب غير موجود');
