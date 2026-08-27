@@ -5,6 +5,7 @@ import { db } from '../lib/firebase';
 import type { TransactionContext, BatchContext } from './TransactionContext';
 import type { StockLevel } from '../types/firebase/stock_levels';
 import type { InventoryMovementType } from '../types/firebase/common';
++import { settingsService } from './SettingsService';
 
 export class InventoryTransactionService {
   private static stockLevels = new BaseService<StockLevel>(COLLECTIONS.STOCK_LEVELS);
@@ -40,6 +41,10 @@ export class InventoryTransactionService {
     const snap = await ctx.get(ref);
     const data = snap.data();
 
+    // Fetch setting for negative stock allowance (default false)
+    const settings = await settingsService.getGeneralSettings();
+    const allowNegativeStock = settings?.allowNegativeStock ?? false;
+
     if (!data) {
       ctx.set(ref, {
         productId,
@@ -56,6 +61,11 @@ export class InventoryTransactionService {
 
     const newQuantity = (data.quantity as number) + delta;
     const newAvailable = (data.availableQuantity as number) + delta;
+    if (!allowNegativeStock && newQuantity < 0) {
+      throw new Error(
+        `Stock quantity cannot be negative for product ${productName ?? productId}. Current: ${data.quantity}, delta: ${delta}`
+      );
+    }
     ctx.update(ref, { quantity: newQuantity, availableQuantity: newAvailable });
     return { quantity: newQuantity, availableQuantity: newAvailable };
   }
