@@ -38,6 +38,7 @@ export function makeEntityHooks<T extends { id: string }>(
         return result as EntityListResult<T>;
       },
       placeholderData: (prev) => prev,
+      staleTime: 5 * 60 * 1000, // 5 minutes
     });
   }
 
