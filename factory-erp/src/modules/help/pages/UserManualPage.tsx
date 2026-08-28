@@ -300,11 +300,6 @@ export default function UserManualPage() {
                   </blockquote>
                 ),
                 code: ({ className, children, ...props }: React.HTMLAttributes<HTMLElement> & { children?: React.ReactNode }) => {
-                  const isMermaid = className?.includes('language-mermaid');
-                  const text = nodeToString(children).trim();
-                  if (isMermaid) {
-                    return <MermaidDiagram chart={text} />;
-                  }
                   const isInline = !className;
                   if (isInline) {
                     return (
@@ -314,17 +309,19 @@ export default function UserManualPage() {
                     );
                   }
                   return (
-                    <code className="text-sm text-gray-100" {...props}>
+                    <code className="text-sm text-gray-100" {...props} {...(className ? { className } : {})}>
                       {children}
                     </code>
                   );
                 },
                 pre: ({ children }) => {
-                  // If this pre contains a mermaid code block, render it directly without <pre> wrapper
-                  const child = React.Children.toArray(children)[0] as React.ReactElement<{ className?: string }>;
-                  const cls = (child as unknown as { props?: { className?: string } })?.props?.className || '';
+                  const childArray = React.Children.toArray(children);
+                  const first = childArray[0] as unknown as { props?: { className?: string; children?: React.ReactNode } };
+                  const cls = first?.props?.className || '';
                   if (cls.includes('language-mermaid')) {
-                    return <>{children}</>;
+                    const raw = first?.props?.children;
+                    const chart = typeof raw === 'string' ? raw : nodeToString(raw as React.ReactNode);
+                    return <MermaidDiagram chart={chart.trim()} />;
                   }
                   return (
                     <pre className="bg-gray-900 dark:bg-gray-950 p-4 rounded-lg overflow-x-auto my-4 border border-gray-700">
