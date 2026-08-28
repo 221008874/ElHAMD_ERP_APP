@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from '../../../i18n';
 import { PageHeader } from '../../../components/layout/PageHeader';
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { cn } from '../../../lib/utils';
 import {
   LoginDiagram,
@@ -199,8 +200,7 @@ export default function UserManualPage() {
         <div className="order-1 lg:order-2 min-w-0">
           <div className="prose max-w-none prose-headings:font-semibold prose-h1:text-3xl prose-h2:text-2xl prose-h3:text-xl prose-p:leading-[1.9] prose-p:text-[15px] prose-table:font-normal dark:prose-invert"
             style={{ direction: isRtl ? 'rtl' : 'ltr' }}>
-            <ReactMarkdown
-              components={{
+            <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
                 h1: ({ children, ...props }) => {
                   const text = nodeToString(children);
                   return (
