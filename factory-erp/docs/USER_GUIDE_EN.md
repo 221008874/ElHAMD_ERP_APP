@@ -21,11 +21,11 @@
 
 ## What do I see after signing in?
 
-| Area            | What’s there?                                      |
-| --------------- | -------------------------------------------------- |
-| **Left menu**   | All sections: Inventory, Purchasing, Production, Sales, Quality, Maintenance |
-| **Top bar**     | Notification bell and light/dark button            |
-| **Middle area** | Content of the page you selected                   |
+| Area | What’s there? |
+| --- | --- |
+| **Left menu** | All sections: Inventory, Purchasing, Production, Sales, Quality, Maintenance |
+| **Top bar** | Notification bell and light/dark button |
+| **Middle area** | Content of the page you selected |
 
 - **Bell:** Red dot = new notifications. Click to see the latest.
 - On phone: tap **☰** at the top to open the menu.
@@ -43,10 +43,11 @@
 3. Click **Save**. The new item appears right away.
 
 ### Edit, delete, or view
-| I want to... | What to click?                |
-| ------------ | ----------------------------- |
-| **Edit**     | **Pencil** icon in the row    |
-| **Delete**   | **Trash** icon → **Confirm**  |
+
+| I want to... | What to click? |
+| --- | --- |
+| **Edit** | **Pencil** icon in the row |
+| **Delete** | **Trash** icon → **Confirm** |
 | **View details** | **Eye** icon or click the row itself |
 
 > Deleting cannot be undone.
@@ -63,24 +64,24 @@
 ### 📦 Inventory
 *To track your stock.*
 
-| You want to...                 | Go to...                  |
-| ------------------------------ | ------------------------- |
-| See available quantities       | Inventory → Stock Levels  |
-| See history of all movements   | Inventory → Movements     |
-| Move stock between warehouses  | Inventory → Transfers     |
-| Correct a quantity after count | Inventory → Adjustments   |
-| Track batches with expiry      | Inventory → Lots          |
+| You want to... | Go to... |
+| --- | --- |
+| See available quantities | Inventory → Stock Levels |
+| See history of all movements | Inventory → Movements |
+| Move stock between warehouses | Inventory → Transfers |
+| Correct a quantity after count | Inventory → Adjustments |
+| Track batches with expiry | Inventory → Lots |
 
 **Moving stock:** You create a transfer → a colleague approves it → it completes. You cannot approve your own transfer.
 
 ### 🛒 Purchasing
 *To request and buy materials.*
 
-| You want to...               | Go to...                      |
-| ---------------------------- | ----------------------------- |
-| Request something internally | Purchasing → Requisitions     |
-| Order from a supplier        | Purchasing → Purchase Orders  |
-| Record that goods arrived    | Purchasing → Goods Receipts   |
+| You want to... | Go to... |
+| --- | --- |
+| Request something internally | Purchasing → Requisitions |
+| Order from a supplier | Purchasing → Purchase Orders |
+| Record that goods arrived | Purchasing → Goods Receipts |
 
 **Flow:** Request → Send → Colleague approves → Becomes order → Send to supplier → Record receipt.
 
@@ -89,42 +90,42 @@
 ### 🏭 Production
 *To make products.*
 
-| You want to...               | Go to...                |
-| ---------------------------- | ----------------------- |
-| See what a product needs     | Production → BOMs       |
-| Create a manufacturing order | Production → Orders     |
-| See machines and steps       | Production → Work Centers / Routings |
+| You want to... | Go to... |
+| --- | --- |
+| See what a product needs | Production → BOMs |
+| Create a manufacturing order | Production → Orders |
+| See machines and steps | Production → Work Centers / Routings |
 
 **Order:** Create → Colleague approves → Start → Complete (consumes materials, makes product).
 
 ### ✅ Quality
 *To make sure everything is correct.*
 
-| You want to...            | Go to...              |
-| ------------------------- | --------------------- |
-| Record a quality check    | Quality → Inspections |
-| Report a problem          | Quality → NCRs        |
-| Follow a fix plan         | Quality → CAPAs       |
+| You want to... | Go to... |
+| --- | --- |
+| Record a quality check | Quality → Inspections |
+| Report a problem | Quality → NCRs |
+| Follow a fix plan | Quality → CAPAs |
 
 ### 🔧 Maintenance
 *For equipment.*
 
-| You want to...           | Go to...              |
-| ------------------------ | --------------------- |
-| See equipment            | Assets → Assets       |
-| Create a maintenance job | Assets → Work Orders  |
-| Track spare parts        | Assets → Spare Parts  |
+| You want to... | Go to... |
+| --- | --- |
+| See equipment | Assets → Assets |
+| Create a maintenance job | Assets → Work Orders |
+| Track spare parts | Assets → Spare Parts |
 
 When you complete a job: pick the parts used — stock is deducted automatically.
 
 ### 💰 Sales
 *For selling and delivery.*
 
-| You want to...           | Go to...            |
-| ------------------------ | ------------------- |
-| Give a price to customer | Sales → Quotations  |
-| Record a customer order  | Sales → Orders      |
-| Record a delivery        | Sales → Deliveries  |
+| You want to... | Go to... |
+| --- | --- |
+| Give a price to customer | Sales → Quotations |
+| Record a customer order | Sales → Orders |
+| Record a delivery | Sales → Deliveries |
 
 Confirming an order reserves the stock. Completing a delivery reduces stock.
 
@@ -137,11 +138,12 @@ Allowed: PDF, Word, Excel, images — up to 10 MB.
 Click the filename to download, trash to delete.
 
 ### ⚙️ Settings
-| Page              | What it does?                        |
-| ----------------- | ------------------------------------ |
-| **Profile**       | See your info, change phone          |
-| **Change password** | Enter current and new, then save   |
-| **Notifications** | See all, mark as read                |
+
+| Page | What it does? |
+| --- | --- |
+| **Profile** | See your info, change phone |
+| **Change password** | Enter current and new, then save |
+| **Notifications** | See all, mark as read |
 
 > General settings (company name, currency...) are for admins only.
 
@@ -150,7 +152,7 @@ Click the filename to download, trash to delete.
 ## Quick fixes
 
 | Problem | What to do? |
-| ------- | ----------- |
+| --- | --- |
 | **I don’t see a section or button** | Ask your manager for permission |
 | **Approve button doesn’t work** | Record is not in the right stage (e.g., must be “Draft”) |
 | **“You cannot approve your own”** | A colleague must approve — this is intentional |
@@ -171,12 +173,12 @@ Click the filename to download, trash to delete.
 
 ## Words you’ll see
 
-| Word      | Simple meaning                     |
-| --------- | ---------------------------------- |
-| Draft     | New — you can still edit           |
-| Completed | Finished                           |
-| Reserved  | Qty saved for an order — not available |
-| Available | What’s actually left               |
+| Word | Simple meaning |
+| --- | --- |
+| Draft | New — you can still edit |
+| Completed | Finished |
+| Reserved | Qty saved for an order — not available |
+| Available | What’s actually left |
 
 ---
 
