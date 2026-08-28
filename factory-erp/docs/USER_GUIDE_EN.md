@@ -1,266 +1,328 @@
-# ELHAMD ERP — Simple User Guide
+# User Guide — ELHAMD ERP
 
-> **Who is this for?**  
-> Any employee using the system daily: Warehouse, Purchasing, Production, Sales, Maintenance, Quality, Accounting.  
-> No technical knowledge needed — just follow the steps in order.
+> **Who is this for?** Anyone who uses the system daily: warehouse, purchasing, production, sales, quality, maintenance, accounting.  
+> **No technical knowledge needed.** Follow the steps in order. Every button name matches the screen.
 
----
-
-## 1. Getting Started
-
-### 1.1 First Login
-1. Open the system URL in your browser
-2. You'll see the **Login** page
-3. Enter your **email** and **password** (provided by your manager)
-4. Click **Sign In**
-5. You'll land on the **Dashboard** (main page)
-
-### 1.2 Forgot Password?
-- Click **"Forgot password?"** below the login button
-- A reset link will be sent to your email
-- Follow the link and choose a new password (minimum 8 characters)
-
-### 1.3 Logging Out
-- Click your **name** at the bottom of the left sidebar
-- Choose **"Log out"**
-- Or simply close the browser tab — sessions expire automatically after inactivity
+| Info | Details |
+|---|---|
+| **Language** | English (Arabic UI — English labels shown where they appear) |
+| **Version** | v1.0.0-rc1 — last updated 2026-08-28 |
+| **Reading time** | 12 minutes (or 30 seconds for Quick Start) |
+| **Support** | System admin → Users screen |
 
 ---
 
-## 2. Understanding the Main Screen
+## Quick Start — 30 Seconds
 
-After login, you'll see three main areas:
+```
+1. Open the URL → enter email + password → Sign in
+2. Left sidebar → pick your section (e.g., Inventory → Stock Levels)
+3. Search: type in the search box at the top of the table
+4. Create: blue "Add …" button or floating + at bottom-right
+5. Save: fill fields marked * then click Save
+```
 
-| Area | Location | What It Contains |
-|------|----------|------------------|
-| **Left Sidebar** | Left side | All system modules (Inventory, Purchasing, Production, Sales, Quality, Assets, Reports, Settings) |
-| **Top Bar** | Top of screen | Notification bell, theme toggle (light/dark), your name |
-| **Work Area** | Center | Content of the page you selected from the sidebar |
-
-> **Note:** Don't see a section in the sidebar? You don't have permission for it. Ask your manager.
-
----
-
-## 3. Most Common Daily Tasks
-
-### 3.1 Creating a New Record (Any Type)
-On every list screen, there's a blue **"Add [Record Name]"** button (e.g., "Add Product", "Add Supplier")  
-Or use the **floating button** at bottom-right (blue circle with **+**) — opens a quick-create menu for all types.
-
-**Steps to create:**
-1. Click the add button
-2. A **modal window** (popup) opens with required fields
-3. Fill in fields marked with **red asterisk (*)** — these are mandatory
-4. Click **"Save"** at bottom of window
-5. The new record appears in the list immediately
-
-### 3.2 Editing an Existing Record
-1. Find the record in the list (use the **search box** at top)
-2. Click the **pencil icon** (Edit) in that row
-3. Make changes in the popup window
-4. Click **"Save"**
-
-### 3.3 Deleting a Record
-1. Click the **trash icon** in the row
-2. A **confirmation dialog** appears — click **"Yes, delete"** to confirm
-> ⚠️ Deletion is permanent and cannot be undone
-
-### 3.4 Viewing Details
-- Click the **eye icon** or click anywhere on the **row itself**
-- A **side panel** slides in from the right showing all record details
+> 💡 **Don't see a section in the sidebar?** You don't have permission. Ask your admin.
 
 ---
 
-## 4. Module-by-Module Guide (What to Do Where)
+## 1. Sign In / Out
 
-### 📦 Inventory
-| Screen | When to Use |
-|--------|-------------|
-| **Dashboard** | Quick view: low stock alerts, negative stock, running production orders |
-| **Stock Levels** | See quantity per product per warehouse (Qty, Reserved, Available) |
-| **Stock Movements** | Complete log of every movement: In, Out, Transfer, Adjustment — with date & user |
-| **Stock Transfers** | Move goods between warehouses (Draft → Approve → Complete) |
-| **Stock Adjustments** | Correct quantity after physical count (enter correct qty + reason) |
-| **Lots/Batches** | Track materials with expiry dates (lot number, qty, warehouse, expiry) |
-| **Serial Numbers** | Track individual pieces by unique serial number |
+### 1.1 Sign in
+1. Open the system URL — you'll see the **Login** page.
+2. Enter the **email** and **password** your admin gave you.
+3. Click **Sign in** — you'll land on the **Dashboard**.
 
-> **Tip:** Transfers need **approval by another user** — you cannot approve your own transfer.
+> 🔒 First time? Your password is temporary — change it via **Settings → Change Password**.
 
----
+### 1.2 Forgot password
+1. Click **"Forgot password?"** below the sign-in button.
+2. A reset link is sent to your email.
+3. Open the link and choose a new password (**at least 8 characters**).
 
-### 🛒 Purchasing
-| Screen | When to Use |
-|--------|-------------|
-| **Dashboard** | Summary: open requisitions, pending POs, expected deliveries, monthly spend |
-| **Purchase Requisitions** | Internal request to buy (Draft → Submit → Approve → becomes Purchase Order) |
-| **Purchase Orders** | Formal order to supplier (Draft → Approve → Send → Receive) |
-| **Goods Receipts** | Record receiving goods against a PO (Draft → Post) |
-
-> **Rule:** You cannot approve a requisition/PO you created yourself — another user with approve permission must do it.
+### 1.3 Sign out
+- Click your **name** at the bottom of the sidebar → **Sign out**.
+- Or just close the tab — sessions expire automatically after inactivity.
 
 ---
 
-### 🏭 Production
-| Screen | When to Use |
-|--------|-------------|
-| **Dashboard** | Summary: active BOMs, open orders, work centers, completion rate |
-| **BOMs (Bill of Materials)** | Product recipe: components & quantities — one active version per product |
-| **Production Orders** | Actual manufacturing order (Pending → Approve → In Progress → Complete) |
-| **Work Centers** | Machines/workstations with capacity |
-| **Routings** | Manufacturing steps in sequence |
-| **MRP (Material Requirements Planning)** | Auto-calculates what's needed & when, creates planned orders |
+## 2. What the Screen Looks Like
 
-**Production Order Flow:**
-1. **Create** → Select product, BOM, quantity, dates
-2. **Approve** (needs `production:approve` permission, not you)
-3. **Start** → Changes status to "In Progress"
-4. **Complete** → Consumes raw materials, produces finished goods, auto-creates accounting entries:
-   - F1: Material Issue (Dr WIP / Cr Inventory)
-   - F2: Labor (Dr WIP / Cr Labor Clearing)
-   - F3: Overhead (Dr WIP / Cr Mfg Overhead)
-   - F4: Finished Goods Receipt (Dr FG / Cr WIP)
-   - F5: Variance (Dr/Cr Variance Account)
+Three fixed areas after login:
+
+| Area | Where | What it does |
+|---|---|---|
+| **Sidebar** | Left side | All modules. Sections you lack permission for are hidden. |
+| **Top bar** | Top | Notification bell (refreshes every 30s), light/dark toggle. |
+| **Work area** | Center | Content of the page you selected. |
+
+**Top bar details:**
+- **Bell:** Red badge = unread count. Click → last 10 notifications → **Mark all as read** or **View all** for the full page. Clicking a notification marks it read and navigates to its source.
+- **Mobile:** ☰ button top-left opens/closes the sidebar.
 
 ---
 
-### ✅ Quality
-| Screen | When to Use |
-|--------|-------------|
-| **Dashboard** | Overview of inspections, NCRs, CAPAs |
-| **Inspections** | Schedule & perform quality checks (Scheduled → In Progress → Complete with pass/fail/hold qty) |
-| **NCRs (Non-Conformance Reports)** | Record a quality issue (Open → Investigation → Action → Close) |
-| **CAPAs (Corrective/Preventive Actions)** | Plan to fix root cause & prevent recurrence (Action items → Verify → Effective) |
+## 3. Basics — Works the Same on Every Screen
+
+Every list screen (products, suppliers, orders…) behaves identically. Learn once:
+
+### 3.1 Create a new record
+**Two ways — same result:**
+- **A.** Blue **"Add …"** button above the list, or
+- **B.** Floating **+** button bottom-right (quick-create menu — shows only what you're allowed to create).
+
+**Steps:**
+1. Click Add → a **popup window** appears.
+2. Fill fields marked with **red * ** (required).
+3. Click **Save** at the bottom.
+4. The new record appears in the table immediately with a success toast at the bottom.
+
+### 3.2 Edit, delete, view details
+| Action | How | Note |
+|---|---|---|
+| **Edit** | Click **pencil icon** in the row | Same popup with current values |
+| **Delete** | Click **trash icon** → **Confirm** | ⚠️ Cannot be undone |
+| **View details** | Click **eye icon** or click the **row itself** | Slides in a **side panel** from the right with all details |
+| **Copy code** | Click the **record code/number** inside the panel | Auto-copies to clipboard |
+
+### 3.3 Search, sort, pages
+- **Search:** **Search...** box above the table — results filter as you type. Clear it to see all.
+- **Filter:** Some screens have filters above the table (status, date, warehouse).
+- **Sort:** Click a **column header** to sort ascending/descending.
+- **Pages:** Bottom of table: **Previous / Next / page numbers** + **Rows per page** dropdown (10 / 25 / 50 / 100).
+
+> **Golden rule:** Red fields are required. Error messages appear directly under the field in Arabic.
 
 ---
 
-### 🔧 Assets & Maintenance
-| Screen | When to Use |
-|--------|-------------|
-| **Dashboard** | Overview of assets, work orders, spare parts |
-| **Assets** | Equipment/machinery register (name, tag, location, status) |
-| **Work Orders** | Maintenance tasks (Scheduled → In Progress → Complete with spare parts used) |
-| **Spare Parts** | Catalog of consumable parts used in maintenance with stock levels |
+## 4. Roles — Why Don't I See Some Buttons?
 
-> **When completing a work order:** Select spare parts used → system auto-deducts from stock & logs usage.
+- Each user has a **role** (e.g., warehouse clerk, purchasing officer).
+- A role = list of **permissions**. The UI **hides** what you lack; the server **blocks** it even if you try.
+- **Owner `owner`** bypasses all checks (created via command line only).
 
----
+**Key permissions at a glance:**
 
-### 💰 Sales
-| Screen | When to Use |
-|--------|-------------|
-| **Dashboard** | Overview of quotations, sales orders, deliveries |
-| **Quotations** | Price quotes to customers → can convert directly to Sales Order |
-| **Sales Orders** | Customer order (Pending → Approve/Confirm → Complete) |
-| **Deliveries** | Record shipment to customer → auto-decrements stock |
+| Area | Read | Write | Approve / Special |
+|---|---|---|---|
+| Products / Categories | `products:read` | `products:write` | `products:delete` |
+| Suppliers / Customers | `suppliers:read` | `suppliers:write` | delete |
+| Inventory | `inventory:read` | `inventory:write` | `inventory:transfer` |
+| Purchasing | `procurement:read` | `procurement:write` | `procurement:approve` |
+| Production | `production:read` | `production:write` | `production:approve` |
+| Sales | `sales:read` | `sales:write` | `sales:approve` |
+| Reports | `reports:read` | — | `reports:export` |
 
-> **Important:** Confirming a Sales Order **reserves stock** (no one else can take it). Cancellation releases the reservation.
+> Need access? **Ask your admin** → **Users** screen.
 
 ---
 
-### 📊 Reports
-- Requires `reports:read` permission
-- Tabs: Overview, Inventory, Production, Quality, Purchasing
-- Each report has **Export CSV** button (if you have `reports:export`)
-- Data reflects whatever filters you've applied at top
+## 5. Module Guide — What to Do Where
+
+### 📦 Inventory — `inventory:read` to enter
+
+| Screen | When to use it | Path |
+|---|---|---|
+| **Dashboard** | Quick alerts: low/negative stock, running orders | `/inventory/dashboard` |
+| **Stock Levels** | Qty per product per warehouse: **Qty / Reserved / Available** + badge (In stock / Low / Out) | `/inventory/stock-levels` |
+| **Stock Movements** | Full log: In, Out, Transfer, Adjustment — with date & user | `/inventory/movements` |
+| **Stock Transfers** | Move between warehouses | `/inventory/transfers` |
+| **Stock Adjustments** | Correct after count: enter **correct qty + reason** (damage / loss / count correction ...) | `/inventory/adjustments` |
+| **Lots** | Materials with expiry: lot number, qty, expiry | `/inventory/lots` |
+| **Serial Numbers** | Track piece-by-piece with unique serial | `/inventory/serial-numbers` |
+| **Warehouse Layout** | Zones (receive/store/ship/quarantine) → bins with capacity | `/inventory/warehouse-layout` |
+
+**Transfer lifecycle — important:**
+```
+Draft → Approved → Completed
+      ↘ Cancelled  [only if not completed]
+```
+- **Create:** `inventory:transfer` — pick source, destination, items.
+- **Approve:** `inventory:write` — only `Draft`, **you cannot approve your own transfer**.
+- **Complete:** `inventory:write` — only `Approved` — atomically decrements source and increments destination.
+- **Cancel:** Cannot cancel a completed transfer.
 
 ---
 
-### 📄 Documents
-- Needs `documents:read` to view, `documents:write` to upload/delete
-- Drag & drop or click to select — **Allowed: PDF, Word, Excel, Images (max 10 MB)**
-- Files stored in **GitHub** (not in database) — secure & backed up
-- Click filename to **download**, trash icon to **delete** (with confirmation)
+### 🛒 Purchasing — `procurement:read` / `write` / `approve`
+
+| Screen | When to use | Lifecycle |
+|---|---|---|
+| **Dashboard** | Open requisitions, pending POs, monthly spend | — |
+| **Purchase Requisitions** | Internal request to buy | `Draft → Submitted → Approved → (becomes PO)` <br> `→ Rejected` or `Cancelled` |
+| **Purchase Orders** | Formal order to supplier (`PO-…`) | `Draft → Approved → Sent → Completed / Partially Received` |
+| **Goods Receipts** | Record actual receipt against a PO (`GR-…`) | `Draft → Posted` or `Cancelled` |
+
+**Quick rules:**
+- **Submit requisition:** only `Draft` → `Submitted`.
+- **Approve/Reject:** only `Submitted`, with `procurement:approve`, **not the requester**.
+- **Approve PO:** only `Draft`, not the orderer.
+- **Send PO:** only `Approved`.
+- **Post receipt:** `Draft` receipt against a `Sent` PO — writes **In** movement and updates PO status automatically.
+
+> A posted receipt cannot be cancelled.
 
 ---
 
-### ⚙️ Settings (For Everyone)
-| Page | What It Does |
-|------|--------------|
-| **Profile** | View your name, email, role — edit display name & phone |
-| **Change Password** | Enter current + new (8+ chars) + confirm — may ask to re-login |
-| **Notifications** | See all notifications, mark read individually or "Mark all read" / "Clear all" |
+### 🏭 Production — `production:read` / `write` / `approve`
 
-> **General Settings** (Admin only): Company info, currency, default warehouse, stock alerts, **Allow Negative Stock** (important toggle — only enable if you know what you're doing)
+| Screen | Purpose |
+|---|---|
+| **Dashboard** | Active BOMs, open orders, work centers |
+| **BOMs (Bill of Materials)** | Product recipe: components + qty + waste % — **one active version per product** |
+| **Production Orders** | Actual manufacturing order |
+| **Work Centers** | Machines/stations with capacity and status (active/maintenance) |
+| **Routings** | Ordered manufacturing steps |
+| **MRP** | Auto-calculates what & when is needed, creates planned orders `MRP-YYYYMMDD-xxx` |
 
----
+**BOM lifecycle:** `Draft → Active → Archived` — **Revisions** button shows history `v1, v2...` and lets you create a new revision.
 
-## 5. Common Issues & Fixes
+**Production order lifecycle:**
+```
+Pending → Approved → In Progress → Completed
+                    ↘ Cancelled
+```
+1. **Create:** pick product + BOM + qty + dates.
+2. **Approve:** `production:approve` — not the creator.
+3. **Start:** `production:write` — only `Approved` → becomes `In Progress` and opens first stage.
+4. **Complete:** only `In Progress` → consumes materials, produces qty, auto-creates accounting entries:
+   - F1 Material, F2 Labor, F3 Overhead, F4 Finished Goods, F5 Variance
 
-| Problem | Solution |
-|---------|----------|
-| **"No permission" / "Access denied"** | Ask your manager to assign you the right role |
-| **Approve/Post button disabled** | Record isn't in the right state (e.g., must be "Draft" to post) |
-| **"Cannot approve your own record"** | System rule — another user with approve permission must do it (separation of duties) |
-| **Document upload failed** | File > 10 MB or wrong type — convert to PDF |
-| **Search returns no results** | Check spelling, or clear search to see all |
-| **Page won't load / shows error** | Refresh (F5) or log out & back in — if persists, contact support with screenshot |
-
----
-
-## 6. Handy Shortcuts
-
-| Action | Shortcut |
-|--------|----------|
-| Quick search in list | Type in **search box** at top of sidebar or table |
-| Sort table | Click any **column header** |
-| Filter table | Use filter dropdowns above table |
-| Page through results | **Previous / Next / Page numbers** at bottom of table |
-| Change rows per page | Dropdown next to pagination (10, 25, 50, 100) |
-| Copy record number | Click the **record code/number** in side panel — auto-copies |
+> MRP safety margin: 10%, default lead time 14 days. **Convert planned order → Purchase Requisition** needs `procurement:write`.
 
 ---
 
-## 7. Daily Tips
+### ✅ Quality — `quality:read` / `quality:write`
 
-1. **Check Dashboard each morning** — see alerts (low stock, overdue orders, open NCRs)
-2. **Use the floating (+) button** bottom-right for quick creation — saves navigation time
-3. **Don't leave records in "Draft" too long** — complete them (Approve/Post/Complete) so they appear in reports
-4. **Always enter a reason** for adjustments/corrections — critical for audit trail
-5. **When in doubt** — check **Audit Logs** (`/audit-logs` if permitted) or ask Accounting/Manager
-
----
-
-## 8. Key Terms Explained Simply
-
-| Term | Plain English Meaning |
-|------|----------------------|
-| **Draft** | New record, not finalized — you can still edit/delete |
-| **Posted** | Accounting entry locked — cannot change, already in books |
-| **Completed** | Process finished (production, delivery, maintenance) |
-| **Reserved** | Qty set aside for a sales/production order — not available for others |
-| **Available** = Total Qty − Reserved |
-| **Variance** | Difference between expected cost and actual cost in production |
-| **Separation of Duties** | Rule: Creator ≠ Approver (for control) |
+| Screen | When |
+|---|---|
+| **Dashboard** | Overview: inspections, NCRs, CAPAs |
+| **Inspections** | `QI-YYYYMMDD-xxx` — `Scheduled → In Progress → Completed` (pass/fail/hold qty) or `Cancelled` |
+| **NCR (Non-Conformance)** | `NCR-YYYYMMDD-xxx` — `Open → Investigating → Action (scrap/rework/use-as-is/return) → Closed` |
+| **CAPA (Corrective)** | `CAPA-YYYYMMDD-xxx` — action items `Pending → Completed` → `Verify` → `Effective` or back to `Open` |
 
 ---
 
-## 9. Who to Ask for Help
+### 🔧 Assets & Maintenance — `assets:read` / `assets:write`
 
-| Situation | Contact |
-|-----------|---------|
-| Login / password issues | System Admin / IT Support |
-| Missing permission for a module | System Admin (Users screen) |
-| Wrong numbers / accounting | Accountant / Finance Lead |
-| Weird system behavior | IT Support — send screenshot |
-| Feature request / improvement | System Admin or Product Owner |
+| Screen | Purpose |
+|---|---|
+| **Assets** | Equipment register (name, code, location, status) |
+| **Work Orders** | Maintenance task: `Scheduled → In Progress → Completed (+ parts used)` or `Cancelled` |
+| **Spare Parts** | Consumable catalog — stock auto-deducted on work order completion |
+
+> On **Complete** work order: pick parts & qty → system logs to `spare_part_usage` and deducts stock.
 
 ---
 
-## 10. Daily Checklist (Print & Keep Handy)
+### 💰 Sales — `sales:read` / `sales:write` / `sales:approve`
+
+| Screen | Purpose |
+|---|---|
+| **Quotations** | `QTE-…` — `Draft` → **Convert to Sales Order** (quote becomes `Approved`) |
+| **Sales Orders** | `SO-…` — `Draft → Pending → Approved → Completed` or `Cancelled` |
+| **Deliveries** | `DEL-…` — `Draft → Completed` (decrements stock) |
+
+**Key rules:**
+- **Confirm Sales Order** (`sales:approve`): only `Pending`, needs `warehouseId` → **reserves stock** (unavailable to others). Cancellation releases it.
+- **Complete delivery:** only `Pending` → checks stock, decrements, writes `out` movement, may auto-complete the sales order.
+
+---
+
+### 📊 Reports — `reports:read` (+ `reports:export` to export)
+
+**Path:** `/reports` — 5 tabs: Overview, Inventory, Production, Quality, Purchasing.
+
+- Each tab supports **search & filters** at the top.
+- **Export CSV** button appears only with `reports:export`.
+- Export respects current filters. For large datasets (>10k rows) server-side export is preferred.
+
+**Accounting reports** (separate): `/accounting/reports` — General Ledger, Trial Balance, Income Statement, Balance Sheet, Cash Flow.
+
+---
+
+### 📄 Documents — `documents:read` / `documents:write`
+
+1. On any screen, click **Upload** (paperclip) or drag the file onto the drop zone.
+2. **Allowed:** PDF, Word, Excel, Images — **max 10 MB**.
+3. File is uploaded to a **private GitHub repo** via Vercel functions (`api/documents/*`) and a row is saved in the `documents` collection.
+4. Click filename to **download**, trash icon to **delete** (with confirmation).
+
+> ❌ Upload failed? Usually >10 MB or unsupported type — convert to PDF.
+
+---
+
+### ⚙️ Settings
+
+| Page | What it does | Path |
+|---|---|---|
+| **Profile** | View name/email/role — edit display name & phone | `/settings/profile` |
+| **Change Password** | Current + new (8+) + confirm — may require re-login | `/settings/password` |
+| **Notifications** | All notifications — **Read** / **Mark all as read** / **Clear all** | `/settings/notifications` |
+| **General Settings** _(admin only)_ | Company name, logo, currency, default warehouse, **Allow Negative Stock** | `/settings/general` — needs `settings:write` |
+
+---
+
+## 6. Administration (Admin Only)
+
+| Screen | Permission | Purpose |
+|---|---|---|
+| **Users** | `users:read` / `users:write` | Create user (via `api/users/create`), edit, disable, delete, **change role** (`api/users/update-role` needs `roles:write` for high roles) |
+| **Roles** | `roles:read` / `roles:write` | View/create/edit/delete custom roles — system roles are protected |
+| **Audit Logs** | `audit:read` | Every create/update/delete: who, what, when, where — with filters and export |
+
+---
+
+## 7. Common Issues & Quick Fixes
+
+| Problem | Cause | Fix |
+|---|---|---|
+| **"No permission"** | Role lacks it | Ask admin — **Users** screen |
+| **Approve/Post button disabled** | Record not in required state | Check **lifecycle** above (e.g., transfer must be `Draft`) |
+| **"Cannot approve your own record"** | Separation of duties | Ask a colleague with approve permission |
+| **Document upload failed** | >10 MB or unsupported type | Compress or convert to PDF |
+| **Search returns nothing** | Typo or active filter | Clear search and filters |
+| **Blank page / load error** | Network or expired session | Refresh `F5` → sign out/in → if persists, send screenshot to support |
+
+---
+
+## 8. Daily Tips
+
+1. **Start with Dashboard in the morning** — check red alerts (low, negative, open NCRs).
+2. **Use the floating +** for quick create — faster than sidebar navigation.
+3. **Don't leave drafts hanging** — complete them (Approve/Post/Complete) so they appear in reports and accounting.
+4. **Write a reason for every adjustment** — essential for audit.
+5. **Review Audit Logs** after daily/weekly close.
+
+---
+
+## 9. Glossary
+
+| Term | Meaning |
+|---|---|
+| **Draft** | New — editable/cancellable |
+| **Posted** | Accounting-locked — cannot be changed |
+| **Completed** | Process finished |
+| **Reserved** | Qty allocated to an order — unavailable |
+| **Available** | `Qty − Reserved` |
+| **Variance** | Expected vs actual cost difference |
+| **Separation of Duties** | Creator ≠ Approver |
+
+---
+
+## 10. Daily Checklist — Print It
 
 ```
 ☐ Opened system & reviewed Dashboard alerts
 ☐ Completed pending tasks in my area (approvals, posts, completions)
-☐ Recorded any stock movements/adjustments from today
+☐ Recorded stock movements/adjustments for today
 ☐ Checked running production/maintenance orders
 ☐ Verified invoices/deliveries processed correctly
-☐ Logged out if on shared computer
+☐ Logged out if on shared device
 ```
 
 ---
 
-**Last Updated:** 2026-08-21  
-**System Version:** v1.0.0-rc1  
-**UI Language:** Arabic (RTL) — English labels shown where they appear in-app
+**Support:** Login/permission → System admin · Numbers/accounting → Accountant · Weird behavior → Support with screenshot.
 
-> **Remember:** The system is built to make your work faster and more accurate. If a step feels complicated or unclear, there's usually a simpler way — tell us and we'll improve it together.
+> *This guide was built from the actual source code and reflects the real system behavior as of this date.*
