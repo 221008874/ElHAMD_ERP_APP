@@ -1,8 +1,66 @@
-import { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from '../../../i18n';
 import { PageHeader } from '../../../components/layout/PageHeader';
 import ReactMarkdown from 'react-markdown';
 import { cn } from '../../../lib/utils';
+import mermaid from 'mermaid';
+
+function MermaidDiagram({ chart }: { chart: string }) {
+  const [svg, setSvg] = useState<string>('');
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const render = async () => {
+      try {
+        mermaid.initialize({
+          startOnLoad: false,
+          theme: 'base',
+          themeVariables: {
+            primaryColor: '#863bff',
+            primaryTextColor: '#ffffff',
+            primaryBorderColor: '#6d28d9',
+            lineColor: '#64748b',
+            secondaryColor: '#f1f5f9',
+            tertiaryColor: '#f8fafc',
+            fontFamily: 'inherit',
+          },
+          fontFamily: 'inherit',
+          flowchart: { htmlLabels: true, curve: 'basis', padding: 12 },
+        });
+        const id = `m-${Math.random().toString(36).slice(2, 9)}`;
+        const { svg } = await mermaid.render(id, chart);
+        if (!cancelled) setSvg(svg);
+      } catch (e) {
+        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+      }
+    };
+    render();
+    return () => {
+      cancelled = true;
+    };
+  }, [chart]);
+
+  if (error) {
+    return (
+      <div className="my-6 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+        تعذر عرض المخطط: {error}
+      </div>
+    );
+  }
+  if (!svg) {
+    return (
+      <div className="my-6 rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground">
+        جاري تحميل المخطط...
+      </div>
+    );
+  }
+  return (
+    <div className="my-6 w-full overflow-x-auto rounded-xl border bg-card p-4 shadow-sm">
+      <div className="min-w-[320px] flex justify-center [&_svg]:max-w-full [&_svg]:h-auto" dangerouslySetInnerHTML={{ __html: svg }} />
+    </div>
+  );
+}
 
 const nodeToString = (node: React.ReactNode): string => {
   if (node == null) return '';
@@ -241,14 +299,39 @@ export default function UserManualPage() {
                     <div className="text-sm leading-relaxed text-foreground/80">{children}</div>
                   </blockquote>
                 ),
-                code: ({ children }) => (
-                  <code className="bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded text-sm font-mono text-primary">{children}</code>
-                ),
-                pre: ({ children }) => (
-                  <pre className="bg-gray-900 dark:bg-gray-950 p-4 rounded-lg overflow-x-auto my-4 border border-gray-700">
-                    <code className="text-sm text-gray-100">{children}</code>
-                  </pre>
-                ),
+                code: ({ className, children, ...props }: React.HTMLAttributes<HTMLElement> & { children?: React.ReactNode }) => {
+                  const isMermaid = className?.includes('language-mermaid');
+                  const text = nodeToString(children).trim();
+                  if (isMermaid) {
+                    return <MermaidDiagram chart={text} />;
+                  }
+                  const isInline = !className;
+                  if (isInline) {
+                    return (
+                      <code className="bg-muted px-1.5 py-0.5 rounded text-sm font-mono text-primary border" {...props}>
+                        {children}
+                      </code>
+                    );
+                  }
+                  return (
+                    <code className="text-sm text-gray-100" {...props}>
+                      {children}
+                    </code>
+                  );
+                },
+                pre: ({ children }) => {
+                  // If this pre contains a mermaid code block, render it directly without <pre> wrapper
+                  const child = React.Children.toArray(children)[0] as React.ReactElement<{ className?: string }>;
+                  const cls = (child as unknown as { props?: { className?: string } })?.props?.className || '';
+                  if (cls.includes('language-mermaid')) {
+                    return <>{children}</>;
+                  }
+                  return (
+                    <pre className="bg-gray-900 dark:bg-gray-950 p-4 rounded-lg overflow-x-auto my-4 border border-gray-700">
+                      {children}
+                    </pre>
+                  );
+                },
                 hr: () => <hr className="my-8 border-gray-200 dark:border-gray-700" />,
                 strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
                 em: ({ children }) => <em className="italic">{children}</em>,

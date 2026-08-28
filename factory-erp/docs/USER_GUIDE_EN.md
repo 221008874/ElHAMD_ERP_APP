@@ -8,8 +8,12 @@
 
 ## How do I sign in?
 
-```
-[ Open link ] → [ Enter email & password ] → [ Sign in ] → [ Home page ]
+```mermaid
+flowchart LR
+    A[Open link] --> B[Enter email<br/>and password]
+    B --> C[Sign in]
+    C --> D[Home page]
+    style D fill:#d4edda,stroke:#155724,stroke-width:2px
 ```
 
 **1. Open the link** your manager sent you.  
@@ -25,11 +29,13 @@
 
 ## What do I see after signing in?
 
-```
-┌──────────────┐  ┌──────────────┐  ┌──────────────┐
-│  Left menu   │  │   Top bar    │  │  Main area   │
-│  All sections│  │ Bell + Theme │  │  Page content│
-└──────────────┘  └──────────────┘  └──────────────┘
+```mermaid
+flowchart LR
+    A[Left menu<br/>All sections] --- B[Top bar<br/>Bell + Theme]
+    B --- C[Main area<br/>Page content]
+    style A fill:#f0f0ff,stroke:#863bff,stroke-width:2px
+    style B fill:#fff7e6,stroke:#d97706,stroke-width:2px
+    style C fill:#f0fdf4,stroke:#16a34a,stroke-width:2px
 ```
 
 | Area | What’s there? |
@@ -47,12 +53,13 @@
 
 ## How do I get things done? (Same everywhere)
 
-**Same steps everywhere:**
-
-```
-[ Click Add... ] → [ Fill fields * ] → [ Save ] → [ Appears in table ]
-       ↑
-       └─ or floating + at bottom-right
+```mermaid
+flowchart LR
+    A[Click Add...<br/>or +] --> B[Fill fields *]
+    B --> C[Save]
+    C --> D[Appears in table]
+    style C fill:#863bff,stroke:#6d28d9,color:#fff
+    style D fill:#d4edda,stroke:#155724
 ```
 
 ### Add something new
@@ -72,10 +79,13 @@
 
 ### Search and navigate
 
-```
-[ Type in Search... ] → [ Results appear instantly ] → [ Clear to see all ]
-[ Click column title ] → [ Table sorts ]
-[ Previous / Next ] → [ Move between pages ]
+```mermaid
+flowchart LR
+    A[Type in Search...] --> B[Results appear instantly]
+    B --> C[Clear to see all]
+    D[Click column title] --> E[Table sorts]
+    F[Previous / Next] --> G[Move between pages]
+    style B fill:#f0fdf4,stroke:#16a34a
 ```
 
 ---
@@ -94,14 +104,17 @@
 
 **Transfer path:**
 
-```
-[1] Create (Draft)
-        ↓
-[2] Colleague approves (Approved)
-        ↓
-[3] Execute (Completed)  ← deducts source, adds destination
-        ↘
-         [Cancelled] ← only before completion
+```mermaid
+flowchart TD
+    A[1. Create<br/>Draft] --> B[2. Colleague approves<br/>Approved]
+    B --> C[3. Execute<br/>Completed]
+    A --> D[Cancelled]
+    B --> D
+    C -.-> E[Deducts source<br/>adds destination]
+    style A fill:#fff,stroke:#64748b
+    style B fill:#fef3c7,stroke:#d97706
+    style C fill:#d4edda,stroke:#155724,stroke-width:2px
+    style D fill:#f8d7da,stroke:#721c24
 ```
 
 > You cannot approve your own transfer.
@@ -116,23 +129,35 @@
 
 **Requisition:**
 
-```
-[Draft] → [Sent] → [Approved] ──→ becomes Order
-                ↘ [Rejected]
-                ↘ [Cancelled]
+```mermaid
+flowchart LR
+    A[Draft] --> B[Sent]
+    B --> C[Approved]
+    B --> D[Rejected]
+    A --> E[Cancelled]
+    B --> E
+    C --> F[Becomes Order]
+    style C fill:#d4edda,stroke:#155724
+    style D fill:#f8d7da,stroke:#721c24
 ```
 
 **Order:**
 
-```
-[Draft] → [Approved] → [Sent] → [Fully / Partially Received]
+```mermaid
+flowchart LR
+    A[Draft] --> B[Approved]
+    B --> C[Sent]
+    C --> D[Fully / Partially Received]
+    style D fill:#d4edda,stroke:#155724
 ```
 
 **Receipt:**
 
-```
-[Draft] → [Posted]  (writes IN movement)
-       ↘ [Cancelled]
+```mermaid
+flowchart LR
+    A[Draft] --> B[Posted<br/>writes IN]
+    A --> C[Cancelled]
+    style B fill:#d4edda,stroke:#155724
 ```
 
 > You cannot approve your own request.
@@ -147,21 +172,26 @@
 
 **BOM:**
 
-```
-[Draft] → [Active] → [Archived]
+```mermaid
+flowchart LR
+    A[Draft] --> B[Active]
+    B --> C[Archived]
+    style B fill:#d4edda,stroke:#155724
 ```
 
 **Order:**
 
-```
-[1] Create (Pending)
-        ↓
-[2] Colleague approves (Approved)
-        ↓
-[3] Start (In Progress)
-        ↓
-[4] Complete (Completed) → consumes materials, makes product
-        ↘ [Cancelled]
+```mermaid
+flowchart TD
+    A[1. Create<br/>Pending] --> B[2. Colleague approves<br/>Approved]
+    B --> C[3. Start<br/>In Progress]
+    C --> D[4. Complete<br/>Completed]
+    A --> E[Cancelled]
+    B --> E
+    C --> E
+    D --> F[Consumes materials<br/>makes product]
+    style D fill:#d4edda,stroke:#155724,stroke-width:2px
+    style E fill:#f8d7da,stroke:#721c24
 ```
 
 ### ✅ Quality — to ensure correctness
@@ -174,22 +204,33 @@
 
 **Inspection:**
 
-```
-[Scheduled] → [In Progress] → [Completed] (pass/fail)
-                        ↘ [Cancelled]
+```mermaid
+flowchart LR
+    A[Scheduled] --> B[In Progress]
+    B --> C[Completed<br/>pass/fail]
+    B --> D[Cancelled]
+    style C fill:#d4edda,stroke:#155724
 ```
 
 **NCR:**
 
-```
-[Open] → [Investigating] → [Action: scrap/rework/as-is] → [Closed]
+```mermaid
+flowchart LR
+    A[Open] --> B[Investigating]
+    B --> C[Action<br/>scrap/rework/as-is]
+    C --> D[Closed]
+    style D fill:#d4edda,stroke:#155724
 ```
 
 **CAPA:**
 
-```
-[Open] → [Items complete] → [Verify] → [Effective]
-                                ↘ [Back to Open]
+```mermaid
+flowchart LR
+    A[Open] --> B[Items complete]
+    B --> C[Verify]
+    C --> D[Effective]
+    C --> A
+    style D fill:#d4edda,stroke:#155724,stroke-width:2px
 ```
 
 ### 🔧 Maintenance — for equipment
@@ -202,9 +243,14 @@
 
 **Work order:**
 
-```
-[Scheduled] → [In Progress] → [Completed] + pick parts → auto-deducted
-                        ↘ [Cancelled]
+```mermaid
+flowchart LR
+    A[Scheduled] --> B[In Progress]
+    B --> C[Completed<br/>+ pick parts]
+    B --> D[Cancelled]
+    C --> E[Auto-deducted]
+    style C fill:#d4edda,stroke:#155724
+    style D fill:#f8d7da,stroke:#721c24
 ```
 
 ### 💰 Sales — for selling and delivery
@@ -217,31 +263,47 @@
 
 **Sales path:**
 
-```
-[Quote: Draft] ──→ [Convert] ──→ [Order: Pending] → [Approved] → [Completed]
-                                      ↓                ↓
-                                   [Cancelled]      [Reserves stock]
+```mermaid
+flowchart LR
+    A[Quote: Draft] --> B[Convert]
+    B --> C[Order: Pending]
+    C --> D[Approved<br/>Reserves stock]
+    D --> E[Completed]
+    C --> F[Cancelled]
+    style D fill:#fef3c7,stroke:#d97706
+    style E fill:#d4edda,stroke:#155724
 ```
 
 **Delivery:**
 
-```
-[Draft] → [Completed] → reduces stock
+```mermaid
+flowchart LR
+    A[Draft] --> B[Completed<br/>reduces stock]
+    style B fill:#d4edda,stroke:#155724
 ```
 
 ### 📊 Reports
 
-```
-[Pick tab: Inventory/Production...] → [Set filter/date] → [View] → [Export Excel]
+```mermaid
+flowchart LR
+    A[Pick tab<br/>Inventory/Production] --> B[Set filter/date]
+    B --> C[View]
+    C --> D[Export Excel]
+    style D fill:#863bff,stroke:#6d28d9,color:#fff
 ```
 
 Go to **Reports** → use filters → **Export**.
 
 ### 📄 Documents
 
-```
-[Click Upload] → [Pick PDF/Word/image ≤10 MB] → [Upload] → [Shows in list]
-[Click filename] → [Download]   [Trash] → [Delete]
+```mermaid
+flowchart LR
+    A[Click Upload<br/>or drag] --> B[Pick PDF/Word<br/>≤10 MB]
+    B --> C[Upload]
+    C --> D[Shows in list]
+    D --> E[Download]
+    D --> F[Delete]
+    style C fill:#863bff,stroke:#6d28d9,color:#fff
 ```
 
 ### ⚙️ Settings
@@ -271,8 +333,13 @@ Go to **Reports** → use filters → **Export**.
 
 ## Tips
 
-```
-[Open Dashboard] → [Check alerts] → [Do approvals] → [Record movements] → [Sign out]
+```mermaid
+flowchart LR
+    A[Open Dashboard] --> B[Check alerts]
+    B --> C[Do approvals]
+    C --> D[Record movements]
+    D --> E[Sign out]
+    style A fill:#f0f0ff,stroke:#863bff
 ```
 
 1. Start your day on the Home page.
