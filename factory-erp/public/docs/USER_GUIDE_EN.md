@@ -3,12 +3,12 @@
 > **Who is this for?** Anyone who uses the system daily: warehouse, purchasing, production, sales, quality, maintenance, accounting.  
 > **No technical knowledge needed.** Follow the steps in order. Every button name matches the screen.
 
-| Info | Details |
-|---|---|
-| **Language** | English (Arabic UI — English labels shown where they appear) |
-| **Version** | v1.0.0-rc1 — last updated 2026-08-28 |
-| **Reading time** | 12 minutes (or 30 seconds for Quick Start) |
-| **Support** | System admin → Users screen |
+| Info             | Details                                                      |
+| ---------------- | ------------------------------------------------------------ |
+| **Language**     | English (Arabic UI — English labels shown where they appear) |
+| **Version**      | v1.0.0-rc1 — last updated 2026-08-28                         |
+| **Reading time** | 12 minutes (or 30 seconds for Quick Start)                   |
+| **Support**      | System admin → Users screen                                  |
 
 ---
 
@@ -50,11 +50,11 @@
 
 Three fixed areas after login:
 
-| Area | Where | What it does |
-|---|---|---|
-| **Sidebar** | Left side | All modules. Sections you lack permission for are hidden. |
-| **Top bar** | Top | Notification bell (refreshes every 30s), light/dark toggle. |
-| **Work area** | Center | Content of the page you selected. |
+| Area          | Where     | What it does                                                |
+| ------------- | --------- | ----------------------------------------------------------- |
+| **Sidebar**   | Left side | All modules. Sections you lack permission for are hidden.   |
+| **Top bar**   | Top       | Notification bell (refreshes every 30s), light/dark toggle. |
+| **Work area** | Center    | Content of the page you selected.                           |
 
 **Top bar details:**
 - **Bell:** Red badge = unread count. Click → last 10 notifications → **Mark all as read** or **View all** for the full page. Clicking a notification marks it read and navigates to its source.
@@ -78,12 +78,13 @@ Every list screen (products, suppliers, orders…) behaves identically. Learn on
 4. The new record appears in the table immediately with a success toast at the bottom.
 
 ### 3.2 Edit, delete, view details
-| Action | How | Note |
-|---|---|---|
-| **Edit** | Click **pencil icon** in the row | Same popup with current values |
-| **Delete** | Click **trash icon** → **Confirm** | ⚠️ Cannot be undone |
-| **View details** | Click **eye icon** or click the **row itself** | Slides in a **side panel** from the right with all details |
-| **Copy code** | Click the **record code/number** inside the panel | Auto-copies to clipboard |
+
+| Action           | How                                               | Note                                                       |
+| ---------------- | ------------------------------------------------- | ---------------------------------------------------------- |
+| **Edit**         | Click **pencil icon** in the row                  | Same popup with current values                             |
+| **Delete**       | Click **trash icon** → **Confirm**                | ⚠️ Cannot be undone                                        |
+| **View details** | Click **eye icon** or click the **row itself**    | Slides in a **side panel** from the right with all details |
+| **Copy code**    | Click the **record code/number** inside the panel | Auto-copies to clipboard                                   |
 
 ### 3.3 Search, sort, pages
 - **Search:** **Search...** box above the table — results filter as you type. Clear it to see all.
@@ -103,15 +104,15 @@ Every list screen (products, suppliers, orders…) behaves identically. Learn on
 
 **Key permissions at a glance:**
 
-| Area | Read | Write | Approve / Special |
-|---|---|---|---|
-| Products / Categories | `products:read` | `products:write` | `products:delete` |
-| Suppliers / Customers | `suppliers:read` | `suppliers:write` | delete |
-| Inventory | `inventory:read` | `inventory:write` | `inventory:transfer` |
-| Purchasing | `procurement:read` | `procurement:write` | `procurement:approve` |
-| Production | `production:read` | `production:write` | `production:approve` |
-| Sales | `sales:read` | `sales:write` | `sales:approve` |
-| Reports | `reports:read` | — | `reports:export` |
+| Area                  | Read               | Write               | Approve / Special     |
+| --------------------- | ------------------ | ------------------- | --------------------- |
+| Products / Categories | `products:read`    | `products:write`    | `products:delete`     |
+| Suppliers / Customers | `suppliers:read`   | `suppliers:write`   | delete                |
+| Inventory             | `inventory:read`   | `inventory:write`   | `inventory:transfer`  |
+| Purchasing            | `procurement:read` | `procurement:write` | `procurement:approve` |
+| Production            | `production:read`  | `production:write`  | `production:approve`  |
+| Sales                 | `sales:read`       | `sales:write`       | `sales:approve`       |
+| Reports               | `reports:read`     | —                   | `reports:export`      |
 
 > Need access? **Ask your admin** → **Users** screen.
 
@@ -121,16 +122,16 @@ Every list screen (products, suppliers, orders…) behaves identically. Learn on
 
 ### 📦 Inventory — `inventory:read` to enter
 
-| Screen | When to use it | Path |
-|---|---|---|
-| **Dashboard** | Quick alerts: low/negative stock, running orders | `/inventory/dashboard` |
-| **Stock Levels** | Qty per product per warehouse: **Qty / Reserved / Available** + badge (In stock / Low / Out) | `/inventory/stock-levels` |
-| **Stock Movements** | Full log: In, Out, Transfer, Adjustment — with date & user | `/inventory/movements` |
-| **Stock Transfers** | Move between warehouses | `/inventory/transfers` |
-| **Stock Adjustments** | Correct after count: enter **correct qty + reason** (damage / loss / count correction ...) | `/inventory/adjustments` |
-| **Lots** | Materials with expiry: lot number, qty, expiry | `/inventory/lots` |
-| **Serial Numbers** | Track piece-by-piece with unique serial | `/inventory/serial-numbers` |
-| **Warehouse Layout** | Zones (receive/store/ship/quarantine) → bins with capacity | `/inventory/warehouse-layout` |
+| Screen                | When to use it                                                                               | Path                          |
+| --------------------- | -------------------------------------------------------------------------------------------- | ----------------------------- |
+| **Dashboard**         | Quick alerts: low/negative stock, running orders                                             | `/inventory/dashboard`        |
+| **Stock Levels**      | Qty per product per warehouse: **Qty / Reserved / Available** + badge (In stock / Low / Out) | `/inventory/stock-levels`     |
+| **Stock Movements**   | Full log: In, Out, Transfer, Adjustment — with date & user                                   | `/inventory/movements`        |
+| **Stock Transfers**   | Move between warehouses                                                                      | `/inventory/transfers`        |
+| **Stock Adjustments** | Correct after count: enter **correct qty + reason** (damage / loss / count correction ...)   | `/inventory/adjustments`      |
+| **Lots**              | Materials with expiry: lot number, qty, expiry                                               | `/inventory/lots`             |
+| **Serial Numbers**    | Track piece-by-piece with unique serial                                                      | `/inventory/serial-numbers`   |
+| **Warehouse Layout**  | Zones (receive/store/ship/quarantine) → bins with capacity                                   | `/inventory/warehouse-layout` |
 
 **Transfer lifecycle — important:**
 ```
@@ -146,12 +147,12 @@ Draft → Approved → Completed
 
 ### 🛒 Purchasing — `procurement:read` / `write` / `approve`
 
-| Screen | When to use | Lifecycle |
-|---|---|---|
-| **Dashboard** | Open requisitions, pending POs, monthly spend | — |
-| **Purchase Requisitions** | Internal request to buy | `Draft → Submitted → Approved → (becomes PO)` <br> `→ Rejected` or `Cancelled` |
-| **Purchase Orders** | Formal order to supplier (`PO-…`) | `Draft → Approved → Sent → Completed / Partially Received` |
-| **Goods Receipts** | Record actual receipt against a PO (`GR-…`) | `Draft → Posted` or `Cancelled` |
+| Screen                    | When to use                                   | Lifecycle                                                                      |
+| ------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------ |
+| **Dashboard**             | Open requisitions, pending POs, monthly spend | —                                                                              |
+| **Purchase Requisitions** | Internal request to buy                       | `Draft → Submitted → Approved → (becomes PO)` <br> `→ Rejected` or `Cancelled` |
+| **Purchase Orders**       | Formal order to supplier (`PO-…`)             | `Draft → Approved → Sent → Completed / Partially Received`                     |
+| **Goods Receipts**        | Record actual receipt against a PO (`GR-…`)   | `Draft → Posted` or `Cancelled`                                                |
 
 **Quick rules:**
 - **Submit requisition:** only `Draft` → `Submitted`.
@@ -166,14 +167,14 @@ Draft → Approved → Completed
 
 ### 🏭 Production — `production:read` / `write` / `approve`
 
-| Screen | Purpose |
-|---|---|
-| **Dashboard** | Active BOMs, open orders, work centers |
-| **BOMs (Bill of Materials)** | Product recipe: components + qty + waste % — **one active version per product** |
-| **Production Orders** | Actual manufacturing order |
-| **Work Centers** | Machines/stations with capacity and status (active/maintenance) |
-| **Routings** | Ordered manufacturing steps |
-| **MRP** | Auto-calculates what & when is needed, creates planned orders `MRP-YYYYMMDD-xxx` |
+| Screen                       | Purpose                                                                          |
+| ---------------------------- | -------------------------------------------------------------------------------- |
+| **Dashboard**                | Active BOMs, open orders, work centers                                           |
+| **BOMs (Bill of Materials)** | Product recipe: components + qty + waste % — **one active version per product**  |
+| **Production Orders**        | Actual manufacturing order                                                       |
+| **Work Centers**             | Machines/stations with capacity and status (active/maintenance)                  |
+| **Routings**                 | Ordered manufacturing steps                                                      |
+| **MRP**                      | Auto-calculates what & when is needed, creates planned orders `MRP-YYYYMMDD-xxx` |
 
 **BOM lifecycle:** `Draft → Active → Archived` — **Revisions** button shows history `v1, v2...` and lets you create a new revision.
 
@@ -194,22 +195,22 @@ Pending → Approved → In Progress → Completed
 
 ### ✅ Quality — `quality:read` / `quality:write`
 
-| Screen | When |
-|---|---|
-| **Dashboard** | Overview: inspections, NCRs, CAPAs |
-| **Inspections** | `QI-YYYYMMDD-xxx` — `Scheduled → In Progress → Completed` (pass/fail/hold qty) or `Cancelled` |
-| **NCR (Non-Conformance)** | `NCR-YYYYMMDD-xxx` — `Open → Investigating → Action (scrap/rework/use-as-is/return) → Closed` |
-| **CAPA (Corrective)** | `CAPA-YYYYMMDD-xxx` — action items `Pending → Completed` → `Verify` → `Effective` or back to `Open` |
+| Screen                    | When                                                                                                |
+| ------------------------- | --------------------------------------------------------------------------------------------------- |
+| **Dashboard**             | Overview: inspections, NCRs, CAPAs                                                                  |
+| **Inspections**           | `QI-YYYYMMDD-xxx` — `Scheduled → In Progress → Completed` (pass/fail/hold qty) or `Cancelled`       |
+| **NCR (Non-Conformance)** | `NCR-YYYYMMDD-xxx` — `Open → Investigating → Action (scrap/rework/use-as-is/return) → Closed`       |
+| **CAPA (Corrective)**     | `CAPA-YYYYMMDD-xxx` — action items `Pending → Completed` → `Verify` → `Effective` or back to `Open` |
 
 ---
 
 ### 🔧 Assets & Maintenance — `assets:read` / `assets:write`
 
-| Screen | Purpose |
-|---|---|
-| **Assets** | Equipment register (name, code, location, status) |
+| Screen          | Purpose                                                                               |
+| --------------- | ------------------------------------------------------------------------------------- |
+| **Assets**      | Equipment register (name, code, location, status)                                     |
 | **Work Orders** | Maintenance task: `Scheduled → In Progress → Completed (+ parts used)` or `Cancelled` |
-| **Spare Parts** | Consumable catalog — stock auto-deducted on work order completion |
+| **Spare Parts** | Consumable catalog — stock auto-deducted on work order completion                     |
 
 > On **Complete** work order: pick parts & qty → system logs to `spare_part_usage` and deducts stock.
 
@@ -217,11 +218,11 @@ Pending → Approved → In Progress → Completed
 
 ### 💰 Sales — `sales:read` / `sales:write` / `sales:approve`
 
-| Screen | Purpose |
-|---|---|
-| **Quotations** | `QTE-…` — `Draft` → **Convert to Sales Order** (quote becomes `Approved`) |
-| **Sales Orders** | `SO-…` — `Draft → Pending → Approved → Completed` or `Cancelled` |
-| **Deliveries** | `DEL-…` — `Draft → Completed` (decrements stock) |
+| Screen           | Purpose                                                                   |
+| ---------------- | ------------------------------------------------------------------------- |
+| **Quotations**   | `QTE-…` — `Draft` → **Convert to Sales Order** (quote becomes `Approved`) |
+| **Sales Orders** | `SO-…` — `Draft → Pending → Approved → Completed` or `Cancelled`          |
+| **Deliveries**   | `DEL-…` — `Draft → Completed` (decrements stock)                          |
 
 **Key rules:**
 - **Confirm Sales Order** (`sales:approve`): only `Pending`, needs `warehouseId` → **reserves stock** (unavailable to others). Cancellation releases it.
@@ -254,35 +255,35 @@ Pending → Approved → In Progress → Completed
 
 ### ⚙️ Settings
 
-| Page | What it does | Path |
-|---|---|---|
-| **Profile** | View name/email/role — edit display name & phone | `/settings/profile` |
-| **Change Password** | Current + new (8+) + confirm — may require re-login | `/settings/password` |
-| **Notifications** | All notifications — **Read** / **Mark all as read** / **Clear all** | `/settings/notifications` |
+| Page                                | What it does                                                              | Path                                         |
+| ----------------------------------- | ------------------------------------------------------------------------- | -------------------------------------------- |
+| **Profile**                         | View name/email/role — edit display name & phone                          | `/settings/profile`                          |
+| **Change Password**                 | Current + new (8+) + confirm — may require re-login                       | `/settings/password`                         |
+| **Notifications**                   | All notifications — **Read** / **Mark all as read** / **Clear all**       | `/settings/notifications`                    |
 | **General Settings** _(admin only)_ | Company name, logo, currency, default warehouse, **Allow Negative Stock** | `/settings/general` — needs `settings:write` |
 
 ---
 
 ## 6. Administration (Admin Only)
 
-| Screen | Permission | Purpose |
-|---|---|---|
-| **Users** | `users:read` / `users:write` | Create user (via `api/users/create`), edit, disable, delete, **change role** (`api/users/update-role` needs `roles:write` for high roles) |
-| **Roles** | `roles:read` / `roles:write` | View/create/edit/delete custom roles — system roles are protected |
-| **Audit Logs** | `audit:read` | Every create/update/delete: who, what, when, where — with filters and export |
+| Screen         | Permission                   | Purpose                                                                                                                                   |
+| -------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| **Users**      | `users:read` / `users:write` | Create user (via `api/users/create`), edit, disable, delete, **change role** (`api/users/update-role` needs `roles:write` for high roles) |
+| **Roles**      | `roles:read` / `roles:write` | View/create/edit/delete custom roles — system roles are protected                                                                         |
+| **Audit Logs** | `audit:read`                 | Every create/update/delete: who, what, when, where — with filters and export                                                              |
 
 ---
 
 ## 7. Common Issues & Quick Fixes
 
-| Problem | Cause | Fix |
-|---|---|---|
-| **"No permission"** | Role lacks it | Ask admin — **Users** screen |
-| **Approve/Post button disabled** | Record not in required state | Check **lifecycle** above (e.g., transfer must be `Draft`) |
-| **"Cannot approve your own record"** | Separation of duties | Ask a colleague with approve permission |
-| **Document upload failed** | >10 MB or unsupported type | Compress or convert to PDF |
-| **Search returns nothing** | Typo or active filter | Clear search and filters |
-| **Blank page / load error** | Network or expired session | Refresh `F5` → sign out/in → if persists, send screenshot to support |
+| Problem                              | Cause                        | Fix                                                                  |
+| ------------------------------------ | ---------------------------- | -------------------------------------------------------------------- |
+| **"No permission"**                  | Role lacks it                | Ask admin — **Users** screen                                         |
+| **Approve/Post button disabled**     | Record not in required state | Check **lifecycle** above (e.g., transfer must be `Draft`)           |
+| **"Cannot approve your own record"** | Separation of duties         | Ask a colleague with approve permission                              |
+| **Document upload failed**           | >10 MB or unsupported type   | Compress or convert to PDF                                           |
+| **Search returns nothing**           | Typo or active filter        | Clear search and filters                                             |
+| **Blank page / load error**          | Network or expired session   | Refresh `F5` → sign out/in → if persists, send screenshot to support |
 
 ---
 
@@ -298,15 +299,15 @@ Pending → Approved → In Progress → Completed
 
 ## 9. Glossary
 
-| Term | Meaning |
-|---|---|
-| **Draft** | New — editable/cancellable |
-| **Posted** | Accounting-locked — cannot be changed |
-| **Completed** | Process finished |
-| **Reserved** | Qty allocated to an order — unavailable |
-| **Available** | `Qty − Reserved` |
-| **Variance** | Expected vs actual cost difference |
-| **Separation of Duties** | Creator ≠ Approver |
+| Term                     | Meaning                                 |
+| ------------------------ | --------------------------------------- |
+| **Draft**                | New — editable/cancellable              |
+| **Posted**               | Accounting-locked — cannot be changed   |
+| **Completed**            | Process finished                        |
+| **Reserved**             | Qty allocated to an order — unavailable |
+| **Available**            | `Qty − Reserved`                        |
+| **Variance**             | Expected vs actual cost difference      |
+| **Separation of Duties** | Creator ≠ Approver                      |
 
 ---
 
