@@ -56,6 +56,17 @@
 
 > 💡 **ابدأ دائمًا بالبيانات الأساسية** قبل أي معاملة: فئات ← منتجات ← مستودعات ← أماكن ← موردون ← عملاء.
 
+**خريطة المسارات — نظرة واحدة:**
+
+```
+[البيانات الأساسية] → [المخزون] → [المشتريات] → [الإنتاج] → [الجودة]
+        ↓                ↓              ↓             ↓
+   [فئة/منتج]      [تحويل/تسوية]  [طلب→أمر→استلام] [BOM→أمر→إكمال]
+                                                        ↓
+                                                   [المبيعات] → [التقارير]
+                                                   [عرض→أمر→تسليم]
+```
+
 ---
 
 ## 2. البدء
@@ -209,9 +220,15 @@ npx tsx scripts/bootstrap-owner.ts \
 سجل كل حركة: النوع، المنتج، المستودع، الكمية، المرجع، المنفّذ — مع إمكانية تسجيل حركة يدوية.
 
 ### 6.4 تحويلات المخزون `/inventory/transfers`
+
 ```
-draft → approved → completed
-               ↘ cancelled (غير المكتمل فقط)
+[مسودة draft]
+      │
+      ├─▶ [موافق عليه approved] ──▶ [مكتمل completed]
+      │         │
+      │         └─▶ ينقص مصدر + يزيد وجهة (ذري)
+      │
+      └─▶ [ملغى cancelled]  (قبل الاكتمال فقط)
 ```
 - **إنشاء** `inventory:transfer`
 - **موافقة** `inventory:write` — فقط `draft`، لا توافق على ما أنشأته
@@ -236,18 +253,21 @@ draft → approved → completed
 طلبات مفتوحة، أوامر معلقة، توصيلات متوقعة، إنفاق الشهر.
 
 ### 7.2 طلبات الشراء `/procurement/requisitions` (`PR-…`)
+
 ```
-draft → submitted → approved ─→ (يتحول لأمر شراء)
-                     ↘ rejected
-draft/submitted → cancelled
+[مسودة draft] → [مرسل submitted] → [موافق عليه approved] ──→ يتحول لأمر شراء
+                               ↘ [مرفوض rejected]
+                               ↘ [ملغى cancelled]
+[مسودة/مرسل] ──→ [ملغى]
 ```
 - إرسال: فقط `draft`
 - موافقة/رفض: فقط `submitted`، ليس المنشئ
 
 ### 7.3 أوامر الشراء `/procurement/purchase-orders` (`PO-…`)
+
 ```
-draft → approved → sent → completed / partially_received
-                     ↘ cancelled
+[مسودة draft] → [موافق عليه approved] → [مرسل sent] → [مكتمل/مستلم جزئيًا]
+                            ↘ [ملغى cancelled]
 ```
 - موافقة: فقط `draft`، ليس المنشئ
 - إرسال: فقط `approved`
@@ -255,7 +275,12 @@ draft → approved → sent → completed / partially_received
 - إشعار استلام يرفع الحالة إلى `completed` أو `partially_received`
 
 ### 7.4 إشعارات الاستلام `/procurement/goods-receipts` (`GR-…`)
-مقابل أمر `sent` — اختر المستودع والكميات. `draft → posted / cancelled`
+مقابل أمر `sent` — اختر المستودع والكميات.
+
+```
+[مسودة draft] → [مرحّل posted]  (وارد مخزون)
+             ↘ [ملغى cancelled]
+```
 - إنشاء: يتطلب `sent`
 - ترحيل: فقط `draft` — يكتب حركة **وارد**
 - المرحّل لا يُلغى
@@ -270,17 +295,19 @@ draft → approved → sent → completed / partially_received
 BOMs نشطة، أوامر مفتوحة، مراكز عمل، نسبة إكمال.
 
 ### 8.2 قوائم المواد `/production/boms` (`BOM`)
+
 ```
-draft → active → archived
+[مسودة draft] → [نشط active] → [مؤرشف archived]
 ```
 - تفعيل: فقط `draft` — يمنع وجود نشطين لنفس المنتج
 - أرشفة: النشط أو المسودة
 - **المراجعات:** زر في الصف → سجل `v1, v2...` — إنشاء مراجعة جديدة، اعتماد، إلغاء (`superseded` = "ملغاة")
 
 ### 8.3 أوامر الإنتاج `/production/orders` (`PO-…`)
+
 ```
-pending → approved → processing → completed
-                     ↘ cancelled
+[معلق pending] → [موافق عليه approved] → [قيد التنفيذ processing] → [مكتمل completed]
+                            ↘ [ملغى cancelled]
 ```
 - موافقة: فقط `pending`، ليس المنشئ
 - بدء: فقط `approved` → `processing` + أول مرحلة `in_progress`
@@ -307,20 +334,25 @@ MRP-YYYYMMDD-xxx — هامش 10% — مهلة 14 يومًا
 فحوصات، NCR، CAPA.
 
 ### 9.2 الفحوصات `/quality/inspections` (`QI-YYYYMMDD-xxx`)
+
 ```
-scheduled → in_progress (performedDate) → completed (نتيجة + ناجح/راسب/محجوز) / cancelled
+[مجدول scheduled] → [قيد التنفيذ in_progress] → [مكتمل completed]
+                                              ↘ [ملغى cancelled]
 ```
 
 ### 9.3 NCR `/quality/ncrs` (`NCR-…`)
+
 ```
-open → investigating (سبب جذري) → إجراء (خردة/إعادة عمل/كما هو/إرجاع) → closed
+[مفتوح open] → [تحقيق investigating] → [إجراء: خردة/إعادة عمل/كما هو] → [مغلق closed]
 ```
 يمكن ضبط الحالة مباشرة.
 
 ### 9.4 CAPA `/quality/capas` (`CAPA-…`)
+
 ```
-open → بنود pending→completed → verifying → effective (نجح) / open (فشل)
-                                   ↘ closed
+[مفتوح open] → [بنود تكتمل] → [تحقق verifying] → [فعال effective]
+                                        ↘ [يعود مفتوح open]  (فشل)
+                                        ↘ [مغلق closed]
 ```
 ضبط `closed/effective` يسجل `completedDate`.
 
@@ -337,8 +369,10 @@ open → بنود pending→completed → verifying → effective (نجح) / ope
 سجل المعدات — الاسم، الكود، الموقع، الحالة.
 
 ### 10.3 أوامر العمل `/assets/work-orders`
+
 ```
-scheduled → in_progress → completed (+ قطع مستخدمة) / cancelled
+[مجدولة scheduled] → [قيد التنفيذ in_progress] → [مكتملة completed] + قطع
+                                              ↘ [ملغاة cancelled]
 ```
 - بدء: فقط `scheduled`
 - إكمال: فقط `in_progress` — اختر القطع والكميات → يُسجل في `spare_part_usage` ويُخصم الرصيد
@@ -357,12 +391,16 @@ scheduled → in_progress → completed (+ قطع مستخدمة) / cancelled
 عروض، أوامر، تسليمات.
 
 ### 11.2 عروض الأسعار `/sales/quotations` (`QTE-…`)
-`draft` → **تحويل لأمر بيع** → يصبح `approved`.
+
+```
+[مسودة draft] ──▶ [تحويل] ──▶ [موافق عليه approved]
+```
 
 ### 11.3 أوامر البيع `/sales/orders` (`SO-…`)
+
 ```
-draft → pending → approved → completed
-                     ↘ cancelled
+[مسودة draft] → [معلق pending] → [موافق عليه approved] → [مكتمل completed]
+                            ↘ [ملغى cancelled]
 ```
 - إنشاء عرض: فقط `draft`
 - تحويل عرض → أمر: فقط `draft` → العرض `approved` والأمر `pending`
@@ -370,8 +408,10 @@ draft → pending → approved → completed
 - إلغاء: غير المكتمل — يحرر الحجز إن كان `approved`
 
 ### 11.4 التسليمات `/sales/deliveries` (`DEL-…`)
+
 ```
-draft → pending → completed / cancelled
+[مسودة draft] → [معلق pending] → [مكتمل completed]
+                            ↘ [ملغى cancelled]
 ```
 - إنشاء: فقط `draft`
 - إكمال: فقط `pending` — يتحقق من المخزون، ينقصه، يكتب حركة `out`، ويُصدر حدث `SALES_DELIVERY`

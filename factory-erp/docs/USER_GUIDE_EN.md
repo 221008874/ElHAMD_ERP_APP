@@ -1,19 +1,23 @@
 # User Guide — ELHAMD ERP
 ### For everyone — no technical knowledge needed
 
-> This guide is for anyone who uses the system at work.  
+> For anyone who uses the system at work.  
 > No jargon. Every button name matches what you see on screen.
 
 ---
 
 ## How do I sign in?
 
+```
+[ Open link ] → [ Enter email & password ] → [ Sign in ] → [ Home page ]
+```
+
 **1. Open the link** your manager sent you.  
 **2. Enter your email and password**, then click **Sign in**.  
 **3. You’ll arrive at the Home page.**
 
 - Forgot password? Click **Forgot password?** and follow the link sent to your email.
-- First time? You’ll be asked to change your password — choose at least 8 characters.
+- First time? You’ll be asked to change your password — at least 8 characters.
 
 > To sign out: click your name at the bottom of the left menu → **Sign out**.
 
@@ -21,13 +25,20 @@
 
 ## What do I see after signing in?
 
+```
+┌──────────────┐  ┌──────────────┐  ┌──────────────┐
+│  Left menu   │  │   Top bar    │  │  Main area   │
+│  All sections│  │ Bell + Theme │  │  Page content│
+└──────────────┘  └──────────────┘  └──────────────┘
+```
+
 | Area | What’s there? |
 | --- | --- |
 | **Left menu** | All sections: Inventory, Purchasing, Production, Sales, Quality, Maintenance |
 | **Top bar** | Notification bell and light/dark button |
-| **Middle area** | Content of the page you selected |
+| **Main area** | Content of the page you selected |
 
-- **Bell:** Red dot = new notifications. Click to see the latest.
+- **Bell:** Red dot = new. Click to see latest.
 - On phone: tap **☰** at the top to open the menu.
 
 > Don’t see a section? You don’t have permission — ask your manager.
@@ -36,11 +47,18 @@
 
 ## How do I get things done? (Same everywhere)
 
+**Same steps everywhere:**
+
+```
+[ Click Add... ] → [ Fill fields * ] → [ Save ] → [ Appears in table ]
+       ↑
+       └─ or floating + at bottom-right
+```
+
 ### Add something new
-1. Click the blue **Add...** button at the top of the list  
-   *or* the floating **+** button at the bottom-right.
-2. A window appears — fill in fields with a **red * **.
-3. Click **Save**. The new item appears right away.
+1. Click the blue **Add...** button *or* the floating **+**.
+2. A window appears — fill fields with **red * **.
+3. Click **Save**.
 
 ### Edit, delete, or view
 
@@ -53,16 +71,18 @@
 > Deleting cannot be undone.
 
 ### Search and navigate
-- **Search:** Type in the **Search...** box at the top — results appear instantly.
-- **Sort:** Click a column title to sort.
-- **Pages:** At the bottom → **Previous / Next** and choose rows per page (10, 25, 50).
+
+```
+[ Type in Search... ] → [ Results appear instantly ] → [ Clear to see all ]
+[ Click column title ] → [ Table sorts ]
+[ Previous / Next ] → [ Move between pages ]
+```
 
 ---
 
 ## Sections — where to go for what?
 
-### 📦 Inventory
-*To track your stock.*
+### 📦 Inventory — to track stock
 
 | You want to... | Go to... |
 | --- | --- |
@@ -72,10 +92,21 @@
 | Correct a quantity after count | Inventory → Adjustments |
 | Track batches with expiry | Inventory → Lots |
 
-**Moving stock:** You create a transfer → a colleague approves it → it completes. You cannot approve your own transfer.
+**Transfer path:**
 
-### 🛒 Purchasing
-*To request and buy materials.*
+```
+[1] Create (Draft)
+        ↓
+[2] Colleague approves (Approved)
+        ↓
+[3] Execute (Completed)  ← deducts source, adds destination
+        ↘
+         [Cancelled] ← only before completion
+```
+
+> You cannot approve your own transfer.
+
+### 🛒 Purchasing — to request and buy
 
 | You want to... | Go to... |
 | --- | --- |
@@ -83,12 +114,30 @@
 | Order from a supplier | Purchasing → Purchase Orders |
 | Record that goods arrived | Purchasing → Goods Receipts |
 
-**Flow:** Request → Send → Colleague approves → Becomes order → Send to supplier → Record receipt.
+**Requisition:**
+
+```
+[Draft] → [Sent] → [Approved] ──→ becomes Order
+                ↘ [Rejected]
+                ↘ [Cancelled]
+```
+
+**Order:**
+
+```
+[Draft] → [Approved] → [Sent] → [Fully / Partially Received]
+```
+
+**Receipt:**
+
+```
+[Draft] → [Posted]  (writes IN movement)
+       ↘ [Cancelled]
+```
 
 > You cannot approve your own request.
 
-### 🏭 Production
-*To make products.*
+### 🏭 Production — to make products
 
 | You want to... | Go to... |
 | --- | --- |
@@ -96,10 +145,26 @@
 | Create a manufacturing order | Production → Orders |
 | See machines and steps | Production → Work Centers / Routings |
 
-**Order:** Create → Colleague approves → Start → Complete (consumes materials, makes product).
+**BOM:**
 
-### ✅ Quality
-*To make sure everything is correct.*
+```
+[Draft] → [Active] → [Archived]
+```
+
+**Order:**
+
+```
+[1] Create (Pending)
+        ↓
+[2] Colleague approves (Approved)
+        ↓
+[3] Start (In Progress)
+        ↓
+[4] Complete (Completed) → consumes materials, makes product
+        ↘ [Cancelled]
+```
+
+### ✅ Quality — to ensure correctness
 
 | You want to... | Go to... |
 | --- | --- |
@@ -107,8 +172,27 @@
 | Report a problem | Quality → NCRs |
 | Follow a fix plan | Quality → CAPAs |
 
-### 🔧 Maintenance
-*For equipment.*
+**Inspection:**
+
+```
+[Scheduled] → [In Progress] → [Completed] (pass/fail)
+                        ↘ [Cancelled]
+```
+
+**NCR:**
+
+```
+[Open] → [Investigating] → [Action: scrap/rework/as-is] → [Closed]
+```
+
+**CAPA:**
+
+```
+[Open] → [Items complete] → [Verify] → [Effective]
+                                ↘ [Back to Open]
+```
+
+### 🔧 Maintenance — for equipment
 
 | You want to... | Go to... |
 | --- | --- |
@@ -116,10 +200,14 @@
 | Create a maintenance job | Assets → Work Orders |
 | Track spare parts | Assets → Spare Parts |
 
-When you complete a job: pick the parts used — stock is deducted automatically.
+**Work order:**
 
-### 💰 Sales
-*For selling and delivery.*
+```
+[Scheduled] → [In Progress] → [Completed] + pick parts → auto-deducted
+                        ↘ [Cancelled]
+```
+
+### 💰 Sales — for selling and delivery
 
 | You want to... | Go to... |
 | --- | --- |
@@ -127,15 +215,34 @@ When you complete a job: pick the parts used — stock is deducted automatically
 | Record a customer order | Sales → Orders |
 | Record a delivery | Sales → Deliveries |
 
-Confirming an order reserves the stock. Completing a delivery reduces stock.
+**Sales path:**
+
+```
+[Quote: Draft] ──→ [Convert] ──→ [Order: Pending] → [Approved] → [Completed]
+                                      ↓                ↓
+                                   [Cancelled]      [Reserves stock]
+```
+
+**Delivery:**
+
+```
+[Draft] → [Completed] → reduces stock
+```
 
 ### 📊 Reports
-Go to **Reports**. Use filters at the top, then click **Export** to download Excel.
+
+```
+[Pick tab: Inventory/Production...] → [Set filter/date] → [View] → [Export Excel]
+```
+
+Go to **Reports** → use filters → **Export**.
 
 ### 📄 Documents
-On any page: click **Upload** or drag a file.  
-Allowed: PDF, Word, Excel, images — up to 10 MB.  
-Click the filename to download, trash to delete.
+
+```
+[Click Upload] → [Pick PDF/Word/image ≤10 MB] → [Upload] → [Shows in list]
+[Click filename] → [Download]   [Trash] → [Delete]
+```
 
 ### ⚙️ Settings
 
@@ -145,7 +252,7 @@ Click the filename to download, trash to delete.
 | **Change password** | Enter current and new, then save |
 | **Notifications** | See all, mark as read |
 
-> General settings (company name, currency...) are for admins only.
+> General settings (company, currency...) for admins only.
 
 ---
 
@@ -154,8 +261,8 @@ Click the filename to download, trash to delete.
 | Problem | What to do? |
 | --- | --- |
 | **I don’t see a section or button** | Ask your manager for permission |
-| **Approve button doesn’t work** | Record is not in the right stage (e.g., must be “Draft”) |
-| **“You cannot approve your own”** | A colleague must approve — this is intentional |
+| **Approve button doesn’t work** | Record not in right stage (e.g., must be “Draft”) |
+| **“You cannot approve your own”** | A colleague must approve |
 | **Upload failed** | File too large (>10 MB) or wrong type — convert to PDF |
 | **Search shows nothing** | Clear search or filters |
 | **Page won’t load** | Refresh (F5) or sign out/in |
@@ -164,10 +271,14 @@ Click the filename to download, trash to delete.
 
 ## Tips
 
-1. Start your day on the Home page — check alerts.
+```
+[Open Dashboard] → [Check alerts] → [Do approvals] → [Record movements] → [Sign out]
+```
+
+1. Start your day on the Home page.
 2. Use the floating **+** for quick adding.
-3. Don’t leave records in **Draft** — complete them.
-4. Write a reason for any correction — needed for review.
+3. Don’t leave records in **Draft**.
+4. Write a reason for any correction.
 
 ---
 
@@ -193,5 +304,4 @@ Click the filename to download, trash to delete.
 ☐ Signed out (if shared device)
 ```
 
-**Need help?**  
-Login / permission → Manager · Numbers → Accountant · Bug → Support with screenshot.
+**Need help?** Login / permission → Manager · Numbers → Accountant · Bug → Support with screenshot.
