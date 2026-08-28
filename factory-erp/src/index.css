@@ -99,15 +99,54 @@
   border-color: var(--border);
 }
 
+html {
+  font-size: 16px;
+  -webkit-text-size-adjust: 100%;
+  text-rendering: optimizeLegibility;
+}
+
 body {
   margin: 0;
-  font-family: 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
+  font-family: 'IBM Plex Sans Arabic', 'Noto Sans Arabic', system-ui, -apple-system, 'Segoe UI', sans-serif;
   background-color: var(--background);
   color: var(--foreground);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  line-height: 1.85;
+  letter-spacing: -0.01em;
+  word-spacing: 0.02em;
+  text-wrap: pretty;
+  overflow-wrap: break-word;
+  word-break: keep-all;
+  font-variant-ligatures: common-ligatures;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+  font-kerning: normal;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  font-weight: 600;
+}
+
+p, li, td, th, label, span, div {
+  overflow-wrap: break-word;
+}
+
+p {
+  line-height: 1.9;
+}
+
+/* RTL base — let html dir drive direction, don't force text-align globally */
+html[dir="rtl"] {
   direction: rtl;
+}
+html[dir="rtl"] body {
   text-align: right;
+}
+html[dir="ltr"] body {
+  text-align: left;
 }
 
 #root {
