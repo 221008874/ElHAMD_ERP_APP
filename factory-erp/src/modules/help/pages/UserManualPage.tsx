@@ -50,7 +50,24 @@ export default function UserManualPage() {
   const [error, setError] = useState<string | null>(null);
   const [activeHeading, setActiveHeading] = useState<string>('');
 
-  // Slug helper that keeps Arabic/Unicode letters
+  const isRtl = lang === 'ar';
+
+  // Diagram wrapper component (inside component so it can use isRtl)
+  const DiagramWrapper = ({ title, children }: { title: string; children: React.ReactNode }) => (
+    <div className="my-6 relative group">
+      <div className="absolute -top-8 right-0 bg-primary/90 text-primary-foreground text-[10px] px-2 py-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-10 pointer-events-none">
+        {title}
+      </div>
+      <div className="rounded-xl border bg-card p-2 shadow-sm">
+        {children}
+      </div>
+      <div className="mt-1 text-center text-[10px] text-muted-foreground">
+        🔷 {title} · {isRtl ? 'اسحب للتنقل' : 'Drag to pan'} · {isRtl ? 'عجلة للزوم' : 'Wheel to zoom'}
+      </div>
+    </div>
+  );
+
+  // Legend items for the help banner
   const slugify = (s: string, fallback: string) => {
     const base = s
       .toLowerCase()
@@ -157,22 +174,55 @@ export default function UserManualPage() {
     );
   }
 
-  const isRtl = lang === 'ar';
+  // Legend items for the help banner
+  const legendItems = [
+    { icon: '📑', label: isRtl ? 'فهرس' : 'TOC', desc: isRtl ? 'قائمة العناوين — اضغط أي عنوان للانتقال إليه' : 'Table of contents — click any title to jump there' },
+    { icon: '📄', label: isRtl ? 'المحتوى' : 'Content', desc: isRtl ? 'النص والجداول والرسوم — قابل للقراءة والتمرير' : 'Text, tables, diagrams — readable and scrollable' },
+    { icon: '🔷', label: isRtl ? 'الرسوم' : 'Diagrams', desc: isRtl ? 'مخططات ملونة توضح خطوات كل عملية — اضغط للتكبير' : 'Colored flowcharts for each process — click to enlarge' },
+    { icon: '🔍', label: isRtl ? 'البحث' : 'Search', desc: isRtl ? 'اكتب في شريط البحث أعلى الشاشة لتصفية العناوين' : 'Type in the top search bar to filter headings' },
+    { icon: '🖱️', label: isRtl ? 'التفاعل' : 'Interact', desc: isRtl ? 'اضغط على العناوين / الرسوم / الجداول للتنقل والتكبير' : 'Click headings / diagrams / tables to navigate and zoom' },
+  ];
 
   return (
     <div className="mx-auto max-w-7xl py-6 px-4" dir={isRtl ? 'rtl' : 'ltr'}>
       <PageHeader title={t('userManual.title')} description={t('userManual.description')} />
 
+      {/* Help Banner / Legend */}
+      <div className="mb-6 rounded-xl border bg-primary/5 bg-card p-4 shadow-sm">
+        <div className="flex items-center gap-2 mb-3">
+          <span className="text-lg">💡</span>
+          <h3 className="font-semibold text-sm text-primary">
+            {isRtl ? 'كيف تستخدم هذا الدليل' : 'How to use this manual'}
+          </h3>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {legendItems.map((item, i) => (
+            <div key={i} className="flex items-start gap-3 p-3 rounded-lg bg-background border border-border/50 hover:bg-muted/30 transition-colors">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary text-lg">{item.icon}</span>
+              <div className="flex-1 min-w-0">
+                <div className="font-semibold text-xs text-foreground">{item.label}</div>
+                <div className="text-[11px] text-muted-foreground leading-relaxed mt-0.5">{item.desc}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
       <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
-        {/* Table of Contents Sidebar */}
+{/* Table of Contents Sidebar */}
         <aside className="lg:sticky lg:top-4 lg:max-h-[calc(100vh-8rem)] lg:overflow-y-auto order-2 lg:order-1">
           <div className="rounded-xl border bg-card p-4 shadow-sm">
-            <h3 className="font-semibold text-sm mb-3 flex items-center gap-2">
-              <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
-              </svg>
-              محتويات الدليل
-            </h3>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-semibold text-sm flex items-center gap-2">
+                <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 002-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+                </svg>
+                {isRtl ? 'فهرس الدليل' : 'Table of Contents'}
+              </h3>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-primary/10 text-primary">
+                {isRtl ? 'اضغط للانتقال' : 'Click to jump'}
+              </span>
+            </div>
             <nav className="space-y-1" aria-label="فهرس الدليل">
               {headings.map((h) => (
                 <button
@@ -198,6 +248,31 @@ export default function UserManualPage() {
 
         {/* Main Content */}
         <div className="order-1 lg:order-2 min-w-0">
+          {/* Content Area Legend */}
+          <div className="mb-4 rounded-xl border bg-card p-3 shadow-sm">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="flex items-center gap-1 px-2 py-1 rounded-full bg-primary/10 text-primary">
+                📄 <span className="font-medium">{isRtl ? 'المحتوى' : 'Content'}</span>
+              </span>
+              <span className="text-muted-foreground px-1">|</span>
+              <span className="flex items-center gap-1 px-2 py-1 rounded-full bg-primary/10 text-primary">
+                🔷 <span className="font-medium">{isRtl ? 'الرسوم' : 'Diagrams'}</span>
+              </span>
+              <span className="text-muted-foreground px-1">|</span>
+              <span className="flex items-center gap-1 px-2 py-1 rounded-full bg-primary/10 text-primary">
+                📊 <span className="font-medium">{isRtl ? 'الجداول' : 'Tables'}</span>
+              </span>
+              <span className="text-muted-foreground px-1">|</span>
+              <span className="flex items-center gap-1 px-2 py-1 rounded-full bg-primary/10 text-primary">
+                🔍 <span className="font-medium">{isRtl ? 'اضغط للتكبير' : 'Click to zoom'}</span>
+              </span>
+              <span className="text-muted-foreground px-1">|</span>
+              <span className="flex items-center gap-1 px-2 py-1 rounded-full bg-primary/10 text-primary">
+                📋 <span className="font-medium">{isRtl ? 'قابلة للنسخ' : 'Copyable'}</span>
+              </span>
+            </div>
+          </div>
+
           <div className="prose max-w-none prose-headings:font-semibold prose-h1:text-3xl prose-h2:text-2xl prose-h3:text-xl prose-p:leading-[1.9] prose-p:text-[15px] prose-table:font-normal dark:prose-invert"
             style={{ direction: isRtl ? 'rtl' : 'ltr' }}>
             <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
@@ -290,14 +365,24 @@ export default function UserManualPage() {
                     'language-diagram-sales': <SalesDiagram />,
                   };
                   for (const key in diagramMap) {
-                    if (cls.includes(key)) return <>{diagramMap[key]}</>;
+                    if (cls.includes(key)) {
+                      return (
+                        <DiagramWrapper title={key.replace('language-diagram-', '')}>
+                          {diagramMap[key]}
+                        </DiagramWrapper>
+                      );
+                    }
                   }
                   // also support generic flowchart via SimpleFlow if content is comma-separated steps
                   if (cls.includes('language-diagram-flow')) {
                     const raw = first?.props?.children;
                     const txt = typeof raw === 'string' ? raw : nodeToString(raw as React.ReactNode);
                     const steps = txt.split(/->|→|,/).map((s) => s.trim()).filter(Boolean);
-                    return <SimpleFlow steps={steps} />;
+                    return (
+                      <DiagramWrapper title={isRtl ? 'خطوات' : 'Flow'}>
+                        <SimpleFlow steps={steps} />
+                      </DiagramWrapper>
+                    );
                   }
                   // legacy: if someone still uses mermaid, show as code (no mermaid lib)
                   if (cls.includes('language-mermaid')) {
@@ -330,6 +415,45 @@ export default function UserManualPage() {
         </div>
       </div>
 
+      {/* Keyboard Shortcuts Legend */}
+      <div className="mt-8 rounded-xl border bg-muted/30 p-4">
+        <div className="flex items-center gap-2 mb-3">
+          <span className="text-lg">⌨️</span>
+          <h4 className="font-semibold text-sm">{isRtl ? 'اختصارات لوحة المفاتيح' : 'Keyboard Shortcuts'}</h4>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+          <div className="flex items-center gap-2 p-2 rounded bg-background border">
+            <kbd className="px-2 py-1 bg-muted rounded text-[10px] font-mono">F</kbd>
+            <span className="text-muted-foreground">{isRtl ? 'بحث' : 'Search'}</span>
+          </div>
+          <div className="flex items-center gap-2 p-2 rounded bg-background border">
+            <kbd className="px-2 py-1 bg-muted rounded text-[10px] font-mono">← →</kbd>
+            <span className="text-muted-foreground">{isRtl ? 'تنقل بين العناوين' : 'Navigate headings'}</span>
+          </div>
+          <div className="flex items-center gap-2 p-2 rounded bg-background border">
+            <kbd className="px-2 py-1 bg-muted rounded text-[10px] font-mono">Enter</kbd>
+            <span className="text-muted-foreground">{isRtl ? 'افتح العنوان' : 'Open heading'}</span>
+          </div>
+          <div className="flex items-center gap-2 p-2 rounded bg-background border">
+            <kbd className="px-2 py-1 bg-muted rounded text-[10px] font-mono">P</kbd>
+            <span className="text-muted-foreground">{isRtl ? 'طباعة' : 'Print'}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Print button */}
+      <div className="mt-6 flex justify-center">
+        <button
+          onClick={() => window.print()}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border bg-primary text-primary-foreground hover:bg-primary/90 transition-colors text-sm"
+        >
+          <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2h2m-2-4h.01M17 16h2a1 1 0 011 1v4a1 1 0 01-1 1h-2a1 1 0 01-1-1v-4a1 1 0 011-1h2m0-4h.01M7 11h.01" />
+          </svg>
+          <span>{isRtl ? 'طباعة الدليل' : 'Print Manual'}</span>
+        </button>
+      </div>
+
       {/* Print styles */}
       <style
         dangerouslySetInnerHTML={{
@@ -339,6 +463,7 @@ export default function UserManualPage() {
               .prose { max-width: none !important; }
               .prose h1, .prose h2, .prose h3 { page-break-after: avoid; }
               .prose table { page-break-inside: avoid; }
+              .rounded-xl.border.bg-muted\\/30, .rounded-xl.border.bg-primary\\/5, .rounded-xl.border.bg-card.p-3, .mt-8.rounded-xl.border.bg-muted\\/30 { display: none !important; }
             }
           `,
         }}
