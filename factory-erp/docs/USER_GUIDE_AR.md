@@ -8,12 +8,7 @@
 
 ## كيف أدخل النظام؟
 
-```mermaid
-flowchart LR
-    A[افتح الرابط] --> B[اكتب بريدك<br/>وكلمة المرور]
-    B --> C[تسجيل الدخول]
-    C --> D[الصفحة الرئيسية]
-    style D fill:#d4edda,stroke:#155724,stroke-width:2px
+```diagram-login
 ```
 
 **1. افتح الرابط** الذي أرسله لك المدير.  
@@ -29,13 +24,7 @@ flowchart LR
 
 ## ماذا أرى بعد الدخول؟
 
-```mermaid
-flowchart LR
-    A[القائمة اليسرى<br/>كل الأقسام] --- B[الشريط العلوي<br/>الجرس + المظهر]
-    B --- C[المنطقة الوسطى<br/>محتوى الصفحة]
-    style A fill:#f0f0ff,stroke:#863bff,stroke-width:2px
-    style B fill:#fff7e6,stroke:#d97706,stroke-width:2px
-    style C fill:#f0fdf4,stroke:#16a34a,stroke-width:2px
+```diagram-layout
 ```
 
 | المكان | ماذا فيه؟ |
@@ -53,13 +42,7 @@ flowchart LR
 
 ## كيف أنجز أي مهمة؟
 
-```mermaid
-flowchart LR
-    A[اضغط إضافة...<br/>أو زر +] --> B[املأ الحقول<br/>النجمة *]
-    B --> C[حفظ]
-    C --> D[يظهر في الجدول]
-    style C fill:#863bff,stroke:#6d28d9,color:#fff
-    style D fill:#d4edda,stroke:#155724
+```diagram-task
 ```
 
 ### إضافة شيء جديد
@@ -79,13 +62,8 @@ flowchart LR
 
 ### البحث والتنقل
 
-```mermaid
-flowchart LR
-    A[اكتب في بحث...] --> B[تظهر النتائج فورًا]
-    B --> C[امسح البحث<br/>لعرض الكل]
-    D[اضغط عنوان العمود] --> E[يترتب الجدول]
-    F[السابق / التالي] --> G[تنقل بين الصفحات]
-    style B fill:#f0fdf4,stroke:#16a34a
+```diagram-flow
+اكتب في بحث -> تظهر النتائج فورًا -> امسح البحث لعرض الكل
 ```
 
 ---
@@ -104,17 +82,7 @@ flowchart LR
 
 **مسار نقل البضاعة:**
 
-```mermaid
-flowchart TD
-    A[1. تنشئ تحويل<br/>مسودة] --> B[2. زميل يوافق<br/>موافق عليه]
-    B --> C[3. تنفذ النقل<br/>مكتمل]
-    A --> D[ملغى]
-    B --> D
-    C -.-> E[ينقص من مصدر<br/>ويزيد في وجهة]
-    style A fill:#fff,stroke:#64748b
-    style B fill:#fef3c7,stroke:#d97706
-    style C fill:#d4edda,stroke:#155724,stroke-width:2px
-    style D fill:#f8d7da,stroke:#721c24
+```diagram-transfer
 ```
 
 > لا يمكنك الموافقة على تحويلك بنفسك.
@@ -129,36 +97,17 @@ flowchart TD
 
 **مسار الطلب الداخلي:**
 
-```mermaid
-flowchart LR
-    A[مسودة] --> B[مرسل]
-    B --> C[موافق عليه]
-    B --> D[مرفوض]
-    A --> E[ملغى]
-    B --> E
-    C --> F[يتحول لأمر شراء]
-    style C fill:#d4edda,stroke:#155724
-    style D fill:#f8d7da,stroke:#721c24
-    style E fill:#f8d7da,stroke:#721c24
+```diagram-requisition
 ```
 
 **مسار أمر الشراء:**
 
-```mermaid
-flowchart LR
-    A[مسودة] --> B[موافق عليه]
-    B --> C[مرسل]
-    C --> D[مستلم كليًا<br/>أو جزئيًا]
-    style D fill:#d4edda,stroke:#155724
+```diagram-order
 ```
 
 **مسار الاستلام:**
 
-```mermaid
-flowchart LR
-    A[مسودة] --> B[مرحّل<br/>يكتب وارد]
-    A --> C[ملغى]
-    style B fill:#d4edda,stroke:#155724
+```diagram-receipt
 ```
 
 > لا يمكنك الموافقة على طلبك بنفسك.
@@ -173,26 +122,12 @@ flowchart LR
 
 **مسار قائمة المواد:**
 
-```mermaid
-flowchart LR
-    A[مسودة] --> B[نشط]
-    B --> C[مؤرشف]
-    style B fill:#d4edda,stroke:#155724
+```diagram-bom
 ```
 
 **مسار أمر التصنيع:**
 
-```mermaid
-flowchart TD
-    A[1. إنشاء<br/>معلق] --> B[2. موافقة زميل<br/>موافق عليه]
-    B --> C[3. بدء<br/>قيد التنفيذ]
-    C --> D[4. إكمال<br/>مكتمل]
-    A --> E[ملغى]
-    B --> E
-    C --> E
-    D --> F[يستهلك المواد<br/>وينتج المنتج]
-    style D fill:#d4edda,stroke:#155724,stroke-width:2px
-    style E fill:#f8d7da,stroke:#721c24
+```diagram-production
 ```
 
 ### ✅ الجودة — للتأكد أن كل شيء مطابق
@@ -203,35 +138,9 @@ flowchart TD
 | تبلغ عن مشكلة | الجودة ← تقارير عدم المطابقة |
 | تتابع خطة إصلاح | الجودة ← الإجراءات التصحيحية |
 
-**مسار الفحص:**
+**مسار الفحص وعدم المطابقة والإجراء التصحيحي:**
 
-```mermaid
-flowchart LR
-    A[مجدول] --> B[قيد التنفيذ]
-    B --> C[مكتمل<br/>ناجح/راسب]
-    B --> D[ملغى]
-    style C fill:#d4edda,stroke:#155724
-```
-
-**مسار عدم المطابقة:**
-
-```mermaid
-flowchart LR
-    A[مفتوح] --> B[تحقيق]
-    B --> C[إجراء<br/>خردة/إعادة عمل/كما هو]
-    C --> D[مغلق]
-    style D fill:#d4edda,stroke:#155724
-```
-
-**مسار الإجراء التصحيحي:**
-
-```mermaid
-flowchart LR
-    A[مفتوح] --> B[بنود تكتمل]
-    B --> C[تحقق]
-    C --> D[فعال]
-    C --> A
-    style D fill:#d4edda,stroke:#155724,stroke-width:2px
+```diagram-quality
 ```
 
 ### 🔧 الصيانة — للمعدات والآلات
@@ -244,14 +153,7 @@ flowchart LR
 
 **مسار أمر الصيانة:**
 
-```mermaid
-flowchart LR
-    A[مجدولة] --> B[قيد التنفيذ]
-    B --> C[مكتملة<br/>+ تختار القطع]
-    B --> D[ملغاة]
-    C --> E[يخصم تلقائيًا]
-    style C fill:#d4edda,stroke:#155724
-    style D fill:#f8d7da,stroke:#721c24
+```diagram-maintenance
 ```
 
 ### 💰 المبيعات — للبيع والتسليم
@@ -264,47 +166,27 @@ flowchart LR
 
 **مسار البيع:**
 
-```mermaid
-flowchart LR
-    A[عرض سعر<br/>مسودة] --> B[تحويل]
-    B --> C[أمر بيع<br/>معلق]
-    C --> D[موافق عليه<br/>حجز المخزون]
-    D --> E[مكتمل]
-    C --> F[ملغى]
-    style D fill:#fef3c7,stroke:#d97706
-    style E fill:#d4edda,stroke:#155724
+```diagram-sales
 ```
 
 **مسار التسليم:**
 
-```mermaid
-flowchart LR
-    A[مسودة] --> B[مكتمل<br/>ينقص المخزون]
-    style B fill:#d4edda,stroke:#155724
+```diagram-flow
+مسودة -> مكتمل
 ```
 
 ### 📊 التقارير
 
-```mermaid
-flowchart LR
-    A[اختر تبويب<br/>مخزون/إنتاج/جودة] --> B[حدد فلتر/تاريخ]
-    B --> C[عرض]
-    C --> D[تصدير Excel]
-    style D fill:#863bff,stroke:#6d28d9,color:#fff
+```diagram-flow
+اختر تبويب -> حدد فلتر/تاريخ -> عرض -> تصدير Excel
 ```
 
 اذهب إلى **التقارير** → استخدم الفلاتر → **تصدير**.
 
 ### 📄 المستندات
 
-```mermaid
-flowchart LR
-    A[اضغط رفع ملف<br/>أو اسحب] --> B[اختر PDF/Word<br/>≤10 ميجا]
-    B --> C[رفع]
-    C --> D[يظهر في القائمة]
-    D --> E[تحميل]
-    D --> F[حذف]
-    style C fill:#863bff,stroke:#6d28d9,color:#fff
+```diagram-flow
+اضغط رفع ملف -> اختر PDF/Word ≤10 ميجا -> رفع -> يظهر في القائمة
 ```
 
 ### ⚙️ الإعدادات
@@ -334,13 +216,8 @@ flowchart LR
 
 ## نصائح
 
-```mermaid
-flowchart LR
-    A[ابدأ بلوحة التحكم] --> B[راجع التنبيهات]
-    B --> C[نفذ موافقاتك]
-    C --> D[سجل حركاتك]
-    D --> E[اخرج بأمان]
-    style A fill:#f0f0ff,stroke:#863bff
+```diagram-flow
+ابدأ بلوحة التحكم -> راجع التنبيهات -> نفذ موافقاتك -> سجل حركاتك -> اخرج بأمان
 ```
 
 1. ابدأ يومك بلوحة التحكم.

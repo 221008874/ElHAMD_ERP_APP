@@ -3,64 +3,21 @@ import { useTranslation } from '../../../i18n';
 import { PageHeader } from '../../../components/layout/PageHeader';
 import ReactMarkdown from 'react-markdown';
 import { cn } from '../../../lib/utils';
-import mermaid from 'mermaid';
-
-function MermaidDiagram({ chart }: { chart: string }) {
-  const [svg, setSvg] = useState<string>('');
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    const render = async () => {
-      try {
-        mermaid.initialize({
-          startOnLoad: false,
-          theme: 'base',
-          themeVariables: {
-            primaryColor: '#863bff',
-            primaryTextColor: '#ffffff',
-            primaryBorderColor: '#6d28d9',
-            lineColor: '#64748b',
-            secondaryColor: '#f1f5f9',
-            tertiaryColor: '#f8fafc',
-            fontFamily: 'inherit',
-          },
-          fontFamily: 'inherit',
-          flowchart: { htmlLabels: true, curve: 'basis', padding: 12 },
-        });
-        const id = `m-${Math.random().toString(36).slice(2, 9)}`;
-        const { svg } = await mermaid.render(id, chart);
-        if (!cancelled) setSvg(svg);
-      } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
-      }
-    };
-    render();
-    return () => {
-      cancelled = true;
-    };
-  }, [chart]);
-
-  if (error) {
-    return (
-      <div className="my-6 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
-        تعذر عرض المخطط: {error}
-      </div>
-    );
-  }
-  if (!svg) {
-    return (
-      <div className="my-6 rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground">
-        جاري تحميل المخطط...
-      </div>
-    );
-  }
-  return (
-    <div className="my-6 w-full overflow-x-auto rounded-xl border bg-card p-4 shadow-sm">
-      <div className="min-w-[320px] flex justify-center [&_svg]:max-w-full [&_svg]:h-auto" dangerouslySetInnerHTML={{ __html: svg }} />
-    </div>
-  );
-}
+import {
+  LoginDiagram,
+  LayoutDiagram,
+  TaskDiagram,
+  TransferDiagram,
+  RequisitionDiagram,
+  OrderDiagram,
+  ReceiptDiagram,
+  BomDiagram,
+  ProductionOrderDiagram,
+  QualityDiagrams,
+  MaintenanceDiagram,
+  SalesDiagram,
+  SimpleFlow,
+} from '../components/ManualDiagrams';
 
 const nodeToString = (node: React.ReactNode): string => {
   if (node == null) return '';
@@ -318,10 +275,39 @@ export default function UserManualPage() {
                   const childArray = React.Children.toArray(children);
                   const first = childArray[0] as unknown as { props?: { className?: string; children?: React.ReactNode } };
                   const cls = first?.props?.className || '';
+                  const diagramMap: Record<string, React.ReactNode> = {
+                    'language-diagram-login': <LoginDiagram />,
+                    'language-diagram-layout': <LayoutDiagram />,
+                    'language-diagram-task': <TaskDiagram />,
+                    'language-diagram-transfer': <TransferDiagram />,
+                    'language-diagram-requisition': <RequisitionDiagram />,
+                    'language-diagram-order': <OrderDiagram />,
+                    'language-diagram-receipt': <ReceiptDiagram />,
+                    'language-diagram-bom': <BomDiagram />,
+                    'language-diagram-production': <ProductionOrderDiagram />,
+                    'language-diagram-quality': <QualityDiagrams />,
+                    'language-diagram-maintenance': <MaintenanceDiagram />,
+                    'language-diagram-sales': <SalesDiagram />,
+                  };
+                  for (const key in diagramMap) {
+                    if (cls.includes(key)) return <>{diagramMap[key]}</>;
+                  }
+                  // also support generic flowchart via SimpleFlow if content is comma-separated steps
+                  if (cls.includes('language-diagram-flow')) {
+                    const raw = first?.props?.children;
+                    const txt = typeof raw === 'string' ? raw : nodeToString(raw as React.ReactNode);
+                    const steps = txt.split(/->|→|,/).map((s) => s.trim()).filter(Boolean);
+                    return <SimpleFlow steps={steps} />;
+                  }
+                  // legacy: if someone still uses mermaid, show as code (no mermaid lib)
                   if (cls.includes('language-mermaid')) {
                     const raw = first?.props?.children;
-                    const chart = typeof raw === 'string' ? raw : nodeToString(raw as React.ReactNode);
-                    return <MermaidDiagram chart={chart.trim()} />;
+                    const txt = typeof raw === 'string' ? raw : nodeToString(raw as React.ReactNode);
+                    return (
+                      <div className="my-6 rounded-xl border bg-muted p-4 text-sm font-mono whitespace-pre-wrap">
+                        {txt}
+                      </div>
+                    );
                   }
                   return (
                     <pre className="bg-gray-900 dark:bg-gray-950 p-4 rounded-lg overflow-x-auto my-4 border border-gray-700">
