@@ -4,6 +4,7 @@ import { AuthorizationService } from './AuthorizationService';
 import { runBusinessBatch } from './TransactionContext';
 import { accountingEventHandler } from './AccountingEventHandler';
 import { COLLECTIONS } from '../constants/collections';
+import { Permissions } from '../constants/permissions';
 import type { Asset, AssetCreate, AssetUpdate, AssetStatus } from '../types/firebase/assets';
 import type { SparePart, SparePartCreate, SparePartUpdate } from '../types/firebase/spare_parts';
 import type { SparePartUsage } from '../types/firebase/spare_parts';
@@ -22,7 +23,7 @@ export class AssetService {
   // ── Assets ───────────────────────────────────────────────────────────────────
 
   async createAsset(data: AssetCreate): Promise<Asset> {
-    await AuthorizationService.requirePermission('assets:write');
+    await AuthorizationService.requirePermission(Permissions.ASSETS_WRITE);
 
     return runBusinessBatch({
       operation: async (ctx) => {
@@ -53,7 +54,7 @@ export class AssetService {
   }
 
   async updateAsset(id: string, data: AssetUpdate): Promise<void> {
-    await AuthorizationService.requirePermission('assets:write');
+    await AuthorizationService.requirePermission(Permissions.ASSETS_WRITE);
     await runBusinessBatch({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.ASSETS, id);
@@ -64,7 +65,7 @@ export class AssetService {
   }
 
   async updateAssetStatus(id: string, status: AssetStatus): Promise<void> {
-    await AuthorizationService.requirePermission('assets:write');
+    await AuthorizationService.requirePermission(Permissions.ASSETS_WRITE);
     await runBusinessBatch({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.ASSETS, id);
@@ -124,7 +125,7 @@ export class AssetService {
   // ── Spare Parts ──────────────────────────────────────────────────────────────
 
   async createSparePart(data: SparePartCreate): Promise<SparePart> {
-    await AuthorizationService.requirePermission('assets:write');
+    await AuthorizationService.requirePermission(Permissions.ASSETS_WRITE);
 
     return runBusinessBatch({
       operation: async (ctx) => {
@@ -151,7 +152,7 @@ export class AssetService {
   }
 
   async updateSparePart(id: string, data: SparePartUpdate): Promise<void> {
-    await AuthorizationService.requirePermission('assets:write');
+    await AuthorizationService.requirePermission(Permissions.ASSETS_WRITE);
     await runBusinessBatch({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.SPARE_PARTS, id);
@@ -222,7 +223,7 @@ export class AssetService {
   }
 
   async recordSparePartUsage(usage: Omit<SparePartUsage, 'id' | 'createdAt' | 'updatedAt' | 'createdBy'>): Promise<SparePartUsage> {
-    await AuthorizationService.requirePermission('assets:write');
+    await AuthorizationService.requirePermission(Permissions.ASSETS_WRITE);
 
     // Read current stock before batch (WriteBatch can't do reads)
     const partDoc = await this.spareParts.getById(usage.sparePartId);
@@ -270,7 +271,7 @@ export class AssetService {
    * Dr Fixed Asset / Cr AP or Cash (determined by counterpartyAccountId).
    */
   async capitalizeAsset(id: string, counterpartyAccountId: string): Promise<void> {
-    await AuthorizationService.requirePermission('assets:write');
+    await AuthorizationService.requirePermission(Permissions.ASSETS_WRITE);
 
     const asset = await this.assets.getById(id);
     if (!asset) throw new Error('Asset not found');
@@ -312,7 +313,7 @@ export class AssetService {
    * gainLoss = proceeds - (cost - accumulatedDepreciation)
    */
   async retireAsset(id: string, proceeds: number, counterpartyAccountId: string, disposalDate?: Date): Promise<void> {
-    await AuthorizationService.requirePermission('assets:write');
+    await AuthorizationService.requirePermission(Permissions.ASSETS_WRITE);
 
     const asset = await this.assets.getById(id);
     if (!asset) throw new Error('Asset not found');

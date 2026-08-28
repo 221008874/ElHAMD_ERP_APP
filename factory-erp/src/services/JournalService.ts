@@ -1,3 +1,4 @@
+import { Permissions } from '../constants/permissions';
 import { where, Timestamp, doc } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { AuthorizationService } from './AuthorizationService';
@@ -73,7 +74,7 @@ export class JournalService extends BaseEntityService<JournalEntry> {
 
   /** Create a draft journal entry. */
   async createDraft(data: JournalEntryCreate): Promise<JournalEntry> {
-    await AuthorizationService.requirePermission('accounting:write');
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
 
     const entryNumber = await documentNumberService.next('JE');
 
@@ -127,7 +128,7 @@ export class JournalService extends BaseEntityService<JournalEntry> {
 
   /** Update a draft journal entry (only draft entries can be updated). */
   async updateDraft(id: string, data: JournalEntryUpdate, userId: string, userEmail: string): Promise<void> {
-    await AuthorizationService.requirePermission('accounting:write');
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
 
     const existing = await this.getById(id);
     if (!existing) throw new Error('Journal entry not found');
@@ -162,7 +163,7 @@ export class JournalService extends BaseEntityService<JournalEntry> {
     if (!existing) throw new Error('Journal entry not found');
     if (existing.status !== 'draft') throw new Error('Only draft entries can be posted');
 
-    await AuthorizationService.requirePermission('accounting:post');
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_POST);
 
     // Validate fiscal period is open
     const entryDate = (existing.entryDate as Timestamp).toDate();
@@ -240,7 +241,7 @@ export class JournalService extends BaseEntityService<JournalEntry> {
     if (original.status !== 'posted') throw new Error('Only posted entries can be reversed');
     if (original.reversedByEntryId) throw new Error('Entry already reversed');
 
-    await AuthorizationService.requirePermission('accounting:post');
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_POST);
 
     // Validate reversal date falls within an open period
     await fiscalPeriodService.requireOpenPeriod(reversalDate);

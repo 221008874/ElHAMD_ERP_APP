@@ -1,3 +1,4 @@
+import { Permissions } from '../constants/permissions';
 import { where, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
@@ -27,7 +28,7 @@ export class QualityService {
   // ── Inspections ──────────────────────────────────────────────────────────────
 
   async createInspection(data: QualityInspectionCreate): Promise<QualityInspection> {
-    await AuthorizationService.requirePermission('quality:write');
+    await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
 
     const inspectionNumber = await documentNumberService.next('QI');
 
@@ -62,7 +63,7 @@ export class QualityService {
   }
 
   async startInspection(id: string): Promise<void> {
-    await AuthorizationService.requirePermission('quality:write');
+    await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
     await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.QUALITY_INSPECTIONS, id);
@@ -89,7 +90,7 @@ export class QualityService {
     holdQuantity: number,
     notes?: string,
   ): Promise<void> {
-    await AuthorizationService.requirePermission('quality:write');
+    await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
     await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.QUALITY_INSPECTIONS, id);
@@ -113,7 +114,7 @@ export class QualityService {
   }
 
   async cancelInspection(id: string): Promise<void> {
-    await AuthorizationService.requirePermission('quality:write');
+    await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
     await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.QUALITY_INSPECTIONS, id);
@@ -157,7 +158,7 @@ export class QualityService {
   // ── NCRs ─────────────────────────────────────────────────────────────────────
 
   async createNcr(data: NcrCreate): Promise<Ncr> {
-    await AuthorizationService.requirePermission('quality:write');
+    await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
 
     const ncrNumber = await documentNumberService.next('NCR');
 
@@ -188,7 +189,7 @@ export class QualityService {
   }
 
   async updateNcrStatus(id: string, status: Ncr['status']): Promise<void> {
-    await AuthorizationService.requirePermission('quality:write');
+    await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
     await runBusinessBatch({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.NCRS, id);
@@ -199,7 +200,7 @@ export class QualityService {
   }
 
   async investigateNcr(id: string, rootCause: string, rootCauseCategory: Ncr['rootCauseCategory']): Promise<void> {
-    await AuthorizationService.requirePermission('quality:write');
+    await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
     await runBusinessBatch({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.NCRS, id);
@@ -220,7 +221,7 @@ export class QualityService {
     dispositionBy: string,
     dispositionNotes?: string,
   ): Promise<void> {
-    await AuthorizationService.requirePermission('quality:write');
+    await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
     await runBusinessBatch({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.NCRS, id);
@@ -237,7 +238,7 @@ export class QualityService {
   }
 
   async closeNcr(id: string, actualCost?: number): Promise<void> {
-    await AuthorizationService.requirePermission('quality:write');
+    await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
     await runBusinessBatch({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.NCRS, id);
@@ -279,7 +280,7 @@ export class QualityService {
   // ── CAPAs ────────────────────────────────────────────────────────────────────
 
   async createCapa(data: CapaCreate): Promise<Capa> {
-    await AuthorizationService.requirePermission('quality:write');
+    await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
 
     const capaNumber = await documentNumberService.next('CAPA');
 
@@ -316,7 +317,7 @@ export class QualityService {
   }
 
   async updateCapaStatus(id: string, status: Capa['status']): Promise<void> {
-    await AuthorizationService.requirePermission('quality:write');
+    await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
     await runBusinessBatch({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.CAPAS, id);
@@ -335,7 +336,7 @@ export class QualityService {
     actionId: string,
     completedNotes: string,
   ): Promise<void> {
-    await AuthorizationService.requirePermission('quality:write');
+    await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
 
     const capa = await this.capas.getById(capaId);
     if (!capa) throw new Error('CAPA not found');
@@ -368,7 +369,7 @@ export class QualityService {
     verificationResult: Capa['verificationResult'],
     verifiedBy: string,
   ): Promise<void> {
-    await AuthorizationService.requirePermission('quality:write');
+    await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
     const newStatus = verificationResult === 'effective' ? 'effective' : 'open';
 
     await runBusinessBatch({

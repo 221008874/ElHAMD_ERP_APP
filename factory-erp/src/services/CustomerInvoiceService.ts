@@ -14,6 +14,7 @@ import type {
 } from '../types/firebase/customer_invoices';
 import type { Customer } from '../types/firebase/customers';
 import { db } from '../lib/firebase';
+import { Permissions } from '../constants/permissions';
 
 export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
   private static instance: CustomerInvoiceService;
@@ -108,7 +109,7 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
   ): Promise<CustomerInvoice> {
     void _userId;
     void _userEmail;
-    await AuthorizationService.requirePermission('sales:write');
+    await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
 
     const invoiceNumber = await documentNumberService.next('CIN');
 
@@ -214,7 +215,7 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
     userId: string,
     userEmail: string,
   ): Promise<void> {
-    await AuthorizationService.requirePermission('sales:write');
+    await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
 
     const existing = await this.getById(id);
     if (!existing) throw new Error('Invoice not found');
@@ -257,7 +258,7 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
     if (!invoice) throw new Error('Invoice not found');
     if (invoice.status !== 'draft') throw new Error('Only draft invoices can be posted');
 
-    await AuthorizationService.requirePermission('accounting:write');
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
 
     // Find the linked delivery's journal entry
     let postedEntryId = invoice.postedEntryId;
@@ -289,7 +290,7 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
     }
     if (invoice.status === 'cancelled') throw new Error('Invoice is already cancelled');
 
-    await AuthorizationService.requirePermission('sales:write');
+    await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
 
     await this.updateWithAudit(id, {
       status: 'cancelled' as CustomerInvoiceStatus,

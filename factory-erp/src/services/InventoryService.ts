@@ -5,6 +5,7 @@ import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { InventoryTransactionService } from './InventoryTransactionService';
 import { COLLECTIONS } from '../constants/collections';
+import { Permissions } from '../constants/permissions';
 import type { StockLevel } from '../types/firebase/stock_levels';
 import type { StockMovement, StockMovementCreate } from '../types/firebase/stock_movements';
 import type { StockTransfer, StockTransferCreate } from '../types/firebase/stock_transfers';
@@ -56,7 +57,7 @@ export class InventoryService {
   }
 
   async updateStockQuantity(productId: string, warehouseId: string, delta: number, productName?: string, productCode?: string): Promise<StockLevel> {
-    await AuthorizationService.requirePermission('inventory:write');
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
 
     const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(productId, warehouseId);
 
@@ -118,7 +119,7 @@ export class InventoryService {
   }
 
   async setMinimumStockLevel(id: string, minimum: number): Promise<void> {
-    await AuthorizationService.requirePermission('inventory:write');
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
 
     if (!Number.isFinite(minimum) || minimum < 0) {
       throw new Error('Minimum stock level must be a non-negative number');
@@ -185,7 +186,7 @@ export class InventoryService {
   }
 
   async createMovement(data: StockMovementCreate): Promise<StockMovement> {
-    await AuthorizationService.requirePermission('inventory:write');
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
 
     const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(data.productId, data.warehouseId);
 
@@ -264,7 +265,7 @@ export class InventoryService {
   }
 
   async createTransfer(data: StockTransferCreate): Promise<StockTransfer> {
-    await AuthorizationService.requirePermission('inventory:transfer');
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_TRANSFER);
 
     return runBusinessBatch({
       operation: async (ctx) => {
@@ -293,7 +294,7 @@ export class InventoryService {
     const transfer = await this.stockTransfers.getById(id);
     if (!transfer) throw new Error('Transfer not found');
 
-    const authCtx = await AuthorizationService.requirePermission('inventory:write');
+    const authCtx = await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
     if (transfer.createdBy === authCtx.userId) {
       throw new Error('Cannot approve your own transfer');
     }
@@ -321,7 +322,7 @@ export class InventoryService {
     if (!transfer) throw new Error('Transfer not found');
     if (transfer.status !== 'approved') throw new Error('Only approved transfers can be completed');
 
-    await AuthorizationService.requirePermission('inventory:write');
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
 
     const preFetched = await Promise.all(
       transfer.items.map(async (item) => {
@@ -396,7 +397,7 @@ export class InventoryService {
     if (!transfer) throw new Error('Transfer not found');
     if (transfer.status === 'completed') throw new Error('Cannot cancel completed transfer');
 
-    await AuthorizationService.requirePermission('inventory:write');
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
 
     await runBusinessTransaction({
       operation: async (ctx) => {
@@ -461,7 +462,7 @@ export class InventoryService {
     productName?: string,
     productCode?: string,
   ): Promise<void> {
-    await AuthorizationService.requirePermission('inventory:write');
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
 
     const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(productId, warehouseId);
 
@@ -546,7 +547,7 @@ export class InventoryService {
     referenceId?: string,
     notes?: string,
   ): Promise<StockLot> {
-    await AuthorizationService.requirePermission('inventory:write');
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
 
     await runBusinessTransaction({
       operation: async (ctx) => {
@@ -604,7 +605,7 @@ export class InventoryService {
   async receiveLot(
     data: StockLotCreate & { quantity: number },
   ): Promise<{ lot: StockLot; stockLevel: StockLevel }> {
-    await AuthorizationService.requirePermission('inventory:write');
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
 
     const existingLot = await lotService.getLotByNumber(data.lotNumber);
     const extra = data as StockLotCreate & { quantity: number; productName?: string; productCode?: string };
@@ -678,7 +679,7 @@ export class InventoryService {
     lotId: string,
     quantity: number,
   ): Promise<void> {
-    await AuthorizationService.requirePermission('inventory:write');
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
     await lotService.reserveLotQuantity(lotId, quantity, 'system', 'system@erp.com');
   }
 
@@ -686,7 +687,7 @@ export class InventoryService {
     lotId: string,
     quantity: number,
   ): Promise<void> {
-    await AuthorizationService.requirePermission('inventory:write');
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
     await lotService.releaseLotQuantity(lotId, quantity, 'system', 'system@erp.com');
   }
 
@@ -697,7 +698,7 @@ export class InventoryService {
     referenceId?: string,
     notes?: string,
   ): Promise<StockLot> {
-    await AuthorizationService.requirePermission('inventory:write');
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
 
     const lot = await lotService.getById(lotId);
     if (!lot) throw new Error('Lot not found');
@@ -721,7 +722,7 @@ export class InventoryService {
   async createSerialNumberTracking(
     data: SerialNumberCreate,
   ): Promise<SerialNumber> {
-    await AuthorizationService.requirePermission('inventory:write');
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
     return serialNumberService.createSerialNumber(data);
   }
 
@@ -729,14 +730,14 @@ export class InventoryService {
     serialNumberId: string,
     orderId: string,
   ): Promise<void> {
-    await AuthorizationService.requirePermission('inventory:write');
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
     await serialNumberService.assignToOrder(serialNumberId, orderId, 'system', 'system@erp.com');
   }
 
   async releaseSerialNumber(
     serialNumberId: string,
   ): Promise<void> {
-    await AuthorizationService.requirePermission('inventory:write');
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
     await serialNumberService.releaseFromOrder(serialNumberId, 'system', 'system@erp.com');
   }
 
@@ -759,7 +760,7 @@ export class InventoryService {
       serialNumberIds?: string[];
     },
   ): Promise<StockTransfer> {
-    await AuthorizationService.requirePermission('inventory:transfer');
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_TRANSFER);
 
     const transfer = await this.createTransfer(data);
 

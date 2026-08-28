@@ -1,3 +1,4 @@
+import { Permissions } from '../constants/permissions';
 import { where, type QueryConstraint } from 'firebase/firestore';
 import { BaseService, type PaginatedResult } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
@@ -83,7 +84,7 @@ export class ProductionStageService extends BaseService<ProductionStage> {
      assignedToName?: string,
      quantityStarted?: number,
    ): Promise<void> {
-     await AuthorizationService.requirePermission('production:write');
+     await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
 
      await runBusinessTransaction({
        operation: async (ctx) => {
@@ -111,7 +112,7 @@ export class ProductionStageService extends BaseService<ProductionStage> {
      quantityCompleted: number,
      quantityScrapped: number = 0,
    ): Promise<void> {
-     await AuthorizationService.requirePermission('production:write');
+     await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
 
      await runBusinessTransaction({
        operation: async (ctx) => {
@@ -134,7 +135,7 @@ export class ProductionStageService extends BaseService<ProductionStage> {
    }
 
    async failStage(id: string, reason: string): Promise<void> {
-     await AuthorizationService.requirePermission('production:write');
+     await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
 
      await runBusinessTransaction({
        operation: async (ctx) => {
@@ -153,7 +154,7 @@ export class ProductionStageService extends BaseService<ProductionStage> {
    }
 
    async skipStage(id: string, reason?: string): Promise<void> {
-     await AuthorizationService.requirePermission('production:write');
+     await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
 
      await runBusinessTransaction({
        operation: async (ctx) => {
@@ -172,7 +173,7 @@ export class ProductionStageService extends BaseService<ProductionStage> {
    }
 
    async recordDowntime(id: string, minutes: number, reason: string): Promise<void> {
-     await AuthorizationService.requirePermission('production:write');
+     await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
 
      await runBusinessTransaction({
        operation: async (ctx) => {

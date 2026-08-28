@@ -1,3 +1,4 @@
+import { Permissions } from '../constants/permissions';
 import { where, Timestamp, doc } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { AuthorizationService } from './AuthorizationService';
@@ -97,7 +98,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
   ): Promise<SupplierInvoice> {
     void _userId;
     void _userEmail;
-    await AuthorizationService.requirePermission('procurement:write');
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
 
     const invoiceNumber = await documentNumberService.next('SI');
 
@@ -184,7 +185,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
     userId: string,
     userEmail: string,
   ): Promise<void> {
-    await AuthorizationService.requirePermission('procurement:write');
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
 
     const existing = await this.getById(id);
     if (!existing) throw new Error('Invoice not found');
@@ -235,7 +236,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
       throw new Error('Only matched invoices can be posted');
     }
 
-    await AuthorizationService.requirePermission('accounting:write');
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
 
     // Resolve accounts
     const settings = await accountingSettingsService.getSettings();
@@ -308,7 +309,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
     }
     if (invoice.status === 'cancelled') throw new Error('Invoice is already cancelled');
 
-    await AuthorizationService.requirePermission('procurement:write');
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
 
     await this.updateWithAudit(id, {
       status: 'cancelled' as SupplierInvoiceStatus,

@@ -575,59 +575,58 @@ describe('ProcurementService', () => {
       const audits = getAuditLogs();
       expect(audits.some((a) => a.action === 'GOODS_RECEIPT_CANCELLED')).toBeTruthy();
     });
+
+    it('should throw error when trying to post a goods receipt against a purchase order that is not sent or partially_received', async () => {
+      // setup: create a PO, approve it, but do not send it (so it's in approved state)
+      const po = await service.createPurchaseOrder({
+        supplierId: 'supplier-1',
+        items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
+        subtotal: 50, tax: 0, total: 50,
+      });
+
+      const poApproverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(poApproverCtx);
+      vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(poApproverCtx);
+      await service.approvePurchaseOrder(po.id);
+      // Now the PO is in 'approved' state, not sent — creation must reject
+      await expect(
+        service.createGoodsReceipt({
+          purchaseOrderId: po.id,
+          warehouseId: 'wh-1',
+          receivedBy: 'user-1',
+          items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
+        }),
+      ).rejects.toThrow('Goods receipt can only be created against a sent purchase order');
+    });
+
+    it('should throw error when trying to post an already posted goods receipt', async () => {
+      // setup: create a PO, approve, send, create GR, post it (so it becomes posted)
+      const po = await service.createPurchaseOrder({
+        supplierId: 'supplier-1',
+        items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
+        subtotal: 50, tax: 0, total: 50,
+      });
+
+      const poApproverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(poApproverCtx);
+      vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(poApproverCtx);
+      await service.approvePurchaseOrder(po.id);
+      await service.sendPurchaseOrder(po.id);
+
+      const gr = await service.createGoodsReceipt({
+        purchaseOrderId: po.id,
+        warehouseId: 'wh-1',
+        receivedBy: 'user-1',
+        items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
+      });
+
+      // First post: should succeed
+      await service.postGoodsReceipt(gr.id);
+      const postedGr = await service.goodsReceipts.getById(gr.id);
+      expect(postedGr!.status).toBe('posted');
+
+      // Second post: should throw because the GR is no longer in draft
+      await expect(service.postGoodsReceipt(gr.id)).rejects.toThrow('Only draft goods receipts can be posted');
+    });
   });
 });
-
-  it('should throw error when trying to post a goods receipt against a purchase order that is not sent or partially_received', async () => {
-    // setup: create a PO, approve it, but do not send it (so it's in approved state)
-    const po = await service.createPurchaseOrder({
-      supplierId: 'supplier-1',
-      items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
-      subtotal: 50, tax: 0, total: 50,
-    });
-
-    const poApproverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
-    vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(poApproverCtx);
-    vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(poApproverCtx);
-    await service.approvePurchaseOrder(po.id);
-    // Now the PO is in 'approved' state, not sent
-
-    const gr = await service.createGoodsReceipt({
-      purchaseOrderId: po.id,
-      warehouseId: 'wh-1',
-      receivedBy: 'user-1',
-      items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
-    });
-
-    await expect(service.postGoodsReceipt(gr.id)).rejects.toThrow('Goods receipt can only be posted against a sent purchase order');
-  });
-
-  it('should throw error when trying to post an already posted goods receipt', async () => {
-    // setup: create a PO, approve, send, create GR, post it (so it becomes posted)
-    const po = await service.createPurchaseOrder({
-      supplierId: 'supplier-1',
-      items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
-      subtotal: 50, tax: 0, total: 50,
-    });
-
-    const poApproverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
-    vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(poApproverCtx);
-    vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(poApproverCtx);
-    await service.approvePurchaseOrder(po.id);
-    await service.sendPurchaseOrder(po.id);
-
-    const gr = await service.createGoodsReceipt({
-      purchaseOrderId: po.id,
-      warehouseId: 'wh-1',
-      receivedBy: 'user-1',
-      items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
-    });
-
-    // First post: should succeed
-    await service.postGoodsReceipt(gr.id);
-    const postedGr = await service.goodsReceipts.getById(gr.id);
-    expect(postedGr!.status).toBe('posted');
-
-    // Second post: should throw because the GR is no longer in draft
-    await expect(service.postGoodsReceipt(gr.id)).rejects.toThrow('Only draft goods receipts can be posted');
-  });

@@ -5,6 +5,7 @@ import { AuthorizationService } from './AuthorizationService';
 import { runBusinessBatch } from './TransactionContext';
 import { accountingEventHandler } from './AccountingEventHandler';
 import { COLLECTIONS } from '../constants/collections';
+import { Permissions } from '../constants/permissions';
 import type { Asset } from '../types/firebase/assets';
 import type { DepreciationRun, DepreciationRunLine, DepreciationRunCreate } from '../types/firebase/assets';
 import { documentNumberService } from './DocumentNumberService';
@@ -120,7 +121,7 @@ export class DepreciationService extends BaseEntityService<DepreciationRun> {
    * Create a depreciation run (draft), calculate lines, and optionally post.
    */
   async createRun(data: DepreciationRunCreate): Promise<DepreciationRun> {
-    await AuthorizationService.requirePermission('assets:write');
+    await AuthorizationService.requirePermission(Permissions.ASSETS_WRITE);
 
     const lines = await this.calculateLines({ assetIds: data.assetIds, period: data.period });
     const totalAmount = lines.reduce((sum, l) => sum + l.depreciationAmount, 0);
@@ -159,7 +160,7 @@ export class DepreciationService extends BaseEntityService<DepreciationRun> {
    * Post a depreciation run: create journal entries and update asset accumulated depreciation.
    */
   async postRun(id: string): Promise<DepreciationRun> {
-    await AuthorizationService.requirePermission('accounting:write');
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
 
     const run = await this.getById(id);
     if (!run) throw new Error('Depreciation run not found');
@@ -215,7 +216,7 @@ export class DepreciationService extends BaseEntityService<DepreciationRun> {
 
   /** Reverse a posted depreciation run (undo asset updates). */
   async reverseRun(id: string): Promise<DepreciationRun> {
-    await AuthorizationService.requirePermission('accounting:write');
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
 
     const run = await this.getById(id);
     if (!run) throw new Error('Depreciation run not found');

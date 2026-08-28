@@ -1,3 +1,4 @@
+import { Permissions } from '../constants/permissions';
 import { where, Timestamp } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { AuthorizationService } from './AuthorizationService';
@@ -62,7 +63,7 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
 
   /** Create a new fiscal period. Validates no overlapping periods exist. */
   async createPeriod(data: FiscalPeriodCreate, _userId: string, _userEmail: string): Promise<FiscalPeriod> {
-    await AuthorizationService.requirePermission('accounting:write');
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
 
     const existing = await this.getAll();
 
@@ -100,7 +101,7 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
 
   /** Update period name or status. Status transitions are validated. */
   async updatePeriod(id: string, data: FiscalPeriodUpdate): Promise<void> {
-    await AuthorizationService.requirePermission('accounting:write');
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
 
     const existing = await this.getById(id);
     if (!existing) throw new Error('الفترة المحاسبية غير موجودة');
@@ -125,7 +126,7 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
    * and transfers the net to the Retained Earnings account (3200).
    */
   async closePeriod(id: string, userId: string, _userEmail: string): Promise<string> {
-    await AuthorizationService.requirePermission('accounting:post');
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_POST);
 
     const period = await this.getById(id);
     if (!period) throw new Error('الفترة المحاسبية غير موجودة');
@@ -268,7 +269,7 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
    * Lock a closed period permanently (year-end). Locked periods cannot be reopened.
    */
   async lockPeriod(id: string, userId: string): Promise<void> {
-    await AuthorizationService.requirePermission('accounting:post');
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_POST);
 
     const period = await this.getById(id);
     if (!period) throw new Error('الفترة المحاسبية غير موجودة');

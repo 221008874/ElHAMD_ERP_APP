@@ -1,3 +1,4 @@
+import { Permissions } from '../constants/permissions';
 import { where, Timestamp, doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
@@ -51,7 +52,7 @@ export class MrpService {
   }, inventoryService: {
     getStockLevelsByProduct: (p: string) => Promise<StockLevel[]>;
   }): Promise<MrpRun> {
-    await AuthorizationService.requirePermission('production:write');
+    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
 
     const runNumber = await documentNumberService.next('MRP');
 
@@ -350,7 +351,7 @@ export class MrpService {
   }
 
   async approvePlannedOrder(id: string) {
-    await AuthorizationService.requirePermission('procurement:write');
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
     await runBusinessBatch({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.MRP_PLANNED_ORDERS, id);
@@ -365,7 +366,7 @@ export class MrpService {
   }
 
   async cancelPlannedOrder(id: string) {
-    await AuthorizationService.requirePermission('procurement:write');
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
     await runBusinessBatch({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.MRP_PLANNED_ORDERS, id);
@@ -398,7 +399,7 @@ export class MrpService {
       }) => Promise<{ id: string; prNumber: string }>;
     },
   ) {
-    await AuthorizationService.requirePermission('procurement:write');
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
 
     const planned = await this.plannedOrders.getById(plannedOrderId);
     if (!planned) throw new Error('Planned order not found');

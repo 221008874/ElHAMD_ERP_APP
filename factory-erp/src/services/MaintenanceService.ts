@@ -1,3 +1,4 @@
+import { Permissions } from '../constants/permissions';
 import { where, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
@@ -29,7 +30,7 @@ export class MaintenanceService {
   // ── Plans ────────────────────────────────────────────────────────────────────
 
   async createPlan(data: MaintenancePlanCreate): Promise<MaintenancePlan> {
-    await AuthorizationService.requirePermission('assets:write');
+    await AuthorizationService.requirePermission(Permissions.ASSETS_WRITE);
 
     const planNumber = await documentNumberService.next('MP');
 
@@ -60,7 +61,7 @@ export class MaintenanceService {
   }
 
   async updatePlan(id: string, data: MaintenancePlanUpdate): Promise<void> {
-    await AuthorizationService.requirePermission('assets:write');
+    await AuthorizationService.requirePermission(Permissions.ASSETS_WRITE);
     await runBusinessBatch({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_PLANS, id);
@@ -71,7 +72,7 @@ export class MaintenanceService {
   }
 
   async togglePlanActive(id: string, isActive: boolean): Promise<void> {
-    await AuthorizationService.requirePermission('assets:write');
+    await AuthorizationService.requirePermission(Permissions.ASSETS_WRITE);
     await runBusinessBatch({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_PLANS, id);
@@ -82,7 +83,7 @@ export class MaintenanceService {
   }
 
   async generateWorkOrder(planId: string): Promise<MaintenanceWorkOrder> {
-    await AuthorizationService.requirePermission('assets:write');
+    await AuthorizationService.requirePermission(Permissions.ASSETS_WRITE);
 
     const plan = await this.plans.getById(planId);
     if (!plan) throw new Error('Maintenance plan not found');
@@ -144,7 +145,7 @@ export class MaintenanceService {
   // ── Work Orders ──────────────────────────────────────────────────────────────
 
   async createWorkOrder(data: MaintenanceWorkOrderCreate): Promise<MaintenanceWorkOrder> {
-    await AuthorizationService.requirePermission('assets:write');
+    await AuthorizationService.requirePermission(Permissions.ASSETS_WRITE);
 
     const woNumber = await documentNumberService.next('WO', COLLECTIONS.MAINTENANCE_WORK_ORDERS);
 
@@ -182,7 +183,7 @@ export class MaintenanceService {
   }
 
    async startWorkOrder(id: string): Promise<void> {
-     await AuthorizationService.requirePermission('assets:write');
+     await AuthorizationService.requirePermission(Permissions.ASSETS_WRITE);
 
      await runBusinessTransaction({
        operation: async (ctx) => {
@@ -214,7 +215,7 @@ export class MaintenanceService {
        actualDurationMinutes?: number;
      },
    ): Promise<void> {
-     await AuthorizationService.requirePermission('assets:write');
+     await AuthorizationService.requirePermission(Permissions.ASSETS_WRITE);
 
      const wo = await this.workOrders.getById(id);
      if (!wo) throw new Error('Work order not found');
@@ -309,7 +310,7 @@ export class MaintenanceService {
    }
 
    async cancelWorkOrder(id: string): Promise<void> {
-     await AuthorizationService.requirePermission('assets:write');
+     await AuthorizationService.requirePermission(Permissions.ASSETS_WRITE);
 
      await runBusinessTransaction({
        operation: async (ctx) => {

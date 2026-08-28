@@ -1,5 +1,6 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { COLLECTIONS } from '../../constants/collections';
+import { Permissions } from '../../constants/permissions';
 import { AuthorizationService } from '../AuthorizationService';
 
 const mockStore = vi.hoisted(() => ({

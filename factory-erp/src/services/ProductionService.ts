@@ -6,17 +6,17 @@ import { documentNumberService } from './DocumentNumberService';
 import { InventoryTransactionService } from './InventoryTransactionService';
 import { accountingEventHandler } from './AccountingEventHandler';
 import { accountingSettingsService } from './AccountingService';
-import { materialCostingService } = require('./MaterialCostingService');
-import { laborCostingService } = require('./LaborCostingService');
-import { overheadAllocationService } = require('./OverheadAllocationService');
-import { productionVarianceService } = require('./ProductionVarianceService');
-import { productionStageService } = require('./ProductionStageService');
-import { routingService } = require('./RoutingService');
-import { COLLECTIONS } = require('../constants/collections');
-import type { Bom, BomCreate } = require('../types/firebase/boms');
-import type { ProductionOrder, ProductionOrderCreate } = require('../types/firebase/production_orders');
-import type { ProductionRouting } = require('../types/firebase/production_routings');
-import { Permissions } = require('../constants/permissions');
+import { materialCostingService } from './MaterialCostingService';
+import { laborCostingService } from './LaborCostingService';
+import { overheadAllocationService } from './OverheadAllocationService';
+import { productionVarianceService } from './ProductionVarianceService';
+import { productionStageService } from './ProductionStageService';
+import { routingService } from './RoutingService';
+import { COLLECTIONS } from '../constants/collections';
+import type { Bom, BomCreate } from '../types/firebase/boms';
+import type { ProductionOrder, ProductionOrderCreate } from '../types/firebase/production_orders';
+import type { ProductionRouting } from '../types/firebase/production_routings';
+import { Permissions } from '../constants/permissions';
 
 export interface ProductionDashboardSummary {
   activeBoms: number;

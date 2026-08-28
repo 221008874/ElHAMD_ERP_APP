@@ -1,3 +1,4 @@
+import { Permissions } from '../constants/permissions';
 import { where, Timestamp, doc } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { AuthorizationService } from './AuthorizationService';
@@ -67,7 +68,7 @@ export class PaymentService extends BaseEntityService<Payment> {
   ): Promise<Payment> {
     void _userId;
     void _userEmail;
-    const perm = data.direction === 'payable' ? 'procurement:write' : 'sales:write';
+    const perm = data.direction === 'payable' ? Permissions.PROCUREMENT_WRITE : Permissions.SALES_WRITE;
     await AuthorizationService.requirePermission(perm);
     const paymentNumber = await documentNumberService.next('PY');
 
@@ -178,7 +179,7 @@ export class PaymentService extends BaseEntityService<Payment> {
     userId: string,
     userEmail: string
   ): Promise<void> {
-    await AuthorizationService.requirePermission('procurement:write');
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
     const existing = await this.getById(id);
     if (!existing) throw new Error('Payment not found');
     if (existing.status !== 'draft') {
@@ -252,7 +253,7 @@ export class PaymentService extends BaseEntityService<Payment> {
     if (payment.status !== 'draft') {
       throw new Error('Only draft payments can be posted');
     }
-    const perm = payment.direction === 'payable' ? 'procurement:write' : 'sales:write';
+    const perm = payment.direction === 'payable' ? Permissions.PROCUREMENT_WRITE : Permissions.SALES_WRITE;
     await AuthorizationService.requirePermission(perm);
 
     const settings = await accountingSettingsService.getSettings();
@@ -338,7 +339,7 @@ export class PaymentService extends BaseEntityService<Payment> {
     if (payment.status !== 'draft') {
       throw new Error('Only draft payments can be cancelled');
     }
-    await AuthorizationService.requirePermission('procurement:write');
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
     await this.updateWithAudit(
       id,
       { status: 'cancelled' as PaymentStatus, updatedAt: Timestamp.now() },
@@ -358,7 +359,7 @@ export class PaymentService extends BaseEntityService<Payment> {
     if (payment.status !== 'posted') {
       throw new Error('Only posted payments can be reversed');
     }
-    const perm = payment.direction === 'payable' ? 'procurement:write' : 'sales:write';
+    const perm = payment.direction === 'payable' ? Permissions.PROCUREMENT_WRITE : Permissions.SALES_WRITE;
     await AuthorizationService.requirePermission(perm);
 
     if (payment.postedEntryId) {
@@ -426,7 +427,7 @@ export class PaymentService extends BaseEntityService<Payment> {
     data: Omit<PaymentRun, 'id' | 'runNumber' | 'createdAt' | 'createdBy'>,
     userId: string
   ): Promise<PaymentRun> {
-    const perm = data.direction === 'payable' ? 'procurement:write' : 'sales:write';
+    const perm = data.direction === 'payable' ? Permissions.PROCUREMENT_WRITE : Permissions.SALES_WRITE;
     await AuthorizationService.requirePermission(perm);
     const runNumber = await documentNumberService.next('PRN');
 
