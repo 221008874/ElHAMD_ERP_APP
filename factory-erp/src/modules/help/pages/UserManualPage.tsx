@@ -34,20 +34,28 @@ export default function UserManualPage() {
   const [error, setError] = useState<string | null>(null);
   const [activeHeading, setActiveHeading] = useState<string>('');
 
+  // Slug helper that keeps Arabic/Unicode letters
+  const slugify = (s: string, fallback: string) => {
+    const base = s
+      .toLowerCase()
+      .trim()
+      .replace(/[^\p{L}\p{N}\s-]/gu, '')
+      .replace(/\s+/g, '-')
+      .replace(/-+/g, '-');
+    return base || fallback;
+  };
+
   // Extract headings from markdown for table of contents
   const extractHeadings = (text: string): Heading[] => {
     const lines = text.split('\n');
     const result: Heading[] = [];
-    lines.forEach((line) => {
+    lines.forEach((line, idx) => {
       const match = line.match(/^(#{1,3})\s+(.+)$/);
       if (match && match[1] && match[2]) {
         const level = match[1].length;
-        const text = match[2].trim();
-        const id = text
-          .toLowerCase()
-          .replace(/[^\w\s-]/g, '')
-          .replace(/\s+/g, '-');
-        result.push({ id, level, text });
+        const headingText = match[2].trim();
+        const id = slugify(headingText, `h-${idx}`);
+        result.push({ id, level, text: headingText });
       }
     });
     return result;
@@ -173,15 +181,15 @@ export default function UserManualPage() {
         </aside>
 
         {/* Main Content */}
-        <div className="order-1 lg:order-2">
-          <div className="prose max-w-none prose-headings:font-semibold prose-h1:text-3xl prose-h2:text-2xl prose-h3:text-xl prose-p:leading-relaxed prose-table:font-normal dark:prose-invert"
+        <div className="order-1 lg:order-2 min-w-0">
+          <div className="prose max-w-none prose-headings:font-semibold prose-h1:text-3xl prose-h2:text-2xl prose-h3:text-xl prose-p:leading-[1.9] prose-p:text-[15px] prose-table:font-normal dark:prose-invert"
             style={{ direction: isRtl ? 'rtl' : 'ltr' }}>
             <ReactMarkdown
               components={{
                 h1: ({ children, ...props }) => {
                   const text = nodeToString(children);
                   return (
-                    <h1 {...props} id={text.toLowerCase().replace(/[^\w\s-]/g, '').replace(/\s+/g, '-')} className="text-3xl font-bold mb-4 mt-8 pb-2 border-b">
+                    <h1 {...props} id={slugify(text, 'h1')} className="text-3xl font-bold mb-4 mt-8 pb-3 border-b border-border scroll-mt-20">
                       {children}
                     </h1>
                   );
@@ -189,7 +197,7 @@ export default function UserManualPage() {
                 h2: ({ children, ...props }) => {
                   const text = nodeToString(children);
                   return (
-                    <h2 {...props} id={text.toLowerCase().replace(/[^\w\s-]/g, '').replace(/\s+/g, '-')} className="text-2xl font-semibold mb-3 mt-8 pb-1 border-b">
+                    <h2 {...props} id={slugify(text, 'h2')} className="text-2xl font-semibold mb-3 mt-8 pb-2 border-b border-border scroll-mt-20">
                       {children}
                     </h2>
                   );
@@ -197,38 +205,40 @@ export default function UserManualPage() {
                 h3: ({ children, ...props }) => {
                   const text = nodeToString(children);
                   return (
-                    <h3 {...props} id={text.toLowerCase().replace(/[^\w\s-]/g, '').replace(/\s+/g, '-')} className="text-xl font-semibold mb-2 mt-6">
+                    <h3 {...props} id={slugify(text, 'h3')} className="text-xl font-semibold mb-2 mt-6 scroll-mt-20">
                       {children}
                     </h3>
                   );
                 },
-                p: ({ children }) => <p className="mb-4 leading-relaxed text-base">{children}</p>,
-                ul: ({ children }) => <ul className="list-disc list-inside mb-4 space-y-2">{children}</ul>,
-                ol: ({ children }) => <ol className="list-decimal list-inside mb-4 space-y-2">{children}</ol>,
-                li: ({ children }) => <li className="leading-relaxed">{children}</li>,
+                p: ({ children }) => <p className="mb-4 leading-[1.9] text-[15px] text-foreground/90">{children}</p>,
+                ul: ({ children }) => <ul className="list-disc list-inside mb-4 space-y-2 marker:text-primary">{children}</ul>,
+                ol: ({ children }) => <ol className="list-decimal list-inside mb-4 space-y-2 marker:text-primary marker:font-medium">{children}</ol>,
+                li: ({ children }) => <li className="leading-[1.9] ps-1">{children}</li>,
                 table: ({ children }) => (
-                  <div className="overflow-x-auto my-6">
-                    <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700 rounded-lg border border-gray-200 dark:border-gray-700">
+                  <div className="my-6 w-full overflow-x-auto rounded-xl border border-border bg-card shadow-sm">
+                    <table className="w-full text-sm border-collapse">
                       {children}
                     </table>
                   </div>
                 ),
+                thead: ({ children }) => <thead className="bg-muted/60">{children}</thead>,
+                tbody: ({ children }) => <tbody className="divide-y divide-border">{children}</tbody>,
                 th: ({ children }) => (
-                  <th className="px-4 py-3 bg-gray-100 dark:bg-gray-800 font-semibold text-right border-b border-gray-200 dark:border-gray-700">
+                  <th className="px-4 py-3 text-start font-semibold text-foreground bg-muted/60 border-b border-border whitespace-nowrap text-[13px] tracking-wide">
                     {children}
                   </th>
                 ),
                 td: ({ children }) => (
-                  <td className="px-4 py-3 border-t border-gray-200 dark:border-gray-700 text-right">{children}</td>
+                  <td className="px-4 py-3 align-top text-start leading-relaxed text-foreground/90 border-t border-border/50">{children}</td>
                 ),
                 tr: ({ children }) => (
-                  <tr className="even:bg-white even:dark:bg-gray-950 odd:bg-gray-50 odd:dark:bg-gray-900">
+                  <tr className="hover:bg-muted/40 transition-colors even:bg-card odd:bg-muted/20">
                     {children}
                   </tr>
                 ),
                 blockquote: ({ children }) => (
-                  <blockquote className="border-r-4 border-primary bg-primary/5 p-4 my-4 rounded-l-lg">
-                    <p className="text-sm text-gray-700 dark:text-gray-300">{children}</p>
+                  <blockquote className="my-4 rounded-lg border border-primary/20 bg-primary/5 p-4 border-s-4 border-s-primary">
+                    <div className="text-sm leading-relaxed text-foreground/80">{children}</div>
                   </blockquote>
                 ),
                 code: ({ children }) => (
