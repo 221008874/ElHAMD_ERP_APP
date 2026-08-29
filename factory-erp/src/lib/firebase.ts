@@ -16,7 +16,7 @@ const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = initializeFirestore(app, {
   localCache: persistentLocalCache({
-    tabManager: persistentSingleTabManager(),
+    tabManager: persistentSingleTabManager({ forceOwnership: false }),
   }),
   experimentalAutoDetectLongPolling: true,
   experimentalLongPollingOptions: { timeoutSeconds: 5 },
