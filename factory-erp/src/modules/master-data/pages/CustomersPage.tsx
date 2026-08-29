@@ -19,6 +19,7 @@ import type { DetailField } from '../../../components/master-data/DetailsDrawer'
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
+import { registerNumber } from '../../../lib/formNumber';
 import { nextCode } from '../../../lib/codeGenerator';
 import type { Customer } from '../../../types/firebase/customers';
 
@@ -225,7 +226,7 @@ export default function CustomersPage() {
             <TextField label="الرقم الضريبي" {...form.register('taxId')} />
             <TextField label="شروط الدفع" {...form.register('paymentTerms')} />
           </div>
-          <TextField label="حد الائتمان" type="number" error={form.formState.errors.creditLimit?.message} {...form.register('creditLimit', { setValueAs: (v) => (v === '' ? 0 : Number(v)) })} />
+          <TextField label="حد الائتمان" type="number" error={form.formState.errors.creditLimit?.message} {...form.register('creditLimit', registerNumber)} />
           <TextAreaField label="ملاحظات" {...form.register('notes')} />
         </>
       }

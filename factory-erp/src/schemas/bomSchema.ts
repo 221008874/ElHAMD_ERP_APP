@@ -4,10 +4,10 @@ const bomItemSchema = z.object({
   productId: z.string().min(1, 'المنتج مطلوب'),
   productCode: z.string().min(1, 'كود المنتج مطلوب'),
   productName: z.string().min(1, 'اسم المنتج مطلوب'),
-  quantity: z.number().positive('يجب أن تكون الكمية أكبر من صفر'),
+  quantity: z.number({ message: 'الرجاء إدخال كمية صحيحة' }).positive('يجب أن تكون الكمية أكبر من صفر'),
   unit: z.string().min(1, 'الوحدة مطلوبة'),
-  unitCost: z.number().min(0, 'يجب أن تكون تكلفة الوحدة أكبر من أو يساوي صفر'),
-  wastePercentage: z.number().min(0).max(100).optional(),
+  unitCost: z.number({ message: 'الرجاء إدخال تكلفة وحدة صحيحة' }).min(0, 'يجب أن تكون تكلفة الوحدة أكبر من أو يساوي صفر'),
+  wastePercentage: z.number({ message: 'الرجاء إدخال نسبة هدر صحيحة' }).min(0).max(100).optional(),
 });
 
 export const bomFormSchema = z.object({

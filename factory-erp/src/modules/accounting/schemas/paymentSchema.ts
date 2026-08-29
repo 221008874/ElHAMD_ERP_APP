@@ -5,7 +5,7 @@ export const paymentAllocationSchema = z.object({
   invoiceNumber: z.string().optional(),
   supplierId: z.string().optional(),
   supplierName: z.string().optional(),
-  amountAllocated: z.number().min(0.01, 'المبلغ المخصص يجب أن يكون أكبر من صفر'),
+  amountAllocated: z.number({ message: 'الرجاء إدخال مبلغ تخصيص صحيح' }).min(0.01, 'المبلغ المخصص يجب أن يكون أكبر من صفر'),
 });
 
 export const paymentFormSchema = z.object({
@@ -16,8 +16,8 @@ export const paymentFormSchema = z.object({
   method: z.enum(['cash', 'bank_transfer', 'check', 'credit_card', 'online', 'other']),
   accountId: z.string().min(1, 'الحساب مطلوب'),
   currency: z.string().min(3, 'العملة مطلوبة').max(5),
-  exchangeRate: z.number().min(0.0001).optional(),
-  amount: z.number().min(0.01, 'المبلغ يجب أن يكون أكبر من صفر'),
+  exchangeRate: z.number({ message: 'الرجاء إدخال سعر صرف صحيح' }).min(0.0001).optional(),
+  amount: z.number({ message: 'الرجاء إدخال مبلغ صحيح' }).min(0.01, 'المبلغ يجب أن يكون أكبر من صفر'),
   reference: z.string().optional(),
   description: z.string().optional(),
   allocations: z.array(paymentAllocationSchema).optional(),

@@ -24,6 +24,7 @@ import type { DetailField } from '../../../components/master-data/DetailsDrawer'
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
+import { registerNumber } from '../../../lib/formNumber';
 import type { Payment, PaymentStatus, PaymentDirection } from '../../../types/firebase';
 
 const emptyDefaults = (direction: PaymentDirection): PaymentFormData => ({
@@ -295,10 +296,10 @@ export default function PaymentsPage() {
           <SelectField label="طريقة الدفع" options={paymentMethods} value={form.watch('method')} onChange={e => form.setValue('method', e.target.value as any)} />
           <SelectField label="الحساب" options={accountOptions} value={form.watch('accountId')} onChange={e => form.setValue('accountId', e.target.value)} placeholder="اختر الحساب (نقد/بنك)" />
           <TextField label="العملة" {...form.register('currency')} placeholder="SAR" />
-          <TextField label="سعر الصرف" type="number" {...form.register('exchangeRate', { valueAsNumber: true })} placeholder="1" />
+          <TextField label="سعر الصرف" type="number" {...form.register('exchangeRate', registerNumber)} placeholder="1" />
           <TextField label="تاريخ الدفعة" type="date" {...form.register('paymentDate')} />
           <TextField label="تاريخ القيمة" type="date" {...form.register('valueDate')} />
-          <TextField label="المبلغ" type="number" {...form.register('amount', { valueAsNumber: true })} placeholder="0" />
+          <TextField label="المبلغ" type="number" {...form.register('amount', registerNumber)} placeholder="0" />
           <TextField label="المرجع" {...form.register('reference')} placeholder="رقم الشيك، مرجع التحويل..." />
         </div>
         <div className="space-y-2">

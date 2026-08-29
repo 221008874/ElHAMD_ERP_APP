@@ -1,6 +1,7 @@
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { TextField, SelectField, TextAreaField } from '../../../components/forms';
+import { registerNumber } from '../../../lib/formNumber';
 import { productionOrderFormSchema, type ProductionOrderFormData } from '../../../schemas/productionOrderSchema';
 
 interface ProductionOrderFormProps {
@@ -46,7 +47,7 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
         type="number"
         step="any"
         error={errors.quantity?.message}
-        {...register('quantity', { valueAsNumber: true })}
+        {...register('quantity', registerNumber)}
       />
       <TextField
         label="تاريخ البداية"

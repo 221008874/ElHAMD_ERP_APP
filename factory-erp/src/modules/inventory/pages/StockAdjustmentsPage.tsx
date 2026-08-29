@@ -13,6 +13,7 @@ import { PaginationControls } from '../../../components/data-table/PaginationCon
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { TextField } from '../../../components/forms/TextField';
+import { registerNumber } from '../../../lib/formNumber';
 import { SelectField } from '../../../components/forms/SelectField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import type { StockMovement } from '../../../types/firebase/stock_movements';
@@ -20,7 +21,7 @@ import type { StockMovement } from '../../../types/firebase/stock_movements';
 const adjustmentSchema = z.object({
   productId: z.string().min(1, 'المنتج مطلوب'),
   warehouseId: z.string().min(1, 'المستودع مطلوب'),
-  newQuantity: z.number().min(0, 'لا يمكن أن تكون الكمية سالبة'),
+  newQuantity: z.number({ message: 'الرجاء إدخال كمية صحيحة' }).min(0, 'لا يمكن أن تكون الكمية سالبة'),
   reason: z.enum(['DAMAGE', 'LOSS', 'COUNT_CORRECTION', 'PRODUCTION_USAGE', 'OTHER']),
   notes: z.string().optional(),
 });
@@ -166,7 +167,7 @@ export default function StockAdjustmentsPage() {
       >
         <SelectField label="المنتج" options={productOptions} error={form.formState.errors.productId?.message} {...form.register('productId')} placeholder="اختر المنتج" />
         <SelectField label="المستودع" options={warehouseOptions} error={form.formState.errors.warehouseId?.message} {...form.register('warehouseId')} placeholder="اختر المستودع" />
-        <TextField label="الكمية الجديدة" type="number" min={0} error={form.formState.errors.newQuantity?.message} {...form.register('newQuantity', { valueAsNumber: true })} />
+        <TextField label="الكمية الجديدة" type="number" min={0} error={form.formState.errors.newQuantity?.message} {...form.register('newQuantity', registerNumber)} />
         <SelectField label="السبب" options={reasonOptions} error={form.formState.errors.reason?.message} {...form.register('reason')} />
         <TextAreaField label="ملاحظات" error={form.formState.errors.notes?.message} {...form.register('notes')} placeholder="ملاحظات التعديل" />
       </FormDialog>

@@ -26,6 +26,7 @@ import type { DetailField } from '../../../components/master-data/DetailsDrawer'
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
+import { registerNumber } from '../../../lib/formNumber';
 import type { SupplierInvoice, SupplierInvoiceStatus } from '../../../types/firebase';
 
 interface InvoiceLineRowProps {
@@ -329,7 +330,7 @@ export default function SupplierInvoicesPage() {
           <SelectField label="المورد" options={supplierOptions} value={form.watch('supplierId')} onChange={e => form.setValue('supplierId', e.target.value)} placeholder="اختر المورد" />
           <TextField label="رقم فاتورة المورد" {...form.register('supplierInvoiceNumber')} placeholder="مثال: INV-2026-001" />
           <TextField label="العملة" {...form.register('currency')} placeholder="SAR" />
-          <TextField label="سعر الصرف" type="number" {...form.register('exchangeRate', { valueAsNumber: true })} placeholder="1" />
+          <TextField label="سعر الصرف" type="number" {...form.register('exchangeRate', registerNumber)} placeholder="1" />
           <TextField label="تاريخ الفاتورة" type="date" {...form.register('invoiceDate')} />
           <TextField label="تاريخ الاستحقاق" type="date" {...form.register('dueDate')} />
           <TextField label="شروط الدفع" {...form.register('paymentTerms')} placeholder="مثال: Net 30" />

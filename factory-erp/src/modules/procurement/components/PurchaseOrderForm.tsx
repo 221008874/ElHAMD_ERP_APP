@@ -1,6 +1,7 @@
 import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { TextField, SelectField, TextAreaField } from '../../../components/forms';
+import { registerNumber } from '../../../lib/formNumber';
 import { purchaseOrderFormSchema, type PurchaseOrderFormData } from '../../../schemas/purchaseOrderSchema';
 import type { Product } from '../../../types/firebase/products';
 
@@ -109,7 +110,7 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
                 type="number"
                 step="any"
                 {...register(`items.${index}.quantity`, {
-                  valueAsNumber: true,
+                  ...registerNumber,
                   onChange: (e) => handleQuantityChange(index, Number(e.target.value)),
                 })}
                 error={errors.items?.[index]?.quantity?.message}
@@ -128,7 +129,7 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
                 type="number"
                 step="any"
                 {...register(`items.${index}.unitPrice`, {
-                  valueAsNumber: true,
+                  ...registerNumber,
                   onChange: (e) => {
                     const price = Number(e.target.value);
                     const qty = items?.[index]?.quantity ?? 1;
@@ -143,7 +144,7 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
                 label="الإجمالي"
                 type="number"
                 step="any"
-                {...register(`items.${index}.totalPrice`, { valueAsNumber: true })}
+                {...register(`items.${index}.totalPrice`, registerNumber)}
                 error={errors.items?.[index]?.totalPrice?.message}
                 readOnly
               />

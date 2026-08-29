@@ -36,7 +36,7 @@ export const generalSettingsSchema = z.object({
   address: optionalString,
   fiscalYear: optionalString,
   allowNegativeStock: z.boolean().optional(),
-  expiryAlertDays: z.number().min(0).max(365).optional(),
+  expiryAlertDays: z.number({ message: 'الرجاء إدخال عدد أيام صحيح' }).min(0).max(365).optional(),
 });
 
 export type GeneralSettingsFormData = z.infer<typeof generalSettingsSchema>;

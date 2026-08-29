@@ -1,6 +1,7 @@
 import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { TextField, SelectField, TextAreaField } from '../../../components/forms';
+import { registerNumber } from '../../../lib/formNumber';
 import { bomFormSchema, type BomFormData } from '../../../schemas/bomSchema';
 
 interface BomFormProps {
@@ -79,7 +80,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions }: Bo
                 label="الكمية"
                 type="number"
                 step="any"
-                {...register(`items.${index}.quantity`, { valueAsNumber: true })}
+                {...register(`items.${index}.quantity`, registerNumber)}
                 error={errors.items?.[index]?.quantity?.message}
               />
             </div>
@@ -95,7 +96,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions }: Bo
                 label="تكلفة الوحدة"
                 type="number"
                 step="any"
-                {...register(`items.${index}.unitCost`, { valueAsNumber: true })}
+                {...register(`items.${index}.unitCost`, registerNumber)}
                 error={errors.items?.[index]?.unitCost?.message}
               />
             </div>
@@ -104,7 +105,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions }: Bo
                 label="نسبة الهدر %"
                 type="number"
                 step="any"
-                {...register(`items.${index}.wastePercentage`, { valueAsNumber: true })}
+                {...register(`items.${index}.wastePercentage`, registerNumber)}
               />
             </div>
             {fields.length > 1 && (

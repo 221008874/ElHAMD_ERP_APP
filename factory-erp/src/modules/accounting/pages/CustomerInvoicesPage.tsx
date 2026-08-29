@@ -20,6 +20,7 @@ import type { DetailField } from '../../../components/master-data/DetailsDrawer'
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
+import { registerNumber } from '../../../lib/formNumber';
 import type { CustomerInvoiceStatus, CustomerInvoiceLine } from '../../../types/firebase/customer_invoices';
 
 const invoiceFormSchema = z.object({
@@ -27,7 +28,7 @@ const invoiceFormSchema = z.object({
   invoiceDate: z.date(),
   dueDate: z.date(),
   currency: z.string().min(1),
-  exchangeRate: z.number().min(0),
+  exchangeRate: z.number({ message: 'الرجاء إدخال سعر صرف صحيح' }).min(0),
   paymentTerms: z.string(),
   deliveryId: z.string(),
   salesOrderId: z.string(),
@@ -36,13 +37,13 @@ const invoiceFormSchema = z.object({
     productCode: z.string(),
     productName: z.string(),
     unit: z.string(),
-    quantity: z.number(),
-    unitPrice: z.number(),
-    totalPrice: z.number(),
-    taxAmount: z.number().optional(),
-    taxRate: z.number().optional(),
-    discountAmount: z.number().optional(),
-    discountRate: z.number().optional(),
+    quantity: z.number({ message: 'الرجاء إدخال كمية صحيحة' }),
+    unitPrice: z.number({ message: 'الرجاء إدخال سعر وحدة صحيح' }),
+    totalPrice: z.number({ message: 'الرجاء إدخال سعر إجمالي صحيح' }),
+    taxAmount: z.number({ message: 'الرجاء إدخال مبلغ ضريبة صحيح' }).optional(),
+    taxRate: z.number({ message: 'الرجاء إدخال نسبة ضريبة صحيحة' }).optional(),
+    discountAmount: z.number({ message: 'الرجاء إدخال مبلغ خصم صحيح' }).optional(),
+    discountRate: z.number({ message: 'الرجاء إدخال نسبة خصم صحيحة' }).optional(),
     description: z.string().optional(),
   })).min(1, 'يجب إضافة صنف واحد على الأقل'),
   notes: z.string(),
@@ -302,7 +303,7 @@ export default function CustomerInvoicesPage() {
           <TextField label="تاريخ الفاتورة" type="date" {...form.register('invoiceDate')} />
           <TextField label="تاريخ الاستحقاق" type="date" {...form.register('dueDate')} />
           <TextField label="العملة" {...form.register('currency')} placeholder="SAR" />
-          <TextField label="سعر الصرف" type="number" {...form.register('exchangeRate', { valueAsNumber: true })} />
+          <TextField label="سعر الصرف" type="number" {...form.register('exchangeRate', registerNumber)} />
         </div>
         <div className="space-y-2">
           <label className="text-sm font-medium">الأصناف</label>

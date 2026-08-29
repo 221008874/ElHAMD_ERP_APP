@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export const accountingSettingsSchema = z.object({
   currency: z.string().trim().min(3, 'رمز العملة مطلوب (مثل SAR)').max(5),
-  fiscalYearStartMonth: z.number().int().min(1).max(12),
+  fiscalYearStartMonth: z.number({ message: 'الرجاء اختيار الشهر' }).int().min(1).max(12),
   defaultCashAccountId: z.string().optional(),
   defaultBankAccountId: z.string().optional(),
   defaultReceivablesAccountId: z.string().optional(),

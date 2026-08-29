@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
 import { useGeneralSettings, useUpdateGeneralSettings } from '../hooks/useSettings';
 import { generalSettingsSchema, type GeneralSettingsFormData } from '../schemas';
+import { registerNumber } from '../../../lib/formNumber';
 
 const inputCls =
   'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
@@ -194,7 +195,7 @@ export default function GeneralSettingsPage() {
                   min={0}
                   max={365}
                   className={inputCls}
-                  {...register('expiryAlertDays', { valueAsNumber: true })}
+                  {...register('expiryAlertDays', registerNumber)}
                 />
               </Field>
               <label className="flex items-center gap-2 sm:col-span-2">

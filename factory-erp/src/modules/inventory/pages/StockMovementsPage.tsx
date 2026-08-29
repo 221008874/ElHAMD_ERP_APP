@@ -13,6 +13,7 @@ import { PaginationControls } from '../../../components/data-table/PaginationCon
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { TextField } from '../../../components/forms/TextField';
+import { registerNumber } from '../../../lib/formNumber';
 import { SelectField } from '../../../components/forms/SelectField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import type { StockMovement } from '../../../types/firebase/stock_movements';
@@ -21,7 +22,7 @@ const movementSchema = z.object({
   productId: z.string().min(1, 'المنتج مطلوب'),
   warehouseId: z.string().min(1, 'المستودع مطلوب'),
   movementType: z.enum(['in', 'out', 'adjustment', 'transfer_in', 'transfer_out']),
-  quantity: z.number().min(1, 'يجب أن تكون الكمية 1 على الأقل'),
+  quantity: z.number({ message: 'الرجاء إدخال كمية صحيحة' }).min(1, 'يجب أن تكون الكمية 1 على الأقل'),
   referenceType: z.string().min(1, 'نوع المرجع مطلوب'),
   referenceId: z.string().min(1, 'رقم المرجع مطلوب'),
   notes: z.string().optional(),
@@ -224,7 +225,7 @@ export default function StockMovementsPage() {
           error={form.formState.errors.movementType?.message}
           {...form.register('movementType')}
         />
-        <TextField label="الكمية" type="number" min={1} error={form.formState.errors.quantity?.message} {...form.register('quantity', { valueAsNumber: true })} />
+        <TextField label="الكمية" type="number" min={1} error={form.formState.errors.quantity?.message} {...form.register('quantity', registerNumber)} />
         <TextField label="نوع المرجع" error={form.formState.errors.referenceType?.message} {...form.register('referenceType')} placeholder="مثال: أمر_شراء" />
         <TextField label="رقم المرجع" error={form.formState.errors.referenceId?.message} {...form.register('referenceId')} placeholder="مثال: PO-123" />
         <TextAreaField label="ملاحظات" error={form.formState.errors.notes?.message} {...form.register('notes')} />
