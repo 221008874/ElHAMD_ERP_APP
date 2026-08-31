@@ -34,7 +34,7 @@ interface InvoiceLineRowProps {
   index: number;
   onRemove: (idx: number) => void;
   onUpdate: (idx: number, data: Partial<SupplierInvoiceFormData['lines'][0]>) => void;
-  products: any[];
+  products: Array<{ value: string; label: string; id?: string; code?: string; name?: string }>;
 }
 
 function InvoiceLineRow({ line, index, onRemove, onUpdate, products }: InvoiceLineRowProps) {
@@ -44,7 +44,7 @@ function InvoiceLineRow({ line, index, onRemove, onUpdate, products }: InvoiceLi
         <span className="font-mono text-xs text-muted-foreground w-8">{index + 1}</span>
         <SelectField
           label=""
-          options={products.map(p => ({ value: p.id, label: `${p.code} — ${p.name}` }))}
+          options={products.map(p => ({ value: p.id ?? '', label: `${p.code ?? ''} — ${p.name ?? ''}` }))}
           value={line.productId}
           onChange={(e) => onUpdate(index, { productId: e.target.value, productCode: products.find(p => p.id === e.target.value)?.code ?? '', productName: products.find(p => p.id === e.target.value)?.name ?? '' })}
           placeholder="منتج"
@@ -83,6 +83,7 @@ const emptyDefaults = (): SupplierInvoiceFormData => ({
 export default function SupplierInvoicesPage() {
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('procurement:write');
+  const canPost = hasPermission('accounting:write');
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<SupplierInvoiceStatus | ''>('');
@@ -91,7 +92,7 @@ export default function SupplierInvoicesPage() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [matchId, setMatchId] = useState<string | null>(null);
-  const [matchResult, setMatchResult] = useState<any>(null);
+  const [matchResult, setMatchResult] = useState<{ overallStatus: string; totalPriceVariance: number; totalQtyVariance: number; lineResults: { matchResult: string }[] } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   const { data: invoices, isLoading, error, refetch } = useInvoices({ search: search || undefined, status: statusFilter || undefined });
@@ -229,21 +230,27 @@ export default function SupplierInvoicesPage() {
         <span className="w-28 shrink-0">{inv.invoiceDate.toDate().toLocaleDateString('ar-SA')}</span>
         <span className="w-28 shrink-0">{inv.dueDate.toDate().toLocaleDateString('ar-SA')}</span>
         <span className="w-24 shrink-0 text-right font-mono text-sm">{inv.total.toLocaleString()} {inv.currency}</span>
-        <StatusBadge status={inv.status === 'paid' ? 'active' : inv.status === 'cancelled' ? 'inactive' : inv.status === 'posted' ? 'active' : 'pending'} />
+        <StatusBadge status={inv.status} />
         <div className="flex shrink-0 justify-end gap-1">
           <button onClick={() => setDetailsId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
-          {canWrite && inv.status === 'draft' && (
+          {inv.status === 'draft' && (
             <>
-              <button onClick={() => openEdit(inv)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">تعديل</button>
-              <button onClick={() => handleMatch(inv.id)} disabled={matchMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-blue-600 hover:bg-blue-50">مطابقة</button>
-              <button onClick={() => handlePost(inv.id)} disabled={postMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-green-600 hover:bg-green-50">ترحيل</button>
-              <button onClick={() => handleCancel(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">حذف</button>
+              {canWrite && (
+                <>
+                  <button onClick={() => openEdit(inv)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">تعديل</button>
+                  <button onClick={() => handleMatch(inv.id)} disabled={matchMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-blue-600 hover:bg-blue-50">مطابقة</button>
+                  <button onClick={() => handleCancel(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">حذف</button>
+                </>
+              )}
+              {canPost && (
+                <button onClick={() => handlePost(inv.id)} disabled={postMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-green-600 hover:bg-green-50">ترحيل</button>
+              )}
             </>
           )}
         </div>
       </div>
     ));
-  }, [invoices, statusFilter, canWrite, openEdit, handleMatch, handlePost, handleCancel, matchMutation.isPending, postMutation.isPending]);
+  }, [invoices, statusFilter, canWrite, canPost, openEdit, handleMatch, handlePost, handleCancel, matchMutation.isPending, postMutation.isPending]);
 
   const detailsInvoice = detailsId ? invoices?.find(i => i.id === detailsId) : undefined;
   const detailsFields: DetailField[] = detailsInvoice ? [
@@ -256,7 +263,7 @@ export default function SupplierInvoicesPage() {
     { label: 'شروط الدفع', value: detailsInvoice.paymentTerms ?? '-' },
     { label: 'أمر الشراء', value: detailsInvoice.purchaseOrderNumber ?? '-' },
     { label: 'استلام البضائع', value: detailsInvoice.goodsReceiptIds.join(', ') ?? '-' },
-    { label: 'الحالة', value: <StatusBadge status={detailsInvoice.status === 'paid' ? 'active' : detailsInvoice.status === 'cancelled' ? 'inactive' : detailsInvoice.status === 'posted' ? 'active' : 'pending'} /> },
+    { label: 'الحالة', value: <StatusBadge status={detailsInvoice.status} /> },
     ...(detailsInvoice.postedEntryId ? [{ label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsInvoice.postedEntryId}`} className="text-primary hover:underline">عرض القيد ←</Link> }] : []),
     { label: 'مطابقة', value: detailsInvoice.matchStatus ?? '-' },
     { label: 'المجموع', value: `${detailsInvoice.total.toLocaleString()} ${detailsInvoice.currency}` },
@@ -284,7 +291,7 @@ export default function SupplierInvoicesPage() {
     >
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <input value={search} onChange={e => setSearch(e.target.value)} placeholder="بحث برقم الفاتورة أو المورد..." className="h-9 w-64 rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
-        <select value={statusFilter} onChange={e => setStatusFilter(e.target.value as any)} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
+        <select value={statusFilter} onChange={e => setStatusFilter(e.target.value as SupplierInvoiceStatus)} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
           <option value="">جميع الحالات</option>
           <option value="draft">مسودة</option>
           <option value="matched">مطابق</option>
@@ -366,8 +373,8 @@ export default function SupplierInvoicesPage() {
           { label: 'الحالة العامة', value: matchResult.overallStatus },
           { label: 'تباين السعر الإجمالي', value: matchResult.totalPriceVariance.toLocaleString() },
           { label: 'تباين الكمية الإجمالي', value: matchResult.totalQtyVariance.toLocaleString() },
-          { label: 'البنود المطابقة', value: matchResult.lineResults.filter((r: any) => r.matchResult === 'matched').length },
-          { label: 'البنود ذات التباين', value: matchResult.lineResults.filter((r: any) => r.matchResult !== 'matched').length },
+          { label: 'البنود المطابقة', value: matchResult.lineResults.filter(r => r.matchResult === 'matched').length },
+          { label: 'البنود ذات التباين', value: matchResult.lineResults.filter(r => r.matchResult !== 'matched').length },
         ]} />
       )}
 

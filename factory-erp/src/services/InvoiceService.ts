@@ -257,6 +257,30 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
     const apAcc = await accountingService.getById(payablesAccountId);
     if (!invAcc || !apAcc) throw new Error('Configured accounts not found');
 
+    /**
+     * Reverse the linked GR's purchase_receipt accrual (Dr Inventory / Cr AP)
+     * before booking the invoice. The GR event already booked the accrual at
+     * GR cost; without reversing it, posting the invoice would double-book
+     * Inventory and Accounts Payable. Net effect: inventory/AP reflect the
+     * invoice amount exactly once.
+     *
+     * The reversal uses the invoice date (the same date postEntry must accept
+     * as open), so it is posted only after the invoice entry posts successfully.
+     */
+    const grIds = [...new Set((invoice.goodsReceiptIds ?? []).filter(Boolean))];
+    for (const grId of grIds) {
+      const grEntries = await journalService.getEntriesBySource(grId);
+      for (const grEntry of grEntries) {
+        const accrual =
+          grEntry.status === 'posted' &&
+          grEntry.sourceDocumentType === 'purchase_receipt' &&
+          !grEntry.reversedByEntryId;
+        if (accrual) {
+          await journalService.reverseEntry(grEntry.id, invoice.invoiceDate.toDate());
+        }
+      }
+    }
+
     const inventoryLines = invoice.lines.map((line) => ({
       accountId: inventoryAccountId,
       accountCode: invAcc.code,

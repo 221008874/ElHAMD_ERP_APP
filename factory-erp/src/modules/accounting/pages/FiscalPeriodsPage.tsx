@@ -301,7 +301,7 @@ function CreatePeriodDialog({
             <label className="text-sm font-medium">الدقة</label>
             <select
               value={granularity}
-              onChange={(e) => setGranularity(e.target.value as any)}
+              onChange={(e) => setGranularity(e.target.value as 'monthly' | 'quarterly' | 'yearly')}
               className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
             >
               <option value="monthly">شهرية</option>

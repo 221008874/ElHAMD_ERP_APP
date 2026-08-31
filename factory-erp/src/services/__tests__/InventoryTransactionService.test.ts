@@ -65,7 +65,7 @@ describe('InventoryTransactionService.ensureAndUpdateStock', () => {
         'TP001',
       )
     ).rejects.toThrow(
-      /Stock quantity cannot be negative for product Test Product\. Current: 5, delta: -10/
+      /Insufficient unreserved stock for product Test Product: have 5 available, need 10/
     );
 
     // Ensure update was not called

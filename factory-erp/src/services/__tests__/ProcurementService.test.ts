@@ -1,5 +1,6 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { COLLECTIONS } from '../../constants/collections';
+import { where } from 'firebase/firestore';
 
 const mockStore = vi.hoisted(() => ({
   data: {} as Record<string, Record<string, Record<string, unknown>>>,
@@ -382,6 +383,29 @@ describe('ProcurementService', () => {
       expect(po.items[0]!.productName).toBe('Widget');
       expect(po.createdAt).toBeDefined();
       expect(po.updatedAt).toBeDefined();
+    });
+
+    it('should reject converting the same requisition twice (duplicate-PO guard)', async () => {
+      const req = await service.createRequisition({
+        requestedBy: 'user-2', department: 'Engineering',
+        items: [{
+          productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', quantity: 10,
+          unit: 'pcs', unitPrice: 5, totalPrice: 50,
+        }],
+      });
+      await service.submitRequisition(req.id);
+      await service.approveRequisition(req.id);
+
+      await service.createPurchaseOrderFromRequisition(req.id, 'supplier-1');
+
+      await expect(
+        service.createPurchaseOrderFromRequisition(req.id, 'supplier-1'),
+      ).rejects.toThrow(/already converted/i);
+
+      const poByRequisition = await service.purchaseOrders.query({
+        constraints: [where('requisitionId', '==', req.id)],
+      });
+      expect(poByRequisition).toHaveLength(1);
     });
 
     it('should approve and send a purchase order', async () => {

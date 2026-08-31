@@ -37,14 +37,15 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const path = urlObj.searchParams.get('path');
   const fileName = urlObj.searchParams.get('name') ?? 'document';
 
-  const SAFE_FILENAME_REGEX = /^[^\x00-\x1f\\/]{1,200}$/;
+  const SAFE_FILENAME_REGEX = /^[^/\\]{1,200}$/;
 
   if (!path || !fileName) {
     respond(res, 400, { error: 'Missing required parameter' });
     return;
   }
 
-  if (!SAFE_FILENAME_REGEX.test(fileName)) {
+  const hasControlChars = [...fileName].some((ch) => ch.charCodeAt(0) < 0x20);
+  if (hasControlChars || !SAFE_FILENAME_REGEX.test(fileName)) {
     respond(res, 400, { error: 'Invalid file name' });
     return;
   }

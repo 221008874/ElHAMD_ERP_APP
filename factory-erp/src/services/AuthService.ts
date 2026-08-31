@@ -48,9 +48,9 @@ export class AuthService extends BaseService<User> {
         return;
       }
       if (fbErr.code === 'auth/too-many-requests') {
-        throw new Error('Too many requests. Please try again later.');
+        throw new Error('Too many requests. Please try again later.', { cause: err });
       }
-      throw new Error('Unable to send password reset email. Please try again.');
+      throw new Error('Unable to send password reset email. Please try again.', { cause: err });
     }
   }
 
@@ -66,18 +66,18 @@ export class AuthService extends BaseService<User> {
     } catch (err) {
       const fbErr = err as { code?: string };
       if (fbErr.code === 'auth/wrong-password' || fbErr.code === 'auth/invalid-credential') {
-        throw new Error('Current password is incorrect.');
+        throw new Error('Current password is incorrect.', { cause: err });
       }
       if (fbErr.code === 'auth/weak-password') {
-        throw new Error('New password is too weak. Minimum 8 characters required.');
+        throw new Error('New password is too weak. Minimum 8 characters required.', { cause: err });
       }
       if (fbErr.code === 'auth/requires-recent-login') {
-        throw new Error('Please log out and log in again before changing your password.');
+        throw new Error('Please log out and log in again before changing your password.', { cause: err });
       }
       if (fbErr.code === 'auth/too-many-requests') {
-        throw new Error('Too many attempts. Please try again later.');
+        throw new Error('Too many attempts. Please try again later.', { cause: err });
       }
-      throw new Error('Unable to change password. Please try again.');
+      throw new Error('Unable to change password. Please try again.', { cause: err });
     }
   }
 

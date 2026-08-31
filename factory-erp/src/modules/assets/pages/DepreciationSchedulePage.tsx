@@ -9,12 +9,6 @@ import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import type { DepreciationRunLine } from '../../../types/firebase/assets';
 
-const STATUS_LABELS: Record<string, string> = {
-  draft: 'مسودة',
-  posted: 'مرحل',
-  reversed: 'معكوس',
-};
-
 function currentPeriod(): string {
   const now = new Date();
   return now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
@@ -118,7 +112,7 @@ export default function DepreciationSchedulePage() {
                 </div>
                 <div className="flex items-center gap-4">
                   <span className="text-sm font-mono">{formatMoney(run.totalAmount)}</span>
-                  <StatusBadge status={STATUS_LABELS[run.status] ?? run.status} />
+                  <StatusBadge status={run.status} />
                   <div className="flex gap-1" onClick={e => e.stopPropagation()}>
                     {run.status === 'draft' && (
                       <>

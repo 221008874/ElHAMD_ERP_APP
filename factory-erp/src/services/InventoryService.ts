@@ -340,15 +340,23 @@ export class InventoryService {
           const srcData = srcSnap.data();
           if (!srcData) throw new Error(`Source stock level not found for product ${item.productId}`);
 
-           if ((srcData.quantity as number) < item.quantity) {
+          const srcQuantity = srcData.quantity as number;
+          const srcReserved = typeof srcData.reservedQuantity === 'number' ? srcData.reservedQuantity : 0;
+          const srcAvailable = typeof srcData.availableQuantity === 'number'
+            ? srcData.availableQuantity
+            : srcQuantity - srcReserved;
+
+           if (srcAvailable < item.quantity) {
              throw new Error(
-               `Insufficient source stock for ${item.productName}: have ${srcData.quantity}, need ${item.quantity}`,
+               `Insufficient source stock for ${item.productName}: have ${srcAvailable} available, need ${item.quantity}`,
              );
            }
 
+           // Transfers move unreserved stock only; reserved stock stays
+           // committed to its sales order. Invariant: available = quantity - reserved.
            ctx.update(srcRef, {
-             quantity: (srcData.quantity as number) - item.quantity,
-             availableQuantity: (srcData.availableQuantity as number) - item.quantity,
+             quantity: srcQuantity - item.quantity,
+             availableQuantity: (srcQuantity - item.quantity) - srcReserved,
            });
 
           await InventoryTransactionService.ensureAndUpdateStock(

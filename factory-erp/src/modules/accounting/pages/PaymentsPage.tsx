@@ -25,7 +25,8 @@ import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { registerNumber } from '../../../lib/formNumber';
-import type { Payment, PaymentStatus, PaymentDirection } from '../../../types/firebase';
+import { useAccountingSettings } from '../hooks/useAccounts';
+import type { Payment, PaymentStatus, PaymentDirection, PaymentMethod } from '../../../types/firebase';
 
 const emptyDefaults = (direction: PaymentDirection): PaymentFormData => ({
   direction,
@@ -65,6 +66,8 @@ export default function PaymentsPage() {
   const { data: suppliers } = useSuppliers();
   const { data: customers } = useCustomers();
   const { data: postingAccounts } = usePostingAccounts();
+  const { data: settings } = useAccountingSettings();
+  const baseCurrency = settings?.currency ?? 'SAR';
   const createMutation = useCreatePayment();
   const postMutation = usePostPayment();
   const cancelMutation = useCancelPayment();
@@ -185,10 +188,10 @@ export default function PaymentsPage() {
         <span className="w-20 shrink-0 font-mono text-xs text-muted-foreground">{p.paymentNumber}</span>
         <span className="min-w-0 flex-1 truncate">{p.counterpartyName}</span>
         <span className="w-24 shrink-0">{p.direction === 'payable' ? 'دفع' : 'قبض'}</span>
-        <span className="w-24 shrink-0">{p.method}</span>
+        <span className="w-24 shrink-0">{paymentMethods.find(m => m.value === p.method)?.label ?? p.method}</span>
         <span className="w-24 shrink-0 text-right font-mono">{p.amount.toLocaleString()} {p.currency}</span>
         <span className="w-28 shrink-0">{p.paymentDate.toDate().toLocaleDateString('ar-SA')}</span>
-        <StatusBadge status={p.status === 'posted' ? 'active' : p.status === 'cancelled' ? 'inactive' : p.status === 'reversed' ? 'inactive' : 'pending'} />
+        <StatusBadge status={p.status} />
         <div className="flex shrink-0 justify-end gap-1">
           <button onClick={() => setDetailsId(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
           {canWrite && p.status === 'draft' && (
@@ -213,14 +216,14 @@ export default function PaymentsPage() {
     { label: 'الطرف المقابل', value: detailsPayment.counterpartyName },
     { label: 'تاريخ الدفعة', value: detailsPayment.paymentDate.toDate().toLocaleDateString('ar-SA') },
     { label: 'تاريخ القيمة', value: detailsPayment.valueDate?.toDate().toLocaleDateString('ar-SA') ?? '-' },
-    { label: 'طريقة الدفع', value: detailsPayment.method },
+    { label: 'طريقة الدفع', value: paymentMethods.find(m => m.value === detailsPayment.method)?.label ?? detailsPayment.method },
     { label: 'الحساب', value: `${detailsPayment.accountCode} — ${detailsPayment.accountName}` },
     { label: 'العملة', value: detailsPayment.currency },
     { label: 'سعر الصرف', value: String(detailsPayment.exchangeRate ?? 1) },
     { label: 'المبلغ', value: `${detailsPayment.amount.toLocaleString()} ${detailsPayment.currency}` },
-    { label: 'المبلغ الأساسي', value: `${detailsPayment.baseAmount.toLocaleString()} ${detailsPayment.currency}` },
+    { label: 'المبلغ الأساسي', value: `${detailsPayment.baseAmount.toLocaleString()} ${baseCurrency}` },
     { label: 'المرجع', value: detailsPayment.reference ?? '-' },
-    { label: 'الحالة', value: <StatusBadge status={detailsPayment.status === 'posted' ? 'active' : detailsPayment.status === 'cancelled' ? 'inactive' : detailsPayment.status === 'reversed' ? 'inactive' : 'pending'} /> },
+    { label: 'الحالة', value: <StatusBadge status={detailsPayment.status} /> },
     ...(detailsPayment.postedEntryId ? [{ label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsPayment.postedEntryId}`} className="text-primary hover:underline">عرض القيد ←</Link> }] : []),
     { label: 'إجمالي الموزع', value: `${detailsPayment.totalAllocated.toLocaleString()} ${detailsPayment.currency}` },
     { label: 'غير الموزع', value: `${detailsPayment.unallocatedAmount.toLocaleString()} ${detailsPayment.currency}` },
@@ -246,11 +249,11 @@ export default function PaymentsPage() {
     >
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <input value={search} onChange={e => setSearch(e.target.value)} placeholder="بحث برقم الدفعة أو الطرف المقابل..." className="h-9 w-64 rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
-        <select value={directionFilter} onChange={e => { setDirectionFilter(e.target.value as any); form.reset(emptyDefaults(e.target.value as any)); }} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
+        <select value={directionFilter} onChange={e => { setDirectionFilter(e.target.value as PaymentDirection); form.reset(emptyDefaults(e.target.value as PaymentDirection)); }} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
           <option value="payable">دفع للموردين</option>
           <option value="receivable">قبض من العملاء</option>
         </select>
-        <select value={statusFilter} onChange={e => setStatusFilter(e.target.value as any)} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
+        <select value={statusFilter} onChange={e => setStatusFilter(e.target.value as PaymentStatus)} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
           <option value="">جميع الحالات</option>
           <option value="draft">مسودة</option>
           <option value="posted">مرحل</option>
@@ -293,7 +296,7 @@ export default function PaymentsPage() {
       <FormDialog open={formOpen} onOpenChange={open => { setFormOpen(open); if (!open) { setEditingId(null); setFormError(null); } }} title={editingId ? 'تعديل دفعة' : 'إضافة دفعة'} description="أدخل بيانات الدفعة ووزعها على الفواتير المستحقة" onSave={handleSave} isLoading={mutationLoading} error={formError} size="lg">
         <div className="grid gap-4 sm:grid-cols-2">
           <SelectField label="الطرف المقابل" options={counterpartyOptions} value={form.watch('counterpartyId')} onChange={e => form.setValue('counterpartyId', e.target.value)} placeholder="اختر المورد/العميل" />
-          <SelectField label="طريقة الدفع" options={paymentMethods} value={form.watch('method')} onChange={e => form.setValue('method', e.target.value as any)} />
+          <SelectField label="طريقة الدفع" options={paymentMethods} value={form.watch('method')} onChange={e => form.setValue('method', e.target.value as PaymentMethod)} />
           <SelectField label="الحساب" options={accountOptions} value={form.watch('accountId')} onChange={e => form.setValue('accountId', e.target.value)} placeholder="اختر الحساب (نقد/بنك)" />
           <TextField label="العملة" {...form.register('currency')} placeholder="SAR" />
           <TextField label="سعر الصرف" type="number" {...form.register('exchangeRate', registerNumber)} placeholder="1" />

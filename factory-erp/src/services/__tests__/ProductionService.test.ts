@@ -420,7 +420,7 @@ describe('ProductionService', () => {
       seedStockLevel('prod-raw-1', 'wh-1', 5, { productName: 'Raw Material A', productCode: 'RMA-001' });
 
       await expect(service.completeProduction(order.id, 2, 'wh-1'))
-        .rejects.toThrow(/Insufficient stock/);
+        .rejects.toThrow(/Insufficient available stock/);
     });
 
     it('should complete with zero production cost: physical receipt YES, JE NO', async () => {

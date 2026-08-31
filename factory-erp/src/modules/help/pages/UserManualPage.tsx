@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useTranslation } from '../../../i18n';
 import { PageHeader } from '../../../components/layout/PageHeader';
 import ReactMarkdown from 'react-markdown';
@@ -79,7 +79,7 @@ export default function UserManualPage() {
   };
 
   // Extract headings from markdown for table of contents
-  const extractHeadings = (text: string): Heading[] => {
+  const extractHeadings = useCallback((text: string): Heading[] => {
     const lines = text.split('\n');
     const result: Heading[] = [];
     lines.forEach((line, idx) => {
@@ -92,14 +92,11 @@ export default function UserManualPage() {
       }
     });
     return result;
-  };
+  }, []);
 
   useEffect(() => {
     const currentLang = lang === 'ar' ? 'ar' : 'en';
     const url = MANUAL_FILES[currentLang as keyof typeof MANUAL_FILES] || MANUAL_FILES.en;
-
-    setLoading(true);
-    setError(null);
 
     fetch(url)
       .then((res) => {
@@ -115,7 +112,7 @@ export default function UserManualPage() {
         setError(err.message);
         setLoading(false);
       });
-  }, [lang]);
+  }, [lang, extractHeadings]);
 
   // Scroll spy for active heading
   useEffect(() => {

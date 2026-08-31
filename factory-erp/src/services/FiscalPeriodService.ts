@@ -203,7 +203,7 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
     // Transfer net income/loss to Retained Earnings
     if (netIncome > 0) {
       closingLines.push({
-        id: `close-${lineIdx++}`,
+        id: `close-${lineIdx}`,
         accountId: retainedEarningsAccountId,
         accountCode: '3200',
         accountName: 'الأرباح المحتجزة',
@@ -213,7 +213,7 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
       });
     } else if (netIncome < 0) {
       closingLines.push({
-        id: `close-${lineIdx++}`,
+        id: `close-${lineIdx}`,
         accountId: retainedEarningsAccountId,
         accountCode: '3200',
         accountName: 'الأرباح المحتجزة',

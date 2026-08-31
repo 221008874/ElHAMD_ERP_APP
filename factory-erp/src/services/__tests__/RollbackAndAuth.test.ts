@@ -307,7 +307,7 @@ describe('Rollback tests — no audit entries on failure', () => {
     const auditsBefore = getAuditLogs().length;
 
     await expect(productionService.completeProduction(order.id, 2, 'wh-1'))
-      .rejects.toThrow(/Insufficient stock/);
+      .rejects.toThrow(/Insufficient available stock/);
 
     const auditsAfter = getAuditLogs();
     expect(auditsAfter.length).toBe(auditsBefore);

@@ -64,13 +64,13 @@ export default function LotsPage() {
     setPageCursors({});
   }, []);
 
-  const handleQuarantine = async (lotId: string) => {
+  const handleQuarantine = useCallback(async (lotId: string) => {
     try {
       await updateLotMutation.mutateAsync({ id: lotId, data: { status: 'quarantine', qualityStatus: 'failed' } });
     } catch {
       console.error('Failed to quarantine lot');
     }
-  };
+  }, [updateLotMutation]);
 
   const handleCreate = async () => {
     if (!form.lotNumber || !form.productId || !form.warehouseId) {
@@ -133,7 +133,7 @@ export default function LotsPage() {
         );
       },
     },
-  ], [canWrite]);
+  ], [canWrite, handleQuarantine]);
 
   const table = useReactTable({
     data: listData?.data ?? [],

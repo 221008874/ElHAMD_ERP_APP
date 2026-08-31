@@ -275,15 +275,24 @@ export class ProductionService {
           const snap = await ctx.get(levelRef);
           const data = snap.data();
           if (!data) throw new Error(`Stock level not found for product ${item.item.productId}`);
-          if ((data.quantity as number) < item.requiredQty) {
+
+          const quantityNow = data.quantity as number;
+          const reservedNow = typeof data.reservedQuantity === 'number' ? data.reservedQuantity : 0;
+          const availableNow = typeof data.availableQuantity === 'number'
+            ? data.availableQuantity
+            : quantityNow - reservedNow;
+          if (availableNow < item.requiredQty) {
             throw new Error(
-              `Insufficient stock for ${item.item.productName}: have ${data.quantity}, need ${item.requiredQty}`,
+              `Insufficient available stock for ${item.item.productName}: have ${availableNow} available, need ${item.requiredQty}`,
             );
           }
 
+          // Production consumes unreserved stock only, so reservations
+          // committed to sales orders are never silently consumed.
           ctx.update(levelRef, {
-            quantity: (data.quantity as number) - item.requiredQty,
-            availableQuantity: (data.availableQuantity as number) - item.requiredQty,
+            quantity: quantityNow - item.requiredQty,
+            reservedQuantity: reservedNow,
+            availableQuantity: (quantityNow - item.requiredQty) - reservedNow,
           });
 
           InventoryTransactionService.createMovement(ctx, {

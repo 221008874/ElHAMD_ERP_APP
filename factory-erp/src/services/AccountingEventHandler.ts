@@ -20,38 +20,44 @@ class AccountingEventHandler {
     return AccountingEventHandler.instance;
   }
 
+  /**
+   * Process an accounting event and post a journal entry.
+   *
+   * Returns `null` only when no posting is expected:
+   * - auto-posting is disabled, or
+   * - the line builder determines no accounting applies (no-lines).
+   *
+   * Any posting failure (closed/locked period, account resolution, balance
+   * update, etc.) is thrown so the business operation fails loudly instead of
+   * silently marking a document posted without a journal entry.
+   */
   async emit(event: AccountingEvent): Promise<string | null> {
-    try {
-      const settings = await accountingSettingsService.getSettings();
-      if (!settings?.autoPostEnabled) return null;
+    const settings = await accountingSettingsService.getSettings();
+    if (!settings?.autoPostEnabled) return null;
 
-      const accountCache = new Map<string, Account>();
-      const resolveAccount = async (id: string): Promise<Account> => {
-        if (accountCache.has(id)) return accountCache.get(id)!;
-        const acc = await accountingService.getById(id);
-        if (!acc) throw new Error(`Account not found: ${id}`);
-        accountCache.set(id, acc);
-        return acc;
-      };
+    const accountCache = new Map<string, Account>();
+    const resolveAccount = async (id: string): Promise<Account> => {
+      if (accountCache.has(id)) return accountCache.get(id)!;
+      const acc = await accountingService.getById(id);
+      if (!acc) throw new Error(`Account not found: ${id}`);
+      accountCache.set(id, acc);
+      return acc;
+    };
 
-      const lineBuilder = await this.buildLines(event, settings, resolveAccount);
-      if (!lineBuilder) return null;
+    const lineBuilder = await this.buildLines(event, settings, resolveAccount);
+    if (!lineBuilder) return null;
 
-      const entry = await journalService.createDraft({
-        entryDate: event.entryDate,
-        sourceModule: event.sourceModule,
-        sourceDocumentId: event.sourceDocumentId,
-        sourceDocumentType: event.eventType.toLowerCase(),
-        description: event.description,
-        lines: lineBuilder,
-      });
+    const entry = await journalService.createDraft({
+      entryDate: event.entryDate,
+      sourceModule: event.sourceModule,
+      sourceDocumentId: event.sourceDocumentId,
+      sourceDocumentType: event.eventType.toLowerCase(),
+      description: event.description,
+      lines: lineBuilder,
+    });
 
-      await journalService.postEntry(entry.id);
-      return entry.id;
-    } catch (err) {
-      console.error(`AccountingEventHandler: failed to process ${event.eventType}:`, err);
-      return null;
-    }
+    await journalService.postEntry(entry.id);
+    return entry.id;
   }
 
   private async buildLines(
@@ -381,14 +387,24 @@ class AccountingEventHandler {
 
     const expAcc = await r(expenseId);
     const accumAcc = await r(accumId);
-    const amount = d.depreciationAmount as number;
-    const assetTag = d.assetTag as string;
     const period = d.period as string;
 
-    return [
-      { accountId: expenseId, accountCode: expAcc.code, accountName: expAcc.name, debit: amount, credit: 0, description: `Depreciation ${period} - ${assetTag}` },
-      { accountId: accumId, accountCode: accumAcc.code, accountName: accumAcc.name, debit: 0, credit: amount, description: `Depreciation ${period} - ${assetTag}` },
-    ];
+    // Accept either a single asset (legacy/test shape) or an aggregated array
+    // of lines from a depreciation run.
+    const rawLines = Array.isArray(d.lines) && (d.lines as unknown[]).length > 0
+      ? (d.lines as Array<{ assetTag?: string; depreciationAmount?: number }>)
+      : [{ assetTag: d.assetTag as string, depreciationAmount: d.depreciationAmount as number }];
+
+    const lines: Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number; description?: string }> = [];
+    for (const item of rawLines) {
+      const amount = item.depreciationAmount ?? 0;
+      const assetTag = item.assetTag ?? '';
+      lines.push(
+        { accountId: expenseId, accountCode: expAcc.code, accountName: expAcc.name, debit: amount, credit: 0, description: `Depreciation ${period} - ${assetTag}` },
+        { accountId: accumId, accountCode: accumAcc.code, accountName: accumAcc.name, debit: 0, credit: amount, description: `Depreciation ${period} - ${assetTag}` },
+      );
+    }
+    return lines;
   }
 }
 

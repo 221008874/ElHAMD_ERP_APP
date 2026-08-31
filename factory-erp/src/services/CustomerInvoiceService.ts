@@ -1,4 +1,4 @@
-import { where, Timestamp, doc, getDoc } from 'firebase/firestore';
+import { where, Timestamp, doc, getDoc, type QueryConstraint } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessBatch } from './TransactionContext';
@@ -36,7 +36,7 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
     hasMore: boolean;
     nextCursor?: unknown;
   }> {
-    const constraints: any[] = [];
+    const constraints: QueryConstraint[] = [];
     if (params.status) {
       constraints.push(where('status', '==', params.status));
     }
@@ -117,6 +117,13 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
     if (data.deliveryId) {
       const deliverySnap = await getDoc(doc(db, COLLECTIONS.DELIVERIES, data.deliveryId));
       if (!deliverySnap.exists()) throw new Error('Referenced Delivery not found');
+
+      // Guard: a delivery can only be invoiced once. Reject if a non-cancelled
+      // invoice already exists for it (prevents duplicate invoices).
+      const existing = await this.getInvoicesByDelivery(data.deliveryId);
+      if (existing.some((inv) => inv.status !== 'cancelled')) {
+        throw new Error('Delivery already invoiced');
+      }
     }
     if (data.salesOrderId) {
       const soSnap = await getDoc(doc(db, COLLECTIONS.SALES_ORDERS, data.salesOrderId));

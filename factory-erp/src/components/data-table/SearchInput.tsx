@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { cn } from '../../lib/utils';
 
 interface SearchInputProps {
@@ -16,15 +16,9 @@ export function SearchInput({
   debounceMs = 300,
   className,
 }: SearchInputProps) {
-  const [localValue, setLocalValue] = useState(value);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    setLocalValue(value);
-  }, [value]);
-
   const handleChange = (nextValue: string) => {
-    setLocalValue(nextValue);
     if (timeoutRef.current) {
       clearTimeout(timeoutRef.current);
     }
@@ -60,7 +54,7 @@ export function SearchInput({
       </svg>
       <input
         type="text"
-        value={localValue}
+        value={value}
         onChange={(e) => handleChange(e.target.value)}
         placeholder={placeholder}
         className="flex h-9 w-full rounded-md border border-input bg-background ps-9 pe-3 py-2 text-sm ring-offset-background shadow-xs transition-colors placeholder:text-muted-foreground hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"

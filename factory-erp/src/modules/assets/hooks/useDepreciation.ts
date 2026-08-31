@@ -19,7 +19,7 @@ export function useDepreciationRun(id: string) {
 export function useCreateDepreciationRun() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: any) => depreciationService.createRun(data),
+    mutationFn: (data: Parameters<typeof depreciationService.createRun>[0]) => depreciationService.createRun(data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['depreciationRuns'] }),
   });
 }

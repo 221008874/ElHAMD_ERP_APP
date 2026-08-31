@@ -28,6 +28,7 @@ export default function ProductionOrdersPage() {
   const { user, hasPermission } = useAuthStore();
   const navigate = useNavigate();
   const canWrite = hasPermission('production:write');
+  const canApprove = hasPermission('production:approve');
 
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -180,7 +181,7 @@ export default function ProductionOrdersPage() {
             >
               تفاصيل
             </button>
-            {row.status === 'pending' && canWrite && (
+            {row.status === 'pending' && canApprove && (
               <button onClick={(e) => { e.stopPropagation(); setApproveId(row.id); }} className="text-xs text-green-700 dark:text-green-400 hover:underline">موافقة</button>
             )}
             {row.status === 'approved' && canWrite && (

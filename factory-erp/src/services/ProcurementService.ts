@@ -1,4 +1,4 @@
-import { where, Timestamp, doc, query, collection, serverTimestamp } from 'firebase/firestore';
+import { where, Timestamp, doc, query, collection, serverTimestamp, getDocs } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
@@ -313,6 +313,15 @@ export class ProcurementService {
 
     await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
 
+    // Guard: a requisition can only be converted once. Reject if a non-cancelled
+    // PO already exists for it (prevents duplicate POs from a double click/retry).
+    const existingPOs = await this.purchaseOrders.query({
+      constraints: [where('requisitionId', '==', requisitionId)],
+    });
+    if (existingPOs.some((po) => po.status !== 'cancelled')) {
+      throw new Error('Requisition already converted to a purchase order');
+    }
+
     const items = req.items.map((item) => ({
       productId: item.productId,
       productCode: item.productCode,
@@ -503,6 +512,27 @@ export class ProcurementService {
       }),
     );
 
+    // Cumulative received quantities across ALL posted GRs for this PO.
+    // Firestore transactions cannot run queries (only get() on document refs),
+    // so this read-only aggregation is prefetched outside the transaction.
+    const postedGRsSnap = await getDocs(
+      query(
+        collection(db, COLLECTIONS.GOODS_RECEIPTS),
+        where('purchaseOrderId', '==', gr.purchaseOrderId),
+        where('status', '==', 'posted'),
+      ),
+    );
+    const receivedByProduct = new Map<string, number>();
+    for (const snap of postedGRsSnap.docs) {
+      for (const item of (snap.data() as GoodsReceipt).items ?? []) {
+        receivedByProduct.set(item.productId, (receivedByProduct.get(item.productId) ?? 0) + item.quantity);
+      }
+    }
+    // Include this GR itself (being posted now).
+    for (const item of gr.items) {
+      receivedByProduct.set(item.productId, (receivedByProduct.get(item.productId) ?? 0) + item.quantity);
+    }
+
     await runBusinessTransaction({
       operation: async (ctx) => {
         // Re-read inside the transaction to prevent posting against a
@@ -537,23 +567,6 @@ export class ProcurementService {
         }
 
         // Cumulative received quantities across ALL posted GRs for this PO.
-        const postedGRs = await ctx.query(
-          query(
-            collection(db, COLLECTIONS.GOODS_RECEIPTS),
-            where('purchaseOrderId', '==', gr.purchaseOrderId),
-            where('status', '==', 'posted'),
-          ),
-        );
-        const receivedByProduct = new Map<string, number>();
-        for (const snap of postedGRs.docs) {
-          for (const item of (snap.data() as GoodsReceipt).items ?? []) {
-            receivedByProduct.set(item.productId, (receivedByProduct.get(item.productId) ?? 0) + item.quantity);
-          }
-        }
-        for (const item of gr.items) {
-          receivedByProduct.set(item.productId, (receivedByProduct.get(item.productId) ?? 0) + item.quantity);
-        }
-
         const orderedByProduct = new Map<string, number>();
         for (const item of currentPo.items) {
           orderedByProduct.set(item.productId, (orderedByProduct.get(item.productId) ?? 0) + item.quantity);

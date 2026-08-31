@@ -99,7 +99,7 @@ export default function WorkCentersPage() {
     { accessorKey: 'costPerHour', header: 'التكلفة/ساعة', cell: ({ row }) => fmtCurrency(row.original.costPerHour) },
     { accessorKey: 'efficiency', header: 'الكفاءة', cell: ({ row }) => `${row.original.efficiency || 100}%` },
     { accessorKey: 'status', header: 'الحالة', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
-  ], []);
+  ], [fmtCurrency]);
 
   const table = useReactTable({
     data: listData?.data ?? [],

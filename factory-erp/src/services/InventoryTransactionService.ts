@@ -60,12 +60,26 @@ export class InventoryTransactionService {
     }
 
     const newQuantity = (data.quantity as number) + delta;
-    const newAvailable = (data.availableQuantity as number) + delta;
+    const reservedNow = typeof data.reservedQuantity === 'number' ? data.reservedQuantity : 0;
+    const availableNow = typeof data.availableQuantity === 'number'
+      ? data.availableQuantity
+      : (data.quantity as number) - reservedNow;
+
+    // Out-movements must not silently consume reserved (committed-to-orders)
+    // stock. Only the explicit allowNegativeStock override permits this.
+    if (delta < 0 && !allowNegativeStock && availableNow < -delta) {
+      throw new Error(
+        `Insufficient unreserved stock for product ${productName ?? productId}: have ${availableNow} available, need ${-delta}`
+      );
+    }
     if (!allowNegativeStock && newQuantity < 0) {
       throw new Error(
         `Stock quantity cannot be negative for product ${productName ?? productId}. Current: ${data.quantity}, delta: ${delta}`
       );
     }
+    // Recompute available from the source-of-truth balance (never blind -delta)
+    // so the invariant available = quantity - reserved always holds.
+    const newAvailable = newQuantity - reservedNow;
     ctx.update(ref, { quantity: newQuantity, availableQuantity: newAvailable });
     return { quantity: newQuantity, availableQuantity: newAvailable };
   }

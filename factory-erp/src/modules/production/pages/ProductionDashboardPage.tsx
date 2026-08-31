@@ -26,7 +26,7 @@ export default function ProductionDashboardPage() {
   const costCards = [
     { label: 'إجمالي التكلفة', value: fmt(costSummary?.totalProductionCost ?? 0), color: 'text-blue-600 dark:text-blue-400', sub: `${costSummary?.orderCount ?? 0} أمر مكتمل` },
     { label: 'متوسط تكلفة الوحدة', value: fmt(costSummary?.avgUnitCost ?? 0), color: 'text-emerald-700 dark:text-emerald-400' },
-    { label: 'إجمالي الانحراف', value: fmt(costSummary?.totalVariance ?? 0), color: (costSummary?.totalVariance ?? 0) < 0 ? 'text-green-700 dark:text-green-400' : 'text-red-600', sub: (costSummary?.totalVariance ?? 0) < 0 ? 'م有利' : 'غير م有利' },
+    { label: 'إجمالي الانحراف', value: fmt(costSummary?.totalVariance ?? 0), color: (costSummary?.totalVariance ?? 0) < 0 ? 'text-green-700 dark:text-green-400' : 'text-red-600', sub: (costSummary?.totalVariance ?? 0) < 0 ? 'مواتي' : 'غير مواتي' },
   ];
 
   return (

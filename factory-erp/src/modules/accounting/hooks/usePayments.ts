@@ -33,7 +33,7 @@ export function useCreatePayment() {
   const qc = useQueryClient();
   const actor = useActor();
   return useMutation({
-    mutationFn: (data: any) => paymentService.createPayment(data, actor.userId, actor.userEmail),
+    mutationFn: (data: unknown) => paymentService.createPayment(data as Parameters<typeof paymentService.createPayment>[0], actor.userId, actor.userEmail),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['payments'] }),
   });
 }
@@ -42,7 +42,7 @@ export function useUpdatePayment() {
   const qc = useQueryClient();
   const actor = useActor();
   return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: any }) => paymentService.updatePayment(id, data, actor.userId, actor.userEmail),
+    mutationFn: ({ id, data }: { id: string; data: Parameters<typeof paymentService.updatePayment>[1] }) => paymentService.updatePayment(id, data, actor.userId, actor.userEmail),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['payments'] }),
   });
 }

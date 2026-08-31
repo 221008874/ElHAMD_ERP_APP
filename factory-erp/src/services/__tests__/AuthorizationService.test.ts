@@ -199,7 +199,7 @@ describe('AuthorizationService', () => {
       expect(mockFirestore.getDocCalls).toBe(1);
 
       const originalNow = Date.now;
-      let fakeNow = Date.now() + 61_000;
+      const fakeNow = Date.now() + 61_000;
       Date.now = vi.fn(() => fakeNow);
 
       try {

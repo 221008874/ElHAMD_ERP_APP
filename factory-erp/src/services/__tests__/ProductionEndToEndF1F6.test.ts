@@ -1019,14 +1019,14 @@ describe('F1–F6 End-to-End Production Costing Audit', () => {
       ];
 
       for (const evt of events) {
-        await handler.emit({
+        await expect(handler.emit({
           eventType: evt.eventType,
           sourceDocumentId: 'closed-order',
           sourceModule: 'production',
           description: `${evt.desc} for closed period`,
           entryDate: new Date('2026-06-15'),
           data: { orderNumber: 'PO-CLOSED', amount: 1000, producedQuantity: 10, direction: 'unfavorable', actualTotalCost: 2000, expectedTotalCost: 1000 },
-        });
+        })).rejects.toThrow(/فترة|period/i);
       }
 
       const postedEntries = getJournalEntries().filter((e: any) => e.status === 'posted');

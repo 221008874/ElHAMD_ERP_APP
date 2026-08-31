@@ -195,8 +195,16 @@ export class JournalService extends BaseEntityService<JournalEntry> {
 
     await runBusinessTransaction({
       operation: async (ctx) => {
-        // Mark entry as posted
+        // Re-read inside the transaction: concurrent post calls both see
+        // 'draft' outside, but only the first commits 'posted'. The second
+        // transaction fails here and is rolled back, preventing a double-post.
         const ref = ctx.docRef(COLLECTIONS.JOURNAL_ENTRIES, id);
+        const snap = await ctx.get(ref);
+        const fresh = snap.data();
+        if (!fresh) throw new Error('Journal entry not found');
+        if (fresh.status !== 'draft') throw new Error('Only draft entries can be posted');
+
+        // Mark entry as posted
         ctx.update(ref, {
           status: 'posted',
           updatedAt: Timestamp.now(),
@@ -205,7 +213,7 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         // Upsert account balances within the same transaction
         await accountBalanceService.upsertBalances(
           period.id,
-          existing.lines,
+          fresh.lines,
           accounts,
           ctx,
         );
@@ -262,8 +270,17 @@ export class JournalService extends BaseEntityService<JournalEntry> {
     const accounts = await Promise.all(accountIds.map((aId) => accountingService.getById(aId)));
     const reversalPeriod = await fiscalPeriodService.requireOpenPeriod(reversalDate);
 
-    const reversalEntry = await runBusinessBatch({
+    const reversalEntry = await runBusinessTransaction({
       operation: async (ctx) => {
+        // Re-read inside the transaction to prevent concurrent double-reversal
+        // (both callers see 'posted' outside; only the first commits 'reversed').
+        const originalRef = ctx.docRef(COLLECTIONS.JOURNAL_ENTRIES, original.id);
+        const originalSnap = await ctx.get(originalRef);
+        const freshOriginal = originalSnap.data();
+        if (!freshOriginal) throw new Error('Journal entry not found');
+        if (freshOriginal.status !== 'posted') throw new Error('Only posted entries can be reversed');
+        if (freshOriginal.reversedByEntryId) throw new Error('Entry already reversed');
+
         const ref = doc(ctx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));
         const docData = {
           entryNumber: reversalNumber,
@@ -285,14 +302,14 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         ctx.set(ref, docData);
 
         // Mark original as reversed
-        const originalRef = ctx.docRef(COLLECTIONS.JOURNAL_ENTRIES, original.id);
         ctx.update(originalRef, {
           reversedByEntryId: ref.id,
           status: 'reversed',
           updatedAt: Timestamp.now(),
         });
 
-        // Upsert balances for the reversal
+        // Upsert balances for the reversal (transactional path — BatchContext
+        // cannot read, so a batch would silently bypass isolation here).
         await accountBalanceService.upsertBalances(
           reversalPeriod.id,
           reversingLines,

@@ -402,7 +402,7 @@ describe('Phase E — Financial-Flow Verification', () => {
           supplierName: 'Test Supplier',
           items: [{ productName: 'Item', quantity: 1, unitCost: 100, totalCost: 100 }],
         },
-      })).resolves.toBeNull(); // handler swallows error, returns null
+      })).rejects.toThrow(/فترة|period/i); // posting into closed period fails loudly
 
       const entries = getJournalEntries();
       // Draft is created but not posted (postEntry fails due to closed period)
@@ -425,7 +425,7 @@ describe('Phase E — Financial-Flow Verification', () => {
           supplierName: 'Test',
           items: [{ productName: 'Item', quantity: 1, unitCost: 100, totalCost: 100 }],
         },
-      })).resolves.toBeNull(); // handler swallows error, returns null
+      })).rejects.toThrow(/فترة|period/i); // no open period for date fails loudly
 
       const entries = getJournalEntries();
       const postedEntries = entries.filter((e: any) => e.status === 'posted');
@@ -491,7 +491,7 @@ describe('Phase E — Financial-Flow Verification', () => {
     it('closed period → rejected', async () => {
       seedFiscalPeriod('fp-1', 'closed');
 
-      await handler.emit({
+      await expect(handler.emit({
         eventType: 'SALES_DELIVERY',
         sourceDocumentId: 'del-002',
         sourceModule: 'sales',
@@ -501,7 +501,7 @@ describe('Phase E — Financial-Flow Verification', () => {
           deliveryNumber: 'DEL-002', soNumber: 'SO-002', customerName: 'Test',
           items: [{ productName: 'Item', totalPrice: 1000, totalCost: 600 }],
         },
-      });
+      })).rejects.toThrow(/فترة|period/i); // posting into closed period fails loudly
 
       const postedEntries = getJournalEntries().filter((e: any) => e.status === 'posted');
       expect(postedEntries.length).toBe(0);
@@ -814,7 +814,7 @@ describe('Phase E — Financial-Flow Verification', () => {
     it('on failed post (closed period), no balance records created', async () => {
       seedFiscalPeriod('fp-1', 'closed');
 
-      await handler.emit({
+      await expect(handler.emit({
         eventType: 'PURCHASE_RECEIPT',
         sourceDocumentId: 'gr-fail',
         sourceModule: 'procurement',
@@ -825,7 +825,7 @@ describe('Phase E — Financial-Flow Verification', () => {
           supplierName: 'Test',
           items: [{ productName: 'Item', quantity: 1, unitCost: 500, totalCost: 500 }],
         },
-      });
+      })).rejects.toThrow(/فترة|period/i);
 
       const balances = getAccountBalances();
       expect(balances.length).toBe(0);
@@ -864,13 +864,13 @@ describe('Phase E — Financial-Flow Verification', () => {
       ];
 
       for (const evt of events) {
-        await handler.emit({
+        await expect(handler.emit({
           ...evt,
           sourceDocumentId: 'closed-test',
           sourceModule: 'procurement',
           description: evt.desc,
           entryDate: new Date('2026-06-15'),
-        });
+        })).rejects.toThrow(/فترة|period/i);
       }
 
       expect(getJournalEntries().filter((e: any) => e.status === 'posted').length).toBe(0);
@@ -955,7 +955,7 @@ describe('Phase E — Financial-Flow Verification', () => {
           grNumber: 'GR-LOCKED', supplierName: 'Test',
           items: [{ productName: 'Item', quantity: 1, unitCost: 100, totalCost: 100 }],
         },
-      })).resolves.toBeNull(); // handler swallows error, returns null
+      })).rejects.toThrow(/فترة|period/i); // posting into locked period fails loudly
 
       // Only 2 posted entries (no new one posted into locked period)
       const postedCount = getJournalEntries().filter((e: any) => e.status === 'posted').length;
@@ -1062,7 +1062,7 @@ describe('Phase E — Financial-Flow Verification', () => {
     it('closed period → rejected (no posted JE)', async () => {
       seedFiscalPeriod('fp-1', 'closed');
 
-      await handler.emit({
+      await expect(handler.emit({
         eventType: 'PAYMENT_PAYABLE',
         sourceDocumentId: 'pay-003',
         sourceModule: 'procurement',
@@ -1074,7 +1074,7 @@ describe('Phase E — Financial-Flow Verification', () => {
           amount: 1000,
           counterpartyName: 'Test',
         },
-      });
+      })).rejects.toThrow(/فترة|period/i);
 
       const posted = getJournalEntries().filter((e: any) => e.status === 'posted');
       expect(posted.length).toBe(0);

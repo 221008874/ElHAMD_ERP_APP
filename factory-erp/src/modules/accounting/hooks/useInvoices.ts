@@ -24,11 +24,11 @@ export function useCreateInvoice() {
   const qc = useQueryClient();
   const actor = useActor();
   return useMutation({
-    mutationFn: async (data: { id?: string; data: any }) => {
+    mutationFn: async (data: { id?: string; data: unknown }) => {
       if (data.id) {
-        await invoiceService.updateInvoice(data.id, data.data, actor.userId, actor.userEmail);
+        await invoiceService.updateInvoice(data.id, data.data as Parameters<typeof invoiceService.updateInvoice>[1], actor.userId, actor.userEmail);
       } else {
-        await invoiceService.createInvoice(data.data, actor.userId, actor.userEmail);
+        await invoiceService.createInvoice(data.data as Parameters<typeof invoiceService.createInvoice>[0], actor.userId, actor.userEmail);
       }
     },
     onSuccess: () => {

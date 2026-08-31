@@ -2,7 +2,6 @@ import {
   initializeApp,
   getApps,
   cert,
-  applicationDefault,
 } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
@@ -97,7 +96,6 @@ async function main() {
 
   const auth = getAuth();
   const db = getFirestore();
-  const projectId = process.env.FIREBASE_PROJECT_ID ?? 'elhamd-erp-b755a';
 
   // ── Step 1: Validate user exists ────────────────────────────
 

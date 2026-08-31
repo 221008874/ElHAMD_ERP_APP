@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { exportToCsv } from '../../../lib/exportCsv';
 import { resolveSourceDocument, sourceModuleLabel, sourceDocumentTypeLabel } from '../../../lib/sourceDocumentResolver';
 import { LoadingState } from '../../../components/feedback/LoadingState';
+import type { JournalSourceModule } from '../../../types/firebase/journal_entries';
 import { useGeneralLedger, useTrialBalance, useIncomeStatement, useBalanceSheet, useCashFlow, useArAging, useApAging, useInventoryValuation } from '../hooks/useAccountingReports';
 import { ACCOUNTING_SUB_TABS, today, startOfYear, toInputDate } from './accountingReportConstants';
 import type { AccountingSubTab } from './accountingReportConstants';
@@ -174,7 +175,7 @@ export function GeneralLedgerTab({ canExport }: { canExport: boolean }) {
             <tbody>
               {filtered.slice(0, 200).map((r, i) => {
                 const sourceLink = resolveSourceDocument(
-                  r.sourceModule as any,
+                  r.sourceModule as JournalSourceModule,
                   r.sourceDocumentType,
                   r.sourceDocumentId,
                 );
@@ -192,7 +193,7 @@ export function GeneralLedgerTab({ canExport }: { canExport: boolean }) {
                     </td>
                     <td className="px-3 py-2 text-muted-foreground">{r.entryDate.toLocaleDateString('ar-EG')}</td>
                     <td className="px-3 py-2 text-xs">{r.description}</td>
-                    <td className="px-3 py-2 text-xs text-muted-foreground">{sourceModuleLabel(r.sourceModule as any)}</td>
+                    <td className="px-3 py-2 text-xs text-muted-foreground">{sourceModuleLabel(r.sourceModule as JournalSourceModule)}</td>
                     <td className="px-3 py-2 text-xs">
                       {sourceLink ? (
                         <button

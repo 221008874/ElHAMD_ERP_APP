@@ -251,6 +251,38 @@ describe('SalesService', () => {
       const audits = getAuditLogs();
       expect(audits.some((a) => a.action === 'create')).toBeTruthy();
     });
+
+    it('should reject converting the same quotation twice (duplicate-order guard)', async () => {
+      const qte = await service.createQuotation({
+        customerId: 'cust-1',
+        validUntil: new Date('2026-07-21'),
+        items: [],
+        subtotal: 0,
+        tax: 0,
+        total: 0,
+      });
+
+      await service.convertToOrder(qte.id, {
+        customerId: 'cust-1',
+        items: qte.items,
+        subtotal: qte.subtotal,
+        tax: qte.tax,
+        total: qte.total,
+      });
+
+      await expect(
+        service.convertToOrder(qte.id, {
+          customerId: 'cust-1',
+          items: [],
+          subtotal: 0,
+          tax: 0,
+          total: 0,
+        }),
+      ).rejects.toThrow(/already converted/i);
+
+      const orders = Object.values(mockStore.data[COLLECTIONS.SALES_ORDERS] ?? {});
+      expect(orders).toHaveLength(1);
+    });
   });
 
   describe('createDelivery', () => {

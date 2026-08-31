@@ -21,7 +21,7 @@ import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { registerNumber } from '../../../lib/formNumber';
-import type { CustomerInvoiceStatus, CustomerInvoiceLine } from '../../../types/firebase/customer_invoices';
+import type { CustomerInvoiceStatus, CustomerInvoiceLine, CustomerInvoice } from '../../../types/firebase/customer_invoices';
 
 const invoiceFormSchema = z.object({
   customerId: z.string().min(1, 'العميل مطلوب'),
@@ -64,14 +64,6 @@ const emptyDefaults: InvoiceFormData = {
   notes: '',
 };
 
-const STATUS_LABELS: Record<CustomerInvoiceStatus, string> = {
-  draft: 'مسودة',
-  posted: 'مرحل',
-  partially_paid: 'مدفوع جزئياً',
-  paid: 'مدفوع',
-  cancelled: 'ملغي',
-};
-
 function formatDate(ts: { toDate(): Date } | undefined): string {
   if (!ts) return '-';
   try { return ts.toDate().toLocaleDateString('ar-SA'); } catch { return '-'; }
@@ -80,6 +72,7 @@ function formatDate(ts: { toDate(): Date } | undefined): string {
 export default function CustomerInvoicesPage() {
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('sales:write');
+  const canPost = hasPermission('accounting:write');
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<CustomerInvoiceStatus | ''>('');
@@ -114,7 +107,7 @@ export default function CustomerInvoicesPage() {
     setFormOpen(true);
   }, [form]);
 
-  const openEdit = useCallback((inv: any) => {
+  const openEdit = useCallback((inv: CustomerInvoice) => {
     setEditingId(inv.id);
     setFormError(null);
     form.reset({
@@ -205,20 +198,26 @@ export default function CustomerInvoicesPage() {
         <span className="w-24 shrink-0 text-right font-mono">{inv.balance.toLocaleString()}</span>
         <span className="w-24 shrink-0">{formatDate(inv.invoiceDate)}</span>
         <span className="w-24 shrink-0">{formatDate(inv.dueDate)}</span>
-        <StatusBadge status={STATUS_LABELS[inv.status] ?? inv.status} />
+        <StatusBadge status={inv.status} />
         <div className="flex shrink-0 justify-end gap-1">
           <button onClick={() => setDetailsId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
-          {canWrite && inv.status === 'draft' && (
+          {inv.status === 'draft' && (
             <>
-              <button onClick={() => openEdit(inv)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">تعديل</button>
-              <button onClick={() => handlePost(inv.id)} disabled={postMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-green-600 hover:bg-green-50">ترحيل</button>
-              <button onClick={() => setCancelId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">إلغاء</button>
+              {canWrite && (
+                <>
+                  <button onClick={() => openEdit(inv)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">تعديل</button>
+                  <button onClick={() => setCancelId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">إلغاء</button>
+                </>
+              )}
+              {canPost && (
+                <button onClick={() => handlePost(inv.id)} disabled={postMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-green-600 hover:bg-green-50">ترحيل</button>
+              )}
             </>
           )}
         </div>
       </div>
     ));
-  }, [invoices, canWrite, openEdit, handlePost, postMutation.isPending]);
+  }, [invoices, canWrite, canPost, openEdit, handlePost, postMutation.isPending]);
 
   const detailsInv = detailsId ? invoices?.find(i => i.id === detailsId) : undefined;
   const detailsFields: DetailField[] = detailsInv ? [
@@ -230,7 +229,7 @@ export default function CustomerInvoicesPage() {
     { label: 'المجموع', value: `${detailsInv.total.toLocaleString()} ${detailsInv.currency}` },
     { label: 'المدفوع', value: `${detailsInv.paidAmount.toLocaleString()} ${detailsInv.currency}` },
     { label: 'المتبقي', value: `${detailsInv.balance.toLocaleString()} ${detailsInv.currency}` },
-    { label: 'الحالة', value: <StatusBadge status={STATUS_LABELS[detailsInv.status] ?? detailsInv.status} /> },
+    { label: 'الحالة', value: <StatusBadge status={detailsInv.status} /> },
     ...(detailsInv.postedEntryId ? [{ label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsInv.postedEntryId}`} className="text-primary hover:underline">عرض القيد ←</Link> }] : []),
     { label: 'رقم التوصيلة', value: detailsInv.deliveryNumber ?? '-' },
     { label: 'رقم أمر البيع', value: detailsInv.salesOrderNumber ?? '-' },
@@ -256,7 +255,7 @@ export default function CustomerInvoicesPage() {
     >
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <input value={search} onChange={e => setSearch(e.target.value)} placeholder="بحث برقم الفاتورة أو اسم العميل..." className="h-9 w-64 rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
-        <select value={statusFilter} onChange={e => setStatusFilter(e.target.value as any)} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
+        <select value={statusFilter} onChange={e => setStatusFilter(e.target.value as CustomerInvoiceStatus)} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
           <option value="">جميع الحالات</option>
           <option value="draft">مسودة</option>
           <option value="posted">مرحل</option>

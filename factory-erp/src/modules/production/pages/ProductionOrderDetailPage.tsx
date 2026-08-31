@@ -172,7 +172,7 @@ export default function ProductionOrderDetailPage() {
                     ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300'
                     : 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300'
                 }`}>
-                  {order.productionVariance < 0 ? 'م有利 (أدناه الميزانية)' : 'غير م有利 (فوق الميزانية)'}
+                  {order.productionVariance < 0 ? 'مواتي (أدناه الميزانية)' : 'غير مواتي (فوق الميزانية)'}
                 </span>
               </div>
             </div>

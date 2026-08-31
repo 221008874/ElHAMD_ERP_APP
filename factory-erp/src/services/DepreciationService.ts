@@ -1,9 +1,10 @@
-import { where, Timestamp } from 'firebase/firestore';
+import { where, Timestamp, type QueryConstraint } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessBatch } from './TransactionContext';
 import { accountingEventHandler } from './AccountingEventHandler';
+import { journalService } from './JournalService';
 import { COLLECTIONS } from '../constants/collections';
 import { Permissions } from '../constants/permissions';
 import type { Asset } from '../types/firebase/assets';
@@ -35,7 +36,7 @@ export class DepreciationService extends BaseEntityService<DepreciationRun> {
 
   /** List depreciation runs. */
   async listRuns(params: { period?: string; status?: string; limit?: number } = {}): Promise<DepreciationRun[]> {
-    const constraints: any[] = [];
+    const constraints: QueryConstraint[] = [];
     if (params.period) constraints.push(where('period', '==', params.period));
     if (params.status) constraints.push(where('status', '==', params.status));
     return this.query({
@@ -48,7 +49,7 @@ export class DepreciationService extends BaseEntityService<DepreciationRun> {
 
   /** Calculate depreciation lines for a set of assets. */
   async calculateLines(params: { assetIds?: string[]; period: string }): Promise<DepreciationRunLine[]> {
-    const constraints: any[] = [where('status', '==', 'active')];
+    const constraints: QueryConstraint[] = [where('status', '==', 'active')];
     const allAssets = await this.assets.query({
       constraints,
       orderByField: 'assetTag',
@@ -157,7 +158,12 @@ export class DepreciationService extends BaseEntityService<DepreciationRun> {
   }
 
   /**
-   * Post a depreciation run: create journal entries and update asset accumulated depreciation.
+   * Post a depreciation run: create the journal entry and update asset
+   * accumulated depreciation atomically.
+   *
+   * Idempotent: if the run already has a posted (or draft, re-postable)
+   * depreciation journal entry, it is reused instead of re-emitting so a
+   * retry after a partial failure never double-posts.
    */
   async postRun(id: string): Promise<DepreciationRun> {
     await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
@@ -167,54 +173,72 @@ export class DepreciationService extends BaseEntityService<DepreciationRun> {
     if (run.status !== 'draft') throw new Error('Only draft runs can be posted');
     if (run.lines.length === 0) throw new Error('Depreciation run has no lines to post');
 
-    // Emit accounting events (one per line for auditability)
-    for (const line of run.lines) {
-      await accountingEventHandler.emit({
+    // Idempotency guard: reuse any existing depreciation entry for this run
+    // (created by a previous attempt). Draft entries are re-posted, posted
+    // entries are reused — never emit twice for the same run.
+    const existingEntries = await journalService.getEntriesBySource(id);
+    const existing = existingEntries.find((e) => e.sourceDocumentType === 'depreciation');
+    let journalEntryId: string | undefined;
+    if (existing) {
+      if (existing.status === 'draft') {
+        await journalService.postEntry(existing.id);
+      }
+      journalEntryId = existing.id;
+    } else {
+      journalEntryId = (await accountingEventHandler.emit({
         eventType: 'DEPRECIATION',
-        sourceDocumentId: line.assetId,
+        sourceDocumentId: id,
         sourceModule: 'assets',
-        description: `Depreciation ${run.period} - ${line.assetTag} - ${line.assetName}`,
+        description: `Depreciation ${run.period} - ${run.runNumber}`,
         entryDate: run.runDate.toDate(),
         data: {
-          assetId: line.assetId,
-          assetTag: line.assetTag,
-          assetName: line.assetName,
           period: run.period,
-          depreciationAmount: line.depreciationAmount,
+          lines: run.lines.map((l) => ({
+            assetTag: l.assetTag,
+            depreciationAmount: l.depreciationAmount,
+          })),
         },
-      });
+      })) ?? undefined;
     }
 
-    // Update each asset's accumulated depreciation and currentValue
-    for (const line of run.lines) {
-      const asset = await this.assets.getById(line.assetId);
-      if (!asset) continue;
-
-      await runBusinessBatch({
-        operation: async (ctx) => {
+    // Atomically update every asset's accumulated depreciation + the run status
+    // + the journal entry link in ONE batch (previously one batch per asset).
+    // Absolute writes (accumulatedAfter) make the update idempotent on retry.
+    await runBusinessBatch({
+      operation: async (ctx) => {
+        for (const line of run.lines) {
           const ref = ctx.docRef(COLLECTIONS.ASSETS, line.assetId);
           ctx.update(ref, {
             accumulatedDepreciation: line.accumulatedAfter,
             currentValue: line.bookValueAfter,
             updatedAt: Timestamp.now(),
           });
-        },
-        audit: { action: 'depreciation_update', resource: COLLECTIONS.ASSETS, resourceId: () => line.assetId, metadata: { period: run.period, amount: line.depreciationAmount } },
-      });
-    }
-
-    // Update run status
-    await this.updateWithAudit(id, {
-      status: 'posted',
-      updatedAt: Timestamp.now(),
-    }, 'system', 'depreciation-run@factory-erp.local');
+        }
+        ctx.update(ctx.docRef(COLLECTIONS.DEPRECIATION_RUNS, id), {
+          status: 'posted',
+          journalEntryId,
+          updatedAt: Timestamp.now(),
+        });
+      },
+      audit: {
+        action: 'DEPRECIATION_RUN_POSTED',
+        resource: COLLECTIONS.DEPRECIATION_RUNS,
+        resourceId: () => id,
+        metadata: { runNumber: run.runNumber, period: run.period, totalAmount: run.totalAmount, journalEntryId, lineCount: run.lines.length },
+      },
+    });
 
     const updated = await this.getById(id);
     if (!updated) throw new Error('Run not found after update');
     return updated;
   }
 
-  /** Reverse a posted depreciation run (undo asset updates). */
+  /**
+   * Reverse a posted depreciation run.
+   *
+   * Reverses the run's journal entry (if any) and restores each asset's
+   * accumulated depreciation to its absolute pre-run value (idempotent).
+   */
   async reverseRun(id: string): Promise<DepreciationRun> {
     await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
 
@@ -222,31 +246,40 @@ export class DepreciationService extends BaseEntityService<DepreciationRun> {
     if (!run) throw new Error('Depreciation run not found');
     if (run.status !== 'posted') throw new Error('Only posted runs can be reversed');
 
-    // Reverse each asset's accumulated depreciation
-    for (const line of run.lines) {
-      const asset = await this.assets.getById(line.assetId);
-      if (!asset) continue;
-
-      const newAccum = Math.max(0, (asset.accumulatedDepreciation ?? 0) - line.depreciationAmount);
-      const newBookValue = (asset.purchaseCost ?? 0) - newAccum;
-
-      await runBusinessBatch({
-        operation: async (ctx) => {
-          const ref = ctx.docRef(COLLECTIONS.ASSETS, line.assetId);
-          ctx.update(ref, {
-            accumulatedDepreciation: newAccum,
-            currentValue: newBookValue,
-            updatedAt: Timestamp.now(),
-          });
-        },
-        audit: { action: 'depreciation_reverse', resource: COLLECTIONS.ASSETS, resourceId: () => line.assetId, metadata: { amount: line.depreciationAmount } },
-      });
+    // Reverse the run's journal entry if it is still posted (idempotent:
+    // reverseEntry throws if already reversed; skip when no entry exists).
+    if (run.journalEntryId) {
+      const entry = await journalService.getById(run.journalEntryId);
+      if (entry && entry.status === 'posted') {
+        await journalService.reverseEntry(run.journalEntryId, run.runDate.toDate());
+      }
     }
 
-    await this.updateWithAudit(id, {
-      status: 'reversed',
-      updatedAt: Timestamp.now(),
-    }, 'system', 'depreciation-run-reverse@factory-erp.local');
+    // Atomically restore all assets to their absolute pre-run values + the run
+    // status in ONE batch (previously one batch per asset). Absolute writes
+    // (line.accumulatedBefore) make the reversal idempotent on retry.
+    await runBusinessBatch({
+      operation: async (ctx) => {
+        for (const line of run.lines) {
+          const ref = ctx.docRef(COLLECTIONS.ASSETS, line.assetId);
+          ctx.update(ref, {
+            accumulatedDepreciation: line.accumulatedBefore,
+            currentValue: line.cost - line.accumulatedBefore,
+            updatedAt: Timestamp.now(),
+          });
+        }
+        ctx.update(ctx.docRef(COLLECTIONS.DEPRECIATION_RUNS, id), {
+          status: 'reversed',
+          updatedAt: Timestamp.now(),
+        });
+      },
+      audit: {
+        action: 'DEPRECIATION_RUN_REVERSED',
+        resource: COLLECTIONS.DEPRECIATION_RUNS,
+        resourceId: () => id,
+        metadata: { runNumber: run.runNumber, period: run.period, totalAmount: run.totalAmount, lineCount: run.lines.length },
+      },
+    });
 
     const updated = await this.getById(id);
     if (!updated) throw new Error('Run not found after update');

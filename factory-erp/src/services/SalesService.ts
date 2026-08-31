@@ -82,8 +82,16 @@ export class SalesService {
     await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
 
     const soNumber = await documentNumberService.next('SO');
-    return runBusinessBatch({
+    return runBusinessTransaction({
       operation: async (ctx) => {
+        // Guard: a quotation can only be converted once. Re-read atomically to
+        // prevent a double-click/concurrent request from creating two orders.
+        const quoteRef = ctx.docRef(COLLECTIONS.QUOTATIONS, quotationId);
+        const quoteSnap = await ctx.get(quoteRef);
+        const quoteData = quoteSnap.data();
+        if (!quoteData) throw new Error('Quotation not found');
+        if (quoteData.status !== 'draft') throw new Error('Quotation already converted to a sales order');
+
         const orderRef = doc(ctx.collectionRef(COLLECTIONS.SALES_ORDERS));
         const orderData = {
           ...data,
@@ -94,7 +102,6 @@ export class SalesService {
         };
         ctx.set(orderRef, orderData);
 
-        const quoteRef = ctx.docRef(COLLECTIONS.QUOTATIONS, quotationId);
         ctx.update(quoteRef, { status: 'approved', updatedAt: serverTimestamp() });
 
         return { id: orderRef.id, ...orderData } as SalesOrder;

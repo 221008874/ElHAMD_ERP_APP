@@ -68,7 +68,7 @@ export class DocumentService extends BaseEntityService<DocumentRecord> {
         }),
       });
     } catch (err) {
-      throw new Error(err instanceof Error ? err.message : 'Network error during upload');
+      throw new Error(err instanceof Error ? err.message : 'Network error during upload', { cause: err });
     }
 
     if (!response.ok) {
@@ -115,7 +115,7 @@ export class DocumentService extends BaseEntityService<DocumentRecord> {
         body: JSON.stringify({ repositoryPath: doc.repositoryPath }),
       });
     } catch (err) {
-      throw new Error(err instanceof Error ? err.message : 'Network error during delete');
+      throw new Error(err instanceof Error ? err.message : 'Network error during delete', { cause: err });
     }
 
     if (!response.ok) {
@@ -141,7 +141,7 @@ export class DocumentService extends BaseEntityService<DocumentRecord> {
         headers: await getAuthHeaders(),
       });
     } catch (err) {
-      throw new Error(err instanceof Error ? err.message : 'Network error during download');
+      throw new Error(err instanceof Error ? err.message : 'Network error during download', { cause: err });
     }
 
     if (!response.ok) {
