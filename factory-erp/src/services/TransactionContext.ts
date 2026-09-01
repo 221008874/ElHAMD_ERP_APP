@@ -9,8 +9,6 @@ import {
   type DocumentReference,
   type DocumentSnapshot,
   type CollectionReference,
-  type Query,
-  type QuerySnapshot,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { AuthorizationService } from './AuthorizationService';
@@ -36,12 +34,42 @@ export interface BusinessBatchOptions<T> {
   audit?: AuditPayload<T> | AuditPayload<T>[];
 }
 
+/**
+ * A TypedFirestore transaction read/write surface.
+ *
+ * Reads are intentionally limited to single documents via `get()`.
+ *
+ * There is NO `query()` method on the transaction context, and this is a
+ * deliberate, verified constraint of the client SDK, not an omission:
+ *
+ * Confirmed against the installed `@firebase/firestore` 4.16.0 (backed by
+ * `firebase` 12.15.0) implementation — `Transaction.get()` calls
+ * `__PRIVATE_validateReference(t, firestore)` which strictly requires a
+ * `DocumentReference`, then performs `_transaction.lookup([key])`. It has no
+ * query overload, so passing a `Query` throws at runtime; transactional query
+ * reads are not supported on the client SDK.
+ *
+ * The two naive workarounds are also rejected by design:
+ *   - Reading a query outside the transaction (e.g. a plain `getDocs`) does
+ *     NOT honor the transaction's snapshot isolation, silently breaking the
+ *     read-your-writes / consistent-snapshot guarantee.
+ *   - Casting a `Query` to a `DocumentReference` to sneak it into
+ *     `transaction.get()` is an unsafe cast and crashed in the original
+ *     implementation.
+ *
+ * `query()` had zero in-tree callers, so it was removed rather than faked.
+ * Use document-level `get()` reads inside a transaction, or plain
+ * non-transactional queries (`BaseService.query({...})`) for collection reads.
+ * A historical `query()` that threw/returned garbage would have been worse
+ * than an explicit absence: the interface invites you to write
+ * transaction-scoped code that only compiles and works at the single-document
+ * level, matching the SDK's actual capability.
+ */
 export interface TransactionContext {
   userId: string;
   userEmail: string;
 
   get<T>(ref: DocumentReference<T>): Promise<DocumentSnapshot<T>>;
-  query<T>(q: Query<T>): Promise<QuerySnapshot<T>>;
   set<T>(ref: DocumentReference<T>, data: T): void;
   update(ref: DocumentReference, data: Partial<unknown>): void;
   delete(ref: DocumentReference): void;
@@ -88,10 +116,6 @@ class TransactionalContextImpl implements TransactionContext {
 
   get<T>(ref: DocumentReference<T>): Promise<DocumentSnapshot<T>> {
     return this.transaction.get(ref) as Promise<DocumentSnapshot<T>>;
-  }
-
-  query<T>(q: Query<T>): Promise<QuerySnapshot<T>> {
-    return this.transaction.get(q as unknown as DocumentReference<T>) as unknown as Promise<QuerySnapshot<T>>;
   }
 
   set<T>(ref: DocumentReference<T>, data: T): void {

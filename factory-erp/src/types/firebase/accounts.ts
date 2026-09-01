@@ -6,6 +6,34 @@ import type { Timestamps } from './common';
 export type AccountType = 'asset' | 'liability' | 'equity' | 'revenue' | 'expense';
 
 /**
+ * Financial-statement sub-classification of an account, used to drive the
+ * Income Statement and Balance Sheet reports. Distinct from `accountType`
+ * (the five fundamental classes), this refines where an account is reported:
+ * a balance-sheet asset is current vs non-current vs accumulated
+ * depreciation; an income-statement account is revenue, COGS, operating
+ * expense, other income, or other expense.
+ */
+export type AccountCategory =
+  | 'current_asset'
+  | 'non_current_asset'
+  | 'accum_depreciation'
+  | 'current_liability'
+  | 'non_current_liability'
+  | 'equity'
+  | 'revenue'
+  | 'cogs'
+  | 'operating_expense'
+  | 'other_income'
+  | 'other_expense';
+
+/**
+ * Cash-flow statement classification of an account. Accounts that take part
+ * in the statement of cash flows are tagged with the section they belong to;
+ * untagged accounts are excluded from the cash-flow report.
+ */
+export type CashFlowCategory = 'operating' | 'investing' | 'financing';
+
+/**
  * An account in the Chart of Accounts.
  *
  * The chart is a hierarchy (parent -> children). Group accounts sit at the
@@ -39,6 +67,12 @@ export interface Account extends Timestamps {
   /** Posting accounts can receive journal postings (only when !isGroup). */
   allowPosting: boolean;
   description?: string;
+  /** Financial-statement classification (Income Statement / Balance Sheet). */
+  category?: AccountCategory;
+  /** Cash-flow statement classification; absent = excluded from cash flow. */
+  cashFlowCategory?: CashFlowCategory;
+  /** Marks inventory accounts so the inventory valuation report can find them. */
+  isInventory?: boolean;
 }
 
 export interface AccountCreate {
@@ -50,6 +84,9 @@ export interface AccountCreate {
   isGroup?: boolean;
   allowPosting?: boolean;
   description?: string;
+  category?: AccountCategory;
+  cashFlowCategory?: CashFlowCategory;
+  isInventory?: boolean;
 }
 
 export interface AccountUpdate {
@@ -62,6 +99,9 @@ export interface AccountUpdate {
   isActive?: boolean;
   allowPosting?: boolean;
   description?: string;
+  category?: AccountCategory;
+  cashFlowCategory?: CashFlowCategory;
+  isInventory?: boolean;
 }
 
 export interface AccountListParams {

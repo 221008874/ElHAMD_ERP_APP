@@ -181,3 +181,21 @@ export interface SupplierInvoiceListParams {
   dateTo?: Date;
   search?: string;
 }
+
+/**
+ * AP (Accounts Payable) aging bucket — outstanding supplier-invoice balance
+ * for a single supplier, bucketed by how many days past the invoice due date
+ * the balance is, evaluated against an as-of date (mirrors AR aging).
+ */
+export interface ApAgingBucket {
+  supplierId: string;
+  supplierName: string;
+  /** Not yet due (as-of date on/before due date) */
+  current: number;
+  days1_30: number;
+  days31_60: number;
+  days61_90: number;
+  days90_plus: number;
+  /** Total outstanding balance */
+  total: number;
+}

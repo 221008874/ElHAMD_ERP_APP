@@ -14,7 +14,7 @@ import {
   usePostingAccounts,
   paymentMethods,
 } from '../hooks/usePayments';
-import { paymentFormSchema, type PaymentFormData } from '../schemas/paymentSchema';
+import { paymentFormSchema, type PaymentFormData, type PaymentFormInput } from '../schemas/paymentSchema';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
@@ -24,15 +24,20 @@ import type { DetailField } from '../../../components/master-data/DetailsDrawer'
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
-import { registerNumber } from '../../../lib/formNumber';
+import { registerNumber, toInputDate } from '../../../lib/formNumber';
 import { useAccountingSettings } from '../hooks/useAccounts';
 import type { Payment, PaymentStatus, PaymentDirection, PaymentMethod } from '../../../types/firebase';
 
-const emptyDefaults = (direction: PaymentDirection): PaymentFormData => ({
+function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+const emptyDefaults = (direction: PaymentDirection): PaymentFormInput => ({
   direction,
   counterpartyId: '',
-  paymentDate: new Date(),
-  valueDate: new Date(),
+  paymentDate: todayStr(),
+  valueDate: todayStr(),
   method: 'bank_transfer',
   accountId: '',
   currency: 'SAR',
@@ -55,7 +60,7 @@ export default function PaymentsPage() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [reverseId, setReverseId] = useState<string | null>(null);
-  const [reverseDate, setReverseDate] = useState<Date>(new Date());
+  const [reverseDate, setReverseDate] = useState<string>(todayStr());
   const [formError, setFormError] = useState<string | null>(null);
 
   const { data: payments, isLoading, error, refetch } = usePayments({
@@ -73,7 +78,7 @@ export default function PaymentsPage() {
   const cancelMutation = useCancelPayment();
   const reverseMutation = useReversePayment();
 
-  const form = useForm<PaymentFormData>({
+  const form = useForm<PaymentFormInput, unknown, PaymentFormData>({
     resolver: zodResolver(paymentFormSchema),
     defaultValues: emptyDefaults((directionFilter || 'payable') as PaymentDirection),
   });
@@ -102,8 +107,8 @@ export default function PaymentsPage() {
     form.reset({
       direction: payment.direction,
       counterpartyId: payment.counterpartyId,
-      paymentDate: payment.paymentDate.toDate(),
-      valueDate: payment.valueDate?.toDate(),
+      paymentDate: toInputDate(payment.paymentDate),
+      valueDate: toInputDate(payment.valueDate),
       method: payment.method,
       accountId: payment.accountId,
       currency: payment.currency,
@@ -125,7 +130,7 @@ export default function PaymentsPage() {
   const handleSave = useCallback(async () => {
     const valid = await form.trigger();
     if (!valid) return;
-    const values = form.getValues();
+    const values = paymentFormSchema.parse(form.getValues());
 
     try {
       if (editingId) {
@@ -165,13 +170,13 @@ export default function PaymentsPage() {
 
   const handleReverse = useCallback((id: string) => {
     setReverseId(id);
-    setReverseDate(new Date());
+    setReverseDate(todayStr());
   }, []);
 
   const handleConfirmReverse = useCallback(async () => {
     if (!reverseId) return;
     try {
-      await reverseMutation.mutateAsync({ id: reverseId, reversalDate: reverseDate });
+      await reverseMutation.mutateAsync({ id: reverseId, reversalDate: new Date(reverseDate) });
       setReverseId(null);
     } catch (e) {
       setFormError(e instanceof Error ? e.message : 'فشل عكس الدفعة');
@@ -327,7 +332,7 @@ export default function PaymentsPage() {
 
       <ConfirmDialog open={!!reverseId} onOpenChange={() => setReverseId(null)} title="عكس الدفعة" description="سيتم إنشاء قيد عكسي وإلغاء التوزيعات على الفواتير." confirmLabel="عكس" variant="destructive" onConfirm={handleConfirmReverse} isLoading={reverseMutation.isPending}>
         <div className="space-y-2">
-          <TextField label="تاريخ العكس" type="date" value={reverseDate.toISOString().split('T')[0]} onChange={e => setReverseDate(new Date(e.target.value))} />
+          <TextField label="تاريخ العكس" type="date" value={reverseDate} onChange={e => setReverseDate(e.target.value)} />
         </div>
       </ConfirmDialog>
 

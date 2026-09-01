@@ -183,7 +183,12 @@ vi.mock('firebase/firestore', () => {
 
 vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
+vi.mock('../AccountingEventHandler', () => ({
+  accountingEventHandler: { emit: vi.fn() },
+}));
+
 const { SalesService } = await import('../SalesService');
+const { accountingEventHandler } = await import('../AccountingEventHandler');
 
 function getAuditLogs(): Record<string, unknown>[] {
   const col = mockStore.data[COLLECTIONS.AUDIT_LOGS];
@@ -199,6 +204,7 @@ describe('SalesService', () => {
     mockStore.docCounter = 0;
     mockStore.calls = [];
     vi.clearAllMocks();
+    vi.mocked(accountingEventHandler.emit).mockResolvedValue('entry-1');
     service = new SalesService();
   });
 
@@ -366,6 +372,59 @@ describe('SalesService', () => {
       expect(stockData.quantity).toBe(7);
       expect(stockData.reservedQuantity).toBe(0);
       expect(stockData.availableQuantity).toBe(7);
+    });
+
+    it('should post a SALES_DELIVERY accounting entry on successful completion', async () => {
+      const stockCol = COLLECTIONS.STOCK_LEVELS;
+      mockStore.data[stockCol] = {};
+      mockStore.data[stockCol]['sl-prod-1'] = {
+        productId: 'prod-1', warehouseId: 'wh-1', quantity: 10, availableQuantity: 10,
+        productName: 'Widget', productCode: 'W-001',
+      };
+
+      const delivery = await service.createDelivery({
+        salesOrderId: 'so-1',
+        customerId: 'cust-1',
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 3, unit: 'pcs', unitPrice: 100, totalPrice: 300 }],
+        deliveredBy: 'user-1',
+        warehouseId: 'wh-1',
+      });
+
+      await service.completeDelivery(delivery.id);
+
+      expect(accountingEventHandler.emit).toHaveBeenCalledTimes(1);
+      expect(accountingEventHandler.emit).toHaveBeenCalledWith(
+        expect.objectContaining({ eventType: 'SALES_DELIVERY', sourceDocumentId: delivery.id }),
+      );
+    });
+
+    it('should fail loudly (no delivery mutation) when accounting posting returns null', async () => {
+      const stockCol = COLLECTIONS.STOCK_LEVELS;
+      mockStore.data[stockCol] = {};
+      mockStore.data[stockCol]['sl-prod-1'] = {
+        productId: 'prod-1', warehouseId: 'wh-1', quantity: 10, availableQuantity: 10,
+        productName: 'Widget', productCode: 'W-001',
+      };
+
+      const delivery = await service.createDelivery({
+        salesOrderId: 'so-1',
+        customerId: 'cust-1',
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 3, unit: 'pcs', unitPrice: 100, totalPrice: 300 }],
+        deliveredBy: 'user-1',
+        warehouseId: 'wh-1',
+      });
+
+      vi.mocked(accountingEventHandler.emit).mockResolvedValue(null);
+
+      await expect(service.completeDelivery(delivery.id)).rejects.toThrow(
+        'Failed to post the accounting journal entry for this delivery.',
+      );
+
+      const updated = await service.deliveries.getById(delivery.id);
+      expect(updated!.status).toBe('pending');
+      const stockData = mockStore.data[stockCol]['sl-prod-1'];
+      expect(stockData.quantity).toBe(10);
+      expect(stockData.availableQuantity).toBe(10);
     });
   });
 

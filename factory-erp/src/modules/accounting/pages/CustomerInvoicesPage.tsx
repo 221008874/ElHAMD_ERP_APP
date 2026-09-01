@@ -20,13 +20,18 @@ import type { DetailField } from '../../../components/master-data/DetailsDrawer'
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
-import { registerNumber } from '../../../lib/formNumber';
+import { registerNumber, toInputDate } from '../../../lib/formNumber';
 import type { CustomerInvoiceStatus, CustomerInvoiceLine, CustomerInvoice } from '../../../types/firebase/customer_invoices';
+
+const dateString = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'أدخل تاريخاً صحيحاً')
+  .transform((s) => new Date(`${s}T00:00:00`));
 
 const invoiceFormSchema = z.object({
   customerId: z.string().min(1, 'العميل مطلوب'),
-  invoiceDate: z.date(),
-  dueDate: z.date(),
+  invoiceDate: dateString,
+  dueDate: dateString,
   currency: z.string().min(1),
   exchangeRate: z.number({ message: 'الرجاء إدخال سعر صرف صحيح' }).min(0),
   paymentTerms: z.string(),
@@ -49,12 +54,13 @@ const invoiceFormSchema = z.object({
   notes: z.string(),
 });
 
-type InvoiceFormData = z.infer<typeof invoiceFormSchema>;
+type InvoiceFormData = z.output<typeof invoiceFormSchema>;
+type InvoiceFormInput = z.input<typeof invoiceFormSchema>;
 
-const emptyDefaults: InvoiceFormData = {
+const emptyDefaults: InvoiceFormInput = {
   customerId: '',
-  invoiceDate: new Date(),
-  dueDate: new Date(Date.now() + 30 * 86400000),
+  invoiceDate: toInputDate(new Date()),
+  dueDate: toInputDate(new Date(Date.now() + 30 * 86400000)),
   currency: 'SAR',
   exchangeRate: 1,
   paymentTerms: 'Net 30',
@@ -91,7 +97,7 @@ export default function CustomerInvoicesPage() {
   const postMutation = usePostCustomerInvoice();
   const cancelMutation = useCancelCustomerInvoice();
 
-  const form = useForm<InvoiceFormData>({
+  const form = useForm<InvoiceFormInput, unknown, InvoiceFormData>({
     resolver: zodResolver(invoiceFormSchema),
     defaultValues: emptyDefaults,
   });
@@ -112,8 +118,8 @@ export default function CustomerInvoicesPage() {
     setFormError(null);
     form.reset({
       customerId: inv.customerId,
-      invoiceDate: inv.invoiceDate.toDate(),
-      dueDate: inv.dueDate.toDate(),
+      invoiceDate: toInputDate(inv.invoiceDate),
+      dueDate: toInputDate(inv.dueDate),
       currency: inv.currency,
       exchangeRate: inv.exchangeRate ?? 1,
       paymentTerms: inv.paymentTerms ?? '',
@@ -141,8 +147,7 @@ export default function CustomerInvoicesPage() {
   const handleSave = useCallback(async () => {
     setFormError(null);
     try {
-      const values = form.getValues();
-      invoiceFormSchema.parse(values);
+      const values = invoiceFormSchema.parse(form.getValues());
 
       const payload = {
         customerId: values.customerId,

@@ -1,11 +1,14 @@
 import { Permissions } from '../constants/permissions';
-import { where, Timestamp, doc } from 'firebase/firestore';
+import { where, Timestamp, doc, serverTimestamp } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { journalService } from './JournalService';
 import { COLLECTIONS } from '../constants/collections';
+import type { PurchaseOrder } from '../types/firebase/purchase_orders';
+import type { GoodsReceipt } from '../types/firebase/goods_receipts';
+import type { LineItem } from '../types/firebase/common';
 import type {
   SupplierInvoice,
   SupplierInvoiceCreate,
@@ -13,8 +16,13 @@ import type {
   SupplierInvoiceLine,
   SupplierInvoiceStatus,
   SupplierInvoiceListParams,
+  ApAgingBucket,
+  ThreeWayMatchResult,
+  MatchResult,
 } from '../types/firebase/supplier_invoices';
-import { accountingService, accountingSettingsService } from './AccountingService';
+import { accountingSettingsService } from './AccountingService';
+import { accountingEventHandler } from './AccountingEventHandler';
+import { AccountingPostingError } from '../types/errors';
 
 const DEFAULT_PRICE_TOLERANCE_PCT = 2; // 2%
 const DEFAULT_QTY_TOLERANCE_PCT = 5; // 5%
@@ -222,106 +230,239 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
     await this.updateWithAudit(id, payload, userId, userEmail);
   }
 
-  /** Perform three-way match: Invoice ↔ PO ↔ GR. */
-  // TODO: Implement with proper TransactionContext (runBusinessTransaction) for reads
-  // async matchInvoice(id: string, userId: string, userEmail: string): Promise<ThreeWayMatchResult> {
-  //   ...
-  // }
-
-  /** Post a matched invoice: creates journal entry Dr Inventory/Expense / Cr AP. */
-  async postInvoice(id: string, userId: string, userEmail: string): Promise<SupplierInvoice> {
+  /**
+   * Perform three-way match: Invoice ↔ PO ↔ GR.
+   *
+   * The matching model is defined entirely by the existing domain types
+   * (no new business rules invented here):
+   *
+   *   - Each invoice line is matched to the Purchase Order line and Goods
+   *     Receipt line with the same `productId` (via `purchaseOrderId` and
+   *     `goodsReceiptIds`).
+   *   - Quantity is compared against the GR (received) quantity using the
+   *     invoice's `matchTolerance.qtyTolerancePct` (default 5%).
+   *   - Price is compared against the PO (ordered) unit price using
+   *     `matchTolerance.priceTolerancePct` (default 2%).
+   *   - Per-line `matchResult` (from the `MatchResult` union):
+   *       matched        → qty and price agree within tolerance
+   *       qty_variance   → qty differs but within tolerance (acceptable)
+   *       price_variance → price differs but within tolerance (acceptable)
+   *       mismatch       → qty or price exceeds tolerance (blocks posting)
+   *       missing_gr     → no GR line for this product (blocks posting)
+   *       pending        → not evaluated (no PO / no GR reference)
+   *   - Overall `matchStatus`:
+   *       fully_matched → every line `matched`
+   *       partial_match → all lines acceptable, some within-tolerance variance
+   *       mismatch      → at least one line `mismatch` or `missing_gr`
+   *       pending       → nothing to compare (no PO or no GR)
+   *
+   * On success (fully_matched or partial_match) the invoice status becomes
+   * `matched`, making it eligible for `postInvoice`. On `mismatch` the
+   * invoice stays `draft` so it cannot be posted until corrected and re-matched.
+   * Matching is idempotent — re-matching an already-matched invoice recomputes
+   * the same result. A posted/paid/cancelled invoice cannot be matched.
+   */
+  async matchInvoice(id: string, _userId: string, userEmail: string): Promise<ThreeWayMatchResult> {
     const invoice = await this.getById(id);
     if (!invoice) throw new Error('Invoice not found');
+    if (invoice.status === 'posted' || invoice.status === 'partially_paid' || invoice.status === 'paid') {
+      throw new Error('This invoice has already been posted; it cannot be matched');
+    }
+    if (invoice.status === 'cancelled') {
+      throw new Error('This invoice has been cancelled; it cannot be matched');
+    }
+
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
+
+    // Pre-resolve the PO + GR line dictionaries before entering the
+    // transaction (document reads only; the match result is computed from the
+    // same snapshot that `getById` saw).
+    const po = invoice.purchaseOrderId
+      ? (await this._fetchPO(invoice.purchaseOrderId)) ?? undefined
+      : undefined;
+    const grs = (
+      await Promise.all((invoice.goodsReceiptIds ?? []).map((grId) => this._fetchGR(grId)))
+    ).filter((gr): gr is GoodsReceipt => gr !== null);
+
+    // Run the match computation atomically: both the returned result and the
+    // persisted line/status update are written inside one transaction.
+    return runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.SUPPLIER_INVOICES, id);
+        const snap = await ctx.get(ref);
+        const fresh = snap.data() as SupplierInvoice | undefined;
+        if (!fresh) throw new Error('Invoice not found');
+        if (fresh.status === 'posted' || fresh.status === 'partially_paid' || fresh.status === 'paid') {
+          throw new Error('This invoice has already been posted; it cannot be matched');
+        }
+        if (fresh.status === 'cancelled') {
+          throw new Error('This invoice has been cancelled; it cannot be matched');
+        }
+
+        const tolerance = fresh.matchTolerance ?? {
+          priceTolerancePct: DEFAULT_PRICE_TOLERANCE_PCT,
+          qtyTolerancePct: DEFAULT_QTY_TOLERANCE_PCT,
+        };
+
+        const result = computeThreeWayMatch(fresh, po, grs, tolerance, userEmail);
+
+        // Persist the per-line match outcome and overall match state. A truly
+        // mismatched invoice stays `draft`; a matched/partial invoice becomes
+        // `matched` so it can be posted.
+        const lines: SupplierInvoiceLine[] = fresh.lines.map((line, idx) => {
+          const lr = result.lineResults[idx];
+          if (!lr) return line;
+          return {
+            ...line,
+            matchResult: lr.matchResult,
+            varianceNotes: lr.notes,
+          };
+        });
+        const nextStatus: SupplierInvoiceStatus =
+          result.overallStatus === 'mismatch' || result.overallStatus === 'pending'
+            ? 'draft'
+            : 'matched';
+
+        ctx.update(ref, {
+          lines,
+          matchStatus: result.overallStatus,
+          status: nextStatus,
+          updatedAt: serverTimestamp(),
+        });
+
+        ctx.addAuditEntry('INVOICE_MATCHED', COLLECTIONS.SUPPLIER_INVOICES, id, {
+          invoiceNumber: fresh.invoiceNumber,
+          overallStatus: result.overallStatus,
+          totalPriceVariance: result.totalPriceVariance,
+          totalQtyVariance: result.totalQtyVariance,
+        });
+
+        return result;
+      },
+    });
+  }
+
+  private async _fetchPO(poId: string): Promise<PurchaseOrder | null> {
+    const { doc, getDoc } = await import('firebase/firestore');
+    const { db } = await import('../lib/firebase');
+    const snap = await getDoc(doc(db, COLLECTIONS.PURCHASE_ORDERS, poId));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return { id: poId, ...data } as PurchaseOrder;
+  }
+
+  private async _fetchGR(grId: string): Promise<GoodsReceipt | null> {
+    const { doc, getDoc } = await import('firebase/firestore');
+    const { db } = await import('../lib/firebase');
+    const snap = await getDoc(doc(db, COLLECTIONS.GOODS_RECEIPTS, grId));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return { id: grId, ...data } as GoodsReceipt;
+  }
+
+  /** Post a matched invoice: creates journal entry Dr Inventory/Expense / Cr AP atomically with linked GR accrual reversals. */
+  async postInvoice(id: string, _userId: string, _userEmail: string): Promise<SupplierInvoice> {
+    const invoice = await this.getById(id);
+    if (!invoice) throw new Error('Invoice not found');
+    if (invoice.status === 'posted' || invoice.status === 'partially_paid' || invoice.status === 'paid') {
+      throw new Error('This invoice has already been posted');
+    }
     if (invoice.status !== 'matched' && invoice.status !== 'draft') {
       throw new Error('Only matched invoices can be posted');
     }
 
     await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
 
-    // Resolve accounts
     const settings = await accountingSettingsService.getSettings();
     if (!settings?.autoPostEnabled) {
       throw new Error('Auto-posting is disabled. Enable in Accounting Settings or post journal entry manually.');
     }
 
-    const inventoryAccountId = settings.defaultInventoryAccountId;
-    const payablesAccountId = settings.defaultPayablesAccountId;
-
-    if (!inventoryAccountId || !payablesAccountId) {
-      throw new Error('Inventory and Accounts Payable accounts must be configured');
-    }
-
-    // Determine line accounts: inventory items → Inventory, others → Expense (COGS)
-    // For simplicity, all lines go to Inventory (can be refined per product type)
-    const invAcc = await accountingService.getById(inventoryAccountId);
-    const apAcc = await accountingService.getById(payablesAccountId);
-    if (!invAcc || !apAcc) throw new Error('Configured accounts not found');
-
-    /**
-     * Reverse the linked GR's purchase_receipt accrual (Dr Inventory / Cr AP)
-     * before booking the invoice. The GR event already booked the accrual at
-     * GR cost; without reversing it, posting the invoice would double-book
-     * Inventory and Accounts Payable. Net effect: inventory/AP reflect the
-     * invoice amount exactly once.
-     *
-     * The reversal uses the invoice date (the same date postEntry must accept
-     * as open), so it is posted only after the invoice entry posts successfully.
-     */
+    // Collect posted, unreversed GR accrual entries (read outside the transaction;
+    // the reversal itself happens atomically inside the transaction below).
     const grIds = [...new Set((invoice.goodsReceiptIds ?? []).filter(Boolean))];
+    const accruals: Array<{ id: string }> = [];
     for (const grId of grIds) {
-      const grEntries = await journalService.getEntriesBySource(grId);
-      for (const grEntry of grEntries) {
-        const accrual =
-          grEntry.status === 'posted' &&
-          grEntry.sourceDocumentType === 'purchase_receipt' &&
-          !grEntry.reversedByEntryId;
-        if (accrual) {
-          await journalService.reverseEntry(grEntry.id, invoice.invoiceDate.toDate());
+      const entries = await journalService.getEntriesBySource(grId);
+      for (const entry of entries) {
+        if (entry.status === 'posted' && entry.sourceDocumentType === 'purchase_receipt' && !entry.reversedByEntryId) {
+          accruals.push({ id: entry.id });
         }
       }
     }
 
-    const inventoryLines = invoice.lines.map((line) => ({
-      accountId: inventoryAccountId,
-      accountCode: invAcc.code,
-      accountName: invAcc.name,
-      debit: line.totalPrice + (line.taxAmount ?? 0),
-      credit: 0,
-      description: `${invoice.invoiceNumber} - ${line.productName} (${line.quantity} × ${line.unitPrice})`,
-    }));
+    const result = await runBusinessTransaction({
+      operation: async (ctx) => {
+        // Re-read the invoice inside the transaction so a concurrently-posted
+        // invoice is caught within the same atomic unit.
+        const ref = ctx.docRef(COLLECTIONS.SUPPLIER_INVOICES, id);
+        const snap = await ctx.get(ref);
+        const fresh = snap.data();
+        if (!fresh) throw new Error('Invoice not found');
+        if (fresh.status === 'posted' || fresh.status === 'partially_paid' || fresh.status === 'paid') {
+          throw new Error('This invoice has already been posted');
+        }
 
-    const apTotal = invoice.total;
-    const apLine = {
-      accountId: payablesAccountId,
-      accountCode: apAcc.code,
-      accountName: apAcc.name,
-      debit: 0,
-      credit: apTotal,
-      description: `Supplier Invoice ${invoice.invoiceNumber} - ${invoice.supplierName}`,
-    };
+        // Reverse linked GR accruals inside the same transaction as the invoice
+        // posting — if either fails the whole operation rolls back.
+        for (const accrual of accruals) {
+          await journalService.reverseEntry(accrual.id, invoice.invoiceDate.toDate());
+        }
 
-    const allLines = [...inventoryLines, apLine];
+        // Post the supplier-invoice journal (Dr Inventory / Cr AP) via the
+        // AccountingEventHandler — the single source of truth for posting logic.
+        const entryId = await accountingEventHandler.emit({
+          eventType: 'SUPPLIER_INVOICE',
+          sourceDocumentId: id,
+          sourceModule: 'procurement',
+          description: `Supplier Invoice ${invoice.invoiceNumber} - ${invoice.supplierName}`,
+          entryDate: invoice.invoiceDate.toDate(),
+          data: {
+            invoiceNumber: invoice.invoiceNumber,
+            invoiceId: id,
+            supplierId: invoice.supplierId,
+            supplierName: invoice.supplierName,
+            total: invoice.total,
+            lines: invoice.lines.map((line) => ({
+              productId: line.productId,
+              productName: line.productName,
+              quantity: line.quantity,
+              unitPrice: line.unitPrice,
+              totalPrice: line.totalPrice,
+              taxAmount: line.taxAmount ?? 0,
+            })),
+          },
+        });
+        if (!entryId) {
+          throw new AccountingPostingError(
+            'Failed to post the accounting journal entry for this invoice.',
+            'autoPostDisabledOrAccountMissing',
+          );
+        }
 
-    const entry = await journalService.createDraft({
-      entryDate: invoice.invoiceDate.toDate(),
-      sourceModule: 'procurement',
-      sourceDocumentId: invoice.id,
-      sourceDocumentType: 'supplier_invoice',
-      description: `Supplier Invoice ${invoice.invoiceNumber} - ${invoice.supplierName}`,
-      lines: allLines,
+        // Update invoice status inside the same transaction.
+        ctx.update(ref, {
+          status: 'posted' as SupplierInvoiceStatus,
+          postedEntryId: entryId,
+          updatedAt: serverTimestamp(),
+        });
+
+        ctx.addAuditEntry('INVOICE_POSTED', COLLECTIONS.SUPPLIER_INVOICES, id, {
+          invoiceNumber: invoice.invoiceNumber,
+          postedEntryId: entryId,
+        });
+
+        return { ...invoice, id, status: 'posted' as SupplierInvoiceStatus, postedEntryId: entryId };
+      },
+      audit: {
+        action: 'INVOICE_POSTED',
+        resource: COLLECTIONS.SUPPLIER_INVOICES,
+        resourceId: id,
+        metadata: { invoiceNumber: invoice.invoiceNumber, supplierId: invoice.supplierId },
+      },
     });
 
-    await journalService.postEntry(entry.id);
-
-    await this.updateWithAudit(id, {
-      status: 'posted' as SupplierInvoiceStatus,
-      postedEntryId: entry.id,
-      updatedAt: Timestamp.now(),
-    }, userId, userEmail);
-
-    const updatedInvoice = await this.getById(id);
-    if (!updatedInvoice) throw new Error('Invoice not found after update');
-    return { ...invoice, ...updatedInvoice, status: 'posted', postedEntryId: entry.id };
+    return result as SupplierInvoice;
   }
 
   /** Cancel an invoice (only draft or matched). */
@@ -377,23 +518,231 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
     return updatedInvoice;
   }
 
-  // /** Helper: get PO with items. */
-//   private async _getPOWithLines(poId: string): Promise<PurchaseOrder | null> {
-//     const { getDoc, doc } = await import('firebase/firestore');
-//     const { db } = await import('../lib/firebase');
-//     const snap = await getDoc(doc(db, 'purchase_orders', poId));
-//     if (!snap.exists()) return null;
-//     return snap.data() as PurchaseOrder;
-//   }
-//
-//   /** Helper: get GR with items. */
-//   private async _getGRWithLines(grId: string): Promise<GoodsReceipt | null> {
-//     const { getDoc, doc } = await import('firebase/firestore');
-//     const { db } = await import('../lib/firebase');
-//     const snap = await getDoc(doc(db, 'goods_receipts', grId));
-//     if (!snap.exists()) return null;
-//     return snap.data() as GoodsReceipt;
-//   }
+  /**
+   * Get AP Aging report.
+   *
+   * Mirrors AR aging: outstanding supplier-invoice balances (status
+   * `posted`/`partially_paid`) aged from the invoice due date against an
+   * as-of date. The `balance` field is the domain-canonical outstanding
+   * amount (invoice total minus valid allocations and credits, maintained
+   * by applyPayment / reversePayment), so no separate allocation walk is
+   * required.
+   */
+  async getApAging(asOfDate: Date = new Date()): Promise<ApAgingBucket[]> {
+    const allInvoices = await this.query({
+      constraints: [where('status', 'in', ['posted', 'partially_paid'])],
+      orderByField: 'dueDate',
+      orderDirection: 'asc',
+    });
+
+    const supplierBalances = new Map<string, ApAgingBucket>();
+
+    for (const invoice of allInvoices) {
+      if (invoice.balance <= 0.005) continue;
+
+      let bucket = supplierBalances.get(invoice.supplierId);
+      if (!bucket) {
+        bucket = {
+          supplierId: invoice.supplierId,
+          supplierName: invoice.supplierName,
+          current: 0,
+          days1_30: 0,
+          days31_60: 0,
+          days61_90: 0,
+          days90_plus: 0,
+          total: 0,
+        };
+        supplierBalances.set(invoice.supplierId, bucket);
+      }
+
+      const dueDate = invoice.dueDate.toDate();
+      const diffDays = Math.ceil((asOfDate.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));
+
+      if (diffDays <= 0) {
+        bucket.current += invoice.balance;
+      } else if (diffDays <= 30) {
+        bucket.days1_30 += invoice.balance;
+      } else if (diffDays <= 60) {
+        bucket.days31_60 += invoice.balance;
+      } else if (diffDays <= 90) {
+        bucket.days61_90 += invoice.balance;
+      } else {
+        bucket.days90_plus += invoice.balance;
+      }
+      bucket.total += invoice.balance;
+    }
+
+    return Array.from(supplierBalances.values()).sort((a, b) => b.total - a.total);
+  }
 }
 
 export const invoiceService = InvoiceService.getInstance();
+
+// ── Three-way match computation (pure, unit-testable) ─────────
+
+export interface MatchTolerances {
+  priceTolerancePct: number;
+  qtyTolerancePct: number;
+}
+
+/**
+ * Pure three-way match computation: Invoice ↔ PO ↔ GR.
+ *
+ * Uses only the fields defined by the domain types — no invented rules.
+ * See `matchInvoice` for the full description of the model.
+ *
+ * Per invoice line (matched by `productId`):
+ *   - `poQty`/`poPrice` come from the Purchase Order line.
+ *   - `grQty` comes from the sum of matching Goods Receipt lines.
+ * Returns a `ThreeWayMatchResult` whose per-line `matchResult` and overall
+ * `matchStatus` drive the persisted invoice state.
+ */
+export function computeThreeWayMatch(
+  invoice: SupplierInvoice,
+  po: PurchaseOrder | undefined,
+  grs: GoodsReceipt[],
+  tolerance: MatchTolerances,
+  matchedBy: string,
+  matchedAt = Timestamp.now(),
+): ThreeWayMatchResult {
+  const poItems = indexByProductId(po?.items ?? []);
+  const grQtyByProduct = new Map<string, number>();
+  for (const gr of grs) {
+    for (const item of gr.items) {
+      grQtyByProduct.set(item.productId, (grQtyByProduct.get(item.productId) ?? 0) + item.quantity);
+    }
+  }
+
+  let totalPriceVariance = 0;
+  let totalQtyVariance = 0;
+
+  const lineResults = invoice.lines.map((line) => {
+    const poItem = poItems.get(line.productId);
+    const grQty = grQtyByProduct.get(line.productId);
+
+    const poPrice = poItem?.unitPrice ?? line.unitPrice;
+    const poQty = poItem?.quantity ?? 0;
+
+    // No purchase order (or no PO line) for this product → cannot compare
+    // price; nothing grounded to match against.
+    if (!poItem || !po || !invoice.purchaseOrderId) {
+      return {
+        lineId: line.id,
+        productId: line.productId,
+        productCode: line.productCode,
+        productName: line.productName,
+        poQty,
+        grQty: grQty ?? 0,
+        invQty: line.quantity,
+        poPrice,
+        invPrice: line.unitPrice,
+        matchResult: 'pending' as MatchResult,
+        priceVariance: 0,
+        qtyVariance: 0,
+        notes: 'No purchase order line to compare against',
+      };
+    }
+
+    // No goods receipt for this product → not matched.
+    if (grQty === undefined) {
+      return {
+        lineId: line.id,
+        productId: line.productId,
+        productCode: line.productCode,
+        productName: line.productName,
+        poQty,
+        grQty: 0,
+        invQty: line.quantity,
+        poPrice,
+        invPrice: line.unitPrice,
+        matchResult: 'missing_gr' as MatchResult,
+        priceVariance: 0,
+        qtyVariance: line.quantity,
+        notes: 'No goods receipt found for this product',
+      };
+    }
+
+    // Quantity variance: invoice vs received (GR), within qty tolerance.
+    const qtyVar = line.quantity - grQty;
+    const qtyVarPct = grQty === 0 ? (line.quantity === 0 ? 0 : 1) : qtyVar / grQty;
+    const qtyInTolerance = Math.abs(qtyVarPct) <= tolerance.qtyTolerancePct / 100;
+
+    // Price variance: invoice vs ordered (PO), within price tolerance.
+    const priceVar = line.unitPrice - poPrice;
+    const priceVarPct = poPrice === 0 ? (line.unitPrice === 0 ? 0 : 1) : priceVar / poPrice;
+    const priceInTolerance = Math.abs(priceVarPct) <= tolerance.priceTolerancePct / 100;
+
+    let matchResult: MatchResult;
+    const notes: string[] = [];
+
+    if (!qtyInTolerance) {
+      matchResult = 'mismatch';
+      notes.push(`Quantity variance ${qtyVar} (${(qtyVarPct * 100).toFixed(2)}%) exceeds ${tolerance.qtyTolerancePct}% tolerance`);
+      totalQtyVariance += qtyVar;
+    } else if (qtyVar !== 0) {
+      matchResult = 'qty_variance';
+      notes.push(`Quantity variance ${qtyVar} within tolerance`);
+    } else {
+      matchResult = 'pending' as MatchResult;
+    }
+
+    if (!priceInTolerance) {
+      matchResult = 'mismatch';
+      notes.push(`Price variance ${priceVar} exceeds ${tolerance.priceTolerancePct}% tolerance`);
+      totalPriceVariance += priceVar;
+    } else if (priceVar !== 0) {
+      // A qty mismatch takes precedence for the label.
+      if (matchResult !== 'mismatch') matchResult = 'price_variance';
+      notes.push(`Price variance ${priceVar} within tolerance`);
+    } else if (matchResult === 'pending') {
+      matchResult = 'matched';
+    }
+
+    return {
+      lineId: line.id,
+      productId: line.productId,
+      productCode: line.productCode,
+      productName: line.productName,
+      poQty,
+      grQty,
+      invQty: line.quantity,
+      poPrice,
+      invPrice: line.unitPrice,
+      matchResult,
+      priceVariance: priceVar,
+      qtyVariance: qtyVar,
+      notes: notes.join('; '),
+    };
+  });
+
+  let overallStatus: ThreeWayMatchResult['overallStatus'];
+  if (lineResults.length === 0) {
+    overallStatus = 'pending';
+  } else if (lineResults.some((r) => r.matchResult === 'mismatch' || r.matchResult === 'missing_gr')) {
+    overallStatus = 'mismatch';
+  } else if (lineResults.some((r) => r.matchResult === 'pending')) {
+    overallStatus = 'pending';
+  } else if (lineResults.some((r) => r.matchResult === 'qty_variance' || r.matchResult === 'price_variance')) {
+    overallStatus = 'partial_match';
+  } else {
+    overallStatus = 'fully_matched';
+  }
+
+  return {
+    invoiceId: invoice.id,
+    purchaseOrderId: invoice.purchaseOrderId ?? '',
+    goodsReceiptIds: invoice.goodsReceiptIds ?? [],
+    overallStatus,
+    lineResults,
+    totalPriceVariance,
+    totalQtyVariance,
+    matchedAt,
+    matchedBy,
+  };
+}
+
+function indexByProductId(items: LineItem[]): Map<string, LineItem> {
+  const map = new Map<string, LineItem>();
+  for (const item of items) map.set(item.productId, item);
+  return map;
+}

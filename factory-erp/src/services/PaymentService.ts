@@ -2,7 +2,7 @@ import { Permissions } from '../constants/permissions';
 import { where, Timestamp, doc } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { AuthorizationService } from './AuthorizationService';
-import { runBusinessBatch } from './TransactionContext';
+import { runBusinessBatch, runBusinessTransaction } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { journalService } from './JournalService';
 import { accountingEventHandler } from './AccountingEventHandler';
@@ -18,6 +18,8 @@ import type {
   PaymentListParams,
   PaymentRun,
 } from '../types/firebase/payments';
+import type { SupplierInvoiceStatus } from '../types/firebase/supplier_invoices';
+import type { CustomerInvoiceStatus } from '../types/firebase/customer_invoices';
 import { accountingService, accountingSettingsService } from './AccountingService';
 
 export class PaymentService extends BaseEntityService<Payment> {
@@ -351,8 +353,8 @@ export class PaymentService extends BaseEntityService<Payment> {
   async reversePayment(
     id: string,
     reversalDate: Date,
-    userId: string,
-    userEmail: string
+    _userId: string,
+    _userEmail: string
   ): Promise<Payment> {
     const payment = await this.getById(id);
     if (!payment) throw new Error('Payment not found');
@@ -362,61 +364,71 @@ export class PaymentService extends BaseEntityService<Payment> {
     const perm = payment.direction === 'payable' ? Permissions.PROCUREMENT_WRITE : Permissions.SALES_WRITE;
     await AuthorizationService.requirePermission(perm);
 
-    if (payment.postedEntryId) {
-      await journalService.reverseEntry(payment.postedEntryId, reversalDate);
-    }
-
-    for (const alloc of payment.allocations) {
-      const invCollection = payment.direction === 'payable' ? COLLECTIONS.SUPPLIER_INVOICES : COLLECTIONS.CUSTOMER_INVOICES;
-      const { getDoc: getDocFn } = await import('firebase/firestore');
-      const invSnap = await getDocFn(doc(db, invCollection, alloc.invoiceId));
-      if (invSnap.exists()) {
-        const inv = invSnap.data() as { paidAmount: number; total: number };
-        const newPaidAmount = Math.max(0, inv.paidAmount - alloc.amountAllocated);
-        const newBalance = inv.total - newPaidAmount;
-        let newStatus: PaymentStatus;
-        if (newBalance <= 0.005) {
-          newStatus = 'paid' as PaymentStatus;
-        } else if (newPaidAmount > 0) {
-          newStatus = 'partially_paid' as PaymentStatus;
-        } else {
-          newStatus = 'posted' as PaymentStatus;
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        // Re-read the payment inside the transaction so a concurrently-reversed
+        // payment is caught within the same atomic unit.
+        const paymentRef = ctx.docRef(COLLECTIONS.PAYMENTS, id);
+        const paymentSnap = await ctx.get(paymentRef);
+        const freshPayment = paymentSnap.data() as Payment | undefined;
+        if (!freshPayment) throw new Error('Payment not found');
+        if (freshPayment.status !== 'posted') {
+          throw new Error('Only posted payments can be reversed');
         }
 
-        if (payment.direction === 'payable') {
-          await invoiceService.updateWithAudit(
-            alloc.invoiceId,
-            {
-              paidAmount: newPaidAmount,
-              balance: Math.max(0, newBalance),
-              status: newStatus,
-              updatedAt: Timestamp.now(),
-            },
-            userId,
-            userEmail
-          );
-        } else {
-          await customerInvoiceService.updateWithAudit(
-            alloc.invoiceId,
-            {
-              paidAmount: newPaidAmount,
-              balance: Math.max(0, newBalance),
-              status: newStatus,
-              updatedAt: Timestamp.now(),
-            },
-            userId,
-            userEmail
-          );
+        // Reverse the journal entry for this payment first (single reversal;
+        // reverseEntry guards against double-reversal).
+        if (payment.postedEntryId) {
+          await journalService.reverseEntry(payment.postedEntryId, reversalDate);
         }
-      }
-    }
 
-    await this.updateWithAudit(
-      id,
-      { status: 'reversed' as PaymentStatus, updatedAt: Timestamp.now() },
-      userId,
-      userEmail
-    );
+        // Recalculate each invoice's paid amount, balance, and status.
+        for (const alloc of payment.allocations) {
+          const invCollection = payment.direction === 'payable' ? COLLECTIONS.SUPPLIER_INVOICES : COLLECTIONS.CUSTOMER_INVOICES;
+          const invRef = ctx.docRef(invCollection, alloc.invoiceId);
+          const invSnap = await ctx.get(invRef);
+          if (!invSnap.exists()) continue;
+          const inv = invSnap.data() as { paidAmount: number; total: number };
+          const newPaidAmount = Math.max(0, inv.paidAmount - alloc.amountAllocated);
+          const newBalance = inv.total - newPaidAmount;
+          let newStatus: SupplierInvoiceStatus | CustomerInvoiceStatus;
+          if (newBalance <= 0.005) {
+            newStatus = 'paid';
+          } else if (newPaidAmount > 0) {
+            newStatus = 'partially_paid';
+          } else {
+            newStatus = 'posted';
+          }
+
+          ctx.update(invRef, {
+            paidAmount: newPaidAmount,
+            balance: Math.max(0, newBalance),
+            status: newStatus,
+            updatedAt: Timestamp.now(),
+          });
+        }
+
+        // Mark the payment as reversed inside the same transaction.
+        ctx.update(paymentRef, {
+          status: 'reversed' as PaymentStatus,
+          updatedAt: Timestamp.now(),
+        });
+
+        ctx.addAuditEntry('PAYMENT_REVERSED', COLLECTIONS.PAYMENTS, id, {
+          paymentNumber: payment.paymentNumber,
+          amount: payment.amount,
+          allocations: payment.allocations.length,
+        });
+
+        return { ...payment, status: 'reversed' as PaymentStatus };
+      },
+      audit: {
+        action: 'PAYMENT_REVERSED',
+        resource: COLLECTIONS.PAYMENTS,
+        resourceId: id,
+        metadata: { paymentNumber: payment.paymentNumber, amount: payment.amount },
+      },
+    });
 
     const updatedPayment = await this.getById(id);
     if (!updatedPayment) throw new Error('Payment not found after update');

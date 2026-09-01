@@ -1,8 +1,8 @@
 import { journalService } from './JournalService';
 import { accountingService } from './AccountingService';
-import { paymentService } from './PaymentService';
+import { invoiceService } from './InvoiceService';
 import { customerInvoiceService } from './CustomerInvoiceService';
-import type { Account } from '../types/firebase/accounts';
+import type { Account, AccountCategory } from '../types/firebase/accounts';
 import type {
   GeneralLedgerRow,
   TrialBalanceRow,
@@ -20,6 +20,26 @@ class AccountingReportService {
   static getInstance(): AccountingReportService {
     if (!AccountingReportService.instance) AccountingReportService.instance = new AccountingReportService();
     return AccountingReportService.instance;
+  }
+
+  /**
+   * Resolve the financial-statement category of an account. When an account
+   * carries explicit `category` metadata it wins; otherwise fall back to a
+   * sensible default derived from the fundamental `accountType` so that
+   * legacy / user-created accounts without metadata are still classified
+   * without relying on any account-code prefix convention.
+   */
+  private resolveCategory(acc: Account): AccountCategory {
+    if (acc.category) return acc.category;
+    switch (acc.accountType) {
+      case 'revenue': return 'revenue';
+      case 'equity': return 'equity';
+      case 'liability': return 'current_liability';
+      case 'expense': return 'operating_expense';
+      case 'asset':
+      default:
+        return acc.isInventory ? 'current_asset' : 'current_asset';
+    }
   }
 
   // ────────── General Ledger ──────────
@@ -111,12 +131,13 @@ class AccountingReportService {
     const accounts = await accountingService.getChart();
 
     const revenueAccounts = accounts.filter((a) => a.accountType === 'revenue' && a.allowPosting);
-    const cogsAccounts = accounts.filter((a) => a.code === '5100');
+    const cogsAccounts = accounts.filter((a) => this.resolveCategory(a) === 'cogs' && a.allowPosting);
     const operatingExpenseAccounts = accounts.filter(
-      (a) => a.accountType === 'expense' && a.allowPosting && !cogsAccounts.some((c) => c.id === a.id) && !['5800', '5900'].includes(a.code),
+      (a) => a.allowPosting
+        && this.resolveCategory(a) === 'operating_expense',
     );
-    const otherIncomeAccounts = accounts.filter((a) => a.code === '5800');
-    const otherExpenseAccounts = accounts.filter((a) => a.code === '5900');
+    const otherIncomeAccounts = accounts.filter((a) => this.resolveCategory(a) === 'other_income' && a.allowPosting);
+    const otherExpenseAccounts = accounts.filter((a) => this.resolveCategory(a) === 'other_expense' && a.allowPosting);
 
     const debitMap = new Map<string, number>();
     const creditMap = new Map<string, number>();
@@ -183,11 +204,11 @@ class AccountingReportService {
         amount: Math.round(((debitMap.get(a.id) ?? 0) - (creditMap.get(a.id) ?? 0)) * 100) / 100,
       })).filter((l) => Math.abs(l.amount) > 0.005);
 
-    const currentAssetAccounts = accounts.filter((a) => a.accountType === 'asset' && a.allowPosting && a.code.startsWith('11'));
-    const nonCurrentAssetAccounts = accounts.filter((a) => a.accountType === 'asset' && a.allowPosting && a.code.startsWith('12') && !a.code.startsWith('129'));
-    const accumDepAccounts = accounts.filter((a) => a.accountType === 'asset' && a.allowPosting && a.code.startsWith('129'));
-    const currentLiabAccounts = accounts.filter((a) => a.accountType === 'liability' && a.allowPosting && a.code.startsWith('21'));
-    const nonCurrentLiabAccounts = accounts.filter((a) => a.accountType === 'liability' && a.allowPosting && a.code.startsWith('22'));
+    const currentAssetAccounts = accounts.filter((a) => a.accountType === 'asset' && a.allowPosting && this.resolveCategory(a) === 'current_asset');
+    const nonCurrentAssetAccounts = accounts.filter((a) => a.accountType === 'asset' && a.allowPosting && this.resolveCategory(a) === 'non_current_asset');
+    const accumDepAccounts = accounts.filter((a) => a.accountType === 'asset' && a.allowPosting && this.resolveCategory(a) === 'accum_depreciation');
+    const currentLiabAccounts = accounts.filter((a) => a.accountType === 'liability' && a.allowPosting && this.resolveCategory(a) === 'current_liability');
+    const nonCurrentLiabAccounts = accounts.filter((a) => a.accountType === 'liability' && a.allowPosting && this.resolveCategory(a) === 'non_current_liability');
     const equityAccounts = accounts.filter((a) => a.accountType === 'equity' && a.allowPosting);
 
     const currentAssets = getNet(currentAssetAccounts);
@@ -241,19 +262,25 @@ class AccountingReportService {
       }
     }
 
-    // Cash received from operations: credit to revenue accounts (cash received) or debit to cash from AR
-    const operatingInflows = accounts
-      .filter((a) => a.allowPosting && (a.accountType === 'revenue' || a.code === '1130'))
+    // Cash received from operations: credits to revenue accounts (cash received)
+    // or credits to operating-current assets (e.g. accounts receivable).
+    const operatingInflowAccounts = accounts.filter(
+      (a) => a.allowPosting
+        && a.cashFlowCategory === 'operating'
+        && (a.accountType === 'revenue' || a.accountType === 'asset'),
+    );
+    const operatingInflows = operatingInflowAccounts
       .map((a) => ({ accountId: a.id, accountCode: a.code, accountName: a.name, amount: creditMap.get(a.id) ?? 0 }))
       .filter((l) => l.amount > 0.005);
 
+    // Cash paid for operations: debits to operating expense accounts.
     const operatingOutflows = accounts
-      .filter((a) => a.allowPosting && a.accountType === 'expense' && !['5800', '5900'].includes(a.code))
+      .filter((a) => a.allowPosting && a.cashFlowCategory === 'operating' && a.accountType === 'expense')
       .map((a) => ({ accountId: a.id, accountCode: a.code, accountName: a.name, amount: debitMap.get(a.id) ?? 0 }))
       .filter((l) => l.amount > 0.005);
 
-    // Investing: fixed asset accounts (1210-1230) debit = purchase, credit = sale
-    const investingAccounts = accounts.filter((a) => a.allowPosting && a.code.match(/^12[1-3]\d$/));
+    // Investing: capital-asset accounts classified as investing. debit = purchase, credit = sale
+    const investingAccounts = accounts.filter((a) => a.allowPosting && a.cashFlowCategory === 'investing');
     const investingInflows = investingAccounts
       .map((a) => ({ accountId: a.id, accountCode: a.code, accountName: a.name, amount: creditMap.get(a.id) ?? 0 }))
       .filter((l) => l.amount > 0.005);
@@ -261,8 +288,8 @@ class AccountingReportService {
       .map((a) => ({ accountId: a.id, accountCode: a.code, accountName: a.name, amount: debitMap.get(a.id) ?? 0 }))
       .filter((l) => l.amount > 0.005);
 
-    // Financing: liabilities (2210) credit = borrowing, debit = repayment; equity (3100) credit = investment
-    const financingAccounts = accounts.filter((a) => a.allowPosting && (a.code === '2210' || a.code === '3100'));
+    // Financing: liability/equity accounts classified as financing. credit = borrowing/investment, debit = repayment
+    const financingAccounts = accounts.filter((a) => a.allowPosting && a.cashFlowCategory === 'financing');
     const financingInflows = financingAccounts
       .map((a) => ({ accountId: a.id, accountCode: a.code, accountName: a.name, amount: creditMap.get(a.id) ?? 0 }))
       .filter((l) => l.amount > 0.005);
@@ -314,36 +341,23 @@ class AccountingReportService {
 
   // ────────── AP Aging ──────────
   async getApAging(asOfDate: Date = new Date()): Promise<ApAgingRow[]> {
-    const payments = await paymentService.listPayments({ direction: 'payable' });
-    const posted = payments.data.filter((p) => ['posted', 'cleared'].includes(p.status));
-
-    const agingMap = new Map<string, ApAgingRow>();
-    for (const p of posted) {
-      const unallocated = p.amount - p.totalAllocated;
-      if (unallocated <= 0.005) continue;
-
-      let row = agingMap.get(p.counterpartyId);
-      if (!row) {
-        row = { counterpartyId: p.counterpartyId, counterpartyName: p.counterpartyName, current: 0, days1_30: 0, days31_60: 0, days61_90: 0, days90_plus: 0, total: 0 };
-        agingMap.set(p.counterpartyId, row);
-      }
-
-      const diffDays = Math.ceil((asOfDate.getTime() - p.paymentDate.toDate().getTime()) / (1000 * 60 * 60 * 24));
-      if (diffDays <= 0) row.current += unallocated;
-      else if (diffDays <= 30) row.days1_30 += unallocated;
-      else if (diffDays <= 60) row.days31_60 += unallocated;
-      else if (diffDays <= 90) row.days61_90 += unallocated;
-      else row.days90_plus += unallocated;
-      row.total += unallocated;
-    }
-
-    return Array.from(agingMap.values()).sort((a, b) => b.total - a.total);
+    const buckets = await invoiceService.getApAging(asOfDate);
+    return buckets.map((b) => ({
+      counterpartyId: b.supplierId,
+      counterpartyName: b.supplierName,
+      current: b.current,
+      days1_30: b.days1_30,
+      days31_60: b.days31_60,
+      days61_90: b.days61_90,
+      days90_plus: b.days90_plus,
+      total: b.total,
+    }));
   }
 
   // ────────── Inventory Valuation ──────────
   async getInventoryValuation(): Promise<InventoryValuationRow[]> {
     const accounts = await accountingService.getChart();
-    const inventoryAccounts = accounts.filter((a) => a.allowPosting && a.code.startsWith('114'));
+    const inventoryAccounts = accounts.filter((a) => a.allowPosting && a.isInventory === true);
 
     const entries = await journalService.getPostedEntries();
     const debitMap = new Map<string, number>();

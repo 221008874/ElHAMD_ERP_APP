@@ -39,11 +39,9 @@ export function useCreateInvoice() {
 
 export function useMatchInvoice() {
   const qc = useQueryClient();
+  const actor = useActor();
   return useMutation({
-    mutationFn: async (_id: string) => {
-      // matchInvoice not yet implemented (needs runBusinessTransaction)
-      throw new Error('Three-way matching not yet available');
-    },
+    mutationFn: (id: string) => invoiceService.matchInvoice(id, actor.userId, actor.userEmail),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['supplierInvoices'] });
     },

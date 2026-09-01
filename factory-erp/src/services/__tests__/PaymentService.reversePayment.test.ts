@@ -1,0 +1,311 @@
+/**
+ * PaymentService.reversePayment type-safety + atomicity tests.
+ *
+ * Verifies that reversing a posted payment:
+ *   - recalculates each invoice's paidAmount / balance / status with the
+ *     correct INVOICE status type (no PaymentStatus mis-typing),
+ *   - marks the payment as 'reversed' (a valid PaymentStatus),
+ *   - reverses the payment's journal entry exactly once,
+ *   - rejects a repeated reversal,
+ *   - performs all writes atomically inside a single transaction.
+ */
+import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { COLLECTIONS } from '../../constants/collections';
+
+const mockStore = vi.hoisted(() => ({
+  data: {} as Record<string, Record<string, Record<string, unknown>>>,
+  docCounter: 0,
+}));
+
+const mockTimestamp = new Date('2026-06-21T00:00:00Z');
+
+const mockAuthCtx = vi.hoisted(() => ({
+  userId: 'user-1',
+  userEmail: 'user@test.com',
+  roleId: 'admin',
+  permissions: ['procurement:write', 'sales:write'] as any,
+}));
+
+// ── Firebase mock (supports runTransaction + writeBatch) ──
+vi.mock('firebase/firestore', () => {
+  function genId() {
+    mockStore.docCounter++;
+    return `mock-${mockStore.docCounter}`;
+  }
+
+  return {
+    collection: (_db: unknown, name: string) => {
+      if (!mockStore.data[name]) mockStore.data[name] = {};
+      return { id: name, col: name, collectionName: name };
+    },
+    doc: vi.fn((first: unknown, second?: string, third?: string) => {
+      if (second === undefined) {
+        const ref = first as { collectionName?: string; id: string };
+        return { col: ref.collectionName ?? ref.id, id: genId() };
+      }
+      if (third === undefined) return { col: second, id: genId() };
+      return { col: second, id: third };
+    }),
+    getDoc: vi.fn(async (ref: { col: string; id: string }) => {
+      const docData = mockStore.data[ref.col]?.[ref.id];
+      if (!docData) return { id: ref.id, exists: () => false, data: () => undefined };
+      return { id: ref.id, exists: () => true, data: () => ({ ...docData }) };
+    }),
+    getDocs: vi.fn(async (q: unknown) => {
+      const qObj = q as Record<string, unknown>;
+      const colName = (qObj.col as string) || (qObj.collectionName as string);
+      const colData = mockStore.data[colName];
+      if (!colData) return { docs: [], size: 0 };
+      const entries = Object.entries(colData);
+      return {
+        docs: entries.map(([id, d]) => {
+          const { id: _id, ...rest } = d;
+          return { id, data: () => rest };
+        }),
+        size: entries.length,
+      };
+    }),
+    addDoc: vi.fn(async (colRef: { id: string }, data: Record<string, unknown>) => {
+      const id = genId();
+      if (!mockStore.data[colRef.id]) mockStore.data[colRef.id] = {};
+      mockStore.data[colRef.id]![id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
+      return { id, col: colRef.id };
+    }),
+    updateDoc: vi.fn(async (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+      if (mockStore.data[ref.col]?.[ref.id]) {
+        mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp };
+      }
+    }),
+    deleteDoc: vi.fn(async () => {}),
+    setDoc: vi.fn(async (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+      if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {};
+      mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
+    }),
+    query: vi.fn((colRef: { id: string }, ..._constraints: unknown[]) => {
+      return { col: colRef.id, collectionName: colRef.id, constraints: [] };
+    }),
+    where: vi.fn(() => ({})),
+    orderBy: vi.fn(() => ({})),
+    limit: vi.fn(() => ({})),
+    startAfter: vi.fn(() => ({})),
+    serverTimestamp: vi.fn(() => mockTimestamp),
+    Timestamp: {
+      now: vi.fn(() => mockTimestamp),
+      fromDate: vi.fn((date: Date) => ({ toDate: () => date, valueOf: () => date.getTime() })),
+    },
+    writeBatch: vi.fn(() => {
+      const ops: (() => void)[] = [];
+      return {
+        set: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          ops.push(() => {
+            if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {};
+            mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
+          });
+        },
+        update: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          ops.push(() => {
+            if (mockStore.data[ref.col]?.[ref.id]) {
+              mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp };
+            }
+          });
+        },
+        delete: (ref: { col: string; id: string }) => {
+          ops.push(() => { delete mockStore.data[ref.col]?.[ref.id]; });
+        },
+        commit: async () => { ops.forEach((op) => op()); },
+      };
+    }),
+    runTransaction: vi.fn(async (_db: unknown, fn: (tx: Record<string, unknown>) => Promise<unknown>) => {
+      const txOps: (() => void)[] = [];
+      const transaction = {
+        set: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          txOps.push(() => {
+            if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {};
+            mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
+          });
+        },
+        update: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          txOps.push(() => {
+            if (mockStore.data[ref.col]?.[ref.id]) {
+              mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp };
+            }
+          });
+        },
+        get: vi.fn(async (ref: { col: string; id: string }) => {
+          const docData = mockStore.data[ref.col]?.[ref.id];
+          if (!docData) return { id: ref.id, exists: () => false, data: () => undefined };
+          return { id: ref.id, exists: () => true, data: () => ({ ...docData }) };
+        }),
+      };
+      const result = await fn(transaction);
+      txOps.forEach((op) => op());
+      return result;
+    }),
+  };
+});
+
+vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
+
+vi.mock('../AuthorizationService', () => ({
+  AuthorizationService: {
+    requirePermission: vi.fn().mockResolvedValue(mockAuthCtx),
+    resolveAuthContext: vi.fn().mockResolvedValue(mockAuthCtx),
+  },
+}));
+
+// ── Imports (after mocks) ──────────────────────────────────
+const { journalService } = await import('../JournalService');
+const { PaymentService } = await import('../PaymentService');
+
+function paymentRef(): { col: string; id: string } {
+  return { col: COLLECTIONS.PAYMENTS, id: 'py-1' };
+}
+
+function seedPayment(overrides: Record<string, unknown> = {}) {
+  if (!mockStore.data[COLLECTIONS.PAYMENTS]) mockStore.data[COLLECTIONS.PAYMENTS] = {};
+  mockStore.data[COLLECTIONS.PAYMENTS]['py-1'] = {
+    id: 'py-1', paymentNumber: 'PY-0001', status: 'posted',
+    direction: 'payable', counterpartyId: 'sup-1', counterpartyName: 'Supplier',
+    counterpartyType: 'supplier', paymentDate: mockTimestamp,
+    method: 'bank_transfer', accountId: 'acc-cash', accountCode: 'CASH', accountName: 'Cash',
+    currency: 'EGP', exchangeRate: 1, amount: 0, baseAmount: 0,
+    allocations: [], totalAllocated: 0, unallocatedAmount: 0,
+    postedEntryId: 'JE-1',
+    createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    ...overrides,
+  };
+}
+
+function seedInvoice(
+  col: string,
+  id: string,
+  data: { total: number; paidAmount: number; status: string },
+) {
+  if (!mockStore.data[col]) mockStore.data[col] = {};
+  mockStore.data[col][id] = {
+    id, invoiceNumber: 'INV-1', total: data.total,
+    paidAmount: data.paidAmount, balance: Math.max(0, data.total - data.paidAmount),
+    status: data.status,
+    createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
+}
+
+function getInvoice(col: string, id: string): Record<string, unknown> {
+  return mockStore.data[col]![id]!;
+}
+
+function getPayment(): Record<string, unknown> {
+  return mockStore.data[COLLECTIONS.PAYMENTS]!['py-1']!;
+}
+
+const reversalDate = new Date('2026-06-22T00:00:00Z');
+
+describe('PaymentService.reversePayment — status types + atomic reversal', () => {
+  let service: PaymentService;
+  let reverseEntrySpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    mockStore.data = {};
+    mockStore.docCounter = 0;
+    vi.clearAllMocks();
+    reverseEntrySpy = vi.spyOn(journalService, 'reverseEntry').mockResolvedValue({ id: 'REV-1' } as never);
+    service = PaymentService.getInstance();
+  });
+
+  it('reverse fully allocated payment: invoice reverts to posted, payment reversed, journal reversed once', async () => {
+    // Payment fully covered invoice #1 (total 100, all paid by this payment).
+    seedPayment({
+      amount: 100, baseAmount: 100, totalAllocated: 100,
+      allocations: [{ invoiceId: 'inv-1', invoiceNumber: 'INV-1', amountAllocated: 100 }],
+    });
+    seedInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1', { total: 100, paidAmount: 100, status: 'paid' });
+
+    const result = await service.reversePayment('py-1', reversalDate, 'user-1', 'user@test.com');
+
+    // Payment is reversed.
+    expect(result.status).toBe('reversed');
+    expect(getPayment().status).toBe('reversed');
+
+    // Invoice paid amount / balance / status recalculated.
+    const inv = getInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1');
+    expect(inv.paidAmount).toBe(0);
+    expect(inv.balance).toBe(100);
+    expect(inv.status).toBe('posted');
+
+    // Journal reversed exactly once.
+    expect(reverseEntrySpy).toHaveBeenCalledTimes(1);
+    expect(reverseEntrySpy).toHaveBeenCalledWith('JE-1', reversalDate);
+  });
+
+  it('reverse partially allocated payment: invoice remains partially_paid', async () => {
+    // Invoice had two payments: 80 total paid, this payment covers 30 of it.
+    seedPayment({
+      amount: 30, baseAmount: 30, totalAllocated: 30,
+      allocations: [{ invoiceId: 'inv-1', invoiceNumber: 'INV-1', amountAllocated: 30 }],
+    });
+    seedInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1', { total: 100, paidAmount: 80, status: 'partially_paid' });
+
+    await service.reversePayment('py-1', reversalDate, 'user-1', 'user@test.com');
+
+    expect(getPayment().status).toBe('reversed');
+
+    const inv = getInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1');
+    expect(inv.paidAmount).toBe(50);
+    expect(inv.balance).toBe(50);
+    expect(inv.status).toBe('partially_paid');
+
+    expect(reverseEntrySpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('recalculates a fully-paid receivable back to paid when a prior payment remains', async () => {
+    // Customer invoice total 100, fully paid via multiple payments; reversing
+    // the smaller payment (30) leaves paidAmount 70 -> still fully covered? no,
+    // 70 < 100 so partially_paid. Use a case that lands on 'paid'.
+    seedPayment({
+      direction: 'receivable',
+      amount: 5, baseAmount: 5, totalAllocated: 5,
+      counterpartyType: 'customer',
+      allocations: [{ invoiceId: 'cinv-1', invoiceNumber: 'CINV-1', amountAllocated: 5 }],
+    });
+    // total 100, overpaid to 105 so balance is 0 (status 'paid'). Reversing 5
+    // leaves paidAmount 100 -> newBalance 0 -> status 'paid'.
+    seedInvoice(COLLECTIONS.CUSTOMER_INVOICES, 'cinv-1', { total: 100, paidAmount: 105, status: 'paid' });
+
+    await service.reversePayment('py-1', reversalDate, 'user-1', 'user@test.com');
+
+    const inv = getInvoice(COLLECTIONS.CUSTOMER_INVOICES, 'cinv-1');
+    expect(inv.paidAmount).toBe(100);
+    expect(inv.status).toBe('paid');
+    expect(getPayment().status).toBe('reversed');
+  });
+
+  it('rejects a repeated reversal (journal reversed only once)', async () => {
+    seedPayment({
+      amount: 100, baseAmount: 100, totalAllocated: 100,
+      allocations: [{ invoiceId: 'inv-1', invoiceNumber: 'INV-1', amountAllocated: 100 }],
+    });
+    seedInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1', { total: 100, paidAmount: 100, status: 'paid' });
+
+    await service.reversePayment('py-1', reversalDate, 'user-1', 'user@test.com');
+    expect(getPayment().status).toBe('reversed');
+
+    await expect(
+      service.reversePayment('py-1', reversalDate, 'user-1', 'user@test.com'),
+    ).rejects.toThrow('Only posted payments can be reversed');
+
+    // The journal was reversed exactly once across both calls.
+    expect(reverseEntrySpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects reversing a non-posted payment without touching anything', async () => {
+    seedPayment({ status: 'draft' });
+    seedInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1', { total: 100, paidAmount: 100, status: 'paid' });
+
+    await expect(
+      service.reversePayment('py-1', reversalDate, 'user-1', 'user@test.com'),
+    ).rejects.toThrow('Only posted payments can be reversed');
+
+    expect(reverseEntrySpy).not.toHaveBeenCalled();
+    expect(getPayment().status).toBe('draft');
+  });
+});

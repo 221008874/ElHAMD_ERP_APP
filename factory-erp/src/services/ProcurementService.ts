@@ -6,6 +6,7 @@ import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { InventoryTransactionService } from './InventoryTransactionService';
 import { accountingEventHandler } from './AccountingEventHandler';
+import { AccountingPostingError } from '../types/errors';
 import type { Supplier } from '../types/firebase/suppliers';
 import { COLLECTIONS } from '../constants/collections';
 import { Permissions } from '../constants/permissions';
@@ -533,6 +534,39 @@ export class ProcurementService {
       receivedByProduct.set(item.productId, (receivedByProduct.get(item.productId) ?? 0) + item.quantity);
     }
 
+    // Post the accounting entry BEFORE committing the business transaction so a
+    // failed/missing posting (auto-posting disabled, account unconfigured,
+    // closed period) aborts the goods receipt instead of posting it silently
+    // without a journal entry.
+    const entryId = await accountingEventHandler.emit({
+      eventType: 'PURCHASE_RECEIPT',
+      sourceDocumentId: id,
+      sourceModule: 'procurement',
+      description: `Goods Receipt ${gr.grNumber} - ${supplier.name}`,
+      entryDate: new Date(),
+      data: {
+        grNumber: gr.grNumber,
+        grId: id,
+        warehouseId: gr.warehouseId,
+        supplierId: po.supplierId,
+        supplierName: supplier.name,
+        items: gr.items.map((item) => ({
+          productId: item.productId,
+          productCode: item.productCode,
+          productName: item.productName,
+          quantity: item.quantity,
+          unitCost: item.unitPrice,
+          totalCost: item.totalPrice,
+        })),
+      },
+    });
+    if (!entryId) {
+      throw new AccountingPostingError(
+        'Failed to post the accounting journal entry for this goods receipt.',
+        'autoPostDisabledOrAccountMissing',
+      );
+    }
+
     await runBusinessTransaction({
       operation: async (ctx) => {
         // Re-read inside the transaction to prevent posting against a
@@ -589,30 +623,6 @@ export class ProcurementService {
           items: gr.items,
           inventoryUpdated: true,
         },
-      },
-    });
-
-    // Emit accounting event (accounting handler resolves accounts from settings)
-    await accountingEventHandler.emit({
-      eventType: 'PURCHASE_RECEIPT',
-      sourceDocumentId: id,
-      sourceModule: 'procurement',
-      description: `Goods Receipt ${gr.grNumber} - ${supplier.name}`,
-      entryDate: new Date(),
-      data: {
-        grNumber: gr.grNumber,
-        grId: id,
-        warehouseId: gr.warehouseId,
-        supplierId: po.supplierId,
-        supplierName: supplier.name,
-        items: gr.items.map((item) => ({
-          productId: item.productId,
-          productCode: item.productCode,
-          productName: item.productName,
-          quantity: item.quantity,
-          unitCost: item.unitPrice,
-          totalCost: item.totalPrice,
-        })),
       },
     });
   }

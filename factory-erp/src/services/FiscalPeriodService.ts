@@ -4,7 +4,7 @@ import { BaseEntityService } from './BaseEntityService';
 import { AuthorizationService } from './AuthorizationService';
 import { documentNumberService } from './DocumentNumberService';
 import { journalService } from './JournalService';
-import { accountingSettingsService } from './AccountingService';
+import { accountingService, accountingSettingsService } from './AccountingService';
 import { COLLECTIONS } from '../constants/collections';
 import type {
   FiscalPeriod,
@@ -123,7 +123,7 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
    * 2. Lock all accounts — period status → 'closed'
    *
    * The closing entry sums all revenue and expense account balances for the period
-   * and transfers the net to the Retained Earnings account (3200).
+   * and transfers the net to the configured Retained Earnings account.
    */
   async closePeriod(id: string, userId: string, _userEmail: string): Promise<string> {
     await AuthorizationService.requirePermission(Permissions.ACCOUNTING_POST);
@@ -132,9 +132,26 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
     if (!period) throw new Error('الفترة المحاسبية غير موجودة');
     if (period.status !== 'open') throw new Error('يمكن إغلاق الفترات المفتوحة فقط');
 
-    // Fetch accounting settings to resolve the real retained-earnings account ID
+    // Fetch accounting settings to resolve the configured retained-earnings account
     const settings = await accountingSettingsService.getSettings();
-    const retainedEarningsAccountId = settings?.defaultRetainedEarningsAccountId ?? '';
+    const retainedEarningsAccountId = settings?.defaultRetainedEarningsAccountId?.trim() ?? '';
+
+    if (!retainedEarningsAccountId) {
+      throw new Error('لم يتم تحديد حساب الأرباح المحتجزة في إعدادات المحاسبة');
+    }
+
+    // Resolve the actual account document so the closing entry carries the
+    // configured account's real id/code/name instead of a hardcoded value.
+    const retainedEarningsAccount = await accountingService.getById(retainedEarningsAccountId);
+    if (!retainedEarningsAccount) {
+      throw new Error('حساب الأرباح المحتجزة المحدد غير موجود في شجرة الحسابات');
+    }
+    if (retainedEarningsAccount.isGroup || !retainedEarningsAccount.allowPosting) {
+      throw new Error('حساب الأرباح المحتجزة يجب أن يكون حساب ترحيل وليس حساب مجموعة');
+    }
+    if (!retainedEarningsAccount.isActive) {
+      throw new Error('حساب الأرباح المحتجزة غير نشط');
+    }
 
     // Gather all posted journal entries for this period
     const from = (period.startDate as Timestamp).toDate();
@@ -204,9 +221,9 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
     if (netIncome > 0) {
       closingLines.push({
         id: `close-${lineIdx}`,
-        accountId: retainedEarningsAccountId,
-        accountCode: '3200',
-        accountName: 'الأرباح المحتجزة',
+        accountId: retainedEarningsAccount.id,
+        accountCode: retainedEarningsAccount.code,
+        accountName: retainedEarningsAccount.name,
         debit: 0,
         credit: netIncome,
         description: 'تحويل صافي الدخل',
@@ -214,9 +231,9 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
     } else if (netIncome < 0) {
       closingLines.push({
         id: `close-${lineIdx}`,
-        accountId: retainedEarningsAccountId,
-        accountCode: '3200',
-        accountName: 'الأرباح المحتجزة',
+        accountId: retainedEarningsAccount.id,
+        accountCode: retainedEarningsAccount.code,
+        accountName: retainedEarningsAccount.name,
         debit: Math.abs(netIncome),
         credit: 0,
         description: 'تحويل الخسارة الصافية',

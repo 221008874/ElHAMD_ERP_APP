@@ -8,11 +8,16 @@ export const paymentAllocationSchema = z.object({
   amountAllocated: z.number({ message: 'الرجاء إدخال مبلغ تخصيص صحيح' }).min(0.01, 'المبلغ المخصص يجب أن يكون أكبر من صفر'),
 });
 
+const dateString = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'أدخل تاريخاً صحيحاً')
+  .transform((s) => new Date(`${s}T00:00:00`));
+
 export const paymentFormSchema = z.object({
   direction: z.enum(['payable', 'receivable']),
   counterpartyId: z.string().min(1, 'الطرف المقابل مطلوب'),
-  paymentDate: z.date({ error: 'تاريخ الدفعة مطلوب' }),
-  valueDate: z.date().optional(),
+  paymentDate: dateString,
+  valueDate: dateString.optional(),
   method: z.enum(['cash', 'bank_transfer', 'check', 'credit_card', 'online', 'other']),
   accountId: z.string().min(1, 'الحساب مطلوب'),
   currency: z.string().min(3, 'العملة مطلوبة').max(5),
@@ -24,3 +29,4 @@ export const paymentFormSchema = z.object({
 });
 
 export type PaymentFormData = z.infer<typeof paymentFormSchema>;
+export type PaymentFormInput = z.input<typeof paymentFormSchema>;

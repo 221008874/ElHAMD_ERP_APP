@@ -13,4 +13,4 @@ export const ACCOUNTING_SUB_TABS: { key: AccountingSubTab; label: string }[] = [
 
 export function today() { return new Date(); }
 export function startOfYear() { return new Date(today().getFullYear(), 0, 1); }
-export function toInputDate(d: Date) { return d.toISOString().slice(0, 10); }
+export function toInputDate(d: Date) { return d && !Number.isNaN(d.getTime()) ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : ''; }

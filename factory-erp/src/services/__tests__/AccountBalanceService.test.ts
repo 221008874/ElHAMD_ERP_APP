@@ -140,6 +140,42 @@ vi.mock('firebase/firestore', () => {
 
 const { AccountBalanceService } = await import('../AccountBalanceService');
 
+// A fake TransactionContext that reads/writes the in-memory firestore mock.
+// This mirrors the TransactionalContextImpl used by runBusinessTransaction
+// (ctx.get reads the store; ctx.set/ctx.update write to it immediately in
+// memory), so upsertBalances' transaction-context-only path is exercised.
+function makeCtx() {
+  return {
+    userId: 'user-1',
+    userEmail: 'user@test.com',
+    get: async (ref: { col: string; id: string }) => {
+      const docData = mockStore.data[ref.col]?.[ref.id] as
+        | Record<string, unknown>
+        | undefined;
+      if (!docData) return { id: ref.id, exists: () => false, data: () => undefined };
+      return { id: ref.id, exists: () => true, data: () => ({ ...docData }) };
+    },
+    set: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+      if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {};
+      mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
+    },
+    update: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+      if (mockStore.data[ref.col]?.[ref.id]) {
+        mockStore.data[ref.col]![ref.id] = {
+          ...mockStore.data[ref.col]![ref.id],
+          ...data,
+          updatedAt: mockTimestamp,
+        };
+      }
+    },
+    query: async () => ({ docs: [], size: 0 }),
+    delete: () => {},
+    docRef: () => ({ col: '', id: '' }),
+    collectionRef: () => ({ id: '', col: '', collectionName: '' }),
+    addAuditEntry: () => {},
+  } as any;
+}
+
 function seedBalance(id: string, overrides: Record<string, unknown> = {}) {
   const col = COLLECTIONS.ACCOUNT_BALANCES;
   if (!mockStore.data[col]) mockStore.data[col] = {};
@@ -187,7 +223,8 @@ describe('AccountBalanceService', () => {
           { accountId: 'acc-1', accountCode: '1110', accountName: 'النقدية', debit: 5000, credit: 0, id: 'l1' } as any,
           { accountId: 'acc-2', accountCode: '4100', accountName: 'إيرادات المبيعات', debit: 0, credit: 5000, id: 'l2' } as any,
         ],
-        accounts as any
+        accounts as any,
+        makeCtx(),
       );
 
       const balances = await service.getByPeriod('period-1');
@@ -213,7 +250,8 @@ describe('AccountBalanceService', () => {
           { accountId: 'acc-1', accountCode: '1110', accountName: 'النقدية', debit: 1000, credit: 0, id: 'l1' } as any,
           { accountId: 'acc-1', accountCode: '1110', accountName: 'النقدية', debit: 2000, credit: 0, id: 'l2' } as any,
         ],
-        accounts as any
+        accounts as any,
+        makeCtx(),
       );
 
       const balances = await service.getByPeriod('period-1');
@@ -237,13 +275,67 @@ describe('AccountBalanceService', () => {
         [
           { accountId: 'acc-1', accountCode: '1110', accountName: 'النقدية', debit: 500, credit: 0, id: 'l1' } as any,
         ],
-        accounts as any
+        accounts as any,
+        makeCtx(),
       );
 
       const updated = await service.getById('acc-1_period-1');
       expect(updated!.periodDebit).toBe(1500);
       expect(updated!.closingDebit).toBe(1500);
       expect(updated!.netBalance).toBe(1500);
+    });
+
+    it('should accumulate deltas across sequential posts (no lost updates in the transactional path)', async () => {
+      const accounts = [{ id: 'acc-1', code: '1110', name: 'النقدية' }];
+
+      // First post: 1000 debit
+      await service.upsertBalances(
+        'period-1',
+        [{ accountId: 'acc-1', accountCode: '1110', accountName: 'النقدية', debit: 1000, credit: 0, id: 'l1' } as any],
+        accounts as any,
+        makeCtx(),
+      );
+      // Second post: 400 credit — reads the committed balance via ctx.get and
+      // accumulates, rather than overwriting from a stale snapshot.
+      await service.upsertBalances(
+        'period-1',
+        [{ accountId: 'acc-1', accountCode: '1110', accountName: 'النقدية', debit: 0, credit: 400, id: 'l2' } as any],
+        accounts as any,
+        makeCtx(),
+      );
+
+      const balance = await service.getByAccountAndPeriod('acc-1', 'period-1');
+      expect(balance!.periodDebit).toBe(1000);
+      expect(balance!.periodCredit).toBe(400);
+      expect(balance!.netBalance).toBe(600);
+      expect(balance!.balanceSide).toBe('debit');
+    });
+
+    it('should read the balance via the transaction context (ctx.get), not the standalone path', async () => {
+      const ctx = makeCtx();
+      const getSpy = vi.spyOn(ctx, 'get');
+      const accounts = [{ id: 'acc-1', code: '1110', name: 'النقدية' }];
+      seedBalance('acc-1_period-1', {
+        periodDebit: 1000,
+        periodCredit: 0,
+        closingDebit: 1000,
+        closingCredit: 0,
+        netBalance: 1000,
+      });
+
+      await service.upsertBalances(
+        'period-1',
+        [{ accountId: 'acc-1', accountCode: '1110', accountName: 'النقدية', debit: 100, credit: 0, id: 'l1' } as any],
+        accounts as any,
+        ctx,
+      );
+
+      // The current balance must be read inside the transaction (ctx.get),
+      // never via a standalone getDoc — that read-modify-write race is what
+      // the transaction-context-only contract protects against.
+      expect(getSpy).toHaveBeenCalled();
+      const updated = await service.getByAccountAndPeriod('acc-1', 'period-1');
+      expect(updated!.periodDebit).toBe(1100);
     });
   });
 
@@ -294,6 +386,156 @@ describe('AccountBalanceService', () => {
     it('should return null when no balances exist', async () => {
       const latest = await service.getLatestBalance('acc-99');
       expect(latest).toBeNull();
+    });
+  });
+
+  describe('reconcile', () => {
+    function postedEntry(id: string, lines: any[]) {
+      return { id, status: 'posted', lines } as any;
+    }
+
+    it('returns no mismatches when the cache matches the journals', async () => {
+      seedBalance('acc-1_period-1', {
+        accountId: 'acc-1', accountCode: '1110', periodId: 'period-1',
+        openingDebit: 0, openingCredit: 0,
+        periodDebit: 1000, periodCredit: 0,
+        closingDebit: 1000, closingCredit: 0, netBalance: 1000,
+      });
+
+      const entries = [
+        postedEntry('je-1', [
+          { accountId: 'acc-1', debit: 400, credit: 0 },
+          { accountId: 'acc-2', debit: 0, credit: 400 },
+        ]),
+        postedEntry('je-2', [
+          { accountId: 'acc-1', debit: 600, credit: 0 },
+        ]),
+      ];
+
+      const mismatches = await service.reconcile('period-1', entries);
+      expect(mismatches).toEqual([]);
+    });
+
+    it('detects a mismatch when the cache period movement differs from the journals', async () => {
+      // Cache says 1000 debit but journals only produce 600 for this account.
+      seedBalance('acc-1_period-1', {
+        accountId: 'acc-1', accountCode: '1110', periodId: 'period-1',
+        openingDebit: 0, openingCredit: 0,
+        periodDebit: 1000, periodCredit: 0,
+        closingDebit: 1000, closingCredit: 0, netBalance: 1000,
+      });
+
+      const entries = [
+        postedEntry('je-1', [
+          { accountId: 'acc-1', debit: 600, credit: 0 },
+          { accountId: 'acc-2', debit: 0, credit: 600 },
+        ]),
+      ];
+
+      const mismatches = await service.reconcile('period-1', entries);
+      expect(mismatches).toHaveLength(1);
+      expect(mismatches[0].accountId).toBe('acc-1');
+      expect(mismatches[0].expectedPeriodDebit).toBe(600);
+      expect(mismatches[0].actualPeriodDebit).toBe(1000);
+      expect(mismatches[0].expectedNetBalance).toBe(600);
+      expect(mismatches[0].actualNetBalance).toBe(1000);
+    });
+
+    it('detects a credit/period mismatch separately from debit', async () => {
+      seedBalance('acc-1_period-1', {
+        accountId: 'acc-1', accountCode: '1110', periodId: 'period-1',
+        openingDebit: 0, openingCredit: 0,
+        periodDebit: 1000, periodCredit: 0,
+        closingDebit: 1000, closingCredit: 0, netBalance: 1000,
+      });
+
+      const entries = [
+        postedEntry('je-1', [
+          { accountId: 'acc-1', debit: 0, credit: 300 },
+          { accountId: 'acc-2', debit: 300, credit: 0 },
+        ]),
+      ];
+
+      const mismatches = await service.reconcile('period-1', entries);
+      expect(mismatches).toHaveLength(1);
+      expect(mismatches[0].expectedPeriodCredit).toBe(300);
+      expect(mismatches[0].actualPeriodCredit).toBe(0);
+      expect(mismatches[0].expectedPeriodDebit).toBe(0);
+      expect(mismatches[0].actualPeriodDebit).toBe(1000);
+    });
+
+    it('ignores non-posted (draft/reversed) entries', async () => {
+      seedBalance('acc-1_period-1', {
+        accountId: 'acc-1', accountCode: '1110', periodId: 'period-1',
+        openingDebit: 0, openingCredit: 0,
+        periodDebit: 0, periodCredit: 0,
+        closingDebit: 0, closingCredit: 0, netBalance: 0,
+      });
+
+      const entries = [
+        { id: 'draft-1', status: 'draft', lines: [{ accountId: 'acc-1', debit: 999, credit: 0 }] },
+        { id: 'rev-1', status: 'reversed', lines: [{ accountId: 'acc-1', debit: 888, credit: 0 }] },
+      ] as any;
+
+      const mismatches = await service.reconcile('period-1', entries);
+      expect(mismatches).toEqual([]);
+    });
+
+    it('flags a net balance that is inconsistent with its own opening + movement', async () => {
+      // Opening 200 debit + 1000 period debit → expected closing 1200, but
+      // the cached closing/net says 1300.
+      seedBalance('acc-1_period-1', {
+        accountId: 'acc-1', accountCode: '1110', periodId: 'period-1',
+        openingDebit: 200, openingCredit: 0,
+        periodDebit: 1000, periodCredit: 0,
+        closingDebit: 1300, closingCredit: 0, netBalance: 1300,
+      });
+
+      const entries = [
+        postedEntry('je-1', [
+          { accountId: 'acc-1', debit: 1000, credit: 0 },
+          { accountId: 'acc-2', debit: 0, credit: 1000 },
+        ]),
+      ];
+
+      const mismatches = await service.reconcile('period-1', entries);
+      expect(mismatches).toHaveLength(1);
+      expect(mismatches[0].expectedNetBalance).toBe(1200);
+      expect(mismatches[0].actualNetBalance).toBe(1300);
+    });
+
+    it('reports no mismatch for an account that has journals but no cached balance is not reported (journals are authoritative)', async () => {
+      // No cached balance seeded — the cache simply has nothing to reconcile.
+      const entries = [
+        postedEntry('je-1', [
+          { accountId: 'acc-1', debit: 500, credit: 0 },
+        ]),
+      ];
+
+      const mismatches = await service.reconcile('period-1', entries);
+      expect(mismatches).toEqual([]);
+    });
+  });
+
+  describe('carryForward', () => {
+    it('carries closing balances into the opening of the next period', async () => {
+      seedBalance('acc-1_period-1', {
+        accountId: 'acc-1', accountCode: '1110', periodId: 'period-1',
+        openingDebit: 1000, openingCredit: 0,
+        periodDebit: 500, periodCredit: 0,
+        closingDebit: 1500, closingCredit: 0, netBalance: 1500,
+      });
+
+      await service.carryForward('period-1', 'period-2');
+
+      const next = await service.getByAccountAndPeriod('acc-1', 'period-2');
+      expect(next).not.toBeNull();
+      expect(next!.openingDebit).toBe(1500);
+      expect(next!.openingCredit).toBe(0);
+      expect(next!.periodDebit).toBe(0);
+      expect(next!.periodCredit).toBe(0);
+      expect(next!.closingDebit).toBe(1500);
+      expect(next!.netBalance).toBe(1500);
     });
   });
 });

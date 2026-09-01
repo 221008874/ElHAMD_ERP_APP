@@ -434,6 +434,89 @@ describe('Phase E — Financial-Flow Verification', () => {
   });
 
   // ───────────────────────────────────────────────────────────
+  // FLOW 7: SUPPLIER_INVOICE (Dr Inventory / Cr AP)
+  // The AccountingEventHandler is the single source of truth for
+  // supplier-invoice journal construction (used by InvoiceService.postInvoice).
+  // ───────────────────────────────────────────────────────────
+
+  describe('Flow 7 — Supplier Invoice (SUPPLIER_INVOICE)', () => {
+    it('creates exactly one balanced supplier_invoice entry with identical Dr/Cr to postInvoice', async () => {
+      await handler.emit({
+        eventType: 'SUPPLIER_INVOICE',
+        sourceDocumentId: 'inv-001',
+        sourceModule: 'procurement',
+        description: 'Supplier Invoice INV-001 - Al-Rashid Trading',
+        entryDate: new Date('2026-06-15'),
+        data: {
+          invoiceNumber: 'INV-001',
+          invoiceId: 'inv-001',
+          supplierId: 'sup-1',
+          supplierName: 'Al-Rashid Trading',
+          total: 6150,
+          lines: [
+            { productId: 'p-1', productName: 'Steel Sheet', quantity: 100, unitPrice: 50, totalPrice: 5000, taxAmount: 500 },
+            { productId: 'p-2', productName: 'Bolts', quantity: 500, unitPrice: 1.3, totalPrice: 650, taxAmount: 0 },
+          ],
+        },
+      });
+
+      const entries = getJournalEntries();
+      expect(entries.length).toBe(1);
+      const je = entries[0];
+      expect(je.status).toBe('posted');
+      expect(je.sourceModule).toBe('procurement');
+      expect(je.sourceDocumentId).toBe('inv-001');
+      expect(je.sourceDocumentType).toBe('supplier_invoice');
+
+      // Dr Inventory per line = totalPrice + taxAmount; Cr AP = total (mirrors
+      // the previous inline InvoiceService.postInvoice logic exactly).
+      const lines = je.lines as any[];
+      expect(lines.length).toBe(3); // 2 inventory lines + 1 AP line
+
+      const invLines = lines.filter((l: any) => l.accountId === 'acc-inv');
+      const apLine = lines.find((l: any) => l.accountId === 'acc-ap');
+      expect(invLines.length).toBe(2);
+      expect(invLines[0].debit).toBe(5500); // 5000 + 500 tax
+      expect(invLines[1].debit).toBe(650);
+      expect(apLine.credit).toBe(6150);
+
+      const totalDebit = lines.reduce((s: number, l: any) => s + l.debit, 0);
+      const totalCredit = lines.reduce((s: number, l: any) => s + l.credit, 0);
+      expect(totalDebit).toBeCloseTo(totalCredit);
+      expect(totalDebit).toBe(6150);
+
+      // Account balance updated for AP (liability credit) and Inventory (asset debit)
+      const balances = getAccountBalances();
+      const invBal = balances.find((b: any) => b.accountId === 'acc-inv');
+      const apBal = balances.find((b: any) => b.accountId === 'acc-ap');
+      expect(invBal!.periodDebit).toBe(6150);
+      expect(apBal!.periodCredit).toBe(6150);
+    });
+
+    it('returns null (no entry) when auto-posting is disabled — drives fail-loud behavior', async () => {
+      seedSettings({ autoPostEnabled: false });
+
+      const entryId = await handler.emit({
+        eventType: 'SUPPLIER_INVOICE',
+        sourceDocumentId: 'inv-002',
+        sourceModule: 'procurement',
+        description: 'Supplier Invoice INV-002',
+        entryDate: new Date('2026-06-15'),
+        data: {
+          invoiceNumber: 'INV-002',
+          invoiceId: 'inv-002',
+          supplierName: 'S',
+          total: 100,
+          lines: [{ productId: 'p-1', productName: 'Item', quantity: 1, unitPrice: 100, totalPrice: 100, taxAmount: 0 }],
+        },
+      });
+
+      expect(entryId).toBeNull();
+      expect(getJournalEntries().length).toBe(0);
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────
   // FLOW 2: SALES_DELIVERY
   // ───────────────────────────────────────────────────────────
 

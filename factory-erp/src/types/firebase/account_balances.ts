@@ -1,11 +1,15 @@
 import type { Timestamps } from './common';
 
 /**
- * Denormalized account balance for a fiscal period.
+ * Denormalized (cached) account balance for a fiscal period.
  *
- * Updated atomically when a journal entry is posted.
- * Used by reports (Trial Balance, GL, BS, IS) to avoid
- * scanning all journal lines every time.
+ * This is NOT the source of truth. The authoritative ledger is the
+ * journal_entries collection; reports derive balances directly from
+ * posted journal lines. account_balances is a denormalized cache that
+ * mirrors those movements so callers that need a quick per-period
+ * balance can avoid re-scanning journal lines. It is updated atomically
+ * (inside the same Firestore transaction) whenever a journal entry is
+ * posted or reversed, and is expected to reconcile with the journals.
  */
 export interface AccountBalance extends Timestamps {
   /** Composite key: "${accountId}_${periodId}" */

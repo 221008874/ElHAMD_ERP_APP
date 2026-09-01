@@ -37,7 +37,7 @@ export type { DocumentRecord, DocumentCreate } from './documents';
 export type { AuditLog } from './audit_logs';
 export type { Notification, NotificationCreate, NotificationUpdate } from './notifications';
 export type { GeneralSettings, GeneralSettingsUpdate } from './general_settings';
-export type { Account, AccountCreate, AccountUpdate, AccountListParams, AccountType } from './accounts';
+export type { Account, AccountCreate, AccountUpdate, AccountListParams, AccountType, AccountCategory, CashFlowCategory } from './accounts';
 export type { FiscalPeriod, FiscalPeriodCreate, FiscalPeriodUpdate, FiscalPeriodStatus } from './fiscal_periods';
 export type { AccountBalance } from './account_balances';
 export type { AccountingSettings, AccountingSettingsUpdate } from './accounting_settings';

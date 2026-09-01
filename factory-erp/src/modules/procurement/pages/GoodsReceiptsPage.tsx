@@ -25,7 +25,7 @@ export default function GoodsReceiptsPage() {
   const [page, setPage] = useState(0);
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
   const [sorting, setSorting] = useState<SortingState>([]);
-  const [formOpen, setFormOpen] = useState(!!preselectedPOId);
+  const [formOpen, setFormOpen] = useState(false);
   const [postId, setPostId] = useState<string | null>(null);
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
@@ -38,10 +38,26 @@ export default function GoodsReceiptsPage() {
   const { data: productsData } = useProductList({ pageSize: 500 });
   const { data: detailsData } = useGoodsReceiptById(detailsId);
 
-  const purchaseOrderOptions = (poData?.data ?? []).map((po) => ({
-    value: po.id,
-    label: po.poNumber,
-  }));
+  const canCreateAgainst = (status: string | undefined) => status === 'sent' || status === 'partially_received';
+
+  const purchaseOrderOptions = (poData?.data ?? [])
+    .filter((po) => canCreateAgainst(po.status))
+    .map((po) => ({
+      value: po.id,
+      label: po.poNumber,
+    }));
+
+  // Only auto-open/prefill when the preselected PO exists AND is GR-eligible. Otherwise the
+  // form would submit a PO that `createGoodsReceipt` rejects ("sent purchase order" guard).
+  const preselectedPO = poData?.data.find((po) => po.id === preselectedPOId && canCreateAgainst(po.status));
+  const validPreselectedPOId = preselectedPO?.id ?? '';
+
+  useEffect(() => {
+    if (preselectedPOId && poData && preselectedPO && !formOpen) {
+      setFormOpen(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [poData, preselectedPOId]);
 
   const warehouseOptions = (warehousesData?.data ?? []).map((w) => ({
     value: w.id,
@@ -62,7 +78,6 @@ export default function GoodsReceiptsPage() {
   const createMutation = useCreateGoodsReceipt();
   const postMutation = usePostGoodsReceipt();
   const cancelMutation = useCancelGoodsReceipt();
-
   const handleSearch = (value: string) => {
     setSearch(value);
     setPage(0);
@@ -193,12 +208,14 @@ export default function GoodsReceiptsPage() {
       createLoading={isMutationLoading}
       createChildren={
         <GoodsReceiptForm
+          key={validPreselectedPOId || 'create'}
           onSave={handleCreate}
           isLoading={isMutationLoading}
           purchaseOrderOptions={purchaseOrderOptions}
           warehouseOptions={warehouseOptions}
           productOptions={productOptions}
           products={productsData?.data ?? []}
+          defaultValues={validPreselectedPOId ? { purchaseOrderId: validPreselectedPOId } : undefined}
         />
       }
       confirmations={[

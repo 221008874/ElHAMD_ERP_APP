@@ -4,15 +4,24 @@ import { COLLECTIONS } from '../constants/collections';
 import { db } from '../lib/firebase';
 import type { AccountBalance } from '../types/firebase/account_balances';
 import type { Account } from '../types/firebase/accounts';
-import type { JournalLine } from '../types/firebase/journal_entries';
-import type { TransactionContext, BatchContext } from './TransactionContext';
+import type { JournalEntry, JournalLine } from '../types/firebase/journal_entries';
+import type { TransactionContext } from './TransactionContext';
 
 /**
- * Manages denormalized account balances per fiscal period.
+ * Manages the denormalized (cached) account balances per fiscal period.
  *
- * Balances are updated atomically when journal entries are posted.
- * They are the single source of truth for all accounting reports
- * (Trial Balance, GL, BS, IS).
+ * The authoritative ledger is journal_entries; reports are derived from
+ * posted journal lines. account_balances is a denormalized mirror of
+ * those movements, kept in sync atomically when journal entries are
+ * posted or reversed. It is NOT the single source of truth for reports.
+ *
+ * Concurrency contract: balance updates MUST run inside a Firestore
+ * transaction (via a TransactionContext, which can read). The delta for
+ * an account is read with ctx.get and written with ctx.set/ctx.update
+ * within the same transaction, so concurrent posts/reversals serialize
+ * on the balance document and never lose an update. Write-only contexts
+ * (BatchContext) are intentionally rejected because they cannot read the
+ * current balance and would silently bypass snapshot isolation.
  */
 export class AccountBalanceService extends BaseService<AccountBalance> {
   private static instance: AccountBalanceService;
@@ -30,20 +39,24 @@ export class AccountBalanceService extends BaseService<AccountBalance> {
 
   /**
    * Upsert balance records for all accounts affected by a journal entry.
-   * When a TransactionContext is provided, all reads/writes go through
-   * the Firestore transaction for isolation. Without ctx, falls back to
-   * standalone operations (use only outside a transaction).
+   *
+   * MUST be called inside a Firestore transaction: the current balance is
+   * read with ctx.get and written with ctx.set/ctx.update within the same
+   * transaction for snapshot isolation. This is what makes concurrent
+   * post/reverse operations safe (no lost updates). There is intentionally
+   * NO non-transactional fallback — reading and writing a balance outside
+   * a transaction is a read-modify-write race.
    *
    * @param periodId - the fiscal period ID
    * @param lines - the journal entry lines
    * @param accounts - the resolved Account objects (same order as unique accountIds)
-   * @param ctx - optional Firestore transaction context for atomic reads/writes
+   * @param ctx - the active Firestore transaction context (read-capable)
    */
   async upsertBalances(
     periodId: string,
     lines: JournalLine[],
     accounts: (Account | null)[],
-    ctx?: TransactionContext | BatchContext,
+    ctx: TransactionContext,
   ): Promise<void> {
     const accountMap = new Map<string, Account>();
     for (const acc of accounts) {
@@ -59,91 +72,63 @@ export class AccountBalanceService extends BaseService<AccountBalance> {
       aggMap.set(line.accountId, existing);
     }
 
-    // Upsert each balance
+    // Upsert each balance inside the transaction (read, then write)
     for (const [accountId, agg] of aggMap) {
       const balanceId = `${accountId}_${periodId}`;
       const acc = accountMap.get(accountId);
       const accountCode = acc?.code ?? '';
       const accountName = acc?.name ?? '';
 
-      if (ctx && 'get' in ctx) {
-        // Transactional path: use ctx.get / ctx.set / ctx.update
-        const balanceRef = doc(db, COLLECTIONS.ACCOUNT_BALANCES, balanceId);
-        const snapshot = await ctx.get(balanceRef);
-        const existing = snapshot.exists() ? snapshot.data() as AccountBalance : null;
+      const balanceRef = doc(db, COLLECTIONS.ACCOUNT_BALANCES, balanceId);
+      const snapshot = await ctx.get(balanceRef);
+      const existing = snapshot.exists() ? snapshot.data() as AccountBalance : null;
 
-        if (existing) {
-          const newPeriodDebit = existing.periodDebit + agg.debit;
-          const newPeriodCredit = existing.periodCredit + agg.credit;
-          const closingDebit = existing.openingDebit + newPeriodDebit;
-          const closingCredit = existing.openingCredit + newPeriodCredit;
-          const netBalance = closingDebit - closingCredit;
-          ctx.update(balanceRef, {
-            periodDebit: newPeriodDebit,
-            periodCredit: newPeriodCredit,
-            closingDebit,
-            closingCredit,
-            netBalance,
-            balanceSide: netBalance >= 0 ? 'debit' : 'credit',
-          });
-        } else {
-          ctx.set(balanceRef, {
-            id: balanceId,
-            accountId,
-            accountCode,
-            accountName,
-            periodId,
-            openingDebit: 0,
-            openingCredit: 0,
-            periodDebit: agg.debit,
-            periodCredit: agg.credit,
-            closingDebit: agg.debit,
-            closingCredit: agg.credit,
-            netBalance: agg.debit - agg.credit,
-            balanceSide: (agg.debit - agg.credit) >= 0 ? 'debit' : 'credit',
-          });
-        }
+      if (existing) {
+        const newPeriodDebit = existing.periodDebit + agg.debit;
+        const newPeriodCredit = existing.periodCredit + agg.credit;
+        const closingDebit = existing.openingDebit + newPeriodDebit;
+        const closingCredit = existing.openingCredit + newPeriodCredit;
+        const netBalance = closingDebit - closingCredit;
+        ctx.update(balanceRef, {
+          periodDebit: newPeriodDebit,
+          periodCredit: newPeriodCredit,
+          closingDebit,
+          closingCredit,
+          netBalance,
+          balanceSide: netBalance >= 0 ? 'debit' : 'credit',
+        });
       } else {
-        // Non-transactional fallback (standalone operations)
-        const existing = await this.getById(balanceId);
-        if (existing) {
-          const newPeriodDebit = existing.periodDebit + agg.debit;
-          const newPeriodCredit = existing.periodCredit + agg.credit;
-          const closingDebit = existing.openingDebit + newPeriodDebit;
-          const closingCredit = existing.openingCredit + newPeriodCredit;
-          const netBalance = closingDebit - closingCredit;
-          await this.update(balanceId, {
-            periodDebit: newPeriodDebit,
-            periodCredit: newPeriodCredit,
-            closingDebit,
-            closingCredit,
-            netBalance,
-            balanceSide: netBalance >= 0 ? 'debit' : 'credit',
-          });
-        } else {
-          await this.create({
-            id: balanceId,
-            accountId,
-            accountCode,
-            accountName,
-            periodId,
-            openingDebit: 0,
-            openingCredit: 0,
-            periodDebit: agg.debit,
-            periodCredit: agg.credit,
-            closingDebit: agg.debit,
-            closingCredit: agg.credit,
-            netBalance: agg.debit - agg.credit,
-            balanceSide: (agg.debit - agg.credit) >= 0 ? 'debit' : 'credit',
-          } as unknown as Partial<AccountBalance> & Record<string, unknown>);
-        }
+        ctx.set(balanceRef, {
+          id: balanceId,
+          accountId,
+          accountCode,
+          accountName,
+          periodId,
+          openingDebit: 0,
+          openingCredit: 0,
+          periodDebit: agg.debit,
+          periodCredit: agg.credit,
+          closingDebit: agg.debit,
+          closingCredit: agg.credit,
+          netBalance: agg.debit - agg.credit,
+          balanceSide: (agg.debit - agg.credit) >= 0 ? 'debit' : 'credit',
+        });
       }
     }
   }
 
   /**
-   * Carry forward opening balances from a closed period to the next period.
-   * Called when a period is closed.
+   * Carry forward closing balances from a closed period into the opening
+   * balances of the next period (cache operation — the authoritative
+   * carry-over of account balances is implicit in the journal entries).
+   * Behavior is preserved: each closed-period balance becomes a
+   * next-period record with opening == prior closing and empty movement.
+   *
+   * Note: this deliberately runs as standalone createWithId() operations
+   * and is NOT part of the transaction-context-only balance-update path.
+   * It is a one-time cache-seeding routine distinct from posting/reversal
+   * deltas, and writes the composite id (accountId_periodId) so the
+   * carried record can be looked up via getByAccountAndPeriod.
    */
   async carryForward(closedPeriodId: string, nextPeriodId: string): Promise<void> {
     const closedBalances = await this.getByPeriod(closedPeriodId);
@@ -153,7 +138,10 @@ export class AccountBalanceService extends BaseService<AccountBalance> {
       const closingDebit = bal.closingDebit;
       const closingCredit = bal.closingCredit;
 
-      await this.create({
+      // Use createWithId so the composite balance id (accountId_periodId) is
+      // honored — a plain create() would assign an auto id and the carried
+      // balance could never be looked up via getByAccountAndPeriod.
+      await this.createWithId(balanceId, {
         id: balanceId,
         accountId: bal.accountId,
         accountCode: bal.accountCode,
@@ -240,6 +228,86 @@ export class AccountBalanceService extends BaseService<AccountBalance> {
     });
     return balances.some(b => Math.abs(b.netBalance) > 0.005);
   }
+
+  /**
+   * Reconcile the denormalized account_balances cache against the
+   * authoritative journal entries for a period.
+   *
+   * `entries` are the posted journal entries whose entryDate falls within
+   * the period (the caller fetches them via JournalService — this service
+   * deliberately does not import JournalService, to avoid a service
+   * cycle). Only entries with status 'posted' are counted; line debit and
+   * credit are summed per account and compared against the stored balance
+   * for the same account + period.
+   *
+   * A balance is considered in sync when, within a small tolerance:
+   *  - its periodDebit matches the journal-derived period debit, and
+   *  - its periodCredit matches the journal-derived period credit, and
+   *  - its netBalance equals openingDebit - openingCredit + period movement
+   *    (i.e. its own opening plus this period's movement).
+   *
+   * Returns a list of mismatches (empty when reconciled).
+   */
+  async reconcile(
+    periodId: string,
+    entries: JournalEntry[],
+    tolerance = 0.005,
+  ): Promise<BalanceMismatch[]> {
+    // Journal-derived period movement per account (posted entries only).
+    const derived = new Map<string, { debit: number; credit: number }>();
+    for (const entry of entries) {
+      if (entry.status !== 'posted') continue;
+      for (const line of entry.lines) {
+        const cur = derived.get(line.accountId) ?? { debit: 0, credit: 0 };
+        cur.debit += line.debit;
+        cur.credit += line.credit;
+        derived.set(line.accountId, cur);
+      }
+    }
+
+    const balances = await this.getByPeriod(periodId);
+    const mismatches: BalanceMismatch[] = [];
+
+    for (const bal of balances) {
+      const expected = derived.get(bal.accountId) ?? { debit: 0, credit: 0 };
+      const expectedNet =
+        bal.openingDebit - bal.openingCredit + (expected.debit - expected.credit);
+      const actualNet = bal.closingDebit - bal.closingCredit;
+
+      const debitDiffers = Math.abs(expected.debit - bal.periodDebit) > tolerance;
+      const creditDiffers = Math.abs(expected.credit - bal.periodCredit) > tolerance;
+      const netDiffers = Math.abs(expectedNet - actualNet) > tolerance;
+
+      if (debitDiffers || creditDiffers || netDiffers) {
+        mismatches.push({
+          accountId: bal.accountId,
+          accountCode: bal.accountCode,
+          periodId: bal.periodId,
+          expectedPeriodDebit: expected.debit,
+          actualPeriodDebit: bal.periodDebit,
+          expectedPeriodCredit: expected.credit,
+          actualPeriodCredit: bal.periodCredit,
+          expectedNetBalance: expectedNet,
+          actualNetBalance: actualNet,
+        });
+      }
+    }
+
+    return mismatches;
+  }
+}
+
+/** A single account/period where the cache disagrees with the journals. */
+export interface BalanceMismatch {
+  accountId: string;
+  accountCode: string;
+  periodId: string;
+  expectedPeriodDebit: number;
+  actualPeriodDebit: number;
+  expectedPeriodCredit: number;
+  actualPeriodCredit: number;
+  expectedNetBalance: number;
+  actualNetBalance: number;
 }
 
 export const accountBalanceService = AccountBalanceService.getInstance();

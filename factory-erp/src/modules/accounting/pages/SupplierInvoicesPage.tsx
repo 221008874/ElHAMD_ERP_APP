@@ -16,6 +16,7 @@ import {
 import {
   supplierInvoiceFormSchema,
   type SupplierInvoiceFormData,
+  type SupplierInvoiceFormInput,
 } from '../schemas/supplierInvoiceSchema';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { FormDialog } from '../../../components/feedback/FormDialog';
@@ -26,7 +27,7 @@ import type { DetailField } from '../../../components/master-data/DetailsDrawer'
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
-import { registerNumber } from '../../../lib/formNumber';
+import { registerNumber, toInputDate } from '../../../lib/formNumber';
 import type { SupplierInvoice, SupplierInvoiceStatus } from '../../../types/firebase';
 
 interface InvoiceLineRowProps {
@@ -66,11 +67,11 @@ function InvoiceLineRow({ line, index, onRemove, onUpdate, products }: InvoiceLi
   );
 }
 
-const emptyDefaults = (): SupplierInvoiceFormData => ({
+const emptyDefaults = (): SupplierInvoiceFormInput => ({
   supplierId: '',
   supplierInvoiceNumber: '',
-  invoiceDate: new Date(),
-  dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+  invoiceDate: toInputDate(new Date()),
+  dueDate: toInputDate(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)),
   currency: 'SAR',
   exchangeRate: 1,
   paymentTerms: '',
@@ -104,7 +105,7 @@ export default function SupplierInvoicesPage() {
   const postMutation = usePostInvoice();
   const cancelMutation = useCancelInvoice();
 
-  const form = useForm<SupplierInvoiceFormData>({
+  const form = useForm<SupplierInvoiceFormInput, unknown, SupplierInvoiceFormData>({
     resolver: zodResolver(supplierInvoiceFormSchema),
     defaultValues: emptyDefaults(),
   });
@@ -130,8 +131,8 @@ export default function SupplierInvoicesPage() {
     form.reset({
       supplierId: invoice.supplierId,
       supplierInvoiceNumber: invoice.supplierInvoiceNumber,
-      invoiceDate: invoice.invoiceDate.toDate(),
-      dueDate: invoice.dueDate.toDate(),
+      invoiceDate: toInputDate(invoice.invoiceDate),
+      dueDate: toInputDate(invoice.dueDate),
       currency: invoice.currency,
       exchangeRate: invoice.exchangeRate ?? 1,
       paymentTerms: invoice.paymentTerms ?? '',
@@ -159,7 +160,8 @@ export default function SupplierInvoicesPage() {
   const handleSave = useCallback(async () => {
     const valid = await form.trigger();
     if (!valid) return;
-    const values = form.getValues();
+    const input = form.getValues();
+    const values = supplierInvoiceFormSchema.parse(input);
 
     const lines = values.lines.map((l, idx) => ({
       ...l,

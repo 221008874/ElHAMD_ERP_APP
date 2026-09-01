@@ -59,9 +59,10 @@ vi.mock('../AccountBalanceService', () => ({
 
 vi.mock('../AccountingService', () => ({
   accountingSettingsService: {
-    getSettings: vi.fn().mockResolvedValue({
-      defaultRetainedEarningsAccountId: 'retained-earnings',
-    }),
+    getSettings: vi.fn().mockResolvedValue(undefined),
+  },
+  accountingService: {
+    getById: vi.fn(),
   },
 }));
 
@@ -193,6 +194,8 @@ vi.mock('firebase/firestore', () => {
 });
 
 const { FiscalPeriodService } = await import('../FiscalPeriodService');
+const { journalService } = await import('../JournalService');
+const { accountingService, accountingSettingsService } = await import('../AccountingService');
 
 function seedPeriod(id: string, overrides: Record<string, unknown> = {}) {
   const col = COLLECTIONS.FISCAL_PERIODS;
@@ -216,6 +219,17 @@ function seedPeriod(id: string, overrides: Record<string, unknown> = {}) {
   };
 }
 
+function seedAccount(id: string, code: string, name: string, overrides: Record<string, unknown> = {}) {
+  const col = COLLECTIONS.ACCOUNTS;
+  if (!mockStore.data[col]) mockStore.data[col] = {};
+  mockStore.data[col][id] = {
+    id, code, name, accountType: 'equity', level: 2,
+    isGroup: false, allowPosting: true, isActive: true,
+    deletedAt: null, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    ...overrides,
+  };
+}
+
 describe('FiscalPeriodService', () => {
   let service: InstanceType<typeof FiscalPeriodService>;
 
@@ -225,6 +239,11 @@ describe('FiscalPeriodService', () => {
     mockStore.calls = [];
     vi.clearAllMocks();
     service = new FiscalPeriodService();
+    // accountService.getById reads the seeded ACCOUNTS collection like the real service
+    vi.mocked(accountingService.getById).mockImplementation(async (id: string) => {
+      const acc = mockStore.data[COLLECTIONS.ACCOUNTS]?.[id] as Record<string, unknown> | undefined;
+      return acc ? ({ id, ...acc } as any) : null;
+    });
   });
 
   describe('createPeriod', () => {
@@ -365,6 +384,133 @@ describe('FiscalPeriodService', () => {
 
       await expect(service.requireOpenPeriod(new Date('2026-06-15')))
         .rejects.toThrow('لا توجد فترة محاسبية مفتوحة');
+    });
+  });
+
+  describe('closePeriod', () => {
+    const journalLines = (entry: any) => (entry as any).lines;
+
+    function seedPostedEntry(id: string, lines: any[], date = new Date('2026-01-15')) {
+      const col = COLLECTIONS.JOURNAL_ENTRIES;
+      if (!mockStore.data[col]) mockStore.data[col] = {};
+      mockStore.data[col][id] = {
+        id,
+        entryDate: { toDate: () => date, valueOf: () => date.getTime() },
+        status: 'posted',
+        lines,
+        createdAt: mockTimestamp,
+        updatedAt: mockTimestamp,
+      };
+      return mockStore.data[col][id];
+    }
+
+    function setupNetIncome(revenue: number, expense: number) {
+      vi.mocked(journalService.getPostedEntriesByDateRange).mockResolvedValue([
+        seedPostedEntry('je-sales', [
+          { accountId: 'rev-1', accountCode: '4100', accountName: 'إيرادات المبيعات', debit: 0, credit: revenue },
+        ]),
+        seedPostedEntry('je-exp', [
+          { accountId: 'exp-1', accountCode: '5100', accountName: 'المصروفات', debit: expense, credit: 0 },
+        ]),
+      ] as any);
+    }
+
+    it('uses the configured default retained earnings account metadata', async () => {
+      seedPeriod('p1');
+      seedAccount('re-1', '3200', 'الأرباح المحتجزة');
+      vi.mocked(accountingSettingsService.getSettings).mockResolvedValue({
+        defaultRetainedEarningsAccountId: 're-1',
+      } as any);
+      setupNetIncome(1000, 600);
+
+      const entryId = await service.closePeriod('p1', 'user-1', 'user@test.com');
+
+      const draft = vi.mocked(journalService.createDraft).mock.calls[0][0] as any;
+      const reLine = journalLines(draft).find((l: any) => l.accountId === 're-1');
+      expect(reLine).toBeDefined();
+      expect(reLine.accountCode).toBe('3200');
+      expect(reLine.accountName).toBe('الأرباح المحتجزة');
+      expect(reLine.debit).toBe(0);
+      expect(reLine.credit).toBe(400);
+      expect(entryId).toBeTruthy();
+    });
+
+    it('uses the actual code/name when the retained earnings account has a non-3200 code', async () => {
+      seedPeriod('p1');
+      seedAccount('re-custom', '3998', 'أرباح الفترات السابقة');
+      vi.mocked(accountingSettingsService.getSettings).mockResolvedValue({
+        defaultRetainedEarningsAccountId: 're-custom',
+      } as any);
+      setupNetIncome(1000, 600);
+
+      await service.closePeriod('p1', 'user-1', 'user@test.com');
+
+      const draft = vi.mocked(journalService.createDraft).mock.calls[0][0] as any;
+      const reLine = journalLines(draft).find((l: any) => l.accountId === 're-custom');
+      expect(reLine).toBeDefined();
+      expect(reLine.accountCode).toBe('3998');
+      expect(reLine.accountName).toBe('أرباح الفترات السابقة');
+    });
+
+    it('rejects closing when retained earnings is not configured', async () => {
+      seedPeriod('p1');
+      vi.mocked(accountingSettingsService.getSettings).mockResolvedValue({} as any);
+      setupNetIncome(1000, 600);
+
+      await expect(service.closePeriod('p1', 'user-1', 'user@test.com'))
+        .rejects.toThrow('لم يتم تحديد حساب الأرباح المحتجزة');
+      expect(journalService.createDraft).not.toHaveBeenCalled();
+    });
+
+    it('rejects closing when the configured retained earnings account does not exist', async () => {
+      seedPeriod('p1');
+      vi.mocked(accountingSettingsService.getSettings).mockResolvedValue({
+        defaultRetainedEarningsAccountId: 'missing-re',
+      } as any);
+      setupNetIncome(1000, 600);
+
+      await expect(service.closePeriod('p1', 'user-1', 'user@test.com'))
+        .rejects.toThrow('غير موجود في شجرة الحسابات');
+      expect(journalService.createDraft).not.toHaveBeenCalled();
+    });
+
+    it('produces a balanced closing entry', async () => {
+      seedPeriod('p1');
+      seedAccount('re-1', '3200', 'الأرباح المحتجزة');
+      vi.mocked(accountingSettingsService.getSettings).mockResolvedValue({
+        defaultRetainedEarningsAccountId: 're-1',
+      } as any);
+      setupNetIncome(1000, 600);
+
+      await service.closePeriod('p1', 'user-1', 'user@test.com');
+
+      const draft = vi.mocked(journalService.createDraft).mock.calls[0][0] as any;
+      const lines = journalLines(draft);
+      const totalDebit = lines.reduce((s: number, l: any) => s + (l.debit ?? 0), 0);
+      const totalCredit = lines.reduce((s: number, l: any) => s + (l.credit ?? 0), 0);
+      expect(totalDebit).toBeCloseTo(totalCredit);
+      // Net income (1000 - 600 = 400) lands on the retained earnings line
+      const reLine = lines.find((l: any) => l.accountId === 're-1');
+      expect(reLine.credit).toBeCloseTo(400);
+    });
+
+    it('protects against repeated closing of the same period', async () => {
+      seedPeriod('p1');
+      seedAccount('re-1', '3200', 'الأرباح المحتجزة');
+      vi.mocked(accountingSettingsService.getSettings).mockResolvedValue({
+        defaultRetainedEarningsAccountId: 're-1',
+      } as any);
+      setupNetIncome(1000, 600);
+
+      await service.closePeriod('p1', 'user-1', 'user@test.com');
+      expect(journalService.createDraft).toHaveBeenCalledTimes(1);
+
+      await expect(service.closePeriod('p1', 'user-1', 'user@test.com'))
+        .rejects.toThrow('يمكن إغلاق الفترات المفتوحة فقط');
+      expect(journalService.createDraft).toHaveBeenCalledTimes(1);
+
+      const period = await service.getById('p1');
+      expect(period!.status).toBe('closed');
     });
   });
 });

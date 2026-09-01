@@ -8,10 +8,12 @@ import { accountBalanceService } from './AccountBalanceService';
 import type {
   Account,
   AccountCreate,
+  AccountCategory,
   AccountUpdate,
   AccountType,
   AccountingSettings,
   AccountingSettingsUpdate,
+  CashFlowCategory,
 } from '../types/firebase';
 import { Permissions } from '../constants/permissions';
 
@@ -24,47 +26,50 @@ interface SeedAccountDef {
   isGroup: boolean;
   allowPosting: boolean;
   description?: string;
+  category?: AccountCategory;
+  cashFlowCategory?: CashFlowCategory;
+  isInventory?: boolean;
 }
 
 const DEFAULT_CHART: SeedAccountDef[] = [
   { code: '1000', name: 'الأصول', accountType: 'asset', level: 1, isGroup: true, allowPosting: false, description: 'الموارد المملوكة للمنشأة' },
   { code: '1100', name: 'الأصول المتداولة', accountType: 'asset', level: 2, parentCode: '1000', isGroup: true, allowPosting: false },
-  { code: '1110', name: 'النقدية', accountType: 'asset', level: 3, parentCode: '1100', isGroup: false, allowPosting: true },
-  { code: '1120', name: 'البنوك', accountType: 'asset', level: 3, parentCode: '1100', isGroup: false, allowPosting: true },
-  { code: '1130', name: 'حسابات القبض', accountType: 'asset', level: 3, parentCode: '1100', isGroup: false, allowPosting: true, description: 'المبالغ المستحقة للعملاء' },
-  { code: '1140', name: 'المخزون', accountType: 'asset', level: 3, parentCode: '1100', isGroup: true, allowPosting: false },
-  { code: '1141', name: 'المواد الخام', accountType: 'asset', level: 4, parentCode: '1140', isGroup: false, allowPosting: true, description: 'المخزون من المواد الخام المستخدمة في الإنتاج' },
-  { code: '1145', name: 'المخزون تحت التشغيل (WIP)', accountType: 'asset', level: 4, parentCode: '1140', isGroup: false, allowPosting: true, description: 'تكلفة المواد والعمالة والmişروفات المحملة على الإنتاج الجاري' },
-  { code: '1150', name: 'البضائع التامة الصنع', accountType: 'asset', level: 4, parentCode: '1140', isGroup: false, allowPosting: true, description: 'تكلفة المنتجات المكتملة الإنتاج' },
+  { code: '1110', name: 'النقدية', accountType: 'asset', level: 3, parentCode: '1100', isGroup: false, allowPosting: true, category: 'current_asset' },
+  { code: '1120', name: 'البنوك', accountType: 'asset', level: 3, parentCode: '1100', isGroup: false, allowPosting: true, category: 'current_asset' },
+  { code: '1130', name: 'حسابات القبض', accountType: 'asset', level: 3, parentCode: '1100', isGroup: false, allowPosting: true, description: 'المبالغ المستحقة للعملاء', category: 'current_asset', cashFlowCategory: 'operating' },
+  { code: '1140', name: 'المخزون', accountType: 'asset', level: 3, parentCode: '1100', isGroup: true, allowPosting: false, category: 'current_asset' },
+  { code: '1141', name: 'المواد الخام', accountType: 'asset', level: 4, parentCode: '1140', isGroup: false, allowPosting: true, description: 'المخزون من المواد الخام المستخدمة في الإنتاج', category: 'current_asset', isInventory: true },
+  { code: '1145', name: 'المخزون تحت التشغيل (WIP)', accountType: 'asset', level: 4, parentCode: '1140', isGroup: false, allowPosting: true, description: 'تكلفة المواد والعمالة والmişروفات المحملة على الإنتاج الجاري', category: 'current_asset', isInventory: true },
+  { code: '1150', name: 'البضائع التامة الصنع', accountType: 'asset', level: 4, parentCode: '1140', isGroup: false, allowPosting: true, description: 'تكلفة المنتجات المكتملة الإنتاج', category: 'current_asset' },
   { code: '1200', name: 'الأصول غير المتداولة', accountType: 'asset', level: 2, parentCode: '1000', isGroup: true, allowPosting: false },
-  { code: '1210', name: 'المباني', accountType: 'asset', level: 3, parentCode: '1200', isGroup: false, allowPosting: true },
-  { code: '1220', name: 'الآلات والمعدات', accountType: 'asset', level: 3, parentCode: '1200', isGroup: false, allowPosting: true },
-  { code: '1230', name: 'المركبات', accountType: 'asset', level: 3, parentCode: '1200', isGroup: false, allowPosting: true },
+  { code: '1210', name: 'المباني', accountType: 'asset', level: 3, parentCode: '1200', isGroup: false, allowPosting: true, category: 'non_current_asset', cashFlowCategory: 'investing' },
+  { code: '1220', name: 'الآلات والمعدات', accountType: 'asset', level: 3, parentCode: '1200', isGroup: false, allowPosting: true, category: 'non_current_asset', cashFlowCategory: 'investing' },
+  { code: '1230', name: 'المركبات', accountType: 'asset', level: 3, parentCode: '1200', isGroup: false, allowPosting: true, category: 'non_current_asset', cashFlowCategory: 'investing' },
   { code: '1290', name: 'إهلاك الأصول الثابتة', accountType: 'asset', level: 2, parentCode: '1000', isGroup: true, allowPosting: false, description: 'حسابات الإهلاك التراكمي (حساب خصم)' },
-  { code: '1291', name: 'إهلاك المباني', accountType: 'asset', level: 3, parentCode: '1290', isGroup: false, allowPosting: true, description: 'الإهلاك التراكمي للمباني' },
-  { code: '1292', name: 'إهلاك الآلات والمعدات', accountType: 'asset', level: 3, parentCode: '1290', isGroup: false, allowPosting: true, description: 'الإهلاك التراكمي للآلات والمعدات' },
-  { code: '1293', name: 'إهلاك المركبات', accountType: 'asset', level: 3, parentCode: '1290', isGroup: false, allowPosting: true, description: 'الإهلاك التراكمي للمركبات' },
+  { code: '1291', name: 'إهلاك المباني', accountType: 'asset', level: 3, parentCode: '1290', isGroup: false, allowPosting: true, description: 'الإهلاك التراكمي للمباني', category: 'accum_depreciation' },
+  { code: '1292', name: 'إهلاك الآلات والمعدات', accountType: 'asset', level: 3, parentCode: '1290', isGroup: false, allowPosting: true, description: 'الإهلاك التراكمي للآلات والمعدات', category: 'accum_depreciation' },
+  { code: '1293', name: 'إهلاك المركبات', accountType: 'asset', level: 3, parentCode: '1290', isGroup: false, allowPosting: true, description: 'الإهلاك التراكمي للمركبات', category: 'accum_depreciation' },
   { code: '2000', name: 'الخصوم', accountType: 'liability', level: 1, isGroup: true, allowPosting: false, description: 'الالتزامات المالية على المنشأة' },
   { code: '2100', name: 'الخصوم المتداولة', accountType: 'liability', level: 2, parentCode: '2000', isGroup: true, allowPosting: false },
-  { code: '2110', name: 'حسابات الدفع', accountType: 'liability', level: 3, parentCode: '2100', isGroup: false, allowPosting: true, description: 'المبالغ المستحقة للموردين' },
-  { code: '2120', name: 'الاستحقاقات', accountType: 'liability', level: 3, parentCode: '2100', isGroup: false, allowPosting: true },
+  { code: '2110', name: 'حسابات الدفع', accountType: 'liability', level: 3, parentCode: '2100', isGroup: false, allowPosting: true, description: 'المبالغ المستحقة للموردين', category: 'current_liability' },
+  { code: '2120', name: 'الاستحقاقات', accountType: 'liability', level: 3, parentCode: '2100', isGroup: false, allowPosting: true, category: 'current_liability' },
   { code: '2200', name: 'الخصوم غير المتداولة', accountType: 'liability', level: 2, parentCode: '2000', isGroup: true, allowPosting: false },
-  { code: '2210', name: 'القروض طويلة الأجل', accountType: 'liability', level: 3, parentCode: '2200', isGroup: false, allowPosting: true },
+  { code: '2210', name: 'القروض طويلة الأجل', accountType: 'liability', level: 3, parentCode: '2200', isGroup: false, allowPosting: true, category: 'non_current_liability', cashFlowCategory: 'financing' },
   { code: '3000', name: 'حقوق الملكية', accountType: 'equity', level: 1, isGroup: true, allowPosting: false },
-  { code: '3100', name: 'رأس المال', accountType: 'equity', level: 2, parentCode: '3000', isGroup: false, allowPosting: true },
-  { code: '3200', name: 'الأرباح المحتجزة', accountType: 'equity', level: 2, parentCode: '3000', isGroup: false, allowPosting: true },
+  { code: '3100', name: 'رأس المال', accountType: 'equity', level: 2, parentCode: '3000', isGroup: false, allowPosting: true, category: 'equity', cashFlowCategory: 'financing' },
+  { code: '3200', name: 'الأرباح المحتجزة', accountType: 'equity', level: 2, parentCode: '3000', isGroup: false, allowPosting: true, category: 'equity' },
   { code: '4000', name: 'الإيرادات', accountType: 'revenue', level: 1, isGroup: true, allowPosting: false },
-  { code: '4100', name: 'إيرادات المبيعات', accountType: 'revenue', level: 2, parentCode: '4000', isGroup: false, allowPosting: true },
+  { code: '4100', name: 'إيرادات المبيعات', accountType: 'revenue', level: 2, parentCode: '4000', isGroup: false, allowPosting: true, category: 'revenue', cashFlowCategory: 'operating' },
   { code: '5000', name: 'المصروفات', accountType: 'expense', level: 1, isGroup: true, allowPosting: false },
-  { code: '5100', name: 'تكلفة البضاعة المباعة', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true },
-  { code: '5200', name: 'مصروفات التشغيل', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true },
-  { code: '5300', name: 'الرواتب والأجور', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true },
-  { code: '5400', name: 'الإيجار والمرافق', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true },
-  { code: '5500', name: 'مصروفات التصنيع', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'تكلفة العمالة والآلات المحملة على الإنتاج' },
-  { code: '5600', name: 'البواقي الإنتاجية', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'تكلفة المواد والمنتجات التالفة أثناء الإنتاج' },
-  { code: '5700', name: 'فروقات التكلفة الإنتاجية', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'الفرق بين التكلفة الفعلية والتكلفة المعيارية' },
-  { code: '5800', name: 'مصروف الإهلاك', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'تكلفة إهلاك الأصول الثابتة' },
-  { code: '5900', name: 'خسارة التخلص من الأصول', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'الخسارة الناتجة عن التخلص من أصل低于القيمة الدفترية' },
+  { code: '5100', name: 'تكلفة البضاعة المباعة', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, category: 'cogs', cashFlowCategory: 'operating' },
+  { code: '5200', name: 'مصروفات التشغيل', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, category: 'operating_expense', cashFlowCategory: 'operating' },
+  { code: '5300', name: 'الرواتب والأجور', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, category: 'operating_expense', cashFlowCategory: 'operating' },
+  { code: '5400', name: 'الإيجار والمرافق', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, category: 'operating_expense', cashFlowCategory: 'operating' },
+  { code: '5500', name: 'مصروفات التصنيع', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'تكلفة العمالة والآلات المحملة على الإنتاج', category: 'operating_expense', cashFlowCategory: 'operating' },
+  { code: '5600', name: 'البواقي الإنتاجية', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'تكلفة المواد والمنتجات التالفة أثناء الإنتاج', category: 'operating_expense', cashFlowCategory: 'operating' },
+  { code: '5700', name: 'فروقات التكلفة الإنتاجية', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'الفرق بين التكلفة الفعلية والتكلفة المعيارية', category: 'operating_expense', cashFlowCategory: 'operating' },
+  { code: '5800', name: 'مصروف الإهلاك', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'تكلفة إهلاك الأصول الثابتة', category: 'other_income' },
+  { code: '5900', name: 'خسارة التخلص من الأصول', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'الخسارة الناتجة عن التخلص من أصل低于القيمة الدفترية', category: 'other_expense' },
 ];
 
 const ACCOUNTING_SETTINGS_ID = 'default';
@@ -142,6 +147,9 @@ export class AccountingService extends BaseEntityService<Account> {
       isActive: true,
       deletedAt: null,
       description: data.description ?? null,
+      category: data.category ?? null,
+      cashFlowCategory: data.cashFlowCategory ?? null,
+      isInventory: data.isInventory ?? null,
     };
     return this.createWithAudit(payload, userId, userEmail);
   }
@@ -227,6 +235,9 @@ export class AccountingService extends BaseEntityService<Account> {
       description: data.description !== undefined ? (data.description || null) : (existing.description ?? null),
     };
     if (data.isActive !== undefined) payload.isActive = data.isActive;
+    if (data.category !== undefined) payload.category = data.category || null;
+    if (data.cashFlowCategory !== undefined) payload.cashFlowCategory = data.cashFlowCategory || null;
+    if (data.isInventory !== undefined) payload.isInventory = data.isInventory;
 
     await this.updateWithAudit(id, payload, userId, userEmail);
   }
@@ -288,6 +299,9 @@ export class AccountingService extends BaseEntityService<Account> {
         isActive: true,
         deletedAt: null,
         description: def.description ?? null,
+        category: def.category ?? null,
+        cashFlowCategory: def.cashFlowCategory ?? null,
+        isInventory: def.isInventory ?? null,
       };
       const acc = await this.createWithAudit(payload, userId, userEmail);
       byCode.set(acc.code, acc);

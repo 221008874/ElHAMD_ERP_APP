@@ -207,8 +207,13 @@ vi.mock('firebase/firestore', () => {
 
 vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
+vi.mock('../AccountingEventHandler', () => ({
+  accountingEventHandler: { emit: vi.fn() },
+}));
+
 const { AuthorizationService } = await import('../AuthorizationService');
 const { ProcurementService } = await import('../ProcurementService');
+const { accountingEventHandler } = await import('../AccountingEventHandler');
 
 function getAuditLogs(): Record<string, unknown>[] {
   const col = mockStore.data[COLLECTIONS.AUDIT_LOGS];
@@ -224,6 +229,7 @@ describe('ProcurementService.postGoodsReceipt', () => {
     mockStore.docCounter = 0;
     mockStore.calls = [];
     vi.clearAllMocks();
+    vi.mocked(accountingEventHandler.emit).mockResolvedValue('entry-1');
     // Initialize supplier data
     mockStore.data[COLLECTIONS.SUPPLIERS] = {
       'supplier-1': {
@@ -335,5 +341,71 @@ describe('ProcurementService.postGoodsReceipt', () => {
     expect(movement.quantity).toBe(10);
     expect(movement.referenceType).toBe('goods_receipt');
     expect(movement.referenceId).toBe(gr.id);
+  });
+
+  it('should emit a PURCHASE_RECEIPT accounting entry on successful posting', async () => {
+    mockStore.data[COLLECTIONS.STOCK_LEVELS] = {};
+
+    const po = await service.createPurchaseOrder({
+      supplierId: 'supplier-1',
+      items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test Widget', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
+      subtotal: 50, tax: 0, total: 50,
+    });
+
+    const poApproverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+    vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(poApproverCtx);
+    vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(poApproverCtx);
+    await service.approvePurchaseOrder(po.id);
+    await service.sendPurchaseOrder(po.id);
+
+    const gr = await service.createGoodsReceipt({
+      purchaseOrderId: po.id,
+      warehouseId: 'wh-1',
+      receivedBy: 'user-1',
+      items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test Widget', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
+    });
+
+    await service.postGoodsReceipt(gr.id);
+
+    expect(accountingEventHandler.emit).toHaveBeenCalledTimes(1);
+    expect(accountingEventHandler.emit).toHaveBeenCalledWith(
+      expect.objectContaining({ eventType: 'PURCHASE_RECEIPT', sourceDocumentId: gr.id }),
+    );
+  });
+
+  it('should fail loudly (no GR/PO/inventory mutation) when accounting posting returns null', async () => {
+    mockStore.data[COLLECTIONS.STOCK_LEVELS] = {};
+
+    const po = await service.createPurchaseOrder({
+      supplierId: 'supplier-1',
+      items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test Widget', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
+      subtotal: 50, tax: 0, total: 50,
+    });
+
+    const poApproverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+    vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(poApproverCtx);
+    vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(poApproverCtx);
+    await service.approvePurchaseOrder(po.id);
+    await service.sendPurchaseOrder(po.id);
+
+    const gr = await service.createGoodsReceipt({
+      purchaseOrderId: po.id,
+      warehouseId: 'wh-1',
+      receivedBy: 'user-1',
+      items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test Widget', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
+    });
+
+    vi.mocked(accountingEventHandler.emit).mockResolvedValue(null);
+
+    await expect(service.postGoodsReceipt(gr.id)).rejects.toThrow(
+      'Failed to post the accounting journal entry for this goods receipt.',
+    );
+
+    const grNow = await service.goodsReceipts.getById(gr.id);
+    expect(grNow!.status).toBe('draft');
+    const poNow = await service.purchaseOrders.getById(po.id);
+    expect(poNow!.status).toBe('sent');
+    const movements = Object.values(mockStore.data[COLLECTIONS.STOCK_MOVEMENTS] || {});
+    expect(movements).toHaveLength(0);
   });
 });

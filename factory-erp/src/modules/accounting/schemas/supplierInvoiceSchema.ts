@@ -1,5 +1,10 @@
 import { z } from 'zod';
 
+const dateString = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'أدخل تاريخاً صحيحاً')
+  .transform((s) => new Date(`${s}T00:00:00`));
+
 export const supplierInvoiceLineSchema = z.object({
   id: z.string().optional(),
   productId: z.string().min(1, 'المنتج مطلوب'),
@@ -18,8 +23,8 @@ export const supplierInvoiceLineSchema = z.object({
 export const supplierInvoiceFormSchema = z.object({
   supplierId: z.string().min(1, 'المورد مطلوب'),
   supplierInvoiceNumber: z.string().min(1, 'رقم فاتورة المورد مطلوب'),
-  invoiceDate: z.date({ error: 'تاريخ الفاتورة مطلوب' }),
-  dueDate: z.date({ error: 'تاريخ الاستحقاق مطلوب' }),
+  invoiceDate: dateString,
+  dueDate: dateString,
   currency: z.string().min(3, 'العملة مطلوبة').max(5).optional(),
   exchangeRate: z.number({ message: 'الرجاء إدخال سعر صرف صحيح' }).min(0.0001).optional(),
   paymentTerms: z.string().optional(),
@@ -30,4 +35,5 @@ export const supplierInvoiceFormSchema = z.object({
 });
 
 export type SupplierInvoiceFormData = z.infer<typeof supplierInvoiceFormSchema>;
+export type SupplierInvoiceFormInput = z.input<typeof supplierInvoiceFormSchema>;
 export type SupplierInvoiceLineFormData = z.infer<typeof supplierInvoiceLineSchema>;

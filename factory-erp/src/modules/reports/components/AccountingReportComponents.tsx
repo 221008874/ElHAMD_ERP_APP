@@ -10,13 +10,14 @@ import { ACCOUNTING_SUB_TABS, today, startOfYear, toInputDate } from './accounti
 import type { AccountingSubTab } from './accountingReportConstants';
 
 export function DateRangePicker({ from, to, onChange }: { from: Date; to: Date; onChange: (f: Date, t: Date) => void }) {
+  const parse = (s: string) => (s ? new Date(`${s}T00:00:00`) : today());
   return (
     <div className="flex items-center gap-3 text-sm">
       <span className="text-muted-foreground">من</span>
-      <input type="date" value={toInputDate(from)} onChange={(e) => onChange(new Date(e.target.value), to)}
+      <input type="date" value={toInputDate(from)} onChange={(e) => onChange(parse(e.target.value), to)}
         className="rounded-md border bg-background px-2 py-1" />
       <span className="text-muted-foreground">إلي</span>
-      <input type="date" value={toInputDate(to)} onChange={(e) => onChange(from, new Date(e.target.value))}
+      <input type="date" value={toInputDate(to)} onChange={(e) => onChange(from, parse(e.target.value))}
         className="rounded-md border bg-background px-2 py-1" />
       <button onClick={() => onChange(startOfYear(), today())} className="rounded-md border bg-card px-2 py-1 text-xs hover:bg-accent">هذا العام</button>
     </div>
@@ -24,10 +25,11 @@ export function DateRangePicker({ from, to, onChange }: { from: Date; to: Date; 
 }
 
 export function AsOfDatePicker({ value, onChange }: { value: Date; onChange: (d: Date) => void }) {
+  const parse = (s: string) => (s ? new Date(`${s}T00:00:00`) : today());
   return (
     <div className="flex items-center gap-3 text-sm">
       <span className="text-muted-foreground">حتي</span>
-      <input type="date" value={toInputDate(value)} onChange={(e) => onChange(new Date(e.target.value))}
+      <input type="date" value={toInputDate(value)} onChange={(e) => onChange(parse(e.target.value))}
         className="rounded-md border bg-background px-2 py-1" />
       <button onClick={() => onChange(today())} className="rounded-md border bg-card px-2 py-1 text-xs hover:bg-accent">اليوم</button>
     </div>

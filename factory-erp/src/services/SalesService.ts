@@ -6,6 +6,7 @@ import { documentNumberService } from './DocumentNumberService';
 import { InventoryTransactionService } from './InventoryTransactionService';
 import { accountingEventHandler } from './AccountingEventHandler';
 import { ProductsService } from './ProductsService';
+import { AccountingPostingError } from '../types/errors';
 import { COLLECTIONS } from '../constants/collections';
 import { Permissions } from '../constants/permissions';
 import type { Customer } from '../types/firebase/customers';
@@ -270,6 +271,41 @@ export class SalesService {
       ? (await this.salesOrders.getById(delivery.salesOrderId))?.soNumber ?? ''
       : '';
 
+    // Post the accounting entry BEFORE committing the business transaction so a
+    // failed/missing posting (auto-posting disabled, account unconfigured,
+    // closed period) aborts the delivery instead of completing it silently
+    // without a journal entry.
+    const entryId = await accountingEventHandler.emit({
+      eventType: 'SALES_DELIVERY',
+      sourceDocumentId: id,
+      sourceModule: 'sales',
+      description: `Delivery ${delivery.deliveryNumber} - ${customer.name}`,
+      entryDate: new Date(),
+      data: {
+        deliveryNumber: delivery.deliveryNumber,
+        deliveryId: id,
+        soNumber,
+        customerId: delivery.customerId,
+        customerName: customer.name,
+        items: delivery.items.map((item) => ({
+          productId: item.productId,
+          productCode: item.productCode,
+          productName: item.productName,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          unitCost: productCosts.get(item.productId) ?? 0,
+          totalPrice: item.totalPrice,
+          totalCost: (productCosts.get(item.productId) ?? 0) * item.quantity,
+        })),
+      },
+    });
+    if (!entryId) {
+      throw new AccountingPostingError(
+        'Failed to post the accounting journal entry for this delivery.',
+        'autoPostDisabledOrAccountMissing',
+      );
+    }
+
     await runBusinessTransaction({
       operation: async (ctx) => {
         const deliveryRef = ctx.docRef(COLLECTIONS.DELIVERIES, id);
@@ -332,32 +368,6 @@ export class SalesService {
           items: delivery.items,
           warehouseId: delivery.warehouseId,
         },
-      },
-    });
-
-    // Emit accounting event (accounting handler resolves accounts from settings)
-    await accountingEventHandler.emit({
-      eventType: 'SALES_DELIVERY',
-      sourceDocumentId: id,
-      sourceModule: 'sales',
-      description: `Delivery ${delivery.deliveryNumber} - ${customer.name}`,
-      entryDate: new Date(),
-      data: {
-        deliveryNumber: delivery.deliveryNumber,
-        deliveryId: id,
-        soNumber,
-        customerId: delivery.customerId,
-        customerName: customer.name,
-        items: delivery.items.map((item) => ({
-          productId: item.productId,
-          productCode: item.productCode,
-          productName: item.productName,
-          quantity: item.quantity,
-          unitPrice: item.unitPrice,
-          unitCost: productCosts.get(item.productId) ?? 0,
-          totalPrice: item.totalPrice,
-          totalCost: (productCosts.get(item.productId) ?? 0) * item.quantity,
-        })),
       },
     });
   }
