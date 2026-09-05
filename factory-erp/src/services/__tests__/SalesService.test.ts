@@ -185,7 +185,7 @@ vi.mock('firebase/firestore', () => {
 vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
 vi.mock('../AccountingEventHandler', () => ({
-  accountingEventHandler: { emit: vi.fn() },
+  accountingEventHandler: { emit: vi.fn(), resolveEntry: vi.fn() },
 }));
 
 const { SalesService } = await import('../SalesService');
@@ -195,6 +195,58 @@ function getAuditLogs(): Record<string, unknown>[] {
   const col = mockStore.data[COLLECTIONS.AUDIT_LOGS];
   if (!col) return [];
   return Object.values(col);
+}
+
+function seedFiscalPeriod() {
+  if (!mockStore.data[COLLECTIONS.FISCAL_PERIODS]) mockStore.data[COLLECTIONS.FISCAL_PERIODS] = {};
+  mockStore.data[COLLECTIONS.FISCAL_PERIODS]['fp-1'] = {
+    id: 'fp-1',
+    periodNumber: 'FP-001',
+    name: 'FY 2026',
+    startDate: new Date('2026-01-01'),
+    endDate: new Date('2026-12-31'),
+    granularity: 'yearly',
+    status: 'open',
+    createdAt: mockTimestamp,
+    updatedAt: mockTimestamp,
+  };
+}
+
+function seedAccountingSettings() {
+  if (!mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]) mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS] = {};
+  mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]['default'] = {
+    id: 'default',
+    currency: 'SAR',
+    autoPostEnabled: true,
+    fiscalYearStartMonth: 1,
+    createdAt: mockTimestamp,
+    updatedAt: mockTimestamp,
+    defaultReceivablesAccountId: 'acc-ar',
+    defaultRevenueAccountId: 'acc-rev',
+    defaultCostOfGoodsSoldAccountId: 'acc-cogs',
+    defaultInventoryAccountId: 'acc-inv',
+  };
+}
+
+function seedDeliveryAccounts() {
+  if (!mockStore.data[COLLECTIONS.ACCOUNTS]) mockStore.data[COLLECTIONS.ACCOUNTS] = {};
+  const seed = (id: string, code: string, name: string) => {
+    mockStore.data[COLLECTIONS.ACCOUNTS]![id] = {
+      id,
+      code,
+      name,
+      accountType: 'asset',
+      level: 3,
+      isGroup: false,
+      allowPosting: true,
+      isActive: true,
+      deletedAt: null,
+      createdAt: mockTimestamp,
+      updatedAt: mockTimestamp,
+    };
+  };
+  seed('acc-ar', '1130', 'Accounts Receivable');
+  seed('acc-rev', '4100', 'Revenue');
 }
 
 describe('SalesService', () => {
@@ -320,6 +372,16 @@ describe('SalesService', () => {
           status: 'active', createdAt: mockTimestamp, updatedAt: mockTimestamp,
         },
       };
+      seedFiscalPeriod();
+      seedAccountingSettings();
+      seedDeliveryAccounts();
+      vi.mocked(accountingEventHandler.resolveEntry).mockResolvedValue({
+        lines: [
+          { accountId: 'acc-ar', accountCode: '1130', accountName: 'Accounts Receivable', debit: 300, credit: 0, description: 'Delivery test' },
+          { accountId: 'acc-rev', accountCode: '4100', accountName: 'Revenue', debit: 0, credit: 300, description: 'Sales Revenue from test' },
+        ],
+        currency: 'SAR',
+      });
     });
 
     it('should complete a delivery with stock decrement and atomic audit', async () => {
@@ -375,7 +437,7 @@ describe('SalesService', () => {
       expect(stockData.availableQuantity).toBe(7);
     });
 
-    it('should post a SALES_DELIVERY accounting entry on successful completion', async () => {
+    it('should post a SALES_DELIVERY journal entry inline on successful completion', async () => {
       const stockCol = COLLECTIONS.STOCK_LEVELS;
       mockStore.data[stockCol] = {};
       mockStore.data[stockCol]['sl-prod-1'] = {
@@ -393,13 +455,24 @@ describe('SalesService', () => {
 
       await service.completeDelivery(delivery.id);
 
-      expect(accountingEventHandler.emit).toHaveBeenCalledTimes(1);
-      expect(accountingEventHandler.emit).toHaveBeenCalledWith(
+      expect(accountingEventHandler.resolveEntry).toHaveBeenCalledWith(
         expect.objectContaining({ eventType: 'SALES_DELIVERY', sourceDocumentId: delivery.id }),
       );
+
+      const col = mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {};
+      const entries = Object.values(col);
+      const salesJe = entries.find((e) => (e as Record<string, unknown>).sourceDocumentType === 'sales_delivery');
+      expect(salesJe).toBeTruthy();
+      expect((salesJe as Record<string, unknown>).sourceDocumentId).toBe(delivery.id);
+      expect((salesJe as Record<string, unknown>).entryNumber).toMatch(/^JE-/);
+      expect((salesJe as Record<string, unknown>).status).toBe('posted');
+      expect((salesJe as Record<string, unknown>).lines).toHaveLength(2);
+
+      const balances = mockStore.data[COLLECTIONS.ACCOUNT_BALANCES] ?? {};
+      expect(Object.keys(balances).length).toBeGreaterThan(0);
     });
 
-    it('should fail loudly (no delivery mutation) when accounting posting returns null', async () => {
+    it('should fail loudly (no delivery mutation) when the journal cannot be resolved', async () => {
       const stockCol = COLLECTIONS.STOCK_LEVELS;
       mockStore.data[stockCol] = {};
       mockStore.data[stockCol]['sl-prod-1'] = {
@@ -415,7 +488,7 @@ describe('SalesService', () => {
         warehouseId: 'wh-1',
       });
 
-      vi.mocked(accountingEventHandler.emit).mockResolvedValue(null);
+      vi.mocked(accountingEventHandler.resolveEntry).mockResolvedValue(null);
 
       await expect(service.completeDelivery(delivery.id)).rejects.toThrow(
         'Failed to post the accounting journal entry for this delivery.',

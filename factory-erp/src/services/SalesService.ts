@@ -5,6 +5,9 @@ import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { InventoryTransactionService } from './InventoryTransactionService';
 import { accountingEventHandler } from './AccountingEventHandler';
+import { accountingSettingsService, accountingService } from './AccountingService';
+import { accountBalanceService } from './AccountBalanceService';
+import { fiscalPeriodService } from './FiscalPeriodService';
 import { ProductsService } from './ProductsService';
 import { AccountingPostingError } from '../types/errors';
 import { COLLECTIONS } from '../constants/collections';
@@ -13,6 +16,8 @@ import type { Customer } from '../types/firebase/customers';
 import type { Quotation, QuotationCreate } from '../types/firebase/quotations';
 import type { SalesOrder, SalesOrderCreate } from '../types/firebase/sales_orders';
 import type { Delivery, DeliveryCreate } from '../types/firebase/deliveries';
+import type { JournalLine, JournalEntryStatus } from '../types/firebase/journal_entries';
+import type { StockLevel } from '../types/firebase/stock_levels';
 
 export class SalesService {
   readonly customers: BaseService<Customer>;
@@ -276,16 +281,26 @@ export class SalesService {
       ? (await this.salesOrders.getById(delivery.salesOrderId))?.soNumber ?? ''
       : '';
 
-    // Post the accounting entry BEFORE committing the business transaction so a
-    // failed/missing posting (auto-posting disabled, account unconfigured,
-    // closed period) aborts the delivery instead of completing it silently
-    // without a journal entry.
-    const entryId = await accountingEventHandler.emit({
+    // Option A: resolve and prepare the accounting entry BEFORE the transaction
+    // (documentNumberService runs its own transaction and resolveEntry reads
+    // settings/accounts non-transactionally — neither can run inside the
+    // pending transaction). The journal is then posted INLINE inside the same
+    // business transaction as the delivery/inventory writes, so completion is
+    // atomic on the real SDK.
+    const settings = await accountingSettingsService.getSettings();
+    if (!settings?.autoPostEnabled) {
+      throw new Error('Auto-posting is disabled. Enable in Accounting Settings or post journal entry manually.');
+    }
+
+    const entryDate = new Date();
+    const entryNumber = await documentNumberService.next('JE');
+    const period = await fiscalPeriodService.requireOpenPeriod(entryDate);
+    const resolved = await accountingEventHandler.resolveEntry({
       eventType: 'SALES_DELIVERY',
       sourceDocumentId: id,
       sourceModule: 'sales',
       description: `Delivery ${delivery.deliveryNumber} - ${customer.name}`,
-      entryDate: new Date(),
+      entryDate,
       data: {
         deliveryNumber: delivery.deliveryNumber,
         deliveryId: id,
@@ -304,38 +319,88 @@ export class SalesService {
         })),
       },
     });
-    if (!entryId) {
+    if (!resolved) {
       throw new AccountingPostingError(
         'Failed to post the accounting journal entry for this delivery.',
         'autoPostDisabledOrAccountMissing',
       );
     }
 
+    // The sales-delivery journal lines (Dr AR / Cr Rev + Dr COGS / Cr Inv)
+    // come from the AccountingEventHandler's resolveEntry — the single source
+    // of truth for posting logic. Balance upserts need the resolved Account
+    // objects, resolved here (before the transaction).
+    const salesLines: JournalLine[] = resolved.lines.map((l, idx) => ({
+      ...l,
+      id: `line-${idx + 1}`,
+    }));
+    const accountIds = [...new Set(salesLines.map((l) => l.accountId))];
+    const accounts = await Promise.all(accountIds.map((aId) => accountingService.getById(aId)));
+
     await runBusinessTransaction({
       operation: async (ctx) => {
+        // READ phase — every read happens before any write (the real SDK
+        // enforces read-before-write inside a transaction).
         const deliveryRef = ctx.docRef(COLLECTIONS.DELIVERIES, id);
         const deliverySnap = await ctx.get(deliveryRef);
         const deliveryData = deliverySnap.data();
         if (!deliveryData) throw new Error('Delivery not found');
         if (deliveryData.status !== 'pending') throw new Error('Only pending deliveries can be completed');
 
-        for (const item of preFetched) {
-          const levelRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId);
-          const snap = await ctx.get(levelRef);
-          const levelData = snap.data();
-          if (!levelData) throw new Error(`Stock level not found for product ${item.productId}`);
-          if ((levelData.quantity as number) < item.quantity) {
-            throw new Error(
-              `Insufficient stock for ${item.productName}: have ${levelData.quantity}, need ${item.quantity}`,
-            );
-          }
+        // Pre-read every affected stock level (sufficiency + current balances)
+        // so the inventory phase below is writes-only.
+        const stockReads = await Promise.all(
+          preFetched.map(async (item) => {
+            const ref = ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId);
+            const snap = await ctx.get(ref);
+            const data = snap.data() as StockLevel | undefined;
+            if (!data) throw new Error(`Stock level not found for product ${item.productId}`);
+            if ((data.quantity ?? 0) < item.quantity) {
+              throw new Error(
+                `Insufficient stock for ${item.productName}: have ${data.quantity}, need ${item.quantity}`,
+              );
+            }
+            return { item, ref, data };
+          }),
+        );
 
-          const quantityNow = levelData.quantity as number;
-          const reservedNow = typeof levelData.reservedQuantity === 'number'
-            ? levelData.reservedQuantity
-            : 0;
+        const soRef = delivery.salesOrderId
+          ? ctx.docRef(COLLECTIONS.SALES_ORDERS, delivery.salesOrderId)
+          : null;
+        const soSnap = soRef ? await ctx.get(soRef) : null;
+        const soData = soSnap?.data();
+
+        // Upsert the journal's account balances within the same transaction —
+        // it runs its own read-then-write phase, so it must come AFTER all
+        // other reads and BEFORE the first write.
+        await accountBalanceService.upsertBalances(period.id, salesLines, accounts, ctx);
+
+        // Post the sales-delivery journal (Dr AR / Cr Rev, Dr COGS / Cr Inv) inline.
+        const jeRef = doc(ctx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));
+        ctx.set(jeRef, {
+          entryNumber,
+          entryDate: Timestamp.fromDate(entryDate),
+          status: 'posted' as JournalEntryStatus,
+          sourceModule: 'sales',
+          sourceDocumentId: id,
+          sourceDocumentType: 'sales_delivery',
+          description: `Delivery ${delivery.deliveryNumber} - ${customer.name}`,
+          currency: resolved.currency,
+          lines: salesLines,
+          totalDebit: salesLines.reduce((s, l) => s + l.debit, 0),
+          totalCredit: salesLines.reduce((s, l) => s + l.credit, 0),
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+          deletedAt: undefined,
+        });
+
+        // WRITE phase — inventory: decrement + release the reservation, record
+        // the movement (each is a pure write against the pre-read data).
+        for (const { item, ref, data } of stockReads) {
+          const quantityNow = data.quantity ?? 0;
+          const reservedNow = typeof data.reservedQuantity === 'number' ? data.reservedQuantity : 0;
           const reservedQuantity = Math.max(0, reservedNow - item.quantity);
-          ctx.update(levelRef, {
+          ctx.update(ref, {
             quantity: quantityNow - item.quantity,
             reservedQuantity,
             availableQuantity: (quantityNow - item.quantity) - reservedQuantity,
@@ -354,14 +419,16 @@ export class SalesService {
 
         ctx.update(deliveryRef, { status: 'completed', updatedAt: serverTimestamp() });
 
-        if (delivery.salesOrderId) {
-          const soRef = ctx.docRef(COLLECTIONS.SALES_ORDERS, delivery.salesOrderId);
-          const soSnap = await ctx.get(soRef);
-          const soData = soSnap.data();
-          if (soData && (soData.status === 'pending' || soData.status === 'approved')) {
-            ctx.update(soRef, { status: 'completed', updatedAt: serverTimestamp() });
-          }
+        if (soRef && soData && (soData.status === 'pending' || soData.status === 'approved')) {
+          ctx.update(soRef, { status: 'completed', updatedAt: serverTimestamp() });
         }
+
+        ctx.addAuditEntry('COMPLETED', COLLECTIONS.DELIVERIES, id, {
+          deliveryNumber: delivery.deliveryNumber,
+          salesOrderId: delivery.salesOrderId,
+          items: delivery.items,
+          warehouseId: delivery.warehouseId,
+        });
       },
       audit: {
         action: 'COMPLETED',

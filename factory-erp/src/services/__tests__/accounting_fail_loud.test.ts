@@ -440,7 +440,7 @@ describe('Accounting fail-loud — business transaction requires successful jour
       seedFiscalPeriod();
 
       await expect(sales.completeDelivery('del-1')).rejects.toThrow(
-        'Failed to post the accounting journal entry for this delivery.',
+        'Auto-posting is disabled. Enable in Accounting Settings or post journal entry manually.',
       );
 
       const delNow = mockStore.data[COLLECTIONS.DELIVERIES]!['del-1'];
