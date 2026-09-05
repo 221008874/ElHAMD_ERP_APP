@@ -348,7 +348,7 @@ describe('Accounting fail-loud — business transaction requires successful jour
       seedFiscalPeriod();
 
       await expect(procurement.postGoodsReceipt('gr-1')).rejects.toThrow(
-        'Failed to post the accounting journal entry for this goods receipt.',
+        'Auto-posting is disabled. Enable in Accounting Settings or post journal entry manually.',
       );
 
       // No partial business mutation: GR still draft, PO still sent, no stock, no journal.

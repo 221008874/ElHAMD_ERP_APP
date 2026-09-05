@@ -20,6 +20,7 @@ const mockAuthCtx = vi.hoisted(() => ({
 vi.mock('../AuthorizationService', () => ({
   AuthorizationService: {
     requirePermission: vi.fn().mockResolvedValue(mockAuthCtx),
+    requireAllPermissions: vi.fn().mockResolvedValue(mockAuthCtx),
     resolveAuthContext: vi.fn().mockResolvedValue(mockAuthCtx),
   },
 }));
@@ -215,6 +216,40 @@ function getAuditLogs(): Record<string, unknown>[] {
   const col = mockStore.data[COLLECTIONS.AUDIT_LOGS];
   if (!col) return [];
   return Object.values(col);
+}
+
+// ── Accounting config for postGoodsReceipt ──────────────────────────
+// postGoodsReceipt posts its journal entry inline (Option A), so the real
+// AccountingEventHandler.resolveEntry + JournalService + AccountBalanceService
+// are exercised against the seeded store. These helpers mirror the seeds used
+// by InvoiceService.postInvoice.test.ts and PaymentService.postPayment.test.ts.
+function seedAccount(id: string, code: string, name: string) {
+  if (!mockStore.data[COLLECTIONS.ACCOUNTS]) mockStore.data[COLLECTIONS.ACCOUNTS] = {};
+  mockStore.data[COLLECTIONS.ACCOUNTS][id] = {
+    id, code, name, accountType: 'asset', level: 3,
+    isGroup: false, allowPosting: true, isActive: true,
+    deletedAt: null, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
+}
+function seedAccountingConfig() {
+  seedAccount('acc-inv', '1141', 'Inventory');
+  seedAccount('acc-ap', '2110', 'Accounts Payable');
+  if (!mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]) mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS] = {};
+  mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]['default'] = {
+    id: 'default', currency: 'SAR', autoPostEnabled: true,
+    defaultInventoryAccountId: 'acc-inv', defaultPayablesAccountId: 'acc-ap',
+    createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
+  const start = new Date('2026-01-01');
+  const end = new Date('2026-12-31');
+  if (!mockStore.data[COLLECTIONS.FISCAL_PERIODS]) mockStore.data[COLLECTIONS.FISCAL_PERIODS] = {};
+  mockStore.data[COLLECTIONS.FISCAL_PERIODS]['fp-1'] = {
+    id: 'fp-1', periodNumber: 'FP-001', name: 'FY 2026',
+    startDate: { toDate: () => start, valueOf: () => start.getTime() },
+    endDate: { toDate: () => end, valueOf: () => end.getTime() },
+    granularity: 'yearly', status: 'open',
+    createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
 }
 
 describe('ProcurementService', () => {
@@ -457,6 +492,10 @@ describe('ProcurementService', () => {
           status: 'active', createdAt: mockTimestamp, updatedAt: mockTimestamp,
         },
       };
+      // Posting a GR creates its accounting journal inline (real
+      // resolveEntry/JournalService/AccountBalanceService), so the
+      // accounting configuration must exist in the store.
+      seedAccountingConfig();
     });
 
     it('should create a goods receipt in draft', async () => {
@@ -533,6 +572,111 @@ describe('ProcurementService', () => {
 
       const audits = getAuditLogs();
       expect(audits.some((a) => a.action === 'GOODS_RECEIPT_POSTED')).toBeTruthy();
+
+      // Atomic accounting: the GR post creates its journal entry + balance
+      // upserts in the SAME transaction.
+      const jes = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] || {});
+      const grJe = jes.find((j) => (j as any).sourceDocumentType === 'purchase_receipt');
+      expect(grJe).toBeDefined();
+      expect((grJe as any).sourceDocumentId).toBe(gr.id);
+      expect((grJe as any).entryNumber).toBe('JE-000001');
+      expect((grJe as any).status).toBe('posted');
+      expect((grJe as any).totalDebit).toBe(50);
+      expect((grJe as any).totalCredit).toBe(50);
+      const lines = (grJe as any).lines;
+      expect(lines).toHaveLength(2);
+      expect(lines[0].accountId).toBe('acc-inv');
+      expect(lines[0].debit).toBe(50);
+      expect(lines[0].credit).toBe(0);
+      expect(lines[1].accountId).toBe('acc-ap');
+      expect(lines[1].debit).toBe(0);
+      expect(lines[1].credit).toBe(50);
+
+      const balances = Object.values(mockStore.data[COLLECTIONS.ACCOUNT_BALANCES] || {});
+      const invBalance = balances.find((b) => (b as any).accountId === 'acc-inv');
+      const apBalance = balances.find((b) => (b as any).accountId === 'acc-ap');
+      expect(invBalance).toBeDefined();
+      expect((invBalance as any).periodDebit).toBe(50);
+      expect((invBalance as any).periodCredit).toBe(0);
+      expect(apBalance).toBeDefined();
+      expect((apBalance as any).periodDebit).toBe(0);
+      expect((apBalance as any).periodCredit).toBe(50);
+    });
+
+    it('should reject posting when auto-posting accounting is disabled (nothing committed)', async () => {
+      mockStore.data[COLLECTIONS.STOCK_LEVELS] = {};
+      // Turn off auto-posting for this test only.
+      mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]['default'] = {
+        ...(mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]['default'] as any),
+        autoPostEnabled: false,
+      };
+
+      const po = await service.createPurchaseOrder({
+        supplierId: 'supplier-1',
+        items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test Widget', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
+        subtotal: 50, tax: 0, total: 50,
+      });
+      const poApproverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(poApproverCtx);
+      vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(poApproverCtx);
+      await service.approvePurchaseOrder(po.id);
+      await service.sendPurchaseOrder(po.id);
+
+      const gr = await service.createGoodsReceipt({
+        purchaseOrderId: po.id,
+        warehouseId: 'wh-1',
+        receivedBy: 'user-1',
+        items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test Widget', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
+      });
+
+      await expect(service.postGoodsReceipt(gr.id)).rejects.toThrow(
+        'Auto-posting is disabled. Enable in Accounting Settings or post journal entry manually.',
+      );
+
+      const stillDraft = await service.goodsReceipts.getById(gr.id);
+      expect(stillDraft!.status).toBe('draft');
+      expect(Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] || {})).toHaveLength(0);
+      expect(Object.values(mockStore.data[COLLECTIONS.STOCK_MOVEMENTS] || {})).toHaveLength(0);
+      const poAfter = await service.purchaseOrders.getById(po.id);
+      expect(poAfter!.status).toBe('sent');
+    });
+
+    it('should reject posting when the accounting journal cannot be resolved (nothing committed)', async () => {
+      mockStore.data[COLLECTIONS.STOCK_LEVELS] = {};
+      // Unconfigured default accounts → resolveEntry returns null.
+      mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]['default'] = {
+        ...(mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]['default'] as any),
+        defaultInventoryAccountId: '',
+        defaultPayablesAccountId: '',
+      };
+
+      const po = await service.createPurchaseOrder({
+        supplierId: 'supplier-1',
+        items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test Widget', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
+        subtotal: 50, tax: 0, total: 50,
+      });
+      const poApproverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(poApproverCtx);
+      vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(poApproverCtx);
+      await service.approvePurchaseOrder(po.id);
+      await service.sendPurchaseOrder(po.id);
+
+      const gr = await service.createGoodsReceipt({
+        purchaseOrderId: po.id,
+        warehouseId: 'wh-1',
+        receivedBy: 'user-1',
+        items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test Widget', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
+      });
+
+      await expect(service.postGoodsReceipt(gr.id)).rejects.toThrow(
+        'Failed to post the accounting journal entry for this goods receipt.',
+      );
+
+      const stillDraft = await service.goodsReceipts.getById(gr.id);
+      expect(stillDraft!.status).toBe('draft');
+      expect(Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] || {})).toHaveLength(0);
+      expect(Object.values(mockStore.data[COLLECTIONS.STOCK_MOVEMENTS] || {})).toHaveLength(0);
+      expect(Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS] || {})).toHaveLength(0);
     });
 
     it('should handle partial receipts correctly', async () => {

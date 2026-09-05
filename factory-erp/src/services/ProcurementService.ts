@@ -6,6 +6,10 @@ import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { InventoryTransactionService } from './InventoryTransactionService';
 import { accountingEventHandler } from './AccountingEventHandler';
+import { accountingSettingsService, accountingService } from './AccountingService';
+import { accountBalanceService } from './AccountBalanceService';
+import { fiscalPeriodService } from './FiscalPeriodService';
+import { settingsService } from './SettingsService';
 import { AccountingPostingError } from '../types/errors';
 import type { Supplier } from '../types/firebase/suppliers';
 import { COLLECTIONS } from '../constants/collections';
@@ -13,6 +17,8 @@ import { Permissions } from '../constants/permissions';
 import type { PurchaseRequisition, PurchaseRequisitionCreate } from '../types/firebase/purchase_requisitions';
 import type { PurchaseOrder, PurchaseOrderCreate } from '../types/firebase/purchase_orders';
 import type { GoodsReceipt, GoodsReceiptCreate } from '../types/firebase/goods_receipts';
+import type { JournalLine, JournalEntryStatus } from '../types/firebase/journal_entries';
+import type { StockLevel } from '../types/firebase/stock_levels';
 import type { PaginatedResult } from './BaseService';
 
 export interface ProcurementDashboardSummary {
@@ -505,6 +511,9 @@ export class ProcurementService {
     if (!supplier) throw new Error('Supplier not found');
 
     await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
+    // The ACCOUNTING_POST gate postEntry previously enforced is now enforced
+    // here, since the posting happens inline in this transaction.
+    await AuthorizationService.requireAllPermissions([Permissions.ACCOUNTING_WRITE, Permissions.ACCOUNTING_POST]);
 
     const preFetched = await Promise.all(
       gr.items.map(async (item) => {
@@ -534,16 +543,25 @@ export class ProcurementService {
       receivedByProduct.set(item.productId, (receivedByProduct.get(item.productId) ?? 0) + item.quantity);
     }
 
-    // Post the accounting entry BEFORE committing the business transaction so a
-    // failed/missing posting (auto-posting disabled, account unconfigured,
-    // closed period) aborts the goods receipt instead of posting it silently
-    // without a journal entry.
-    const entryId = await accountingEventHandler.emit({
+    // Pre-fetch the entry number, resolve the posting period, and resolve the
+    // journal entry OUTSIDE the transaction: documentNumberService runs its
+    // own transaction and the handler reads accounts/settings
+    // non-transactionally — neither can run inside the pending transaction.
+    // The GR entry date is "now", matching the previous emit path.
+    const settings = await accountingSettingsService.getSettings();
+    if (!settings?.autoPostEnabled) {
+      throw new Error('Auto-posting is disabled. Enable in Accounting Settings or post journal entry manually.');
+    }
+
+    const entryDate = new Date();
+    const entryNumber = await documentNumberService.next('JE');
+    const period = await fiscalPeriodService.requireOpenPeriod(entryDate);
+    const resolved = await accountingEventHandler.resolveEntry({
       eventType: 'PURCHASE_RECEIPT',
       sourceDocumentId: id,
       sourceModule: 'procurement',
       description: `Goods Receipt ${gr.grNumber} - ${supplier.name}`,
-      entryDate: new Date(),
+      entryDate,
       data: {
         grNumber: gr.grNumber,
         grId: id,
@@ -560,15 +578,31 @@ export class ProcurementService {
         })),
       },
     });
-    if (!entryId) {
+    if (!resolved) {
       throw new AccountingPostingError(
         'Failed to post the accounting journal entry for this goods receipt.',
         'autoPostDisabledOrAccountMissing',
       );
     }
 
+    // The goods-receipt journal lines (Dr Inventory / Cr AP) come from the
+    // AccountingEventHandler's resolveEntry — the single source of truth for
+    // posting logic. Balance upserts need the resolved Account objects and the
+    // per-item stock validation needs the negative-stock allowance, both of
+    // which are configuration reads done here (before the transaction).
+    const supplierLines: JournalLine[] = resolved.lines.map((l, idx) => ({
+      ...l,
+      id: `line-${idx + 1}`,
+    }));
+    const accountIds = [...new Set(supplierLines.map((l) => l.accountId))];
+    const accounts = await Promise.all(accountIds.map((aId) => accountingService.getById(aId)));
+    const generalSettings = await settingsService.getGeneralSettings();
+    const allowNegativeStock = generalSettings?.allowNegativeStock ?? false;
+
     await runBusinessTransaction({
       operation: async (ctx) => {
+        // READ phase — every read happens before any write (the real SDK
+        // enforces read-before-write inside a transaction).
         // Re-read inside the transaction to prevent posting against a
         // concurrently completed/cancelled PO (rules also enforce transitions).
         const poRef = ctx.docRef(COLLECTIONS.PURCHASE_ORDERS, gr.purchaseOrderId);
@@ -583,11 +617,81 @@ export class ProcurementService {
         const grSnap = await ctx.get(grRef);
         if (grSnap.data()?.status !== 'draft') throw new Error('Only draft goods receipts can be posted');
 
-        for (const item of preFetched) {
-          await InventoryTransactionService.ensureAndUpdateStock(
-            ctx, item.stockLevelId, item.productId, gr.warehouseId,
-            item.quantity, item.productName, item.productCode,
-          );
+        // Pre-read every affected stock level so the inventory phase below is
+        // writes-only (ensureAndUpdateStock reads inside the txn; here the
+        // same math is applied against the pre-fetched snapshot).
+        const stockReads = await Promise.all(
+          preFetched.map(async (item) => {
+            const ref = ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId);
+            const snap = await ctx.get(ref);
+            return { item, ref, data: snap.data() as StockLevel | undefined };
+          }),
+        );
+
+        // Upsert the journal's account balances within the same transaction —
+        // it runs its own read-then-write phase, so it must come AFTER all
+        // other reads and BEFORE the first write.
+        await accountBalanceService.upsertBalances(period.id, supplierLines, accounts, ctx);
+
+        // Post the goods-receipt journal (Dr Inventory / Cr AP) inline.
+        const jeRef = doc(ctx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));
+        ctx.set(jeRef, {
+          entryNumber,
+          entryDate: Timestamp.fromDate(entryDate),
+          status: 'posted' as JournalEntryStatus,
+          sourceModule: 'procurement',
+          sourceDocumentId: id,
+          sourceDocumentType: 'purchase_receipt',
+          description: `Goods Receipt ${gr.grNumber} - ${supplier.name}`,
+          currency: resolved.currency,
+          lines: supplierLines,
+          totalDebit: supplierLines.reduce((s, l) => s + l.debit, 0),
+          totalCredit: supplierLines.reduce((s, l) => s + l.credit, 0),
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+          deletedAt: undefined,
+        });
+
+        // WRITE phase — inventory: validate + update/create stock level, then
+        // record the movement (each is a pure write against the pre-read data).
+        for (const { item, ref, data } of stockReads) {
+          if (!data) {
+            ctx.set(ref, {
+              productId: item.productId,
+              warehouseId: gr.warehouseId,
+              productName: item.productName,
+              productCode: item.productCode,
+              quantity: item.quantity,
+              reservedQuantity: 0,
+              availableQuantity: item.quantity,
+              minimumStockLevel: 0,
+            });
+          } else {
+            const newQuantity = (data.quantity ?? 0) + item.quantity;
+            const reservedNow = typeof data.reservedQuantity === 'number' ? data.reservedQuantity : 0;
+            const availableNow = typeof data.availableQuantity === 'number'
+              ? data.availableQuantity
+              : (data.quantity ?? 0) - reservedNow;
+
+            // Out-movements must not silently consume reserved (committed-to-
+            // orders) stock. Only the explicit allowNegativeStock override
+            // permits this. (Receipts are 'in' movements, but the invariant is
+            // preserved for symmetry with ensureAndUpdateStock.)
+            if (item.quantity < 0 && !allowNegativeStock && availableNow < -item.quantity) {
+              throw new Error(
+                `Insufficient unreserved stock for product ${item.productName ?? item.productId}: have ${availableNow} available, need ${-item.quantity}`,
+              );
+            }
+            if (!allowNegativeStock && newQuantity < 0) {
+              throw new Error(
+                `Stock quantity cannot be negative for product ${item.productName ?? item.productId}. Current: ${data.quantity}, delta: ${item.quantity}`,
+              );
+            }
+            // Recompute available from the source-of-truth balance (never a
+            // blind -delta) so available = quantity - reserved always holds.
+            const newAvailable = newQuantity - reservedNow;
+            ctx.update(ref, { quantity: newQuantity, availableQuantity: newAvailable });
+          }
 
           InventoryTransactionService.createMovement(ctx, {
             productId: item.productId,
@@ -612,6 +716,13 @@ export class ProcurementService {
 
         ctx.update(poRef, { status: newPoStatus, updatedAt: serverTimestamp() });
         ctx.update(grRef, { status: 'posted', postedAt: Timestamp.now(), updatedAt: serverTimestamp() });
+
+        ctx.addAuditEntry('GOODS_RECEIPT_POSTED', COLLECTIONS.GOODS_RECEIPTS, id, {
+          grNumber: gr.grNumber,
+          purchaseOrderId: gr.purchaseOrderId,
+          items: gr.items,
+          inventoryUpdated: true,
+        });
       },
       audit: {
         action: 'GOODS_RECEIPT_POSTED',

@@ -19,6 +19,7 @@ const mockAuthCtx = vi.hoisted(() => ({
 vi.mock('../AuthorizationService', () => ({
   AuthorizationService: {
     requirePermission: vi.fn().mockResolvedValue(mockAuthCtx),
+    requireAllPermissions: vi.fn().mockResolvedValue(mockAuthCtx),
     resolveAuthContext: vi.fn().mockResolvedValue(mockAuthCtx),
   },
 }));
@@ -207,18 +208,45 @@ vi.mock('firebase/firestore', () => {
 
 vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
-vi.mock('../AccountingEventHandler', () => ({
-  accountingEventHandler: { emit: vi.fn() },
-}));
-
 const { AuthorizationService } = await import('../AuthorizationService');
 const { ProcurementService } = await import('../ProcurementService');
-const { accountingEventHandler } = await import('../AccountingEventHandler');
 
 function getAuditLogs(): Record<string, unknown>[] {
   const col = mockStore.data[COLLECTIONS.AUDIT_LOGS];
   if (!col) return [];
   return Object.values(col);
+}
+
+// postGoodsReceipt posts its journal inline (Option A) using the REAL
+// AccountingEventHandler.resolveEntry + real services against the seeded
+// store, so the accounting configuration must exist.
+function seedAccount(id: string, code: string, name: string) {
+  if (!mockStore.data[COLLECTIONS.ACCOUNTS]) mockStore.data[COLLECTIONS.ACCOUNTS] = {};
+  mockStore.data[COLLECTIONS.ACCOUNTS][id] = {
+    id, code, name, accountType: 'asset', level: 3,
+    isGroup: false, allowPosting: true, isActive: true,
+    deletedAt: null, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
+}
+function seedAccountingConfig() {
+  seedAccount('acc-inv', '1141', 'Inventory');
+  seedAccount('acc-ap', '2110', 'Accounts Payable');
+  if (!mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]) mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS] = {};
+  mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]['default'] = {
+    id: 'default', currency: 'SAR', autoPostEnabled: true,
+    defaultInventoryAccountId: 'acc-inv', defaultPayablesAccountId: 'acc-ap',
+    createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
+  const start = new Date('2026-01-01');
+  const end = new Date('2026-12-31');
+  if (!mockStore.data[COLLECTIONS.FISCAL_PERIODS]) mockStore.data[COLLECTIONS.FISCAL_PERIODS] = {};
+  mockStore.data[COLLECTIONS.FISCAL_PERIODS]['fp-1'] = {
+    id: 'fp-1', periodNumber: 'FP-001', name: 'FY 2026',
+    startDate: { toDate: () => start, valueOf: () => start.getTime() },
+    endDate: { toDate: () => end, valueOf: () => end.getTime() },
+    granularity: 'yearly', status: 'open',
+    createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
 }
 
 describe('ProcurementService.postGoodsReceipt', () => {
@@ -229,7 +257,8 @@ describe('ProcurementService.postGoodsReceipt', () => {
     mockStore.docCounter = 0;
     mockStore.calls = [];
     vi.clearAllMocks();
-    vi.mocked(accountingEventHandler.emit).mockResolvedValue('entry-1');
+    // Accounting configuration for the inline (Option A) journal posting.
+    seedAccountingConfig();
     // Initialize supplier data
     mockStore.data[COLLECTIONS.SUPPLIERS] = {
       'supplier-1': {
@@ -343,7 +372,7 @@ describe('ProcurementService.postGoodsReceipt', () => {
     expect(movement.referenceId).toBe(gr.id);
   });
 
-  it('should emit a PURCHASE_RECEIPT accounting entry on successful posting', async () => {
+  it('should post the purchase_receipt journal entry inline (atomic with the business transaction)', async () => {
     mockStore.data[COLLECTIONS.STOCK_LEVELS] = {};
 
     const po = await service.createPurchaseOrder({
@@ -367,14 +396,38 @@ describe('ProcurementService.postGoodsReceipt', () => {
 
     await service.postGoodsReceipt(gr.id);
 
-    expect(accountingEventHandler.emit).toHaveBeenCalledTimes(1);
-    expect(accountingEventHandler.emit).toHaveBeenCalledWith(
-      expect.objectContaining({ eventType: 'PURCHASE_RECEIPT', sourceDocumentId: gr.id }),
-    );
+    // The posting is atomic: the journal entry is written in the SAME
+    // transaction as the GR/PO/inventory updates.
+    const jes = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] || {});
+    const grJe = jes.find((j) => (j as any).sourceDocumentType === 'purchase_receipt');
+    expect(grJe).toBeDefined();
+    expect((grJe as any).sourceDocumentId).toBe(gr.id);
+    expect((grJe as any).entryNumber).toBe('JE-000001');
+    expect((grJe as any).status).toBe('posted');
+    expect((grJe as any).totalDebit).toBe(50);
+    expect((grJe as any).totalCredit).toBe(50);
+    const lines = (grJe as any).lines;
+    const invLine = lines.find((l: any) => l.accountId === 'acc-inv');
+    const apLine = lines.find((l: any) => l.accountId === 'acc-ap');
+    expect(invLine.debit).toBe(50);
+    expect(invLine.credit).toBe(0);
+    expect(apLine.debit).toBe(0);
+    expect(apLine.credit).toBe(50);
+
+    const balances = Object.values(mockStore.data[COLLECTIONS.ACCOUNT_BALANCES] || {});
+    expect(balances.some((b) => (b as any).accountId === 'acc-inv' && (b as any).periodDebit === 50)).toBe(true);
+    expect(balances.some((b) => (b as any).accountId === 'acc-ap' && (b as any).periodCredit === 50)).toBe(true);
   });
 
-  it('should fail loudly (no GR/PO/inventory mutation) when accounting posting returns null', async () => {
+  it('should fail loudly (no GR/PO/inventory mutation) when the accounting journal cannot be resolved', async () => {
     mockStore.data[COLLECTIONS.STOCK_LEVELS] = {};
+    // autoPost on but default accounts unconfigured -> resolveEntry returns
+    // null -> the whole posting aborts before any write.
+    mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]['default'] = {
+      ...(mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]['default'] as any),
+      defaultInventoryAccountId: '',
+      defaultPayablesAccountId: '',
+    };
 
     const po = await service.createPurchaseOrder({
       supplierId: 'supplier-1',
@@ -395,8 +448,6 @@ describe('ProcurementService.postGoodsReceipt', () => {
       items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test Widget', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
     });
 
-    vi.mocked(accountingEventHandler.emit).mockResolvedValue(null);
-
     await expect(service.postGoodsReceipt(gr.id)).rejects.toThrow(
       'Failed to post the accounting journal entry for this goods receipt.',
     );
@@ -407,5 +458,7 @@ describe('ProcurementService.postGoodsReceipt', () => {
     expect(poNow!.status).toBe('sent');
     const movements = Object.values(mockStore.data[COLLECTIONS.STOCK_MOVEMENTS] || {});
     expect(movements).toHaveLength(0);
+    expect(Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] || {})).toHaveLength(0);
+    expect(Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS] || {})).toHaveLength(0);
   });
 });
