@@ -181,7 +181,7 @@ export class PaymentService extends BaseEntityService<Payment> {
     userId: string,
     userEmail: string
   ): Promise<void> {
-    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
     const existing = await this.getById(id);
     if (!existing) throw new Error('Payment not found');
     if (existing.status !== 'draft') {
@@ -255,8 +255,7 @@ export class PaymentService extends BaseEntityService<Payment> {
     if (payment.status !== 'draft') {
       throw new Error('Only draft payments can be posted');
     }
-    const perm = payment.direction === 'payable' ? Permissions.PROCUREMENT_WRITE : Permissions.SALES_WRITE;
-    await AuthorizationService.requirePermission(perm);
+    await AuthorizationService.requireAllPermissions([Permissions.ACCOUNTING_WRITE, Permissions.ACCOUNTING_POST]);
 
     const settings = await accountingSettingsService.getSettings();
     if (!settings?.autoPostEnabled) {
@@ -341,7 +340,7 @@ export class PaymentService extends BaseEntityService<Payment> {
     if (payment.status !== 'draft') {
       throw new Error('Only draft payments can be cancelled');
     }
-    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
     await this.updateWithAudit(
       id,
       { status: 'cancelled' as PaymentStatus, updatedAt: Timestamp.now() },
@@ -361,8 +360,7 @@ export class PaymentService extends BaseEntityService<Payment> {
     if (payment.status !== 'posted') {
       throw new Error('Only posted payments can be reversed');
     }
-    const perm = payment.direction === 'payable' ? Permissions.PROCUREMENT_WRITE : Permissions.SALES_WRITE;
-    await AuthorizationService.requirePermission(perm);
+    await AuthorizationService.requireAllPermissions([Permissions.ACCOUNTING_WRITE, Permissions.ACCOUNTING_POST]);
 
     await runBusinessTransaction({
       operation: async (ctx) => {

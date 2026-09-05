@@ -238,7 +238,12 @@ export class SalesService {
   }
 
   async completeDelivery(id: string): Promise<void> {
-    await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
+    await AuthorizationService.requireAllPermissions([
+      Permissions.SALES_WRITE,
+      Permissions.INVENTORY_WRITE,
+      Permissions.ACCOUNTING_WRITE,
+      Permissions.ACCOUNTING_POST,
+    ]);
 
     const delivery = await this.deliveries.getById(id);
     if (!delivery) throw new Error('Delivery not found');

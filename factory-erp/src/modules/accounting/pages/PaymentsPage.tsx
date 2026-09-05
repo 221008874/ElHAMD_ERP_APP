@@ -50,7 +50,9 @@ const emptyDefaults = (direction: PaymentDirection): PaymentFormInput => ({
 
 export default function PaymentsPage() {
   const { hasPermission } = useAuthStore();
-  const canWrite = hasPermission('procurement:write') || hasPermission('sales:write');
+  const canCreate = hasPermission('accounting:write') || hasPermission('sales:write') || hasPermission('procurement:write');
+  const canManage = hasPermission('accounting:write');
+  const canPost = hasPermission('accounting:write') && hasPermission('accounting:post');
 
   const [search, setSearch] = useState('');
   const [directionFilter, setDirectionFilter] = useState<PaymentDirection | ''>('payable');
@@ -199,20 +201,22 @@ export default function PaymentsPage() {
         <StatusBadge status={p.status} />
         <div className="flex shrink-0 justify-end gap-1">
           <button onClick={() => setDetailsId(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
-          {canWrite && p.status === 'draft' && (
+          {canManage && p.status === 'draft' && (
             <>
               <button onClick={() => openEdit(p)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">تعديل</button>
-              <button onClick={() => handlePost(p.id)} disabled={postMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-green-600 hover:bg-green-50">ترحيل</button>
+              {canPost && (
+                <button onClick={() => handlePost(p.id)} disabled={postMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-green-600 hover:bg-green-50">ترحيل</button>
+              )}
               <button onClick={() => handleCancel(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">حذف</button>
             </>
           )}
-          {canWrite && p.status === 'posted' && (
+          {canPost && p.status === 'posted' && (
             <button onClick={() => handleReverse(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-orange-600 hover:bg-orange-50">عكس</button>
           )}
         </div>
       </div>
     ));
-  }, [payments, statusFilter, canWrite, openEdit, handlePost, handleCancel, handleReverse, postMutation.isPending]);
+  }, [payments, statusFilter, canManage, canPost, openEdit, handlePost, handleCancel, handleReverse, postMutation.isPending]);
 
   const detailsPayment = detailsId ? payments?.find(p => p.id === detailsId) : undefined;
   const detailsFields: DetailField[] = detailsPayment ? [
@@ -244,7 +248,7 @@ export default function PaymentsPage() {
       description="إدارة مدفوعات الموردين وقبض العملاء، الترحيل والعكس"
       actions={
         <>
-          {canWrite && (
+          {canCreate && (
             <button onClick={openCreate} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
               إضافة دفعة
             </button>

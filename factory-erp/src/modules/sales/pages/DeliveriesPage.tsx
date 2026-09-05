@@ -18,6 +18,7 @@ export default function DeliveriesPage() {
   const { data: orders } = useSalesOrders();
   const completeDelivery = useCompleteDelivery();
   const canWrite = hasPermission('sales:write');
+  const canComplete = hasPermission('sales:write') && hasPermission('inventory:write');
   const { customerName, warehouseName } = useReferenceData();
   const { toast } = useToast();
 
@@ -122,7 +123,7 @@ export default function DeliveriesPage() {
                   <td className="px-4 py-2 text-muted-foreground">{warehouseName(d.warehouseId)}</td>
                   <td className="px-4 py-2">
                     <div className="flex items-center gap-3">
-                      {canWrite && d.status === 'pending' && (
+                      {canComplete && d.status === 'pending' && (
                         <button
                           onClick={() => setCompleteTarget(d)}
                           disabled={completeDelivery.isPending}
