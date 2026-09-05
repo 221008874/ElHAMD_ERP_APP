@@ -22,7 +22,9 @@ import type {
 } from '../types/firebase/supplier_invoices';
 import { accountingSettingsService } from './AccountingService';
 import { accountingEventHandler } from './AccountingEventHandler';
+import { fiscalPeriodService } from './FiscalPeriodService';
 import { AccountingPostingError } from '../types/errors';
+import type { JournalLine, JournalEntryStatus } from '../types/firebase/journal_entries';
 
 const DEFAULT_PRICE_TOLERANCE_PCT = 2; // 2%
 const DEFAULT_QTY_TOLERANCE_PCT = 5; // 5%
@@ -371,22 +373,68 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
       throw new Error('Only matched invoices can be posted');
     }
 
-    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
+    // The ACCOUNTING_POST gate postEntry previously enforced is now enforced
+    // here, since the posting happens inline in this transaction.
+    await AuthorizationService.requireAllPermissions([Permissions.ACCOUNTING_WRITE, Permissions.ACCOUNTING_POST]);
 
     const settings = await accountingSettingsService.getSettings();
     if (!settings?.autoPostEnabled) {
       throw new Error('Auto-posting is disabled. Enable in Accounting Settings or post journal entry manually.');
     }
 
-    // Collect posted, unreversed GR accrual entries (read outside the transaction;
-    // the reversal itself happens atomically inside the transaction below).
+    // Pre-fetch the entry number, resolve the invoice period, and resolve the
+    // posting OUTSIDE the transaction: documentNumberService runs its own
+    // transaction and the handler reads accounts/settings non-transactionally
+    // — neither can run inside the pending business transaction.
+    const entryNumber = await documentNumberService.next('JE');
+    const invoicePeriod = await fiscalPeriodService.requireOpenPeriod(invoice.invoiceDate.toDate());
+    const resolved = await accountingEventHandler.resolveEntry({
+      eventType: 'SUPPLIER_INVOICE',
+      sourceDocumentId: id,
+      sourceModule: 'procurement',
+      description: `Supplier Invoice ${invoice.invoiceNumber} - ${invoice.supplierName}`,
+      entryDate: invoice.invoiceDate.toDate(),
+      data: {
+        invoiceNumber: invoice.invoiceNumber,
+        invoiceId: id,
+        supplierId: invoice.supplierId,
+        supplierName: invoice.supplierName,
+        total: invoice.total,
+        lines: invoice.lines.map((line) => ({
+          productId: line.productId,
+          productName: line.productName,
+          quantity: line.quantity,
+          unitPrice: line.unitPrice,
+          totalPrice: line.totalPrice,
+          taxAmount: line.taxAmount ?? 0,
+        })),
+      },
+    });
+    if (!resolved) {
+      throw new AccountingPostingError(
+        'Failed to post the accounting journal entry for this invoice.',
+        'autoPostDisabledOrAccountMissing',
+      );
+    }
+
+    const supplierLines: JournalLine[] = resolved.lines.map((l, idx) => ({
+      ...l,
+      id: `line-${idx + 1}`,
+    }));
+
+    // Collect posted, unreversed GR accrual entries and assign their reversal
+    // numbers up front (numbers must be pre-fetched outside the txn).
     const grIds = [...new Set((invoice.goodsReceiptIds ?? []).filter(Boolean))];
-    const accruals: Array<{ id: string }> = [];
+    const accrualItems: Array<{ id: string; reversalDate: Date; reversalNumber: string }> = [];
     for (const grId of grIds) {
       const entries = await journalService.getEntriesBySource(grId);
       for (const entry of entries) {
         if (entry.status === 'posted' && entry.sourceDocumentType === 'purchase_receipt' && !entry.reversedByEntryId) {
-          accruals.push({ id: entry.id });
+          accrualItems.push({
+            id: entry.id,
+            reversalDate: invoice.invoiceDate.toDate(),
+            reversalNumber: await documentNumberService.next('JE'),
+          });
         }
       }
     }
@@ -394,7 +442,8 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
     const result = await runBusinessTransaction({
       operation: async (ctx) => {
         // Re-read the invoice inside the transaction so a concurrently-posted
-        // invoice is caught within the same atomic unit.
+        // invoice is caught within the same atomic unit. This is the only read
+        // needed here — reverseEntries performs its own reads before its writes.
         const ref = ctx.docRef(COLLECTIONS.SUPPLIER_INVOICES, id);
         const snap = await ctx.get(ref);
         const fresh = snap.data();
@@ -403,57 +452,52 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
           throw new Error('This invoice has already been posted');
         }
 
-        // Reverse linked GR accruals inside the same transaction as the invoice
-        // posting — if either fails the whole operation rolls back. Passing ctx
-        // makes the reversal a single atomic unit with the invoice post.
-        for (const accrual of accruals) {
-          await journalService.reverseEntry(accrual.id, invoice.invoiceDate.toDate(), ctx);
-        }
+        // Reverse the linked GR accruals AND upsert the supplier-invoice
+        // balances inside the same transaction, in one read-then-write phase.
+        // If any piece fails the whole operation (accrual reversals included)
+        // rolls back — there is no committed "accruals reversed, invoice not
+        // posted" state.
+        const reversals = await journalService.reverseEntries(
+          accrualItems,
+          ctx,
+          [{ periodId: invoicePeriod.id, lines: supplierLines }],
+        );
 
-        // Post the supplier-invoice journal (Dr Inventory / Cr AP) via the
-        // AccountingEventHandler — the single source of truth for posting logic.
-        const entryId = await accountingEventHandler.emit({
-          eventType: 'SUPPLIER_INVOICE',
-          sourceDocumentId: id,
+        // Post the supplier-invoice journal (Dr Inventory / Cr AP) inline —
+        // its lines came from the AccountingEventHandler's resolveEntry, the
+        // single source of truth for posting logic.
+        const jeRef = doc(ctx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));
+        ctx.set(jeRef, {
+          entryNumber,
+          entryDate: Timestamp.fromDate(invoice.invoiceDate.toDate()),
+          status: 'posted' as JournalEntryStatus,
           sourceModule: 'procurement',
+          sourceDocumentId: id,
+          sourceDocumentType: 'supplier_invoice',
           description: `Supplier Invoice ${invoice.invoiceNumber} - ${invoice.supplierName}`,
-          entryDate: invoice.invoiceDate.toDate(),
-          data: {
-            invoiceNumber: invoice.invoiceNumber,
-            invoiceId: id,
-            supplierId: invoice.supplierId,
-            supplierName: invoice.supplierName,
-            total: invoice.total,
-            lines: invoice.lines.map((line) => ({
-              productId: line.productId,
-              productName: line.productName,
-              quantity: line.quantity,
-              unitPrice: line.unitPrice,
-              totalPrice: line.totalPrice,
-              taxAmount: line.taxAmount ?? 0,
-            })),
-          },
+          currency: resolved.currency,
+          lines: supplierLines,
+          totalDebit: supplierLines.reduce((s, l) => s + l.debit, 0),
+          totalCredit: supplierLines.reduce((s, l) => s + l.credit, 0),
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+          deletedAt: undefined,
         });
-        if (!entryId) {
-          throw new AccountingPostingError(
-            'Failed to post the accounting journal entry for this invoice.',
-            'autoPostDisabledOrAccountMissing',
-          );
-        }
 
         // Update invoice status inside the same transaction.
         ctx.update(ref, {
           status: 'posted' as SupplierInvoiceStatus,
-          postedEntryId: entryId,
+          postedEntryId: jeRef.id,
           updatedAt: serverTimestamp(),
         });
 
         ctx.addAuditEntry('INVOICE_POSTED', COLLECTIONS.SUPPLIER_INVOICES, id, {
           invoiceNumber: invoice.invoiceNumber,
-          postedEntryId: entryId,
+          postedEntryId: jeRef.id,
+          reversedAccruals: reversals.length,
         });
 
-        return { ...invoice, id, status: 'posted' as SupplierInvoiceStatus, postedEntryId: entryId };
+        return { ...invoice, id, status: 'posted' as SupplierInvoiceStatus, postedEntryId: jeRef.id };
       },
       audit: {
         action: 'INVOICE_POSTED',

@@ -6,8 +6,8 @@ import { runBusinessBatch, runBusinessTransaction } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { journalService } from './JournalService';
 import { accountingEventHandler } from './AccountingEventHandler';
-import { invoiceService } from './InvoiceService';
-import { customerInvoiceService } from './CustomerInvoiceService';
+import { fiscalPeriodService } from './FiscalPeriodService';
+import { accountBalanceService } from './AccountBalanceService';
 import { COLLECTIONS } from '../constants/collections';
 import { db } from '../lib/firebase';
 import type {
@@ -20,6 +20,7 @@ import type {
 } from '../types/firebase/payments';
 import type { SupplierInvoiceStatus } from '../types/firebase/supplier_invoices';
 import type { CustomerInvoiceStatus } from '../types/firebase/customer_invoices';
+import type { JournalLine } from '../types/firebase/journal_entries';
 import { accountingService, accountingSettingsService } from './AccountingService';
 
 export class PaymentService extends BaseEntityService<Payment> {
@@ -247,8 +248,8 @@ export class PaymentService extends BaseEntityService<Payment> {
 
   async postPayment(
     id: string,
-    userId: string,
-    userEmail: string
+    _userId: string,
+    _userEmail: string
   ): Promise<Payment> {
     const payment = await this.getById(id);
     if (!payment) throw new Error('Payment not found');
@@ -281,8 +282,13 @@ export class PaymentService extends BaseEntityService<Payment> {
       throw new Error('Counterparty account must be configured');
     }
 
-    const entryId = await accountingEventHandler.emit({
-      eventType: payment.direction === 'payable' ? 'PAYMENT_PAYABLE' : 'PAYMENT_RECEIVABLE',
+    const eventType = payment.direction === 'payable' ? 'PAYMENT_PAYABLE' as const : 'PAYMENT_RECEIVABLE' as const;
+
+    // Resolve the journal lines + currency OUTSIDE the transaction
+    // (account/settings reads are non-transactional), identical source of
+    // truth to the AccountingEventHandler's emit path.
+    const resolved = await accountingEventHandler.resolveEntry({
+      eventType,
       sourceDocumentId: payment.id,
       sourceModule: payment.direction === 'payable' ? 'procurement' : 'sales',
       description: 'Payment - ' + payment.counterpartyName,
@@ -294,40 +300,129 @@ export class PaymentService extends BaseEntityService<Payment> {
         counterpartyName: payment.counterpartyName,
       },
     });
-    if (!entryId) {
+    if (!resolved) {
       throw new Error('Failed to create accounting journal entry');
     }
 
-    for (const alloc of payment.allocations) {
-      if (payment.direction === 'payable') {
-        await invoiceService.applyPayment(
-          alloc.invoiceId,
-          alloc.amountAllocated,
-          payment.id,
-          userId,
-          userEmail
-        );
-      } else {
-        await customerInvoiceService.applyPayment(
-          alloc.invoiceId,
-          alloc.amountAllocated,
-          payment.id,
-          userId,
-          userEmail
-        );
-      }
-    }
+    const linesWithId: JournalLine[] = resolved.lines.map((l, idx) => ({
+      ...l,
+      id: `line-${idx + 1}`,
+    }));
 
-    await this.updateWithAudit(
-      id,
-      { status: 'posted' as PaymentStatus, postedEntryId: entryId, unallocatedAmount: 0, updatedAt: Timestamp.now() },
-      userId,
-      userEmail
-    );
+    // Pre-fetch the JE number and resolve the fiscal period BEFORE opening the
+    // transaction (documentNumberService runs its own transaction; the period
+    // check is a standalone query).
+    const entryNumber = await documentNumberService.next('JE');
+    const period = await fiscalPeriodService.requireOpenPeriod(payment.paymentDate.toDate());
+
+    // Resolve the accounts backing the journal lines for the balance upsert.
+    const accountIds = [...new Set(linesWithId.map((l) => l.accountId))];
+    const accounts = await Promise.all(accountIds.map((aId) => accountingService.getById(aId)));
+
+    const invCollection = payment.direction === 'payable' ? COLLECTIONS.SUPPLIER_INVOICES : COLLECTIONS.CUSTOMER_INVOICES;
+    const sourceModule = payment.direction === 'payable' ? 'procurement' : 'sales';
+    const sourceDocumentType = payment.direction === 'payable' ? 'payment_payable' : 'payment_receivable';
+    const totalDebit = linesWithId.reduce((s, l) => s + l.debit, 0);
+    const totalCredit = linesWithId.reduce((s, l) => s + l.credit, 0);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        // READ phase: fresh payment + all allocation invoice docs, before any write.
+        const paymentRef = ctx.docRef(COLLECTIONS.PAYMENTS, id);
+        const paymentSnap = await ctx.get(paymentRef);
+        const freshPayment = paymentSnap.data() as Payment | undefined;
+        if (!freshPayment) throw new Error('Payment not found');
+        if (freshPayment.status !== 'draft') {
+          throw new Error('Only draft payments can be posted');
+        }
+
+        const invReads = await Promise.all(
+          payment.allocations.map(async (alloc) => {
+            const invRef = ctx.docRef(invCollection, alloc.invoiceId);
+            const invSnap = await ctx.get(invRef);
+            return { invRef, invSnap, alloc };
+          }),
+        );
+
+        // Upsert balances (reads balance docs, then writes them) — every
+        // transaction read now precedes the first transaction write.
+        await accountBalanceService.upsertBalances(period.id, linesWithId, accounts, ctx);
+
+        // Post the payment journal entry inline (Dr AP / Cr Cash-Bank or
+        // Dr Cash-Bank / Cr AR).
+        const jeRef = doc(ctx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));
+        ctx.set(jeRef, {
+          entryNumber,
+          entryDate: Timestamp.fromDate(payment.paymentDate.toDate()),
+          status: 'posted' as const,
+          sourceModule,
+          sourceDocumentId: payment.id,
+          sourceDocumentType,
+          description: 'Payment - ' + payment.counterpartyName,
+          currency: resolved.currency,
+          lines: linesWithId,
+          totalDebit,
+          totalCredit,
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+          deletedAt: undefined,
+        });
+
+        // WRITE phase: apply the payment to each allocated invoice atomically
+        // (identical math to invoiceService/customerInvoiceService.applyPayment).
+        for (const { invRef, invSnap, alloc } of invReads) {
+          if (!invSnap.exists()) throw new Error('Invoice not found: ' + invRef.id);
+          const inv = invSnap.data() as { paidAmount: number; total: number; status: string };
+          if (inv.status === 'cancelled') {
+            throw new Error('Cannot apply payment to cancelled invoice');
+          }
+          const newPaidAmount = inv.paidAmount + alloc.amountAllocated;
+          const newBalance = inv.total - newPaidAmount;
+          let newStatus: SupplierInvoiceStatus | CustomerInvoiceStatus;
+          if (newBalance <= 0.005) {
+            newStatus = 'paid';
+          } else if (newPaidAmount > 0) {
+            newStatus = 'partially_paid';
+          } else {
+            newStatus = inv.status as SupplierInvoiceStatus | CustomerInvoiceStatus;
+          }
+
+          ctx.update(invRef, {
+            paidAmount: newPaidAmount,
+            balance: Math.max(0, newBalance),
+            status: newStatus,
+            updatedAt: Timestamp.now(),
+          });
+        }
+
+        // Mark the payment as posted inside the same transaction.
+        ctx.update(paymentRef, {
+          status: 'posted' as PaymentStatus,
+          postedEntryId: jeRef.id,
+          unallocatedAmount: 0,
+          updatedAt: Timestamp.now(),
+        });
+
+        ctx.addAuditEntry('PAYMENT_POSTED', COLLECTIONS.PAYMENTS, id, {
+          paymentNumber: payment.paymentNumber,
+          amount: payment.amount,
+          allocations: payment.allocations.length,
+          postedEntryId: jeRef.id,
+        });
+
+        return { ...payment, status: 'posted' as PaymentStatus, postedEntryId: jeRef.id };
+      },
+      audit: {
+        action: 'PAYMENT_POSTED',
+        resource: COLLECTIONS.PAYMENTS,
+        resourceId: id,
+        metadata: { paymentNumber: payment.paymentNumber, amount: payment.amount },
+      },
+    });
 
     const updatedPayment = await this.getById(id);
     if (!updatedPayment) throw new Error('Payment not found after update');
-    return { ...payment, ...updatedPayment, status: 'posted', postedEntryId: entryId };
+    return { ...payment, ...updatedPayment, status: 'posted' as PaymentStatus, postedEntryId: updatedPayment.postedEntryId ?? '' };
   }
 
   async cancelPayment(
@@ -374,18 +469,26 @@ export class PaymentService extends BaseEntityService<Payment> {
           throw new Error('Only posted payments can be reversed');
         }
 
-        // Reverse the journal entry for this payment first (single reversal;
-        // reverseEntry guards against double-reversal). Runs inside THIS
-        // transaction via ctx so a failure anywhere rolls back the reversal too.
+        // READ phase: all allocation invoice docs BEFORE the journal reversal
+        // (which itself performs transaction reads before its writes).
+        const invCollection = payment.direction === 'payable' ? COLLECTIONS.SUPPLIER_INVOICES : COLLECTIONS.CUSTOMER_INVOICES;
+        const invReads = await Promise.all(
+          payment.allocations.map(async (alloc) => {
+            const invRef = ctx.docRef(invCollection, alloc.invoiceId);
+            const invSnap = await ctx.get(invRef);
+            return { invRef, invSnap, alloc };
+          }),
+        );
+
+        // Reverse the journal entry for this payment next (its own read phase
+        // then its writes). Runs inside THIS transaction via ctx so a failure
+        // anywhere rolls back the reversal too.
         if (payment.postedEntryId) {
           await journalService.reverseEntry(payment.postedEntryId, reversalDate, ctx);
         }
 
-        // Recalculate each invoice's paid amount, balance, and status.
-        for (const alloc of payment.allocations) {
-          const invCollection = payment.direction === 'payable' ? COLLECTIONS.SUPPLIER_INVOICES : COLLECTIONS.CUSTOMER_INVOICES;
-          const invRef = ctx.docRef(invCollection, alloc.invoiceId);
-          const invSnap = await ctx.get(invRef);
+        // WRITE phase: recalculate each invoice's paid amount, balance, status.
+        for (const { invRef, invSnap, alloc } of invReads) {
           if (!invSnap.exists()) continue;
           const inv = invSnap.data() as { paidAmount: number; total: number };
           const newPaidAmount = Math.max(0, inv.paidAmount - alloc.amountAllocated);

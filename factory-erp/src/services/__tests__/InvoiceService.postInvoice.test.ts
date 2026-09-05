@@ -4,11 +4,19 @@
  * Verifies that supplier-invoice posting and linked GR accrual reversals
  * are atomic inside a single Firestore transaction via runBusinessTransaction:
  *
- *   - success: invoice posted, accruals reversed, journal created, audit recorded.
- *   - emit failure: transaction aborts, nothing committed.
+ *   - success: accrual reversed (real reverseEntries) + supplier JE + balances
+ *              + invoice status + audit all commit in ONE unit.
+ *   - resolve failure (no accounting): throws AccountingPostingError, nothing
+ *              committed.
  *   - GR-reversal failure: transaction aborts, nothing committed.
- *   - already-reversed GR: reverseEntry rejects, transaction aborts.
- *   - already-posted invoice: postInvoice rejects, nothing committed.
+ *   - already-reversed GR accrual: skipped (no second reversal), invoice posts.
+ *   - already-posted invoice: postInvoice rejects, nothing touched.
+ *
+ * The supplier JE lines come from AccountingEventHandler.resolveEntry (the
+ * asynchronous, non-transactional configuration/account reads); the inline
+ * JE, the reversal, and the balance upserts all happen inside the caller's
+ * transaction, so there is no committed "accruals reversed, invoice not
+ * posted" state.
  */
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { COLLECTIONS } from '../../constants/collections';
@@ -26,7 +34,7 @@ const mockAuthCtx = vi.hoisted(() => ({
   userId: 'user-1',
   userEmail: 'user@test.com',
   roleId: 'admin',
-  permissions: ['accounting:write', 'procurement:write'] as any,
+  permissions: ['accounting:write', 'accounting:post', 'procurement:write'] as any,
 }));
 
 // ── Firebase mock (supports runTransaction + writeBatch) ──
@@ -177,6 +185,7 @@ vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 vi.mock('../AuthorizationService', () => ({
   AuthorizationService: {
     requirePermission: vi.fn().mockResolvedValue(mockAuthCtx),
+    requireAllPermissions: vi.fn().mockResolvedValue(mockAuthCtx),
     resolveAuthContext: vi.fn().mockResolvedValue(mockAuthCtx),
   },
 }));
@@ -223,7 +232,8 @@ function seedFiscalPeriod() {
 
 function getJournalEntries(): Record<string, unknown>[] {
   const col = mockStore.data[COLLECTIONS.JOURNAL_ENTRIES];
-  return col ? Object.values(col) : [];
+  if (!col) return [];
+  return Object.entries(col).map(([id, doc]) => ({ id, ...doc }));
 }
 function postedEntries() {
   return getJournalEntries().filter(
@@ -247,6 +257,7 @@ function seedGRAccrual(reversed = false, reversedByEntryId?: string) {
   mockStore.data[COLLECTIONS.JOURNAL_ENTRIES]['accrued-1'] = {
     id: 'accrued-1', status: 'posted', sourceDocumentType: 'purchase_receipt',
     sourceDocumentId: 'gr-1', reversedByEntryId: reversedByEntryId ?? (reversed ? 'REV-1' : undefined),
+    entryNumber: 'JE-9000',
     lines: [{ accountId: 'acc-inv', debit: 100, credit: 0 }],
     createdAt: mockTimestamp, updatedAt: mockTimestamp,
   };
@@ -266,92 +277,96 @@ describe('InvoiceService.postInvoice — atomic supplier-invoice posting', () =>
     mockStore.calls = [];
     jeCounter = 0;
     vi.clearAllMocks();
+    vi.restoreAllMocks();
     seedChart();
     seedSettings();
     seedFiscalPeriod();
     seedInvoice('matched');
     seedGRAccrual(false);
     service = new InvoiceService();
-    // Default: emit creates a posted supplier-invoice JE and returns
-    // its id; getEntriesBySource reads from the mock store;
-    // reverseEntry succeeds unless the linked entry is already
-    // reversed (checked against the store).
-    vi.spyOn(accountingEventHandler, 'emit').mockImplementation(async () => {
-      const id = `JE-posted-${mockStore.docCounter}`;
-      if (!mockStore.data[COLLECTIONS.JOURNAL_ENTRIES]) mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] = {};
-      mockStore.data[COLLECTIONS.JOURNAL_ENTRIES][id] = {
-        id, status: 'posted', sourceModule: 'procurement',
-        sourceDocumentId: 'inv-1', sourceDocumentType: 'supplier_invoice',
-        lines: [], totalDebit: 100, totalCredit: 100,
-        createdAt: mockTimestamp, updatedAt: mockTimestamp,
-      };
-      return id;
-    });
-    vi.spyOn(journalService, 'getEntriesBySource').mockImplementation(async (grId: string) => {
-      const col = mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {};
-      return Object.values(col).filter(
-        (e: any) => e.sourceDocumentId === grId,
-      );
-    });
-    vi.spyOn(journalService, 'reverseEntry').mockImplementation(async (_id: string, _date: Date, _ctx?: unknown) => {
-      const entry = mockStore.data[COLLECTIONS.JOURNAL_ENTRIES]?.[_id];
-      if (entry?.reversedByEntryId) throw new Error('Entry already reversed');
-      return { id: 'REV-1' } as any;
-    });
   });
 
-  it('successfully posts the invoice, reverses accruals, creates the journal, and records audit', async () => {
+  it('successfully posts the invoice, reverses accruals, creates the journal, and records audit atomically', async () => {
+    const reverseSpy = vi.spyOn(journalService, 'reverseEntries');
+
     const result = await service.postInvoice('inv-1', 'user-1', 'user@test.com');
 
     expect(result.status).toBe('posted');
-    expect(result.postedEntryId).toMatch(/^JE-posted-\d+$/);
+    expect(result.postedEntryId).toMatch(/^mock-\d+$/);
 
-    // One supplier-invoice journal entry posted.
+    // Exactly one posted supplier-invoice journal entry (sourceDocumentId
+    // 'inv-1'); the reversal was for the GR accrual (sourceDocumentId 'gr-1').
     const entries = postedEntries();
     expect(entries.length).toBe(1);
     const je = entries[0];
     expect(je.sourceModule).toBe('procurement');
-    expect(je.sourceDocumentId).toBe('inv-1');
+    expect(je.sourceDocumentType).toBe('supplier_invoice');
+    expect(je.currency).toBe('SAR');
+    expect(je.entryNumber).toBe('JE-0001');
+    expect((je.lines as Array<{ id: string; accountId: string; debit: number; credit: number }>).map(l => l.id)).toEqual(['line-1', 'line-2']);
+    expect(je.totalDebit).toBe(100);
+    expect(je.totalCredit).toBe(100);
 
-    // Linked accrual was reversed (reverseEntry called once), inside the
-    // invoice-posting transaction via ctx.
-    expect(journalService.reverseEntry).toHaveBeenCalledTimes(1);
-    expect(journalService.reverseEntry).toHaveBeenCalledWith('accrued-1', expect.any(Date), expect.objectContaining({ userId: 'user-1' }));
-
-    // emit called once with the correct event.
-    expect(accountingEventHandler.emit).toHaveBeenCalledTimes(1);
-    expect(accountingEventHandler.emit).toHaveBeenCalledWith(
-      expect.objectContaining({ eventType: 'SUPPLIER_INVOICE', sourceDocumentId: 'inv-1' }),
+    // The linked GR accrual was reversed inside the SAME transaction via the
+    // real reverseEntries path.
+    expect(reverseSpy).toHaveBeenCalledTimes(1);
+    expect(reverseSpy).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: 'accrued-1', reversalNumber: 'JE-0002' })],
+      expect.objectContaining({ userId: 'user-1' }),
+      [{ periodId: 'fp-1', lines: expect.any(Array) }],
     );
+    const accrued = mockStore.data[COLLECTIONS.JOURNAL_ENTRIES]!['accrued-1'];
+    expect(accrued.status).toBe('reversed');
+    expect(accrued.reversedByEntryId).toMatch(/^mock-\d+$/);
+
+    // The reversal journal entry carries swapped lines + the original link.
+    const revEntry = getJournalEntries().find((e) => e.id === accrued.reversedByEntryId);
+    expect(revEntry).toBeDefined();
+    expect(revEntry!.sourceDocumentId).toBe('gr-1');
+    expect(revEntry!.sourceDocumentType).toBe('purchase_receipt');
+    expect(revEntry!.reversesEntryId).toBe('accrued-1');
+    const revLine = (revEntry!.lines as Array<{ id: string; debit: number; credit: number }>)[0];
+    expect(revLine.id).toBe('rev-line-1');
+    expect(revLine.debit).toBe(0);
+    expect(revLine.credit).toBe(100);
+
+    // Account balances were upserted for the supplier JE AND the reversal.
+    const balances = Object.values(mockStore.data[COLLECTIONS.ACCOUNT_BALANCES] ?? {});
+    const invBal = balances.find((b: any) => b.accountId === 'acc-inv' && b.periodId === 'fp-1');
+    expect(invBal).toBeDefined();
+    // supplier JE debits inventory 100, the reversal credits it 100 → net zero.
+    expect(invBal!.periodDebit).toBe(100);
+    expect(invBal!.periodCredit).toBe(100);
+    const apBal = balances.find((b: any) => b.accountId === 'acc-ap' && b.periodId === 'fp-1');
+    expect(apBal).toBeDefined();
+    expect(apBal!.periodCredit).toBe(100);
 
     // Audit recorded inside the transaction.
     const audits = Object.values(mockStore.data[COLLECTIONS.AUDIT_LOGS] ?? {});
     expect(audits.some((a) => a.action === 'INVOICE_POSTED')).toBe(true);
+    expect(audits.some((a) => a.action === 'JOURNAL_ENTRY_REVERSED')).toBe(true);
   });
 
-  it('failure during invoice posting (emit throws) → everything rolls back', async () => {
-    vi.mocked(accountingEventHandler.emit).mockRejectedValue(new Error('postEntry failed'));
+  it('failure when resolveEntry yields no posting → AccountingPostingError, nothing committed', async () => {
+    vi.spyOn(accountingEventHandler, 'resolveEntry').mockResolvedValue(null);
 
-    await expect(service.postInvoice('inv-1', 'user-1', 'user@test.com')).rejects.toThrow('postEntry failed');
+    await expect(service.postInvoice('inv-1', 'user-1', 'user@test.com')).rejects.toThrow(
+      'Failed to post the accounting journal entry for this invoice.',
+    );
 
-    // Invoice must NOT have been marked posted — transaction aborted.
+    // Invoice must NOT have been marked posted — transaction never opened.
     const inv = mockStore.data[COLLECTIONS.SUPPLIER_INVOICES]!['inv-1'];
     expect(inv.status).toBe('matched');
     expect(inv.postedEntryId).toBeUndefined();
 
-    // No journal entry created.
+    // No journal entry created, no reversal attempted.
     expect(postedEntries().length).toBe(0);
-
-    // reverseEntry runs BEFORE emit inside the operation, so it WAS called,
-    // but the transaction aborted when emit threw — its writes are rolled back.
     const accrued = mockStore.data[COLLECTIONS.JOURNAL_ENTRIES]!['accrued-1'];
     expect(accrued.reversedByEntryId).toBeUndefined();
-    expect(journalService.reverseEntry).toHaveBeenCalledTimes(1);
-    expect(accountingEventHandler.emit).toHaveBeenCalledTimes(1);
   });
 
   it('failure during GR reversal → everything rolls back', async () => {
-    vi.mocked(journalService.reverseEntry).mockRejectedValue(new Error('reversal failed'));
+    vi.spyOn(journalService, 'reverseEntries').mockRejectedValue(new Error('reversal failed'));
 
     await expect(service.postInvoice('inv-1', 'user-1', 'user@test.com')).rejects.toThrow('reversal failed');
 
@@ -359,48 +374,57 @@ describe('InvoiceService.postInvoice — atomic supplier-invoice posting', () =>
     const inv = mockStore.data[COLLECTIONS.SUPPLIER_INVOICES]!['inv-1'];
     expect(inv.status).toBe('matched');
 
-    // No journal entry created (emit runs AFTER reverseEntry in the operation).
+    // No journal entry created (supplier JE is written inside the same txn).
     expect(postedEntries().length).toBe(0);
 
-    // reverseEntry was called and threw; transaction aborted before emit.
-    expect(journalService.reverseEntry).toHaveBeenCalledTimes(1);
-    expect(accountingEventHandler.emit).not.toHaveBeenCalled();
+    // reverseEntries was called inside the transaction and threw → the whole
+    // operation (accrual reversal + supplier JE + invoice status) aborted.
+    const accrued = mockStore.data[COLLECTIONS.JOURNAL_ENTRIES]!['accrued-1'];
+    expect(accrued.reversedByEntryId).toBeUndefined();
+    expect(accrued.status).toBe('posted');
   });
 
-  it('already-reversed GR accrual is not reversed twice', async () => {
+  it('already-reversed GR accrual is skipped, not reversed twice', async () => {
     // The accrual is already reversed by an earlier reversal (REV-prior).
     seedGRAccrual(true, 'REV-prior');
+    const reverseSpy = vi.spyOn(journalService, 'reverseEntries');
 
     const result = await service.postInvoice('inv-1', 'user-1', 'user@test.com');
 
-    // postInvoice must NOT attempt a second reversal on an already-reversed
-    // accrual (its pre-collection filter drops reversed entries, and
-    // reverseEntry has its own built-in guard against double reversal).
-    expect(journalService.reverseEntry).not.toHaveBeenCalled();
+    // postInvoice's pre-collection filter drops already-reversed entries, so
+    // reverseEntries is called with an empty item list (no second reversal).
+    expect(reverseSpy).toHaveBeenCalledTimes(1);
+    expect(reverseSpy).toHaveBeenCalledWith(
+      [],
+      expect.objectContaining({ userId: 'user-1' }),
+      [{ periodId: 'fp-1', lines: expect.any(Array) }],
+    );
 
     // Invoice posts normally.
     expect(result.status).toBe('posted');
     const inv = mockStore.data[COLLECTIONS.SUPPLIER_INVOICES]!['inv-1'];
     expect(inv.status).toBe('posted');
-    expect(inv.postedEntryId).toMatch(/^JE-posted-\d+$/);
+    expect(inv.postedEntryId).toMatch(/^mock-\d+$/);
 
     // The existing reversal marker is untouched.
     expect(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES]!['accrued-1'].reversedByEntryId).toBe('REV-prior');
 
-    // One posted supplier-invoice journal entry (the supplier-invoice JE).
+    // One posted supplier-invoice journal entry.
     expect(postedEntries().length).toBe(1);
   });
 
   it('already-posted invoice cannot post twice → aborts', async () => {
     // Set the invoice to already-posted before calling postInvoice.
     seedInvoice('posted');
+    const reverseSpy = vi.spyOn(journalService, 'reverseEntries');
+    const resolveSpy = vi.spyOn(accountingEventHandler, 'resolveEntry');
 
     await expect(service.postInvoice('inv-1', 'user-1', 'user@test.com')).rejects.toThrow(
       'already been posted',
     );
 
-    // No further mutations (no emit, no reverseEntry, no status change).
-    expect(accountingEventHandler.emit).not.toHaveBeenCalled();
-    expect(journalService.reverseEntry).not.toHaveBeenCalled();
+    // No further mutations (no resolveEntry, no reverseEntries, no status change).
+    expect(resolveSpy).not.toHaveBeenCalled();
+    expect(reverseSpy).not.toHaveBeenCalled();
   });
 });

@@ -40,6 +40,7 @@ export class AccountBalanceService extends BaseService<AccountBalance> {
   /**
    * Upsert balance records for all accounts affected by a journal entry.
    *
+   * Thin wrapper over `upsertBalancesBatch` for a single accounting period.
    * MUST be called inside a Firestore transaction: the current balance is
    * read with ctx.get and written with ctx.set/ctx.update within the same
    * transaction for snapshot isolation. This is what makes concurrent
@@ -58,30 +59,68 @@ export class AccountBalanceService extends BaseService<AccountBalance> {
     accounts: (Account | null)[],
     ctx: TransactionContext,
   ): Promise<void> {
+    await this.upsertBalancesBatch([{ periodId, lines }], accounts, ctx);
+  }
+
+  /**
+   * Upsert balance records for multiple (periodId, lines) groups inside a
+   * single Firestore transaction.
+   *
+   * All balance documents are read FIRST (one Promise.all over ctx.get) and
+   * only then written. Firestore requires every transaction read to precede
+   * every transaction write, so a call within a larger business transaction
+   * (e.g. `postInvoice` reversing several accruals and posting the supplier
+   * entry) never interleaves a read after a write. Aggregation is keyed by
+   * (accountId, periodId), so the same account appearing across several
+   * groups is accumulated once and written once — the caller's other read
+   * checks must also happen before this method's first write.
+   *
+   * @param groups - `{ periodId, lines }` tuples to aggregate into balances
+   * @param accounts - the resolved Account objects (all unique line accountIds)
+   * @param ctx - the active Firestore transaction context (read-capable)
+   */
+  async upsertBalancesBatch(
+    groups: Array<{ periodId: string; lines: JournalLine[] }>,
+    accounts: (Account | null)[],
+    ctx: TransactionContext,
+  ): Promise<void> {
     const accountMap = new Map<string, Account>();
     for (const acc of accounts) {
       if (acc) accountMap.set(acc.id, acc);
     }
 
-    // Aggregate debit/credit per account
-    const aggMap = new Map<string, { debit: number; credit: number }>();
-    for (const line of lines) {
-      const existing = aggMap.get(line.accountId) ?? { debit: 0, credit: 0 };
-      existing.debit += line.debit;
-      existing.credit += line.credit;
-      aggMap.set(line.accountId, existing);
+    // Aggregate debit/credit per (accountId, periodId) across all groups.
+    const aggMap = new Map<string, { accountId: string; periodId: string; debit: number; credit: number }>();
+    for (const group of groups) {
+      for (const line of group.lines) {
+        const key = `${line.accountId}_${group.periodId}`;
+        const existing = aggMap.get(key) ?? {
+          accountId: line.accountId,
+          periodId: group.periodId,
+          debit: 0,
+          credit: 0,
+        };
+        existing.debit += line.debit;
+        existing.credit += line.credit;
+        aggMap.set(key, existing);
+      }
     }
 
-    // Upsert each balance inside the transaction (read, then write)
-    for (const [accountId, agg] of aggMap) {
-      const balanceId = `${accountId}_${periodId}`;
-      const acc = accountMap.get(accountId);
+    // READ phase: all balances first, before any write.
+    const reads = await Promise.all(
+      [...aggMap.entries()].map(async ([key, agg]) => {
+        const balanceRef = doc(db, COLLECTIONS.ACCOUNT_BALANCES, key);
+        const snapshot = await ctx.get(balanceRef);
+        return { key, agg, balanceRef, snapshot };
+      }),
+    );
+
+    // WRITE phase.
+    for (const { key, agg, balanceRef, snapshot } of reads) {
+      const existing = snapshot.exists() ? snapshot.data() as AccountBalance : null;
+      const acc = accountMap.get(agg.accountId);
       const accountCode = acc?.code ?? '';
       const accountName = acc?.name ?? '';
-
-      const balanceRef = doc(db, COLLECTIONS.ACCOUNT_BALANCES, balanceId);
-      const snapshot = await ctx.get(balanceRef);
-      const existing = snapshot.exists() ? snapshot.data() as AccountBalance : null;
 
       if (existing) {
         const newPeriodDebit = existing.periodDebit + agg.debit;
@@ -99,11 +138,11 @@ export class AccountBalanceService extends BaseService<AccountBalance> {
         });
       } else {
         ctx.set(balanceRef, {
-          id: balanceId,
-          accountId,
+          id: key,
+          accountId: agg.accountId,
           accountCode,
           accountName,
-          periodId,
+          periodId: agg.periodId,
           openingDebit: 0,
           openingCredit: 0,
           periodDebit: agg.debit,

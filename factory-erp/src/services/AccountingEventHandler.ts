@@ -32,6 +32,38 @@ class AccountingEventHandler {
    * silently marking a document posted without a journal entry.
    */
   async emit(event: AccountingEvent): Promise<string | null> {
+    const resolved = await this.resolveEntry(event);
+    if (!resolved) return null;
+
+    const entry = await journalService.createDraft({
+      entryDate: event.entryDate,
+      sourceModule: event.sourceModule,
+      sourceDocumentId: event.sourceDocumentId,
+      sourceDocumentType: event.eventType.toLowerCase(),
+      description: event.description,
+      lines: resolved.lines,
+    });
+
+    await journalService.postEntry(entry.id);
+    return entry.id;
+  }
+
+  /**
+   * Resolve an accounting event into journal lines + currency — the same
+   * resolution `emit` performs, without creating/posting anything.
+   *
+   * Returns `null` when no posting is expected (auto-posting disabled or the
+   * line builder determines no accounting applies). The resolved lines do NOT
+   * carry ids — callers that post inside their own transaction assign them
+   * (e.g. `line-N`) so they can embed the journal entry atomically.
+   *
+   * Concurrent-safe: settings and accounts are read non-transactionally
+   * (configuration data), matching `emit`'s previous behavior exactly.
+   */
+  async resolveEntry(event: AccountingEvent): Promise<{
+    lines: Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number; description?: string }>;
+    currency: string;
+  } | null> {
     const settings = await accountingSettingsService.getSettings();
     if (!settings?.autoPostEnabled) return null;
 
@@ -44,20 +76,10 @@ class AccountingEventHandler {
       return acc;
     };
 
-    const lineBuilder = await this.buildLines(event, settings, resolveAccount);
-    if (!lineBuilder) return null;
+    const lines = await this.buildLines(event, settings, resolveAccount);
+    if (!lines) return null;
 
-    const entry = await journalService.createDraft({
-      entryDate: event.entryDate,
-      sourceModule: event.sourceModule,
-      sourceDocumentId: event.sourceDocumentId,
-      sourceDocumentType: event.eventType.toLowerCase(),
-      description: event.description,
-      lines: lineBuilder,
-    });
-
-    await journalService.postEntry(entry.id);
-    return entry.id;
+    return { lines, currency: settings.currency ?? 'SAR' };
   }
 
   private async buildLines(

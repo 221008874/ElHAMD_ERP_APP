@@ -204,19 +204,22 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         if (!fresh) throw new Error('Journal entry not found');
         if (fresh.status !== 'draft') throw new Error('Only draft entries can be posted');
 
-        // Mark entry as posted
-        ctx.update(ref, {
-          status: 'posted',
-          updatedAt: Timestamp.now(),
-        });
-
-        // Upsert account balances within the same transaction
+        // Upsert account balances within the same transaction FIRST — the
+        // balance docs are read via ctx.get then written. All transaction
+        // reads must precede all transaction writes, so the balance update
+        // has to come before the status write below (which is write-only).
         await accountBalanceService.upsertBalances(
           period.id,
           fresh.lines,
           accounts,
           ctx,
         );
+
+        // Mark entry as posted
+        ctx.update(ref, {
+          status: 'posted',
+          updatedAt: Timestamp.now(),
+        });
       },
       audit: {
         action: 'JOURNAL_ENTRY_POSTED',
@@ -262,83 +265,161 @@ export class JournalService extends BaseEntityService<JournalEntry> {
     // Validate reversal date falls within an open period
     await fiscalPeriodService.requireOpenPeriod(reversalDate);
 
-    // Build reversing lines (swap debit/credit)
-    const reversingLines: JournalLine[] = original.lines.map((l, idx) => ({
-      ...l,
-      id: `rev-line-${idx + 1}`,
-      debit: l.credit,
-      credit: l.debit,
-      description: `Reversal of ${original.entryNumber}: ${l.description ?? ''}`.trim(),
-    }));
-
     const reversalNumber = await documentNumberService.next('JE');
 
-    // Resolve accounts for balance upsert
-    const accountIds = [...new Set(original.lines.map((l) => l.accountId))];
+    const items = [{ id, reversalDate, reversalNumber }];
+    const created = ctx
+      ? await this.doReverseEntries(items, ctx)
+      : await runBusinessTransaction({
+        operation: (tx) => this.doReverseEntries(items, tx),
+      });
+    const result = created[0];
+    if (!result) throw new Error('Reversal could not be created');
+    return result;
+  }
+
+  /**
+   * Reverse one or more posted entries AND upsert balances for additional
+   * journal groups, all inside the CALLER's transaction.
+   *
+   * Designed for callers that must atomically reverse linked accruals while
+   * posting their own journal entry (`postInvoice`): it reverses each item
+   * and stores balances for `extraBalanceGroups` in a single read-then-write
+   * phase, so the entire batch — reversals, original marks, balance deltas,
+   * and the caller's own entry — commits as one unit.
+   *
+   * Reversal numbers MUST be pre-fetched by the caller (outside its
+   * transaction) via `documentNumberService.next('JE')`; the counter runs
+   * in its own transaction, so it cannot be called inside an open business
+   * transaction.
+   *
+   * @param items - `{ id, reversalDate, reversalNumber }` per entry to reverse
+   * @param ctx - the caller's active Firestore transaction context (read-capable)
+   * @param extraBalanceGroups - additional `{ periodId, lines }` whose
+   *   balances are upserted in the same phase (e.g. the caller's own entry)
+   * @returns the created reversing journal entries
+   */
+  async reverseEntries(
+    items: Array<{ id: string; reversalDate: Date; reversalNumber: string }>,
+    ctx: TransactionContext,
+    extraBalanceGroups: Array<{ periodId: string; lines: JournalLine[] }> = [],
+  ): Promise<JournalEntry[]> {
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_POST);
+
+    // Validate each reversal date falls within an open period, BEFORE the
+    // transaction reads, so a closed-period error aborts cleanly.
+    for (const item of items) {
+      await fiscalPeriodService.requireOpenPeriod(item.reversalDate);
+    }
+
+    return this.doReverseEntries(items, ctx, extraBalanceGroups);
+  }
+
+  /**
+   * Core reversal engine. All transaction reads (originals + all balance
+   * docs) happen before any transaction write, satisfying Firestore's
+   * read-before-write requirement; balances for the reversals AND the extra
+   * groups are updated in a single upsertBalancesBatch call.
+   */
+  private async doReverseEntries(
+    items: Array<{ id: string; reversalDate: Date; reversalNumber: string }>,
+    ctx: TransactionContext,
+    extraBalanceGroups: Array<{ periodId: string; lines: JournalLine[] }> = [],
+  ): Promise<JournalEntry[]> {
+    // Resolve fiscal periods before the transaction (collection query, not
+    // part of the txn snapshot).
+    const periods = await Promise.all(
+      items.map((item) => fiscalPeriodService.requireOpenPeriod(item.reversalDate)),
+    );
+
+    // READ phase: all originals first, before any write. Re-reading inside
+    // the transaction prevents concurrent double-reversal (both callers see
+    // 'posted' outside; only the first commits 'reversed'). Each item is
+    // paired with its period + reversal metadata so later phases need no
+    // cross-indexing.
+    const reversals = await Promise.all(
+      items.map(async (item, i) => {
+        const ref = ctx.docRef(COLLECTIONS.JOURNAL_ENTRIES, item.id);
+        const snap = await ctx.get(ref);
+        const fresh = snap.data() as JournalEntry | undefined;
+        if (!fresh) throw new Error('Journal entry not found');
+        if (fresh.status !== 'posted') throw new Error('Only posted entries can be reversed');
+        if (fresh.reversedByEntryId) throw new Error('Entry already reversed');
+        const period = periods[i];
+        if (!period) throw new Error('No open fiscal period for reversal');
+        const lines: JournalLine[] = fresh.lines.map((l, idx) => ({
+          ...l,
+          id: `rev-line-${idx + 1}`,
+          debit: l.credit,
+          credit: l.debit,
+          description: `Reversal of ${fresh.entryNumber}: ${(l.description ?? '').trim()}`,
+        }));
+        return {
+          ref,
+          original: fresh,
+          lines,
+          periodId: period.id,
+          reversalDate: item.reversalDate,
+          reversalNumber: item.reversalNumber,
+        };
+      }),
+    );
+
+    // Build the balance groups: reversal lines for each original, plus any
+    // additional groups the caller supplied (e.g. its own journal entry).
+    const groups: Array<{ periodId: string; lines: JournalLine[] }> = reversals.map((r) => ({
+      periodId: r.periodId,
+      lines: r.lines,
+    }));
+    for (const group of extraBalanceGroups) groups.push(group);
+
+    // Resolve accounts for all affected balances (union of line accountIds).
+    const accountIds = [...new Set(groups.flatMap((g) => g.lines.map((l) => l.accountId)))];
     const accounts = await Promise.all(accountIds.map((aId) => accountingService.getById(aId)));
-    const reversalPeriod = await fiscalPeriodService.requireOpenPeriod(reversalDate);
 
-    const reversalOperation = async (tx: TransactionContext): Promise<JournalEntry> => {
-      // Re-read inside the transaction to prevent concurrent double-reversal
-      // (both callers see 'posted' outside; only the first commits 'reversed').
-      const originalRef = tx.docRef(COLLECTIONS.JOURNAL_ENTRIES, original.id);
-      const originalSnap = await tx.get(originalRef);
-      const freshOriginal = originalSnap.data();
-      if (!freshOriginal) throw new Error('Journal entry not found');
-      if (freshOriginal.status !== 'posted') throw new Error('Only posted entries can be reversed');
-      if (freshOriginal.reversedByEntryId) throw new Error('Entry already reversed');
+    // Single balance upsert — reads every balance doc, then writes all of
+    // them. All txn reads are now complete.
+    await accountBalanceService.upsertBalancesBatch(groups, accounts, ctx);
 
-      const ref = doc(tx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));
+    // WRITE phase: reversal docs, original marks, audit entries.
+    const created: JournalEntry[] = [];
+    for (const r of reversals) {
+      const ref = doc(ctx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));
       const docData = {
-        entryNumber: reversalNumber,
-        entryDate: Timestamp.fromDate(reversalDate),
+        entryNumber: r.reversalNumber,
+        entryDate: Timestamp.fromDate(r.reversalDate),
         status: 'posted' as JournalEntryStatus,
-        sourceModule: original.sourceModule,
-        sourceDocumentId: original.sourceDocumentId,
-        sourceDocumentType: original.sourceDocumentType,
-        description: `Reversal of ${original.entryNumber}: ${original.description}`,
-        currency: original.currency,
-        lines: reversingLines,
-        totalDebit: original.totalCredit,
-        totalCredit: original.totalDebit,
-        reversesEntryId: original.id,
+        sourceModule: r.original.sourceModule,
+        sourceDocumentId: r.original.sourceDocumentId,
+        sourceDocumentType: r.original.sourceDocumentType,
+        description: `Reversal of ${r.original.entryNumber}: ${r.original.description}`,
+        currency: r.original.currency,
+        lines: r.lines,
+        totalDebit: r.original.totalCredit,
+        totalCredit: r.original.totalDebit,
+        reversesEntryId: r.original.id,
         createdAt: Timestamp.now(),
         updatedAt: Timestamp.now(),
         deletedAt: undefined,
       };
-      tx.set(ref, docData);
+      ctx.set(ref, docData);
 
       // Mark original as reversed
-      tx.update(originalRef, {
+      ctx.update(r.ref, {
         reversedByEntryId: ref.id,
         status: 'reversed',
         updatedAt: Timestamp.now(),
       });
 
-      // Upsert balances for the reversal (transactional path — BatchContext
-      // cannot read, so a batch would silently bypass isolation here).
-      await accountBalanceService.upsertBalances(
-        reversalPeriod.id,
-        reversingLines,
-        accounts,
-        tx,
-      );
-
-      tx.addAuditEntry('JOURNAL_ENTRY_REVERSED', COLLECTIONS.JOURNAL_ENTRIES, ref.id, {
-        originalEntryNumber: original.entryNumber,
-        reversalEntryNumber: reversalNumber,
+      ctx.addAuditEntry('JOURNAL_ENTRY_REVERSED', COLLECTIONS.JOURNAL_ENTRIES, ref.id, {
+        originalEntryNumber: r.original.entryNumber,
+        reversalEntryNumber: r.reversalNumber,
       });
 
-      return { id: ref.id, ...docData } as JournalEntry;
-    };
-
-    if (ctx) {
-      return reversalOperation(ctx);
+      created.push({ id: ref.id, ...docData } as JournalEntry);
     }
 
-    return runBusinessTransaction({
-      operation: reversalOperation,
-    });
+    return created;
   }
 
 }
