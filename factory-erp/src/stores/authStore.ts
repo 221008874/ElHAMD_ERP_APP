@@ -123,6 +123,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           const message = err instanceof Error ? err.message : 'فشل التهيئة';
           set({ error: message });
         }
+      } else {
+        // Session signed out, expired, or revoked — clear any stale auth state
+        // so permission gates and UI do not keep serving the previous user.
+        set({ user: null, role: null, firebaseUser: null });
       }
       set({ isLoading: false, isInitialized: true });
     });

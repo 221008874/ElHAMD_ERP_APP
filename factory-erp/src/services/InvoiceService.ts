@@ -404,9 +404,10 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
         }
 
         // Reverse linked GR accruals inside the same transaction as the invoice
-        // posting — if either fails the whole operation rolls back.
+        // posting — if either fails the whole operation rolls back. Passing ctx
+        // makes the reversal a single atomic unit with the invoice post.
         for (const accrual of accruals) {
-          await journalService.reverseEntry(accrual.id, invoice.invoiceDate.toDate());
+          await journalService.reverseEntry(accrual.id, invoice.invoiceDate.toDate(), ctx);
         }
 
         // Post the supplier-invoice journal (Dr Inventory / Cr AP) via the

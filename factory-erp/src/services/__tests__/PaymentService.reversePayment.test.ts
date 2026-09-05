@@ -233,9 +233,9 @@ describe('PaymentService.reversePayment — status types + atomic reversal', () 
     expect(inv.balance).toBe(100);
     expect(inv.status).toBe('posted');
 
-    // Journal reversed exactly once.
+    // Journal reversed exactly once, inside the payment's transaction (ctx passed).
     expect(reverseEntrySpy).toHaveBeenCalledTimes(1);
-    expect(reverseEntrySpy).toHaveBeenCalledWith('JE-1', reversalDate);
+    expect(reverseEntrySpy).toHaveBeenCalledWith('JE-1', reversalDate, expect.objectContaining({ userId: 'user-1' }));
   });
 
   it('reverse partially allocated payment: invoice remains partially_paid', async () => {

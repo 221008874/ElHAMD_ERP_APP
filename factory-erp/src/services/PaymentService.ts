@@ -375,9 +375,10 @@ export class PaymentService extends BaseEntityService<Payment> {
         }
 
         // Reverse the journal entry for this payment first (single reversal;
-        // reverseEntry guards against double-reversal).
+        // reverseEntry guards against double-reversal). Runs inside THIS
+        // transaction via ctx so a failure anywhere rolls back the reversal too.
         if (payment.postedEntryId) {
-          await journalService.reverseEntry(payment.postedEntryId, reversalDate);
+          await journalService.reverseEntry(payment.postedEntryId, reversalDate, ctx);
         }
 
         // Recalculate each invoice's paid amount, balance, and status.

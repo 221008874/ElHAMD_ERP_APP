@@ -2,7 +2,7 @@ import { Permissions } from '../constants/permissions';
 import { where, Timestamp, doc } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { AuthorizationService } from './AuthorizationService';
-import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
+import { runBusinessTransaction, runBusinessBatch, type TransactionContext } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { accountingService, accountingSettingsService } from './AccountingService';
 import { fiscalPeriodService } from './FiscalPeriodService';
@@ -242,8 +242,16 @@ export class JournalService extends BaseEntityService<JournalEntry> {
     };
   }
 
-  /** Reverse a posted entry by creating a new reversing entry. */
-  async reverseEntry(id: string, reversalDate: Date): Promise<JournalEntry> {
+  /**
+   * Reverse a posted entry by creating a new reversing entry.
+   *
+   * When a `ctx` is supplied, the reversal writes (reversal doc, original
+   * mark, balance upsert, audit) are performed inside the CALLER's
+   * transaction — so a caller that reverses within its own business
+   * transaction (`reversePayment`, `postInvoice`) is fully atomic. Without
+   * `ctx` the reversal runs in its own transaction.
+   */
+  async reverseEntry(id: string, reversalDate: Date, ctx?: TransactionContext): Promise<JournalEntry> {
     const original = await this.getById(id);
     if (!original) throw new Error('Journal entry not found');
     if (original.status !== 'posted') throw new Error('Only posted entries can be reversed');
@@ -270,67 +278,67 @@ export class JournalService extends BaseEntityService<JournalEntry> {
     const accounts = await Promise.all(accountIds.map((aId) => accountingService.getById(aId)));
     const reversalPeriod = await fiscalPeriodService.requireOpenPeriod(reversalDate);
 
-    const reversalEntry = await runBusinessTransaction({
-      operation: async (ctx) => {
-        // Re-read inside the transaction to prevent concurrent double-reversal
-        // (both callers see 'posted' outside; only the first commits 'reversed').
-        const originalRef = ctx.docRef(COLLECTIONS.JOURNAL_ENTRIES, original.id);
-        const originalSnap = await ctx.get(originalRef);
-        const freshOriginal = originalSnap.data();
-        if (!freshOriginal) throw new Error('Journal entry not found');
-        if (freshOriginal.status !== 'posted') throw new Error('Only posted entries can be reversed');
-        if (freshOriginal.reversedByEntryId) throw new Error('Entry already reversed');
+    const reversalOperation = async (tx: TransactionContext): Promise<JournalEntry> => {
+      // Re-read inside the transaction to prevent concurrent double-reversal
+      // (both callers see 'posted' outside; only the first commits 'reversed').
+      const originalRef = tx.docRef(COLLECTIONS.JOURNAL_ENTRIES, original.id);
+      const originalSnap = await tx.get(originalRef);
+      const freshOriginal = originalSnap.data();
+      if (!freshOriginal) throw new Error('Journal entry not found');
+      if (freshOriginal.status !== 'posted') throw new Error('Only posted entries can be reversed');
+      if (freshOriginal.reversedByEntryId) throw new Error('Entry already reversed');
 
-        const ref = doc(ctx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));
-        const docData = {
-          entryNumber: reversalNumber,
-          entryDate: Timestamp.fromDate(reversalDate),
-          status: 'posted' as JournalEntryStatus,
-          sourceModule: original.sourceModule,
-          sourceDocumentId: original.sourceDocumentId,
-          sourceDocumentType: original.sourceDocumentType,
-          description: `Reversal of ${original.entryNumber}: ${original.description}`,
-          currency: original.currency,
-          lines: reversingLines,
-          totalDebit: original.totalCredit,
-          totalCredit: original.totalDebit,
-          reversesEntryId: original.id,
-          createdAt: Timestamp.now(),
-          updatedAt: Timestamp.now(),
-          deletedAt: undefined,
-        };
-        ctx.set(ref, docData);
+      const ref = doc(tx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));
+      const docData = {
+        entryNumber: reversalNumber,
+        entryDate: Timestamp.fromDate(reversalDate),
+        status: 'posted' as JournalEntryStatus,
+        sourceModule: original.sourceModule,
+        sourceDocumentId: original.sourceDocumentId,
+        sourceDocumentType: original.sourceDocumentType,
+        description: `Reversal of ${original.entryNumber}: ${original.description}`,
+        currency: original.currency,
+        lines: reversingLines,
+        totalDebit: original.totalCredit,
+        totalCredit: original.totalDebit,
+        reversesEntryId: original.id,
+        createdAt: Timestamp.now(),
+        updatedAt: Timestamp.now(),
+        deletedAt: undefined,
+      };
+      tx.set(ref, docData);
 
-        // Mark original as reversed
-        ctx.update(originalRef, {
-          reversedByEntryId: ref.id,
-          status: 'reversed',
-          updatedAt: Timestamp.now(),
-        });
+      // Mark original as reversed
+      tx.update(originalRef, {
+        reversedByEntryId: ref.id,
+        status: 'reversed',
+        updatedAt: Timestamp.now(),
+      });
 
-        // Upsert balances for the reversal (transactional path — BatchContext
-        // cannot read, so a batch would silently bypass isolation here).
-        await accountBalanceService.upsertBalances(
-          reversalPeriod.id,
-          reversingLines,
-          accounts,
-          ctx,
-        );
+      // Upsert balances for the reversal (transactional path — BatchContext
+      // cannot read, so a batch would silently bypass isolation here).
+      await accountBalanceService.upsertBalances(
+        reversalPeriod.id,
+        reversingLines,
+        accounts,
+        tx,
+      );
 
-        return { id: ref.id, ...docData } as JournalEntry;
-      },
-      audit: {
-        action: 'JOURNAL_ENTRY_REVERSED',
-        resource: COLLECTIONS.JOURNAL_ENTRIES,
-        resourceId: (r) => r.id,
-        metadata: {
-          originalEntryNumber: original.entryNumber,
-          reversalEntryNumber: reversalNumber,
-        },
-      },
+      tx.addAuditEntry('JOURNAL_ENTRY_REVERSED', COLLECTIONS.JOURNAL_ENTRIES, ref.id, {
+        originalEntryNumber: original.entryNumber,
+        reversalEntryNumber: reversalNumber,
+      });
+
+      return { id: ref.id, ...docData } as JournalEntry;
+    };
+
+    if (ctx) {
+      return reversalOperation(ctx);
+    }
+
+    return runBusinessTransaction({
+      operation: reversalOperation,
     });
-
-    return reversalEntry;
   }
 
 }

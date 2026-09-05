@@ -293,8 +293,8 @@ describe('InvoiceService.postInvoice — atomic supplier-invoice posting', () =>
         (e: any) => e.sourceDocumentId === grId,
       );
     });
-    vi.spyOn(journalService, 'reverseEntry').mockImplementation(async (id: string) => {
-      const entry = mockStore.data[COLLECTIONS.JOURNAL_ENTRIES]?.[id];
+    vi.spyOn(journalService, 'reverseEntry').mockImplementation(async (_id: string, _date: Date, _ctx?: unknown) => {
+      const entry = mockStore.data[COLLECTIONS.JOURNAL_ENTRIES]?.[_id];
       if (entry?.reversedByEntryId) throw new Error('Entry already reversed');
       return { id: 'REV-1' } as any;
     });
@@ -313,9 +313,10 @@ describe('InvoiceService.postInvoice — atomic supplier-invoice posting', () =>
     expect(je.sourceModule).toBe('procurement');
     expect(je.sourceDocumentId).toBe('inv-1');
 
-    // Linked accrual was reversed (reverseEntry called once).
+    // Linked accrual was reversed (reverseEntry called once), inside the
+    // invoice-posting transaction via ctx.
     expect(journalService.reverseEntry).toHaveBeenCalledTimes(1);
-    expect(journalService.reverseEntry).toHaveBeenCalledWith('accrued-1', expect.any(Date));
+    expect(journalService.reverseEntry).toHaveBeenCalledWith('accrued-1', expect.any(Date), expect.objectContaining({ userId: 'user-1' }));
 
     // emit called once with the correct event.
     expect(accountingEventHandler.emit).toHaveBeenCalledTimes(1);
