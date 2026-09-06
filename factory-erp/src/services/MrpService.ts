@@ -1,5 +1,5 @@
 import { Permissions } from '../constants/permissions';
-import { where, Timestamp, doc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { where, Timestamp, doc, updateDoc, serverTimestamp, collection } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessBatch } from './TransactionContext';
@@ -57,7 +57,7 @@ export class MrpService {
     const runNumber = await documentNumberService.next('MRP');
 
     // 1. Create the run record (status: running)
-    const runRef = doc(db, COLLECTIONS.MRP_RUNS);
+    const runRef = doc(collection(db, COLLECTIONS.MRP_RUNS));
     const runId = runRef.id;
 
     const runData: MrpRun = {
@@ -176,7 +176,7 @@ export class MrpService {
           new Date(Date.now() + Math.max(0, DEFAULT_LEAD_TIME_DAYS - 7) * 24 * 60 * 60 * 1000),
         );
 
-        const resultId = doc(db, COLLECTIONS.MRP_RESULTS).id;
+        const resultId = doc(collection(db, COLLECTIONS.MRP_RESULTS)).id;
         const firstSourceOrder = demand.sourceOrders[0];
         mrpResults.push({
           id: resultId,
@@ -222,7 +222,7 @@ export class MrpService {
             }
           } else {
             const plannedOrderNumber = `PO-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(plannedOrderMap.size + 1).padStart(3, '0')}`;
-            const poId = doc(db, COLLECTIONS.MRP_PLANNED_ORDERS).id;
+             const poId = doc(collection(db, COLLECTIONS.MRP_PLANNED_ORDERS)).id;
             plannedOrderMap.set(productId, {
               id: poId,
               mrpRunId: runId,
