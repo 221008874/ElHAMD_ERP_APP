@@ -7,6 +7,7 @@ import {
   useCompleteProduction, useCancelProductionOrder,
   useActiveBoms,
 } from '../hooks/useProduction';
+import { useToast } from '../../../components/feedback/toast/Toast';
 import { useProductList } from '../../../hooks/useProducts';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
@@ -29,6 +30,7 @@ export default function ProductionOrdersPage() {
   const navigate = useNavigate();
   const canWrite = hasPermission('production:write');
   const canApprove = hasPermission('production:approve');
+  const { toast } = useToast();
 
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -101,34 +103,50 @@ export default function ProductionOrdersPage() {
 
   const handleApprove = async () => {
     if (!user || !approveId) return;
-    await approveMutation.mutateAsync({ id: approveId, userId: user.id, userEmail: user.email });
-    setApproveId(null);
+    try {
+      await approveMutation.mutateAsync({ id: approveId, userId: user.id, userEmail: user.email });
+      setApproveId(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الموافقة على أمر الإنتاج.' });
+    }
   };
 
   const handleStart = async () => {
     if (!user || !startId) return;
-    await startMutation.mutateAsync({ id: startId, userId: user.id, userEmail: user.email });
-    setStartId(null);
+    try {
+      await startMutation.mutateAsync({ id: startId, userId: user.id, userEmail: user.email });
+      setStartId(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل بدء أمر الإنتاج.' });
+    }
   };
 
   const handleComplete = async () => {
     if (!user || !completeId || completeQty <= 0 || !completeWarehouse) return;
-    await completeMutation.mutateAsync({
-      id: completeId,
-      producedQuantity: completeQty,
-      warehouseId: completeWarehouse,
-      userId: user.id,
-      userEmail: user.email,
-    });
-    setCompleteId(null);
-    setCompleteQty(0);
-    setCompleteWarehouse('');
+    try {
+      await completeMutation.mutateAsync({
+        id: completeId,
+        producedQuantity: completeQty,
+        warehouseId: completeWarehouse,
+        userId: user.id,
+        userEmail: user.email,
+      });
+      setCompleteId(null);
+      setCompleteQty(0);
+      setCompleteWarehouse('');
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إكمال أمر الإنتاج.' });
+    }
   };
 
   const handleCancel = async () => {
     if (!user || !cancelId) return;
-    await cancelMutation.mutateAsync({ id: cancelId, userId: user.id, userEmail: user.email });
-    setCancelId(null);
+    try {
+      await cancelMutation.mutateAsync({ id: cancelId, userId: user.id, userEmail: user.email });
+      setCancelId(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إلغاء أمر الإنتاج.' });
+    }
   };
 
   const isMutationLoading = createMutation.isPending || approveMutation.isPending || startMutation.isPending || completeMutation.isPending || cancelMutation.isPending;

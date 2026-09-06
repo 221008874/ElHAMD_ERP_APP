@@ -844,6 +844,16 @@
     },
     // ── Fiscal Periods ──────────────────────────────────────────
     {
+      // used by getOpenPeriodForDate: status == 'open' + startDate <= ts + endDate >= ts
+      "collectionGroup": "fiscal_periods",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "endDate", "order": "ASCENDING" },
+        { "fieldPath": "startDate", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "fiscal_periods",
       "queryScope": "COLLECTION",
       "fields": [
@@ -885,6 +895,25 @@
         { "fieldPath": "status", "order": "ASCENDING" }
       ]
     },
+    {
+      // used by listInvoices({ search }): invoiceNumber range (prefix) + ORDER BY invoiceDate DESC
+      "collectionGroup": "supplier_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "invoiceDate", "order": "DESCENDING" },
+        { "fieldPath": "invoiceNumber", "order": "DESCENDING" }
+      ]
+    },
+    {
+      // used by listInvoices({ search, status }): status == + invoiceNumber range + ORDER BY invoiceDate DESC
+      "collectionGroup": "supplier_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "invoiceDate", "order": "DESCENDING" },
+        { "fieldPath": "invoiceNumber", "order": "DESCENDING" }
+      ]
+    },
     // ── Customer Invoices ───────────────────────────────────────
     {
       "collectionGroup": "customer_invoices",
@@ -900,6 +929,25 @@
       "fields": [
         { "fieldPath": "customerId", "order": "ASCENDING" },
         { "fieldPath": "status", "order": "ASCENDING" }
+      ]
+    },
+    {
+      // used by CustomerInvoiceService.listInvoices({ search }): invoiceNumber range (prefix) + ORDER BY invoiceDate DESC
+      "collectionGroup": "customer_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "invoiceDate", "order": "DESCENDING" },
+        { "fieldPath": "invoiceNumber", "order": "DESCENDING" }
+      ]
+    },
+    {
+      // used by CustomerInvoiceService.listInvoices({ search, status }): status == + invoiceNumber range + ORDER BY invoiceDate DESC
+      "collectionGroup": "customer_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "invoiceDate", "order": "DESCENDING" },
+        { "fieldPath": "invoiceNumber", "order": "DESCENDING" }
       ]
     },
     // ── Payments ────────────────────────────────────────────────

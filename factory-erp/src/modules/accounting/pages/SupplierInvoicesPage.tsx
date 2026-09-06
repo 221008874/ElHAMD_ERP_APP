@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuthStore } from '../../../stores/authStore';
+import { useProductList } from '../../../hooks/useProducts';
 import {
   useInvoices,
   useCreateInvoice,
@@ -100,6 +101,7 @@ export default function SupplierInvoicesPage() {
   const { data: suppliers } = useSuppliers();
   const { data: purchaseOrders } = usePurchaseOrders();
   const { data: goodsReceipts } = useGoodsReceipts();
+  const { data: allProducts } = useProductList();
   const createMutation = useCreateInvoice();
   const matchMutation = useMatchInvoice();
   const postMutation = usePostInvoice();
@@ -113,10 +115,13 @@ export default function SupplierInvoicesPage() {
   const supplierOptions = useMemo(() => suppliers?.map(s => ({ value: s.id, label: `${s.code} — ${s.name}` })) ?? [], [suppliers]);
   const poOptions = useMemo(() => purchaseOrders?.filter(p => p.status === 'sent' || p.status === 'partially_received').map(p => ({ value: p.id, label: `${p.poNumber} — ${p.supplierId ? 'مورد' : ''}` })) ?? [], [purchaseOrders]);
   const grOptions = useMemo(() => goodsReceipts?.filter(g => g.status === 'posted').map(g => ({ value: g.id, label: `${g.grNumber} — ${g.purchaseOrderId ? 'PO' : ''}` })) ?? [], [goodsReceipts]);
-  const productOptions = useMemo(() => [
-    { value: '', label: 'اختر منتج' },
-    ...(purchaseOrders?.flatMap(p => p.items.map(i => ({ value: i.productId, label: `${i.productCode} — ${i.productName}` }))) ?? []),
-  ], [purchaseOrders]);
+  const productOptions = useMemo(() => {
+    const fromPO = purchaseOrders?.flatMap(p => p.items.map(i => ({ value: i.productId, id: i.productId, code: i.productCode, name: i.productName, label: `${i.productCode} — ${i.productName}` }))) ?? [];
+    const fromAll = allProducts?.data?.map(p => ({ value: p.id, id: p.id, code: p.code, name: p.name, label: `${p.code} — ${p.name}` })) ?? [];
+    const merged = new Map<string, { value: string; id: string; code: string; name: string; label: string }>();
+    [...fromPO, ...fromAll].forEach(p => { if (p.id) merged.set(p.id, p); });
+    return [{ value: '', label: 'اختر منتج' }, ...Array.from(merged.values())];
+  }, [purchaseOrders, allProducts]);
 
   const openCreate = useCallback(() => {
     setEditingId(null);
@@ -361,7 +366,7 @@ export default function SupplierInvoicesPage() {
             <h3 className="font-medium">البنود</h3>
             <button type="button" onClick={() => form.setValue('lines', [...form.getValues('lines'), { id: `line-${form.getValues('lines').length + 1}`, productId: '', productCode: '', productName: '', quantity: 0, unit: '', unitPrice: 0, taxRate: 0, taxAmount: 0, description: '' }])} className="text-sm text-primary hover:underline">إضافة بند</button>
           </div>
-          {form.getValues('lines').map((line, idx) => (
+          {(form.watch('lines') ?? []).map((line, idx) => (
             <InvoiceLineRow key={line.id} line={line} index={idx} onRemove={idx => form.setValue('lines', form.getValues('lines').filter((_, i) => i !== idx))} onUpdate={(idx, data) => form.setValue('lines', form.getValues('lines').map((l, i) => i === idx ? { ...l, ...data } : l))} products={productOptions.slice(1)} />
           ))}
         </div>

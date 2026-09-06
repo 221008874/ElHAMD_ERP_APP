@@ -56,6 +56,7 @@ export default function BomsPage() {
   const handleCreate = async (data: BomFormData) => {
     if (!user) return;
     const totalCost = data.items.reduce((s, i) => s + (i.unitCost * i.quantity), 0);
+    const prodById = new Map((productsData?.data ?? []).map((p) => [p.id, p]));
     await createMutation.mutateAsync({
       data: {
         productId: data.productId,
@@ -63,8 +64,8 @@ export default function BomsPage() {
         version: data.version,
         items: data.items.map((i) => ({
           productId: i.productId,
-          productCode: i.productCode || '',
-          productName: i.productName || '',
+          productCode: i.productCode || prodById.get(i.productId)?.code || '',
+          productName: i.productName || prodById.get(i.productId)?.name || '',
           quantity: i.quantity,
           unit: i.unit,
           unitCost: i.unitCost,

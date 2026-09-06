@@ -119,7 +119,15 @@ class TransactionalContextImpl implements TransactionContext {
   }
 
   set<T>(ref: DocumentReference<T>, data: T): void {
-    this.transaction.set(ref, data as never);
+    this.transaction.set(ref, this.stampMeta(data) as never);
+  }
+
+  private stampMeta<T>(data: T): T {
+    const doc: Record<string, unknown> = { ...(data as Record<string, unknown>) };
+    if (!('createdAt' in doc)) doc.createdAt = serverTimestamp();
+    if (!('updatedAt' in doc)) doc.updatedAt = serverTimestamp();
+    if (!('createdBy' in doc)) doc.createdBy = this.userId;
+    return doc as T;
   }
 
   update(ref: DocumentReference, data: Partial<unknown>): void {
@@ -170,7 +178,15 @@ class BatchContextImpl implements BatchContext {
   ) {}
 
   set<T>(ref: DocumentReference<T>, data: T): void {
-    this.batch.set(ref, data as never);
+    this.batch.set(ref, this.stampMeta(data) as never);
+  }
+
+  private stampMeta<T>(data: T): T {
+    const doc: Record<string, unknown> = { ...(data as Record<string, unknown>) };
+    if (!('createdAt' in doc)) doc.createdAt = serverTimestamp();
+    if (!('updatedAt' in doc)) doc.updatedAt = serverTimestamp();
+    if (!('createdBy' in doc)) doc.createdBy = this.userId;
+    return doc as T;
   }
 
   update(ref: DocumentReference, data: Partial<unknown>): void {

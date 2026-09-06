@@ -119,12 +119,14 @@ export default function JournalEntriesPage() {
                 className="flex w-full items-center justify-between p-4 text-right hover:bg-muted/30 transition-colors"
               >
                 <div className="flex items-center gap-4">
-                  <button
+                  <span
+                    role="button"
+                    tabIndex={0}
                     onClick={(e) => { e.stopPropagation(); navigate(`/accounting/journal-entries/${entry.id}`); }}
-                    className="font-mono text-xs text-primary hover:underline w-24 text-right"
+                    className="font-mono text-xs text-primary hover:underline w-24 text-right cursor-pointer"
                   >
                     {entry.entryNumber}
-                  </button>
+                  </span>
                   <span className="text-sm">{formatDate(entry.entryDate)}</span>
                   <span className="text-xs text-muted-foreground">{SOURCE_MODULE_LABELS[entry.sourceModule] ?? entry.sourceModule}</span>
                   <span className="text-xs text-muted-foreground">{sourceDocumentTypeLabel(entry.sourceDocumentType)}</span>

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { addDays } from 'date-fns';
 import { useSalesQuotations, useSalesCustomers, useCreateQuotation, useConvertToOrder } from '../hooks/useSales';
 import { useProductList } from '../../../hooks/useProducts';
-import { useReferenceData } from '../../../hooks/useReferenceData';
+import { useReferenceData, useWarehousesMap } from '../../../hooks/useReferenceData';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -34,6 +34,8 @@ export default function QuotationsPage() {
   const { data: customers } = useSalesCustomers();
   const { data: productsData } = useProductList({ pageSize: 500 });
   const { customerName } = useReferenceData();
+  const warehousesMap = useWarehousesMap();
+  const [convertWarehouseId, setConvertWarehouseId] = useState('');
   const createQuotation = useCreateQuotation();
   const convertToOrder = useConvertToOrder();
 
@@ -142,6 +144,7 @@ export default function QuotationsPage() {
           tax: convertTarget.tax,
           total: convertTarget.total,
           notes: convertTarget.notes,
+          warehouseId: convertWarehouseId || undefined,
         },
       });
       toast({ type: 'success', title: 'تم تحويل العرض لأمر', description: `رقم الأمر: ${so.soNumber}` });
@@ -292,13 +295,25 @@ export default function QuotationsPage() {
 
       <ConfirmDialog
         open={!!convertTarget}
-        onOpenChange={() => setConvertTarget(null)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setConvertTarget(null);
+            setConvertWarehouseId('');
+          }
+        }}
         title="تحويل العرض إلى أمر بيع"
         description={`سيتم إنشاء أمر بيع بحالة قيد الانتظار من العرض ${convertTarget?.quoteNumber ?? ''}. هل تريد المتابعة؟`}
         confirmLabel="تحويل"
         onConfirm={handleConvert}
         isLoading={convertToOrder.isPending}
       >
+        <SelectField
+          label="المستودع"
+          value={convertWarehouseId}
+          onChange={(e) => setConvertWarehouseId(e.target.value)}
+          options={Array.from(warehousesMap, ([id, name]) => ({ value: id, label: name }))}
+          placeholder="اختر المستودع"
+        />
         {convertError && (
           <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{convertError}</p>
         )}
