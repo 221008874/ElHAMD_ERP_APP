@@ -1,4 +1,4 @@
-import { where, doc, collection } from 'firebase/firestore';
+import { where, doc, collection, serverTimestamp } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
 import { db } from '../lib/firebase';
@@ -150,6 +150,7 @@ export class InventoryTransactionService {
       referenceId: data.referenceId,
       notes: data.notes ?? '',
       createdBy: ctx.userId,
+      createdAt: serverTimestamp(),
     });
     return ref;
   }

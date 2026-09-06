@@ -14,7 +14,19 @@ import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { nextCode } from '../../../lib/codeGenerator';
 import { useAuthStore } from '../../../stores/authStore';
 import type { StockLot } from '../../../types/firebase';
-import { format } from 'date-fns';
+import { format, isValid } from 'date-fns';
+
+function toDateValue(value: Date | { toDate?: () => Date } | string | number | null | undefined): Date | null {
+  if (!value) return null;
+  try {
+    const date = typeof (value as { toDate?: () => Date }).toDate === 'function'
+      ? (value as { toDate: () => Date }).toDate()
+      : new Date(value as Date);
+    return isValid(date) ? date : null;
+  } catch {
+    return null;
+  }
+}
 
 export default function LotsPage() {
   const [search, setSearch] = useState('');
@@ -115,8 +127,8 @@ export default function LotsPage() {
     {
       accessorKey: 'expiryDate', header: 'تاريخ الانتهاء',
       cell: ({ row }) => {
-        const d = row.original.expiryDate;
-        return d ? format(new Date(d), 'dd/MM/yyyy') : 'غير متوفر';
+        const date = toDateValue(row.original.expiryDate);
+        return date ? format(date, 'dd/MM/yyyy') : 'غير متوفر';
       },
     },
     { accessorKey: 'status', header: 'الحالة', cell: ({ row }) => <StatusBadge status={row.original.status} /> },

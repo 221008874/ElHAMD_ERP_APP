@@ -1,7 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { serverTimestamp } from 'firebase/firestore';
+
+vi.mock('firebase/firestore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('firebase/firestore')>();
+  return {
+    ...actual,
+    doc: vi.fn(() => ({ id: 'mock-ref' })),
+  };
+});
+
 import { InventoryTransactionService } from '../InventoryTransactionService';
 import * as SettingsService from '../SettingsService';
-import type { TransactionContext } from './TransactionContext';
+import type { TransactionContext } from '../TransactionContext';
 
 describe('InventoryTransactionService.ensureAndUpdateStock', () => {
   const stockLevelId = 'stockLevel1';
@@ -143,5 +153,58 @@ describe('InventoryTransactionService.ensureAndUpdateStock', () => {
       }
     );
     expect(result).toEqual({ quantity: 100, availableQuantity: 100 });
+  });
+});
+
+describe('InventoryTransactionService.createMovement', () => {
+  let mockCollectionRef: vi.Mock;
+  let mockDocRef: vi.Mock;
+  let mockGet: vi.Mock;
+  let mockSet: vi.Mock;
+  let mockUpdate: vi.Mock;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockCollectionRef = vi.fn().mockReturnValue({ id: 'mock-collection' });
+    mockDocRef = vi.fn();
+    mockGet = vi.fn();
+    mockSet = vi.fn();
+    mockUpdate = vi.fn();
+  });
+
+  const createCtx = (): TransactionContext => ({
+    userId: 'user1',
+    docRef: mockDocRef,
+    get: mockGet,
+    set: mockSet,
+    update: mockUpdate,
+    collectionRef: mockCollectionRef,
+  } as unknown as TransactionContext);
+
+  it('should write createdAt so adjustment movements are listable by createdAt order', () => {
+    InventoryTransactionService.createMovement(createCtx(), {
+      productId: 'product1',
+      warehouseId: 'warehouse1',
+      movementType: 'adjustment',
+      quantity: 5,
+      referenceType: 'stock_adjustment',
+      referenceId: 'ADJ-000001',
+      notes: 'Adjustment reason: COUNT_CORRECTION',
+    });
+
+    expect(mockSet).toHaveBeenCalledTimes(1);
+    const [ref, data] = mockSet.mock.calls[0]!;
+    expect(ref).toBeDefined();
+    expect(data).toMatchObject({
+      productId: 'product1',
+      warehouseId: 'warehouse1',
+      movementType: 'adjustment',
+      quantity: 5,
+      referenceType: 'stock_adjustment',
+      referenceId: 'ADJ-000001',
+      notes: 'Adjustment reason: COUNT_CORRECTION',
+      createdBy: 'user1',
+      createdAt: serverTimestamp(),
+    });
   });
 });
