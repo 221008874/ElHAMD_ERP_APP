@@ -1,4 +1,4 @@
-import { where, Timestamp, type QueryConstraint } from 'firebase/firestore';
+import { where, Timestamp, type QueryConstraint, doc } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
@@ -130,7 +130,7 @@ export class DepreciationService extends BaseEntityService<DepreciationRun> {
 
     return runBusinessBatch({
       operation: async (ctx) => {
-        const ref = ctx.docRef(COLLECTIONS.DEPRECIATION_RUNS);
+        const ref = doc(ctx.collectionRef(COLLECTIONS.DEPRECIATION_RUNS));
         const docData: DepreciationRun = {
           id: ref.id,
           runNumber,

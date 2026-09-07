@@ -1195,10 +1195,10 @@ async function m_quality() {
     await fillField(d, 'اسم الفاحص', TAG);
     await fillField(d, 'الكمية المراد فحصها', '1');
     await dialogButton('إنشاء الفحص');
-    await sleep(1000);
-    const row = await searchByName('بحث في الفحوصات...', prodN);
-    if (!(await row.count())) return status('FAIL', 'row not found');
-    const btns = row.getByRole('button', { name: 'بدء', exact: true });
+     await sleep(1000);
+     const row = await searchByName('بحث في الفحوصات...', prodN);
+     if (!(await row.count())) return status('FAIL', 'row not found');
+     const btns = row.getByRole('button', { name: 'بدء', exact: true });
     if (await btns.count()) await rowButton(row, 'بدء');
     await sleep(800);
     return status('PASS');
@@ -1214,14 +1214,14 @@ async function m_quality() {
     await pickFirstSelectOption(d, 'المصدر');
     await fillField(d, 'كود المنتج', prodCode || prodN);
     await fillField(d, 'اسم المنتج', prodN);
+    await fillField(d, 'المبلِّغ', TAG);
     await fillField(d, 'الكمية المتأثرة', '1');
     await fillField(d, 'الوحدة', 'قطعة');
     await fillField(d, 'المبلغ', TAG);
-    await dialogButton('إنشاء التقرير');
-    await sleep(1000);
-    const row = await searchByName('بحث في حالات عدم المطابقة...', `${TAG} NCR`);
-    if (!(await row.count())) return status('FAIL', 'row not found');
-    return status('PASS');
+     await dialogButton('إنشاء التقرير');
+     const row = await waitForRowByName(`${TAG} NCR`);
+     if (!(await row.count())) return status('FAIL', 'row not found');
+     return status('PASS');
   });
 
   await op('quality', 'capas.create', async () => {
@@ -1235,11 +1235,12 @@ async function m_quality() {
     await fillField(d, 'السبب الجذري', `${TAG} سبب`);
     await fillField(d, 'المسؤول', TAG);
     await fillField(d, 'وصف الإجراء', `${TAG} إجراء`);
-    await fillField(d, 'الشخص المسؤول', TAG);
-    await dialogButton('إنشاء الإجراء');
-    await sleep(1000);
-    const row = await searchByName('بحث في الإجراءات التصحيحية...', `${TAG} CAPA`);
-    return (await row.count()) ? status('PASS') : status('FAIL', 'row not found');
+     await fillField(d, 'الشخص المسؤول', TAG);
+     await sleep(1200);
+     await dialogButton('إنشاء الإجراء');
+     const row = await page.locator('div.rounded-lg').filter({ hasText: `${TAG} CAPA` }).first().waitFor({ state: 'visible', timeout: 15000 }).catch(() => null);
+     const r2 = await page.locator('div.rounded-lg').filter({ hasText: `${TAG} CAPA` }).first();
+     return (await r2.count()) ? status('PASS') : status('FAIL', 'row not found');
   });
   return status('PASS');
 }

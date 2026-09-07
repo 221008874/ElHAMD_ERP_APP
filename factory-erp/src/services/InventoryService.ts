@@ -636,7 +636,7 @@ export class InventoryService {
             availableQuantity: (lotData.availableQuantity as number) + data.quantity,
           });
         } else {
-          lotId = ctx.docRef(COLLECTIONS.STOCK_LOTS).id;
+          lotId = doc(ctx.collectionRef(COLLECTIONS.STOCK_LOTS)).id;
           ctx.set(ctx.docRef(COLLECTIONS.STOCK_LOTS, lotId), {
             ...data,
             quantity: data.quantity,

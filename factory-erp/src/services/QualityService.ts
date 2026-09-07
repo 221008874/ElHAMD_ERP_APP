@@ -1,5 +1,5 @@
 import { Permissions } from '../constants/permissions';
-import { where, Timestamp, serverTimestamp } from 'firebase/firestore';
+import { where, Timestamp, serverTimestamp, doc } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
@@ -34,7 +34,7 @@ export class QualityService {
 
     return runBusinessBatch({
       operation: async (ctx) => {
-        const ref = ctx.docRef(COLLECTIONS.QUALITY_INSPECTIONS);
+        const ref = doc(ctx.collectionRef(COLLECTIONS.QUALITY_INSPECTIONS));
         const docData: QualityInspection = {
           ...data,
           id: ref.id,
@@ -164,7 +164,7 @@ export class QualityService {
 
     return runBusinessBatch({
       operation: async (ctx) => {
-        const ref = ctx.docRef(COLLECTIONS.NCRS);
+        const ref = doc(ctx.collectionRef(COLLECTIONS.NCRS));
         const docData: Ncr = {
           ...data,
           id: ref.id,
@@ -286,7 +286,7 @@ export class QualityService {
 
     return runBusinessBatch({
       operation: async (ctx) => {
-        const ref = ctx.docRef(COLLECTIONS.CAPAS);
+        const ref = doc(ctx.collectionRef(COLLECTIONS.CAPAS));
         const actions: CapaAction[] = data.actions.map((a, i) => ({
           ...a,
           id: `action-${i + 1}`,

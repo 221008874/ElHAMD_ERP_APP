@@ -1,4 +1,4 @@
-import { where, Timestamp, serverTimestamp } from 'firebase/firestore';
+import { where, Timestamp, serverTimestamp, doc } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessBatch } from './TransactionContext';
@@ -27,7 +27,7 @@ export class AssetService {
 
     return runBusinessBatch({
       operation: async (ctx) => {
-        const ref = ctx.docRef(COLLECTIONS.ASSETS);
+        const ref = doc(ctx.collectionRef(COLLECTIONS.ASSETS));
         const docData: Asset = {
           ...data,
           id: ref.id,
@@ -129,7 +129,7 @@ export class AssetService {
 
     return runBusinessBatch({
       operation: async (ctx) => {
-        const ref = ctx.docRef(COLLECTIONS.SPARE_PARTS);
+        const ref = doc(ctx.collectionRef(COLLECTIONS.SPARE_PARTS));
         const docData: SparePart = {
           ...data,
           id: ref.id,
@@ -231,7 +231,7 @@ export class AssetService {
 
     return runBusinessBatch({
       operation: async (ctx) => {
-        const ref = ctx.docRef(COLLECTIONS.SPARE_PART_USAGE);
+        const ref = doc(ctx.collectionRef(COLLECTIONS.SPARE_PART_USAGE));
         const docData: SparePartUsage = {
           ...usage,
           id: ref.id,

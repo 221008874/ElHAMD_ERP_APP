@@ -1,5 +1,5 @@
 import { Permissions } from '../constants/permissions';
-import { where, Timestamp, serverTimestamp } from 'firebase/firestore';
+import { where, Timestamp, serverTimestamp, doc } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
@@ -36,7 +36,7 @@ export class MaintenanceService {
 
     return runBusinessBatch({
       operation: async (ctx) => {
-        const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_PLANS);
+        const ref = doc(ctx.collectionRef(COLLECTIONS.MAINTENANCE_PLANS));
         const docData: MaintenancePlan = {
           ...data,
           id: ref.id,
@@ -92,7 +92,7 @@ export class MaintenanceService {
 
     return runBusinessBatch({
       operation: async (ctx) => {
-        const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_WORK_ORDERS);
+        const ref = doc(ctx.collectionRef(COLLECTIONS.MAINTENANCE_WORK_ORDERS));
         const tasks: MaintenanceWorkOrderTask[] = plan.tasks.map((t) => ({
           id: t.id,
           description: t.description,
@@ -151,7 +151,7 @@ export class MaintenanceService {
 
     return runBusinessBatch({
       operation: async (ctx) => {
-        const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_WORK_ORDERS);
+        const ref = doc(ctx.collectionRef(COLLECTIONS.MAINTENANCE_WORK_ORDERS));
         const tasks: MaintenanceWorkOrderTask[] = data.tasks.map((t, i) => ({
           ...t,
           id: `task-${i + 1}`,
@@ -263,7 +263,7 @@ export class MaintenanceService {
            });
 
            // Create spare_part_usage record for audit trail
-           const usageRef = ctx.docRef(COLLECTIONS.SPARE_PART_USAGE);
+           const usageRef = doc(ctx.collectionRef(COLLECTIONS.SPARE_PART_USAGE));
            ctx.set(usageRef, {
              sparePartId: part.sparePartId,
              sparePartCode: part.sparePartCode,
