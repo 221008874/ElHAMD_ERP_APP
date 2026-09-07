@@ -12,6 +12,7 @@ import {
   useSuppliers,
   useCustomers,
   usePostingAccounts,
+  useInvoicesForPayment,
   paymentMethods,
 } from '../hooks/usePayments';
 import { paymentFormSchema, type PaymentFormData, type PaymentFormInput } from '../schemas/paymentSchema';
@@ -95,6 +96,46 @@ export default function PaymentsPage() {
   const accountOptions = useMemo(() =>
     postingAccounts?.map(a => ({ value: a.id, label: `${a.code} — ${a.name}` })) ?? [],
   [postingAccounts]);
+
+  // Outstanding invoices for the allocation picker. Direction follows the form
+  // (set from the page filter when the dialog opens); options are narrowed to
+  // the chosen counterparty so an allocation can never point at a stranger invoice.
+  const payDirection = (form.watch('direction') ?? directionFilter ?? 'payable') as PaymentDirection;
+  const { data: outstandingInvoices } = useInvoicesForPayment(payDirection);
+  const pickedCounterpartyId = form.watch('counterpartyId') ?? '';
+  const invoiceOptions = useMemo(() => {
+    const list = (outstandingInvoices ?? []).filter(o => !pickedCounterpartyId || o.counterpartyId === pickedCounterpartyId);
+    return list.map(o => ({
+      value: o.id,
+      label: `${o.invoiceNumber}${o.refNumber !== o.invoiceNumber ? ` / ${o.refNumber}` : ''} — المتبقي ${o.balance.toLocaleString()} ${o.currency}`,
+    }));
+  }, [outstandingInvoices, pickedCounterpartyId]);
+
+  const handlePickInvoice = useCallback((idx: number, invoiceId: string) => {
+    const arr = [...(form.getValues('allocations') ?? [])];
+    if (!invoiceId) {
+      arr[idx] = { ...arr[idx], invoiceId: '', invoiceNumber: '', supplierId: '', supplierName: '', amountAllocated: 0 };
+      form.setValue('allocations', arr);
+      return;
+    }
+    const inv = (outstandingInvoices ?? []).find(o => o.id === invoiceId);
+    if (!inv) return;
+    const amount = Number(form.getValues('amount') ?? 0);
+    const othersTotal = arr.reduce((s, a, i) => (i === idx ? s : s + (Number(a.amountAllocated) || 0)), 0);
+    const remaining = amount - othersTotal;
+    const suggested = Math.round(Math.min(inv.balance, remaining > 0 ? remaining : inv.balance) * 100) / 100;
+    arr[idx] = {
+      ...arr[idx],
+      invoiceId: inv.id,
+      invoiceNumber: inv.invoiceNumber,
+      supplierId: inv.counterpartyId,
+      supplierName: inv.counterpartyName,
+      amountAllocated: suggested,
+    };
+    form.setValue('allocations', arr);
+    // Picking an invoice implies its owner — adopt it when none is chosen yet.
+    if (!form.getValues('counterpartyId')) form.setValue('counterpartyId', inv.counterpartyId);
+  }, [form, outstandingInvoices]);
 
   const openCreate = useCallback(() => {
     setEditingId(null);
@@ -320,8 +361,16 @@ export default function PaymentsPage() {
           <div className="space-y-2 max-h-60 overflow-y-auto">
             {(form.watch('allocations') ?? []).map((alloc, idx) => (
               <div key={alloc.invoiceId ?? idx} className="flex gap-2 p-2 border rounded">
-                <span className="w-32 shrink-0 text-xs text-muted-foreground">{alloc.invoiceNumber ?? ''}</span>
-                <span className="w-24 shrink-0 text-xs text-muted-foreground">{alloc.supplierName ?? ''}</span>
+                <SelectField
+                  label="الفاتورة"
+                  value={alloc.invoiceId ?? ''}
+                  onChange={e => handlePickInvoice(idx, e.target.value)}
+                  options={alloc.invoiceId && !invoiceOptions.some(o => o.value === alloc.invoiceId)
+                    ? [...invoiceOptions, { value: alloc.invoiceId, label: alloc.invoiceNumber ?? alloc.invoiceId }]
+                    : invoiceOptions}
+                  placeholder="اختر الفاتورة..."
+                  className="flex-1"
+                />
                 <TextField label="المبلغ المخصص" type="number" value={alloc.amountAllocated} onChange={e => { const arr = form.getValues('allocations') ?? []; arr[idx] = { ...arr[idx], amountAllocated: parseFloat(e.target.value) || 0 }; form.setValue('allocations', arr); }} className="w-32" />
                 <button type="button" onClick={() => form.setValue('allocations', (form.getValues('allocations') ?? []).filter((_, i) => i !== idx))} className="text-destructive hover:text-destructive/80">حذف</button>
               </div>

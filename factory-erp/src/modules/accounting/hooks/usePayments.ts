@@ -88,16 +88,49 @@ export function useCustomers() {
   });
 }
 
+export interface OutstandingInvoice {
+  id: string;
+  invoiceNumber: string;
+  /** Supplier's own number (payable) or system number (receivable). */
+  refNumber: string;
+  counterpartyId: string;
+  counterpartyName: string;
+  balance: number;
+  currency: string;
+}
+
+const OUTSTANDING = ['posted', 'partially_paid'] as const;
+
 export function useInvoicesForPayment(direction: PaymentDirection) {
   return useQuery({
     queryKey: ['invoices', 'forPayment', direction],
-    queryFn: async () => {
+    queryFn: async (): Promise<OutstandingInvoice[]> => {
       if (direction === 'receivable') {
-        const result = await customerInvoiceService.listInvoices({ status: 'posted' });
-        return result.data.filter(i => i.balance > 0.005);
+        const result = await customerInvoiceService.listInvoices({ pageSize: 100 });
+        return result.data
+          .filter(i => i.balance > 0.005 && (OUTSTANDING as readonly string[]).includes(i.status))
+          .map(i => ({
+            id: i.id,
+            invoiceNumber: i.invoiceNumber,
+            refNumber: i.invoiceNumber,
+            counterpartyId: i.customerId,
+            counterpartyName: i.customerName,
+            balance: i.balance,
+            currency: i.currency,
+          }));
       }
-      const results = await invoiceService.getInvoicesBySupplier('');
-      return results.filter(i => i.balance > 0.005 && (i.status === 'posted' || i.status === 'partially_paid'));
+      const result = await invoiceService.listInvoices({ pageSize: 100 });
+      return result.data
+        .filter(i => i.balance > 0.005 && (OUTSTANDING as readonly string[]).includes(i.status))
+        .map(i => ({
+          id: i.id,
+          invoiceNumber: i.invoiceNumber,
+          refNumber: i.supplierInvoiceNumber || i.invoiceNumber,
+          counterpartyId: i.supplierId,
+          counterpartyName: i.supplierName,
+          balance: i.balance,
+          currency: i.currency,
+        }));
     },
   });
 }

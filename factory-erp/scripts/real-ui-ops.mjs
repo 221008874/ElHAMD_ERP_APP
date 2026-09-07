@@ -1531,28 +1531,25 @@ async function m_accounting() {
     await goto('/accounting/payments');
     if (!(await clickIfExists('إضافة دفعة'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('إضافة دفعة');
-    // Honest gate: the standalone payment dialog has NO invoice picker — the
-    // allocation rows expose only invoiceNumber/supplierName (pre-filled from an
-    // existing payment being edited) + the amount input. A fresh creation cannot
-    // set invoiceId, so the server always rejects with 'Invoice not found'.
-    const allocRow = d.locator('div.flex.gap-2.p-2.border.rounded');
-    const hasInvoicePicker = (await allocRow.count())
-      ? (await allocRow.first().locator('select, [role="combobox"]').count()) > 0
-      : false;
-    if (!hasInvoicePicker) return status('BLOCKED', 'payment dialog has no invoice picker; cannot allocate an invoice from a fresh create');
     await pickSelect(d, 'الطرف المقابل', supN);
     await pickSelect(d, 'طريقة الدفع', 'نقدي');
     await pickFirstSelectOption(d, 'الحساب');
     await fillField(d, 'تاريخ الدفعة', '2026-01-20');
     await fillField(d, 'تاريخ القيمة', '2026-01-20');
-    await fillField(d, 'المبلغ', '100');
-    if (await clickIfExists('إضافة توزيع', { root: d })) {
-      const ok = await fillField(d, 'المبلغ المخصص', '100');
-      if (!ok) {
-        const alloc = d.locator('div.flex.gap-2.p-2.border.rounded input').last();
-        if (await alloc.count()) await alloc.fill('100');
-      }
-    }
+    // The run's supplier invoice totals 10 (2 x 5, no tax) — a fully-allocated
+    // payment of 10 satisfies totalAllocated == amount and invoice balance.
+    await fillField(d, 'المبلغ', '10');
+    if (!(await clickIfExists('إضافة توزيع', { root: d }))) return status('SKIP', 'no allocation add');
+    await sleep(800);
+    // Honest gate: each allocation row must expose an invoice picker. A fresh
+    // creation without one cannot set invoiceId, so the server always rejects
+    // with 'Invoice not found' / 'must allocate to at least one invoice'.
+    const invLblCount = await d.locator('label').filter({ hasText: 'الفاتورة' }).count();
+    if (!invLblCount) return status('BLOCKED', 'payment dialog has no invoice picker; cannot allocate an invoice from a fresh create');
+    // Pick the run's own invoice (matches TAG-SINV supplier number in the label).
+    if (!(await pickSelect(d, 'الفاتورة', invNumber, { index: invLblCount - 1 }))) return status('FAIL', 'run invoice not offered (not posted?)');
+    const amtLblCount = await d.locator('label').filter({ hasText: 'المبلغ المخصص' }).count();
+    if (amtLblCount) await fillField(d, 'المبلغ المخصص', '10', { index: amtLblCount - 1 });
     await dialogButton('حفظ');
     const closed = await waitForClosed('role=dialog', 10000).catch(() => false);
     if (!closed) return status('FAIL', 'dialog not closed');
