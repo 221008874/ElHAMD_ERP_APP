@@ -178,7 +178,7 @@ export default function RolesPage() {
       )}
 
       {formOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
           <div className="w-full max-w-md rounded-lg border bg-background p-6 shadow-lg">
             <h2 className="mb-4 text-lg font-semibold">
               {editingId ? 'تعديل الدور' : 'إنشاء دور'}

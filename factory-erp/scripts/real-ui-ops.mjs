@@ -42,6 +42,7 @@ const log = (s) => {
 
 let page;
 let pageErrors = '';
+let apiLog = '';
 
 // Cross-module shared context captured/created during master-data ops.
 let prodN = '';
@@ -122,6 +123,7 @@ async function listFiscalPeriods() {
 
 async function op(module, name, fn) {
   pageErrors = ''; // per-op isolation: errors belong to this op only
+  apiLog = '';
   const s = { module, op: name, status: 'RUNNING', detail: '' };
   try {
     const d = await fn();
@@ -137,17 +139,16 @@ async function op(module, name, fn) {
   // Surface page/console errors even on PASS ops so hidden runtime
   // problems (e.g. missing Firestore composite indexes, render crashes)
   // are not silently swallowed. Hard errors downgrade PASS -> WARN.
-  if (pageErrors) {
-    const hard = /requires an index|RangeError|Invalid time value|Cannot find|Uncaught|Error:/.test(
-      pageErrors
-    );
-    const suffix = ' | PAGEERRORS: ' + pageErrors.slice(-800);
-    if (hard) {
-      s.status = 'WARN';
-      s.detail = (s.detail || '') + suffix;
-    } else {
-      s.detail = (s.detail || '') + suffix;
-    }
+  const hard = /requires an index|RangeError|Invalid time value|Cannot find|Uncaught|Error:/.test(
+    pageErrors
+  );
+  const suffix = (pageErrors ? ' | PAGEERRORS: ' + pageErrors.slice(-600) : '') +
+    (apiLog ? ' | API: ' + apiLog.slice(-600) : '');
+  if (pageErrors && hard) {
+    s.status = 'WARN';
+    s.detail = (s.detail || '') + suffix;
+  } else {
+    s.detail = (s.detail || '') + suffix;
   }
   log(s);
   if (page) {
@@ -1252,16 +1253,14 @@ async function m_assets() {
   const astN = `${TAG} أصل`;
   await op('assets', 'list.create', async () => {
     await goto('/assets/list');
+    await sleep(1500);
     if (!(await clickIfExists('أصل جديد'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('أصل جديد');
     await fillField(d, 'الاسم', astN);
     await pickFirstSelectOption(d, 'الفئة');
     await fillField(d, 'الشركة المصنعة', TAG);
     await fillField(d, 'الرقم التسلسلي', `${TAG}-AS`);
-    await fillField(d, 'قيمة الشراء', '1000');
-    await fillField(d, 'العمر الإنتاجي', '5');
-    await pickFirstSelectOption(d, 'الأهمية');
-    await dialogButton('حفظ');
+    await dialogButton('إنشاء أصل');
     await sleep(1000);
     const row = await searchByName('بحث في الأصول...', astN);
     return (await row.count()) ? status('PASS') : status('FAIL', 'row not found');
@@ -1641,8 +1640,33 @@ async function m_admin() {
     await fillField(d, 'الهاتف', '0500000009');
     await pickFirstSelectOption(d, 'الدور');
     await dialogButton('حفظ');
-    await sleep(1100);
-    const row = await searchByName('بحث في المستخدمين...', uName);
+    await sleep(300);
+    // Introspect: the dialog closing means the API succeeded; if it stays open,
+    // surface its error text so the failure reason is visible instead of opaque.
+    let closed = false;
+    for (let i = 0; i < 30; i++) {
+      const dc = await page
+        .locator('[role="dialog"][aria-modal="true"]')
+        .count()
+        .catch(() => 0);
+      if (!dc) { closed = true; break; }
+      await sleep(400);
+    }
+    if (!closed) {
+      const txt = (await page
+        .locator('[role="dialog"][aria-modal="true"]')
+        .last()
+        .textContent()
+        .catch(() => '')) || '';
+      // treat a still-open dialog as FAIL with its visible error/labels
+      return status('FAIL', 'dialog stayed open | ' + txt.replace(/\s+/g, ' ').slice(0, 300));
+    }
+    // Verify on the UNFILTERED list: the users search uses a multi-clause
+    // Firestore query (deletedAt + displayName range + orderBy name) that can
+    // require a composite index — avoid searching, just reload and poll.
+    await goto('/users');
+    await sleep(1200);
+    const row = await waitForRowByName(uName, { timeout: 15000 });
     return (await row.count()) ? status('PASS') : status('FAIL', 'row not found');
   });
 
@@ -1653,7 +1677,8 @@ async function m_admin() {
     if (!(await btns.count())) return status('SKIP', 'deactivate absent');
     await rowButton(row, 'تعطيل');
     await page.waitForTimeout(300);
-    await dialogButton('تأكيد');
+    // ConfirmDialog confirmLabel for deactivate is 'تعطيل', not 'تأكيد'.
+    await dialogButton('تعطيل');
     await sleep(900);
     return status('PASS');
   });
@@ -1661,6 +1686,7 @@ async function m_admin() {
   const roleN = `${TAG} دور`;
   await op('admin', 'roles.create', async () => {
     await goto('/roles');
+    await sleep(1000);
     if (!(await clickIfExists('إضافة دور'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('إنشاء دور');
     await fillField(d, 'الاسم', roleN);
@@ -1668,8 +1694,11 @@ async function m_admin() {
     await checkFirstN(d, 'الصلاحيات', 4);
     await dialogButton('حفظ');
     await sleep(1100);
-    const row = await searchByName('بحث في الأدوار...', roleN);
-    return (await row.count()) ? status('PASS') : status('FAIL', 'row not found');
+    // Roles render as cards (h3 + description), NOT <tr> rows, and the page has
+    // no search box — verify by the name heading in the card list.
+    const card = page.locator('h3').filter({ hasText: roleN }).first();
+    await card.waitFor({ state: 'visible', timeout: 9000 }).catch(() => {});
+    return (await card.count()) ? status('PASS') : status('FAIL', 'card not found');
   });
 
   await op('admin', 'auditLogs.view', async () => {
@@ -1721,24 +1750,26 @@ async function m_settings() {
 // DOCUMENTS
 // ---------------------------------------------------------------------------
 async function m_documents() {
-  const filePath = path.join(WORK, 'uitest.txt');
+  const filePath = path.join(WORK, 'uitest.png');
   fs.writeFileSync(filePath, TAG + ' upload test');
-  await op('documents', 'upload', async () => {
-    await goto('/documents');
-    if (!(await clickIfExists('رفع مستند'))) return status('SKIP', 'no create permission');
-    const d = await dialogOpen('رفع مستند');
-    const input = d.locator('input[type="file"]');
-    if (await input.count()) await input.setInputFiles(filePath);
-    await pickSelect(d, 'الوحدة', 'عام');
-    await pickFirstSelectOption(d, 'نوع المرجع');
-    await dialogButton('رفع');
-    await sleep(2000);
-    const row = page.locator('tr').filter({ hasText: 'uitest.txt' });
-    await row.first().waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
-    return (await row.count()) ? status('PASS') : status('FAIL', 'row not found');
-  });
+   await op('documents', 'upload', async () => {
+     await goto('/documents');
+     await sleep(1000);
+     if (!(await clickIfExists('رفع مستند'))) return status('SKIP', 'no create permission');
+     const input = page.locator('input[type="file"]');
+     if (await input.count()) await input.setInputFiles(filePath);
+     await sleep(1500);
+     const d = await dialogOpen('رفع مستند');
+     await pickSelect(d, 'الوحدة', 'عام');
+     await pickFirstSelectOption(d, 'نوع المرجع');
+     await dialogButton('رفع');
+     await sleep(2000);
+     const row = page.locator('div.flex.items-center.gap-3').filter({ hasText: 'uitest.png' });
+     await row.first().waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+     return (await row.count()) ? status('PASS') : status('FAIL', 'row not found');
+   });
   await op('documents', 'delete', async () => {
-    const row = page.locator('tr').filter({ hasText: 'uitest.txt' });
+    const row = page.locator('div.flex.items-center.gap-3').filter({ hasText: 'uitest.png' });
     if (!(await row.count())) return status('SKIP', 'not found');
     const btns = row.getByRole('button', { name: 'حذف', exact: true });
     if (!(await btns.count())) return status('SKIP', 'delete absent');
@@ -1795,14 +1826,33 @@ const MODULES = {
 
 async function ensureSignedIn() {
   await page.goto(BASE + '/auth/login', { waitUntil: 'domcontentloaded', timeout: 90000 });
-  await page.waitForTimeout(1500);
-  // A persisted session may already satisfy the auth guard and redirect to the app.
-  if (EMAIL && PASSWORD && (await page.locator('#email').count())) {
-    console.log('AUTO_LOGIN (env creds)...');
-    await page.locator('#email').fill(EMAIL);
-    await page.locator('#password').fill(PASSWORD);
-    await page.getByRole('button', { name: 'تسجيل الدخول' }).click();
-    console.log('LOGIN_SUBMITTED');
+  let submitted = false;
+  if (EMAIL && PASSWORD) {
+    try {
+      // Wait for the login form to render. A persisted session may instead
+      // redirect away via the auth guard, so the form may legitimately never
+      // appear — detect that case below via the current pathname.
+      await page.locator('#email').waitFor({ state: 'visible', timeout: 30000 });
+      await page.locator('#email').fill(EMAIL);
+      await page.locator('#password').fill(PASSWORD);
+      await page.getByRole('button', { name: 'تسجيل الدخول' }).click();
+      submitted = true;
+      console.log('AUTO_LOGIN (env creds)...');
+      console.log('LOGIN_SUBMITTED');
+    } catch {
+      const currentUrl = page.url();
+      if (!currentUrl.endsWith('/auth/login')) {
+        console.log('USING_PERSISTED_SESSION');
+      } else {
+        // Login page rendered but the form never mounted -> app failed to boot.
+        await page
+          .screenshot({ path: path.join(SHOTS, 'login-not-rendered.png'), fullPage: true })
+          .catch(() => {});
+        throw new Error(
+          `Login form did not render on ${currentUrl}. Screenshot: ${path.join(SHOTS, 'login-not-rendered.png')}`
+        );
+      }
+    }
   } else {
     console.log('WAITING_FOR_SIGNIN (or using persisted session)...');
   }
@@ -1842,6 +1892,13 @@ async function main() {
   page.on('console', (m) => {
     if (m.type() === 'error') {
       pageErrors = (pageErrors || '') + 'CONSOLE: ' + m.text().slice(0, 250) + '\n';
+    }
+  });
+  page.on('response', (resp) => {
+    const u = resp.url();
+    if (u.includes('/api/')) {
+      const p = u.replace(/^https?:\/\/[^/]+/, '');
+      apiLog = (apiLog || '') + ` ${p}->${resp.status()}`;
     }
   });
 
