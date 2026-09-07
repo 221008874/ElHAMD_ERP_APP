@@ -12,6 +12,7 @@ import { overheadAllocationService } from './OverheadAllocationService';
 import { productionVarianceService } from './ProductionVarianceService';
 import { productionStageService } from './ProductionStageService';
 import { routingService } from './RoutingService';
+import { settingsService } from './SettingsService';
 import { COLLECTIONS } from '../constants/collections';
 import type { Bom, BomCreate } from '../types/firebase/boms';
 import type { ProductionOrder, ProductionOrderCreate } from '../types/firebase/production_orders';
@@ -263,6 +264,11 @@ export class ProductionService {
      await runBusinessTransaction({
        operation: async (ctx) => {
          const orderRef = ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id);
+         // READ phase — every transactional read happens before the first
+         // write (the real client SDK rejects read-after-write inside a
+         // transaction). ensureAndUpdateStock reads the finished-goods level
+         // internally, so its snapshot is pre-read here instead of letting it
+         // read after the consumption updates below.
          const orderSnap = await ctx.get(orderRef);
          const orderData = orderSnap.data();
          if (!orderData) throw new Error('Production order not found');
@@ -270,55 +276,89 @@ export class ProductionService {
            throw new Error('Only processing orders can be completed');
          }
 
-         for (const item of preFetchedLevels) {
-          const levelRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId);
-          const snap = await ctx.get(levelRef);
-          const data = snap.data();
-          if (!data) throw new Error(`Stock level not found for product ${item.item.productId}`);
+         const settings = await settingsService.getGeneralSettings();
+         const allowNegativeStock = settings?.allowNegativeStock ?? false;
 
-          const quantityNow = data.quantity as number;
-          const reservedNow = typeof data.reservedQuantity === 'number' ? data.reservedQuantity : 0;
-          const availableNow = typeof data.availableQuantity === 'number'
-            ? data.availableQuantity
-            : quantityNow - reservedNow;
-          if (availableNow < item.requiredQty) {
-            throw new Error(
-              `Insufficient available stock for ${item.item.productName}: have ${availableNow} available, need ${item.requiredQty}`,
-            );
-          }
+         const reads = await Promise.all(
+           preFetchedLevels.map(async (item) => ({
+             item,
+             data: (await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId))).data(),
+           }))
+         );
+         const finishedSnap = await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LEVELS, finishedStockLevelId));
 
-          // Production consumes unreserved stock only, so reservations
-          // committed to sales orders are never silently consumed.
-          ctx.update(levelRef, {
-            quantity: quantityNow - item.requiredQty,
-            reservedQuantity: reservedNow,
-            availableQuantity: (quantityNow - item.requiredQty) - reservedNow,
-          });
+         // WRITE phase — no ctx.get beyond this point.
+         for (const { item, data } of reads) {
+           if (!data) throw new Error(`Stock level not found for product ${item.item.productId}`);
 
-          InventoryTransactionService.createMovement(ctx, {
-            productId: item.item.productId,
-            warehouseId,
-            movementType: 'out',
-            quantity: item.requiredQty,
-            referenceType: 'production_order',
-            referenceId: id,
-            notes: `Consumed for production order ${order.orderNumber}`,
-          });
-        }
+           const quantityNow = data.quantity as number;
+           const reservedNow = typeof data.reservedQuantity === 'number' ? data.reservedQuantity : 0;
+           const availableNow = typeof data.availableQuantity === 'number'
+             ? data.availableQuantity
+             : quantityNow - reservedNow;
+           if (availableNow < item.requiredQty) {
+             throw new Error(
+               `Insufficient available stock for ${item.item.productName}: have ${availableNow} available, need ${item.requiredQty}`,
+             );
+           }
 
-        await InventoryTransactionService.ensureAndUpdateStock(
-          ctx, finishedStockLevelId, order.productId, warehouseId, producedQuantity,
-        );
+           const levelRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId);
+           // Production consumes unreserved stock only, so reservations
+           // committed to sales orders are never silently consumed.
+           ctx.update(levelRef, {
+             quantity: quantityNow - item.requiredQty,
+             reservedQuantity: reservedNow,
+             availableQuantity: (quantityNow - item.requiredQty) - reservedNow,
+           });
 
-        InventoryTransactionService.createMovement(ctx, {
-          productId: order.productId,
-          warehouseId,
-          movementType: 'in',
-          quantity: producedQuantity,
-          referenceType: 'production_order',
-          referenceId: id,
-          notes: `Produced from order ${order.orderNumber}`,
-        });
+           InventoryTransactionService.createMovement(ctx, {
+             productId: item.item.productId,
+             warehouseId,
+             movementType: 'out',
+             quantity: item.requiredQty,
+             referenceType: 'production_order',
+             referenceId: id,
+             notes: `Consumed for production order ${order.orderNumber}`,
+           });
+         }
+
+         // Inline ensureAndUpdateStock for the finished-goods receipt (always
+         // a positive delta here); its internal ctx.get was the
+         // read-after-write violation, so it runs against the pre-read snapshot.
+         const finishedRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, finishedStockLevelId);
+         const finishedData = finishedSnap.data();
+         if (!finishedData) {
+           ctx.set(finishedRef, {
+             productId: order.productId,
+             warehouseId,
+             productName: '',
+             productCode: '',
+             quantity: producedQuantity,
+             reservedQuantity: 0,
+             availableQuantity: producedQuantity,
+             minimumStockLevel: 0,
+           });
+         } else {
+           const fgQuantity = finishedData.quantity as number;
+           const fgReserved = typeof finishedData.reservedQuantity === 'number' ? finishedData.reservedQuantity : 0;
+           const fgNew = fgQuantity + producedQuantity;
+           if (!allowNegativeStock && fgNew < 0) {
+             throw new Error(
+               `Stock quantity cannot be negative for product ${order.productId}. Current: ${finishedData.quantity}, delta: ${producedQuantity}`
+             );
+           }
+           ctx.update(finishedRef, { quantity: fgNew, availableQuantity: fgNew - fgReserved });
+         }
+
+         InventoryTransactionService.createMovement(ctx, {
+           productId: order.productId,
+           warehouseId,
+           movementType: 'in',
+           quantity: producedQuantity,
+           referenceType: 'production_order',
+           referenceId: id,
+           notes: `Produced from order ${order.orderNumber}`,
+         });
 
         ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id), {
           status: 'completed',

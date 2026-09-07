@@ -14,6 +14,7 @@ import type { SerialNumber, SerialNumberCreate } from '../types/firebase/serial_
 import type { InventoryMovementType, TransferStatus } from '../types/firebase/common';
 import { lotService } from './LotService';
 import { serialNumberService } from './SerialNumberService';
+import { settingsService } from './SettingsService';
 
 export interface InventorySummary {
   totalProducts: number;
@@ -334,10 +335,27 @@ export class InventoryService {
 
     await runBusinessTransaction({
       operation: async (ctx) => {
-        for (const item of preFetched) {
-          const srcRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.srcLevelId);
-          const srcSnap = await ctx.get(srcRef);
-          const srcData = srcSnap.data();
+        // READ phase — every transactional read happens before the first
+        // write (the real client SDK rejects read-after-write inside a
+        // transaction). ensureAndUpdateStock reads the dst level internally,
+        // so dst snapshots are pre-read here instead of letting it read
+        // after the src update below.
+        const settings = await settingsService.getGeneralSettings();
+        const allowNegativeStock = settings?.allowNegativeStock ?? false;
+        const reads = await Promise.all(
+          preFetched.map(async (item) => {
+            const srcSnap = await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.srcLevelId));
+            // Same-warehouse transfer resolves both ends to one level; read it once.
+            const dstSnap =
+              item.dstLevelId === item.srcLevelId
+                ? null
+                : await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.dstLevelId));
+            return { item, srcData: srcSnap.data(), dstData: dstSnap?.data() };
+          })
+        );
+
+        // WRITE phase — no ctx.get beyond this point.
+        for (const { item, srcData, dstData } of reads) {
           if (!srcData) throw new Error(`Source stock level not found for product ${item.productId}`);
 
           const srcQuantity = srcData.quantity as number;
@@ -346,23 +364,52 @@ export class InventoryService {
             ? srcData.availableQuantity
             : srcQuantity - srcReserved;
 
-           if (srcAvailable < item.quantity) {
-             throw new Error(
-               `Insufficient source stock for ${item.productName}: have ${srcAvailable} available, need ${item.quantity}`,
-             );
-           }
+          if (srcAvailable < item.quantity) {
+            throw new Error(
+              `Insufficient source stock for ${item.productName}: have ${srcAvailable} available, need ${item.quantity}`,
+            );
+          }
 
-           // Transfers move unreserved stock only; reserved stock stays
-           // committed to its sales order. Invariant: available = quantity - reserved.
-           ctx.update(srcRef, {
-             quantity: srcQuantity - item.quantity,
-             availableQuantity: (srcQuantity - item.quantity) - srcReserved,
-           });
+          if (item.dstLevelId === item.srcLevelId) {
+            // Same-warehouse transfer is a net-zero stock movement: skip both
+            // level updates (previously this always threw read-after-write on
+            // the real SDK inside ensureAndUpdateStock).
+          } else {
+            const srcRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.srcLevelId);
+            // Transfers move unreserved stock only; reserved stock stays
+            // committed to its sales order. Invariant: available = quantity - reserved.
+            ctx.update(srcRef, {
+              quantity: srcQuantity - item.quantity,
+              availableQuantity: (srcQuantity - item.quantity) - srcReserved,
+            });
 
-          await InventoryTransactionService.ensureAndUpdateStock(
-            ctx, item.dstLevelId, item.productId, transfer.destinationWarehouseId,
-            item.quantity, item.productName,
-          );
+            // Inline ensureAndUpdateStock for the dst level (always a positive
+            // delta here); its internal ctx.get was the read-after-write
+            // violation, so it runs against the pre-read dst snapshot.
+            const dstRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.dstLevelId);
+            if (!dstData) {
+              ctx.set(dstRef, {
+                productId: item.productId,
+                warehouseId: transfer.destinationWarehouseId,
+                productName: item.productName ?? '',
+                productCode: '',
+                quantity: item.quantity,
+                reservedQuantity: 0,
+                availableQuantity: item.quantity,
+                minimumStockLevel: 0,
+              });
+            } else {
+              const dstQuantity = dstData.quantity as number;
+              const dstReserved = typeof dstData.reservedQuantity === 'number' ? dstData.reservedQuantity : 0;
+              const newQuantity = dstQuantity + item.quantity;
+              if (!allowNegativeStock && newQuantity < 0) {
+                throw new Error(
+                  `Stock quantity cannot be negative for product ${item.productName}. Current: ${dstData.quantity}, delta: ${item.quantity}`
+                );
+              }
+              ctx.update(dstRef, { quantity: newQuantity, availableQuantity: newQuantity - dstReserved });
+            }
+          }
 
           InventoryTransactionService.createMovement(ctx, {
             productId: item.productId,

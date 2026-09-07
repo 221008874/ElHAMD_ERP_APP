@@ -44,6 +44,137 @@ let page;
 let pageErrors = '';
 let apiLog = '';
 
+// ---- Second-actor (approver) support --------------------------------------
+// The backend rejects self-approval (createdBy/orderedBy == actor) on stock
+// transfers, purchase orders and production orders. A standing approver user
+// (admin-role carries every approve permission) signs in in a SECOND browser
+// context, so approval ops run as a different actor than the creator (owner).
+// The approver is bootstrapped once via the app API and reused across runs.
+const APPROVER_EMAIL = 'approver@uitest.local';
+const APPROVER_PASSWORD = 'Approver123!';
+const APPROVER_PROFILE = PROFILE + '-approver';
+let approverBrowser = null;
+let approverPage = null;
+let approverSignedIn = false;
+
+async function approverDoc() {
+  const sa = JSON.parse(fs.readFileSync(path.join(__dirname, 'service-account.json'), 'utf8'));
+  const token = await firestoreToken();
+  const res = await fetch(
+    `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents:runQuery`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'users' }],
+          where: { fieldFilter: { field: { fieldPath: 'email' }, op: 'EQUAL', value: { stringValue: APPROVER_EMAIL } } },
+          limit: 1,
+        },
+      }),
+    }
+  );
+  const arr = await res.json();
+  const doc = (Array.isArray(arr) ? arr : []).find((r) => r.document)?.document;
+  if (!doc) return null;
+  const f = doc.fields || {};
+  return {
+    id: doc.name.split('/').pop(),
+    roleId: f.roleId?.stringValue ?? '',
+    active: f.isActive?.booleanValue ?? false,
+  };
+}
+
+async function ensureApprover() {
+  const existing = await approverDoc().catch((e) => {
+    throw new Error('approver lookup failed: ' + (e?.message || e));
+  });
+  if (existing && existing.active && existing.roleId === 'admin-role') {
+    console.log('APPROVER_EXISTS');
+    return;
+  }
+  if (existing) {
+    throw new Error(
+      `approver user in unexpected state (role=${existing.roleId} active=${existing.active}) — fix manually`
+    );
+  }
+  // Create via the app API as owner (same contract as the users.create UI op).
+  const res = await page.evaluate(
+    async ({ email, password }) => {
+      const m = await import('/src/lib/firebase.ts');
+      const token = await m.auth.currentUser.getIdToken();
+      const r = await fetch('/api/users/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ email, password, displayName: 'Approver', roleId: 'admin-role', phone: '' }),
+      });
+      return { status: r.status, body: await r.text() };
+    },
+    { email: APPROVER_EMAIL, password: APPROVER_PASSWORD }
+  );
+  if (res.status !== 201) {
+    throw new Error(`approver bootstrap failed: ${res.status} ${String(res.body).slice(0, 200)}`);
+  }
+  console.log('APPROVER_CREATED');
+}
+
+function attachDiagHandlers(pg) {
+  pg.on('pageerror', (e) => {
+    pageErrors = (pageErrors || '') + String(e?.message || e).slice(0, 300) + '\n';
+  });
+  pg.on('console', (m) => {
+    if (m.type() === 'error') {
+      pageErrors = (pageErrors || '') + 'CONSOLE: ' + m.text().slice(0, 250) + '\n';
+    }
+  });
+  pg.on('response', (resp) => {
+    const u = resp.url();
+    if (u.includes('/api/')) {
+      const p = u.replace(/^https?:\/\/[^/]+/, '');
+      apiLog = (apiLog || '') + ` ${p}->${resp.status()}`;
+    }
+  });
+}
+
+// Run fn with the global page swapped to the approver context (signed in as
+// the approver user). All runner helpers use the global, so they just work.
+async function asApprover(fn) {
+  if (!approverBrowser) {
+    approverBrowser = await chromium.launchPersistentContext(APPROVER_PROFILE, {
+      channel: 'chrome',
+      headless: false,
+      viewport: { width: 1500, height: 950 },
+    });
+    approverBrowser.setDefaultTimeout(30000);
+    approverBrowser.setDefaultNavigationTimeout(60000);
+    approverPage = await approverBrowser.newPage();
+    attachDiagHandlers(approverPage);
+  }
+  if (!approverSignedIn) {
+    await approverPage.goto(BASE + '/auth/login', { waitUntil: 'domcontentloaded', timeout: 90000 });
+    try {
+      await approverPage.locator('#email').waitFor({ state: 'visible', timeout: 15000 });
+      await approverPage.locator('#email').fill(APPROVER_EMAIL);
+      await approverPage.locator('#password').fill(APPROVER_PASSWORD);
+      await approverPage.getByRole('button', { name: 'تسجيل الدخول' }).click();
+    } catch {
+      // A persisted approver session may already be signed in; verify below.
+    }
+    await approverPage.waitForFunction(() => window.location.pathname !== '/auth/login', null, {
+      timeout: 120000,
+    });
+    approverSignedIn = true;
+    console.log('APPROVER_SIGNED_IN');
+  }
+  const main = page;
+  page = approverPage;
+  try {
+    return await fn();
+  } finally {
+    page = main;
+  }
+}
+
 // Cross-module shared context captured/created during master-data ops.
 let prodN = '';
 let prodCode = '';
@@ -304,8 +435,7 @@ async function pickOptionPoll(sel, optSub, { timeout = 9000 } = {}) {
   return false;
 }
 
-async function pickFirstSelectOption(root, label, { index = 0, timeout = 9000 } = {}) {
-  const lbls = labelLocs(root, label);
+async function pickFirstSelectOption(root, label, { index = 0, timeout = 9000 } = {}) {  const lbls = labelLocs(root, label);
   if (!(await lbls.count())) return false;
   const lbl = lbls.nth(index);
   const sel = lbl.locator('xpath=..').locator('select').first();
@@ -321,6 +451,46 @@ async function pickFirstSelectOption(root, label, { index = 0, timeout = 9000 } 
     await sleep(300);
   }
   return false;
+}
+
+async function selectValue(root, label, { index = 0 } = {}) {
+  const lbls = labelLocs(root, label);
+  if (!(await lbls.count())) return { value: '', text: '' };
+  const sel = lbls.nth(index).locator('xpath=..').locator('select').first();
+  if (!(await sel.count())) return { value: '', text: '' };
+  try {
+    return await sel.evaluate((el) => {
+      const o = el.options[el.selectedIndex];
+      return { value: el.value ?? '', text: o ? o.text ?? '' : '' };
+    });
+  } catch {
+    return { value: '', text: '' };
+  }
+}
+
+// Verified select pick: poll until an option contains `sub`, select it, and
+// assert the select actually holds a matching value+text. Plain pickSelect
+// trusts the click; async option refetches can flip the browser's selected
+// index between pick and submit, silently saving a previous record (observed:
+// production orders created against the previous run's BOM). Fail loud.
+async function pickAndVerify(root, label, sub, { index = 0, timeout = 15000 } = {}) {
+  const deadline = Date.now() + timeout;
+  let seen = '';
+  while (Date.now() < deadline) {
+    const lbls = labelLocs(root, label);
+    if (await lbls.count()) {
+      const sel = lbls.nth(index).locator('xpath=..').locator('select').first();
+      if (await sel.count()) {
+        seen = ((await sel.locator('option').allTextContents().catch(() => [])) || []).join('|').slice(0, 200);
+        if (await pickOption(sel, sub)) {
+          const cur = await selectValue(root, label, { index });
+          if (cur.value && cur.text.includes(sub)) return { ok: true, value: cur.value };
+        }
+      }
+    }
+    await sleep(400);
+  }
+  return { ok: false, detail: `no stable pick for '${sub}' (saw: ${seen})` };
 }
 
 async function checkFirstN(root, label, n) {
@@ -423,8 +593,23 @@ async function rowActionIfExists(row, itemText) {
   return true;
 }
 
-async function waitForRowAction(row, itemText, { timeout = 10000, gap = 500 } = {}) {
-  // Row mutations (e.g. PO approve) invalidate the list query; the row's status cell
+// Non-clicking variant of rowActionIfExists: reports whether a row action is
+// offered WITHOUT triggering it — for post-mutation state verification
+// (e.g. proving an approval flipped the status).
+async function rowActionPresent(row, itemText) {
+  const direct = row.getByRole('button', { name: itemText, exact: true });
+  if (await direct.count()) return true;
+  const kebab = row.locator('[aria-label="Actions"]');
+  if (!(await kebab.count())) return false;
+  await kebab.first().click();
+  await page.waitForTimeout(350);
+  const present = (await row.locator('.w-40').getByText(itemText, { exact: true }).count()) > 0;
+  // Close the menu via its overlay (Escape does NOT close ActionsMenu).
+  await row.locator('.fixed.inset-0').first().click({ force: true }).catch(() => {});
+  return present;
+}
+
+async function waitForRowAction(row, itemText, { timeout = 10000, gap = 500 } = {}) {  // Row mutations (e.g. PO approve) invalidate the list query; the row's status cell
   // re-renders asynchronously, so the requested kebab action may not exist yet. Poll.
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
@@ -698,10 +883,15 @@ async function m_inventory() {
     await goto('/inventory/adjustments');
     if (!(await clickIfExists('تعديل جديد'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('إنشاء تعديل مخزون');
-    await pickSelect(d, 'المنتج', prodN);
-    await pickSelect(d, 'المستودع', whN);
+    // Verified picks (see orders.create): async option refetches can flip the
+    // selected index, silently targeting the wrong product/warehouse.
+    const adjProd = await pickAndVerify(d, 'المنتج', prodN);
+    if (!adjProd.ok) return status('FAIL', 'product not picked: ' + adjProd.detail);
+    const adjWh = await pickAndVerify(d, 'المستودع', whN);
+    if (!adjWh.ok) return status('FAIL', 'warehouse not picked: ' + adjWh.detail);
     await fillField(d, 'الكمية الجديدة', '5');
-    await pickSelect(d, 'السبب', 'تصحيح العد');
+    const adjReason = await pickAndVerify(d, 'السبب', 'تصحيح العد');
+    if (!adjReason.ok) return status('FAIL', 'reason not picked: ' + adjReason.detail);
     await fillField(d, 'ملاحظات', TAG);
     await dialogButton('حفظ');
     const row = await waitForRowByName(TAG);
@@ -712,9 +902,13 @@ async function m_inventory() {
     await goto('/inventory/transfers');
     if (!(await clickIfExists('إنشاء تحويل'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('إنشاء تحويل مخزون');
-    await pickSelect(d, 'المستودع المصدر', whN);
+    // Verified picks: transfer rows carry no identifying text, so a silent
+    // wrong pick is undetectable downstream — fail loud here instead.
+    const trSrc = await pickAndVerify(d, 'المستودع المصدر', whN);
+    if (!trSrc.ok) return status('FAIL', 'source warehouse not picked: ' + trSrc.detail);
     await pickFirstSelectOption(d, 'المستودع الوجهة');
-    await pickSelect(d, 'المنتج', prodN);
+    const trProd = await pickAndVerify(d, 'المنتج', prodN);
+    if (!trProd.ok) return status('FAIL', 'product not picked: ' + trProd.detail);
     await fillField(d, 'الكمية', '1');
     await fillField(d, 'ملاحظات', TAG);
     await dialogButton('حفظ');
@@ -722,16 +916,64 @@ async function m_inventory() {
   });
 
   await op('inventory', 'transfers.approve', async () => {
-    // Backend (InventoryService.approveTransfer) rejects approval when
-    // createdBy == actor; a single signed-in user cannot approve its own
-    // transfer — no valid UI path exists.
-    return status('SKIP', 'cannot approve own transfer (createdBy == actor)');
+    // Self-approval is rejected backend-side (createdBy == actor), so the
+    // approval runs as the standing approver user in a second context.
+    // Transfer rows carry NO identifying text (no number/notes column), so
+    // locate by search-narrowing: the list search covers notes, hence TAG
+    // isolates this run's transfer and the single remaining row is ours.
+    return await asApprover(async () => {
+      await goto('/inventory/transfers');
+      await sleep(1000);
+      const box = page.getByPlaceholder('بحث في التحويلات...');
+      if (await box.count()) await box.first().fill(TAG);
+      let n = 0;
+      const deadline = Date.now() + 9000;
+      while (Date.now() < deadline) {
+        n = await page.locator('tbody tr').count().catch(() => 0);
+        if (n === 1) break;
+        await sleep(500);
+      }
+      if (n !== 1) return status('FAIL', `search did not narrow (rows=${n})`);
+      const row = page.locator('tbody tr').first();
+      if (!(await waitForRowAction(row, 'موافقة'))) return status('SKIP', 'approve absent');
+      await sleep(300);
+      // Transfer confirm dialog uses confirmLabel 'موافقة', not 'تأكيد'.
+      await dialogButton('موافقة');
+      const closed = await waitForClosed('role=dialog', 10000).catch(() => false);
+      const t = await toastText();
+      if (/Cannot approve your own/.test(t)) return status('FAIL', 'self-approval leak in approver context');
+      if (/خطأ|Error|فشل/.test(t)) return status('FAIL', `approve rejected: ${t.slice(0, 90)}`);
+      if (!closed) return status('FAIL', 'dialog not closed');
+      return status('PASS', t.slice(0, 60) || 'approved');
+    });
   });
 
   await op('inventory', 'transfers.complete', async () => {
-    // Requires an approved transfer; approval is impossible for a
-    // self-created transfer (see transfers.approve).
-    return status('SKIP', 'requires approved transfer, impossible for own transfer');
+    await goto('/inventory/transfers');
+    await sleep(1000);
+    const box = page.getByPlaceholder('بحث في التحويلات...');
+    if (await box.count()) await box.first().fill(TAG);
+    let n = 0;
+    const deadline = Date.now() + 9000;
+    while (Date.now() < deadline) {
+      n = await page.locator('tbody tr').count().catch(() => 0);
+      if (n === 1) break;
+      await sleep(500);
+    }
+    if (n !== 1) return status('FAIL', `search did not narrow (rows=${n})`);
+    const row = page.locator('tbody tr').first();
+    if (!(await waitForRowAction(row, 'إكمال'))) return status('FAIL', 'complete absent (not approved?)');
+    await sleep(300);
+    // Transfer confirm dialog uses confirmLabel 'إكمال', not 'تأكيد'.
+    await dialogButton('إكمال');
+    await sleep(1500);
+    // Read the toast BEFORE the close-wait: error toasts auto-dismiss, and a
+    // slow close-wait would outlive them, hiding the real rejection reason.
+    const t = await toastText();
+    if (/خطأ|Error|فشل|Insufficient/.test(t)) return status('FAIL', `complete rejected: ${t.slice(0, 90)}`);
+    const closed = await waitForClosed('role=dialog', 12000).catch(() => false);
+    if (!closed) return status('FAIL', 'dialog not closed');
+    return status('PASS', t.slice(0, 60) || 'completed');
   });
 
   await op('inventory', 'lots.create', async () => {
@@ -880,22 +1122,43 @@ async function m_procurement() {
   });
 
   await op('procurement', 'purchaseOrders.approve', async () => {
-    await goto('/procurement/purchase-orders');
-    const row = await waitForRowByName(poNumber || prodN || TAG);
-    if (!(await row.count())) return status('FAIL', 'PO not found');
-    if (!(await waitForRowAction(row, 'موافقة'))) return status('SKIP', 'approve absent');
-    await page.waitForTimeout(300);
-    await dialogButton('تأكيد');
-    await sleep(1200);
-    // approvePurchaseOrder rejects self-approval (po.orderedBy === authCtx.userId);
-    // the create-PO flow sets orderedBy to the acting user, so this can only be a
-    // business-rule block for a single-actor run — report it, never a false PASS.
-    const t = await toastText();
-    if (/Cannot approve your own|لا يمكن الموافقة/.test(t)) return status('BLOCKED', `business rule: ${t.slice(0, 90)}`);
-    return status('PASS');
+    // Self-approval is rejected backend-side (orderedBy == actor), so the
+    // approval runs as the standing approver user in a second context.
+    return await asApprover(async () => {
+      // The row action can be transiently absent while the list settles;
+      // reload once before giving up, and report the row's actual text.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await goto('/procurement/purchase-orders');
+        const row = await waitForRowByName(poNumber || prodN || TAG);
+        if (!(await row.count())) return status('FAIL', 'PO not found');
+        if (await waitForRowAction(row, 'موافقة')) break;
+        const txt = ((await row.textContent().catch(() => '')) || '').replace(/\s+/g, ' ').slice(0, 120);
+        if (attempt === 0) { await sleep(1500); continue; }
+        return status('SKIP', `approve absent (row: ${txt})`);
+      }
+      await page.waitForTimeout(300);
+      await dialogButton('تأكيد');
+      await sleep(1500);
+      const t = await toastText();
+      if (/Cannot approve your own|لا يمكن الموافقة/.test(t)) return status('FAIL', 'self-approval leak in approver context');
+      if (/خطأ|Error|فشل/.test(t)) return status('FAIL', `approve rejected: ${t.slice(0, 90)}`);
+      if (/تمت الموافقة/.test(t)) return status('PASS', t.slice(0, 60));
+      // No conclusive toast (success toasts can be missed) — verify the status
+      // flip directly: refresh and require the row to offer إرسال (approved-only).
+      await goto('/procurement/purchase-orders');
+      await sleep(1500);
+      const row2 = await waitForRowByName(poNumber || prodN || TAG);
+      if (!(await row2.count())) return status('FAIL', 'PO lost after approve');
+      if (await rowActionPresent(row2, 'إرسال')) return status('PASS', 'approved (send offered)');
+      return status('FAIL', 'still draft after approve');
+    });
   });
 
   await op('procurement', 'purchaseOrders.send', async () => {
+    // Fresh fetch: the owner's list may predate the approval (done in the
+    // approver window) and still show the PO as draft without إرسال.
+    await goto('/procurement/purchase-orders');
+    await sleep(1200);
     const row = await waitForRowByName(poNumber || TAG);
     if (!(await row.count())) return status('FAIL', 'PO not found');
     if (!(await waitForRowAction(row, 'إرسال'))) return status('SKIP', 'send absent');
@@ -908,6 +1171,8 @@ async function m_procurement() {
   });
 
   await op('procurement', 'purchaseOrders.receive', async () => {
+    await goto('/procurement/purchase-orders');
+    await sleep(1200);
     const row = await waitForRowByName(poNumber || TAG);
     if (!(await row.count())) return status('FAIL', 'PO not found');
     if (!(await waitForRowAction(row, 'إنشاء استلام'))) return status('SKIP', 'receive absent');
@@ -933,7 +1198,7 @@ async function m_procurement() {
   await op('procurement', 'goodsReceipts.post', async () => {
     await goto('/procurement/goods-receipts');
     const row = await waitForRowByName(poNumber || TAG);
-    if (!(await row.count())) return status('SKIP', 'GR row not found — depends on PO approve/send (business-rule blocked for single actor)');
+    if (!(await row.count())) return status('SKIP', 'GR row not found — depends on PO approve/send chain');
     const btns = row.getByRole('button', { name: 'ترحيل', exact: true });
     if (!(await btns.count())) return status('SKIP', 'post absent');
     await rowButton(row, 'ترحيل');
@@ -1042,44 +1307,137 @@ async function m_production() {
     await goto('/production/orders');
     if (!(await clickIfExists('أمر إنتاج جديد'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('إنشاء أمر إنتاج');
-    await pickSelect(d, 'المنتج', prodN);
-    await pickSelect(d, 'قائمة المواد', `${TAG} BOM`);
+    // Verified picks (not blind pickSelect): async option refetches can flip
+    // the browser's selected index between pick and submit, silently saving
+    // the previous run's product/BOM. Assert value+text, fail loud.
+    const prodPick = await pickAndVerify(d, 'المنتج', prodN);
+    if (!prodPick.ok) return status('FAIL', 'product not picked: ' + prodPick.detail);
+    const bomPick = await pickAndVerify(d, 'قائمة المواد', `${TAG} BOM`);
+    if (!bomPick.ok) return status('FAIL', 'bom not picked: ' + bomPick.detail);
     await fillField(d, 'الكمية', '2');
+    // Re-verify immediately before save; re-pick once on divergence.
+    const bomRe = await selectValue(d, 'قائمة المواد');
+    if (bomRe.value !== bomPick.value) {
+      const bomPick2 = await pickAndVerify(d, 'قائمة المواد', `${TAG} BOM`, { timeout: 8000 });
+      if (!bomPick2.ok || bomPick2.value !== bomPick.value) {
+        return status('FAIL', `bom select unstable (picked ${bomPick.value.slice(0, 6)}, now ${bomRe.value.slice(0, 6)})`);
+      }
+    }
+    const beforeRow = page.locator('tbody tr').first();
+    const beforeNo = ((await beforeRow.locator('td').first().textContent().catch(() => '')) || '').trim();
     await dialogButton('حفظ');
-    await sleep(1200);
+    const closed = await waitForClosed('role=dialog', 10000).catch(() => false);
+    if (!closed) return status('FAIL', 'dialog not closed');
+    await sleep(800);
     const firstRow = page.locator('tbody tr').first();
     await firstRow.waitFor({ state: 'visible', timeout: 9000 }).catch(() => {});
     if (!(await firstRow.count())) return status('FAIL', 'row not found');
     prodOrderNo = await readCell(firstRow, 0);
-    return prodOrderNo ? status('PASS', `so=${prodOrderNo}`) : status('FAIL', 'empty first row');
+    // The list is newest-first: a real create must change the first row
+    // number. Guards against stale-row false PASS when the save misfires.
+    if (!prodOrderNo || prodOrderNo === beforeNo) return status('FAIL', `no new row (first=${prodOrderNo || 'none'})`);
+    return status('PASS', `so=${prodOrderNo}`);
   });
 
   await op('production', 'orders.approve', async () => {
     if (!prodOrderNo) return status('FAIL', 'order missing');
-    await goto('/production/orders');
-    const row = await rowByName(prodOrderNo);
-    if (!(await row.count())) return status('FAIL', 'order missing');
-    const btns = row.getByRole('button', { name: 'موافقة', exact: true });
-    if (!(await btns.count())) return status('SKIP', 'approve absent');
-    await rowButton(row, 'موافقة');
-    await page.waitForTimeout(300);
-    await dialogButton('تأكيد');
-    await sleep(1200);
-    const t = await toastText();
-    // approveProductionOrder rejects self-approval (createdBy == actor) — honest BLOCK.
-    if (/خاص بك|your own|نفسه/.test(t)) return status('BLOCKED', t.slice(0, 90));
-    return /موافقة/.test(t) ? status('PASS', t.slice(0, 60)) : status('FAIL', `toast=${t.slice(0, 60)}`);
+    // Self-approval is rejected backend-side (createdBy == actor), so the
+    // approval runs as the standing approver user in a second context.
+    return await asApprover(async () => {
+      await goto('/production/orders');
+      const row = await rowByName(prodOrderNo);
+      if (!(await row.count())) return status('FAIL', 'order missing');
+      const btns = row.getByRole('button', { name: 'موافقة', exact: true });
+      if (!(await btns.count())) return status('SKIP', 'approve absent');
+      await rowButton(row, 'موافقة');
+      await page.waitForTimeout(300);
+      await dialogButton('تأكيد');
+      await sleep(1500);
+      const t = await toastText();
+      if (/خاص بك|your own|نفسه/.test(t)) return status('FAIL', 'self-approval leak in approver context');
+      if (/خطأ|Error|فشل/.test(t)) return status('FAIL', `approve rejected: ${t.slice(0, 90)}`);
+      // handleApprove shows NO success toast (dialog just closes) — verify the
+      // status flip directly: refresh and require بدء (approved-only).
+      await goto('/production/orders');
+      await sleep(1200);
+      const row2 = await rowByName(prodOrderNo);
+      if (!(await row2.count())) return status('FAIL', 'order lost after approve');
+      if ((await row2.getByRole('button', { name: 'بدء', exact: true }).count())) {
+        return status('PASS', 'approved (start offered)');
+      }
+      if ((await row2.getByRole('button', { name: 'موافقة', exact: true }).count())) {
+        return status('FAIL', 'still pending after approve');
+      }
+      return status('FAIL', 'unknown state after approve');
+    });
   });
 
   await op('production', 'orders.start', async () => {
-    // Requires an APPROVED order; self-approval is impossible (see orders.approve).
-    return status('SKIP', 'requires approved order, impossible for own order');
+    if (!prodOrderNo) return status('FAIL', 'order missing');
+    await goto('/production/orders');
+    const row = await rowByName(prodOrderNo);
+    if (!(await row.count())) return status('FAIL', 'order missing');
+    const btns = row.getByRole('button', { name: 'بدء', exact: true });
+    if (!(await btns.count())) return status('FAIL', 'start absent (not approved?)');
+    await rowButton(row, 'بدء');
+    await page.waitForTimeout(300);
+    await dialogButton('تأكيد');
+    const closed = await waitForClosed('role=dialog', 10000).catch(() => false);
+    const t = await toastText();
+    if (/خطأ|Error|فشل/.test(t)) return status('FAIL', `start rejected: ${t.slice(0, 90)}`);
+    if (!closed) return status('FAIL', 'dialog not closed');
+    return status('PASS', t.slice(0, 60) || 'started');
   });
 
   await op('production', 'orders.complete', async () => {
-    // Requires an approved + started (processing) order; single-actor approvals are
-    // impossible (see orders.approve), so completion cannot be reached via the UI.
-    return status('SKIP', 'requires processing order, impossible for own order');
+    if (!prodOrderNo) return status('FAIL', 'order missing');
+    await goto('/production/orders');
+    const row = await rowByName(prodOrderNo);
+    if (!(await row.count())) return status('FAIL', 'order missing');
+    const btns = row.getByRole('button', { name: 'إكمال', exact: true });
+    if (!(await btns.count())) return status('FAIL', 'complete absent (not processing?)');
+    await rowButton(row, 'إكمال');
+    await page.waitForTimeout(400);
+    // The complete dialog embeds an UNLABELED warehouse select (placeholder
+    // 'اختر المستودع...') plus a pre-filled 'الكمية المنتجة' field. Strict pick
+    // (no first-option fallback): completion must run in whN, the warehouse
+    // this run's adjustments stocked for this run's product.
+    const d = dlg();
+    const sel = d.locator('select').first();
+    let pickedWh = '';
+    if (await sel.count()) {
+      const deadlineWh = Date.now() + 9000;
+      while (Date.now() < deadlineWh && !pickedWh) {
+        const opts = sel.locator('option');
+        const m = await opts.count().catch(() => 0);
+        for (let i = 0; i < m; i++) {
+          const t = (await opts.nth(i).textContent().catch(() => '')) || '';
+          if (!t.includes(whN)) continue;
+          const v = (await opts.nth(i).getAttribute('value').catch(() => '')) ?? '';
+          if (!v) continue;
+          await sel.selectOption(v);
+          pickedWh = v;
+          break;
+        }
+        if (!pickedWh) await sleep(400);
+      }
+    }
+    if (!pickedWh) return status('FAIL', 'completion warehouse not offered');
+    const selCheck = await sel.evaluate((el) => {
+      const o = el.options[el.selectedIndex];
+      return o ? o.text ?? '' : '';
+    }).catch(() => '');
+    if (!selCheck.includes(whN)) return status('FAIL', `warehouse select unstable (${selCheck.slice(0, 60)})`);
+    await dialogButton('تأكيد');
+    await sleep(1500);
+    // Read the toast BEFORE the close-wait: error toasts auto-dismiss, and a
+    // slow close-wait would outlive them (handleComplete also silent-returns
+    // when the warehouse is unset, stalling with no toast at all).
+    const t = await toastText();
+    if (/خطأ|Error|فشل|Insufficient/.test(t)) return status('FAIL', `complete rejected: ${t.slice(0, 90)}`);
+    const closed = await waitForClosed('role=dialog', 12000).catch(() => false);
+    if (!closed) return status('FAIL', 'dialog not closed');
+    return status('PASS', t.slice(0, 60) || 'completed');
   });
 
   await op('production', 'mrp.run', async () => {
@@ -1640,8 +1998,10 @@ async function m_admin() {
     await sleep(300);
     // Introspect: the dialog closing means the API succeeded; if it stays open,
     // surface its error text so the failure reason is visible instead of opaque.
+    // The save (Firebase Admin createUser + Firestore writes) can exceed 12s on
+    // a loaded machine, so allow up to ~30s before calling it stuck.
     let closed = false;
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 75; i++) {
       const dc = await page
         .locator('[role="dialog"][aria-modal="true"]')
         .count()
@@ -1883,23 +2243,10 @@ async function main() {
   browser.setDefaultTimeout(30000);
   browser.setDefaultNavigationTimeout(60000);
   page = await browser.newPage();
-  page.on('pageerror', (e) => {
-    pageErrors = (pageErrors || '') + String(e?.message || e).slice(0, 300) + '\n';
-  });
-  page.on('console', (m) => {
-    if (m.type() === 'error') {
-      pageErrors = (pageErrors || '') + 'CONSOLE: ' + m.text().slice(0, 250) + '\n';
-    }
-  });
-  page.on('response', (resp) => {
-    const u = resp.url();
-    if (u.includes('/api/')) {
-      const p = u.replace(/^https?:\/\/[^/]+/, '');
-      apiLog = (apiLog || '') + ` ${p}->${resp.status()}`;
-    }
-  });
+  attachDiagHandlers(page);
 
   await ensureSignedIn();
+  await ensureApprover();
 
   for (const m of want) {
     if (!MODULES[m]) {
@@ -1910,6 +2257,7 @@ async function main() {
   }
 
   await browser.close().catch(() => {});
+  if (approverBrowser) await approverBrowser.close().catch(() => {});
   const summary = results.reduce((a, s) => {
     a[s.status] = (a[s.status] || 0) + 1;
     return a;
