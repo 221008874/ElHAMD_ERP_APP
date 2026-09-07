@@ -85,8 +85,38 @@ async function approverDoc() {
   };
 }
 
-async function ensureApprover() {
-  const existing = await approverDoc().catch((e) => {
+// Generic Firestore Admin REST lookup: first doc in a collection with
+// field == stringValue, flattened to a plain object (id + scalar fields).
+// Used to resolve server-assigned numbers (SI-xxxx/CIN-xxxx) that the UI can
+// then search for deterministically (avoids page-1 lottery on same-date lists).
+async function firestoreDocByField(collectionId, fieldPath, stringValue) {
+  const sa = JSON.parse(fs.readFileSync(path.join(__dirname, 'service-account.json'), 'utf8'));
+  const token = await firestoreToken();
+  const res = await fetch(
+    `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents:runQuery`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId }],
+          where: { fieldFilter: { field: { fieldPath }, op: 'EQUAL', value: { stringValue } } },
+          limit: 1,
+        },
+      }),
+    }
+  );
+  const arr = await res.json();
+  const doc = (Array.isArray(arr) ? arr : []).find((r) => r.document)?.document;
+  if (!doc) return null;
+  const out = { id: doc.name.split('/').pop() };
+  for (const [k, v] of Object.entries(doc.fields || {})) {
+    out[k] = v.stringValue ?? v.integerValue ?? v.doubleValue ?? v.booleanValue ?? null;
+  }
+  return out;
+}
+
+async function ensureApprover() {  const existing = await approverDoc().catch((e) => {
     throw new Error('approver lookup failed: ' + (e?.message || e));
   });
   if (existing && existing.active && existing.roleId === 'admin-role') {
@@ -996,7 +1026,9 @@ async function m_inventory() {
     await pickSelect(d, 'المستودع', whN);
     await fillField(d, 'الكمية', '2');
     await dialogButton('حفظ');
-    const row = await waitForRowByName(`${TAG}-LOT`);
+    // Search-narrow: the list is page-limited and the lotNumber range search
+    // (LotService) isolates this run's lot regardless of accumulation.
+    const row = await searchByName('بحث في الدفعات...', `${TAG}-LOT`);
     return (await row.count()) ? status('PASS') : status('FAIL', 'row not found');
   });
 
@@ -1820,6 +1852,10 @@ async function m_accounting() {
   });
 
   let invNumber = '';
+  // Server-assigned numbers (SI-xxxx/CIN-xxxx), resolved via Admin REST after
+  // create so the UI search (which matches invoiceNumber) narrows deterministically.
+  let invServerNo = '';
+  let cinServerNo = '';
   await op('accounting', 'supplierInvoices.create', async () => {
     await goto('/accounting/supplier-invoices');
     if (!(await clickIfExists('إضافة فاتورة'))) return status('SKIP', 'no create permission');
@@ -1844,25 +1880,27 @@ async function m_accounting() {
     }
     await dialogButton('حفظ');
     // This page renders rows as divs (not <tr>) and the create mutation is slow —
-    // wait for the dialog to close (create committed) then look for the div row.
+    // wait for the dialog to close (create committed) then resolve + search.
     const closed = await waitForClosed('role=dialog', 10000).catch(() => false);
     if (!closed) return status('FAIL', 'dialog not closed');
-    await searchByName('بحث برقم الفاتورة أو المورد...', `${TAG}-SINV`);
-    const drow = await divRowByName(`${TAG}-SINV`);
-    if (!(await drow.count())) {
-      // Server-side search only matches invoiceNumber (SI-xxxx), not
-      // supplierInvoiceNumber. Clear the search and find the row unfiltered.
-      const box = page.getByPlaceholder('بحث برقم الفاتورة أو المورد...');
-      if (await box.count()) await box.first().fill('');
-      const drow2 = await divRowByName(`${TAG}-SINV`);
-      if (!(await drow2.count())) return status('FAIL', 'row not found');
-    }
     invNumber = `${TAG}-SINV`;
-    return status('PASS');
+    // Resolve the server-assigned SI number via Admin REST (the customer/
+    // supplier reference is per-run unique), then search THAT: the server
+    // search matches invoiceNumber (SI-xxxx), and same-date lists crowd new
+    // rows off page 1 — searching TAG-SINV narrows nothing.
+    const created = await firestoreDocByField('supplier_invoices', 'supplierInvoiceNumber', invNumber).catch(() => null);
+    if (!created || !created.invoiceNumber) return status('FAIL', 'not created server-side');
+    invServerNo = created.invoiceNumber;
+    await searchByName('بحث برقم الفاتورة أو المورد...', invServerNo);
+    const drow = await divRowByName(invServerNo);
+    return (await drow.count()) ? status('PASS') : status('FAIL', 'row not found');
   });
 
   await op('accounting', 'supplierInvoices.post', async () => {
-    const row = await anyRowByName(invNumber);
+    await goto('/accounting/supplier-invoices');
+    await sleep(800);
+    await searchByName('بحث برقم الفاتورة أو المورد...', invServerNo || invNumber);
+    const row = await divRowByName(invServerNo || invNumber);
     if (!(await row.count())) return status('FAIL', 'invoice missing');
     const btns = row.getByRole('button', { name: 'ترحيل', exact: true });
     if (!(await btns.count())) return status('SKIP', 'post absent');
@@ -1876,7 +1914,10 @@ async function m_accounting() {
   });
 
   await op('accounting', 'supplierInvoices.match', async () => {
-    const row = await anyRowByName(invNumber);
+    await goto('/accounting/supplier-invoices');
+    await sleep(800);
+    await searchByName('بحث برقم الفاتورة أو المورد...', invServerNo || invNumber);
+    const row = await divRowByName(invServerNo || invNumber);
     if (!(await row.count())) return status('FAIL', 'invoice missing');
     const btns = row.getByRole('button', { name: 'مطابقة', exact: true });
     if (!(await btns.count())) return status('SKIP', 'match absent');
@@ -1942,12 +1983,22 @@ async function m_accounting() {
     await dialogButton('حفظ');
     const closed = await waitForClosed('role=dialog', 10000).catch(() => false);
     if (!closed) return status('FAIL', 'dialog not closed');
-    const row = await anyRowByName(cusN);
+    // Resolve the server CIN via Admin REST (the customer is per-run unique),
+    // then search THAT: the server search matches invoiceNumber, and same-date
+    // lists crowd new rows off page 1.
+    const created = await firestoreDocByField('customer_invoices', 'customerName', cusN).catch(() => null);
+    if (!created || !created.invoiceNumber) return status('FAIL', 'not created server-side');
+    cinServerNo = created.invoiceNumber;
+    await searchByName('بحث برقم الفاتورة أو اسم العميل...', cinServerNo);
+    const row = await divRowByName(cinServerNo);
     return (await row.count()) ? status('PASS') : status('FAIL', 'row not found');
   });
 
   await op('accounting', 'customerInvoices.post', async () => {
-    const row = await anyRowByName(cusN);
+    await goto('/accounting/customer-invoices');
+    await sleep(800);
+    await searchByName('بحث برقم الفاتورة أو اسم العميل...', cinServerNo || cusN);
+    const row = await divRowByName(cinServerNo || cusN);
     if (!(await row.count())) return status('FAIL', 'invoice missing');
     const btns = row.getByRole('button', { name: 'ترحيل', exact: true });
     if (!(await btns.count())) return status('SKIP', 'post absent');

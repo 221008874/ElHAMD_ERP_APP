@@ -37,6 +37,16 @@ export class SerialNumberService extends BaseService<SerialNumber> {
     if (params.status) constraints.push(where('status', '==', params.status));
     if (params.qualityStatus) constraints.push(where('qualityStatus', '==', params.qualityStatus));
     if (params.lotNumber) constraints.push(where('lotNumber', '==', params.lotNumber));
+    if (params.search?.trim()) {
+      const term = params.search.trim();
+      // High sentinel (same convention as BaseEntityService) so the range
+      // covers every string with the prefix.
+      const hi = String.fromCharCode(0xf8ff);
+      constraints.push(
+        where('serialNumber', '>=', term),
+        where('serialNumber', '<=', term + hi),
+      );
+    }
     return this.queryPaginated({
       constraints,
       orderByField: 'serialNumber',

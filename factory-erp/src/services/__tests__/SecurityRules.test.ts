@@ -689,6 +689,14 @@ afterAll(async () => {
     it('should deny completed → cancelled', async () => {
       await assertFails(updateDoc(doc(adminDb(), 'production_orders', 'po-order-v1'), { status: 'cancelled' }));
     });
+
+    it('should allow completed → completed touching only cost keys (post-completion cost tracking)', async () => {
+      await assertSucceeds(updateDoc(doc(adminDb(), 'production_orders', 'po-order-v1'), { totalMaterialCost: 100, unitCost: 50 }));
+    });
+
+    it('should deny completed → completed touching non-cost keys', async () => {
+      await assertFails(updateDoc(doc(adminDb(), 'production_orders', 'po-order-v1'), { quantity: 99 }));
+    });
   });
 
   describe('Quotations', () => {

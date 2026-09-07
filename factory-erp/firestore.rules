@@ -481,6 +481,12 @@ service cloud.firestore {
         // processing → completed
         (validTransition('processing', 'completed') && hasPerm('production:write'))
         ||
+        // completed → completed: post-completion cost tracking written by the
+        // completion flow (cost totals + journal entry refs). Status is
+        // immutable here and only cost keys may change.
+        (prevStatus('completed') && newStatus('completed') && hasPerm('production:write')
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['totalMaterialCost', 'totalLaborCost', 'totalOverheadCost', 'totalProductionCost', 'unitCost', 'productionVariance', 'materialIssueEntryId', 'laborEntryId', 'overheadEntryId', 'completionEntryId', 'varianceEntryId', 'updatedAt']))
+        ||
         // pending/approved/processing → cancelled
         (newStatus('cancelled') && hasPerm('production:write') && !prevStatus('completed'))
       ;

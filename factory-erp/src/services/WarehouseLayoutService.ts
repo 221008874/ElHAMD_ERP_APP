@@ -40,6 +40,21 @@ export class WarehouseZoneService extends BaseService<WarehouseZone> {
     if (params.warehouseId) constraints.push(where('warehouseId', '==', params.warehouseId));
     if (params.type) constraints.push(where('type', '==', params.type));
     if (params.isActive !== undefined) constraints.push(where('isActive', '==', params.isActive));
+    if (params.search?.trim()) {
+      // Name-or-code match is a server-side OR, which Firestore cannot do —
+      // filter client-side like listTransfers (zones are master-data-small).
+      const term = params.search.trim().toLowerCase();
+      const all = await this.query({
+        constraints,
+        orderByField: 'code',
+      });
+      const matched = all.filter(
+        (z) =>
+          (z.name ?? '').toLowerCase().includes(term) ||
+          (z.code ?? '').toLowerCase().includes(term)
+      );
+      return { data: matched.slice(0, params.limit ?? 50), hasMore: false };
+    }
     return this.queryPaginated({
       constraints,
       orderByField: 'code',

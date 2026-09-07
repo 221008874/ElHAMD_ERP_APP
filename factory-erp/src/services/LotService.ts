@@ -33,6 +33,16 @@ export class LotService extends BaseService<StockLot> {
     if (params.status) constraints.push(where('status', '==', params.status));
     if (params.qualityStatus) constraints.push(where('qualityStatus', '==', params.qualityStatus));
     if (params.lotNumber) constraints.push(where('lotNumber', '==', params.lotNumber));
+    if (params.search?.trim()) {
+      const term = params.search.trim();
+      // High sentinel (same convention as BaseEntityService) so the range
+      // covers every string with the prefix.
+      const hi = String.fromCharCode(0xf8ff);
+      constraints.push(
+        where('lotNumber', '>=', term),
+        where('lotNumber', '<=', term + hi),
+      );
+    }
     return this.queryPaginated({
       constraints,
       orderByField: 'lotNumber',
