@@ -2317,8 +2317,103 @@ async function m_settings() {
     return status('PASS');
   });
 
-  await op('settings', 'changePassword.SKIPPED', async () => {
-    return status('SKIP', 'will not mutate real account password');
+  // Password rotation on a THROWAWAY user — the real account is never touched.
+  // Covers the change-password UI + service path end to end, including the
+  // negative (old password stops working) and cleanup (user deleted).
+  await op('settings', 'changePassword.rotate', async () => {
+    const tmpEmail = `${TAG}pw@uitest.local`;
+    const oldPw = 'PwOld123!x';
+    const newPw = 'PwNew123!x';
+    // 1. Create the temp user via API as owner (viewer role is enough: login
+    //    + /settings/password carry no permission gate).
+    const mk = await page.evaluate(
+      async ({ email, password, displayName }) => {
+        const m = await import('/src/lib/firebase.ts');
+        const token = await m.auth.currentUser.getIdToken();
+        const r = await fetch('/api/users/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ email, password, displayName, roleId: 'viewer-role', phone: '' }),
+        });
+        return { status: r.status, body: await r.text() };
+      },
+      { email: tmpEmail, password: oldPw, displayName: `${TAG}pw` }
+    );
+    if (mk.status !== 201) return status('FAIL', `temp user not created: ${mk.status}`);
+    // 2. Throwaway browser (in-memory contexts, no profile residue).
+    const tmpBrowser = await chromium.launch({ channel: 'chrome', headless: false });
+    const loginAs = async (email, password) => {
+      const ctx = await tmpBrowser.newContext({ viewport: { width: 1300, height: 900 } });
+      const pg = await ctx.newPage();
+      await pg.goto(BASE + '/auth/login', { waitUntil: 'domcontentloaded', timeout: 90000 });
+      await pg.locator('#email').waitFor({ state: 'visible', timeout: 30000 });
+      await pg.locator('#email').fill(email);
+      await pg.locator('#password').fill(password);
+      await pg.getByRole('button', { name: 'تسجيل الدخول' }).click();
+      try {
+        await pg.waitForFunction(() => window.location.pathname !== '/auth/login', null, { timeout: 20000 });
+        await ctx.close().catch(() => {});
+        return true;
+      } catch {
+        await ctx.close().catch(() => {});
+        return false;
+      }
+    };
+    try {
+      // 3. Log in with the old password, rotate it via the UI.
+      const ctxA = await tmpBrowser.newContext({ viewport: { width: 1300, height: 900 } });
+      const pgA = await ctxA.newPage();
+      await pgA.goto(BASE + '/auth/login', { waitUntil: 'domcontentloaded', timeout: 90000 });
+      await pgA.locator('#email').waitFor({ state: 'visible', timeout: 30000 });
+      await pgA.locator('#email').fill(tmpEmail);
+      await pgA.locator('#password').fill(oldPw);
+      await pgA.getByRole('button', { name: 'تسجيل الدخول' }).click();
+      await pgA.waitForFunction(() => window.location.pathname !== '/auth/login', null, { timeout: 30000 });
+      await pgA.goto(BASE + '/settings/password', { waitUntil: 'domcontentloaded', timeout: 60000 });
+      await pgA.locator('#currentPassword').waitFor({ state: 'visible', timeout: 15000 });
+      await pgA.locator('#currentPassword').fill(oldPw);
+      await pgA.locator('#newPassword').fill(newPw);
+      await pgA.locator('#confirmPassword').fill(newPw);
+      const saveBtn = pgA.getByRole('button', { name: 'تحديث كلمة المرور', exact: true });
+      await saveBtn.waitFor({ state: 'visible', timeout: 10000 });
+      // The submit enables only once the touched fields validate.
+      await pgA.waitForFunction(
+        () => !document.querySelector('button[type="submit"]')?.disabled,
+        null, { timeout: 10000 }
+      ).catch(() => {});
+      if (await saveBtn.isDisabled()) return status('FAIL', 'submit stayed disabled');
+      await saveBtn.click();
+      await pgA.getByText('تم تحديث كلمة المرور بنجاح.', { exact: false }).first().waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+      const okMsg = await pgA.getByText('تم تحديث كلمة المرور بنجاح.', { exact: false }).count();
+      await ctxA.close().catch(() => {});
+      if (!okMsg) return status('FAIL', 'no success message after change');
+      // 4. Fresh context: new password works, old password does not.
+      if (!(await loginAs(tmpEmail, newPw))) return status('FAIL', 'login with NEW password failed');
+      if (await loginAs(tmpEmail, oldPw)) return status('FAIL', 'OLD password still works');
+    } finally {
+      await tmpBrowser.close().catch(() => {});
+    }
+    // 5. Cleanup as owner: delete the temp user via the admin UI.
+    await goto('/users');
+    await sleep(1000);
+    const box = page.getByPlaceholder('بحث في المستخدمين...');
+    if (await box.count()) await box.first().fill(`${TAG}pw`);
+    const row = await waitForRowByName(`${TAG}pw`, { timeout: 15000 });
+    if (!(await row.count())) return status('FAIL', 'temp user row missing for cleanup');
+    const del = row.getByRole('button', { name: 'حذف', exact: true });
+    if (!(await del.count())) return status('FAIL', 'delete absent');
+    await rowButton(row, 'حذف');
+    await page.waitForTimeout(300);
+    await dialogButton('حذف');
+    // Poll: Auth + Firestore deletes plus list refetch take a few seconds.
+    let gone = false;
+    const delDeadline = Date.now() + 10000;
+    while (Date.now() < delDeadline) {
+      await sleep(700);
+      if (!(await row.count().catch(() => 1))) { gone = true; break; }
+    }
+    if (!gone) return status('FAIL', 'temp user still listed after delete');
+    return status('PASS', 'rotated+verified+deleted');
   });
   return status('PASS');
 }

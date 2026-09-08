@@ -13,6 +13,10 @@ export default function ChangePasswordPage() {
     reset,
   } = useForm<ChangePasswordFormData>({
     resolver: zodResolver(changePasswordSchema),
+    // Validate on touch: with the default onSubmit mode, isValid stays false
+    // until a submit attempt, but the submit button is disabled while
+    // !isValid — a deadlock that makes the form unsubmittable forever.
+    mode: 'onTouched',
     defaultValues: {
       currentPassword: '',
       newPassword: '',
