@@ -5,26 +5,30 @@ import { useAuthStore } from '../../../stores/authStore';
 const QUERY_KEY = 'notifications';
 
 export function useNotifications() {
-  const { user } = useAuthStore();
+  const { user, firebaseUser } = useAuthStore();
   const queryClient = useQueryClient();
+  // Legacy user docs may lack the denormalized firebaseUid field (it is
+  // required by the User type but not backfilled); fall back to the live
+  // Auth uid so notifications keep working for those accounts.
+  const uid = user?.firebaseUid ?? firebaseUser?.uid ?? null;
 
   const listQuery = useQuery({
-    queryKey: [QUERY_KEY, 'list', user?.firebaseUid],
+    queryKey: [QUERY_KEY, 'list', uid],
     queryFn: () => {
-      if (!user?.firebaseUid) return Promise.resolve([]);
-      return notificationService.getByUser(user.firebaseUid);
+      if (!uid) return Promise.resolve([]);
+      return notificationService.getByUser(uid);
     },
-    enabled: !!user?.firebaseUid,
+    enabled: !!uid,
     staleTime: 30 * 1000,
   });
 
   const unreadCountQuery = useQuery({
-    queryKey: [QUERY_KEY, 'unread-count', user?.firebaseUid],
+    queryKey: [QUERY_KEY, 'unread-count', uid],
     queryFn: () => {
-      if (!user?.firebaseUid) return Promise.resolve(0);
-      return notificationService.getUnreadCount(user.firebaseUid);
+      if (!uid) return Promise.resolve(0);
+      return notificationService.getUnreadCount(uid);
     },
-    enabled: !!user?.firebaseUid,
+    enabled: !!uid,
     staleTime: 15 * 1000,
   });
 
@@ -37,8 +41,8 @@ export function useNotifications() {
 
   const markAllAsReadMutation = useMutation({
     mutationFn: () => {
-      if (!user?.firebaseUid) return Promise.resolve();
-      return notificationService.markAllAsRead(user.firebaseUid);
+      if (!uid) return Promise.resolve();
+      return notificationService.markAllAsRead(uid);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
