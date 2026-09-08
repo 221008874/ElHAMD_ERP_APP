@@ -849,7 +849,14 @@ async function m_master() {
   });
   await op('master', 'customers.edit', async () => {
     await goto('/master-data/customers');
-    const row = await searchByName('بحث في العملاء...', cusN);
+    // Wait for the search box to MOUNT: a count-check on a half-mounted page
+    // silently skips the fill, leaving the list unfiltered (crowded miss).
+    await page.getByPlaceholder('بحث في العملاء...').first().waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+    const box = page.getByPlaceholder('بحث في العملاء...');
+    if (await box.count()) await box.first().fill(cusN);
+    // Poll (not single-shot): page load + debounce + refetch can exceed a
+    // single rowByName budget on a loaded machine.
+    const row = await waitForRowByName(cusN, { timeout: 20000 });
     if (!(await row.count())) return status('SKIP', 'not found');
     await rowAction(row, 'تعديل');
     const d = await dialogOpen('تعديل عميل');
@@ -1196,9 +1203,12 @@ async function m_procurement() {
         const row = await waitForRowByName(poNumber || prodN || TAG);
         if (!(await row.count())) return status('FAIL', 'PO not found');
         if (await waitForRowAction(row, 'موافقة')) break;
-        const txt = ((await row.textContent().catch(() => '')) || '').replace(/\s+/g, ' ').slice(0, 120);
+        // Diagnostics: kebab presence + full row text disambiguate
+        // missing-action causes (status? permissions? render?).
+        const kebabs = await row.locator('[aria-label="Actions"]').count().catch(() => 0);
+        const txt = ((await row.textContent().catch(() => '')) || '').replace(/\s+/g, ' ').slice(0, 300);
         if (attempt === 0) { await sleep(1500); continue; }
-        return status('SKIP', `approve absent (row: ${txt})`);
+        return status('SKIP', `approve absent (kebabs=${kebabs} row: ${txt})`);
       }
       await page.waitForTimeout(300);
       await dialogButton('تأكيد');
@@ -1850,14 +1860,24 @@ async function m_accounting() {
   });
 
   await op('accounting', 'chart.createAccount', async () => {
+    await goto('/accounting/chart-of-accounts');
+    await sleep(1000);
     if (!(await clickIfExists('إضافة حساب'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('إضافة حساب');
-    await fillField(d, 'رقم الحساب', '9917');
+    // Code must be unique: TAG digits give a per-run numeric code.
+    const accCode = '9' + TAG.slice(2);
+    await fillField(d, 'رقم الحساب', accCode);
     await fillField(d, 'اسم الحساب', `${TAG} حساب`);
     await pickFirstSelectOption(d, 'نوع الحساب');
     await dialogButton('حفظ');
-    await sleep(1000);
-    const row = await searchByName('بحث برقم الحساب أو الاسم...', `${TAG} حساب`);
+    const closed = await waitForClosed('role=dialog', 10000).catch(() => false);
+    if (!closed) {
+      const txt = ((await page.locator('[role="dialog"][aria-modal="true"]').last().textContent().catch(() => '')) || '').replace(/\s+/g, ' ').slice(0, 200);
+      return status('FAIL', 'dialog stayed open | ' + txt);
+    }
+    // Rows are divs (tree), not trs; the client-side code/name filter narrows.
+    await searchByName('بحث برقم الحساب أو الاسم...', accCode);
+    const row = await divRowByName(accCode);
     return (await row.count()) ? status('PASS') : status('FAIL', 'row not found');
   });
 
@@ -1982,6 +2002,24 @@ async function m_accounting() {
     return (await drow.count()) ? status('PASS') : status('FAIL', 'row not found');
   });
 
+  // Match runs BEFORE post: the مطابقة action only renders for draft
+  // invoices (and the service rejects posted ones).
+  await op('accounting', 'supplierInvoices.match', async () => {
+    await goto('/accounting/supplier-invoices');
+    await sleep(800);
+    await searchByName('بحث برقم الفاتورة أو المورد...', invServerNo || invNumber);
+    const row = await divRowByName(invServerNo || invNumber);
+    if (!(await row.count())) return status('FAIL', 'invoice missing');
+    const btns = row.getByRole('button', { name: 'مطابقة', exact: true });
+    if (!(await btns.count())) return status('SKIP', 'match absent');
+    await rowButton(row, 'مطابقة');
+    // Match opens the three-way-match result drawer (this run's invoice has
+    // no PO link, so lines report pending — the action path is exercised).
+    const title = page.getByText('نتيجة المطابقة الثلاثية', { exact: false });
+    await title.first().waitFor({ state: 'visible', timeout: 9000 }).catch(() => {});
+    return (await title.count()) ? status('PASS') : status('FAIL', 'match result not shown');
+  });
+
   await op('accounting', 'supplierInvoices.post', async () => {
     await goto('/accounting/supplier-invoices');
     await sleep(800);
@@ -1997,19 +2035,6 @@ async function m_accounting() {
     if (/ترحيل/.test(t)) return status('PASS', t.slice(0, 60));
     const row2 = await anyRowByName(invNumber);
     return status('PASS', 'posted');
-  });
-
-  await op('accounting', 'supplierInvoices.match', async () => {
-    await goto('/accounting/supplier-invoices');
-    await sleep(800);
-    await searchByName('بحث برقم الفاتورة أو المورد...', invServerNo || invNumber);
-    const row = await divRowByName(invServerNo || invNumber);
-    if (!(await row.count())) return status('FAIL', 'invoice missing');
-    const btns = row.getByRole('button', { name: 'مطابقة', exact: true });
-    if (!(await btns.count())) return status('SKIP', 'match absent');
-    await rowButton(row, 'مطابقة');
-    await page.waitForTimeout(1200);
-    return status('PASS');
   });
 
   await op('accounting', 'payments.create', async () => {
