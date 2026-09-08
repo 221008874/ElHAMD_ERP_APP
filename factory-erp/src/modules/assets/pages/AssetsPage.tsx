@@ -44,7 +44,7 @@ export default function AssetsPage() {
   const [form, setForm] = useState({
     assetTag: '', name: '', description: '', category: 'equipment' as AssetCategory,
     serialNumber: '', manufacturer: '', model: '', criticality: '3',
-    location: '', warehouseName: '', purchaseCost: '',
+    location: '', warehouseName: '', purchaseCost: '', usefulLifeYears: '',
   });
   const [formError, setFormError] = useState('');
 
@@ -54,7 +54,7 @@ export default function AssetsPage() {
 
   const openCreate = () => {
     const autoTag = nextCode((assets ?? []).map((a) => a.assetTag), { prefix: 'AST' });
-    setForm({ assetTag: autoTag, name: '', description: '', category: 'equipment', serialNumber: '', manufacturer: '', model: '', criticality: '3', location: '', warehouseName: '', purchaseCost: '' });
+    setForm({ assetTag: autoTag, name: '', description: '', category: 'equipment', serialNumber: '', manufacturer: '', model: '', criticality: '3', location: '', warehouseName: '', purchaseCost: '', usefulLifeYears: '' });
     setFormError('');
     setFormOpen(true);
   };
@@ -69,9 +69,10 @@ export default function AssetsPage() {
         criticality: Number(form.criticality), location: form.location || undefined,
         warehouseName: form.warehouseName || undefined,
         purchaseCost: form.purchaseCost ? Number(form.purchaseCost) : undefined,
+        usefulLifeYears: form.usefulLifeYears ? Number(form.usefulLifeYears) : undefined,
       });
       setFormOpen(false);
-      setForm({ assetTag: '', name: '', description: '', category: 'equipment', serialNumber: '', manufacturer: '', model: '', criticality: '3', location: '', warehouseName: '', purchaseCost: '' });
+      setForm({ assetTag: '', name: '', description: '', category: 'equipment', serialNumber: '', manufacturer: '', model: '', criticality: '3', location: '', warehouseName: '', purchaseCost: '', usefulLifeYears: '' });
     } catch { setFormError('فشل في إنشاء الأصل'); }
   };
 
@@ -160,6 +161,7 @@ export default function AssetsPage() {
         <SelectField label="الأولوية" value={form.criticality} onChange={(e) => setForm((f) => ({ ...f, criticality: e.target.value }))} options={criticalityOptions} />
         <TextField label="الموقع" value={form.location} onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))} />
         <TextField label="تكلفة الشراء" type="number" value={form.purchaseCost} onChange={(e) => setForm((f) => ({ ...f, purchaseCost: e.target.value }))} />
+        <TextField label="العمر الإنتاجي (سنوات)" type="number" value={form.usefulLifeYears} onChange={(e) => setForm((f) => ({ ...f, usefulLifeYears: e.target.value }))} />
       </FormDialog>
     </EntityPageLayout>
   );
