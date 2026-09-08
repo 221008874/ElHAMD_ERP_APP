@@ -993,6 +993,9 @@ async function m_inventory() {
     return await asApprover(async () => {
       await goto('/inventory/transfers');
       await sleep(1000);
+      // Wait for the search box to mount: filling too early silently misses,
+      // leaving the list unfiltered (crowded page 1, never narrows to 1).
+      await page.getByPlaceholder('بحث في التحويلات...').first().waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
       const box = page.getByPlaceholder('بحث في التحويلات...');
       if (await box.count()) await box.first().fill(TAG);
       let n = 0;
@@ -1020,6 +1023,8 @@ async function m_inventory() {
   await op('inventory', 'transfers.complete', async () => {
     await goto('/inventory/transfers');
     await sleep(1000);
+    // Wait for the search box to mount (see transfers.approve).
+    await page.getByPlaceholder('بحث في التحويلات...').first().waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
     const box = page.getByPlaceholder('بحث في التحويلات...');
     if (await box.count()) await box.first().fill(TAG);
     let n = 0;
@@ -1216,7 +1221,12 @@ async function m_procurement() {
       const t = await toastText();
       if (/Cannot approve your own|لا يمكن الموافقة/.test(t)) return status('FAIL', 'self-approval leak in approver context');
       if (/خطأ|Error|فشل/.test(t)) return status('FAIL', `approve rejected: ${t.slice(0, 90)}`);
-      if (/تمت الموافقة/.test(t)) return status('PASS', t.slice(0, 60));
+      // Never PASS on toast text alone: toasts in the backgrounded approver
+      // window can go stale (dismiss timers throttle), falsely reporting an
+      // approval whose mutation is still in flight. The dialog closing is the
+      // real signal (it stays open on error) — then verify the flip positively.
+      const closed = await waitForClosed('role=dialog', 12000).catch(() => false);
+      if (!closed) return status('FAIL', 'dialog not closed');
       // No conclusive toast (success toasts can be missed) — verify the status
       // flip directly: refresh and require the row to offer إرسال (approved-only).
       await goto('/procurement/purchase-orders');
@@ -1231,11 +1241,17 @@ async function m_procurement() {
   await op('procurement', 'purchaseOrders.send', async () => {
     // Fresh fetch: the owner's list may predate the approval (done in the
     // approver window) and still show the PO as draft without إرسال.
-    await goto('/procurement/purchase-orders');
-    await sleep(1200);
+    // Reload-retry once: the action can miss a render cycle under load.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await goto('/procurement/purchase-orders');
+      await sleep(1200);
+      const row = await waitForRowByName(poNumber || TAG);
+      if (!(await row.count())) return status('FAIL', 'PO not found');
+      if (await waitForRowAction(row, 'إرسال')) break;
+      if (attempt === 0) { await sleep(1500); continue; }
+      return status('SKIP', 'send absent');
+    }
     const row = await waitForRowByName(poNumber || TAG);
-    if (!(await row.count())) return status('FAIL', 'PO not found');
-    if (!(await waitForRowAction(row, 'إرسال'))) return status('SKIP', 'send absent');
     await page.waitForTimeout(300);
     await dialogButton('تأكيد');
     await sleep(1200);
@@ -2247,16 +2263,58 @@ async function m_settings() {
   });
 
   await op('settings', 'notifications.markOne', async () => {
-    await goto('/settings/notifications');
-    const empty = page.getByText('لا توجد إشعارات', { exact: false });
-    if (await empty.count()) return status('SKIP', 'no notifications');
-    const mark = page.getByRole('button', { name: 'تحديد كمقروء', exact: true }).first();
-    if (await mark.count()) {
-      await mark.click();
-      await sleep(800);
-      return status('PASS');
+    // No app flow produces notifications (NotificationService.send has zero
+    // callers), so the seed below is test setup via Admin REST; the mark-read
+    // path itself is exercised honestly through the UI.
+    const uid = await page.evaluate(async () => {
+      const m = await import('/src/lib/firebase.ts');
+      return m.auth.currentUser?.uid ?? null;
+    }).catch(() => null);
+    if (!uid) return status('SKIP', 'no signed-in user');
+    const notifTitle = `${TAG} تنبيه`;
+    try {
+      const sa = JSON.parse(fs.readFileSync(path.join(__dirname, 'service-account.json'), 'utf8'));
+      const token = await firestoreToken();
+      const now = new Date().toISOString();
+      const str = (v) => ({ stringValue: v });
+      await fetch(
+        `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents/notifications`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fields: {
+            userId: str(uid),
+            title: str(notifTitle),
+            message: str(TAG),
+            type: str('info'),
+            isRead: { booleanValue: false },
+            createdAt: { timestampValue: now },
+            updatedAt: { timestampValue: now },
+          } }),
+        }
+      );
+    } catch (e) {
+      return status('SKIP', 'seed failed: ' + String(e?.message || e).slice(0, 80));
     }
-    return status('SKIP', 'no unread');
+    await goto('/settings/notifications');
+    await sleep(1200);
+    const card = page.locator('div.rounded-lg.border.p-4').filter({ hasText: notifTitle }).first();
+    await card.waitFor({ state: 'visible', timeout: 9000 }).catch(() => {});
+    if (!(await card.count())) return status('FAIL', 'seeded notification not listed');
+    const mark = card.getByRole('button', { name: 'تحديد كمقروء', exact: true });
+    if (!(await mark.count())) return status('FAIL', 'mark button absent');
+    await mark.first().click();
+    // Poll for the badge to clear: mutation + list refetch can outlast a
+    // fixed sleep on a loaded machine.
+    const badge = card.getByText('غير مقروء', { exact: true });
+    const deadline = Date.now() + 10000;
+    while (Date.now() < deadline) {
+      if (!(await badge.count().catch(() => 1))) break;
+      await sleep(600);
+    }
+    // Positive verify: the unread badge must be gone from our card.
+    if (await badge.count().catch(() => 1)) return status('FAIL', 'still unread after mark');
+    return status('PASS');
   });
 
   await op('settings', 'changePassword.SKIPPED', async () => {
