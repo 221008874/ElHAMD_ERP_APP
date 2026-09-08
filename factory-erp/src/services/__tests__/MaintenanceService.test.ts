@@ -461,6 +461,42 @@ describe('MaintenanceService', () => {
       expect(asset!.lastPreventiveMaintenance).toBeDefined();
     });
 
+    it('should complete when assetId is a free-text tag resolving to no asset (skips dates touch)', async () => {
+      // The UI captures assetTag as free text, so assetId may match no asset
+      // document at all. Completion must still succeed (real-SDK update on a
+      // missing doc throws 'No document to update').
+      const wo = await service.createWorkOrder({
+        assetId: 'FREE-TAG-123', assetTag: 'FREE-TAG-123', assetName: 'N',
+        maintenanceType: 'preventive', priority: 'medium',
+        title: 'PM', scheduledDate: new Date(), estimatedDurationMinutes: 30,
+        tasks: [{ description: 'Check', stepNumber: 1 }],
+        assignedTo: 'u', assignedToName: 'U',
+      } as any);
+
+      await service.startWorkOrder(wo.id);
+      await service.completeWorkOrder(wo.id, { completionNotes: 'done' });
+
+      const updated = await service.getWorkOrderById(wo.id);
+      expect(updated!.status).toBe('completed');
+    });
+
+    it('should resolve a tag assetId to the tagged asset doc for PM dates', async () => {
+      seedAsset('asset-9', { assetTag: 'TAG-77' });
+      const wo = await service.createWorkOrder({
+        assetId: 'TAG-77', assetTag: 'TAG-77', assetName: 'N',
+        maintenanceType: 'preventive', priority: 'medium',
+        title: 'PM', scheduledDate: new Date(), estimatedDurationMinutes: 30,
+        tasks: [{ description: 'Check', stepNumber: 1 }],
+        assignedTo: 'u', assignedToName: 'U',
+      } as any);
+
+      await service.startWorkOrder(wo.id);
+      await service.completeWorkOrder(wo.id, {});
+
+      const asset = mockStore.data[COLLECTIONS.ASSETS]['asset-9'];
+      expect(asset!.lastPreventiveMaintenance).toBeDefined();
+    });
+
     it('should throw if work order not found', async () => {
       await expect(service.completeWorkOrder('non-existent', {}))
         .rejects.toThrow('Work order not found');

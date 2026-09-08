@@ -28,6 +28,16 @@ export class WorkCenterService extends BaseService<WorkCenter> {
   async listWorkCenters(params: WorkCenterListParams = {}): Promise<PaginatedResult<WorkCenter>> {
     const constraints: QueryConstraint[] = [];
     if (params.status) constraints.push(where('status', '==', params.status));
+    if (params.search?.trim()) {
+      const term = params.search.trim();
+      // High sentinel (same convention as BaseEntityService) so the range
+      // covers every string with the prefix. Single-field: no new index.
+      const hi = String.fromCharCode(0xf8ff);
+      constraints.push(
+        where('code', '>=', term),
+        where('code', '<=', term + hi),
+      );
+    }
     return this.queryPaginated({
       constraints,
       orderByField: 'code',

@@ -217,50 +217,76 @@ export class MaintenanceService {
    ): Promise<void> {
      await AuthorizationService.requirePermission(Permissions.ASSETS_WRITE);
 
-     const wo = await this.workOrders.getById(id);
-     if (!wo) throw new Error('Work order not found');
+      const wo = await this.workOrders.getById(id);
+      if (!wo) throw new Error('Work order not found');
 
-     const partsUsed = params.partsUsed ?? [];
+      const partsUsed = params.partsUsed ?? [];
 
-     await runBusinessTransaction({
-       operation: async (ctx) => {
-         const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_WORK_ORDERS, id);
-         const snap = await ctx.get(ref);
-         const data = snap.data();
-         if (!data) throw new Error('Work order not found');
-         if (data.status !== 'in_progress') {
-           throw new Error('Only in-progress work orders can be completed');
-         }
+      // The UI captures the asset as free-text tag, so wo.assetId may be a tag
+      // rather than a document id. Resolve tag -> doc id up front; when it
+      // resolves to nothing the maintenance-date touch below is skipped
+      // instead of failing the whole completion on a missing asset record.
+      let assetDocId: string | null = null;
+      const directAsset = await this.assets.getById(wo.assetId).catch(() => null);
+      if (directAsset) {
+        assetDocId = directAsset.id;
+      } else {
+        const byTag = await this.assets.query({
+          constraints: [where('assetTag', '==', wo.assetId)],
+          limitCount: 1,
+        });
+        assetDocId = byTag[0]?.id ?? null;
+      }
 
-         // Check allowNegativeStock setting
-         const settingsRef = ctx.docRef(COLLECTIONS.SETTINGS, 'general');
-         const settingsSnap = await ctx.get(settingsRef);
-         const settings = settingsSnap.data();
-         const allowNegativeStock = settings?.allowNegativeStock === true;
+      await runBusinessTransaction({
+        operation: async (ctx) => {
+          const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_WORK_ORDERS, id);
+          const snap = await ctx.get(ref);
+          const data = snap.data();
+          if (!data) throw new Error('Work order not found');
+          if (data.status !== 'in_progress') {
+            throw new Error('Only in-progress work orders can be completed');
+          }
 
-         // Validate and deduct spare-part stock for each consumed part
-         for (const part of partsUsed) {
-           if (!part.sparePartId) continue;
+          // Check allowNegativeStock setting
+          const settingsRef = ctx.docRef(COLLECTIONS.SETTINGS, 'general');
+          const settingsSnap = await ctx.get(settingsRef);
+          const settings = settingsSnap.data();
+          const allowNegativeStock = settings?.allowNegativeStock === true;
 
-           const partRef = ctx.docRef(COLLECTIONS.SPARE_PARTS, part.sparePartId);
-           const partSnap = await ctx.get(partRef);
-           const partData = partSnap.data();
-           if (!partData) {
-             throw new Error(`Spare part not found: ${part.sparePartId}`);
-           }
+          // READ phase — every transactional read happens before the first
+          // write (the real client SDK rejects read-after-write inside a
+          // transaction); previously each loop iteration read after the
+          // previous iteration's write, which fails with 2+ parts used.
+          const partReads = await Promise.all(
+            partsUsed.map(async (part) => {
+              if (!part.sparePartId) return { part, partData: null };
+              const partSnap = await ctx.get(ctx.docRef(COLLECTIONS.SPARE_PARTS, part.sparePartId));
+              return { part, partData: partSnap.data() };
+            })
+          );
 
-           const currentStock = (partData.stockQuantity as number) ?? 0;
-           if (!allowNegativeStock && currentStock < part.quantity) {
-             throw new Error(
-               `Insufficient stock for spare part ${part.sparePartCode}: have ${currentStock}, need ${part.quantity}`,
-             );
-           }
+          // WRITE phase — no ctx.get beyond this point.
+          // Validate and deduct spare-part stock for each consumed part
+          for (const { part, partData } of partReads) {
+            if (!part.sparePartId) continue;
+            if (!partData) {
+              throw new Error(`Spare part not found: ${part.sparePartId}`);
+            }
 
-           // Deduct stock atomically within the transaction
-           ctx.update(partRef, {
-             stockQuantity: currentStock - part.quantity,
-             updatedAt: serverTimestamp(),
-           });
+            const currentStock = (partData.stockQuantity as number) ?? 0;
+            if (!allowNegativeStock && currentStock < part.quantity) {
+              throw new Error(
+                `Insufficient stock for spare part ${part.sparePartCode}: have ${currentStock}, need ${part.quantity}`,
+              );
+            }
+
+            const partRef = ctx.docRef(COLLECTIONS.SPARE_PARTS, part.sparePartId);
+            // Deduct stock atomically within the transaction
+            ctx.update(partRef, {
+              stockQuantity: currentStock - part.quantity,
+              updatedAt: serverTimestamp(),
+            });
 
            // Create spare_part_usage record for audit trail
            const usageRef = doc(ctx.collectionRef(COLLECTIONS.SPARE_PART_USAGE));
@@ -295,15 +321,18 @@ export class MaintenanceService {
            updatedAt: serverTimestamp(),
          });
 
-         // Update asset maintenance dates
-         const assetRef = ctx.docRef(COLLECTIONS.ASSETS, wo.assetId);
-         const assetUpdate: Record<string, unknown> = { updatedAt: serverTimestamp() };
-         if (wo.maintenanceType === 'preventive') {
-           assetUpdate.lastPreventiveMaintenance = Timestamp.now();
-         } else {
-           assetUpdate.lastCorrectiveMaintenance = Timestamp.now();
-         }
-         ctx.update(assetRef, assetUpdate);
+          // Update asset maintenance dates (best-effort: skipped when the
+          // free-text tag resolves to no asset record — see assetDocId above).
+          if (assetDocId) {
+            const assetRef = ctx.docRef(COLLECTIONS.ASSETS, assetDocId);
+            const assetUpdate: Record<string, unknown> = { updatedAt: serverTimestamp() };
+            if (wo.maintenanceType === 'preventive') {
+              assetUpdate.lastPreventiveMaintenance = Timestamp.now();
+            } else {
+              assetUpdate.lastCorrectiveMaintenance = Timestamp.now();
+            }
+            ctx.update(assetRef, assetUpdate);
+          }
        },
        audit: { action: 'complete', resource: COLLECTIONS.MAINTENANCE_WORK_ORDERS, resourceId: () => id },
      });

@@ -116,6 +116,38 @@ async function firestoreDocByField(collectionId, fieldPath, stringValue) {
   return out;
 }
 
+// Prefix variant: first doc whose field starts with prefix (for values the
+// app may suffix after creation, e.g. customers.edit appends -معدلة).
+async function firestoreDocByPrefix(collectionId, fieldPath, prefix) {
+  const sa = JSON.parse(fs.readFileSync(path.join(__dirname, 'service-account.json'), 'utf8'));
+  const token = await firestoreToken();
+  const res = await fetch(
+    `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents:runQuery`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId }],
+          where: { fieldFilter: { field: { fieldPath }, op: 'GREATER_THAN_OR_EQUAL', value: { stringValue: prefix } } },
+          orderBy: [{ field: { fieldPath }, direction: 'ASCENDING' }],
+          limit: 5,
+        },
+      }),
+    }
+  );
+  const arr = await res.json();
+  const docs = (Array.isArray(arr) ? arr : []).filter((r) => r.document).map((r) => r.document);
+  for (const doc of docs) {
+    const out = { id: doc.name.split('/').pop() };
+    for (const [k, v] of Object.entries(doc.fields || {})) {
+      out[k] = v.stringValue ?? v.integerValue ?? v.doubleValue ?? v.booleanValue ?? null;
+    }
+    if (typeof out[fieldPath] === 'string' && out[fieldPath].startsWith(prefix)) return out;
+  }
+  return null;
+}
+
 async function ensureApprover() {  const existing = await approverDoc().catch((e) => {
     throw new Error('approver lookup failed: ' + (e?.message || e));
   });
@@ -1261,7 +1293,9 @@ async function m_production() {
     await fillField(d, 'الكفاءة', '100');
     await dialogButton('حفظ');
     await sleep(900);
-    const row = await searchByName('بحث في مراكز العمل...', `${TAG} مركز`);
+    // Search by code (== TAG, unique per run): the server search matches code
+    // prefix, isolating our row regardless of accumulation.
+    const row = await searchByName('بحث في مراكز العمل...', TAG);
     return (await row.count()) ? status('PASS') : status('FAIL', 'row not found');
   });
 
@@ -1646,6 +1680,9 @@ async function m_assets() {
     await sleep(1500);
     if (!(await clickIfExists('أصل جديد'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('أصل جديد');
+    // Tag the asset explicitly: work-order completion updates the asset doc
+    // by tag, so the auto-generated tag is replaced with a TAG-scoped one.
+    await fillField(d, 'رمز الأصل', `${TAG}-AS`);
     await fillField(d, 'الاسم', astN);
     await pickFirstSelectOption(d, 'الفئة');
     await fillField(d, 'الشركة المصنعة', TAG);
@@ -1658,55 +1695,104 @@ async function m_assets() {
 
   await op('assets', 'spareParts.create', async () => {
     await goto('/assets/spare-parts');
-    if (!(await clickIfExists('قطعة غيار جديدة'))) return status('SKIP', 'no create permission');
+    // Create button is 'قطعة جديدة' (the dialog title is 'قطعة غيار جديدة').
+    if (!(await clickIfExists('قطعة جديدة'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('قطعة غيار جديدة');
+    // Code is auto-filled; required: name, stock qty, unit cost.
     await fillField(d, 'الاسم', `${TAG} قطعة`);
-    await pickFirstSelectOption(d, 'الفئة');
     await fillField(d, 'كمية المخزون', '5');
-    await fillField(d, 'الحد الأدنى', '1');
     await fillField(d, 'تكلفة الوحدة', '10');
     await fillField(d, 'موقع التخزين', TAG);
-    await dialogButton('حفظ');
-    await sleep(1000);
+    // Save button label is 'إنشاء', not 'حفظ'.
+    await dialogButton('إنشاء');
+    const closed = await waitForClosed('role=dialog', 10000).catch(() => false);
+    if (!closed) {
+      const txt = ((await page.locator('[role="dialog"][aria-modal="true"]').last().textContent().catch(() => '')) || '').replace(/\s+/g, ' ').slice(0, 200);
+      return status('FAIL', 'dialog stayed open | ' + txt);
+    }
     const row = await searchByName('بحث في قطع الغيار...', `${TAG} قطعة`);
     return (await row.count()) ? status('PASS') : status('FAIL', 'row not found');
   });
 
   await op('assets', 'workOrders.createAndRun', async () => {
     await goto('/assets/work-orders');
-    if (!(await clickIfExists('أمر صيانة جديد'))) return status('SKIP', 'no create permission');
-    const d = await dialogOpen('أمر صيانة جديد');
-    await pickSelect(d, 'الأصل', astN);
-    await pickFirstSelectOption(d, 'النوع');
-    await pickFirstSelectOption(d, 'الأولوية');
+    // Button + dialog are 'أمر عمل جديد' (not 'أمر صيانة جديد').
+    if (!(await clickIfExists('أمر عمل جديد'))) return status('SKIP', 'no create permission');
+    const d = await dialogOpen('أمر عمل جديد');
+    // Required: title + asset tag/name (free text, no existence check).
+    // Type/priority default to valid values; leave them.
+    const woTitle = `${TAG} أمر`;
+    await fillField(d, 'العنوان', woTitle);
+    await fillField(d, 'رمز الأصل', `${TAG}-AS`);
+    await fillField(d, 'اسم الأصل', astN);
     await fillField(d, 'الوصف', TAG);
-    if (await clickIfExists('إضافة', { root: d })) {
-      const sel = d.locator('select').last();
-      await pickOption(sel, `${TAG} قطعة`);
-      await fillField(d, 'الكمية', '1');
+    // Save button label is 'إنشاء', not 'حفظ'.
+    await dialogButton('إنشاء');
+    const closed = await waitForClosed('role=dialog', 10000).catch(() => false);
+    if (!closed) {
+      const txt = ((await page.locator('[role="dialog"][aria-modal="true"]').last().textContent().catch(() => '')) || '').replace(/\s+/g, ' ').slice(0, 200);
+      return status('FAIL', 'create dialog not closed | ' + txt);
     }
-    await dialogButton('حفظ');
-    await sleep(1000);
-    const row = await rowByName(astN);
+    const row = await rowByName(woTitle);
     if (!(await row.count())) return status('FAIL', 'work order row not found');
+    // Run: start, then complete with the TAG spare part usage.
     const start = row.getByRole('button', { name: 'بدء', exact: true });
-    if (await start.count()) await rowButton(row, 'بدء');
-    await sleep(700);
-    return status('PASS');
+    if (!(await start.count())) return status('FAIL', 'start absent');
+    await rowButton(row, 'بدء');
+    await sleep(1200);
+    const row2 = await rowByName(woTitle);
+    if (!(await row2.count())) return status('FAIL', 'work order lost after start');
+    const complete = row2.getByRole('button', { name: 'إكمال', exact: true });
+    if (!(await complete.count())) return status('FAIL', 'complete absent (not started?)');
+    await rowButton(row2, 'إكمال');
+    // Complete dialog title is `إكمال <WO-number>`; save button is 'إكمال'.
+    const dc = await dialogOpen('إكمال');
+    // Part options list only parts with stock > 0; the TAG part (stock 5)
+    // must be offered, else the add button stays disabled.
+    if (!(await pickSelect(dc, 'القطعة', `${TAG} قطعة`))) return status('FAIL', 'spare part not offered');
+    await fillField(dc, 'الكمية', '1');
+    if (!(await clickIfExists('إضافة', { root: dc }))) return status('FAIL', 'part add absent');
+    await fillField(dc, 'ملاحظات الإكمال', TAG);
+    await dialogButton('إكمال');
+    const closed2 = await waitForClosed('role=dialog', 10000).catch(() => false);
+    const t = await toastText();
+    if (/خطأ|Error|فشل/.test(t)) return status('FAIL', `complete rejected: ${t.slice(0, 90)}`);
+    if (!closed2) return status('FAIL', 'complete dialog not closed');
+    return status('PASS', t.slice(0, 60) || 'created+started+completed');
   });
 
   await op('assets', 'depreciation.run', async () => {
     await goto('/assets/depreciation');
-    const btns = page.getByRole('button', { name: 'إنشاء شوط الإهلاك', exact: true });
-    if (!(await btns.count())) return status('SKIP', 'create absent');
-    await btns.first().click();
-    const d = await dialogOpen('إنشاء شوط الإهلاك');
-    const now = new Date();
-    const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    await fillField(d, 'الفترة', ym);
-    await dialogButton('حفظ');
-    await sleep(1200);
-    return status('PASS');
+    // Button is 'إنشاء جرد إهلاك جديد' (not 'إنشاء شوط الإهلاك'); direct
+    // create, no dialog. Runs render as cards (newest first), not table rows.
+    // Settle the list first: counting during the initial spinner yields a
+    // bogus before=0.
+    await page.locator('div.animate-spin').first().waitFor({ state: 'detached', timeout: 15000 }).catch(() => {});
+    await sleep(800);
+    const cards = page.locator('div.space-y-3 > div.rounded-lg');
+    const before = await cards.count().catch(() => 0);
+    if (!(await clickIfExists('إنشاء جرد إهلاك جديد'))) return status('SKIP', 'create absent');
+    await sleep(2500);
+    await page.locator('div.animate-spin').first().waitFor({ state: 'detached', timeout: 15000 }).catch(() => {});
+    await sleep(800);
+    const after = await cards.count().catch(() => 0);
+    if (after !== before + 1) {
+      const errBox = page.locator('div.rounded-md.bg-destructive\\/15');
+      const errTxt = (await errBox.first().textContent().catch(() => '') || '').replace(/\s+/g, ' ').slice(0, 120);
+      return status('FAIL', `no new run card (before=${before} after=${after})${errTxt ? ' | ' + errTxt : ''}`);
+    }
+    // Post the new (first) run for full coverage; tolerate config blocks.
+    const firstCard = cards.first();
+    const post = firstCard.getByRole('button', { name: 'ترحيل', exact: true });
+    if (!(await post.count())) return status('PASS', 'created (post absent)');
+    await post.first().click();
+    await page.waitForTimeout(300);
+    // Post confirm uses confirmLabel 'ترحيل', not 'تأكيد'.
+    await dialogButton('ترحيل');
+    await sleep(2000);
+    const t = await toastText();
+    if (/خطأ|Error|فشل|معطل|disabled/.test(t)) return status('BLOCKED', `post blocked: ${t.slice(0, 90)}`);
+    return status('PASS', t.slice(0, 60) || 'created+posted');
   });
   return status('PASS');
 }
@@ -1983,10 +2069,10 @@ async function m_accounting() {
     await dialogButton('حفظ');
     const closed = await waitForClosed('role=dialog', 10000).catch(() => false);
     if (!closed) return status('FAIL', 'dialog not closed');
-    // Resolve the server CIN via Admin REST (the customer is per-run unique),
-    // then search THAT: the server search matches invoiceNumber, and same-date
-    // lists crowd new rows off page 1.
-    const created = await firestoreDocByField('customer_invoices', 'customerName', cusN).catch(() => null);
+    // Resolve the server CIN via Admin REST. Prefix (not exact) match: the
+    // master edit op renames the customer (appends -معدلة), so the stored
+    // customerName may no longer equal cusN. The TAG prefix stays unique.
+    const created = await firestoreDocByPrefix('customer_invoices', 'customerName', cusN).catch(() => null);
     if (!created || !created.invoiceNumber) return status('FAIL', 'not created server-side');
     cinServerNo = created.invoiceNumber;
     await searchByName('بحث برقم الفاتورة أو اسم العميل...', cinServerNo);

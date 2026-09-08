@@ -975,6 +975,15 @@
         { "fieldPath": "status", "order": "ASCENDING" },
         { "fieldPath": "runDate", "order": "DESCENDING" }
       ]
+    },
+    // ── Assets for depreciation calculateLines (status == active order by assetTag) ──
+    {
+      "collectionGroup": "assets",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "assetTag", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []
