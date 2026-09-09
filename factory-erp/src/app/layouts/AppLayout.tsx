@@ -19,6 +19,12 @@ export function AppLayout() {
 
   return (
     <ToastProvider>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground"
+      >
+        تخطي إلى المحتوى الرئيسي
+      </a>
       <div className="flex h-screen bg-background text-foreground">
         {sidebarOpen && (
           <div
@@ -65,7 +71,7 @@ export function AppLayout() {
               <ThemeToggle className="text-muted-foreground hover:bg-accent hover:text-accent-foreground" />
             </div>
           </header>
-          <div className="flex-1 overflow-auto p-6">
+          <div id="main-content" tabIndex={-1} className="flex-1 overflow-auto p-6 focus:outline-none">
             <Outlet />
           </div>
           <QuickCreateFab />

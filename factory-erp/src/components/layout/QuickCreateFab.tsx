@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../stores/authStore';
 import { useTranslation } from '../../i18n';
@@ -49,6 +49,15 @@ export function QuickCreateFab() {
     (a) => !a.permission || hasPermission(a.permission as never),
   );
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open ]);
+
   if (allowedActions.length === 0) return null;
 
   return (
@@ -56,7 +65,7 @@ export function QuickCreateFab() {
       {open && (
         <>
           <div className="fixed inset-0 z-40 bg-black/20 backdrop-blur-xs" onClick={() => setOpen(false)} />
-          <div className="absolute bottom-16 end-0 z-50 flex max-h-[70dvh] flex-col gap-2 min-w-[180px] overflow-y-auto rounded-lg border bg-background p-2 shadow-xl animate-in fade-in slide-in-from-bottom-2">
+          <div role="group" aria-label={t('quickCreate.title')} className="absolute bottom-16 end-0 z-50 flex max-h-[70dvh] flex-col gap-2 min-w-[180px] overflow-y-auto rounded-lg border bg-background p-2 shadow-xl animate-in fade-in slide-in-from-bottom-2">
             <span className="px-3 py-1 text-xs font-semibold text-muted-foreground">{t('quickCreate.title')}</span>
             {allowedActions.map((action) => (
               <button
@@ -79,6 +88,7 @@ export function QuickCreateFab() {
         className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         title={t('quickCreate.title')}
         aria-label={t('quickCreate.title')}
+        aria-expanded={open}
       >
         <svg
           xmlns="http://www.w3.org/2000/svg"
@@ -90,6 +100,7 @@ export function QuickCreateFab() {
           strokeWidth="2.5"
           strokeLinecap="round"
           strokeLinejoin="round"
+          aria-hidden="true"
           className={`transition-transform duration-200 ${open ? 'rotate-45' : ''}`}
         >
           <line x1="12" y1="5" x2="12" y2="19" />

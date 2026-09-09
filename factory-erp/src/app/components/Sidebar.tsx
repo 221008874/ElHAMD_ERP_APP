@@ -185,7 +185,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   });
 
   return (
-    <aside className="relative flex h-full w-64 flex-col border-l bg-sidebar sidebar-texture overflow-hidden">
+    <aside aria-label="الشريط الجانبي" className="relative flex h-full w-64 flex-col border-l bg-sidebar sidebar-texture overflow-hidden">
       <div className="relative z-10 flex h-16 items-center gap-2 border-b border-sidebar-accent/40 px-6">
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-linear-to-br from-primary to-accent text-sm font-bold text-white shadow-md shadow-primary/40">
           {t('appName').charAt(0)}
@@ -198,12 +198,13 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         {visibleItems.map((item) => {
           if (item.children) {
             const isExpanded = expandedSections[item.to] ?? false;
+            const sectionId = `sidebar-section-${item.to.replace(/\//g, '-')}`;
             return (
               <div key={item.to}>
                 <button
                   onClick={() => toggleSection(item.to)}
                   aria-expanded={isExpanded}
-                  aria-controls={`section-${item.to.replace(/\//g, '-')}`}
+                  aria-controls={sectionId}
                   className={cn(
                     'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors min-h-[44px]',
                     isExpanded
@@ -211,16 +212,16 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                       : 'text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground',
                   )}
                 >
-                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d={iconMap[item.icon]} />
                   </svg>
                   <span className="flex-1 text-start">{t(item.labelKey)}</span>
-                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform ${isExpanded ? 'rotate-180' : ''}`}>
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`transition-transform ${isExpanded ? 'rotate-180' : ''}`}>
                     <path d={iconMap['chevron-down']} />
                   </svg>
                 </button>
                 {isExpanded && (
-                  <div className="ms-4 mt-1 space-y-1 border-s border-sidebar-accent/40 ps-2">
+                  <div id={sectionId} className="ms-4 mt-1 space-y-1 border-s border-sidebar-accent/40 ps-2">
                     {item.children
                       .filter((child) => !child.permission || hasPermission(child.permission))
                       .map((child) => (
@@ -258,7 +259,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                 }`
               }
             >
-              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d={iconMap[item.icon]} />
               </svg>
               {t(item.labelKey)}

@@ -78,8 +78,10 @@ export function NotificationBell() {
         onClick={() => setOpen(!open)}
         className="relative inline-flex h-9 w-9 items-center justify-center rounded-md text-foreground hover:bg-accent hover:text-accent-foreground"
         aria-label={t('nav.notifications')}
+        aria-expanded={open}
+        aria-haspopup="dialog"
       >
-        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9" />
           <path d="M10.3 21a1.94 1.94 0 003.4 0" />
         </svg>
@@ -93,7 +95,7 @@ export function NotificationBell() {
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute end-0 top-full z-50 mt-2 w-80 rounded-lg border bg-background shadow-lg">
+          <div role="dialog" aria-label={t('settings.notifications.title')} className="absolute end-0 top-full z-50 mt-2 w-80 rounded-lg border bg-background shadow-lg">
             <div className="flex items-center justify-between border-b px-4 py-2">
               <span className="text-sm font-semibold">{t('settings.notifications.title')}</span>
               {unreadCount > 0 && (
