@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '../../lib/utils';
 
@@ -36,21 +36,55 @@ export function FormDialog({
   size = 'md',
 }: FormDialogProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
-  const titleId = `dialog-title-${title.replace(/\s+/g, '-')}`;
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const uid = useId();
+  const titleId = `dialog-title-${uid}`;
+  const closeRef = useRef(onOpenChange);
+  useEffect(() => {
+    closeRef.current = onOpenChange;
+  });
 
   useEffect(() => {
     if (!open) return;
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onOpenChange(false);
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeRef.current(false);
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const node = dialogRef.current;
+      if (!node) return;
+      const items = Array.from(
+        node.querySelectorAll<HTMLElement>(
+          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((el) => !el.hasAttribute('disabled'));
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (!first || !last) return;
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
-    document.addEventListener('keydown', handleEscape);
+    document.addEventListener('keydown', handleKeyDown);
     // Focus first input when opened
     const timer = setTimeout(() => {
-      const el = document.querySelector('[role="dialog"] input, [role="dialog"] select, [role="dialog"] textarea') as HTMLElement;
-      el?.focus();
+      dialogRef.current
+        ?.querySelector<HTMLElement>('input, select, textarea')
+        ?.focus();
     }, 100);
-    return () => { document.removeEventListener('keydown', handleEscape); clearTimeout(timer); };
-  }, [open, onOpenChange]);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      clearTimeout(timer);
+      previouslyFocused?.focus?.();
+    };
+  }, [open]);
 
   if (!open) return null;
 
@@ -63,6 +97,7 @@ export function FormDialog({
         aria-hidden="true"
       />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -115,7 +150,7 @@ export function FormDialog({
               {cancelLabel}
             </button>
             <button
-              type="submit"
+              type="button"
               onClick={onSave}
               disabled={isLoading}
               className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-md shadow-primary/25 ring-offset-background transition-all hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"

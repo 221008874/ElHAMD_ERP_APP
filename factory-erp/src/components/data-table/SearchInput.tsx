@@ -64,6 +64,7 @@ export function SearchInput({
         strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"
+        aria-hidden="true"
         className="absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground"
       >
         <circle cx="11" cy="11" r="8" />

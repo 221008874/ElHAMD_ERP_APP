@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '../../lib/utils';
 
@@ -28,6 +28,9 @@ export function ConfirmDialog({
   children,
 }: ConfirmDialogProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
+  const uid = useId();
+  const titleId = `confirm-title-${uid}`;
+  const descId = `confirm-desc-${uid}`;
 
   useEffect(() => {
     if (!open) return;
@@ -46,15 +49,18 @@ export function ConfirmDialog({
         ref={overlayRef}
         className="fixed inset-0 bg-black/60 backdrop-blur-sm"
         onClick={() => onOpenChange(false)}
+        aria-hidden="true"
       />
       <div
         role="dialog"
         aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descId}
         className="relative z-50 flex max-h-[85dvh] w-full max-w-md flex-col rounded-xl border bg-card text-card-foreground shadow-2xl"
       >
         <div className="shrink-0 border-b bg-muted/30 px-6 py-4">
-          <h2 className="text-lg font-bold leading-none">{title}</h2>
-          <p className="mt-1.5 text-sm text-muted-foreground">{description}</p>
+          <h2 id={titleId} className="text-lg font-bold leading-none">{title}</h2>
+          <p id={descId} className="mt-1.5 text-sm text-muted-foreground">{description}</p>
         </div>
 
         {children && <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>}

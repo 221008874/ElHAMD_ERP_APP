@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { cn } from '../../lib/utils';
 
 interface PaginationControlsProps {
@@ -7,6 +8,7 @@ interface PaginationControlsProps {
   pageSize: number;
   onPageChange: (page: number) => void;
   onPageSizeChange: (size: number) => void;
+  label?: string;
 }
 
 const pageSizeOptions = [10, 20, 30, 50, 100];
@@ -18,7 +20,10 @@ export function PaginationControls({
   pageSize,
   onPageChange,
   onPageSizeChange,
+  label = 'التنقل بين الصفحات',
 }: PaginationControlsProps) {
+  const uid = useId();
+  const pageSizeLabelId = `page-size-label-${uid}`;
   const hasTotal = totalItems >= 0;
   const safeCount = Math.max(pageCount, 1);
   const displayCount = hasTotal && totalItems === 0 ? 1 : safeCount;
@@ -26,12 +31,13 @@ export function PaginationControls({
   const to = totalItems === 0 ? 0 : hasTotal ? Math.min((pageIndex + 1) * pageSize, totalItems) : (pageIndex + 1) * pageSize;
 
   return (
-    <div className="flex flex-col sm:flex-row items-center justify-between gap-4 px-2 py-4">
+    <nav aria-label={label} className="flex flex-col sm:flex-row items-center justify-between gap-4 px-2 py-4">
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <span>صفوف لكل صفحة</span>
+        <span id={pageSizeLabelId}>صفوف لكل صفحة</span>
         <select
           value={pageSize}
           onChange={(e) => onPageSizeChange(Number(e.target.value))}
+          aria-labelledby={pageSizeLabelId}
           className="h-9 rounded-md border border-input bg-background px-2 py-1 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {pageSizeOptions.map((size) => (
@@ -57,7 +63,7 @@ export function PaginationControls({
           )}
           aria-label="الصفحة الأولى"
         >
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="rtl:scale-x-[-1]">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="rtl:scale-x-[-1]">
             <polyline points="11 17 6 12 11 7" />
             <polyline points="18 17 13 12 18 7" />
           </svg>
@@ -73,12 +79,12 @@ export function PaginationControls({
           )}
           aria-label="الصفحة السابقة"
         >
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="rtl:scale-x-[-1]">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="rtl:scale-x-[-1]">
             <polyline points="15 18 9 12 15 6" />
           </svg>
         </button>
 
-        <span className="flex items-center gap-1 px-2 text-sm text-muted-foreground">
+        <span role="status" className="flex items-center gap-1 px-2 text-sm text-muted-foreground">
           الصفحة
           <strong className="text-foreground">{pageIndex + 1}</strong>
           من
@@ -96,7 +102,7 @@ export function PaginationControls({
           )}
           aria-label="الصفحة التالية"
         >
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="rtl:scale-x-[-1]">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="rtl:scale-x-[-1]">
             <polyline points="9 18 15 12 9 6" />
           </svg>
         </button>
@@ -111,12 +117,12 @@ export function PaginationControls({
           )}
           aria-label="الصفحة الأخيرة"
         >
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="rtl:scale-x-[-1]">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="rtl:scale-x-[-1]">
             <polyline points="13 17 18 12 13 7" />
             <polyline points="6 17 11 12 6 7" />
           </svg>
         </button>
       </div>
-    </div>
+    </nav>
   );
 }
