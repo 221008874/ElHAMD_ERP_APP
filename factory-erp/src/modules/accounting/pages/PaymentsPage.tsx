@@ -381,7 +381,7 @@ export default function PaymentsPage() {
         <TextAreaField label="الوصف" {...form.register('description')} />
       </FormDialog>
 
-      <ConfirmDialog open={!!deleteId} onOpenChange={() => setDeleteId(null)} title="إلغاء الدفعة" description="سيتم إلغاء هذه الدفعة. لا يمكن إلغاء دفعة مرحل." confirmLabel="إلغاء" variant="destructive" onConfirm={handleConfirmCancel} isLoading={cancelMutation.isPending} />
+      <ConfirmDialog open={!!deleteId} onOpenChange={() => setDeleteId(null)} title="إلغاء الدفعة" description="سيتم إلغاء هذه الدفعة. لا يمكن إلغاء دفعة مرحل." confirmLabel="تأكيد الإلغاء" variant="destructive" onConfirm={handleConfirmCancel} isLoading={cancelMutation.isPending} />
 
       <ConfirmDialog open={!!reverseId} onOpenChange={() => setReverseId(null)} title="عكس الدفعة" description="سيتم إنشاء قيد عكسي وإلغاء التوزيعات على الفواتير." confirmLabel="عكس" variant="destructive" onConfirm={handleConfirmReverse} isLoading={reverseMutation.isPending}>
         <div className="space-y-2">

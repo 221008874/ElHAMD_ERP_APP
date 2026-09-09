@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { cn } from '../../lib/utils';
 
 interface SearchInputProps {
@@ -16,15 +16,32 @@ export function SearchInput({
   debounceMs = 300,
   className,
 }: SearchInputProps) {
+  const [displayValue, setDisplayValue] = useState(value);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevValueRef = useRef(value);
+
+  // Sync displayValue with prop value when it changes externally
+  useEffect(() => {
+    if (prevValueRef.current !== value) {
+      prevValueRef.current = value;
+      setDisplayValue(value);
+    }
+  }, [value]);
 
   const handleChange = (nextValue: string) => {
+    setDisplayValue(nextValue);
     if (timeoutRef.current) {
       clearTimeout(timeoutRef.current);
     }
     timeoutRef.current = setTimeout(() => {
       onChange(nextValue);
     }, debounceMs);
+  };
+
+  const handleClear = () => {
+    setDisplayValue('');
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    onChange('');
   };
 
   useEffect(() => {
@@ -53,12 +70,23 @@ export function SearchInput({
         <path d="m21 21-4.3-4.3" />
       </svg>
       <input
-        type="text"
-        value={value}
+        type="search"
+        value={displayValue}
         onChange={(e) => handleChange(e.target.value)}
         placeholder={placeholder}
-        className="flex h-9 w-full rounded-md border border-input bg-background ps-9 pe-3 py-2 text-sm ring-offset-background shadow-xs transition-colors placeholder:text-muted-foreground hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+        aria-label={placeholder}
+        className="flex h-9 w-full rounded-md border border-input bg-background ps-9 pe-9 py-2 text-sm ring-offset-background shadow-xs transition-colors placeholder:text-muted-foreground hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
       />
+      {displayValue && (
+        <button
+          type="button"
+          onClick={handleClear}
+          aria-label="مسح البحث"
+          className="absolute end-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      )}
     </div>
   );
 }

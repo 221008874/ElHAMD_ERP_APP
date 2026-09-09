@@ -226,6 +226,7 @@ export class QualityService {
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.NCRS, id);
         ctx.update(ref, {
+          status: 'corrective_action',
           disposition,
           dispositionBy,
           dispositionDate: Timestamp.now(),

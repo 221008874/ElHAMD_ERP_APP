@@ -60,6 +60,7 @@ export default function GeneralSettingsPage() {
     reset,
   } = useForm<GeneralSettingsFormData>({
     resolver: zodResolver(generalSettingsSchema),
+    mode: 'onTouched',
     values: defaults,
   });
 

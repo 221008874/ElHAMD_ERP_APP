@@ -30,6 +30,7 @@ export interface ListParams {
   cursor?: unknown;
   pageSize?: number;
   status?: string;
+  search?: string;
 }
 
 export class ProductionService {
@@ -600,7 +601,23 @@ export class ProductionService {
     });
   }
 
-  async listBoms(params: ListParams = {}): Promise<PaginatedResult<Bom>> {
+  async listBoms(params: ListParams & { search?: string } = {}): Promise<PaginatedResult<Bom>> {
+    if (params.search?.trim()) {
+      const term = params.search.trim().toLowerCase();
+      const all = await this.boms.getAll();
+      const filtered = all.filter((b) => {
+        if (params.status && b.status !== params.status) return false;
+        const hay = `${b.name ?? ''} ${b.productId ?? ''}`.toLowerCase();
+        return hay.includes(term);
+      });
+      filtered.sort((a, b) => {
+        const ta = (a.createdAt as unknown as { seconds: number })?.seconds ?? 0;
+        const tb = (b.createdAt as unknown as { seconds: number })?.seconds ?? 0;
+        return tb - ta;
+      });
+      const pageSize = params.pageSize ?? 20;
+      return { data: filtered.slice(0, pageSize), hasMore: filtered.length > pageSize };
+    }
     const constraints: QueryConstraint[] = [];
     if (params.status) {
       constraints.push(where('status', '==', params.status));
@@ -614,7 +631,23 @@ export class ProductionService {
     });
   }
 
-  async listProductionOrders(params: ListParams = {}): Promise<PaginatedResult<ProductionOrder>> {
+  async listProductionOrders(params: ListParams & { search?: string } = {}): Promise<PaginatedResult<ProductionOrder>> {
+    if (params.search?.trim()) {
+      const term = params.search.trim().toLowerCase();
+      const all = await this.productionOrders.getAll();
+      const filtered = all.filter((o) => {
+        if (params.status && o.status !== params.status) return false;
+        const hay = `${o.orderNumber ?? ''} ${o.productId ?? ''}`.toLowerCase();
+        return hay.includes(term);
+      });
+      filtered.sort((a, b) => {
+        const ta = (a.createdAt as unknown as { seconds: number })?.seconds ?? 0;
+        const tb = (b.createdAt as unknown as { seconds: number })?.seconds ?? 0;
+        return tb - ta;
+      });
+      const pageSize = params.pageSize ?? 20;
+      return { data: filtered.slice(0, pageSize), hasMore: filtered.length > pageSize };
+    }
     const constraints: QueryConstraint[] = [];
     if (params.status) {
       constraints.push(where('status', '==', params.status));

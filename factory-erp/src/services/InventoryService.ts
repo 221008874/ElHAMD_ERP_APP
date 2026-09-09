@@ -668,6 +668,13 @@ export class InventoryService {
 
     const result = await runBusinessTransaction({
       operation: async (ctx) => {
+        // READ phase — every transactional read before any write (real SDK
+        // rejects read-after-write; ensureAndUpdateStock would read
+        // stockLevels after the lot write above).
+        const stockRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId);
+        const stockSnap = await ctx.get(stockRef);
+        const stockData = stockSnap.data();
+
         let lotId: string;
         let lotNumber = data.lotNumber;
 
@@ -697,9 +704,31 @@ export class InventoryService {
           });
         }
 
-        const { quantity, availableQuantity } = await InventoryTransactionService.ensureAndUpdateStock(
-          ctx, stockLevelId, data.productId, data.warehouseId, data.quantity, extra.productName, extra.productCode,
-        );
+        // WRITE phase for stock — inline ensureAndUpdateStock using the
+        // pre-read snapshot (its internal ctx.get was the violation).
+        let quantity: number;
+        let availableQuantity: number;
+        if (!stockData) {
+          ctx.set(stockRef, {
+            productId: data.productId,
+            warehouseId: data.warehouseId,
+            productName: extra.productName ?? '',
+            productCode: extra.productCode ?? '',
+            quantity: data.quantity,
+            reservedQuantity: 0,
+            availableQuantity: data.quantity,
+            minimumStockLevel: 0,
+          });
+          quantity = data.quantity;
+          availableQuantity = data.quantity;
+        } else {
+          const newQuantity = (stockData.quantity as number) + data.quantity;
+          const reservedNow = typeof stockData.reservedQuantity === 'number' ? stockData.reservedQuantity : 0;
+          const newAvailable = newQuantity - reservedNow;
+          ctx.update(stockRef, { quantity: newQuantity, availableQuantity: newAvailable });
+          quantity = newQuantity;
+          availableQuantity = newAvailable;
+        }
 
         return { lotId, lotNumber, quantity, availableQuantity };
       },

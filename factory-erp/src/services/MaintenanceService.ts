@@ -288,16 +288,17 @@ export class MaintenanceService {
               updatedAt: serverTimestamp(),
             });
 
-           // Create spare_part_usage record for audit trail
-           const usageRef = doc(ctx.collectionRef(COLLECTIONS.SPARE_PART_USAGE));
-           ctx.set(usageRef, {
-             sparePartId: part.sparePartId,
-             sparePartCode: part.sparePartCode,
-             sparePartName: part.sparePartName,
-             workOrderId: id,
-             workOrderNumber: data.workOrderNumber,
-             assetId: data.assetId,
-             assetName: data.assetName,
+            // Create spare_part_usage record for audit trail — use resolved
+            // doc id, not the free-text tag that the UI stored in assetId.
+            const usageRef = doc(ctx.collectionRef(COLLECTIONS.SPARE_PART_USAGE));
+            ctx.set(usageRef, {
+              sparePartId: part.sparePartId,
+              sparePartCode: part.sparePartCode,
+              sparePartName: part.sparePartName,
+              workOrderId: id,
+              workOrderNumber: data.workOrderNumber,
+              assetId: assetDocId ?? data.assetId,
+              assetName: data.assetName,
              quantityUsed: part.quantity,
              unitCost: part.unitCost,
              totalCost: part.totalCost,

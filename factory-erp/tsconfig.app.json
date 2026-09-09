@@ -31,5 +31,5 @@
 
   },
   "include": ["src"],
-  "exclude": ["src/services/__tests__"]
+  "exclude": ["src/services/__tests__", "src/tests", "src/**/*.test.ts", "src/**/*.test.tsx"]
 }

@@ -74,9 +74,14 @@ export default function RequisitionsPage() {
     setApproveId(null);
   };
 
-  const handleReject = async (id: string) => {
-    if (!user) return;
-    await rejectMutation.mutateAsync({ id, userId: user.id, userEmail: user.email, reason: 'Rejected' });
+  const [rejectId, setRejectId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+
+  const handleReject = async () => {
+    if (!user || !rejectId) return;
+    await rejectMutation.mutateAsync({ id: rejectId, userId: user.id, userEmail: user.email, reason: rejectReason || 'Rejected' });
+    setRejectId(null);
+    setRejectReason('');
   };
 
   const handleCancel = async () => {
@@ -141,7 +146,7 @@ export default function RequisitionsPage() {
             {row.status === 'submitted' && canApprove && (
               <>
                 <button onClick={() => setApproveId(row.id)} className="text-xs text-green-700 dark:text-green-400 hover:underline">موافقة</button>
-                <button onClick={() => handleReject(row.id)} className="text-xs text-red-600 hover:underline">رفض</button>
+                <button onClick={() => { setRejectId(row.id); setRejectReason(''); }} className="text-xs text-red-600 hover:underline">رفض</button>
               </>
             )}
             {row.status === 'approved' && canWrite && (
@@ -195,6 +200,24 @@ export default function RequisitionsPage() {
           onConfirm: handleApprove,
           onClose: () => setApproveId(null),
           isLoading: approveMutation.isPending,
+        },
+        {
+          open: !!rejectId,
+          title: 'رفض طلب الشراء',
+          description: 'أدخل سبب الرفض (اختياري)',
+          variant: 'destructive',
+          onConfirm: handleReject,
+          onClose: () => { setRejectId(null); setRejectReason(''); },
+          isLoading: rejectMutation.isPending,
+          children: (
+            <textarea
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="سبب الرفض..."
+              rows={3}
+              className="mt-3 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            />
+          ),
         },
         {
           open: !!cancelId,

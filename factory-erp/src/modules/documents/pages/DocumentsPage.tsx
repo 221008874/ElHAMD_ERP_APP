@@ -148,16 +148,21 @@ export default function DocumentsPage() {
 
   const pageCount = listData?.hasMore ? page + 2 : page + 1;
 
+  const formatSize = (bytes: number) => {
+    if (bytes < 1024) return `${bytes} بايت`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} ك.ب`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} م.ب`;
+  };
   const detailsFields: DetailField[] = detailsDocument ? [
     { label: 'الاسم', value: detailsDocument.name },
     { label: 'النوع', value: detailsDocument.type },
     { label: 'الوحدة', value: detailsDocument.module },
     { label: 'نوع المرجع', value: detailsDocument.referenceType },
     { label: 'رقم المرجع', value: detailsDocument.referenceId },
-    { label: 'الحجم', value: `${detailsDocument.size} بايت` },
+    { label: 'الحجم', value: formatSize(detailsDocument.size) },
     { label: 'رفع بواسطة', value: detailsDocument.uploadedBy },
     { label: 'الحالة', value: <StatusBadge status={detailsDocument.type ?? 'file'} /> },
-    { label: 'أنشئ في', value: detailsDocument.createdAt?.toDate?.()?.toLocaleDateString() ?? '-' },
+    { label: 'أنشئ في', value: detailsDocument.createdAt?.toDate?.()?.toLocaleDateString('ar-EG') ?? '-' },
   ] : [];
 
   return (

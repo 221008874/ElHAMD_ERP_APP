@@ -89,6 +89,7 @@ export default function AccountingSettingsPage() {
     reset,
   } = useForm<AccountingSettingsFormData>({
     resolver: zodResolver(accountingSettingsSchema),
+    mode: 'onTouched',
     values: defaults,
   });
 

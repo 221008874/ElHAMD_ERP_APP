@@ -218,7 +218,6 @@ describe('TransactionContext', () => {
   });
 
   it('aborts atomically (no writes, no audit) when the operation throws', async () => {
-    let threw = false;
     await expect(
       runBusinessTransaction({
         operation: async (ctx) => {
@@ -230,7 +229,7 @@ describe('TransactionContext', () => {
       }),
     ).rejects.toThrow(/boom/);
 
-    mockStore.txGets = mockStore.txGets; // no-op
+    void mockStore.txGets;
     expect(mockStore.data['some_collection']?.['doc-9']).toBeUndefined();
     expect(mockStore.data[COLLECTIONS.AUDIT_LOGS]).toBeUndefined();
   });

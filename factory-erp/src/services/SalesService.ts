@@ -166,11 +166,29 @@ export class SalesService {
         if (!data) throw new Error('Sales order not found');
         if (data.status !== 'pending') throw new Error('Only pending sales orders can be confirmed');
 
-        for (const item of preFetched) {
-          await InventoryTransactionService.reserveStock(
-            ctx, item.stockLevelId, item.productId,
-            item.quantity, item.productName,
-          );
+        // READ phase — every reserve reads its level before any write (real
+        // SDK rejects read-after-write; second iteration would read after
+        // first iteration's update).
+        const stockReads = await Promise.all(
+          preFetched.map(async (item) => ({
+            item,
+            snap: await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId)),
+          })),
+        );
+        for (const { item, snap: stockSnap } of stockReads) {
+          const stockData = stockSnap.data();
+          if (!stockData) throw new Error(`Stock level not found for reservation (product ${item.productName ?? item.productId})`);
+          const quantityNow = typeof stockData.quantity === 'number' ? stockData.quantity : 0;
+          const reservedNow = typeof stockData.reservedQuantity === 'number' ? stockData.reservedQuantity : 0;
+          const availableNow = typeof stockData.availableQuantity === 'number' ? stockData.availableQuantity : quantityNow - reservedNow;
+          if (availableNow < item.quantity) {
+            throw new Error(`Insufficient available stock for ${item.productName ?? item.productId}: have ${availableNow}, need ${item.quantity}`);
+          }
+          const reservedQuantity = reservedNow + item.quantity;
+          ctx.update(ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId), {
+            reservedQuantity,
+            availableQuantity: quantityNow - reservedQuantity,
+          });
         }
 
         ctx.update(ref, { status: 'approved', approvedBy: ctx.userId, updatedAt: serverTimestamp() });
@@ -220,9 +238,28 @@ export class SalesService {
           throw new Error('Cannot cancel a completed or already cancelled sales order');
         }
 
+        // READ phase for release (only when approved) — same read-before-write
+        // discipline as confirm: second release would read after first's update.
+        let stockReads: Array<{ item: typeof preFetched[number]; snap: Awaited<ReturnType<typeof ctx.get>> }> = [];
         if (data.status === 'approved' && order.warehouseId) {
-          for (const item of preFetched) {
-            await InventoryTransactionService.releaseStock(ctx, item.stockLevelId, item.quantity);
+          stockReads = await Promise.all(
+            preFetched.map(async (item) => ({
+              item,
+              snap: await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId)),
+            })),
+          );
+        }
+        if (data.status === 'approved' && order.warehouseId) {
+          for (const { item, snap: stockSnap } of stockReads) {
+            const stockData = stockSnap.data() as StockLevel | null;
+            if (!stockData) continue;
+            const quantityNow = stockData.quantity;
+            const reservedNow = stockData.reservedQuantity;
+            const reservedQuantity = Math.max(0, reservedNow - item.quantity);
+            ctx.update(ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId), {
+              reservedQuantity,
+              availableQuantity: quantityNow - reservedQuantity,
+            });
           }
         }
 

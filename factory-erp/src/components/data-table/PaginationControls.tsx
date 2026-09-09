@@ -20,8 +20,10 @@ export function PaginationControls({
   onPageSizeChange,
 }: PaginationControlsProps) {
   const hasTotal = totalItems >= 0;
-  const from = pageIndex * pageSize + 1;
-  const to = hasTotal ? Math.min((pageIndex + 1) * pageSize, totalItems) : (pageIndex + 1) * pageSize;
+  const safeCount = Math.max(pageCount, 1);
+  const displayCount = hasTotal && totalItems === 0 ? 1 : safeCount;
+  const from = totalItems === 0 ? 0 : pageIndex * pageSize + 1;
+  const to = totalItems === 0 ? 0 : hasTotal ? Math.min((pageIndex + 1) * pageSize, totalItems) : (pageIndex + 1) * pageSize;
 
   return (
     <div className="flex flex-col sm:flex-row items-center justify-between gap-4 px-2 py-4">
@@ -30,7 +32,7 @@ export function PaginationControls({
         <select
           value={pageSize}
           onChange={(e) => onPageSizeChange(Number(e.target.value))}
-          className="h-8 rounded-md border border-input bg-background px-2 py-1 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="h-9 rounded-md border border-input bg-background px-2 py-1 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {pageSizeOptions.map((size) => (
             <option key={size} value={size}>
@@ -48,7 +50,7 @@ export function PaginationControls({
           onClick={() => onPageChange(0)}
           disabled={pageIndex === 0}
           className={cn(
-            'inline-flex h-8 w-8 items-center justify-center rounded-md text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'inline-flex h-10 w-10 items-center justify-center rounded-md text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             pageIndex === 0
               ? 'cursor-not-allowed text-muted-foreground/50'
               : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
@@ -64,7 +66,7 @@ export function PaginationControls({
           onClick={() => onPageChange(pageIndex - 1)}
           disabled={pageIndex === 0}
           className={cn(
-            'inline-flex h-8 w-8 items-center justify-center rounded-md text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'inline-flex h-10 w-10 items-center justify-center rounded-md text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             pageIndex === 0
               ? 'cursor-not-allowed text-muted-foreground/50'
               : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
@@ -80,15 +82,15 @@ export function PaginationControls({
           الصفحة
           <strong className="text-foreground">{pageIndex + 1}</strong>
           من
-          <strong className="text-foreground">{pageCount}</strong>
+          <strong className="text-foreground">{displayCount}</strong>
         </span>
 
         <button
           onClick={() => onPageChange(pageIndex + 1)}
-          disabled={pageIndex >= pageCount - 1}
+          disabled={pageIndex >= displayCount - 1}
           className={cn(
-            'inline-flex h-8 w-8 items-center justify-center rounded-md text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            pageIndex >= pageCount - 1
+            'inline-flex h-10 w-10 items-center justify-center rounded-md text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            pageIndex >= displayCount - 1
               ? 'cursor-not-allowed text-muted-foreground/50'
               : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
           )}
@@ -99,11 +101,11 @@ export function PaginationControls({
           </svg>
         </button>
         <button
-          onClick={() => onPageChange(pageCount - 1)}
-          disabled={pageIndex >= pageCount - 1}
+          onClick={() => onPageChange(displayCount - 1)}
+          disabled={pageIndex >= displayCount - 1}
           className={cn(
-            'inline-flex h-8 w-8 items-center justify-center rounded-md text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            pageIndex >= pageCount - 1
+            'inline-flex h-10 w-10 items-center justify-center rounded-md text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            pageIndex >= displayCount - 1
               ? 'cursor-not-allowed text-muted-foreground/50'
               : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
           )}

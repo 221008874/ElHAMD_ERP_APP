@@ -15,6 +15,7 @@ export default function ProfilePage() {
     reset,
   } = useForm<ProfileFormData>({
     resolver: zodResolver(profileSchema),
+    mode: 'onTouched',
     values: {
       displayName: user?.displayName ?? '',
       phone: user?.phone ?? '',

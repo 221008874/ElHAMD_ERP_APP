@@ -110,8 +110,24 @@ export class ProcurementService {
     });
   }
 
-  async listGoodsReceipts(params: ListParams = {}): Promise<PaginatedResult<GoodsReceipt>> {
-    const constraints = [];
+  async listGoodsReceipts(params: ListParams & { search?: string } = {}): Promise<PaginatedResult<GoodsReceipt>> {
+    if (params.search?.trim()) {
+      const term = params.search.trim().toLowerCase();
+      const all = await this.goodsReceipts.getAll();
+      const filtered = all.filter((g) => {
+        if (params.status && g.status !== params.status) return false;
+        const hay = `${g.grNumber ?? ''} ${g.purchaseOrderId ?? ''}`.toLowerCase();
+        return hay.includes(term);
+      });
+      filtered.sort((a, b) => {
+        const ta = (a.createdAt as unknown as { seconds: number })?.seconds ?? 0;
+        const tb = (b.createdAt as unknown as { seconds: number })?.seconds ?? 0;
+        return tb - ta;
+      });
+      const pageSize = params.pageSize ?? 20;
+      return { data: filtered.slice(0, pageSize), hasMore: filtered.length > pageSize };
+    }
+    const constraints: import('firebase/firestore').QueryConstraint[] = [];
     if (params.status) {
       constraints.push(where('status', '==', params.status));
     }

@@ -200,7 +200,7 @@ export default function SalesOrdersPage() {
                           إلغاء
                         </button>
                       )}
-                      {canWrite && o.status !== 'cancelled' && (
+                      {canWrite && o.status === 'approved' && (
                         <button
                           onClick={() => {
                             setCreateDeliveryTarget(o);
@@ -229,7 +229,7 @@ export default function SalesOrdersPage() {
         title="إلغاء أمر البيع"
         description={cancelTarget ? `هل تريد إلغاء الطلب ${cancelTarget.soNumber}؟${cancelTarget.status === 'approved' ? ' سيتم تحرير المخزون المحجوز.' : ''}` : ''}
         variant="destructive"
-        confirmLabel="إلغاء"
+        confirmLabel="تأكيد الإلغاء"
         onConfirm={handleCancel}
         isLoading={cancelSalesOrder.isPending}
       />

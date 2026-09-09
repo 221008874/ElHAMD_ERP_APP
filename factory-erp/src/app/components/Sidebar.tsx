@@ -194,7 +194,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         <ThemeToggle className="ms-auto text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground" />
       </div>
 
-      <nav className="relative z-10 flex-1 space-y-1 overflow-y-auto p-4">
+      <nav aria-label="التنقل الرئيسي" className="relative z-10 flex-1 space-y-1 overflow-y-auto p-4">
         {visibleItems.map((item) => {
           if (item.children) {
             const isExpanded = expandedSections[item.to] ?? false;
@@ -202,8 +202,10 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               <div key={item.to}>
                 <button
                   onClick={() => toggleSection(item.to)}
+                  aria-expanded={isExpanded}
+                  aria-controls={`section-${item.to.replace(/\//g, '-')}`}
                   className={cn(
-                    'flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+                    'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors min-h-[44px]',
                     isExpanded
                       ? 'bg-sidebar-accent text-sidebar-accent-foreground'
                       : 'text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground',

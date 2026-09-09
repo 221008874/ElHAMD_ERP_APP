@@ -192,7 +192,6 @@ export default function PurchaseOrdersPage() {
         const row = info.row.original;
         const items: Array<{ label: string; onClick: () => void; variant?: 'default' | 'destructive'; disabled?: boolean }> = [];
         if (row.status === 'draft' && canWrite) {
-          items.push({ label: 'تعديل', onClick: () => {} /* edit */ });
           items.push({ label: 'موافقة', onClick: () => setApproveId(row.id), disabled: !canApprove });
           items.push({ label: 'إلغاء', onClick: () => setCancelId(row.id), variant: 'destructive' });
         }
@@ -200,7 +199,7 @@ export default function PurchaseOrdersPage() {
           items.push({ label: 'إرسال', onClick: () => setSendId(row.id) });
           items.push({ label: 'إلغاء', onClick: () => setCancelId(row.id), variant: 'destructive' });
         }
-        if (row.status === 'sent' && canWrite) {
+        if ((row.status === 'sent' || row.status === 'partially_received') && canWrite) {
           items.push({ label: 'إنشاء استلام', onClick: () => navigate(`/procurement/goods-receipts?purchaseOrderId=${row.id}`) });
         }
         if (items.length === 0) return <span className="text-xs text-muted-foreground">-</span>;

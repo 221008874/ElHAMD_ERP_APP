@@ -50,6 +50,7 @@ export default function StockAdjustmentsPage() {
     cursor: page > 0 ? pageCursors[page - 1] : undefined,
     pageSize,
     movementType: 'adjustment',
+    search: search || undefined,
   });
 
   const adjustMutation = useCreateAdjustment();

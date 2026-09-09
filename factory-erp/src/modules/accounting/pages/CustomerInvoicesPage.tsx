@@ -325,7 +325,7 @@ export default function CustomerInvoicesPage() {
         <TextAreaField label="ملاحظات" {...form.register('notes')} />
       </FormDialog>
 
-      <ConfirmDialog open={!!cancelId} onOpenChange={() => setCancelId(null)} title="إلغاء الفاتورة" description="سيتم إلغاء هذه الفاتورة." confirmLabel="إلغاء" variant="destructive" onConfirm={handleConfirmCancel} isLoading={cancelMutation.isPending} />
+      <ConfirmDialog open={!!cancelId} onOpenChange={() => setCancelId(null)} title="إلغاء الفاتورة" description="سيتم إلغاء هذه الفاتورة." confirmLabel="تأكيد الإلغاء" variant="destructive" onConfirm={handleConfirmCancel} isLoading={cancelMutation.isPending} />
 
       <DetailsDrawer open={!!detailsId} onOpenChange={() => setDetailsId(null)} title={detailsInv?.invoiceNumber ?? 'تفاصيل الفاتورة'} fields={detailsFields} />
     </EntityPageLayout>

@@ -30,7 +30,7 @@ export default function BomsPage() {
   const [statusFilter, setStatusFilter] = useState<string>('');
 
   const cursor = page > 0 ? pageCursors[page - 1] : undefined;
-  const { data: listData, isLoading, error, refetch } = useBomList({ cursor, pageSize, status: statusFilter || undefined });
+  const { data: listData, isLoading, error, refetch } = useBomList({ cursor, pageSize, status: statusFilter || undefined, search: search || undefined });
   const { data: productsData } = useProductList({ pageSize: 200 });
 
   const productOptions = (productsData?.data ?? []).map((p) => ({

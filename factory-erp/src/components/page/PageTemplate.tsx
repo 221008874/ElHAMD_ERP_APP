@@ -18,6 +18,7 @@ export interface ConfirmActionConfig {
   onConfirm: () => void;
   onClose: () => void;
   isLoading?: boolean;
+  children?: ReactNode;
 }
 
 interface PageTemplateProps<TData> {

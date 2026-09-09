@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar';
 import { NotificationBell } from '../components/NotificationBell';
@@ -11,6 +11,12 @@ export function AppLayout() {
   const { t } = useTranslation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && sidebarOpen) setSidebarOpen(false); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [sidebarOpen]);
+
   return (
     <ToastProvider>
       <div className="flex h-screen bg-background text-foreground">
@@ -22,18 +28,23 @@ export function AppLayout() {
           />
         )}
         <div
+          id="app-sidebar"
           className={`fixed inset-y-0 start-0 z-50 w-64 transform transition-transform duration-200 md:static md:z-auto md:translate-x-0 ${
-            sidebarOpen ? 'translate-x-0' : 'translate-x-full md:translate-x-0'
+            sidebarOpen ? 'translate-x-0' : 'translate-x-full md:translate-x-0 rtl:-translate-x-full'
           }`}
+          aria-hidden={!sidebarOpen && typeof window !== 'undefined' && window.innerWidth < 768 ? true : undefined}
+          inert={sidebarOpen ? undefined : (typeof window !== 'undefined' && window.innerWidth < 768 ? '' as unknown as boolean : undefined)}
         >
           <Sidebar onNavigate={() => setSidebarOpen(false)} />
         </div>
-        <main className="relative flex flex-1 flex-col overflow-hidden">
+        <main className="relative flex flex-1 flex-col overflow-hidden" inert={sidebarOpen ? '' as unknown as boolean : undefined}>
           <header className="flex h-14 shrink-0 items-center gap-3 border-b px-4 md:hidden">
             <button
               onClick={() => setSidebarOpen(true)}
               aria-label="فتح القائمة"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent"
+              aria-expanded={sidebarOpen}
+              aria-controls="app-sidebar"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent"
             >
               <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <line x1="4" x2="20" y1="6" y2="6" />
@@ -42,7 +53,10 @@ export function AppLayout() {
               </svg>
             </button>
             <span className="text-lg font-semibold tracking-tight">{t('appName')}</span>
-            <ThemeToggle className="ms-auto text-muted-foreground hover:bg-accent hover:text-accent-foreground" />
+            <div className="ms-auto flex items-center gap-2">
+              <NotificationBell />
+              <ThemeToggle className="ms-auto text-muted-foreground hover:bg-accent hover:text-accent-foreground md:ms-0" />
+            </div>
           </header>
           <header className="hidden h-14 shrink-0 items-center gap-3 border-b px-4 md:flex">
             <span className="text-lg font-semibold tracking-tight">{t('appName')}</span>

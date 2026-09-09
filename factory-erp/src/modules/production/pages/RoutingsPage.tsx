@@ -112,9 +112,14 @@ export default function RoutingsPage() {
     }
   };
 
+  const prodMap = useMemo(() => {
+    const m: Record<string, string> = {};
+    (productsData?.data ?? []).forEach((p) => { m[p.id] = p.name; });
+    return m;
+  }, [productsData]);
   const columns = useMemo<ColumnDef<ProductionRouting>[]>(() => [
     { accessorKey: 'name', header: 'الاسم' },
-    { accessorKey: 'productId', header: 'المنتج' },
+    { accessorKey: 'productId', header: 'المنتج', cell: ({ row }) => prodMap[row.original.productId] ?? row.original.productId.slice(0, 8) },
     { accessorKey: 'version', header: 'الإصدار' },
     {
       id: 'steps', header: 'الخطوات',
@@ -125,7 +130,7 @@ export default function RoutingsPage() {
       cell: ({ row }) => `${row.original.totalSetupTime + row.original.totalRunTime} دقيقة`,
     },
     { accessorKey: 'status', header: 'الحالة', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
-  ], []);
+  ], [prodMap]);
 
   const table = useReactTable({
     data: listData?.data ?? [],

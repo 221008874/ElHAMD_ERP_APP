@@ -112,12 +112,14 @@ export default function StockMovementsPage() {
     form.reset();
   }, [form, user, createMutation]);
 
-  const columns = useMemo<ColumnDef<StockMovement>[]>(() => [
+  const columns = useMemo<ColumnDef<StockMovement>[]>(() => {
+    const typeLabels: Record<string, string> = { adjustment: 'تعديل', transfer_in: 'وارد تحويل', transfer_out: 'صادر تحويل', receipt: 'استلام', issue: 'صرف', initial: 'افتتاحي' };
+    return [
     {
       id: 'movementType',
       header: 'النوع',
       cell: ({ row }) => (
-        <span className="capitalize">{row.original.movementType.replace(/_/g, ' ')}</span>
+        <span>{typeLabels[row.original.movementType] ?? row.original.movementType}</span>
       ),
     },
     {
@@ -166,7 +168,8 @@ export default function StockMovementsPage() {
       },
     },
     { accessorKey: 'createdBy', header: 'بواسطة' },
-  ], [productName, warehouseName]);
+    ];
+  }, [productName, warehouseName]);
 
   const table = useReactTable({
     data: listData?.data ?? [],

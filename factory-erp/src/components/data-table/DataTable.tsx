@@ -1,6 +1,6 @@
 import { flexRender, type Table as TanStackTable } from '@tanstack/react-table';
 import { cn } from '../../lib/utils';
-import { LoadingState } from '../feedback/LoadingState';
+import { TableSkeleton } from '../feedback/Skeleton';
 import { EmptyState } from '../feedback/EmptyState';
 
 interface DataTableProps<TData> {
@@ -19,7 +19,8 @@ export function DataTable<TData>({
   onRefresh,
 }: DataTableProps<TData>) {
   if (isLoading) {
-    return <LoadingState />;
+    const cols = table.getAllColumns().length || 4;
+    return <TableSkeleton rows={5} cols={cols} />;
   }
 
   if (error) {
@@ -76,7 +77,6 @@ export function DataTable<TData>({
           </svg>
         }
         title={emptyMessage}
-        description="حاول تعديل معايير البحث أو التصفية."
       />
     );
   }
@@ -84,18 +84,26 @@ export function DataTable<TData>({
   return (
     <div className="rounded-xl border bg-card shadow-sm">
       <div className="overflow-x-auto">
-        <table className="w-full caption-bottom text-sm">
+        <table className="w-full caption-bottom text-sm" aria-label={emptyMessage}>
           <thead>
             {table.getHeaderGroups().map((headerGroup) => (
               <tr key={headerGroup.id} className="border-b bg-muted/50 transition-colors">
                 {headerGroup.headers.map((header) => {
                   const canSort = header.column.getCanSort();
+                  const sorted = header.column.getIsSorted();
+                  const metaClass = (header.column.columnDef.meta as Record<string, unknown> | undefined)?.className as string | undefined;
                   return (
                     <th
                       key={header.id}
+                      scope="col"
+                      aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : canSort ? 'none' : undefined}
+                      tabIndex={canSort ? 0 : undefined}
+                      role={canSort ? 'button' : undefined}
+                      onKeyDown={canSort ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); header.column.getToggleSortingHandler()?.(e as unknown as React.MouseEvent<unknown>); } } : undefined}
                       className={cn(
                         'h-12 px-4 text-start align-middle font-semibold text-muted-foreground',
-                        canSort && 'cursor-pointer select-none hover:text-primary',
+                        canSort && 'cursor-pointer select-none hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        metaClass,
                       )}
                       onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
                     >
@@ -129,11 +137,14 @@ export function DataTable<TData>({
                 key={row.id}
                 className="border-b transition-colors hover:bg-primary/5 data-[state=selected]:bg-muted last:border-b-0"
               >
-                {row.getVisibleCells().map((cell) => (
-                  <td key={cell.id} className="p-4 align-middle">
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                  </td>
-                ))}
+                {row.getVisibleCells().map((cell) => {
+                  const metaClass = (cell.column.columnDef.meta as Record<string, unknown> | undefined)?.className as string | undefined;
+                  return (
+                    <td key={cell.id} className={cn('p-4 align-middle', metaClass)}>
+                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    </td>
+                  );
+                })}
               </tr>
             ))}
           </tbody>

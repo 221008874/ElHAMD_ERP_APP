@@ -32,7 +32,7 @@ export default function GoodsReceiptsPage() {
   const [statusFilter, setStatusFilter] = useState<string>('');
 
   const cursor = page > 0 ? pageCursors[page - 1] : undefined;
-  const { data: listData, isLoading, error, refetch } = useGoodsReceiptList({ cursor, pageSize: 20, status: statusFilter || undefined });
+  const { data: listData, isLoading, error, refetch } = useGoodsReceiptList({ cursor, pageSize: 20, status: statusFilter || undefined, search: search || undefined });
   const { data: poData } = usePurchaseOrderList({ pageSize: 200 });
   const { data: warehousesData } = useWarehouseList({ pageSize: 200 });
   const { data: productsData } = useProductList({ pageSize: 500 });
@@ -187,14 +187,24 @@ export default function GoodsReceiptsPage() {
 
   const pageCount = listData?.hasMore ? -1 : 1;
 
+  const poMap = useMemo(() => {
+    const m: Record<string, string> = {};
+    (poData?.data ?? []).forEach((p) => { m[p.id] = p.poNumber; });
+    return m;
+  }, [poData]);
+  const whMap2 = useMemo(() => {
+    const m: Record<string, string> = {};
+    (warehousesData?.data ?? []).forEach((w) => { m[w.id] = w.name; });
+    return m;
+  }, [warehousesData]);
   const detailsFields = detailsData ? [
     { label: 'رقم الاستلام', value: detailsData.grNumber },
-    { label: 'رقم أمر الشراء', value: detailsData.purchaseOrderId },
-    { label: 'المستودع', value: detailsData.warehouseId },
+    { label: 'رقم أمر الشراء', value: poMap[detailsData.purchaseOrderId] ?? detailsData.purchaseOrderId.slice(0, 8) },
+    { label: 'المستودع', value: whMap2[detailsData.warehouseId] ?? detailsData.warehouseId.slice(0, 8) },
     { label: 'الحالة', value: detailsData.status },
     { label: 'تم الاستلام بواسطة', value: detailsData.receivedBy },
     { label: 'العناصر', value: `${detailsData.items?.length ?? 0} عنصر` },
-    { label: 'ملاحظات', value: detailsData.notes },
+    { label: 'ملاحظات', value: detailsData.notes || '—' },
   ] : [];
 
   return (

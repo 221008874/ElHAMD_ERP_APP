@@ -37,7 +37,17 @@ export function AsOfDatePicker({ value, onChange }: { value: Date; onChange: (d:
 }
 
 export function ExportCsvButton({ canExport, onExport }: { canExport: boolean; onExport: () => void }) {
-  if (!canExport) return null;
+  if (!canExport) {
+    return (
+      <button
+        disabled
+        title="التصدير يتطلب صلاحية reports:export"
+        className="rounded-md border bg-card px-3 py-1.5 text-sm font-medium opacity-50 cursor-not-allowed"
+      >
+        تصدير CSV
+      </button>
+    );
+  }
   return (
     <button
       onClick={onExport}

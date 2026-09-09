@@ -43,7 +43,21 @@ export class RoutingService extends BaseService<ProductionRouting> {
     await this.update(id, updateData);
   }
 
-  async listRoutings(params: ProductionRoutingListParams = {}): Promise<PaginatedResult<ProductionRouting>> {
+  async listRoutings(params: ProductionRoutingListParams & { search?: string } = {}): Promise<PaginatedResult<ProductionRouting>> {
+    if (params.search?.trim()) {
+      const term = params.search.trim().toLowerCase();
+      const all = await this.query({
+        constraints: [
+          ...(params.productId ? [where('productId', '==', params.productId)] : []),
+          ...(params.status ? [where('status', '==', params.status)] : []),
+        ],
+        orderByField: 'createdAt',
+        orderDirection: 'desc',
+      });
+      const filtered = all.filter((r) => `${r.name ?? ''}`.toLowerCase().includes(term));
+      const limit = params.limit ?? 50;
+      return { data: filtered.slice(0, limit), hasMore: filtered.length > limit };
+    }
     const constraints: QueryConstraint[] = [];
     if (params.productId) constraints.push(where('productId', '==', params.productId));
     if (params.status) constraints.push(where('status', '==', params.status));

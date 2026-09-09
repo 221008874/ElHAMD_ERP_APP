@@ -127,8 +127,9 @@ export default function SuppliersPage() {
     { accessorKey: 'code', header: 'الكود', enableSorting: true },
     { accessorKey: 'name', header: 'الاسم', enableSorting: true },
     { accessorKey: 'contactPerson', header: 'جهة الاتصال' },
-    { accessorKey: 'email', header: 'البريد الإلكتروني' },
-    { accessorKey: 'phone', header: 'الهاتف' },
+    { accessorKey: 'email', header: 'البريد الإلكتروني', meta: { className: 'hidden lg:table-cell' } as unknown as Record<string, unknown>,
+      cell: (info) => <span className="hidden lg:inline truncate max-w-[160px]" title={info.getValue() as string}>{info.getValue() as string}</span> },
+    { accessorKey: 'phone', header: 'الهاتف', meta: { className: 'hidden md:table-cell' } as unknown as Record<string, unknown> },
     {
       id: 'status',
       header: 'الحالة',
