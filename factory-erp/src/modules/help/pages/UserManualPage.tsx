@@ -188,9 +188,9 @@ export default function UserManualPage() {
       <div className="mb-6 rounded-xl border bg-primary/5 bg-card p-4 shadow-sm">
         <div className="flex items-center gap-2 mb-3">
           <span className="text-lg">💡</span>
-          <h3 className="font-semibold text-sm text-primary">
+          <h2 className="font-semibold text-sm text-primary">
             {isRtl ? 'كيف تستخدم هذا الدليل' : 'How to use this manual'}
-          </h3>
+          </h2>
         </div>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {legendItems.map((item, i) => (
@@ -210,12 +210,12 @@ export default function UserManualPage() {
         <aside className="lg:sticky lg:top-4 lg:max-h-[calc(100vh-8rem)] lg:overflow-y-auto order-2 lg:order-1">
           <div className="rounded-xl border bg-card p-4 shadow-sm">
             <div className="flex items-center justify-between mb-3">
-              <h3 className="font-semibold text-sm flex items-center gap-2">
-                <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <h2 className="font-semibold text-sm flex items-center gap-2">
+                <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 002-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
                 </svg>
                 {isRtl ? 'فهرس الدليل' : 'Table of Contents'}
-              </h3>
+              </h2>
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-primary/10 text-primary">
                 {isRtl ? 'اضغط للانتقال' : 'Click to jump'}
               </span>
@@ -416,7 +416,7 @@ export default function UserManualPage() {
       <div className="mt-8 rounded-xl border bg-muted/30 p-4">
         <div className="flex items-center gap-2 mb-3">
           <span className="text-lg">⌨️</span>
-          <h4 className="font-semibold text-sm">{isRtl ? 'اختصارات لوحة المفاتيح' : 'Keyboard Shortcuts'}</h4>
+          <h2 className="font-semibold text-sm">{isRtl ? 'اختصارات لوحة المفاتيح' : 'Keyboard Shortcuts'}</h2>
         </div>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 text-xs">
           <div className="flex items-center gap-2 p-2 rounded bg-background border">

@@ -127,7 +127,7 @@ function OverviewTab({ kpis, isLoading }: { kpis: ReturnType<typeof useFactoryKp
     <div className="space-y-6">
       {sections.map((section) => (
         <div key={section.title}>
-          <h3 className="mb-3 text-lg font-semibold">{section.title}</h3>
+          <h2 className="mb-3 text-lg font-semibold">{section.title}</h2>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {section.items.map((item) => (
               <div key={item.label} className="rounded-lg border bg-card p-3">
@@ -158,7 +158,7 @@ function StockTab({ canExport }: { canExport: boolean }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h3 className="font-semibold">مستويات المخزون ({levels.length})</h3>
+        <h2 className="font-semibold">مستويات المخزون ({levels.length})</h2>
         <ExportCsvButton
           canExport={canExport}
           onExport={() =>
@@ -234,7 +234,7 @@ function ProductionTab({ canExport }: { canExport: boolean }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h3 className="font-semibold">أوامر الإنتاج ({orders.length})</h3>
+        <h2 className="font-semibold">أوامر الإنتاج ({orders.length})</h2>
         <ExportCsvButton
           canExport={canExport}
           onExport={() =>
@@ -336,7 +336,7 @@ function QualityTab({ canExport }: { canExport: boolean }) {
     <div className="space-y-6">
       <div>
         <div className="flex items-center justify-between mb-3">
-          <h3 className="font-semibold">الفحوصات ({inspections.length})</h3>
+          <h2 className="font-semibold">الفحوصات ({inspections.length})</h2>
           <ExportCsvButton
             canExport={canExport}
             onExport={() =>
@@ -392,7 +392,7 @@ function QualityTab({ canExport }: { canExport: boolean }) {
 
       <div>
         <div className="flex items-center justify-between mb-3">
-          <h3 className="font-semibold">NCRs ({ncrs.length})</h3>
+          <h2 className="font-semibold">NCRs ({ncrs.length})</h2>
           <ExportCsvButton
             canExport={canExport}
             onExport={() =>
@@ -466,7 +466,7 @@ function ProcurementTab({ canExport }: { canExport: boolean }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h3 className="font-semibold">أوامر الشراء ({purchaseOrders.length})</h3>
+        <h2 className="font-semibold">أوامر الشراء ({purchaseOrders.length})</h2>
         <ExportCsvButton
           canExport={canExport}
           onExport={() =>

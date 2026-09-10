@@ -62,7 +62,7 @@ export function ReportSection({ title, lines, total, totalLabel, fmt }: { title:
   if (!lines || lines.length === 0) return null;
   return (
     <div>
-      <h4 className="mb-2 font-medium text-muted-foreground">{title}</h4>
+      <h3 className="mb-2 font-medium text-muted-foreground">{title}</h3>
       <div className="space-y-1">
         {lines.map((l) => (
           <div key={l.accountCode} className="flex items-center justify-between text-sm">
@@ -92,7 +92,7 @@ export function CashFlowSection({ title, inflows, totalInflow, outflows, totalOu
 }) {
   return (
     <div>
-      <h4 className="mb-2 font-medium">{title}</h4>
+      <h3 className="mb-2 font-medium">{title}</h3>
       {inflows.length > 0 && (
         <div className="space-y-1 mb-2">
           {inflows.map((l) => (
@@ -148,7 +148,7 @@ export function GeneralLedgerTab({ canExport }: { canExport: boolean }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h3 className="font-semibold">دفتر الأستاذ العام ({filtered.length} قيد)</h3>
+        <h2 className="font-semibold">دفتر الأستاذ العام ({filtered.length} قيد)</h2>
         <div className="flex flex-wrap items-center gap-3">
           <select value={selectedAccountId} onChange={(e) => setSelectedAccountId(e.target.value)}
             className="rounded-md border bg-background px-2 py-1 text-sm">
@@ -243,7 +243,7 @@ export function TrialBalanceTab({ canExport }: { canExport: boolean }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h3 className="font-semibold">ميزان المراجعة ({data?.rows.length ?? 0} حساب)</h3>
+        <h2 className="font-semibold">ميزان المراجعة ({data?.rows.length ?? 0} حساب)</h2>
         <div className="flex flex-wrap items-center gap-3">
           <DateRangePicker from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} />
           <ExportCsvButton canExport={canExport} onExport={() => data && exportToCsv(
@@ -307,7 +307,7 @@ export function IncomeStatementTab({ canExport }: { canExport: boolean }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h3 className="font-semibold">قائمة الدخل</h3>
+        <h2 className="font-semibold">قائمة الدخل</h2>
         <div className="flex flex-wrap items-center gap-3">
           <DateRangePicker from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} />
           <ExportCsvButton canExport={canExport} onExport={() => data && exportToCsv(
@@ -355,7 +355,7 @@ export function BalanceSheetTab({ canExport }: { canExport: boolean }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h3 className="font-semibold">الميزانية العمومية</h3>
+        <h2 className="font-semibold">الميزانية العمومية</h2>
         <div className="flex flex-wrap items-center gap-3">
           <AsOfDatePicker value={asOfDate} onChange={setAsOfDate} />
           <ExportCsvButton canExport={canExport} onExport={() => data && exportToCsv(
@@ -373,7 +373,7 @@ export function BalanceSheetTab({ canExport }: { canExport: boolean }) {
       </div>
       <div className="grid gap-4 md:grid-cols-2">
         <div className="rounded-lg border bg-card p-4">
-          <h4 className="mb-3 font-semibold">الأصول</h4>
+          <h3 className="mb-3 font-semibold">الأصول</h3>
           <ReportSection title="الأصول المتداولة" lines={data?.currentAssets ?? []} total={data?.totalCurrentAssets} totalLabel="إجمالي الأصول المتداولة" fmt={fmt} />
           <ReportSection title="الأصول غير المتداولة" lines={data?.nonCurrentAssets ?? []} total={data?.totalNonCurrentAssets} totalLabel="إجمالي الأصول غير المتداولة" fmt={fmt} />
           <div className="mt-3 flex items-center justify-between border-t-2 pt-2 text-lg font-bold">
@@ -383,7 +383,7 @@ export function BalanceSheetTab({ canExport }: { canExport: boolean }) {
         </div>
         <div className="space-y-4">
           <div className="rounded-lg border bg-card p-4">
-            <h4 className="mb-3 font-semibold">الخصوم</h4>
+            <h3 className="mb-3 font-semibold">الخصوم</h3>
             <ReportSection title="الخصوم المتداولة" lines={data?.currentLiabilities ?? []} total={data?.totalCurrentLiabilities} totalLabel="إجمالي المتداولة" fmt={fmt} />
             <ReportSection title="الخصوم غير المتداولة" lines={data?.nonCurrentLiabilities ?? []} total={data?.totalNonCurrentLiabilities} totalLabel="إجمالي غير المتداولة" fmt={fmt} />
             <div className="mt-3 flex items-center justify-between border-t-2 pt-2 text-sm font-bold">
@@ -412,7 +412,7 @@ export function CashFlowTab({ canExport }: { canExport: boolean }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h3 className="font-semibold">قائمة التدفقات النقدية</h3>
+        <h2 className="font-semibold">قائمة التدفقات النقدية</h2>
         <div className="flex flex-wrap items-center gap-3">
           <DateRangePicker from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} />
           <ExportCsvButton canExport={canExport} onExport={() => data && exportToCsv(
@@ -451,7 +451,7 @@ export function ArAgingTab({ canExport }: { canExport: boolean }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h3 className="font-semibold">أعمار الذمم المدينة ({data?.length ?? 0} عميل)</h3>
+        <h2 className="font-semibold">أعمار الذمم المدينة ({data?.length ?? 0} عميل)</h2>
         <div className="flex flex-wrap items-center gap-3">
           <AsOfDatePicker value={asOfDate} onChange={setAsOfDate} />
           <ExportCsvButton canExport={canExport} onExport={() => data && exportToCsv(
@@ -514,7 +514,7 @@ export function ApAgingTab({ canExport }: { canExport: boolean }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h3 className="font-semibold">أعمار الذمم الدائنة ({data?.length ?? 0} مورد)</h3>
+        <h2 className="font-semibold">أعمار الذمم الدائنة ({data?.length ?? 0} مورد)</h2>
         <div className="flex flex-wrap items-center gap-3">
           <AsOfDatePicker value={asOfDate} onChange={setAsOfDate} />
           <ExportCsvButton canExport={canExport} onExport={() => data && exportToCsv(
@@ -576,7 +576,7 @@ export function InventoryValuationTab({ canExport }: { canExport: boolean }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h3 className="font-semibold">تقييم المخزون ({data?.length ?? 0} حساب)</h3>
+        <h2 className="font-semibold">تقييم المخزون ({data?.length ?? 0} حساب)</h2>
         <ExportCsvButton canExport={canExport} onExport={() => data && exportToCsv(
           data.map((r) => ({ accountCode: r.accountCode, accountName: r.accountName, totalValue: r.totalValue })),
           [{ key: 'accountCode', label: 'رقم الحساب' }, { key: 'accountName', label: 'الحساب' }, { key: 'totalValue', label: 'القيمة' }],
