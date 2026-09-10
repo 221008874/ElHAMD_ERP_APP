@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useId, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { StatusBadge } from '../data-display/StatusBadge';
 
@@ -15,6 +15,8 @@ interface DetailsDrawerProps {
 }
 
 export function DetailsDrawer({ open, onOpenChange, title, fields }: DetailsDrawerProps) {
+  const uid = useId();
+  const titleId = `drawer-title-${uid}`;
   useEffect(() => {
     if (!open) return;
     const handleEscape = (e: KeyboardEvent) => {
@@ -28,20 +30,21 @@ export function DetailsDrawer({ open, onOpenChange, title, fields }: DetailsDraw
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={() => onOpenChange(false)} />
+      <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={() => onOpenChange(false)} aria-hidden="true" />
       <div
         role="dialog"
         aria-modal="true"
+        aria-labelledby={titleId}
         className="relative z-50 flex h-full max-h-[85dvh] w-full max-w-md flex-col border-l bg-card shadow-xl"
       >
         <div className="flex h-14 shrink-0 items-center justify-between border-b px-6">
-          <h2 className="text-lg font-semibold">{title}</h2>
+          <h2 id={titleId} className="text-lg font-semibold">{title}</h2>
           <button
             onClick={() => onOpenChange(false)}
             className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label="إغلاق"
           >
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
             </svg>
