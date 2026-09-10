@@ -35,8 +35,10 @@ export function AppLayout() {
         )}
         <div
           id="app-sidebar"
-          className={`fixed inset-y-0 start-0 z-50 w-64 transform transition-transform duration-200 md:static md:z-auto md:translate-x-0 ${
-            sidebarOpen ? 'translate-x-0' : 'translate-x-full md:translate-x-0 rtl:-translate-x-full'
+          className={`fixed inset-y-0 start-0 z-50 w-64 transform transition-transform duration-200 md:static md:z-auto ${
+            sidebarOpen
+              ? 'translate-x-0'
+              : '-translate-x-full rtl:translate-x-full md:translate-x-0 md:rtl:translate-x-0'
           }`}
           aria-hidden={!sidebarOpen && typeof window !== 'undefined' && window.innerWidth < 768 ? true : undefined}
           inert={sidebarOpen ? undefined : (typeof window !== 'undefined' && window.innerWidth < 768 ? '' as unknown as boolean : undefined)}
