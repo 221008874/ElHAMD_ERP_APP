@@ -4555,8 +4555,8 @@ async function m_flow_quality() {
     await goto('/quality/inspections');
     if (!(await clickIfExists('فحص جديد'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('فحص جودة جديد');
-    await pickSelect(d, 'نوع الفحص', 'وارد');
-    await pickSelect(d, 'مرجع الفحص', 'استلام شراء');
+    const refPick = await pickAndVerify(d, 'مرجع الفحص', 'استلام شراء');
+    if (!refPick.ok) return status('FAIL', 'reference pick failed: ' + refPick.detail);
     await fillField(d, 'معرف المرجع', F.grId);
     await fillField(d, 'كود المنتج', flowRMCode);
     await fillField(d, 'اسم المنتج', flowRM);
@@ -4668,7 +4668,8 @@ async function m_flow_quality() {
     await goto('/quality/inspections');
     if (!(await clickIfExists('فحص جديد'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('فحص جودة جديد');
-    await pickSelect(d, 'مرجع الفحص', 'دفعة مخزون');
+    const refPick = await pickAndVerify(d, 'مرجع الفحص', 'دفعة مخزون');
+    if (!refPick.ok) return status('FAIL', 'reference pick failed: ' + refPick.detail);
     await fillField(d, 'معرف المرجع', F.lotId);
     await fillField(d, 'كود المنتج', flowRMCode);
     await fillField(d, 'اسم المنتج', flowRM);
@@ -4684,9 +4685,15 @@ async function m_flow_quality() {
     const row = await searchByName('بحث في الفحوصات...', `${TAG}Q-LOT`);
     // waitForRowAction clicks on success (result buttons act directly, no
     // confirm dialog) — so a successful wait IS the click; no dialogButton.
+    // Poll REST first: the start write can lag the click under load.
     if (await row.getByRole('button', { name: 'بدء', exact: true }).count()) {
       if (!(await waitForRowAction(row, 'بدء', { timeout: 8000 }))) return status('FAIL', 'start action absent');
-      await sleep(800);
+      const started = await pollRest(async () => {
+        const all = await firestoreDocsBy('quality_inspections', 'referenceId', F.lotId);
+        const hit = all.find((i) => i.status === 'in_progress');
+        return hit || null;
+      }, { timeout: 15000 });
+      if (!started) return status('FAIL', 'start did not land (still scheduled)');
     }
     const row2 = await searchByName('بحث في الفحوصات...', `${TAG}Q-LOT`);
     if (!(await waitForRowAction(row2, 'راسب', { timeout: 8000 }))) return status('FAIL', 'fail action absent (not in progress?)');
