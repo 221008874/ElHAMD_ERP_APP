@@ -11,6 +11,7 @@ import {
   useCancelCustomerInvoice,
   useCustomers,
 } from '../hooks/useCustomerInvoices';
+import { useSalesDeliveries } from '../../../modules/sales/hooks/useSales';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
@@ -93,6 +94,7 @@ export default function CustomerInvoicesPage() {
     status: statusFilter || undefined,
   });
   const { data: customers } = useCustomers();
+  const { data: deliveries } = useSalesDeliveries();
   const createMutation = useCreateCustomerInvoice();
   const postMutation = usePostCustomerInvoice();
   const cancelMutation = useCancelCustomerInvoice();
@@ -105,6 +107,41 @@ export default function CustomerInvoicesPage() {
   const customerOptions = useMemo(() =>
     customers?.map(c => ({ value: c.id, label: `${c.code} — ${c.name}` })) ?? [],
   [customers]);
+
+  const watchedCustomerId = form.watch('customerId');
+  const deliveryOptions = useMemo(() => {
+    const mine = (deliveries ?? []).filter(d =>
+      d.status === 'completed' && (!watchedCustomerId || d.customerId === watchedCustomerId),
+    );
+    return [
+      { value: '', label: 'بدون توصيلة' },
+      ...mine.map(d => ({ value: d.id, label: `${d.deliveryNumber}` })),
+    ];
+  }, [deliveries, watchedCustomerId]);
+
+  // Picking a delivery links it (deliveryId/salesOrderId for the
+  // duplicate-invoice guard + postedEntryId lookup) and copies its lines so
+  // the invoice can't diverge from the posted delivery JE.
+  const handleDeliveryPick = useCallback((deliveryId: string) => {
+    if (!deliveryId) {
+      form.setValue('deliveryId', '');
+      form.setValue('salesOrderId', '');
+      return;
+    }
+    const del = (deliveries ?? []).find(d => d.id === deliveryId);
+    if (!del) return;
+    form.setValue('deliveryId', del.id);
+    form.setValue('salesOrderId', del.salesOrderId);
+    form.setValue('lines', del.items.map(l => ({
+      productId: l.productId,
+      productCode: l.productCode,
+      productName: l.productName,
+      unit: l.unit,
+      quantity: l.quantity,
+      unitPrice: l.unitPrice,
+      totalPrice: l.totalPrice,
+    })));
+  }, [deliveries, form]);
 
   const openCreate = useCallback(() => {
     setEditingId(null);
@@ -303,6 +340,7 @@ export default function CustomerInvoicesPage() {
       <FormDialog open={formOpen} onOpenChange={open => { setFormOpen(open); if (!open) { setEditingId(null); setFormError(null); } }} title={editingId ? 'تعديل فاتورة' : 'إضافة فاتورة عملاء'} onSave={handleSave} isLoading={mutationLoading} error={formError} size="lg">
         <div className="grid gap-4 sm:grid-cols-2">
           <SelectField label="العميل" options={customerOptions} value={form.watch('customerId')} onChange={e => form.setValue('customerId', e.target.value)} placeholder="اختر العميل" />
+          <SelectField label="التوصيلة" options={deliveryOptions} value={form.watch('deliveryId')} onChange={e => handleDeliveryPick(e.target.value)} placeholder="اختياري — بدون توصيلة" />
           <TextField label="شروط الدفع" {...form.register('paymentTerms')} placeholder="Net 30" />
           <TextField label="تاريخ الفاتورة" type="date" {...form.register('invoiceDate')} />
           <TextField label="تاريخ الاستحقاق" type="date" {...form.register('dueDate')} />
