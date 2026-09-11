@@ -3405,16 +3405,20 @@ async function m_negative() {
       if (await box.count()) await box.first().fill(negTrNotesD);
       const arow = page.locator('tbody tr').first();
       await arow.waitFor({ state: 'visible', timeout: 9000 }).catch(() => {});
-      if (!(await arow.count())) return false;
-      if (!(await waitForRowAction(arow, 'موافقة'))) return false;
+      if (!(await arow.count())) return 'no-row';
+      if (!(await waitForRowAction(arow, 'موافقة'))) return 'no-approve-action';
       await sleep(300);
       await dialogButton('موافقة');
       await sleep(1500);
+      const t = await toastText();
+      const dtxt = await openDialogText();
+      if (/خطأ|Error|فشل/.test(t)) return 'rejected: ' + t.slice(0, 80);
+      if (dtxt) return 'dialog-open: ' + dtxt;
       return true;
     });
-    if (!approved) {
+    if (approved !== true) {
       const dtxt = await openDialogText();
-      return status('FAIL', 'setup approve failed' + (dtxt ? ' | create dialog still open: ' + dtxt : ' (transfer saved, approve missed)'));
+      return status('FAIL', `setup approve failed (${approved})` + (dtxt ? ' | create dialog still open: ' + dtxt : ' (transfer saved, approve missed)'));
     }
     // Positive: the approved transfer must offer إكمال (proves approval landed).
     await goto('/inventory/transfers');
@@ -4267,9 +4271,13 @@ async function m_flow_assets() {
     if (!run) return status('FAIL', 'run not created');
     F.depId = run.id;
     if (!(Number(run.totalAmount) > 0)) return status('FAIL', 'run has zero lines');
+    const runNo = run.runNumber;
     const assetBefore = F.assetId ? await firestoreDocById('assets', F.assetId) : null;
-    const card = page.locator('div.space-y-3 > div.rounded-lg').first();
+    // Target OUR run's card by its server number — first-card is blind when
+    // stale drafts from other runs exist.
+    const card = page.locator('div.space-y-3 > div.rounded-lg').filter({ hasText: String(runNo) }).first();
     await card.waitFor({ state: 'visible', timeout: 9000 }).catch(() => {});
+    if (!(await card.count())) return status('FAIL', `own run card not listed (${runNo})`);
     if (!(await card.getByRole('button', { name: 'ترحيل', exact: true }).count())) {
       return status('SKIP', 'post absent');
     }
@@ -4284,7 +4292,7 @@ async function m_flow_assets() {
       return status('FAIL', `status=${posted.status} toast=${t.slice(0, 60)} page=${perr.slice(0, 60)}`);
     }
     F.depJe = posted.journalEntryId;
-    const card2 = page.locator('div.space-y-3 > div.rounded-lg').first();
+    const card2 = page.locator('div.space-y-3 > div.rounded-lg').filter({ hasText: String(runNo) }).first();
     if (!(await card2.getByRole('button', { name: 'عكس', exact: true }).count())) {
       return status('PASS', 'posted (reverse absent)');
     }
