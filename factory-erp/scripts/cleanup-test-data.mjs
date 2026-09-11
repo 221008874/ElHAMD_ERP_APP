@@ -67,9 +67,9 @@ const and = (filters) => ({ compositeFilter: { op: 'AND', filters } });
 
 // Prefix scan on ONE field for both TAG families. Single-field range: no
 // composite index needed. Paginates past 500 with offset.
-async function prefixDocs(coll, field) {
+async function prefixDocs(coll, field, prefixes = ['IT', 'UT']) {
   const out = new Map();
-  for (const p of ['IT', 'UT']) {
+  for (const p of prefixes) {
     let offset = 0;
     for (;;) {
       const docs = await runStructured({
@@ -165,6 +165,23 @@ for (const [coll, field] of PREFIX_PLAN) {
   add(coll, docs);
   console.log(`${coll}.${field} IT*/UT*: ${docs.size}`);
 }
+// NCR/CAPA titles are TAG-led in module suites (e.g. 'UT0913 NCR'); their
+// lotNumber/refs may be empty, so match titles too.
+for (const coll of ['ncrs', 'capas']) {
+  const docs = await prefixDocs(coll, 'title');
+  const before = byColl.get(coll)?.size || 0;
+  add(coll, docs);
+  console.log(`${coll}.title IT*/UT*: ${docs.size} (new ${(byColl.get(coll)?.size || 0) - before})`);
+}
+// MRP plans from the pre-fix era have empty product linkage; their orderNumber
+// format (PO-YYYYMMDD-NNN) is runner-exclusive, so match that prefix too.
+{
+  const docs = await prefixDocs('mrp_planned_orders', 'orderNumber', ['PO-20']);
+  const ours = new Map([...docs].filter(([, d]) => /^PO-\d{8}-\d{3}$/.test(sval(d, 'orderNumber') || '')));
+  const before = byColl.get('mrp_planned_orders')?.size || 0;
+  add('mrp_planned_orders', ours);
+  console.log(`mrp_planned_orders runner-format: ${ours.size} (new ${byColl.get('mrp_planned_orders').size - before})`);
+}
 
 // B. MRP System requisitions (shared requestedBy; filter by planned-order notes)
 {
@@ -174,13 +191,15 @@ for (const [coll, field] of PREFIX_PLAN) {
   console.log(`purchase_requisitions MRP System (test notes): ${ours.size}/${docs.size}`);
 }
 
-// C. mrp run ids from matched plans -> runs (doc fetch, few)
+// C. mrp run ids from matched plans -> runs (doc fetch, few) + results by run
 const mrpRunIds = new Set([...(byColl.get('mrp_planned_orders') || new Map()).values()].map((d) => sval(d, 'mrpRunId')).filter(Boolean));
 for (const rid of mrpRunIds) {
   const d = await docById('mrp_runs', rid);
   if (d) add('mrp_runs', new Map([[rid, d]]));
 }
 console.log(`mrp_runs linked: ${byColl.get('mrp_runs')?.size || 0}`);
+add('mrp_results', await inDocs('mrp_results', 'mrpRunId', [...mrpRunIds]));
+console.log(`mrp_results by run: ${byColl.get('mrp_results')?.size || 0}`);
 
 // D. chained collections (IN queries over collected ids)
 const reqIds = idsOf(byColl.get('purchase_requisitions'));
