@@ -494,6 +494,15 @@ async function dialogButton(text) {
   await d.getByRole('button', { name: text, exact: true }).last().click();
 }
 
+// Open-save-dialog probe for FAIL diagnostics: distinguishes "save blocked
+// (dialog open, sporting the validation error)" from "saved but row not
+// listed". Returns the dialog text or null when no dialog is open.
+async function openDialogText() {
+  const open = await page.locator('[role="dialog"][aria-modal="true"]').count().catch(() => 0);
+  if (!open) return null;
+  return (((await page.locator('[role="dialog"][aria-modal="true"]').last().textContent().catch(() => '')) || '').replace(/\s+/g, ' ').slice(0, 300));
+}
+
 function labelLocs(root, label) {
   return root.locator('label').filter({ hasText: label });
 }
@@ -720,6 +729,10 @@ async function divRowWithButtonGlobal(text, buttonName) {
 // Alias kept for call sites that historically used divRowWithButton
 const divRowWithButton = divRowWithButtonGlobal;
 
+// Kebab menu trigger: the a11y sweep localized the app label to الإجراءات —
+// match both so menu probes work in either language.
+const KEBAB = '[aria-label="Actions"], [aria-label="الإجراءات"]';
+
 async function rowAction(row, itemText) {
   // Two archetypes: some tables use an inline button, others a kebab menu.
   const direct = row.getByRole('button', { name: itemText, exact: true });
@@ -727,10 +740,23 @@ async function rowAction(row, itemText) {
     await direct.first().click();
     return;
   }
-  await row.locator('[aria-label="Actions"]').first().click();
-  await page.waitForTimeout(700);
-  const hit = await menuItem(row, itemText);
-  if (hit) { await hit.click(); return; }
+  // Verified open with retries: a swallowed kebab click leaves the menu shut
+  // and a single-shot lookup then throws a misleading "menu item missing".
+  // Clicks use a short timeout with retry: a covered/animating item must fail
+  // fast so the loop can re-open and retry instead of dying on a 30s hang.
+  for (let i = 0; i < 3; i++) {
+    if (!(await openMenu(row))) { await sleep(400); continue; }
+    const hit = await menuItem(row, itemText);
+    if (!hit) { await closeMenu(row); await sleep(400); continue; }
+    try {
+      await hit.click({ timeout: 8000 });
+      return;
+    } catch {
+      await clearMenuOverlays();
+      await closeMenu(row);
+      await sleep(400);
+    }
+  }
   throw new Error(`menu item missing: ${itemText}`);
 }
 
@@ -762,7 +788,7 @@ async function openMenu(row) {
   // of trusting a single click. Short click timeouts: a covered kebab must
   // fail fast (not hang the default 30s) so the loop can retry/close out.
   for (let i = 0; i < 4; i++) {
-    const kebab = row.locator('[aria-label="Actions"]');
+    const kebab = row.locator(KEBAB);
     if (!(await kebab.count().catch(() => 0))) return false;
     await clearMenuOverlays();
     await kebab.first().click({ timeout: 5000 }).catch(() => {});
@@ -1044,7 +1070,11 @@ async function m_master() {
     await dialogButton('حفظ');
     await sleep(900);
     const row = await searchByName('بحث في العملاء...', cusN);
-    return (await row.count()) ? status('PASS') : status('FAIL', 'row not found');
+    if (!(await row.count())) {
+      const dtxt = await openDialogText();
+      return status('FAIL', 'row not found' + (dtxt ? ' | save blocked: ' + dtxt : ' (dialog closed)'));
+    }
+    return status('PASS');
   });
   await op('master', 'customers.edit', async () => {
     await goto('/master-data/customers');
@@ -1505,7 +1535,7 @@ async function m_procurement() {
         if (await waitForRowAction(row, 'موافقة')) break;
         // Diagnostics: kebab presence + full row text disambiguate
         // missing-action causes (status? permissions? render?).
-        const kebabs = await row.locator('[aria-label="Actions"]').count().catch(() => 0);
+        const kebabs = await row.locator(KEBAB).count().catch(() => 0);
         const txt = ((await row.textContent().catch(() => '')) || '').replace(/\s+/g, ' ').slice(0, 300);
         if (attempt === 0) { await sleep(1500); continue; }
         const menuInfo = await rowActionList(row);
@@ -2981,7 +3011,7 @@ async function m_negative() {
         saw = true;
         let offered;
         if (action === '__kebab__') {
-          offered = (await row.locator('[aria-label="Actions"]').count().catch(() => 0)) > 0;
+          offered = (await row.locator(KEBAB).count().catch(() => 0)) > 0;
         } else {
           offered = await rowActionPresent(row, action);
         }
@@ -3013,7 +3043,7 @@ async function m_negative() {
     // either, the baseline chain did not get there (SKIP, not FAIL).
     const approved = await rowActionPresent(row, 'إرسال');
     const sent = approved ? false : await rowActionPresent(row, 'إنشاء استلام');
-    const completedState = !approved && !sent ? !(await row.locator('[aria-label="Actions"]').count().catch(() => 0)) : false;
+    const completedState = !approved && !sent ? !(await row.locator(KEBAB).count().catch(() => 0)) : false;
     // A completed PO shows no kebab at all (items.length===0). Any forward
     // movement past draft proves the baseline chain worked.
     if (!approved && !sent && !completedState) {
@@ -3143,19 +3173,32 @@ async function m_negative() {
   await op('neg', 'req.cancelDraftFlow', async () => {
     await goto('/procurement/requisitions');
     if (!(await clickIfExists('طلب شراء جديد'))) return status('SKIP', 'no create permission');
-    const d = await dialogOpen('طلب شراء جديد');
+    let d = await dialogOpen('طلب شراء جديد');
+    // Let async fields mount: filling half-mounted inputs silently misses,
+    // leaving required fields empty with zero error signal at fill time.
+    await page.waitForTimeout(600);
+    // Re-resolve: slow option queries can remount the dialog; fills into a
+    // detached handle vanish silently (see wo.cancelFlow).
+    d = page.locator('[role="dialog"][aria-modal="true"]').last();
     await fillField(d, 'الطالب', negReqMarkerB);
     await fillField(d, 'القسم', TAG);
     await fillField(d, 'الملاحظات', negReqMarkerB);
     if (!(await clickIfExists('+ إضافة عنصر', { root: d }))) return status('FAIL', 'item add missing');
-    await pickSelect(d, 'المنتج', prodN);
+    // Resolve-then-search: fall back to the server number when the name pick
+    // misses (server-filtered option lists match system numbers, not names).
+    let prodPickOk = await pickSelect(d, 'المنتج', prodN);
+    if (!prodPickOk && prodCode) prodPickOk = await pickSelect(d, 'المنتج', prodCode);
+    if (!prodPickOk) return status('FAIL', `product not picked (${prodN}/${prodCode})`);
     await fillField(d, 'الكمية', '1');
     await fillField(d, 'الوحدة', 'قطعة');
     await fillField(d, 'سعر الوحدة', '5');
     await dialogButton('حفظ');
     await sleep(1200);
     const row = await waitForRowByName(negReqMarkerB);
-    if (!(await row.count())) return status('FAIL', 'req not created');
+    if (!(await row.count())) {
+      const dtxt = await openDialogText();
+      return status('FAIL', dtxt ? 'save blocked, dialog open | ' + dtxt : 'req not created (dialog closed)');
+    }
     await rowAction(row, 'إلغاء');
     await page.waitForTimeout(300);
     await dialogButton('تأكيد');
@@ -3177,19 +3220,30 @@ async function m_negative() {
   await op('neg', 'req.setupForPOCancel', async () => {
     await goto('/procurement/requisitions');
     if (!(await clickIfExists('طلب شراء جديد'))) return status('SKIP', 'no create permission');
-    const d = await dialogOpen('طلب شراء جديد');
+    let d = await dialogOpen('طلب شراء جديد');
+    // Let async fields mount: filling half-mounted inputs silently misses,
+    // leaving required fields empty with zero error signal at fill time.
+    await page.waitForTimeout(600);
+    // Re-resolve: slow option queries can remount the dialog; fills into a
+    // detached handle vanish silently (see wo.cancelFlow).
+    d = page.locator('[role="dialog"][aria-modal="true"]').last();
     await fillField(d, 'الطالب', negReqMarkerC);
     await fillField(d, 'القسم', TAG);
     await fillField(d, 'الملاحظات', negReqMarkerC);
     if (!(await clickIfExists('+ إضافة عنصر', { root: d }))) return status('FAIL', 'item add missing');
-    await pickSelect(d, 'المنتج', prodN);
+    let prodPickOkC = await pickSelect(d, 'المنتج', prodN);
+    if (!prodPickOkC && prodCode) prodPickOkC = await pickSelect(d, 'المنتج', prodCode);
+    if (!prodPickOkC) return status('FAIL', `product not picked (${prodN}/${prodCode})`);
     await fillField(d, 'الكمية', '1');
     await fillField(d, 'الوحدة', 'قطعة');
     await fillField(d, 'سعر الوحدة', '5');
     await dialogButton('حفظ');
     await sleep(1200);
     let row = await waitForRowByName(negReqMarkerC);
-    if (!(await row.count())) return status('FAIL', 'req not created');
+    if (!(await row.count())) {
+      const dtxt = await openDialogText();
+      return status('FAIL', dtxt ? 'save blocked, dialog open | ' + dtxt : 'req not created (dialog closed)');
+    }
     await rowAction(row, 'إرسال');
     await page.waitForTimeout(300);
     await dialogButton('تأكيد');
@@ -3227,14 +3281,20 @@ async function m_negative() {
     await h2.waitFor({ state: 'visible', timeout: 6000 }).catch(() => {});
     if (!(await h2.count())) return status('FAIL', 'create-PO panel not rendered');
     const panel = h2.locator('xpath=..');
-    await pickSelect(panel, 'المورد', supN);
+    if (!(await pickSelect(panel, 'المورد', supN))) return status('FAIL', `supplier not picked (${supN})`);
     await page.waitForTimeout(150);
     await panel.getByRole('button', { name: 'إنشاء أمر شراء', exact: true }).click();
     await sleep(1200);
-    const t = await toastText();
-    const m = t.match(/رقم الأمر:?\s*([^\s.]*)/) || [];
-    const poC = m[1] || '';
-    if (!poC) return status('FAIL', `PO not created (toast=${t.slice(0, 60)})`);
+    // The success toast carries the server PO number — but role=status regions
+    // can shadow each other, so wait explicitly for OUR toast instead of
+    // trusting the last-non-empty region, then resolve the number via REST.
+    if (!(await expectToast('تم إنشاء أمر الشراء'))) {
+      const t = await toastText();
+      return status('FAIL', `PO not created (toast=${t.slice(0, 60)})`);
+    }
+    const newestPO = await firestoreNewest('purchase_orders').catch(() => null);
+    const poC = (newestPO && newestPO.poNumber) || '';
+    if (!poC) return status('FAIL', 'PO number unresolvable');
     await goto('/procurement/purchase-orders');
     const row = await waitForRowByName(poC);
     if (!(await row.count())) return status('FAIL', 'PO row missing');
@@ -3350,7 +3410,10 @@ async function m_negative() {
       await sleep(1500);
       return true;
     });
-    if (!approved) return status('FAIL', 'setup approve failed');
+    if (!approved) {
+      const dtxt = await openDialogText();
+      return status('FAIL', 'setup approve failed' + (dtxt ? ' | create dialog still open: ' + dtxt : ' (transfer saved, approve missed)'));
+    }
     // Positive: the approved transfer must offer إكمال (proves approval landed).
     await goto('/inventory/transfers');
     await sleep(1000);
@@ -3380,7 +3443,12 @@ async function m_negative() {
     if (/Insufficient|غير كاف|مخزون/.test(t)) return status('PASS', 'correctly rejected: ' + t.slice(0, 70));
     const stillOpen = await page.locator('[role="dialog"][aria-modal="true"]').count().catch(() => 0);
     if (!stillOpen) return status('FAIL', 'oversized transfer wrongly accepted!');
-    return status('FAIL', `no clear rejection (toast=${t.slice(0, 60)})`);
+    // Rejections surface in the still-open dialog, not always as a toast.
+    const dtxt = await openDialogText();
+    if (dtxt && /Insufficient|غير كاف|مخزون|خطأ|فشل|Error|مرفوض|تجاوز/.test(dtxt)) {
+      return status('PASS', 'correctly rejected: ' + dtxt.slice(0, 90));
+    }
+    return status('FAIL', `no clear rejection (toast=${t.slice(0, 60)} dialog=${(dtxt || '').slice(0, 90)})`);
   });
 
   await op('neg', 'order.cancelPendingFlow', async () => {
@@ -3391,9 +3459,11 @@ async function m_negative() {
     if (!prodPick.ok) return status('FAIL', 'product not picked: ' + prodPick.detail);
     const bomPick = await pickAndVerify(d, 'قائمة المواد', `${TAG} BOM`);
     // Fixture BOM absent (production module not run) vs offered-but-unpicked
-    // (real bug): the pick detail dumps the offered options to tell apart.
+    // (real bug): test the SAW options, not the whole detail — the detail
+    // echoes the target sub itself, so includes() on it always matches.
+    const sawPart = (bomPick.detail.split('(saw:')[1] || '');
     if (!bomPick.ok) {
-      return bomPick.detail.includes(`${TAG} BOM`)
+      return sawPart.includes(`${TAG} BOM`)
         ? status('FAIL', 'bom offered but not picked: ' + bomPick.detail)
         : status('SKIP', 'fixture BOM absent (run production first)');
     }
@@ -3429,9 +3499,17 @@ async function m_negative() {
 
   const negWoTitle = `${TAG}N أمر`;
   await op('neg', 'wo.cancelFlow', async () => {
+    // Cross-module fixture: the WO form needs a real asset name. Missing
+    // fixture is SKIP, never FAIL (mirrors the BOM guard).
+    if (!astN) return status('SKIP', 'no asset fixture (run assets first)');
     await goto('/assets/work-orders');
     if (!(await clickIfExists('أمر عمل جديد'))) return status('SKIP', 'no create permission');
-    const d = await dialogOpen('أمر عمل جديد');
+    let d = await dialogOpen('أمر عمل جديد');
+    // Let async fields mount before filling (half-mounted fills miss).
+    await page.waitForTimeout(600);
+    // Re-resolve: slow queries (spare parts) can remount the dialog after it
+    // first opens; fills into the detached handle vanish with zero signal.
+    d = page.locator('[role="dialog"][aria-modal="true"]').last();
     await fillField(d, 'العنوان', negWoTitle);
     await fillField(d, 'رمز الأصل', `${TAG}N-AS`);
     await fillField(d, 'اسم الأصل', astN);
@@ -3439,7 +3517,7 @@ async function m_negative() {
     await dialogButton('إنشاء');
     const closed = await waitForClosed('role=dialog', 10000).catch(() => false);
     if (!closed) {
-      const txt = ((await page.locator('[role="dialog"][aria-modal="true"]').last().textContent().catch(() => '')) || '').replace(/\s+/g, ' ').slice(0, 160);
+      const txt = ((await page.locator('[role="dialog"][aria-modal="true"]').last().textContent().catch(() => '')) || '').replace(/\s+/g, ' ').slice(0, 400);
       return status('FAIL', 'create dialog not closed | ' + txt);
     }
     const row = await rowByName(negWoTitle);
@@ -3501,16 +3579,24 @@ async function m_negative() {
     const t = await toastText();
     if (/معطل|disabled|Auto-posting|لا توجد فترة/.test(t)) return status('SKIP', 'needs accounting setup: ' + t.slice(0, 80));
     if (/خطأ|Error|فشل/.test(t)) return status('FAIL', `post rejected: ${t.slice(0, 90)}`);
-    // Reload and prove the row left draft (no ترحيل offered anymore).
-    await goto('/accounting/supplier-invoices');
-    await sleep(800);
-    await searchByName('بحث برقم الفاتورة أو المورد...', invServerNo2);
-    const row2 = await divRowByName(invServerNo2);
-    if (!(await row2.count())) return status('FAIL', 'invoice lost after post');
-    if (await row2.getByRole('button', { name: 'ترحيل', exact: true }).count()) {
-      return status('FAIL', 'still offers post after posting');
+    // Reload and prove the row left draft (no ترحيل offered anymore). Slow
+    // postings must not false-fail: poll with reloads before concluding.
+    const postDeadline = Date.now() + 20000;
+    for (;;) {
+      await goto('/accounting/supplier-invoices');
+      await sleep(1000);
+      await searchByName('بحث برقم الفاتورة أو المورد...', invServerNo2);
+      const row2 = await divRowByName(invServerNo2);
+      if (!(await row2.count())) return status('FAIL', 'invoice lost after post');
+      if (!(await row2.getByRole('button', { name: 'ترحيل', exact: true }).count())) {
+        return status('PASS', `posted ${invServerNo2} (balance 10)`);
+      }
+      if (Date.now() > postDeadline) {
+        const t2 = await toastText();
+        return status('FAIL', 'still offers post after posting | toast=' + t2.slice(0, 90));
+      }
+      await sleep(1500);
     }
-    return status('PASS', `posted ${invServerNo2} (balance 10)`);
   });
 
   await op('neg', 'sup.deleteDraftFlow', async () => {
@@ -3548,7 +3634,9 @@ async function m_negative() {
     if (!(await del.count())) return status('FAIL', 'delete absent on draft invoice');
     await rowButton(row, 'حذف');
     await page.waitForTimeout(300);
-    await dialogButton('إلغاء');
+    // Confirm button is 'تأكيد الإلغاء' (dismiss is 'إلغاء') — clicking
+    // 'إلغاء' would dismiss our own delete with zero error signal.
+    await dialogButton('تأكيد الإلغاء');
     // Settle first: slow mutations must not false-fail. An open dialog past
     // this point (with its error text) or a page-level error means failure.
     const closed2 = await waitForClosed('role=dialog', 12000).catch(() => false);
@@ -3578,7 +3666,7 @@ async function m_negative() {
     await goto('/accounting/customer-invoices');
     if (!(await clickIfExists('إضافة فاتورة'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('إضافة فاتورة عملاء');
-    await pickSelect(d, 'العميل', cusN);
+    if (!(await pickSelect(d, 'العميل', cusN))) return status('FAIL', `customer not picked (${cusN})`);
     await fillField(d, 'تاريخ الفاتورة', '2026-02-01');
     await fillField(d, 'تاريخ الاستحقاق', '2026-03-01');
     await fillField(d, 'المنتج', 'منتج UT' + TAG.slice(2));
@@ -3586,7 +3674,10 @@ async function m_negative() {
     await fillField(d, 'السعر', '10');
     await dialogButton('حفظ');
     const closed = await waitForClosed('role=dialog', 10000).catch(() => false);
-    if (!closed) return status('FAIL', 'dialog not closed');
+    if (!closed) {
+      const dtxt = await openDialogText();
+      return status('FAIL', 'dialog not closed' + (dtxt ? ' | ' + dtxt : ''));
+    }
     // Newest customer invoice is ours (single-threaded run, just committed).
     const created = await firestoreNewest('customer_invoices').catch(() => null);
     if (!created || !created.invoiceNumber) return status('FAIL', 'not created server-side');
@@ -3600,7 +3691,9 @@ async function m_negative() {
     if (!(await btns.count())) return status('FAIL', 'cancel absent on draft invoice');
     await rowButton(row, 'إلغاء');
     await page.waitForTimeout(300);
-    await dialogButton('إلغاء');
+    // Confirm button is 'تأكيد الإلغاء' (dismiss is 'إلغاء') — clicking
+    // 'إلغاء' would dismiss our own cancel with zero error signal.
+    await dialogButton('تأكيد الإلغاء');
     // Settle first: slow mutations must not false-fail (see sup.deleteDraftFlow).
     const closed2 = await waitForClosed('role=dialog', 12000).catch(() => false);
     const t = await toastText();
@@ -3708,7 +3801,8 @@ async function m_negative() {
     }
     await row.getByRole('button', { name: 'حذف', exact: true }).first().click();
     await page.waitForTimeout(300);
-    await dialogButton('إلغاء');
+    // Confirm button is 'تأكيد الإلغاء' (dismiss is 'إلغاء').
+    await dialogButton('تأكيد الإلغاء');
     // Settle first: slow mutations must not false-fail (see sup.deleteDraftFlow).
     const closed2 = await waitForClosed('role=dialog', 12000).catch(() => false);
     const t = await toastText();

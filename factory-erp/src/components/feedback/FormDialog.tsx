@@ -127,11 +127,18 @@ export function FormDialog({
           </button>
         </div>
 
-        <form onSubmit={(e) => { e.preventDefault(); onSave?.(); }} className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        {/* NOTE: keep the body a <div>, NOT a <form>. Several dialogs
+            (RequisitionForm, PurchaseOrderForm, GoodsReceiptForm, BomForm,
+            ProductionOrderForm) render their own react-hook-form <form> as
+            children — a wrapper <form> nests them, and nested forms submit
+            natively (full-page GET reload), silently discarding the record
+            while looking exactly like a successful save. Footer buttons drive
+            onSave via onClick instead. */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
           <div className="space-y-4">
             {children}
           </div>
-        </form>
+        </div>
 
         {error && (
           <div role="alert" aria-live="assertive" className="mx-6 mb-4 rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive">
