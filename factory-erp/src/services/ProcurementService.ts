@@ -9,6 +9,7 @@ import { accountingEventHandler } from './AccountingEventHandler';
 import { accountingSettingsService, accountingService } from './AccountingService';
 import { accountBalanceService } from './AccountBalanceService';
 import { fiscalPeriodService } from './FiscalPeriodService';
+import { qualityService } from './QualityService';
 import { settingsService } from './SettingsService';
 import { AccountingPostingError } from '../types/errors';
 import type { Supplier } from '../types/firebase/suppliers';
@@ -530,6 +531,16 @@ export class ProcurementService {
     // The ACCOUNTING_POST gate postEntry previously enforced is now enforced
     // here, since the posting happens inline in this transaction.
     await AuthorizationService.requireAllPermissions([Permissions.ACCOUNTING_WRITE, Permissions.ACCOUNTING_POST]);
+
+    // Quality gate (additive): an open NCR linked to this GR means QA flagged
+    // these exact goods — posting would book them as good stock. Runs outside
+    // the transaction (queries can't run inside one on the client SDK).
+    const blockingNcrs = await qualityService.getOpenNcrsForGr(id);
+    if (blockingNcrs.length > 0) {
+      throw new Error(
+        `لا يمكن ترحيل الاستلام: يوجد ${blockingNcrs.length} تقرير عدم مطابقة مفتوح مرتبط بهذا الاستلام (${blockingNcrs.map((n) => n.ncrNumber).join('، ')})`,
+      );
+    }
 
     const preFetched = await Promise.all(
       gr.items.map(async (item) => {

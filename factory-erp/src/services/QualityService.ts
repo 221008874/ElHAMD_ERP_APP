@@ -4,6 +4,7 @@ import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
+import { lotService } from './LotService';
 import { COLLECTIONS } from '../constants/collections';
 import type {
   QualityInspection,
@@ -111,6 +112,95 @@ export class QualityService {
       },
       audit: { action: 'complete', resource: COLLECTIONS.QUALITY_INSPECTIONS, resourceId: () => id, metadata: { result } },
     });
+
+    // Post-commit linkage (additive, best-effort): a failed inspection
+    // quarantines the inspected lot, and a failed/conditional inspection
+    // drafts an NCR carrying the inspection's references. This never fails
+    // the completion itself — a linkage error is logged, not thrown.
+    if (result === 'fail' || result === 'conditional') {
+      try {
+        await this.linkFailedInspection(id, result, failedQuantity, holdQuantity, notes);
+      } catch (e) {
+        console.error('Failed to link failed inspection', id, e);
+      }
+    }
+  }
+
+  /**
+   * Quarantine the inspected lot (fail on a lot reference only) and draft an
+   * NCR that carries the inspection's product/lot/GR/order references, so
+   * downstream guards (GR posting, delivery completion) can find it.
+   */
+  private async linkFailedInspection(
+    inspectionId: string,
+    result: InspectionResult,
+    failedQuantity: number,
+    holdQuantity: number,
+    notes?: string,
+  ): Promise<void> {
+    const inspection = await this.inspections.getById(inspectionId);
+    if (!inspection) return;
+    const auth = await AuthorizationService.resolveAuthContext();
+
+    if (result === 'fail' && inspection.referenceType === 'stock_lot' && inspection.referenceId) {
+      try {
+        await lotService.quarantineLot(
+          inspection.referenceId,
+          `حجر صحي تلقائي: فشل الفحص ${inspection.inspectionNumber}`,
+          auth.userId,
+          auth.userEmail,
+        );
+      } catch (e) {
+        // Best-effort: the reference may be a lot number rather than a lot
+        // document id, or the lot may be gone. The NCR below still links it.
+        console.error('Auto-quarantine skipped for inspection', inspectionId, e);
+      }
+    }
+
+    await this.createNcr({
+      title: `عدم مطابقة من الفحص ${inspection.inspectionNumber}`,
+      description: `نتيجة الفحص: ${result}. ${notes ?? inspection.notes ?? ''} (فحص ${inspection.inspectionNumber} للمنتج ${inspection.productName})`,
+      severity: result === 'fail' ? 'major' : 'minor',
+      source: 'inspection',
+      productId: inspection.productId,
+      productCode: inspection.productCode,
+      productName: inspection.productName,
+      lotNumber: inspection.lotNumber,
+      serialNumber: inspection.serialNumber,
+      productionOrderId: inspection.referenceType === 'production_order' ? inspection.referenceId : undefined,
+      goodsReceiptId: inspection.referenceType === 'purchase_receipt' ? inspection.referenceId : undefined,
+      warehouseId: inspection.warehouseId,
+      warehouseName: inspection.warehouseName,
+      affectedQuantity: failedQuantity + (result === 'conditional' ? holdQuantity : 0),
+      reportedBy: inspection.inspectorId,
+      reportedByName: inspection.inspectorName,
+    });
+  }
+
+  /**
+   * Open (non-closed, non-cancelled) NCRs linked to a goods receipt.
+   * Used as an additive guard by GR posting. Single-field query +
+   * client-side status filter: no composite index needed.
+   */
+  async getOpenNcrsForGr(goodsReceiptId: string): Promise<Ncr[]> {
+    const ncrs = await this.ncrs.query({
+      constraints: [where('goodsReceiptId', '==', goodsReceiptId)],
+      limitCount: 50,
+    });
+    return ncrs.filter((n) => n.status !== 'closed' && n.status !== 'cancelled');
+  }
+
+  /**
+   * Open (non-closed, non-cancelled) NCRs for a product. Used as an
+   * additive guard by delivery completion (narrowed there to judged-bad or
+   * critical stock so unrelated minor NCRs don't halt daily sales).
+   */
+  async getOpenNcrsForProduct(productId: string): Promise<Ncr[]> {
+    const ncrs = await this.ncrs.query({
+      constraints: [where('productId', '==', productId)],
+      limitCount: 50,
+    });
+    return ncrs.filter((n) => n.status !== 'closed' && n.status !== 'cancelled');
   }
 
   async cancelInspection(id: string): Promise<void> {

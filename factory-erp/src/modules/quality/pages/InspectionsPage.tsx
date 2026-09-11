@@ -18,6 +18,14 @@ const inspectionTypeOptions = [
   { value: 'customer_return', label: 'مرتجع عميل' },
 ];
 
+const referenceTypeOptions = [
+  { value: 'manual', label: 'يدوي' },
+  { value: 'stock_lot', label: 'دفعة مخزون' },
+  { value: 'serial_number', label: 'رقم تسلسلي' },
+  { value: 'production_order', label: 'أمر إنتاج' },
+  { value: 'purchase_receipt', label: 'استلام شراء' },
+];
+
 const statusFilters = [
   { value: '', label: 'جميع الحالات' },
   { value: 'scheduled', label: 'مجدول' },
@@ -34,9 +42,13 @@ export default function InspectionsPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState({
     inspectionType: 'incoming',
+    referenceType: 'manual' as QualityInspection['referenceType'],
+    referenceId: '',
     productCode: '',
     productName: '',
     productId: '',
+    lotNumber: '',
+    serialNumber: '',
     inspectorName: '',
     inspectorId: '',
     scheduledDate: new Date().toISOString().slice(0, 10),
@@ -64,11 +76,13 @@ export default function InspectionsPage() {
     try {
       await createMutation.mutateAsync({
         inspectionType: form.inspectionType as QualityInspection['inspectionType'],
-        referenceType: 'manual',
-        referenceId: '',
+        referenceType: form.referenceType,
+        referenceId: form.referenceId || '',
         productId: form.productId || form.productCode,
         productCode: form.productCode,
         productName: form.productName,
+        lotNumber: form.lotNumber || undefined,
+        serialNumber: form.serialNumber || undefined,
         inspectorId: form.inspectorId || form.inspectorName,
         inspectorName: form.inspectorName,
         scheduledDate: new Date(form.scheduledDate),
@@ -78,7 +92,7 @@ export default function InspectionsPage() {
           : [],
       });
       setFormOpen(false);
-      setForm({ inspectionType: 'incoming', productCode: '', productName: '', productId: '', inspectorName: '', inspectorId: '', scheduledDate: new Date().toISOString().slice(0, 10), inspectedQuantity: '', checkParameter: '', checkExpected: '' });
+      setForm({ inspectionType: 'incoming', referenceType: 'manual', referenceId: '', productCode: '', productName: '', productId: '', lotNumber: '', serialNumber: '', inspectorName: '', inspectorId: '', scheduledDate: new Date().toISOString().slice(0, 10), inspectedQuantity: '', checkParameter: '', checkExpected: '' });
     } catch {
       setFormError('فشل في إنشاء الفحص');
     }
@@ -238,6 +252,18 @@ export default function InspectionsPage() {
           onChange={(e) => setForm((f) => ({ ...f, inspectionType: e.target.value }))}
           options={inspectionTypeOptions}
         />
+        <SelectField
+          label="مرجع الفحص"
+          value={form.referenceType}
+          onChange={(e) => setForm((f) => ({ ...f, referenceType: e.target.value as QualityInspection['referenceType'] }))}
+          options={referenceTypeOptions}
+        />
+        <TextField
+          label="معرف المرجع"
+          value={form.referenceId}
+          onChange={(e) => setForm((f) => ({ ...f, referenceId: e.target.value }))}
+          placeholder="معرف الدفعة / أمر الإنتاج / الاستلام (اختياري)"
+        />
         <TextField
           label="كود المنتج"
           value={form.productCode}
@@ -249,6 +275,18 @@ export default function InspectionsPage() {
           value={form.productName}
           onChange={(e) => setForm((f) => ({ ...f, productName: e.target.value }))}
           required
+        />
+        <TextField
+          label="رقم الدفعة"
+          value={form.lotNumber}
+          onChange={(e) => setForm((f) => ({ ...f, lotNumber: e.target.value }))}
+          placeholder="اختياري"
+        />
+        <TextField
+          label="الرقم التسلسلي"
+          value={form.serialNumber}
+          onChange={(e) => setForm((f) => ({ ...f, serialNumber: e.target.value }))}
+          placeholder="اختياري"
         />
         <TextField
           label="اسم الفاحص"

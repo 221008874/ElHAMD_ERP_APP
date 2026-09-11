@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useWorkOrderList, useCreateWorkOrder, useStartWorkOrder, useCompleteWorkOrder, useCancelWorkOrder } from '../hooks/useMaintenance';
-import { useSparePartList, useRecordSparePartUsage } from '../hooks/useAsset';
+import { useSparePartList } from '../hooks/useAsset';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -63,7 +63,6 @@ export default function WorkOrdersPage() {
   const startMutation = useStartWorkOrder();
   const completeMutation = useCompleteWorkOrder();
   const cancelMutation = useCancelWorkOrder();
-  const recordUsageMutation = useRecordSparePartUsage();
 
   const addPartLine = () => {
     if (!selectedPartId) return;
@@ -101,24 +100,10 @@ export default function WorkOrdersPage() {
   const handleComplete = async () => {
     if (!completeTarget) return;
 
-    // Record spare part usage (decrements stock + writes usage records)
-    for (const line of partsLines) {
-      await recordUsageMutation.mutateAsync({
-        sparePartId: line.sparePart.id,
-        sparePartCode: line.sparePart.code,
-        sparePartName: line.sparePart.name,
-        workOrderId: completeTarget.id,
-        workOrderNumber: completeTarget.workOrderNumber,
-        assetId: completeTarget.assetId,
-        assetName: completeTarget.assetName,
-        quantityUsed: line.quantity,
-        unitCost: line.sparePart.unitCost,
-        totalCost: line.quantity * line.sparePart.unitCost,
-        usedBy: completeTarget.assignedToName || 'System',
-        usedByName: completeTarget.assignedToName || 'System',
-      });
-    }
-
+    // NOTE: spare-part stock deduction + usage records happen atomically
+    // inside completeWorkOrder (single transaction). Do NOT call
+    // recordSparePartUsage here too — that double-decrements stock and
+    // writes duplicate usage docs.
     await completeMutation.mutateAsync({
       id: completeTarget.id,
       completionNotes: completeForm.completionNotes || undefined,
@@ -235,7 +220,7 @@ export default function WorkOrdersPage() {
         <TextField label="وصف المهمة" value={form.taskDescription} onChange={(e) => setForm((f) => ({ ...f, taskDescription: e.target.value }))} />
       </FormDialog>
 
-      <FormDialog open={!!completeTarget} onOpenChange={(open) => setCompleteTarget(open ? completeTarget : null)} title={`إكمال ${completeTarget?.workOrderNumber ?? ''}`} onSave={handleComplete} saveLabel="إكمال" isLoading={completeMutation.isPending || recordUsageMutation.isPending}>
+      <FormDialog open={!!completeTarget} onOpenChange={(open) => setCompleteTarget(open ? completeTarget : null)} title={`إكمال ${completeTarget?.workOrderNumber ?? ''}`} onSave={handleComplete} saveLabel="إكمال" isLoading={completeMutation.isPending}>
         <TextAreaField label="ملاحظات الإكمال" value={completeForm.completionNotes} onChange={(e) => setCompleteForm((f) => ({ ...f, completionNotes: e.target.value }))} />
         <TextField label="التكلفة الفعلية" type="number" value={completeForm.actualCost} onChange={(e) => setCompleteForm((f) => ({ ...f, actualCost: e.target.value }))} />
         <TextField label="ساعات التوقف" type="number" value={completeForm.downtimeHours} onChange={(e) => setCompleteForm((f) => ({ ...f, downtimeHours: e.target.value }))} />

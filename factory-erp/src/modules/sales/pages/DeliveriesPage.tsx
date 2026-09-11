@@ -134,7 +134,7 @@ export default function DeliveriesPage() {
                       )}
                       {d.status === 'completed' && (
                         <Link
-                          to={`/inventory/movements?referenceId=${d.deliveryNumber}`}
+                          to={`/inventory/movements?referenceId=${d.id}`}
                           className="text-xs text-blue-600 hover:underline"
                         >
                           تأثير المخزون

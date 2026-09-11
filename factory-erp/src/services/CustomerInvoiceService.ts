@@ -271,7 +271,7 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
     let postedEntryId = invoice.postedEntryId;
     if (!postedEntryId && invoice.deliveryId) {
       const deliveryEntries = await journalService.getEntriesBySource(invoice.deliveryId);
-      const postedDeliveryEntry = deliveryEntries.find((e) => e.status === 'posted' && e.sourceDocumentType === 'delivery');
+      const postedDeliveryEntry = deliveryEntries.find((e) => e.status === 'posted' && e.sourceDocumentType === 'sales_delivery');
       if (postedDeliveryEntry) {
         postedEntryId = postedDeliveryEntry.id;
       }

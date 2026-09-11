@@ -289,6 +289,9 @@ export class AssetService {
         assetId: id,
         assetTag: asset.assetTag,
         assetName: asset.name,
+        // NOTE: the handler reads d.amount (canonical line-builder contract);
+        // purchaseCost is kept for readability but amount drives the JE.
+        amount: asset.purchaseCost,
         purchaseCost: asset.purchaseCost,
         linkedAccountId: asset.linkedAccountId,
         counterpartyAccountId,

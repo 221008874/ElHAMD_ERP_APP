@@ -8,6 +8,7 @@ import { accountingEventHandler } from './AccountingEventHandler';
 import { accountingSettingsService, accountingService } from './AccountingService';
 import { accountBalanceService } from './AccountBalanceService';
 import { fiscalPeriodService } from './FiscalPeriodService';
+import { qualityService } from './QualityService';
 import { ProductsService } from './ProductsService';
 import { AccountingPostingError } from '../types/errors';
 import { COLLECTIONS } from '../constants/collections';
@@ -290,6 +291,25 @@ export class SalesService {
     const delivery = await this.deliveries.getById(id);
     if (!delivery) throw new Error('Delivery not found');
     if (delivery.status !== 'pending') throw new Error('Only pending deliveries can be completed');
+
+    // Quality gate (additive): block only when an open NCR for the same
+    // product was judged bad (scrap / return-to-supplier) or is critical and
+    // still unjudged. Minor/major open NCRs don't halt daily sales. Runs
+    // outside the transaction (queries can't run inside one on the client SDK).
+    for (const item of delivery.items) {
+      const openNcrs = await qualityService.getOpenNcrsForProduct(item.productId);
+      const blocking = openNcrs.filter(
+        (n) =>
+          n.disposition === 'scrap' ||
+          n.disposition === 'return_to_supplier' ||
+          (!n.disposition && n.severity === 'critical'),
+      );
+      if (blocking.length > 0) {
+        throw new Error(
+          `لا يمكن إتمام التوصيل: يوجد تقرير عدم مطابقة مفتوح يمنع بيع ${item.productName} (${blocking.map((n) => n.ncrNumber).join('، ')})`,
+        );
+      }
+    }
 
     const preFetched = await Promise.all(
       delivery.items.map(async (item) => {

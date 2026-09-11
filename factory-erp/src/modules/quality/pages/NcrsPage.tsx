@@ -71,6 +71,10 @@ export default function NcrsPage() {
     productCode: '',
     productName: '',
     productId: '',
+    lotNumber: '',
+    serialNumber: '',
+    productionOrderId: '',
+    goodsReceiptId: '',
     affectedQuantity: '',
     unit: '',
     reportedByName: '',
@@ -103,13 +107,17 @@ export default function NcrsPage() {
         productId: form.productId || form.productCode,
         productCode: form.productCode,
         productName: form.productName,
+        lotNumber: form.lotNumber || undefined,
+        serialNumber: form.serialNumber || undefined,
+        productionOrderId: form.productionOrderId || undefined,
+        goodsReceiptId: form.goodsReceiptId || undefined,
         affectedQuantity: Number(form.affectedQuantity),
         unit: form.unit || undefined,
         reportedBy: form.reportedByName,
         reportedByName: form.reportedByName,
       });
       setFormOpen(false);
-      setForm({ title: '', description: '', severity: 'major', source: 'inspection', productCode: '', productName: '', productId: '', affectedQuantity: '', unit: '', reportedByName: '' });
+      setForm({ title: '', description: '', severity: 'major', source: 'inspection', productCode: '', productName: '', productId: '', lotNumber: '', serialNumber: '', productionOrderId: '', goodsReceiptId: '', affectedQuantity: '', unit: '', reportedByName: '' });
     } catch {
       setFormError('فشل في إنشاء تقرير عدم المطابقة');
     }
@@ -276,6 +284,10 @@ export default function NcrsPage() {
         <SelectField label="المصدر" value={form.source} onChange={(e) => setForm((f) => ({ ...f, source: e.target.value as NcrSource }))} options={sourceOptions} />
         <TextField label="كود المنتج" value={form.productCode} onChange={(e) => setForm((f) => ({ ...f, productCode: e.target.value }))} />
         <TextField label="اسم المنتج" value={form.productName} onChange={(e) => setForm((f) => ({ ...f, productName: e.target.value }))} />
+        <TextField label="رقم الدفعة" value={form.lotNumber} onChange={(e) => setForm((f) => ({ ...f, lotNumber: e.target.value }))} placeholder="اختياري" />
+        <TextField label="الرقم التسلسلي" value={form.serialNumber} onChange={(e) => setForm((f) => ({ ...f, serialNumber: e.target.value }))} placeholder="اختياري" />
+        <TextField label="معرف أمر الإنتاج" value={form.productionOrderId} onChange={(e) => setForm((f) => ({ ...f, productionOrderId: e.target.value }))} placeholder="اختياري" />
+        <TextField label="معرف استلام الشراء" value={form.goodsReceiptId} onChange={(e) => setForm((f) => ({ ...f, goodsReceiptId: e.target.value }))} placeholder="اختياري" />
         <TextField label="الكمية المتأثرة" type="number" value={form.affectedQuantity} onChange={(e) => setForm((f) => ({ ...f, affectedQuantity: e.target.value }))} required />
         <TextField label="الوحدة" value={form.unit} onChange={(e) => setForm((f) => ({ ...f, unit: e.target.value }))} placeholder="مثال: قطع، كجم" />
         <TextField label="المبلِّغ" value={form.reportedByName} onChange={(e) => setForm((f) => ({ ...f, reportedByName: e.target.value }))} required />

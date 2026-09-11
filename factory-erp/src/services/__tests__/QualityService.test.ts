@@ -336,6 +336,103 @@ describe('QualityService', () => {
     });
   });
 
+  describe('failed-inspection linkage', () => {
+    async function makeInspection(overrides: Record<string, unknown> = {}) {
+      const inspection = await service.createInspection({
+        inspectionType: 'incoming',
+        referenceType: 'manual',
+        referenceId: '',
+        productId: 'prod-1',
+        productName: 'Widget',
+        productCode: 'WDG-001',
+        inspectorId: 'insp-1',
+        inspectorName: 'Inspector',
+        scheduledDate: new Date('2026-06-25'),
+        inspectedQuantity: 100,
+        checks: [],
+        ...overrides,
+      } as any);
+      await service.startInspection(inspection.id);
+      return inspection;
+    }
+
+    function ncrsInStore() {
+      return Object.values(mockStore.data[COLLECTIONS.NCRS] ?? {});
+    }
+
+    it('fail on a stock lot quarantines the lot and drafts an NCR', async () => {
+      mockStore.data[COLLECTIONS.STOCK_LOTS] = {
+        'lot-1': { id: 'lot-1', status: 'active', qualityStatus: 'passed', quantity: 50, reservedQuantity: 0, availableQuantity: 50 },
+      };
+      const inspection = await makeInspection({ referenceType: 'stock_lot', referenceId: 'lot-1', lotNumber: 'LOT-1' });
+
+      await service.completeInspection(inspection.id, 'fail', [], 0, 40, 0, 'cracked');
+
+      const lot = mockStore.data[COLLECTIONS.STOCK_LOTS]!['lot-1']!;
+      expect(lot.status).toBe('quarantine');
+      expect(lot.qualityStatus).toBe('failed');
+      const ncrs = ncrsInStore();
+      expect(ncrs).toHaveLength(1);
+      expect(ncrs[0]).toMatchObject({ source: 'inspection', severity: 'major', status: 'open', lotNumber: 'LOT-1', affectedQuantity: 40 });
+    });
+
+    it('fail on a purchase receipt drafts an NCR carrying the GR id without quarantine', async () => {
+      const inspection = await makeInspection({ referenceType: 'purchase_receipt', referenceId: 'gr-1' });
+
+      await service.completeInspection(inspection.id, 'fail', [], 0, 10, 0);
+
+      const ncrs = ncrsInStore();
+      expect(ncrs).toHaveLength(1);
+      expect(ncrs[0]).toMatchObject({ source: 'inspection', goodsReceiptId: 'gr-1', affectedQuantity: 10 });
+    });
+
+    it('conditional drafts a minor NCR and never quarantines', async () => {
+      mockStore.data[COLLECTIONS.STOCK_LOTS] = {
+        'lot-1': { id: 'lot-1', status: 'active', qualityStatus: 'passed', quantity: 50, reservedQuantity: 0, availableQuantity: 50 },
+      };
+      const inspection = await makeInspection({ referenceType: 'stock_lot', referenceId: 'lot-1' });
+
+      await service.completeInspection(inspection.id, 'conditional', [], 0, 0, 25);
+
+      expect(mockStore.data[COLLECTIONS.STOCK_LOTS]!['lot-1']!.status).toBe('active');
+      const ncrs = ncrsInStore();
+      expect(ncrs).toHaveLength(1);
+      expect(ncrs[0]).toMatchObject({ source: 'inspection', severity: 'minor', affectedQuantity: 25 });
+    });
+
+    it('pass drafts nothing and touches no lot', async () => {
+      mockStore.data[COLLECTIONS.STOCK_LOTS] = {
+        'lot-1': { id: 'lot-1', status: 'active', qualityStatus: 'passed', quantity: 50, reservedQuantity: 0, availableQuantity: 50 },
+      };
+      const inspection = await makeInspection({ referenceType: 'stock_lot', referenceId: 'lot-1' });
+
+      await service.completeInspection(inspection.id, 'pass', [], 100, 0, 0);
+
+      expect(mockStore.data[COLLECTIONS.STOCK_LOTS]!['lot-1']!.status).toBe('active');
+      expect(ncrsInStore()).toHaveLength(0);
+    });
+
+    it('getOpenNcrsForGr returns only non-closed linked NCRs', async () => {
+      mockStore.data[COLLECTIONS.NCRS] = {
+        a: { id: 'a', goodsReceiptId: 'gr-1', status: 'open' },
+        b: { id: 'b', goodsReceiptId: 'gr-1', status: 'closed' },
+        c: { id: 'c', goodsReceiptId: 'gr-2', status: 'open' },
+      };
+      const open = await service.getOpenNcrsForGr('gr-1');
+      expect(open.map((n) => n.id)).toEqual(['a']);
+    });
+
+    it('getOpenNcrsForProduct returns only non-closed NCRs for the product', async () => {
+      mockStore.data[COLLECTIONS.NCRS] = {
+        a: { id: 'a', productId: 'prod-1', status: 'investigating', severity: 'critical' },
+        b: { id: 'b', productId: 'prod-1', status: 'cancelled', severity: 'critical' },
+        c: { id: 'c', productId: 'prod-9', status: 'open', severity: 'minor' },
+      };
+      const open = await service.getOpenNcrsForProduct('prod-1');
+      expect(open.map((n) => n.id)).toEqual(['a']);
+    });
+  });
+
   describe('cancelInspection', () => {
     it('should cancel an inspection', async () => {
       const inspection = await service.createInspection({
