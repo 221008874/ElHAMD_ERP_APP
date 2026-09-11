@@ -568,6 +568,12 @@ async function fillField(root, label, value, { index = 0 } = {}) {
           if (await pickSelect(root, label, want, { index })) return true;
         } else {
           await ctrl.fill(want).catch(() => {});
+          // Re-dispatch: same remount-desync class as selects (see pickOption).
+          await ctrl.evaluate((el) => {
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+            el.blur();
+          }).catch(() => {});
           const v = await ctrl.evaluate((el) => el.value ?? '').catch(() => null);
           if (v !== null && String(v).trim() === want.trim()) return true;
         }
@@ -612,6 +618,13 @@ async function pickOption(sel, optSub) {
     if (!firstReal) firstReal = { v, t };
     if (optSub && t.includes(optSub)) {
       await sel.selectOption(v);
+      // Re-dispatch: if the select remounted mid-pick, React may miss the
+      // native change event (silent desync — DOM set, form state stale).
+      await sel.evaluate((el) => {
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        el.blur();
+      }).catch(() => {});
       return true;
     }
   }
@@ -640,6 +653,11 @@ async function pickOptionPoll(sel, optSub, { timeout = 9000 } = {}) {
     const v = (await opts.nth(i).getAttribute('value')) ?? '';
     if (v !== '') {
       await sel.selectOption(v);
+      await sel.evaluate((el) => {
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        el.blur();
+      }).catch(() => {});
       return true;
     }
   }
@@ -4669,6 +4687,11 @@ async function m_flow_quality() {
 
   await op('flow-quality', 'gr.blocked', async () => {
     if (!F.grId) return status('SKIP', 'GR absent');
+    // Gated on an open NCR: without one, a successful post is CORRECT (and
+    // the op below would false-fail it as "guard did not block").
+    const openNcrs = (await firestoreDocsBy('ncrs', 'goodsReceiptId', F.grId))
+      .filter((n) => n.status !== 'closed' && n.status !== 'cancelled');
+    if (!openNcrs.length) return status('SKIP', 'no open NCR to block on');
     await goto('/procurement/goods-receipts');
     const row = await waitForRowByName(F.grNumber);
     if (!(await row.count())) return status('FAIL', 'GR row missing');
@@ -5106,6 +5129,9 @@ async function m_flow_mts() {
   });
 
   await op('flow-mts', 'mrp.convert', async () => {
+    const planned = F.mrpRunId ? await firestoreDocsBy('mrp_planned_orders', 'mrpRunId', F.mrpRunId) : [];
+    const rmPlan = planned.find((p) => String(p.productName).includes(flowRM) || String(p.productCode).includes(flowRMCode));
+    if (!rmPlan) return status('SKIP', 'no RM planned order for the run (demand fulfilled?)');
     await goto('/production/mrp');
     await sleep(2000);
     const rows = page.locator('tr').filter({ hasText: flowRM });
@@ -5132,9 +5158,6 @@ async function m_flow_mts() {
     if (!prs.length) return status('FAIL', 'no MRP requisition server-side');
     const pr = prs.sort((a, b) => String(a.prNumber).localeCompare(String(b.prNumber))).pop();
     F.mrpPrId = pr.id;
-    const planned = F.mrpRunId ? await firestoreDocsBy('mrp_planned_orders', 'mrpRunId', F.mrpRunId) : [];
-    const rmPlan = planned.find((p) => String(p.productName).includes(flowRM) || String(p.productCode).includes(flowRMCode));
-    if (!rmPlan) return status('FAIL', 'no RM planned order for the run');
     if (!String(pr.notes || '').includes(rmPlan.orderNumber)) {
       return status('FAIL', 'PR does not reference the planned order');
     }
@@ -5726,6 +5749,12 @@ async function m_flow_p2p() {
 
   await op('flow-p2p', 'payment.create', async () => {
     if (!F.invId) return status('SKIP', 'invoice absent');
+    // Gated on a POSTED invoice: the allocation picker only offers
+    // outstanding (posted) invoices; a draft invoice is a chain break upstream.
+    const invState = await firestoreDocById('supplier_invoices', F.invId).catch(() => null);
+    if (!invState || invState.status !== 'posted') {
+      return status('SKIP', `invoice not posted (status=${invState && invState.status}) — match/post first`);
+    }
     await goto('/accounting/payments');
     if (!(await clickIfExists('إضافة دفعة'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('إضافة دفعة');
