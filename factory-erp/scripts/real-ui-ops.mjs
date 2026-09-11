@@ -1828,11 +1828,9 @@ async function m_production() {
     await fillField(d, 'اسم القائمة', `${TAG} BOM`);
     await fillField(d, 'الإصدار', '1.0');
     await clickIfExists('+ إضافة عنصر', { root: d });
-    // BOM item product is a free-text field (رقم المنتج) carrying the product id;
-    // reuse the top-level product select's selected value (real product doc id) so
-    // completion can resolve stock levels for the same product.
-    const itemProdId = await d.locator('select').first().inputValue();
-    await fillField(d, 'رقم المنتج', itemProdId || prodCode || prodN);
+    // BOM line product is a picker (doc id) — free text used to store the
+    // bare code and silently break MRP/stock/match joins.
+    if (!(await pickSelect(d, 'منتج البند', prodN))) return status('FAIL', `BOM line product not picked (${prodN})`);
     await fillField(d, 'الكمية', '1');
     await fillField(d, 'الوحدة', 'قطعة');
     await fillField(d, 'تكلفة الوحدة', '3');
@@ -4931,14 +4929,17 @@ async function m_flow_mts() {
     await goto('/production/boms');
     if (!(await clickIfExists('قائمة مواد جديدة'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('قائمة مواد جديدة');
-    await pickSelect(d, 'المنتج', flowFG);
+    if (!(await pickSelect(d, 'المنتج', flowFG))) return status('FAIL', `BOM product not picked (${flowFG})`);
     await fillField(d, 'اسم القائمة', `${TAG} BOM`);
     await fillField(d, 'الإصدار', '1.0');
     if (!(await clickIfExists('+ إضافة عنصر', { root: d })) && !(await clickIfExists('إضافة بند', { root: d }))) {
       return status('FAIL', 'item add missing');
     }
     await page.waitForTimeout(700);
-    await fillField(d, 'رقم المنتج', flowRMCode);
+    // Line product is a picker (doc id) since the code-as-id fix — free text
+    // here used to store the bare code and silently break every join.
+    const linePick = await pickAndVerify(d, 'منتج البند', flowRM);
+    if (!linePick.ok) return status('FAIL', 'BOM line product not picked: ' + linePick.detail);
     await fillField(d, 'الكمية', '2');
     await fillField(d, 'الوحدة', 'قطعة');
     await fillField(d, 'تكلفة الوحدة', '3');

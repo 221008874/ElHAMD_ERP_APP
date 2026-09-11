@@ -3,16 +3,18 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { TextField, SelectField, TextAreaField } from '../../../components/forms';
 import { registerNumber } from '../../../lib/formNumber';
 import { bomFormSchema, type BomFormData } from '../../../schemas/bomSchema';
+import type { Product } from '../../../types/firebase/products';
 
 interface BomFormProps {
   defaultValues?: Partial<BomFormData>;
   onSave: (data: BomFormData) => void;
   isLoading?: boolean;
   productOptions: { value: string; label: string }[];
+  products: Product[];
 }
 
-export function BomForm({ defaultValues, onSave, isLoading, productOptions }: BomFormProps) {
-  const { register, handleSubmit, control, formState: { errors } } = useForm<BomFormData>({
+export function BomForm({ defaultValues, onSave, isLoading, productOptions, products }: BomFormProps) {
+  const { register, handleSubmit, control, watch, setValue, formState: { errors } } = useForm<BomFormData>({
     resolver: zodResolver(bomFormSchema),
     defaultValues: {
       productId: '',
@@ -25,9 +27,23 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions }: Bo
   });
 
   const { fields, append, remove } = useFieldArray({ control, name: 'items' });
+  const items = watch('items');
 
   const handleAddItem = () => {
     append({ productId: '', productCode: '', productName: '', quantity: 1, unit: 'pcs', unitCost: 0 });
+  };
+
+  // Line product picker (doc id, not free-text code): keeps productId/code/
+  // name consistent so MRP, stock joins, and 3-way match all resolve. Free
+  // text codes used to land in productId, silently breaking every join.
+  const handleProductSelect = (index: number, productId: string) => {
+    const product = products.find((p) => p.id === productId);
+    if (product) {
+      setValue(`items.${index}.productId`, product.id);
+      setValue(`items.${index}.productCode`, product.code);
+      setValue(`items.${index}.productName`, product.name);
+      setValue(`items.${index}.unit`, product.unit);
+    }
   };
 
   return (
@@ -69,10 +85,13 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions }: Bo
         {fields.map((field, index) => (
           <div key={field.id} className="flex items-end gap-2 rounded-md border p-3">
             <div className="flex-1">
-              <TextField
-                label="رقم المنتج"
-                {...register(`items.${index}.productId`)}
+              <SelectField
+                label="منتج البند"
+                options={productOptions}
+                placeholder="اختر المنتج"
                 error={errors.items?.[index]?.productId?.message}
+                value={items?.[index]?.productId ?? ''}
+                onChange={(e) => handleProductSelect(index, e.target.value)}
               />
             </div>
             <div className="w-20">

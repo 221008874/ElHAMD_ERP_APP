@@ -160,6 +160,7 @@ export default function BomsPage() {
           onSave={handleCreate}
           isLoading={isMutationLoading}
           productOptions={productOptions}
+          products={productsData?.data ?? []}
         />
       }
       confirmations={[
