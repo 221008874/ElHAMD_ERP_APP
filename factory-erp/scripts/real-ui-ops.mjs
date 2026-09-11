@@ -933,6 +933,9 @@ async function rowActionIfExists(row, itemText) {
   // but unaffordable — treat as absent rather than hanging on the click.
   if (await hit.isDisabled().catch(() => false)) { await closeMenu(row); return false; }
   try {
+    // Scroll first: bottom-of-viewport menus can be covered (sticky footers,
+    // FAB, toasts) and the click would hang until timeout otherwise.
+    await hit.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
     await hit.click({ timeout: 5000 });
   } catch {
     // Covered mid-click (stale overlay/toast): clear and report miss so the
