@@ -501,6 +501,24 @@ async function dialogButton(text) {
   await d.getByRole('button', { name: text, exact: true }).last().click();
 }
 
+// Confirm-after-row-action with a bounded wait: the confirm dialog can lag a
+// row click under load; a blind dialogButton hangs 30s on a missed open.
+// Returns true when clicked, false on timeout (caller fails loud + fast).
+async function confirmDialog(text, { timeout = 10000 } = {}) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    const btn = dlg().getByRole('button', { name: text, exact: true }).last();
+    if (await btn.count().catch(() => 0)) {
+      try {
+        await btn.click({ timeout: 3000 });
+        return true;
+      } catch { /* covered mid-click: retry */ }
+    }
+    await sleep(400);
+  }
+  return false;
+}
+
 // Open-save-dialog probe for FAIL diagnostics: distinguishes "save blocked
 // (dialog open, sporting the validation error)" from "saved but row not
 // listed". Returns the dialog TAIL (errors render at the bottom) or null.
@@ -4640,7 +4658,9 @@ async function m_flow_quality() {
     await goto('/procurement/goods-receipts');
     const row = await waitForRowByName(F.grNumber);
     if (!(await row.count())) return status('FAIL', 'GR row missing');
-    await dialogButton('تأكيد');
+    await rowAction(row, 'ترحيل');
+    await page.waitForTimeout(300);
+    if (!(await confirmDialog('تأكيد'))) return status('FAIL', 'post confirm never opened');
     await sleep(2000);
     const t = await toastText();
     const perr = await pageErrorText();
@@ -5856,6 +5876,30 @@ async function m_flow_setup() {
 }
 
 async function m_flow_close() {
+  await op('flow-close', 'fixtures', async () => {
+    // Vanishing-doc detector: every chain record created this run must still
+    // exist at the end. A missing doc means an external deleter (e.g. a
+    // cleanup script) ran mid-campaign — not an app bug — but it invalidates
+    // every downstream assert, so fail loud with the exact gaps.
+    const want = [
+      ['purchase_requisitions', 'requestedBy', `${TAG}F-RB`],
+      ['supplier_invoices', 'supplierInvoiceNumber', `${TAG}-SINV-F`],
+      ['products', 'name', `${TAG} خامة`],
+      ['products', 'name', `${TAG} منتج-نهائي`],
+      ['boms', 'name', `${TAG} BOM`],
+      ['stock_lots', 'lotNumber', `${TAG}Q-LOT`],
+      ['assets', 'assetTag', `${TAG}F-AS`],
+      ['spare_parts', 'name', `${TAG}F-SP`],
+      ['maintenance_work_orders', 'title', `${TAG}F أمر`],
+    ];
+    const missing = [];
+    for (const [coll, field, val] of want) {
+      const docs = await firestoreDocsBy(coll, field, val).catch(() => null);
+      if (!docs || !docs.length) missing.push(`${coll}/${val}`);
+    }
+    return missing.length ? status('FAIL', 'vanished mid-run: ' + missing.join(', ')) : status('PASS', 'all chain records present');
+  });
+
   await op('flow-close', 'trialBalance', async () => {
     const r = await page.evaluate(async () => {
       try {
