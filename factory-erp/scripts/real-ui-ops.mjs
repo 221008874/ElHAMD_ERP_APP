@@ -535,11 +535,17 @@ async function confirmDialog(text, { timeout = 10000 } = {}) {
 
 // Open-save-dialog probe for FAIL diagnostics: distinguishes "save blocked
 // (dialog open, sporting the validation error)" from "saved but row not
-// listed". Returns the dialog TAIL (errors render at the bottom) or null.
+// listed". Prefers inline validation errors (role=alert / red text — the
+// exact blockers); falls back to the dialog tail (errors render mid-dialog
+// and long option lists drown them).
 async function openDialogText() {
   const open = await page.locator('[role="dialog"][aria-modal="true"]').count().catch(() => 0);
   if (!open) return null;
-  const full = ((await page.locator('[role="dialog"][aria-modal="true"]').last().textContent().catch(() => '')) || '').replace(/\s+/g, ' ');
+  const last = page.locator('[role="dialog"][aria-modal="true"]').last();
+  const errs = await last.locator('[role="alert"], .text-red-500, .text-destructive, [class*="text-red"]').allTextContents().catch(() => []);
+  const errTxt = errs.map((t) => (t || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ').slice(0, 400);
+  if (errTxt) return 'ERRORS: ' + errTxt;
+  const full = ((await last.textContent().catch(() => '')) || '').replace(/\s+/g, ' ');
   return full.slice(-500);
 }
 
@@ -4599,6 +4605,16 @@ async function m_flow_quality() {
     const porow = await waitForRowByName(F.poNumber);
     await rowAction(porow, 'إنشاء استلام');
     const d = await dialogOpen('استلام جديد');
+    // Same stale-preselect hazard as flow-p2p gr.create (see there): verify
+    // the PO stuck, else pick explicitly.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const poVal = await d.locator('label').filter({ hasText: 'أمر الشراء' }).first().locator('xpath=..').locator('select').first().evaluate((el) => el.value ?? '').catch(() => '');
+      if (poVal) break;
+      if (!(await pickSelect(d, 'أمر الشراء', F.poNumber))) break;
+      await sleep(500);
+    }
+    const poVal = await d.locator('label').filter({ hasText: 'أمر الشراء' }).first().locator('xpath=..').locator('select').first().evaluate((el) => el.value ?? '').catch(() => '');
+    if (!poVal) return status('FAIL', 'PO preselect missing (stale list?)');
     await pickSelect(d, 'المستودع', whN);
     if (!(await clickIfExists('+ إضافة عنصر', { root: d }))) return status('FAIL', 'item add missing');
     let ok = await pickSelect(d, 'المنتج', flowRM);
@@ -5594,6 +5610,17 @@ async function m_flow_p2p() {
     // the covered row and throws a misleading "menu item missing".
     if (!(await waitForRowAction(porow, 'إنشاء استلام'))) return status('FAIL', 'receive absent');
     const d = await dialogOpen('استلام جديد');
+    // PO preselect comes from an async-validated URL param on a possibly
+    // stale list: verify it stuck, else pick explicitly (same stale list may
+    // need one reload to include the just-sent PO).
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const poVal = await d.locator('label').filter({ hasText: 'أمر الشراء' }).first().locator('xpath=..').locator('select').first().evaluate((el) => el.value ?? '').catch(() => '');
+      if (poVal) break;
+      if (!(await pickSelect(d, 'أمر الشراء', F.poNumber))) break;
+      await sleep(500);
+    }
+    const poVal = await d.locator('label').filter({ hasText: 'أمر الشراء' }).first().locator('xpath=..').locator('select').first().evaluate((el) => el.value ?? '').catch(() => '');
+    if (!poVal) return status('FAIL', 'PO preselect missing (stale list?)');
     await pickSelect(d, 'المستودع', whN);
     if (!(await clickIfExists('+ إضافة عنصر', { root: d }))) return status('FAIL', 'item add missing');
     let ok = await pickSelect(d, 'المنتج', flowRM);
