@@ -505,6 +505,15 @@ async function openDialogText() {
   return full.slice(-500);
 }
 
+// Inline validation errors only (role=alert / red text): the exact messages
+// blocking a save, without the option-list noise that drowns openDialogText.
+async function dialogErrors() {
+  const d = page.locator('[role="dialog"][aria-modal="true"]').last();
+  if (!(await d.count().catch(() => 0))) return '';
+  const parts = await d.locator('[role="alert"], .text-red-500, .text-destructive, [class*="text-red"]').allTextContents().catch(() => []);
+  return parts.map((t) => (t || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ').slice(0, 400);
+}
+
 function labelLocs(root, label) {
   return root.locator('label').filter({ hasText: label });
 }
@@ -1129,11 +1138,14 @@ async function m_master() {
     await fillField(d, 'المدينة', 'الاقصر');
     await fillField(d, 'الدولة', 'مصر');
     await dialogButton('حفظ');
-    await sleep(900);
+    const created = await pollRest(() => firestoreDocByField('warehouses', 'name', whN));
+    if (!created) {
+      const errs = await dialogErrors();
+      const dtxt = errs || await openDialogText();
+      return status('FAIL', 'row not found' + (dtxt ? ' | save blocked: ' + dtxt : ' (dialog closed, 20s poll)'));
+    }
     const row = await searchByName('بحث في المستودعات...', whN);
-    if (await row.count()) return status('PASS');
-    const dtxt = await openDialogText();
-    return status('FAIL', 'row not found' + (dtxt ? ' | save blocked: ' + dtxt : ' (dialog closed)'));
+    return (await row.count()) ? status('PASS') : status('FAIL', 'created but row not listed');
   });
   whCode = '';
   await op('master', 'warehouses.captureCode', async () => {
@@ -1150,11 +1162,14 @@ async function m_master() {
     await pickSelect(d, 'المستودع', whN);
     await fillField(d, 'الاسم', locN);
     await dialogButton('حفظ');
-    await sleep(900);
+    const created = await pollRest(() => firestoreDocByField('locations', 'name', locN));
+    if (!created) {
+      const errs = await dialogErrors();
+      const dtxt = errs || await openDialogText();
+      return status('FAIL', 'row not found' + (dtxt ? ' | save blocked: ' + dtxt : ' (dialog closed, 20s poll)'));
+    }
     const row = await searchByName('بحث في الأماكن...', locN);
-    if (await row.count()) return status('PASS');
-    const dtxt = await openDialogText();
-    return status('FAIL', 'row not found' + (dtxt ? ' | save blocked: ' + dtxt : ' (dialog closed)'));
+    return (await row.count()) ? status('PASS') : status('FAIL', 'created but row not listed');
   });
 
   // Disposable master records for delete coverage — created and deleted in
@@ -4375,8 +4390,10 @@ async function m_flow_assets() {
     // Poll server truth with one re-click retry: slow postings must not
     // false-fail on a fixed sleep, and a swallowed first click gets a second.
     const postDeadline = Date.now() + 20000;
+    let posted = null;
     for (;;) {
-      const posted = await firestoreDocById('depreciation_runs', F.depId);
+      posted = await firestoreDocById('depreciation_runs', F.depId);
+      if (!posted) return status('FAIL', 'run doc vanished');
       if (posted.status === 'posted') break;
       if (Date.now() > postDeadline) {
         const t = await toastText();
@@ -5366,7 +5383,8 @@ async function m_flow_p2p() {
     await dialogButton('حفظ');
     const req = await pollRest(() => firestoreDocByField('purchase_requisitions', 'requestedBy', reqMarker));
     if (!req) {
-      const dtxt = await openDialogText();
+      const errs = await dialogErrors();
+      const dtxt = errs || await openDialogText();
       return status('FAIL', dtxt ? 'save blocked, dialog open | ' + dtxt : 'req not created (dialog closed, 20s poll)');
     }
     F.reqId = req.id;
@@ -5499,6 +5517,9 @@ async function m_flow_p2p() {
     // Created while the PO is still sent (the PO picker only lists
     // sent/partially_received) and BEFORE gr.post. GR linkage comes later
     // via invoice.linkgr once the GR is posted (GR picker lists posted only).
+    // Gated on the PO link: an unlinked manual invoice belongs to the module
+    // suite, not the chain (match + post need the link).
+    if (!F.poId) return status('SKIP', 'PO absent');
     await goto('/accounting/supplier-invoices');
     if (!(await clickIfExists('إضافة فاتورة'))) return status('SKIP', 'no create permission');
     await page.waitForTimeout(600);
@@ -5594,6 +5615,9 @@ async function m_flow_p2p() {
 
   await op('flow-p2p', 'invoice.match', async () => {
     if (!F.invId) return status('SKIP', 'invoice absent');
+    const pre = await firestoreDocById('supplier_invoices', F.invId).catch(() => null);
+    const preLinked = pre && pre.purchaseOrderId && Array.isArray(pre.goodsReceiptIds) && pre.goodsReceiptIds.length > 0;
+    if (!preLinked) return status('SKIP', 'invoice lacks PO+GR links (match needs them)');
     await goto('/accounting/supplier-invoices');
     await searchByName('بحث برقم الفاتورة أو المورد...', F.invNumber);
     const row = await divRowByName(F.invNumber);

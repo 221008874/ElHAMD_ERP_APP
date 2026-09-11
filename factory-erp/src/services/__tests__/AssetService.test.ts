@@ -360,4 +360,24 @@ describe('AssetService', () => {
       expect(low[0].id).toBe('sp-1');
     });
   });
+
+  describe('capitalizeAsset', () => {
+    it('emits ASSET_ACQUISITION with amount == purchaseCost (handler contract)', async () => {
+      seedAsset('a-1', { purchaseCost: 1000, linkedAccountId: 'acc-1' });
+      const { accountingEventHandler } = await import('../AccountingEventHandler');
+      const spy = vi.spyOn(accountingEventHandler, 'emit').mockResolvedValue(null);
+      try {
+        await service.capitalizeAsset('a-1', 'acc-cash');
+        expect(spy).toHaveBeenCalledOnce();
+        const evt = spy.mock.calls[0]![0] as { eventType: string; data: Record<string, unknown> };
+        expect(evt.eventType).toBe('ASSET_ACQUISITION');
+        expect(evt.data.amount).toBe(1000);
+      } finally {
+        spy.mockRestore();
+      }
+      const updated = mockStore.data[COLLECTIONS.ASSETS]!['a-1']!;
+      expect(updated.currentValue).toBe(1000);
+      expect(updated.accumulatedDepreciation).toBe(0);
+    });
+  });
 });
