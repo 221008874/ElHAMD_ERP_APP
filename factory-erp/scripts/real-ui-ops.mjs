@@ -4220,7 +4220,7 @@ async function pollRest(fn, { timeout = 20000, gap = 1500 } = {}) {
 
 // Poll a doc's status field until it equals `want` (slow approver writes and
 // postings must not false-fail). Returns the doc or null.
-async function pollStatus(collectionId, id, want, { timeout = 15000, gap = 1500 } = {}) {
+async function pollStatus(collectionId, id, want, { timeout = 25000, gap = 1500 } = {}) {
   const deadline = Date.now() + timeout;
   for (;;) {
     let doc = null;
@@ -4370,7 +4370,7 @@ async function m_flow_assets() {
     const run = await pollRest(async () => {
       const all = (await firestoreDocsBy('depreciation_runs', 'status', 'draft')).filter((r) => !beforeIds.has(r.id));
       return all.length ? all.sort((a, b) => String(b.id).localeCompare(String(a.id)))[0] : null;
-    }, { timeout: 25000 });
+    }, { timeout: 40000 });
     if (!run) return status('FAIL', 'run not created (25s poll)');
     F.depId = run.id;
     if (!(Number(run.totalAmount) > 0)) return status('FAIL', 'run has zero lines');
@@ -4636,9 +4636,12 @@ async function m_flow_quality() {
     await sleep(2000);
     const t = await toastText();
     const gr = await firestoreDocById('goods_receipts', F.grId);
-    const blocked = /لا يمكن|تقرير عدم مطابقة|خطأ|فشل|Error/.test(t) || gr.status === 'draft';
-    if (!blocked) return status('FAIL', 'guard did not block: GR posted despite open NCR');
-    if (gr.status !== 'draft') return status('FAIL', 'GR posted despite open NCR');
+    if (gr.status !== 'draft') return status('FAIL', 'guard did not block: GR posted despite open NCR');
+    // Positive evidence required: still-draft alone could be a slow/failed
+    // click, not proof of the guard. The guard's Arabic message must show.
+    if (!/لا يمكن|تقرير عدم مطابقة/.test(t)) {
+      return status('FAIL', `block unverified (no guard message, toast=${t.slice(0, 60)})`);
+    }
     return status('PASS', 'post blocked by open NCR as designed');
   });
 
@@ -4647,8 +4650,8 @@ async function m_flow_quality() {
     if (!(await clickIfExists('دفعة جديدة'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('إنشاء دفعة');
     await fillField(d, 'رقم الدفعة', `${TAG}Q-LOT`);
-    await pickSelect(d, 'المنتج', flowRM);
-    await pickSelect(d, 'المستودع', whN);
+    if (!(await pickSelect(d, 'المنتج', flowRM))) return status('FAIL', 'lot product not picked');
+    if (!(await pickSelect(d, 'المستودع', whN))) return status('FAIL', 'lot warehouse not picked');
     await fillField(d, 'الكمية', '2');
     await dialogButton('حفظ');
     const lots = await pollRest(async () => {
@@ -4987,7 +4990,7 @@ async function m_flow_mts() {
     }
     if (!picked) return status('FAIL', 'warehouse not picked in complete dialog');
     await dialogButton('تأكيد');
-    const order = await pollStatus('production_orders', F.orderId, 'completed', { timeout: 25000 });
+    const order = await pollStatus('production_orders', F.orderId, 'completed', { timeout: 40000 });
     if (!order) return status('FAIL', 'order doc vanished');
     if (order.status !== 'completed') {
       const t = await toastText();
@@ -5208,7 +5211,7 @@ async function m_flow_o2c() {
     await rowButton(row, 'إتمام');
     await page.waitForTimeout(300);
     await dialogButton('إتمام');
-    const del = await pollStatus('deliveries', F.delId, 'completed', { timeout: 25000 });
+    const del = await pollStatus('deliveries', F.delId, 'completed', { timeout: 40000 });
     if (!del) return status('FAIL', 'delivery doc vanished');
     if (del.status !== 'completed') {
       const t = await toastText();
@@ -5270,7 +5273,7 @@ async function m_flow_o2c() {
     const row = await divRowByName(F.invNumber);
     if (!(await row.count())) return status('FAIL', 'invoice row missing');
     await rowButton(row, 'ترحيل');
-    const inv = await pollStatus('customer_invoices', F.invId, 'posted', { timeout: 25000 });
+    const inv = await pollStatus('customer_invoices', F.invId, 'posted', { timeout: 40000 });
     if (!inv) return status('FAIL', 'invoice doc vanished');
     if (inv.status !== 'posted') {
       const t = await toastText();
@@ -5346,7 +5349,7 @@ async function m_flow_o2c() {
     const row = await anyRowByName(cusN);
     if (!(await row.count())) return status('FAIL', 'receipt row missing');
     await rowButton(row, 'ترحيل');
-    const pay = await pollStatus('payments', F.payId, 'posted', { timeout: 25000 });
+    const pay = await pollStatus('payments', F.payId, 'posted', { timeout: 40000 });
     if (!pay) return status('FAIL', 'receipt doc vanished');
     if (pay.status !== 'posted') {
       const t = await toastText();
@@ -5568,7 +5571,7 @@ async function m_flow_p2p() {
     await rowAction(row, 'ترحيل');
     await page.waitForTimeout(300);
     await dialogButton('تأكيد');
-    const gr = await pollStatus('goods_receipts', F.grId, 'posted', { timeout: 25000 });
+    const gr = await pollStatus('goods_receipts', F.grId, 'posted', { timeout: 40000 });
     if (!gr) return status('FAIL', 'GR doc vanished');
     if (gr.status !== 'posted') {
       const t = await toastText();
@@ -5652,7 +5655,7 @@ async function m_flow_p2p() {
     const row = await divRowByName(F.invNumber);
     if (!(await row.count())) return status('FAIL', 'invoice row missing');
     await rowButton(row, 'ترحيل');
-    const inv = await pollStatus('supplier_invoices', F.invId, 'posted', { timeout: 25000 });
+    const inv = await pollStatus('supplier_invoices', F.invId, 'posted', { timeout: 40000 });
     if (!inv) return status('FAIL', 'invoice doc vanished');
     if (inv.status !== 'posted') {
       const t = await toastText();
@@ -5716,7 +5719,7 @@ async function m_flow_p2p() {
     const row = await anyRowByName(supN);
     if (!(await row.count())) return status('FAIL', 'payment row missing');
     await rowButton(row, 'ترحيل');
-    const pay = await pollStatus('payments', F.payId, 'posted', { timeout: 25000 });
+    const pay = await pollStatus('payments', F.payId, 'posted', { timeout: 40000 });
     if (!pay) return status('FAIL', 'payment doc vanished');
     if (pay.status !== 'posted') {
       const t = await toastText();

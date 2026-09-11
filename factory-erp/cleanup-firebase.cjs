@@ -27,9 +27,26 @@ async function saToken() {
 
 const s = (v) => (v && (v.stringValue ?? v.integerValue ?? v.doubleValue ?? v.booleanValue));
 
+function isTestDoc(doc) {
+  // TAG convention is UTnnnn / ITnnnn (any affixes: N-suffix, Q-LOT, emails).
+  // Match the marker WITH its 4 digits — a bare 'UT' substring also hits
+  // random Firestore auto-IDs (e.g. 'kUT9...', ~0.5% of docs), deleting live
+  // production docs, while UT+4-digits in a random ID is ~1e-10 (negligible).
+  const TAG_RE = /(UT|IT)\d{4}|uitest|approver@/i;
+  const fields = doc.fields || {};
+  for (const v of Object.values(fields)) {
+    const str = v.stringValue ?? '';
+    if (!str) continue;
+    if (TAG_RE.test(str)) return true;
+    if (str.includes('Approver')) return true;
+  }
+  // document id: same TAG rule (auto-IDs collide with bare 'UT').
+  if (doc.name && /(UT|IT)\d{4}/.test(doc.name)) return true;
+  return false;
+}
+
 async function deleteCollection(collectionId) {
   const token = await saToken();
-  let deleted = 0;
   
   const q = {
     structuredQuery: {
@@ -46,18 +63,20 @@ async function deleteCollection(collectionId) {
   const docs = r.filter((x) => x.document).map((d) => d.document);
   if (docs.length === 0) return 0;
   
-  // Delete in batches of 500
-  for (let i = 0; i < docs.length; i += 500) {
-    const batch = docs.slice(i, i + 500);
+  const testDocs = docs.filter(isTestDoc);
+  if (testDocs.length === 0) return 0;
+  console.log(`  -> ${testDocs.length}/${docs.length} are test docs in ${collectionId}`);
+  
+  for (let i = 0; i < testDocs.length; i += 500) {
+    const batch = testDocs.slice(i, i + 500);
     const writes = batch.map((d) => ({ delete: d.name }));
-    
     await fetch(
       `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents:batchWrite`,
       { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ writes }) }
     );
   }
   
-  return docs.length;
+  return testDocs.length;
 }
 
 async function main() {
