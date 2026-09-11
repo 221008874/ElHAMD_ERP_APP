@@ -42,6 +42,18 @@ const log = (s) => {
   print(s);
 };
 
+// Fail-loud REST: helpers below treat error bodies as "no docs" — without
+// this tripwire, a 429/403 reads exactly like an empty collection and every
+// downstream assert misfires. Logs only; behavior unchanged.
+const _fetch = globalThis.fetch;
+globalThis.fetch = async (url, init) => {
+  const res = await _fetch(url, init);
+  if (!res.ok && typeof url === 'string' && url.includes('firestore.googleapis.com')) {
+    console.log(`[REST-ERROR] HTTP ${res.status} ${String(url).split('databases/(default)/')[1]}`);
+  }
+  return res;
+};
+
 let page;
 let pageErrors = '';
 let apiLog = '';
@@ -498,20 +510,38 @@ function labelLocs(root, label) {
 }
 
 async function fillField(root, label, value, { index = 0 } = {}) {
-  const lbls = labelLocs(root, label);
-  if (!(await lbls.count())) return false;
-  const lbl = lbls.nth(index);
-  const ctrl = lbl.locator('xpath=..').locator('input, select, textarea').first();
-  if (!(await ctrl.count())) return false;
-  const tag = await ctrl.evaluate((el) => el.tagName);
-  if (tag === 'SELECT') return pickSelect(root, label, String(value), { index });
-  await ctrl.fill(String(value));
-  return true;
+  // Retry with read-back: filling a half-mounted input silently misses,
+  // leaving required fields empty with zero error signal at fill time
+  // (observed: 'العنوان مطلوب' blocks with all fills "done"). Only success
+  // (value stuck) returns true.
+  const want = String(value);
+  const deadline = Date.now() + 6000;
+  while (Date.now() < deadline) {
+    const lbls = labelLocs(root, label);
+    if (await lbls.count()) {
+      const lbl = lbls.nth(index);
+      const ctrl = lbl.locator('xpath=..').locator('input, select, textarea').first();
+      if (await ctrl.count()) {
+        const tag = await ctrl.evaluate((el) => el.tagName).catch(() => '');
+        if (tag === 'SELECT') {
+          if (await pickSelect(root, label, want, { index })) return true;
+        } else {
+          await ctrl.fill(want).catch(() => {});
+          const v = await ctrl.evaluate((el) => el.value ?? '').catch(() => null);
+          if (v !== null && String(v).trim() === want.trim()) return true;
+        }
+      }
+    }
+    await sleep(300);
+  }
+  return false;
 }
 
 async function pickSelect(root, label, optSub, { index = 0, timeout = 9000 } = {}) {
   // Options (e.g. categories) load asynchronously — poll until the select AND the
   // target option appear (React field-array rows also mount asynchronously).
+  // Verifies the selection stuck: an async option refetch can reset the select
+  // right after picking, silently saving the placeholder.
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     const lbls = labelLocs(root, label);
@@ -519,7 +549,10 @@ async function pickSelect(root, label, optSub, { index = 0, timeout = 9000 } = {
       const lbl = lbls.nth(index);
       const sel = lbl.locator('xpath=..').locator('select').first();
       if (await sel.count()) {
-        if (await pickOption(sel, optSub)) return true;
+        if (await pickOption(sel, optSub)) {
+          const v = await sel.evaluate((el) => el.value ?? '').catch(() => '');
+          if (v !== '') return true;
+        }
       }
     }
     await sleep(300);
@@ -3121,9 +3154,17 @@ async function m_negative() {
   });
 
   await op('neg', 'so.guardsOnCompleted', async () => {
+    // Fixture-state gate (mirrors quote.guardsOnApproved): resolve a COMPLETED
+    // order via REST (rename-safe) and check ITS row. Any other row offering
+    // cancel is correct behavior, not a guard leak.
+    const cust = await firestoreDocByPrefix('customers', 'name', cusN).catch(() => null);
+    const orders = cust ? await firestoreDocsBy('sales_orders', 'customerId', cust.id) : [];
+    const done = orders.filter((x) => x.status === 'completed')
+      .sort((a, b) => String(a.soNumber).localeCompare(String(b.soNumber))).pop();
+    if (!done) return status('SKIP', 'no completed order fixture');
     await goto('/sales/orders');
-    const row = await rowByName(cusN);
-    if (!(await row.count())) return status('SKIP', 'fixture record absent');
+    const row = await waitForRowByName(done.soNumber);
+    if (!(await row.count())) return status('SKIP', 'completed order row not listed');
     const btns = row.getByRole('button', { name: 'إلغاء', exact: true });
     if (await btns.count()) return status('FAIL', 'wrongly offered: إلغاء');
     return status('PASS', 'correctly hidden (cancel on completed SO)');
