@@ -109,7 +109,12 @@ async function approverDoc() {
 // field == stringValue, flattened to a plain object (id + scalar fields).
 // Used to resolve server-assigned numbers (SI-xxxx/CIN-xxxx) that the UI can
 // then search for deterministically (avoids page-1 lottery on same-date lists).
+// Throws on undefined args: an undefined field/value serializes to a malformed
+// query whose 400 reads EXACTLY like "no docs" downstream.
 async function firestoreDocByField(collectionId, fieldPath, stringValue) {
+  if (collectionId == null || fieldPath == null || stringValue == null) {
+    throw new Error(`firestoreDocByField: undefined arg (${collectionId}, ${fieldPath}, ${stringValue})`);
+  }
   const sa = JSON.parse(fs.readFileSync(path.join(__dirname, 'service-account.json'), 'utf8'));
   const token = await firestoreToken();
   const res = await fetch(
@@ -135,6 +140,9 @@ async function firestoreDocByField(collectionId, fieldPath, stringValue) {
 // Prefix variant: first doc whose field starts with prefix (for values the
 // app may suffix after creation, e.g. customers.edit appends -معدلة).
 async function firestoreDocByPrefix(collectionId, fieldPath, prefix) {
+  if (collectionId == null || fieldPath == null || prefix == null) {
+    throw new Error(`firestoreDocByPrefix: undefined arg (${collectionId}, ${fieldPath}, ${prefix})`);
+  }
   const sa = JSON.parse(fs.readFileSync(path.join(__dirname, 'service-account.json'), 'utf8'));
   const token = await firestoreToken();
   const res = await fetch(
@@ -4176,6 +4184,9 @@ function flatDoc(doc) {
 
 // REST GET single doc, flattened (id + scalar fields; numbers stay strings).
 async function firestoreDocById(collectionId, id) {
+  if (collectionId == null || id == null) {
+    throw new Error(`firestoreDocById: undefined arg (${collectionId}, ${id})`);
+  }
   const sa = JSON.parse(fs.readFileSync(path.join(__dirname, 'service-account.json'), 'utf8'));
   const token = await firestoreToken();
   const res = await fetch(
@@ -4191,6 +4202,9 @@ async function firestoreDocById(collectionId, id) {
 // REST runQuery EQUAL, all matches flattened (for JE chains: several docs
 // share one sourceDocumentId).
 async function firestoreDocsBy(collectionId, fieldPath, stringValue, limit = 25) {
+  if (collectionId == null || fieldPath == null || stringValue == null) {
+    throw new Error(`firestoreDocsBy: undefined arg (${collectionId}, ${fieldPath}, ${stringValue})`);
+  }
   const sa = JSON.parse(fs.readFileSync(path.join(__dirname, 'service-account.json'), 'utf8'));
   const token = await firestoreToken();
   const res = await fetch(
@@ -4443,7 +4457,7 @@ async function m_flow_assets() {
     }
     if (assetBefore) {
       const assetAfter = await firestoreDocById('assets', F.assetId);
-      if (String(assetAfter.accumulatedDepreciation) !== String(assetBefore.accumulatedDepreciation)) {
+      if (Math.abs(Number(assetAfter.accumulatedDepreciation || 0) - Number(assetBefore.accumulatedDepreciation || 0)) > 0.005) {
         return status('FAIL', `accumDep not restored: ${assetBefore.accumulatedDepreciation} -> ${assetAfter.accumulatedDepreciation}`);
       }
     }
@@ -4585,7 +4599,7 @@ async function m_flow_quality() {
     const d = await dialogOpen('فحص جودة جديد');
     const refPick = await pickAndVerify(d, 'مرجع الفحص', 'استلام شراء');
     if (!refPick.ok) return status('FAIL', 'reference pick failed: ' + refPick.detail);
-    await fillField(d, 'معرف المرجع', F.grId);
+    if (!(await fillField(d, 'معرف المرجع', F.grId))) return status('FAIL', 'reference id fill missed');
     await fillField(d, 'كود المنتج', flowRMCode);
     await fillField(d, 'اسم المنتج', flowRM);
     await fillField(d, 'اسم الفاحص', TAG);
@@ -4703,7 +4717,7 @@ async function m_flow_quality() {
     const d = await dialogOpen('فحص جودة جديد');
     const refPick = await pickAndVerify(d, 'مرجع الفحص', 'دفعة مخزون');
     if (!refPick.ok) return status('FAIL', 'reference pick failed: ' + refPick.detail);
-    await fillField(d, 'معرف المرجع', F.lotId);
+    if (!(await fillField(d, 'معرف المرجع', F.lotId))) return status('FAIL', 'reference id fill missed');
     await fillField(d, 'كود المنتج', flowRMCode);
     await fillField(d, 'اسم المنتج', flowRM);
     await fillField(d, 'رقم الدفعة', `${TAG}Q-LOT`);
@@ -5683,6 +5697,7 @@ async function m_flow_p2p() {
 
   await op('flow-p2p', 'invoice.post', async () => {
     if (!F.invId) return status('SKIP', 'invoice absent');
+    if (!F.grId) return status('SKIP', 'GR absent (accrual check needs it)');
     await goto('/accounting/supplier-invoices');
     await searchByName('بحث برقم الفاتورة أو المورد...', F.invNumber);
     const row = await divRowByName(F.invNumber);
