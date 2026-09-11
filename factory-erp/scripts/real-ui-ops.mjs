@@ -213,14 +213,15 @@ async function firestorePaymentDraftExists(counterpartySubstring) {
           structuredQuery: {
             from: [{ collectionId: 'payments' }],
             where: { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'draft' } } },
-            orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'DESCENDING' }],
             limit: 20,
           },
         }),
       }
     );
-    const arr = await res.json();
-    for (const r of (Array.isArray(arr) ? arr : [])) {
+  const arr = await res.json();
+  // NOTE: no orderBy here on purpose — where+orderBy on different fields
+  // needs a composite index (400 otherwise); the caller sorts client-side.
+  for (const r of (Array.isArray(arr) ? arr : [])) {
       const f = r.document?.fields;
       if (!f) continue;
       const name = f.counterpartyName?.stringValue ?? '';
@@ -533,17 +534,26 @@ async function confirmDialog(text, { timeout = 10000 } = {}) {
   return false;
 }
 
-// Open-save-dialog probe for FAIL diagnostics: distinguishes "save blocked
-// (dialog open, sporting the validation error)" from "saved but row not
-// listed". Prefers inline validation errors (role=alert / red text — the
-// exact blockers); falls back to the dialog tail (errors render mid-dialog
-// and long option lists drown them).
+// Inline validation errors only (role=alert / red text, excluding buttons
+// like the red item-remove control): the exact messages blocking a save,
+// without the option-list noise that drowns openDialogText.
+async function dialogErrorTexts(root) {
+  const els = await root.locator('[role="alert"], .text-red-500, .text-destructive, [class*="text-red"]').all().catch(() => []);
+  const out = [];
+  for (const el of els) {
+    const tag = await el.evaluate((n) => n.tagName).catch(() => '');
+    if (tag === 'BUTTON' || tag === 'A') continue;
+    const t = ((await el.textContent().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
+    if (t) out.push(t);
+  }
+  return out.join(' | ').slice(0, 400);
+}
+
 async function openDialogText() {
   const open = await page.locator('[role="dialog"][aria-modal="true"]').count().catch(() => 0);
   if (!open) return null;
   const last = page.locator('[role="dialog"][aria-modal="true"]').last();
-  const errs = await last.locator('[role="alert"], .text-red-500, .text-destructive, [class*="text-red"]').allTextContents().catch(() => []);
-  const errTxt = errs.map((t) => (t || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ').slice(0, 400);
+  const errTxt = await dialogErrorTexts(last);
   if (errTxt) return 'ERRORS: ' + errTxt;
   const full = ((await last.textContent().catch(() => '')) || '').replace(/\s+/g, ' ');
   return full.slice(-500);
@@ -554,8 +564,7 @@ async function openDialogText() {
 async function dialogErrors() {
   const d = page.locator('[role="dialog"][aria-modal="true"]').last();
   if (!(await d.count().catch(() => 0))) return '';
-  const parts = await d.locator('[role="alert"], .text-red-500, .text-destructive, [class*="text-red"]').allTextContents().catch(() => []);
-  return parts.map((t) => (t || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ').slice(0, 400);
+  return dialogErrorTexts(d);
 }
 
 function labelLocs(root, label) {
@@ -4799,10 +4808,18 @@ async function m_flow_quality() {
       if (!started) return status('FAIL', 'start did not land (still scheduled)');
     }
     // Reload: the row can stay stale (scheduled buttons) after the status
-    // flips server-side when list invalidation lags.
+    // flips server-side when list invalidation lags. Poll long with a
+    // mid-wait reload: backend stalls have exceeded 8s in long sessions.
     await goto('/quality/inspections');
-    const row2 = await searchByName('بحث في الفحوصات...', `${TAG}Q-LOT`);
-    if (!(await waitForRowAction(row2, 'راسب', { timeout: 8000 }))) return status('FAIL', 'fail action absent (not in progress?)');
+    let row2 = await searchByName('بحث في الفحوصات...', `${TAG}Q-LOT`);
+    if (!(await waitForRowAction(row2, 'راسب', { timeout: 12000 }))) {
+      await goto('/quality/inspections');
+      await sleep(1500);
+      row2 = await searchByName('بحث في الفحوصات...', `${TAG}Q-LOT`);
+      if (!(await waitForRowAction(row2, 'راسب', { timeout: 12000 }))) {
+        return status('FAIL', 'fail action absent (not in progress?)');
+      }
+    }
     await sleep(1500);
     const lot = await firestoreDocById('stock_lots', F.lotId);
     if (lot.status !== 'quarantine') return status('FAIL', 'lot not quarantined: ' + lot.status);
@@ -4911,7 +4928,16 @@ async function m_flow_mts() {
 
   await op('flow-mts', 'workcenter.create', async () => {
     await goto('/production/work-centers');
-    if (!(await clickIfExists('إنشاء مركز عمل'))) return status('SKIP', 'no create permission');
+    if (!(await clickIfExists('إنشاء مركز عمل'))) {
+      // One reload retry: permission-gated buttons can miss on a stale/partial
+      // page load while the same permission passes elsewhere in the run.
+      await goto('/production/work-centers');
+      await sleep(1500);
+      if (!(await clickIfExists('إنشاء مركز عمل'))) {
+        const h1 = ((await page.locator('h1').first().textContent().catch(() => '')) || '').trim().slice(0, 60);
+        return status('SKIP', `no create button (h1=${h1 || 'none'})`);
+      }
+    }
     const d = await dialogOpen('إنشاء مركز عمل');
     await fillField(d, 'الاسم', `${TAG} مركز`);
     await fillField(d, 'الكود', TAG);
