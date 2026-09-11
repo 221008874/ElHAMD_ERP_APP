@@ -51,10 +51,16 @@ globalThis.fetch = async (url, init) => {
   const t0 = Date.now();
   const res = await _fetch(url, init);
   if (typeof url === 'string' && url.includes('firestore.googleapis.com')) {
+    const ms = Date.now() - t0;
     if (!res.ok) {
-      const line = JSON.stringify({ module: '_net', op: 'rest-error', status: 'FAIL', detail: `HTTP ${res.status} ${String(url).split('databases/(default)/')[1]} ${Date.now() - t0}ms` });
+      const line = JSON.stringify({ module: '_net', op: 'rest-error', status: 'FAIL', detail: `HTTP ${res.status} ${String(url).split('databases/(default)/')[1]} ${ms}ms` });
       try { fs.appendFileSync(RESULTS_FILE, line + '\n'); } catch { /* ignore */ }
       console.log(`[REST-ERROR] HTTP ${res.status} ${String(url).split('databases/(default)/')[1]}`);
+    } else if (ms > 8000) {
+      // Slow-call tripwire: multi-second backend stalls masquerade as app
+      // flakes (mutations land after verdicts). Logged for correlation.
+      const line = JSON.stringify({ module: '_net', op: 'rest-slow', status: 'FAIL', detail: `${ms}ms ${String(url).split('databases/(default)/')[1].slice(0, 80)}` });
+      try { fs.appendFileSync(RESULTS_FILE, line + '\n'); } catch { /* ignore */ }
     }
   }
   return res;
@@ -4701,12 +4707,14 @@ async function m_flow_quality() {
     await sleep(2000);
     const t = await toastText();
     const perr = await pageErrorText();
+    const dtxt = await openDialogText();
     const gr = await firestoreDocById('goods_receipts', F.grId);
     if (gr.status !== 'draft') return status('FAIL', 'guard did not block: GR posted despite open NCR');
     // Positive evidence required: still-draft alone could be a slow/failed
     // click, not proof of the guard. The guard message may surface as a
-    // toast OR a page error — accept either.
-    if (!/لا يمكن|تقرير عدم مطابقة/.test(t) && !/لا يمكن|تقرير عدم مطابقة/.test(perr)) {
+    // toast, a page error, or dialog text — accept any.
+    const hay = `${t} ${perr} ${dtxt || ''}`;
+    if (!/لا يمكن|تقرير عدم مطابقة/.test(hay)) {
       return status('FAIL', `block unverified (no guard message, toast=${t.slice(0, 60)})`);
     }
     return status('PASS', 'post blocked by open NCR as designed');
