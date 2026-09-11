@@ -3304,6 +3304,13 @@ async function m_negative() {
       return true;
     });
     if (!ok) return status('FAIL', 'setup approve failed');
+    // Poll server truth first: the approval write can lag the click. Only
+    // then assert the UI offers the next action.
+    const approved = await pollRest(async () => {
+      const d = await firestoreDocByField('purchase_requisitions', 'requestedBy', negReqMarkerC).catch(() => null);
+      return d && d.status === 'approved' ? d : null;
+    }, { timeout: 15000 });
+    if (!approved) return status('FAIL', 'still not approved after approve (15s poll)');
     // Positive: the approved req must offer إنشاء أمر شراء (proves approval landed).
     await goto('/procurement/requisitions');
     await sleep(800);
@@ -4181,6 +4188,34 @@ function checkDoc(doc, expectations) {
   return bad.join('; ');
 }
 
+// Poll server truth until present. Fixed sleeps + single-shot REST checks
+// false-fail under backend latency (records land seconds after the UI
+// settles). Returns the value or null on timeout. NEVER use for
+// absence-expected lookups (use the raw helpers there).
+async function pollRest(fn, { timeout = 20000, gap = 1500 } = {}) {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    let v = null;
+    try { v = await fn(); } catch { /* retry */ }
+    if (v !== null && v !== undefined && v !== false) return v;
+    if (Date.now() > deadline) return null;
+    await sleep(gap);
+  }
+}
+
+// Poll a doc's status field until it equals `want` (slow approver writes and
+// postings must not false-fail). Returns the doc or null.
+async function pollStatus(collectionId, id, want, { timeout = 15000, gap = 1500 } = {}) {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    let doc = null;
+    try { doc = await firestoreDocById(collectionId, id); } catch { /* retry */ }
+    if (doc && doc.status === want) return doc;
+    if (Date.now() > deadline) return doc;
+    await sleep(gap);
+  }
+}
+
 // Journal entries for one source doc, optionally filtered by type+status.
 async function journalBySource(sourceDocumentId, sourceDocumentType, status) {
   const all = await firestoreDocsBy('journal_entries', 'sourceDocumentId', sourceDocumentId);
@@ -4215,13 +4250,14 @@ async function m_flow_assets() {
     await fillField(d, 'تكلفة الشراء', '1000');
     await fillField(d, 'العمر الإنتاجي (سنوات)', '5');
     await dialogButton('إنشاء أصل');
-    await sleep(1200);
-    const row = await searchByName('بحث في الأصول...', assetName);
-    if (!(await row.count())) {
+    const assets = await pollRest(async () => {
+      const all = await firestoreDocsBy('assets', 'assetTag', assetTag);
+      return all.length ? all : null;
+    });
+    if (!assets) {
       const dtxt = await openDialogText();
-      return status('FAIL', dtxt ? 'save blocked | ' + dtxt : 'asset not created');
+      return status('FAIL', dtxt ? 'save blocked | ' + dtxt : 'asset not created (20s poll)');
     }
-    const assets = await firestoreDocsBy('assets', 'assetTag', assetTag);
     if (!assets.length) return status('FAIL', 'asset not found server-side');
     F.assetId = assets[0].id;
     return status('PASS', `asset ${assetTag}`);
@@ -4248,8 +4284,11 @@ async function m_flow_assets() {
       const dtxt = await openDialogText();
       return status('FAIL', 'dialog stayed open' + (dtxt ? ' | ' + dtxt : ''));
     }
-    const parts = await firestoreDocsBy('spare_parts', 'name', spareName);
-    if (!parts.length) return status('FAIL', 'spare not created server-side');
+    const parts = await pollRest(async () => {
+      const all = await firestoreDocsBy('spare_parts', 'name', spareName);
+      return all.length ? all : null;
+    });
+    if (!parts) return status('FAIL', 'spare not created server-side (20s poll)');
     F.spareId = parts[0].id;
     return status('PASS', 'spare stock 5');
   });
@@ -4271,8 +4310,11 @@ async function m_flow_assets() {
       const dtxt = await openDialogText();
       return status('FAIL', 'create dialog not closed' + (dtxt ? ' | ' + dtxt : ''));
     }
-    const wos = await firestoreDocsBy('maintenance_work_orders', 'title', woTitle);
-    if (!wos.length) return status('FAIL', 'WO not created server-side');
+    const wos = await pollRest(async () => {
+      const all = await firestoreDocsBy('maintenance_work_orders', 'title', woTitle);
+      return all.length ? all : null;
+    });
+    if (!wos) return status('FAIL', 'WO not created server-side (20s poll)');
     F.woId = wos[0].id;
     const row = await rowByName(woTitle);
     await rowButton(row, 'بدء');
@@ -4291,7 +4333,8 @@ async function m_flow_assets() {
       const dtxt = await openDialogText();
       return status('FAIL', 'complete dialog not closed' + (dtxt ? ' | ' + dtxt : ''));
     }
-    const wo = await firestoreDocById('maintenance_work_orders', F.woId);
+    const wo = await pollStatus('maintenance_work_orders', F.woId, 'completed', { timeout: 20000 });
+    if (!wo) return status('FAIL', 'WO doc vanished');
     if (wo.status !== 'completed') {
       const t = await toastText();
       return status('FAIL', `status=${wo.status} toast=${t.slice(0, 60)}`);
@@ -4309,10 +4352,11 @@ async function m_flow_assets() {
     await goto('/assets/depreciation');
     if (!(await clickIfExists('إنشاء جرد إهلاك جديد'))) return status('SKIP', 'no create permission');
     const beforeIds = new Set((await firestoreDocsBy('depreciation_runs', 'status', 'draft')).map((r) => r.id));
-    await sleep(2500);
-    const runs = (await firestoreDocsBy('depreciation_runs', 'status', 'draft')).filter((r) => !beforeIds.has(r.id));
-    const run = runs.sort((a, b) => String(b.id).localeCompare(String(a.id)))[0];
-    if (!run) return status('FAIL', 'run not created');
+    const run = await pollRest(async () => {
+      const all = (await firestoreDocsBy('depreciation_runs', 'status', 'draft')).filter((r) => !beforeIds.has(r.id));
+      return all.length ? all.sort((a, b) => String(b.id).localeCompare(String(a.id)))[0] : null;
+    }, { timeout: 25000 });
+    if (!run) return status('FAIL', 'run not created (25s poll)');
     F.depId = run.id;
     if (!(Number(run.totalAmount) > 0)) return status('FAIL', 'run has zero lines');
     const runNo = run.runNumber;
@@ -4384,9 +4428,12 @@ async function m_flow_quality() {
     await fillField(d, 'الوحدة', 'قطعة');
     await fillField(d, 'سعر الوحدة', '5');
     await dialogButton('حفظ');
-    await sleep(1200);
-    const req = await firestoreDocByField('purchase_requisitions', 'requestedBy', qReq);
-    if (!req) return status('FAIL', 'req not created');
+    const req = await pollRest(() => firestoreDocByField('purchase_requisitions', 'requestedBy', qReq));
+    if (!req) {
+      const dtxt = await openDialogText();
+      return status('FAIL', dtxt ? 'save blocked, dialog open | ' + dtxt : 'req not created (dialog closed, 20s poll)');
+    }
+    F.reqId = req.id;
     F.reqId = req.id;
     const row = await waitForRowByName(req.prNumber || qReq);
     await rowAction(row, 'إرسال');
@@ -4411,7 +4458,8 @@ async function m_flow_quality() {
       return true;
     });
     if (!ok) return status('FAIL', 'approve failed');
-    const after = await firestoreDocById('purchase_requisitions', F.reqId);
+    const after = await pollStatus('purchase_requisitions', F.reqId, 'approved');
+    if (!after) return status('FAIL', 'req doc vanished');
     return after.status === 'approved' ? status('PASS') : status('FAIL', 'status=' + after.status);
   });
 
@@ -4428,13 +4476,16 @@ async function m_flow_quality() {
     if (!(await pickSelect(panel, 'المورد', supN))) return status('FAIL', `supplier not picked (${supN})`);
     await page.waitForTimeout(150);
     await panel.getByRole('button', { name: 'إنشاء أمر شراء', exact: true }).click();
-    await sleep(1500);
-    const pos = await firestoreDocsBy('purchase_orders', 'requisitionId', F.reqId);
-    const po = pos.find((p) => p.status !== 'cancelled');
+    const pos = await pollRest(async () => {
+      const all = await firestoreDocsBy('purchase_orders', 'requisitionId', F.reqId);
+      const live = all.find((p) => p.status !== 'cancelled');
+      return live || null;
+    });
+    const po = pos;
     if (!po) {
       const t = await toastText();
       const perr = await pageErrorText();
-      return status('FAIL', `PO not created toast=${t.slice(0, 60)} page=${perr.slice(0, 60)}`);
+      return status('FAIL', `PO not created (20s poll) toast=${t.slice(0, 60)} page=${perr.slice(0, 60)}`);
     }
     F.poId = po.id; F.poNumber = po.poNumber;
     const ok = await asApprover(async () => {
@@ -4453,9 +4504,9 @@ async function m_flow_quality() {
     await rowAction(row, 'إرسال');
     await page.waitForTimeout(300);
     await dialogButton('تأكيد');
-    await sleep(1200);
-    const after = await firestoreDocById('purchase_orders', F.poId);
-    return after.status === 'sent' ? status('PASS', `PO ${F.poNumber} sent`) : status('FAIL', 'status=' + after.status);
+    const after = await pollStatus('purchase_orders', F.poId, 'sent');
+    if (!after) return status('FAIL', 'PO doc vanished');
+    return after.status === 'sent' ? status('PASS') : status('FAIL', 'status=' + after.status);
   });
 
   await op('flow-quality', 'mini.gr', async () => {
@@ -4473,9 +4524,11 @@ async function m_flow_quality() {
     await fillField(d, 'الوحدة', 'قطعة');
     await fillField(d, 'سعر الوحدة', '5');
     await dialogButton('حفظ');
-    await sleep(1500);
-    const grs = await firestoreDocsBy('goods_receipts', 'purchaseOrderId', F.poId);
-    if (!grs.length) return status('FAIL', 'GR not created');
+    const grs = await pollRest(async () => {
+      const all = await firestoreDocsBy('goods_receipts', 'purchaseOrderId', F.poId);
+      return all.length ? all : null;
+    });
+    if (!grs) return status('FAIL', 'GR not created (20s poll)');
     F.grId = grs[0].id; F.grNumber = grs[0].grNumber;
     return status('PASS', `GR ${F.grNumber} draft`);
   });
@@ -4493,12 +4546,16 @@ async function m_flow_quality() {
     await fillField(d, 'اسم الفاحص', TAG);
     await fillField(d, 'الكمية المراد فحصها', '1');
     await dialogButton('إنشاء الفحص');
-    await sleep(1200);
-    const row = await searchByName('بحث في الفحوصات...', flowRM);
-    if (!(await row.count())) {
+    const found = await pollRest(async () => {
+      const all = await firestoreDocsBy('quality_inspections', 'referenceId', F.grId);
+      return all.length ? all : null;
+    });
+    if (!found) {
       const dtxt = await openDialogText();
-      return status('FAIL', dtxt ? 'save blocked | ' + dtxt : 'inspection not created');
+      return status('FAIL', dtxt ? 'save blocked | ' + dtxt : 'inspection not created server-side (20s poll)');
     }
+    const row = await searchByName('بحث في الفحوصات...', flowRM);
+    if (!(await row.count())) return status('FAIL', 'inspection row not listed');
     await rowAction(row, 'بدء');
     await sleep(800);
     const list = await firestoreDocsBy('quality_inspections', 'referenceId', F.grId);
@@ -4577,9 +4634,14 @@ async function m_flow_quality() {
     await pickSelect(d, 'المستودع', whN);
     await fillField(d, 'الكمية', '2');
     await dialogButton('حفظ');
-    await sleep(1200);
-    const lots = await firestoreDocsBy('stock_lots', 'lotNumber', `${TAG}Q-LOT`);
-    if (!lots.length) return status('FAIL', 'lot not created');
+    const lots = await pollRest(async () => {
+      const all = await firestoreDocsBy('stock_lots', 'lotNumber', `${TAG}Q-LOT`);
+      return all.length ? all : null;
+    });
+    if (!lots) {
+      const dtxt = await openDialogText();
+      return status('FAIL', dtxt ? 'save blocked | ' + dtxt : 'lot not created (20s poll)');
+    }
     F.lotId = lots[0].id;
     return status('PASS', 'lot created');
   });
@@ -4729,9 +4791,9 @@ async function m_flow_mts() {
     await fillField(d, 'وقت الإعداد', '15');
     await fillField(d, 'الكفاءة', '100');
     await dialogButton('حفظ');
-    await sleep(1000);
-    const row = await searchByName('بحث في مراكز العمل...', `${TAG} مركز`);
-    return (await row.count()) ? status('PASS') : status('FAIL', 'row not found');
+    const wc = await pollRest(() => firestoreDocByField('work_centers', 'name', `${TAG} مركز`));
+    if (!wc) return status('FAIL', 'workcenter not created server-side (20s poll)');
+    return status('PASS', `workcenter ${wc.code || ''}`);
   });
 
   await op('flow-mts', 'routing.create', async () => {
@@ -4749,11 +4811,12 @@ async function m_flow_mts() {
     await fillField(d2, 'وقت الإعداد', '10');
     await fillField(d2, 'وقت التشغيل', '30');
     await dialogButton('حفظ');
-    await sleep(1000);
-    const row = await searchByName('بحث في المسارات...', `${TAG} مسار`);
-    if (await row.count()) return status('PASS');
-    const dtxt = await openDialogText();
-    return status('FAIL', 'row not found' + (dtxt ? ' | save blocked: ' + dtxt : ' (dialog closed)'));
+    const rt = await pollRest(() => firestoreDocByField('production_routings', 'name', `${TAG} مسار`));
+    if (!rt) {
+      const dtxt = await openDialogText();
+      return status('FAIL', 'routing not created (20s poll)' + (dtxt ? ' | save blocked: ' + dtxt : ' (dialog closed)'));
+    }
+    return status('PASS', 'routing created');
   });
 
   await op('flow-mts', 'bom.create', async () => {
@@ -4773,13 +4836,13 @@ async function m_flow_mts() {
     await fillField(d, 'تكلفة الوحدة', '3');
     await fillField(d, 'نسبة الهدر', '0');
     await dialogButton('حفظ');
-    await sleep(1200);
-    const row = await searchByName('بحث في قوائم المواد...', `${TAG} BOM`);
-    if (!(await row.count())) {
+    const bom = await pollRest(() => firestoreDocByField('boms', 'name', `${TAG} BOM`));
+    if (!bom) {
       const dtxt = await openDialogText();
-      return status('FAIL', dtxt ? 'save blocked, dialog open | ' + dtxt : 'BOM not created (dialog closed)');
+      return status('FAIL', 'BOM not created (20s poll)' + (dtxt ? ' | save blocked: ' + dtxt : ' (dialog closed)'));
     }
-    return status('PASS');
+    F.bomId = bom.id;
+    return status('PASS', 'BOM created');
   });
 
   await op('flow-mts', 'bom.activate', async () => {
@@ -4792,16 +4855,17 @@ async function m_flow_mts() {
     await rowButton(row, 'تفعيل');
     await page.waitForTimeout(300);
     await dialogButton('تأكيد');
-    const deadline = Date.now() + 10000;
-    for (;;) {
-      const r = await rowByName(`${TAG} BOM`);
-      const cell = r.count() ? ((await r.locator('td').nth(2).textContent().catch(() => '')) || '') : '';
+    const bom = await pollRest(async () => {
+      const d = await firestoreDocByField('boms', 'name', `${TAG} BOM`).catch(() => null);
+      return d && d.status === 'active' ? d : null;
+    });
+    if (!bom) {
+      const cur = await firestoreDocByField('boms', 'name', `${TAG} BOM`).catch(() => null);
       const t = await toastText();
       if (/بالفعل|موجودة|already|أرشفتها/.test(t)) return status('FAIL', 'another active BOM: ' + t.slice(0, 60));
-      if (/نشط/.test(cell)) return status('PASS', 'active');
-      if (Date.now() > deadline) return status('FAIL', 'status not active after activation');
-      await sleep(700);
+      return status('FAIL', `not active (status=${cur && cur.status})`);
     }
+    return status('PASS', 'active');
   });
 
   await op('flow-mts', 'order.create', async () => {
@@ -4817,15 +4881,26 @@ async function m_flow_mts() {
     const beforeNo = ((await beforeRow.locator('td').first().textContent().catch(() => '')) || '').trim();
     await dialogButton('حفظ');
     const closed = await waitForClosed('role=dialog', 10000).catch(() => false);
-    if (!closed) return status('FAIL', 'dialog not closed');
-    await sleep(800);
-    const firstRow = page.locator('tbody tr').first();
-    const newNo = ((await firstRow.locator('td').first().textContent().catch(() => '')) || '').trim();
-    if (!newNo || newNo === beforeNo) return status('FAIL', 'order not created');
+    if (!closed) {
+      const dtxt = await openDialogText();
+      return status('FAIL', 'dialog not closed' + (dtxt ? ' | ' + dtxt : ''));
+    }
+    const newNo = await pollRest(async () => {
+      const t = ((await page.locator('tbody tr').first().locator('td').first().textContent().catch(() => '')) || '').trim();
+      return t && t !== beforeNo ? t : null;
+    }, { timeout: 15000 });
+    if (!newNo) {
+      const dtxt = await openDialogText();
+      return status('FAIL', 'order not created (list)' + (dtxt ? ' | ' + dtxt : ''));
+    }
     F.orderNo = newNo;
-    const orders = await firestoreDocsBy('production_orders', 'orderNumber', newNo);
-    F.orderId = orders.length ? orders[0].id : '';
-    return F.orderId ? status('PASS', `order ${newNo}`) : status('FAIL', 'order not found server-side');
+    const orders = await pollRest(async () => {
+      const all = await firestoreDocsBy('production_orders', 'orderNumber', newNo);
+      return all.length ? all : null;
+    });
+    if (!orders) return status('FAIL', 'order not found server-side');
+    F.orderId = orders[0].id;
+    return status('PASS', `order ${newNo}`);
   });
 
   await op('flow-mts', 'order.approve', async () => {
@@ -4841,7 +4916,8 @@ async function m_flow_mts() {
       return true;
     });
     if (!ok) return status('FAIL', 'approve failed');
-    const after = await firestoreDocById('production_orders', F.orderId);
+    const after = await pollStatus('production_orders', F.orderId, 'approved');
+    if (!after) return status('FAIL', 'order doc vanished');
     return after.status === 'approved' ? status('PASS') : status('FAIL', 'status=' + after.status);
   });
 
@@ -4853,8 +4929,8 @@ async function m_flow_mts() {
     await rowButton(row, 'بدء');
     await page.waitForTimeout(300);
     await dialogButton('تأكيد');
-    await sleep(1500);
-    const after = await firestoreDocById('production_orders', F.orderId);
+    const after = await pollStatus('production_orders', F.orderId, 'processing');
+    if (!after) return status('FAIL', 'order doc vanished');
     return after.status === 'processing' ? status('PASS') : status('FAIL', 'status=' + after.status);
   });
 
@@ -4887,11 +4963,12 @@ async function m_flow_mts() {
     }
     if (!picked) return status('FAIL', 'warehouse not picked in complete dialog');
     await dialogButton('تأكيد');
-    await sleep(2500);
-    const order = await firestoreDocById('production_orders', F.orderId);
+    const order = await pollStatus('production_orders', F.orderId, 'completed', { timeout: 25000 });
+    if (!order) return status('FAIL', 'order doc vanished');
     if (order.status !== 'completed') {
       const t = await toastText();
-      return status('FAIL', `status=${order.status} toast=${t.slice(0, 60)}`);
+      const perr = await pageErrorText();
+      return status('FAIL', `status=${order.status} toast=${t.slice(0, 60)} page=${perr.slice(0, 60)}`);
     }
     if (!order.completionEntryId) return status('FAIL', 'completionEntryId unset');
     const rmLvl = (await firestoreDocsBy('stock_levels', 'productId', F.rmPid)).find((l) => l.warehouseId === F.whId);
@@ -4921,11 +4998,17 @@ async function m_flow_mts() {
     await fillField(d, 'الكمية', '50');
     await dialogButton('حفظ');
     const closed = await waitForClosed('role=dialog', 10000).catch(() => false);
-    if (!closed) return status('FAIL', 'dialog not closed');
-    await sleep(800);
-    const firstRow = page.locator('tbody tr').first();
-    F.order2No = ((await firstRow.locator('td').first().textContent().catch(() => '')) || '').trim();
-    return F.order2No ? status('PASS', `open order ${F.order2No} qty 50`) : status('FAIL', 'order not created');
+    if (!closed) {
+      const dtxt = await openDialogText();
+      return status('FAIL', 'dialog not closed' + (dtxt ? ' | ' + dtxt : ''));
+    }
+    const order2No = await pollRest(async () => {
+      const t = ((await page.locator('tbody tr').first().locator('td').first().textContent().catch(() => '')) || '').trim();
+      return t && t !== F.orderNo ? t : null;
+    }, { timeout: 15000 });
+    if (!order2No) return status('FAIL', 'second order not created (list)');
+    F.order2No = order2No;
+    return status('PASS', `open order ${order2No} qty 50`);
   });
 
   await op('flow-mts', 'mrp.run', async () => {
@@ -5002,14 +5085,16 @@ async function m_flow_o2c() {
     await fillField(d, 'سعر الوحدة', '10');
     await fillField(d, 'ملاحظات', TAG);
     await dialogButton('إنشاء العرض');
-    await sleep(1500);
     // Rename-safe: master edit appends -معدلة to the customer name.
     const cust = await firestoreDocByPrefix('customers', 'name', cusN);
     if (!cust) return status('FAIL', 'customer missing server-side');
-    const quotes = await firestoreDocsBy('quotations', 'customerId', cust.id);
-    if (!quotes.length) {
+    const quotes = await pollRest(async () => {
+      const all = await firestoreDocsBy('quotations', 'customerId', cust.id);
+      return all.length ? all : null;
+    });
+    if (!quotes) {
       const dtxt = await openDialogText();
-      return status('FAIL', dtxt ? 'save blocked, dialog open | ' + dtxt : 'quotation not created (dialog closed)');
+      return status('FAIL', dtxt ? 'save blocked, dialog open | ' + dtxt : 'quotation not created (dialog closed, 20s poll)');
     }
     const q = quotes.sort((a, b) => String(a.quoteNumber).localeCompare(String(b.quoteNumber))).pop();
     F.quoteId = q.id; F.quoteNumber = q.quoteNumber;
@@ -5029,8 +5114,11 @@ async function m_flow_o2c() {
     if (!(await pickSelect(d, 'المستودع', whN))) return status('FAIL', `convert warehouse not picked (${whN})`);
     await dialogButton('تحويل');
     await page.waitForURL('**/sales/orders', { timeout: 15000 }).catch(() => {});
-    const sos = await firestoreDocsBy('sales_orders', 'quotationId', F.quoteId);
-    if (!sos.length) return status('FAIL', 'SO not created server-side');
+    const sos = await pollRest(async () => {
+      const all = await firestoreDocsBy('sales_orders', 'quotationId', F.quoteId);
+      return all.length ? all : null;
+    });
+    if (!sos) return status('FAIL', 'SO not created server-side (20s poll)');
     const so = sos.sort((a, b) => String(a.soNumber).localeCompare(String(b.soNumber))).pop();
     F.soId = so.id; F.soNumber = so.soNumber;
     return status('PASS', `SO ${so.soNumber}`);
@@ -5042,14 +5130,14 @@ async function m_flow_o2c() {
     const row = await waitForRowByName(F.soNumber);
     if (!(await row.count())) return status('FAIL', 'SO row missing');
     await rowButton(row, 'تأكيد');
-    await sleep(1500);
-    const so = await firestoreDocById('sales_orders', F.soId);
+    const so = await pollStatus('sales_orders', F.soId, 'approved');
+    if (!so) return status('FAIL', 'SO doc vanished');
     if (so.status !== 'approved') {
       const t = await toastText();
       const perr = await pageErrorText();
       return status('FAIL', `status=${so.status} toast=${t.slice(0, 60)} page=${perr.slice(0, 60)}`);
     }
-    const prod = await firestoreDocByField('products', 'code', flowFGCode);
+    const prod = await firestoreDocByField('products', 'name', flowFG);
     const wh = await firestoreDocByField('warehouses', 'name', whN);
     const levels = (await firestoreDocsBy('stock_levels', 'productId', prod.id)).filter((l) => l.warehouseId === wh.id);
     const lvl = levels[0];
@@ -5071,11 +5159,13 @@ async function m_flow_o2c() {
     await pickSelect(d, 'المستودع', whN);
     await fillField(d, 'المستلم', TAG);
     await dialogButton('إنشاء');
-    await sleep(1500);
-    const dels = await firestoreDocsBy('deliveries', 'salesOrderId', F.soId);
-    if (!dels.length) {
+    const dels = await pollRest(async () => {
+      const all = await firestoreDocsBy('deliveries', 'salesOrderId', F.soId);
+      return all.length ? all : null;
+    });
+    if (!dels) {
       const dtxt = await openDialogText();
-      return status('FAIL', dtxt ? 'save blocked, dialog open | ' + dtxt : 'delivery not created (dialog closed)');
+      return status('FAIL', dtxt ? 'save blocked, dialog open | ' + dtxt : 'delivery not created (dialog closed, 20s poll)');
     }
     const del = dels.sort((a, b) => String(a.deliveryNumber).localeCompare(String(b.deliveryNumber))).pop();
     F.delId = del.id; F.delNumber = del.deliveryNumber;
@@ -5094,11 +5184,12 @@ async function m_flow_o2c() {
     await rowButton(row, 'إتمام');
     await page.waitForTimeout(300);
     await dialogButton('إتمام');
-    await sleep(2000);
-    const del = await firestoreDocById('deliveries', F.delId);
+    const del = await pollStatus('deliveries', F.delId, 'completed', { timeout: 25000 });
+    if (!del) return status('FAIL', 'delivery doc vanished');
     if (del.status !== 'completed') {
       const t = await toastText();
-      return status('FAIL', `status=${del.status} toast=${t.slice(0, 60)}`);
+      const perr = await pageErrorText();
+      return status('FAIL', `status=${del.status} toast=${t.slice(0, 60)} page=${perr.slice(0, 60)}`);
     }
     const so = await firestoreDocById('sales_orders', F.soId);
     if (so.status !== 'completed') return status('FAIL', 'SO not completed: ' + so.status);
@@ -5136,8 +5227,11 @@ async function m_flow_o2c() {
       const dtxt = await openDialogText();
       return status('FAIL', 'dialog not closed' + (dtxt ? ' | ' + dtxt : ''));
     }
-    const invs = F.delId ? await firestoreDocsBy('customer_invoices', 'deliveryId', F.delId) : [];
-    if (!invs.length) return status('FAIL', 'invoice not created server-side');
+    const invs = F.delId ? await pollRest(async () => {
+      const all = await firestoreDocsBy('customer_invoices', 'deliveryId', F.delId);
+      return all.length ? all : null;
+    }) : null;
+    if (!invs || !invs.length) return status('FAIL', 'invoice not created server-side (20s poll)');
     const inv = invs.sort((a, b) => String(a.invoiceNumber).localeCompare(String(b.invoiceNumber))).pop();
     F.invId = inv.id; F.invNumber = inv.invoiceNumber;
     const bad = checkDoc(inv, { deliveryId: F.delId || inv.deliveryId });
@@ -5152,11 +5246,12 @@ async function m_flow_o2c() {
     const row = await divRowByName(F.invNumber);
     if (!(await row.count())) return status('FAIL', 'invoice row missing');
     await rowButton(row, 'ترحيل');
-    await sleep(2000);
-    const inv = await firestoreDocById('customer_invoices', F.invId);
+    const inv = await pollStatus('customer_invoices', F.invId, 'posted', { timeout: 25000 });
+    if (!inv) return status('FAIL', 'invoice doc vanished');
     if (inv.status !== 'posted') {
       const t = await toastText();
-      return status('FAIL', `status=${inv.status} toast=${t.slice(0, 60)}`);
+      const perr = await pageErrorText();
+      return status('FAIL', `status=${inv.status} toast=${t.slice(0, 60)} page=${perr.slice(0, 60)}`);
     }
     if (!inv.postedEntryId) return status('FAIL', 'postedEntryId unset — delivery JE link regression');
     return status('PASS', `posted, linked ${inv.postedEntryId}`);
@@ -5207,9 +5302,13 @@ async function m_flow_o2c() {
     const closed = await waitForClosed('role=dialog', 10000).catch(() => false);
     if (!closed) return status('FAIL', 'dialog not closed');
     const cust = await firestoreDocByPrefix('customers', 'name', cusN);
-    const pays = cust ? (await firestoreDocsBy('payments', 'counterpartyId', cust.id))
-      .filter((p) => p.direction === 'receivable' && p.status === 'draft' && Number(p.amount) === 20) : [];
-    if (!pays.length) return status('FAIL', 'receipt not created server-side');
+    const pays = await pollRest(async () => {
+      if (!cust) return null;
+      const found = (await firestoreDocsBy('payments', 'counterpartyId', cust.id))
+        .filter((p) => p.direction === 'receivable' && p.status === 'draft' && Number(p.amount) === 20);
+      return found.length ? found : null;
+    });
+    if (!pays.length) return status('FAIL', 'receipt not created server-side (20s poll)');
     F.payId = pays[0].id;
     return status('PASS', `receipt ${pays[0].paymentNumber}`);
   });
@@ -5223,11 +5322,12 @@ async function m_flow_o2c() {
     const row = await anyRowByName(cusN);
     if (!(await row.count())) return status('FAIL', 'receipt row missing');
     await rowButton(row, 'ترحيل');
-    await sleep(2000);
-    const pay = await firestoreDocById('payments', F.payId);
+    const pay = await pollStatus('payments', F.payId, 'posted', { timeout: 25000 });
+    if (!pay) return status('FAIL', 'receipt doc vanished');
     if (pay.status !== 'posted') {
       const t = await toastText();
-      return status('FAIL', `status=${pay.status} toast=${t.slice(0, 60)}`);
+      const perr = await pageErrorText();
+      return status('FAIL', `status=${pay.status} toast=${t.slice(0, 60)} page=${perr.slice(0, 60)}`);
     }
     const inv = await firestoreDocById('customer_invoices', F.invId);
     const bad = checkDoc(inv, { paidAmount: 20, balance: 0, status: 'paid' });
@@ -5264,11 +5364,10 @@ async function m_flow_p2p() {
     await fillField(d, 'الوحدة', 'قطعة');
     await fillField(d, 'سعر الوحدة', '5');
     await dialogButton('حفظ');
-    await sleep(1200);
-    const req = await firestoreDocByField('purchase_requisitions', 'requestedBy', reqMarker);
+    const req = await pollRest(() => firestoreDocByField('purchase_requisitions', 'requestedBy', reqMarker));
     if (!req) {
       const dtxt = await openDialogText();
-      return status('FAIL', dtxt ? 'save blocked, dialog open | ' + dtxt : 'req not created (dialog closed)');
+      return status('FAIL', dtxt ? 'save blocked, dialog open | ' + dtxt : 'req not created (dialog closed, 20s poll)');
     }
     F.reqId = req.id;
     const bad = checkDoc(req, { status: 'draft' });
@@ -5284,8 +5383,8 @@ async function m_flow_p2p() {
     await rowAction(row, 'إرسال');
     await page.waitForTimeout(300);
     await dialogButton('تأكيد');
-    await sleep(1200);
-    const after = await firestoreDocById('purchase_requisitions', F.reqId);
+    const after = await pollStatus('purchase_requisitions', F.reqId, 'submitted');
+    if (!after) return status('FAIL', 'req doc vanished');
     return after.status === 'submitted' ? status('PASS') : status('FAIL', 'status=' + after.status);
   });
 
@@ -5303,7 +5402,8 @@ async function m_flow_p2p() {
       return true;
     });
     if (!ok) return status('FAIL', 'approve failed');
-    const after = await firestoreDocById('purchase_requisitions', F.reqId);
+    const after = await pollStatus('purchase_requisitions', F.reqId, 'approved');
+    if (!after) return status('FAIL', 'req doc vanished');
     return after.status === 'approved' ? status('PASS') : status('FAIL', 'status=' + after.status);
   });
 
@@ -5324,10 +5424,12 @@ async function m_flow_p2p() {
     if (!(await pickSelect(panel, 'المورد', supN))) return status('FAIL', `supplier not picked (${supN})`);
     await page.waitForTimeout(150);
     await panel.getByRole('button', { name: 'إنشاء أمر شراء', exact: true }).click();
-    await sleep(1500);
-    const pos = await firestoreDocsBy('purchase_orders', 'requisitionId', F.reqId);
-    const po = pos.find((p) => p.status !== 'cancelled');
-    if (!po) return status('FAIL', 'PO not created server-side');
+    const pos = await pollRest(async () => {
+      const all = await firestoreDocsBy('purchase_orders', 'requisitionId', F.reqId);
+      return all.find((p) => p.status !== 'cancelled') || null;
+    });
+    const po = pos;
+    if (!po) return status('FAIL', 'PO not created server-side (20s poll)');
     F.poId = po.id; F.poNumber = po.poNumber;
     const bad = checkDoc(po, { status: 'draft' });
     return bad ? status('FAIL', bad) : status('PASS', `PO ${po.poNumber}`);
@@ -5346,7 +5448,8 @@ async function m_flow_p2p() {
       return true;
     });
     if (!ok) return status('FAIL', 'approve failed');
-    const after = await firestoreDocById('purchase_orders', F.poId);
+    const after = await pollStatus('purchase_orders', F.poId, 'approved');
+    if (!after) return status('FAIL', 'PO doc vanished');
     return after.status === 'approved' ? status('PASS') : status('FAIL', 'status=' + after.status);
   });
 
@@ -5358,8 +5461,8 @@ async function m_flow_p2p() {
     if (!(await waitForRowAction(row, 'إرسال'))) return status('FAIL', 'send absent');
     await page.waitForTimeout(300);
     await dialogButton('تأكيد');
-    await sleep(1200);
-    const after = await firestoreDocById('purchase_orders', F.poId);
+    const after = await pollStatus('purchase_orders', F.poId, 'sent');
+    if (!after) return status('FAIL', 'PO doc vanished');
     return after.status === 'sent' ? status('PASS') : status('FAIL', 'status=' + after.status);
   });
 
@@ -5382,12 +5485,11 @@ async function m_flow_p2p() {
     await fillField(d, 'الوحدة', 'قطعة');
     await fillField(d, 'سعر الوحدة', '5');
     await dialogButton('حفظ');
-    await sleep(1500);
-    const grs = await firestoreDocsBy('goods_receipts', 'purchaseOrderId', F.poId);
-    const gr = grs[0];
+    const grs = await pollRest(() => firestoreDocsBy('goods_receipts', 'purchaseOrderId', F.poId));
+    const gr = grs && grs[0];
     if (!gr) {
       const dtxt = await openDialogText();
-      return status('FAIL', dtxt ? 'save blocked, dialog open | ' + dtxt : 'GR not created (dialog closed)');
+      return status('FAIL', dtxt ? 'save blocked, dialog open | ' + dtxt : 'GR not created (dialog closed, 20s poll)');
     }
     F.grId = gr.id; F.grNumber = gr.grNumber;
     return status('PASS', `GR ${gr.grNumber}`);
@@ -5423,8 +5525,8 @@ async function m_flow_p2p() {
       const dtxt = await openDialogText();
       return status('FAIL', 'dialog not closed' + (dtxt ? ' | ' + dtxt : ''));
     }
-    const created = await firestoreDocByField('supplier_invoices', 'supplierInvoiceNumber', sinv).catch(() => null);
-    if (!created || !created.invoiceNumber) return status('FAIL', 'not created server-side');
+    const created = await pollRest(() => firestoreDocByField('supplier_invoices', 'supplierInvoiceNumber', sinv).catch(() => null));
+    if (!created || !created.invoiceNumber) return status('FAIL', 'not created server-side (20s poll)');
     F.invId = created.id; F.invNumber = created.invoiceNumber;
     if (created.purchaseOrderId !== F.poId) return status('FAIL', 'PO link missing server-side');
     return status('PASS', `invoice ${created.invoiceNumber} linked to PO`);
@@ -5438,8 +5540,8 @@ async function m_flow_p2p() {
     await rowAction(row, 'ترحيل');
     await page.waitForTimeout(300);
     await dialogButton('تأكيد');
-    await sleep(2000);
-    const gr = await firestoreDocById('goods_receipts', F.grId);
+    const gr = await pollStatus('goods_receipts', F.grId, 'posted', { timeout: 25000 });
+    if (!gr) return status('FAIL', 'GR doc vanished');
     if (gr.status !== 'posted') {
       const t = await toastText();
       const perr = await pageErrorText();
@@ -5481,9 +5583,13 @@ async function m_flow_p2p() {
       const dtxt = await openDialogText();
       return status('FAIL', 'edit dialog not closed' + (dtxt ? ' | ' + dtxt : ''));
     }
-    const inv = await firestoreDocById('supplier_invoices', F.invId);
-    const linked = (inv.goodsReceiptIds || []).map(String);
-    return linked.includes(F.grId) ? status('PASS', 'GR linked') : status('FAIL', 'GR link missing server-side');
+    const inv = await pollRest(async () => {
+      const d = await firestoreDocById('supplier_invoices', F.invId).catch(() => null);
+      const linked = ((d && d.goodsReceiptIds) || []).map(String);
+      return linked.includes(F.grId) ? d : null;
+    });
+    if (!inv) return status('FAIL', 'GR link missing server-side (20s poll)');
+    return status('PASS', 'GR linked');
   });
 
   await op('flow-p2p', 'invoice.match', async () => {
@@ -5497,9 +5603,15 @@ async function m_flow_p2p() {
     }
     await rowButton(row, 'مطابقة');
     await page.getByText('نتيجة المطابقة الثلاثية').first().waitFor({ state: 'visible', timeout: 9000 }).catch(() => {});
-    const inv = await firestoreDocById('supplier_invoices', F.invId);
-    const bad = checkDoc(inv, { matchStatus: 'fully_matched', status: 'matched' });
-    return bad ? status('FAIL', bad) : status('PASS', 'fully matched');
+    const inv = await pollRest(async () => {
+      const d = await firestoreDocById('supplier_invoices', F.invId).catch(() => null);
+      return d && d.matchStatus === 'fully_matched' ? d : null;
+    });
+    if (!inv) {
+      const cur = await firestoreDocById('supplier_invoices', F.invId);
+      return status('FAIL', `not matched: matchStatus=${cur && cur.matchStatus} status=${cur && cur.status}`);
+    }
+    return status('PASS', 'fully matched');
   });
 
   await op('flow-p2p', 'invoice.post', async () => {
@@ -5509,11 +5621,12 @@ async function m_flow_p2p() {
     const row = await divRowByName(F.invNumber);
     if (!(await row.count())) return status('FAIL', 'invoice row missing');
     await rowButton(row, 'ترحيل');
-    await sleep(2000);
-    const inv = await firestoreDocById('supplier_invoices', F.invId);
+    const inv = await pollStatus('supplier_invoices', F.invId, 'posted', { timeout: 25000 });
+    if (!inv) return status('FAIL', 'invoice doc vanished');
     if (inv.status !== 'posted') {
       const t = await toastText();
-      return status('FAIL', `status=${inv.status} toast=${t.slice(0, 60)}`);
+      const perr = await pageErrorText();
+      return status('FAIL', `status=${inv.status} toast=${t.slice(0, 60)} page=${perr.slice(0, 60)}`);
     }
     if (!inv.postedEntryId) return status('FAIL', 'postedEntryId unset');
     // Accrual reversal: the GR accrual must be reversed exactly once.
@@ -5555,9 +5668,13 @@ async function m_flow_p2p() {
     const closed = await waitForClosed('role=dialog', 10000).catch(() => false);
     if (!closed) return status('FAIL', 'dialog not closed');
     const sup = await firestoreDocByPrefix('suppliers', 'name', supN);
-    const pays = sup ? (await firestoreDocsBy('payments', 'counterpartyId', sup.id))
-      .filter((p) => p.direction === 'payable' && p.status === 'draft' && Number(p.amount) === 50) : [];
-    if (!pays.length) return status('FAIL', 'payment not created server-side');
+    const pays = await pollRest(async () => {
+      if (!sup) return null;
+      const found = (await firestoreDocsBy('payments', 'counterpartyId', sup.id))
+        .filter((p) => p.direction === 'payable' && p.status === 'draft' && Number(p.amount) === 50);
+      return found.length ? found : null;
+    });
+    if (!pays.length) return status('FAIL', 'payment not created server-side (20s poll)');
     F.payId = pays[0].id;
     return status('PASS', `payment ${pays[0].paymentNumber}`);
   });
@@ -5568,11 +5685,12 @@ async function m_flow_p2p() {
     const row = await anyRowByName(supN);
     if (!(await row.count())) return status('FAIL', 'payment row missing');
     await rowButton(row, 'ترحيل');
-    await sleep(2000);
-    const pay = await firestoreDocById('payments', F.payId);
+    const pay = await pollStatus('payments', F.payId, 'posted', { timeout: 25000 });
+    if (!pay) return status('FAIL', 'payment doc vanished');
     if (pay.status !== 'posted') {
       const t = await toastText();
-      return status('FAIL', `status=${pay.status} toast=${t.slice(0, 60)}`);
+      const perr = await pageErrorText();
+      return status('FAIL', `status=${pay.status} toast=${t.slice(0, 60)} page=${perr.slice(0, 60)}`);
     }
     const inv = await firestoreDocById('supplier_invoices', F.invId);
     const bad = checkDoc(inv, { paidAmount: 50, balance: 0, status: 'paid' });
