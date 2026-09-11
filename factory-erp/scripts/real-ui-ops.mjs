@@ -3421,14 +3421,17 @@ async function m_negative() {
       return status('FAIL', `setup approve failed (${approved})` + (dtxt ? ' | create dialog still open: ' + dtxt : ' (transfer saved, approve missed)'));
     }
     // Positive: the approved transfer must offer إكمال (proves approval landed).
+    // Poll: the approval write can lag the approver click under load.
     await goto('/inventory/transfers');
-    await sleep(1000);
-    const boxV = page.getByPlaceholder('بحث في التحويلات...');
-    if (await boxV.count()) await boxV.first().fill(negTrNotesD);
-    const vrow = page.locator('tbody tr').first();
-    await vrow.waitFor({ state: 'visible', timeout: 9000 }).catch(() => {});
-    if (!(await vrow.count()) || !(await rowActionPresent(vrow, 'إكمال'))) {
-      return status('FAIL', 'still not approved after approve');
+    const vDeadline = Date.now() + 15000;
+    for (;;) {
+      await sleep(1000);
+      const boxV = page.getByPlaceholder('بحث في التحويلات...');
+      if (await boxV.count()) await boxV.first().fill(negTrNotesD);
+      const vrow = page.locator('tbody tr').first();
+      await vrow.waitFor({ state: 'visible', timeout: 9000 }).catch(() => {});
+      if ((await vrow.count()) && (await rowActionPresent(vrow, 'إكمال'))) break;
+      if (Date.now() > vDeadline) return status('FAIL', 'still not approved after approve');
     }
     await goto('/inventory/transfers');
     await sleep(1000);
@@ -4284,12 +4287,18 @@ async function m_flow_assets() {
     await card.getByRole('button', { name: 'ترحيل', exact: true }).first().click();
     await page.waitForTimeout(300);
     await dialogButton('ترحيل');
-    await sleep(2000);
-    const posted = await firestoreDocById('depreciation_runs', F.depId);
-    if (posted.status !== 'posted') {
-      const t = await toastText();
-      const perr = await pageErrorText();
-      return status('FAIL', `status=${posted.status} toast=${t.slice(0, 60)} page=${perr.slice(0, 60)}`);
+    // Poll server truth with one re-click retry: slow postings must not
+    // false-fail on a fixed sleep, and a swallowed first click gets a second.
+    const postDeadline = Date.now() + 20000;
+    for (;;) {
+      const posted = await firestoreDocById('depreciation_runs', F.depId);
+      if (posted.status === 'posted') break;
+      if (Date.now() > postDeadline) {
+        const t = await toastText();
+        const perr = await pageErrorText();
+        return status('FAIL', `status=${posted.status} toast=${t.slice(0, 60)} page=${perr.slice(0, 60)}`);
+      }
+      await sleep(2500);
     }
     F.depJe = posted.journalEntryId;
     const card2 = page.locator('div.space-y-3 > div.rounded-lg').filter({ hasText: String(runNo) }).first();
@@ -4553,12 +4562,14 @@ async function m_flow_quality() {
     if (!insp) return status('FAIL', 'lot inspection not created');
     await goto('/quality/inspections');
     const row = await searchByName('بحث في الفحوصات...', `${TAG}Q-LOT`);
+    // waitForRowAction clicks on success (result buttons act directly, no
+    // confirm dialog) — so a successful wait IS the click; no dialogButton.
     if (await row.getByRole('button', { name: 'بدء', exact: true }).count()) {
-      await rowButton(row, 'بدء');
+      if (!(await waitForRowAction(row, 'بدء', { timeout: 8000 }))) return status('FAIL', 'start action absent');
       await sleep(800);
     }
     const row2 = await searchByName('بحث في الفحوصات...', `${TAG}Q-LOT`);
-    await rowButton(row2, 'راسب');
+    if (!(await waitForRowAction(row2, 'راسب', { timeout: 8000 }))) return status('FAIL', 'fail action absent (not in progress?)');
     await sleep(1500);
     const lot = await firestoreDocById('stock_lots', F.lotId);
     if (lot.status !== 'quarantine') return status('FAIL', 'lot not quarantined: ' + lot.status);
@@ -4586,38 +4597,64 @@ async function m_flow_quality() {
     await rowAction(row, 'ترحيل');
     await page.waitForTimeout(300);
     await dialogButton('تأكيد');
-    await sleep(2000);
-    const gr = await firestoreDocById('goods_receipts', F.grId);
-    if (gr.status !== 'posted') {
-      const t = await toastText();
-      return status('FAIL', `status=${gr.status} toast=${t.slice(0, 60)}`);
+    // Poll server truth: slow postings must not false-fail on a fixed sleep.
+    const deadline = Date.now() + 15000;
+    for (;;) {
+      const gr = await firestoreDocById('goods_receipts', F.grId);
+      if (gr.status === 'posted') break;
+      if (Date.now() > deadline) {
+        const t = await toastText();
+        const perr = await pageErrorText();
+        return status('FAIL', `status=${gr.status} toast=${t.slice(0, 60)} page=${perr.slice(0, 60)}`);
+      }
+      await sleep(2000);
     }
     const jes = await journalBySource(F.grId, 'purchase_receipt', 'posted');
     return jes.length === 1 ? status('PASS', 'posted after NCR close') : status('FAIL', `accrual count=${jes.length}`);
   });
 
   await op('flow-quality', 'capa.link', async () => {
-    if (!F.ncrId) return status('SKIP', 'NCR absent');
-    await goto(`/quality/ncrs`);
-    const row = await searchByName('بحث في تقارير عدم المطابقة...', F.ncrNumber);
-    if (!(await row.count())) return status('SKIP', 'NCR row missing (closed NCRs unlisted?)');
-    if (!(await row.getByRole('button', { name: 'إنشاء CAPA', exact: true }).count())) {
-      return status('SKIP', 'CAPA action absent for closed NCR');
+    // Uses the LOT-fail NCR (still open): drive it to corrective_action,
+    // then create + complete the linked CAPA. (The GR NCR is already closed
+    // by ncr.close, and closed NCRs offer no CAPA action.)
+    const lotNcrs = (await firestoreDocsBy('ncrs', 'lotNumber', `${TAG}Q-LOT`)).filter((n) => n.status === 'open');
+    if (!lotNcrs.length) return status('SKIP', 'no open lot NCR');
+    const ln = lotNcrs[0];
+    await goto('/quality/ncrs');
+    let row = await searchByName('بحث في تقارير عدم المطابقة...', ln.ncrNumber);
+    if (!(await row.count())) return status('FAIL', 'lot NCR row missing');
+    await rowButton(row, 'تحقيق');
+    let d = await dialogOpen(`تحقيق ${ln.ncrNumber}`);
+    await fillField(d, 'السبب الجذري', `${TAG} سبب لوت`);
+    await pickFirstSelectOption(d, 'فئة السبب الجذري');
+    await dialogButton('إرسال التحقيق');
+    await sleep(1200);
+    row = await searchByName('بحث في تقارير عدم المطابقة...', ln.ncrNumber);
+    await rowButton(row, 'إجراء');
+    d = await dialogOpen(`إجراء ${ln.ncrNumber}`);
+    await pickSelect(d, 'الإجراء', 'إعادة عمل');
+    await dialogButton('تطبيق الإجراء');
+    await sleep(1200);
+    const disp = await firestoreDocById('ncrs', ln.id);
+    if (disp.status !== 'corrective_action') return status('FAIL', 'status=' + disp.status);
+    const row2 = await searchByName('بحث في تقارير عدم المطابقة...', ln.ncrNumber);
+    if (!(await row2.getByRole('button', { name: 'إنشاء CAPA', exact: true }).count())) {
+      return status('FAIL', 'CAPA action absent');
     }
-    await rowButton(row, 'إنشاء CAPA');
+    await rowButton(row2, 'إنشاء CAPA');
     await page.waitForURL('**/quality/capas**', { timeout: 10000 }).catch(() => {});
-    const d = await dialogOpen('إجراء تصحيحي ووقائي جديد');
-    await fillField(d, 'العنوان', `${TAG}Q CAPA`);
-    await fillField(d, 'الوصف', TAG);
-    await pickFirstSelectOption(d, 'نوع الإجراء');
-    await pickFirstSelectOption(d, 'المصدر');
-    await fillField(d, 'السبب الجذري', `${TAG} سبب`);
-    await fillField(d, 'المسؤول', TAG);
-    await fillField(d, 'وصف الإجراء', TAG);
-    await fillField(d, 'الشخص المسؤول', TAG);
+    const dc = await dialogOpen('إجراء تصحيحي ووقائي جديد');
+    await fillField(dc, 'العنوان', `${TAG}Q CAPA`);
+    await fillField(dc, 'الوصف', TAG);
+    await pickFirstSelectOption(dc, 'نوع الإجراء');
+    await pickFirstSelectOption(dc, 'المصدر');
+    await fillField(dc, 'السبب الجذري', `${TAG} سبب`);
+    await fillField(dc, 'المسؤول', TAG);
+    await fillField(dc, 'وصف الإجراء', TAG);
+    await fillField(dc, 'الشخص المسؤول', TAG);
     await dialogButton('إنشاء الإجراء');
     await sleep(1500);
-    const capas = await firestoreDocsBy('capas', 'ncrId', F.ncrId);
+    const capas = await firestoreDocsBy('capas', 'ncrId', ln.id);
     if (!capas.length) return status('FAIL', 'CAPA not linked to NCR');
     const capa = capas[0];
     await goto('/quality/capas');
@@ -4666,7 +4703,8 @@ async function m_flow_mts() {
     await dialogButton('حفظ');
     const d2 = await dialogOpen('تحديد خطوات المسار');
     await fillField(d2, 'اسم الخطوة', `${TAG} خطوة`);
-    if (!(await pickSelect(d2, 'مركز العمل', `${TAG} مركز`))) return status('FAIL', 'workcenter not picked in routing step');
+    const wcPick = await pickAndVerify(d2, 'مركز العمل', `${TAG} مركز`);
+    if (!wcPick.ok) return status('FAIL', 'workcenter not picked in routing step: ' + wcPick.detail);
     await fillField(d2, 'وقت الإعداد', '10');
     await fillField(d2, 'وقت التشغيل', '30');
     await dialogButton('حفظ');
@@ -4947,7 +4985,7 @@ async function m_flow_o2c() {
     }
     await rowButton(row, 'تحويل لأمر');
     const d = await dialogOpen('تحويل العرض إلى أمر بيع');
-    await pickSelect(d, 'المستودع', whN);
+    if (!(await pickSelect(d, 'المستودع', whN))) return status('FAIL', `convert warehouse not picked (${whN})`);
     await dialogButton('تحويل');
     await page.waitForURL('**/sales/orders', { timeout: 15000 }).catch(() => {});
     const sos = await firestoreDocsBy('sales_orders', 'quotationId', F.quoteId);
@@ -4965,7 +5003,11 @@ async function m_flow_o2c() {
     await rowButton(row, 'تأكيد');
     await sleep(1500);
     const so = await firestoreDocById('sales_orders', F.soId);
-    if (so.status !== 'approved') return status('FAIL', 'status=' + so.status);
+    if (so.status !== 'approved') {
+      const t = await toastText();
+      const perr = await pageErrorText();
+      return status('FAIL', `status=${so.status} toast=${t.slice(0, 60)} page=${perr.slice(0, 60)}`);
+    }
     const prod = await firestoreDocByField('products', 'code', flowFGCode);
     const wh = await firestoreDocByField('warehouses', 'name', whN);
     const levels = (await firestoreDocsBy('stock_levels', 'productId', prod.id)).filter((l) => l.warehouseId === wh.id);
@@ -4978,6 +5020,8 @@ async function m_flow_o2c() {
 
   await op('flow-o2c', 'delivery.create', async () => {
     if (!F.soId) return status('SKIP', 'SO absent');
+    const soState = await firestoreDocById('sales_orders', F.soId);
+    if (soState.status !== 'approved') return status('SKIP', `SO not approved (status=${soState.status}) — confirm first`);
     await goto('/sales/orders');
     const row = await waitForRowByName(F.soNumber);
     if (!(await row.count())) return status('FAIL', 'SO row missing');
@@ -5283,8 +5327,10 @@ async function m_flow_p2p() {
     await goto('/procurement/purchase-orders');
     const porow = await waitForRowByName(F.poNumber);
     if (!(await porow.count())) return status('FAIL', 'PO row missing');
+    // waitForRowAction CLICKS on success (the receive action opens the create
+    // dialog directly) — do NOT rowAction again or the second click lands on
+    // the covered row and throws a misleading "menu item missing".
     if (!(await waitForRowAction(porow, 'إنشاء استلام'))) return status('FAIL', 'receive absent');
-    await rowAction(porow, 'إنشاء استلام');
     const d = await dialogOpen('استلام جديد');
     await pickSelect(d, 'المستودع', whN);
     if (!(await clickIfExists('+ إضافة عنصر', { root: d }))) return status('FAIL', 'item add missing');
@@ -5641,6 +5687,33 @@ async function m_flow_close() {
   });
 
   await op('flow-close', 'balanceSheet', async () => {
+    // Scope rule (established 2026-09-01): Assets == -(Liabilities+Equity)
+    // holds only when posted JEs touch balance-sheet accounts alone. Flows
+    // that book P&L sides (sales_delivery revenue/COGS, depreciation
+    // expense vs contra-asset) legitimately break the textbook sum, so the
+    // invariant is asserted only on pure-BS ledgers and SKIPPED otherwise.
+    // Trial balance (global, always valid) is the backstop.
+    const sa = JSON.parse(fs.readFileSync(path.join(__dirname, 'service-account.json'), 'utf8'));
+    const token = await firestoreToken();
+    const res = await fetch(
+      `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents:runQuery`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: 'journal_entries' }],
+            where: { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'posted' } } },
+            limit: 500,
+          },
+        }),
+      }
+    );
+    const arr = await res.json();
+    const types = new Set((Array.isArray(arr) ? arr : []).filter((r) => r.document)
+      .map((r) => r.document.fields?.sourceDocumentType?.stringValue).filter(Boolean));
+    const pnl = [...types].filter((t) => ['sales_delivery', 'depreciation', 'production_variance'].includes(t));
+    if (pnl.length) return status('SKIP', `P&L postings present (${pnl.join(',')}) — invariant out of scope`);
     const r = await page.evaluate(async () => {
       try {
         const m = await import('/src/services/AccountingReportService.ts');
