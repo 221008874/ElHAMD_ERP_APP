@@ -418,6 +418,15 @@
         { "fieldPath": "createdAt", "order": "DESCENDING" }
       ]
     },
+    {
+      // used by listRequisitions({ search }): requestedBy range (prefix) + ORDER BY createdAt DESC
+      "collectionGroup": "purchase_requisitions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "createdAt", "order": "DESCENDING" },
+        { "fieldPath": "requestedBy", "order": "DESCENDING" }
+      ]
+    },
     // ── Purchase Orders ─────────────────────────────────────────
     {
       "collectionGroup": "purchase_orders",
@@ -425,6 +434,15 @@
       "fields": [
         { "fieldPath": "status", "order": "ASCENDING" },
         { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      // used by listPurchaseOrders({ search }): poNumber range (prefix) + ORDER BY createdAt DESC
+      "collectionGroup": "purchase_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "createdAt", "order": "DESCENDING" },
+        { "fieldPath": "poNumber", "order": "DESCENDING" }
       ]
     },
     // ── Goods Receipts ──────────────────────────────────────────
@@ -950,6 +968,15 @@
         { "fieldPath": "invoiceNumber", "order": "DESCENDING" }
       ]
     },
+    {
+      // used by CustomerInvoiceService.getInvoicesByDelivery: deliveryId == + ORDER BY invoiceDate DESC
+      "collectionGroup": "customer_invoices",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "deliveryId", "order": "ASCENDING" },
+        { "fieldPath": "invoiceDate", "order": "DESCENDING" }
+      ]
+    },
     // ── Payments ────────────────────────────────────────────────
     {
       "collectionGroup": "payments",
@@ -965,6 +992,25 @@
       "fields": [
         { "fieldPath": "direction", "order": "ASCENDING" },
         { "fieldPath": "paymentDate", "order": "DESCENDING" }
+      ]
+    },
+    {
+      // used by listPayments({ search }): paymentNumber range (prefix) + ORDER BY paymentDate DESC
+      "collectionGroup": "payments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "paymentDate", "order": "DESCENDING" },
+        { "fieldPath": "paymentNumber", "order": "DESCENDING" }
+      ]
+    },
+    {
+      // used by PaymentsPage (direction defaults to 'payable'): direction == + paymentNumber range + ORDER BY paymentDate DESC
+      "collectionGroup": "payments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "direction", "order": "ASCENDING" },
+        { "fieldPath": "paymentDate", "order": "DESCENDING" },
+        { "fieldPath": "paymentNumber", "order": "DESCENDING" }
       ]
     },
     // ── Depreciation Runs ───────────────────────────────────────

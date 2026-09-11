@@ -769,10 +769,19 @@ async function rowByName(name) {
 async function searchByName(placeholder, name) {
   // Wait for the box to mount: filling too early (or skipping the fill when
   // the box isn't there yet) leaves the list unfiltered, which reads as a
-  // crowded miss on accumulated data.
+  // crowded miss on accumulated data. Verify the value stuck: a remount can
+  // swallow a single fill with zero error signal (observed: payments search).
   await page.getByPlaceholder(placeholder).first().waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
   const box = page.getByPlaceholder(placeholder);
-  if (await box.count()) await box.first().fill(name);
+  if (await box.count()) {
+    const deadline = Date.now() + 6000;
+    while (Date.now() < deadline) {
+      await box.first().fill(name).catch(() => {});
+      await sleep(300);
+      const v = await box.first().inputValue().catch(() => '');
+      if (v === name) break;
+    }
+  }
   return rowByName(name);
 }
 
@@ -793,6 +802,28 @@ async function divRowByName(name, { timeout = 9000 } = {}) {
   const loc = page.locator('div.flex.items-center.gap-2.border-b').filter({ hasText: name }).first();
   await loc.waitFor({ state: 'visible', timeout }).catch(() => {});
   return loc;
+}
+
+// Verified payments direction-filter switch: the create dialog takes its
+// direction from the page filter at open time (it has no direction control
+// of its own), so a swallowed switch silently offers the wrong counterparties.
+async function setPaymentsDirection(dir) {
+  const deadline = Date.now() + 9000;
+  while (Date.now() < deadline) {
+    const sel = page.locator('select', { has: page.locator(`option[value="${dir}"]`) }).first();
+    if (await sel.count().catch(() => 0)) {
+      await sel.selectOption(dir).catch(() => {});
+      await sel.evaluate((el) => {
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      }).catch(() => {});
+      await sleep(400);
+      const v = await sel.evaluate((el) => el.value ?? '').catch(() => '');
+      if (v === dir) return true;
+    }
+    await sleep(400);
+  }
+  return false;
 }
 
 // Unified row lookup: div-row pages first, then <tr> tables.
@@ -1113,7 +1144,7 @@ async function m_master() {
     await goto('/master-data/products');
     if (!(await clickIfExists('إضافة منتج'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('إضافة منتج');
-    await pickSelect(d, 'الفئة', cat);
+    if (!(await pickSelect(d, 'الفئة', cat))) return status('FAIL', `category not picked (${cat})`);
     await fillField(d, 'الاسم', prodN);
     await fillField(d, 'الوحدة', 'قطعة');
     await fillField(d, 'الباركود', TAG);
@@ -1122,7 +1153,12 @@ async function m_master() {
     await sleep(1100);
     const ok = await expectToast('تم إضافة المنتج');
     const row = await searchByName('بحث في المنتجات...', prodN);
-    return ok && (await row.count()) ? status('PASS') : status(await row.count() ? 'PASS' : 'FAIL', ok ? '' : 'toast not seen');
+    if (!(await row.count())) {
+      const errs = await dialogErrors();
+      const dtxt = errs || await openDialogText();
+      return status('FAIL', 'row not found' + (ok ? '' : ' (toast not seen)') + (dtxt ? ' | save blocked: ' + dtxt : ' (dialog closed)'));
+    }
+    return status('PASS');
   });
   prodCode = '';
   await op('master', 'products.captureCode', async () => {
@@ -4598,9 +4634,17 @@ async function m_flow_quality() {
       return true;
     });
     if (!ok) return status('FAIL', 'PO approve failed');
+    // Gate on server truth: the approver click returns after UI settle, not
+    // after the status write lands. Sending while still draft offers no
+    // إرسال action and throws a misleading "menu item missing".
+    const approved = await pollStatus('purchase_orders', F.poId, 'approved', { timeout: 30000 });
+    if (!approved || approved.status !== 'approved') {
+      return status('FAIL', `PO not approved (status=${approved && approved.status}) — send first`);
+    }
     await goto('/procurement/purchase-orders');
     const row = await waitForRowByName(F.poNumber);
-    await rowAction(row, 'إرسال');
+    if (!(await row.count())) return status('FAIL', 'PO row missing');
+    if (!(await waitForRowAction(row, 'إرسال', { timeout: 20000 }))) return status('FAIL', 'send absent');
     await page.waitForTimeout(300);
     await dialogButton('تأكيد');
     const after = await pollStatus('purchase_orders', F.poId, 'sent');
@@ -4809,8 +4853,12 @@ async function m_flow_quality() {
     const list = await firestoreDocsBy('quality_inspections', 'referenceId', F.lotId);
     const insp = list.find((i) => i.status === 'scheduled');
     if (!insp) return status('FAIL', 'lot inspection not created');
+    if (!insp.inspectionNumber) return status('FAIL', 'inspection number unset server-side');
+    // The inspections page has no search box and does not render the lot
+    // number — locate the row by the server-assigned inspection number.
     await goto('/quality/inspections');
-    const row = await searchByName('بحث في الفحوصات...', `${TAG}Q-LOT`);
+    const row = await waitForRowByName(insp.inspectionNumber);
+    if (!(await row.count())) return status('FAIL', `inspection row missing (${insp.inspectionNumber})`);
     // waitForRowAction clicks on success (result buttons act directly, no
     // confirm dialog) — so a successful wait IS the click; no dialogButton.
     // Poll REST first: the start write can lag the click under load.
@@ -4827,20 +4875,33 @@ async function m_flow_quality() {
     // flips server-side when list invalidation lags. Poll long with a
     // mid-wait reload: backend stalls have exceeded 8s in long sessions.
     await goto('/quality/inspections');
-    let row2 = await searchByName('بحث في الفحوصات...', `${TAG}Q-LOT`);
+    let row2 = await waitForRowByName(insp.inspectionNumber);
+    if (!(await row2.count())) return status('FAIL', `inspection row missing on reload (${insp.inspectionNumber})`);
     if (!(await waitForRowAction(row2, 'راسب', { timeout: 12000 }))) {
       await goto('/quality/inspections');
       await sleep(1500);
-      row2 = await searchByName('بحث في الفحوصات...', `${TAG}Q-LOT`);
-      if (!(await waitForRowAction(row2, 'راسب', { timeout: 12000 }))) {
+      row2 = await waitForRowByName(insp.inspectionNumber);
+      if (!(await row2.count()) || !(await waitForRowAction(row2, 'راسب', { timeout: 12000 }))) {
         return status('FAIL', 'fail action absent (not in progress?)');
       }
     }
     await sleep(1500);
-    const lot = await firestoreDocById('stock_lots', F.lotId);
-    if (lot.status !== 'quarantine') return status('FAIL', 'lot not quarantined: ' + lot.status);
-    const ncrs = (await firestoreDocsBy('ncrs', 'lotNumber', `${TAG}Q-LOT`)).filter((n) => n.status === 'open');
-    if (!ncrs.length) return status('FAIL', 'no auto NCR for the lot');
+    // Quarantine runs as post-commit linkage AFTER the completion txn — poll
+    // for it (single-shot reads false-fail under backend load).
+    const lot = await pollRest(async () => {
+      const l = await firestoreDocById('stock_lots', F.lotId).catch(() => null);
+      return l && l.status === 'quarantine' ? l : null;
+    }, { timeout: 25000 });
+    if (!lot) {
+      const cur = await firestoreDocById('stock_lots', F.lotId).catch(() => null);
+      return status('FAIL', 'lot not quarantined: ' + (cur && cur.status));
+    }
+    const ncrs = await pollRest(async () => {
+      const all = await firestoreDocsBy('ncrs', 'lotNumber', `${TAG}Q-LOT`).catch(() => []);
+      const open = all.filter((n) => n.status === 'open');
+      return open.length ? open : null;
+    }, { timeout: 25000 });
+    if (!ncrs) return status('FAIL', 'no auto NCR for the lot');
     return status('PASS', 'lot quarantined + NCR drafted');
   });
 
@@ -4909,7 +4970,23 @@ async function m_flow_quality() {
     }
     await rowButton(row2, 'إنشاء CAPA');
     await page.waitForURL('**/quality/capas**', { timeout: 10000 }).catch(() => {});
-    const dc = await dialogOpen('إجراء تصحيحي ووقائي جديد');
+    // The capas page prefills the form from URL params but does NOT auto-open
+    // the dialog — click its create button first.
+    if (!(await clickIfExists('إجراء جديد'))) return status('FAIL', 'CAPA create button absent');
+    // Navigation + dialog mount can lag under load; retry the open with
+    // diagnostics instead of failing on the first 6s timeout.
+    let dc = null;
+    for (let i = 0; i < 4 && !dc; i++) {
+      try {
+        dc = await dialogOpen('إجراء تصحيحي ووقائي جديد');
+      } catch {
+        await sleep(3000);
+      }
+    }
+    if (!dc) {
+      const dtxt = await openDialogText();
+      return status('FAIL', 'CAPA dialog never opened' + (dtxt ? ' | ' + dtxt : ` (url=${page.url().split('/').pop()})`));
+    }
     await fillField(dc, 'العنوان', `${TAG}Q CAPA`);
     await fillField(dc, 'الوصف', TAG);
     await pickFirstSelectOption(dc, 'نوع الإجراء');
@@ -4944,12 +5021,13 @@ async function m_flow_mts() {
 
   await op('flow-mts', 'workcenter.create', async () => {
     await goto('/production/work-centers');
-    if (!(await clickIfExists('إنشاء مركز عمل'))) {
+    // Page button is إضافة مركز عمل (إنشاء مركز عمل is the dialog title).
+    if (!(await clickIfExists('إضافة مركز عمل'))) {
       // One reload retry: permission-gated buttons can miss on a stale/partial
       // page load while the same permission passes elsewhere in the run.
       await goto('/production/work-centers');
       await sleep(1500);
-      if (!(await clickIfExists('إنشاء مركز عمل'))) {
+      if (!(await clickIfExists('إضافة مركز عمل'))) {
         const h1 = ((await page.locator('h1').first().textContent().catch(() => '')) || '').trim().slice(0, 60);
         const alert = ((await page.locator('[role="alert"]').first().textContent().catch(() => '')) || '').trim().slice(0, 120);
         return status('SKIP', `no create button (h1=${h1 || 'none'} alert=${alert || 'none'} url=${page.url().split('/').pop()})`);
@@ -5139,14 +5217,34 @@ async function m_flow_mts() {
     }
     if (!picked) return status('FAIL', 'warehouse not picked in complete dialog');
     await dialogButton('تأكيد');
-    const order = await pollStatus('production_orders', F.orderId, 'completed', { timeout: 40000 });
+    // Capture the mutation toast NOW: by the time pollStatus finishes, a
+    // rejection toast has expired and the failure reads as silent.
+    const earlyToast = await toastText();
+    let order = await pollStatus('production_orders', F.orderId, 'completed', { timeout: 40000 });
     if (!order) return status('FAIL', 'order doc vanished');
     if (order.status !== 'completed') {
       const t = await toastText();
       const perr = await pageErrorText();
       return status('FAIL', `status=${order.status} toast=${t.slice(0, 60)} page=${perr.slice(0, 60)}`);
     }
-    if (!order.completionEntryId) return status('FAIL', 'completionEntryId unset');
+    if (!order.completionEntryId) {
+      // Costing runs post-commit as ~10 sequential roundtrips: poll for the
+      // entry id instead of asserting at status-flip instant (slow backend
+      // lands it seconds later). A still-open dialog here means the mutation
+      // itself is hung (commit-ack lost), not slow.
+      const done = await pollRest(async () => {
+        const d = await firestoreDocById('production_orders', F.orderId).catch(() => null);
+        return d && d.completionEntryId ? d : null;
+      }, { timeout: 90000 });
+      if (!done) {
+        const t = await toastText();
+        const perr = await pageErrorText();
+        const dlgOpen = await page.locator('[role="dialog"][aria-modal="true"]').count().catch(() => -1);
+        const mat = await firestoreDocById('production_orders', F.orderId).catch(() => null);
+        return status('FAIL', `completionEntryId unset after 90s (mat=${mat && mat.totalMaterialCost} tot=${mat && mat.totalProductionCost} matJE=${mat && mat.materialIssueEntryId} dlgOpen=${dlgOpen}) earlyToast=${earlyToast.slice(0, 80)} toast=${t.slice(0, 80)} page=${perr.slice(0, 80)}`);
+      }
+      order = done;
+    }
     const rmLvl = (await firestoreDocsBy('stock_levels', 'productId', F.rmPid)).find((l) => l.warehouseId === F.whId);
     const fgLvl = (await firestoreDocsBy('stock_levels', 'productId', F.fgPid)).find((l) => l.warehouseId === F.whId);
     const bad = [];
@@ -5233,13 +5331,22 @@ async function m_flow_mts() {
     }
     if (!clicked) return status('SKIP', 'no RM planned order to convert (demand fulfilled?)');
     await sleep(1500);
-    const prs = await firestoreDocsBy('purchase_requisitions', 'requestedBy', 'MRP System');
-    if (!prs.length) return status('FAIL', 'no MRP requisition server-side');
-    const pr = prs.sort((a, b) => String(a.prNumber).localeCompare(String(b.prNumber))).pop();
-    F.mrpPrId = pr.id;
-    if (!String(pr.notes || '').includes(rmPlan.orderNumber)) {
-      return status('FAIL', 'PR does not reference the planned order');
+    // Poll for a PR referencing THIS planned order: requestedBy='MRP System'
+    // is shared across runs/tags, so "latest PR" may belong to another run.
+    // Long poll: the convert mutation is two sequential transactions that can
+    // stall under backend load (same hang class as order.complete costing).
+    const pr = await pollRest(async () => {
+      const all = await firestoreDocsBy('purchase_requisitions', 'requestedBy', 'MRP System');
+      return all.find((p) => String(p.notes || '').includes(rmPlan.orderNumber)) || null;
+    }, { timeout: 75000 });
+    if (!pr) {
+      const t = await toastText();
+      const perr = await pageErrorText();
+      const plan = await firestoreDocById('mrp_planned_orders', rmPlan.id).catch(() => null);
+      const allPrs = await firestoreDocsBy('purchase_requisitions', 'requestedBy', 'MRP System').catch(() => []);
+      return status('FAIL', `no PR referencing planned order ${rmPlan.orderNumber} (plan status=${plan && plan.status}, MRP PRs total=${allPrs.length}) toast=${t.slice(0, 80)} page=${perr.slice(0, 80)}`);
     }
+    F.mrpPrId = pr.id;
     return status('PASS', `PR ${pr.prNumber} from ${rmPlan.orderNumber}`);
   });
 
@@ -5306,12 +5413,13 @@ async function m_flow_o2c() {
     const row = await waitForRowByName(F.soNumber);
     if (!(await row.count())) return status('FAIL', 'SO row missing');
     await rowButton(row, 'تأكيد');
+    const earlyToast = await toastText();
     const so = await pollStatus('sales_orders', F.soId, 'approved');
     if (!so) return status('FAIL', 'SO doc vanished');
     if (so.status !== 'approved') {
       const t = await toastText();
       const perr = await pageErrorText();
-      return status('FAIL', `status=${so.status} toast=${t.slice(0, 60)} page=${perr.slice(0, 60)}`);
+      return status('FAIL', `status=${so.status} earlyToast=${earlyToast.slice(0, 80)} toast=${t.slice(0, 60)} page=${perr.slice(0, 60)}`);
     }
     const prod = await firestoreDocByField('products', 'name', flowFG);
     const wh = await firestoreDocByField('warehouses', 'name', whN);
@@ -5454,8 +5562,7 @@ async function m_flow_o2c() {
   await op('flow-o2c', 'receipt.create', async () => {
     if (!F.invId) return status('SKIP', 'invoice absent');
     await goto('/accounting/payments');
-    const dirSel = page.locator('select', { has: page.locator('option[value="receivable"]') }).first();
-    if (await dirSel.count()) await dirSel.selectOption('receivable');
+    if (!(await setPaymentsDirection('receivable'))) return status('FAIL', 'direction filter not switched to receivable');
     await sleep(800);
     if (!(await clickIfExists('إضافة دفعة'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('إضافة دفعة');
@@ -5492,8 +5599,7 @@ async function m_flow_o2c() {
   await op('flow-o2c', 'receipt.post', async () => {
     if (!F.payId) return status('SKIP', 'receipt absent');
     await goto('/accounting/payments');
-    const dirSel = page.locator('select', { has: page.locator('option[value="receivable"]') }).first();
-    if (await dirSel.count()) await dirSel.selectOption('receivable');
+    if (!(await setPaymentsDirection('receivable'))) return status('FAIL', 'direction filter not switched to receivable');
     await sleep(800);
     const row = await anyRowByName(cusN);
     if (!(await row.count())) return status('FAIL', 'receipt row missing');
@@ -5911,15 +6017,20 @@ async function m_flow_p2p() {
       return found.length ? found : null;
     });
     if (!pays.length) return status('FAIL', 'payment not created server-side (20s poll)');
-    F.payId = pays[0].id;
+    F.payId = pays[0].id; F.payNumber = pays[0].paymentNumber;
     return status('PASS', `payment ${pays[0].paymentNumber}`);
   });
 
   await op('flow-p2p', 'payment.post', async () => {
     if (!F.payId) return status('SKIP', 'payment absent');
     await goto('/accounting/payments');
-    const row = await anyRowByName(supN);
-    if (!(await row.count())) return status('FAIL', 'payment row missing');
+    // Locate by server-assigned payment number (counterparty names get
+    // suffixed by edits and accumulate across runs — not unique). The page
+    // renders div rows, so locate with anyRowByName (searchByName only scans
+    // tr elements) after applying the search filter.
+    if (F.payNumber) await searchByName('بحث برقم الدفعة أو الطرف المقابل...', F.payNumber);
+    const row = F.payNumber ? await anyRowByName(F.payNumber) : await anyRowByName(supN);
+    if (!(await row.count())) return status('FAIL', `payment row missing (${F.payNumber || supN})`);
     await rowButton(row, 'ترحيل');
     const pay = await pollStatus('payments', F.payId, 'posted', { timeout: 40000 });
     if (!pay) return status('FAIL', 'payment doc vanished');
@@ -5960,7 +6071,7 @@ async function m_flow_setup() {
     await goto('/master-data/products');
     if (!(await clickIfExists('إضافة منتج'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('إضافة منتج');
-    await pickSelect(d, 'الفئة', flowCat);
+    if (!(await pickSelect(d, 'الفئة', flowCat))) return status('FAIL', `category not picked (${flowCat})`);
     await fillField(d, 'الاسم', flowRM);
     await fillField(d, 'الوحدة', 'قطعة');
     await fillField(d, 'الباركود', `${TAG}RM`);
@@ -5978,7 +6089,7 @@ async function m_flow_setup() {
     await goto('/master-data/products');
     if (!(await clickIfExists('إضافة منتج'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('إضافة منتج');
-    await pickSelect(d, 'الفئة', flowCat);
+    if (!(await pickSelect(d, 'الفئة', flowCat))) return status('FAIL', `category not picked (${flowCat})`);
     await fillField(d, 'الاسم', flowFG);
     await fillField(d, 'الوحدة', 'قطعة');
     await fillField(d, 'الباركود', `${TAG}FG`);
@@ -5991,7 +6102,7 @@ async function m_flow_setup() {
     return flowFGCode ? status('PASS', `code=${flowFGCode}`) : status('FAIL', 'code empty');
   });
 
-  flowWH2 = `${TAG} مخزن-2`;
+  flowWH2 = `${TAG} مستودع ثان`;
   await op('flow-setup', 'warehouse2', async () => {
     await goto('/master-data/warehouses');
     if (!(await clickIfExists('إضافة مستودع'))) return status('SKIP', 'no create permission');

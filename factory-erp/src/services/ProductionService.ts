@@ -446,19 +446,26 @@ export class ProductionService {
         }
 
         // --- F4: Finished Goods receipt (Dr FG / Cr WIP) ---
+        // Own try/catch like F1/F2/F3/F5: an F4 failure must not skip the
+        // cost-trail update below (else a completed order keeps zero cost
+        // trace with no link to the already-posted F1 entry).
         const totalProductionCost = totalMaterialCost + totalLaborCost + totalOverheadCost;
         const producedQty = producedQuantity;
         let completionEntryId: string | undefined;
         if (totalProductionCost > 0) {
-          const entryId = await accountingEventHandler.emit({
-            eventType: 'FINISHED_GOODS_RECEIPT',
-            sourceDocumentId: id,
-            sourceModule: 'production',
-            description: `FG Receipt for ${order.orderNumber} - ${bom.name}`,
-            entryDate: new Date(),
-            data: { orderNumber: order.orderNumber, amount: totalProductionCost, producedQuantity: producedQty },
-          });
-          completionEntryId = entryId ?? undefined;
+          try {
+            const entryId = await accountingEventHandler.emit({
+              eventType: 'FINISHED_GOODS_RECEIPT',
+              sourceDocumentId: id,
+              sourceModule: 'production',
+              description: `FG Receipt for ${order.orderNumber} - ${bom.name}`,
+              entryDate: new Date(),
+              data: { orderNumber: order.orderNumber, amount: totalProductionCost, producedQuantity: producedQty },
+            });
+            completionEntryId = entryId ?? undefined;
+          } catch (fgErr) {
+            console.error(`FG receipt failed for order ${order.orderNumber}:`, fgErr);
+          }
         }
 
         // --- F5: Production Variance (Dr/Cr Variance Account) ---
