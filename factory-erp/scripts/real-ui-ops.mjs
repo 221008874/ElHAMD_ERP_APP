@@ -111,11 +111,7 @@ async function firestoreDocByField(collectionId, fieldPath, stringValue) {
   const arr = await res.json();
   const doc = (Array.isArray(arr) ? arr : []).find((r) => r.document)?.document;
   if (!doc) return null;
-  const out = { id: doc.name.split('/').pop() };
-  for (const [k, v] of Object.entries(doc.fields || {})) {
-    out[k] = v.stringValue ?? v.integerValue ?? v.doubleValue ?? v.booleanValue ?? null;
-  }
-  return out;
+  return flatDoc(doc);
 }
 
 // Prefix variant: first doc whose field starts with prefix (for values the
@@ -141,10 +137,7 @@ async function firestoreDocByPrefix(collectionId, fieldPath, prefix) {
   const arr = await res.json();
   const docs = (Array.isArray(arr) ? arr : []).filter((r) => r.document).map((r) => r.document);
   for (const doc of docs) {
-    const out = { id: doc.name.split('/').pop() };
-    for (const [k, v] of Object.entries(doc.fields || {})) {
-      out[k] = v.stringValue ?? v.integerValue ?? v.doubleValue ?? v.booleanValue ?? null;
-    }
+    const out = flatDoc(doc);
     if (typeof out[fieldPath] === 'string' && out[fieldPath].startsWith(prefix)) return out;
   }
   return null;
@@ -172,11 +165,7 @@ async function firestoreNewest(collectionId) {
   const arr = await res.json();
   const doc = (Array.isArray(arr) ? arr : []).find((r) => r.document)?.document;
   if (!doc) return null;
-  const out = { id: doc.name.split('/').pop() };
-  for (const [k, v] of Object.entries(doc.fields || {})) {
-    out[k] = v.stringValue ?? v.integerValue ?? v.doubleValue ?? v.booleanValue ?? null;
-  }
-  return out;
+  return flatDoc(doc);
 }
 
 async function firestorePaymentDraftExists(counterpartySubstring) {
@@ -496,11 +485,12 @@ async function dialogButton(text) {
 
 // Open-save-dialog probe for FAIL diagnostics: distinguishes "save blocked
 // (dialog open, sporting the validation error)" from "saved but row not
-// listed". Returns the dialog text or null when no dialog is open.
+// listed". Returns the dialog TAIL (errors render at the bottom) or null.
 async function openDialogText() {
   const open = await page.locator('[role="dialog"][aria-modal="true"]').count().catch(() => 0);
   if (!open) return null;
-  return (((await page.locator('[role="dialog"][aria-modal="true"]').last().textContent().catch(() => '')) || '').replace(/\s+/g, ' ').slice(0, 300));
+  const full = ((await page.locator('[role="dialog"][aria-modal="true"]').last().textContent().catch(() => '')) || '').replace(/\s+/g, ' ');
+  return full.slice(-500);
 }
 
 function labelLocs(root, label) {
@@ -1108,7 +1098,9 @@ async function m_master() {
     await dialogButton('حفظ');
     await sleep(900);
     const row = await searchByName('بحث في المستودعات...', whN);
-    return (await row.count()) ? status('PASS') : status('FAIL', 'row not found');
+    if (await row.count()) return status('PASS');
+    const dtxt = await openDialogText();
+    return status('FAIL', 'row not found' + (dtxt ? ' | save blocked: ' + dtxt : ' (dialog closed)'));
   });
   whCode = '';
   await op('master', 'warehouses.captureCode', async () => {
@@ -1127,7 +1119,9 @@ async function m_master() {
     await dialogButton('حفظ');
     await sleep(900);
     const row = await searchByName('بحث في الأماكن...', locN);
-    return (await row.count()) ? status('PASS') : status('FAIL', 'row not found');
+    if (await row.count()) return status('PASS');
+    const dtxt = await openDialogText();
+    return status('FAIL', 'row not found' + (dtxt ? ' | save blocked: ' + dtxt : ' (dialog closed)'));
   });
 
   // Disposable master records for delete coverage — created and deleted in
@@ -3110,9 +3104,17 @@ async function m_negative() {
   });
 
   await op('neg', 'quote.guardsOnApproved', async () => {
+    // Fixture-state gate: resolve an APPROVED quote via REST (rename-safe
+    // prefix: master edit appends -معدلة) and check ITS row. A draft row
+    // offering convert is correct behavior, not a guard leak.
+    const cust = await firestoreDocByPrefix('customers', 'name', cusN).catch(() => null);
+    const quotes = cust ? await firestoreDocsBy('quotations', 'customerId', cust.id) : [];
+    const approved = quotes.filter((x) => x.status === 'approved')
+      .sort((a, b) => String(a.quoteNumber).localeCompare(String(b.quoteNumber))).pop();
+    if (!approved) return status('SKIP', 'no approved quote fixture');
     await goto('/sales/quotations');
-    const row = await rowByName(cusN);
-    if (!(await row.count())) return status('SKIP', 'fixture record absent');
+    const row = await waitForRowByName(approved.quoteNumber);
+    if (!(await row.count())) return status('SKIP', 'approved quote row not listed');
     const btns = row.getByRole('button', { name: 'تحويل لأمر', exact: true });
     if (await btns.count()) return status('FAIL', 'wrongly offered: تحويل لأمر');
     return status('PASS', 'correctly hidden (convert on approved quote)');
@@ -3461,7 +3463,8 @@ async function m_negative() {
     // Fixture BOM absent (production module not run) vs offered-but-unpicked
     // (real bug): test the SAW options, not the whole detail — the detail
     // echoes the target sub itself, so includes() on it always matches.
-    const sawPart = (bomPick.detail.split('(saw:')[1] || '');
+    // String() guard: a malformed pick result must SKIP/FAIL loud, never throw.
+    const sawPart = (String((bomPick && bomPick.detail) || '').split('(saw:')[1] || '');
     if (!bomPick.ok) {
       return sawPart.includes(`${TAG} BOM`)
         ? status('FAIL', 'bom offered but not picked: ' + bomPick.detail)
@@ -4063,6 +4066,20 @@ const MODULES = {
 // REST so UI list quirks can never false-pass a chain link).
 // ---------------------------------------------------------------------------
 
+// Flatten one REST document (id + scalar fields; arrays flattened to scalar
+// arrays so multi-value fields like goodsReceiptIds survive the trip).
+function flatDoc(doc) {
+  const out = { id: doc.name.split('/').pop() };
+  for (const [k, v] of Object.entries(doc.fields || {})) {
+    if (v.arrayValue) {
+      out[k] = (v.arrayValue.values || []).map((e) => e.stringValue ?? e.integerValue ?? e.doubleValue ?? e.booleanValue ?? null);
+    } else {
+      out[k] = v.stringValue ?? v.integerValue ?? v.doubleValue ?? v.booleanValue ?? null;
+    }
+  }
+  return out;
+}
+
 // REST GET single doc, flattened (id + scalar fields; numbers stay strings).
 async function firestoreDocById(collectionId, id) {
   const sa = JSON.parse(fs.readFileSync(path.join(__dirname, 'service-account.json'), 'utf8'));
@@ -4074,11 +4091,7 @@ async function firestoreDocById(collectionId, id) {
   if (res.status === 404) return null;
   const doc = await res.json();
   if (!doc || !doc.fields) return null;
-  const out = { id: doc.name.split('/').pop() };
-  for (const [k, v] of Object.entries(doc.fields || {})) {
-    out[k] = v.stringValue ?? v.integerValue ?? v.doubleValue ?? v.booleanValue ?? null;
-  }
-  return out;
+  return flatDoc(doc);
 }
 
 // REST runQuery EQUAL, all matches flattened (for JE chains: several docs
@@ -4101,13 +4114,7 @@ async function firestoreDocsBy(collectionId, fieldPath, stringValue, limit = 25)
     }
   );
   const arr = await res.json();
-  return (Array.isArray(arr) ? arr : []).filter((r) => r.document).map((r) => {
-    const out = { id: r.document.name.split('/').pop() };
-    for (const [k, v] of Object.entries(r.document.fields || {})) {
-      out[k] = v.stringValue ?? v.integerValue ?? v.doubleValue ?? v.booleanValue ?? null;
-    }
-    return out;
-  });
+  return (Array.isArray(arr) ? arr : []).filter((r) => r.document).map((r) => flatDoc(r.document));
 }
 
 // Field-equality check with tolerant numbers (0.01). Returns '' when clean,
@@ -4273,7 +4280,8 @@ async function m_flow_assets() {
     const posted = await firestoreDocById('depreciation_runs', F.depId);
     if (posted.status !== 'posted') {
       const t = await toastText();
-      return status('FAIL', `status=${posted.status} toast=${t.slice(0, 60)}`);
+      const perr = await pageErrorText();
+      return status('FAIL', `status=${posted.status} toast=${t.slice(0, 60)} page=${perr.slice(0, 60)}`);
     }
     F.depJe = posted.journalEntryId;
     const card2 = page.locator('div.space-y-3 > div.rounded-lg').first();
@@ -4359,13 +4367,17 @@ async function m_flow_quality() {
     await h2.waitFor({ state: 'visible', timeout: 6000 }).catch(() => {});
     if (!(await h2.count())) return status('FAIL', 'create-PO panel not rendered');
     const panel = h2.locator('xpath=..');
-    await pickSelect(panel, 'المورد', supN);
+    if (!(await pickSelect(panel, 'المورد', supN))) return status('FAIL', `supplier not picked (${supN})`);
     await page.waitForTimeout(150);
     await panel.getByRole('button', { name: 'إنشاء أمر شراء', exact: true }).click();
     await sleep(1500);
     const pos = await firestoreDocsBy('purchase_orders', 'requisitionId', F.reqId);
     const po = pos.find((p) => p.status !== 'cancelled');
-    if (!po) return status('FAIL', 'PO not created');
+    if (!po) {
+      const t = await toastText();
+      const perr = await pageErrorText();
+      return status('FAIL', `PO not created toast=${t.slice(0, 60)} page=${perr.slice(0, 60)}`);
+    }
     F.poId = po.id; F.poNumber = po.poNumber;
     const ok = await asApprover(async () => {
       await goto('/procurement/purchase-orders');
@@ -4640,19 +4652,21 @@ async function m_flow_mts() {
     await goto('/production/routings');
     if (!(await clickIfExists('مسار جديد'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('مسار جديد');
-    await pickSelect(d, 'المنتج', flowFG);
+    if (!(await pickSelect(d, 'المنتج', flowFG))) return status('FAIL', `routing product not picked (${flowFG})`);
     await fillField(d, 'اسم المسار', `${TAG} مسار`);
     await fillField(d, 'الإصدار', '1.0');
     await dialogButton('حفظ');
     const d2 = await dialogOpen('تحديد خطوات المسار');
     await fillField(d2, 'اسم الخطوة', `${TAG} خطوة`);
-    await pickSelect(d2, 'مركز العمل', `${TAG} مركز`);
+    if (!(await pickSelect(d2, 'مركز العمل', `${TAG} مركز`))) return status('FAIL', 'workcenter not picked in routing step');
     await fillField(d2, 'وقت الإعداد', '10');
     await fillField(d2, 'وقت التشغيل', '30');
     await dialogButton('حفظ');
     await sleep(1000);
     const row = await searchByName('بحث في المسارات...', `${TAG} مسار`);
-    return (await row.count()) ? status('PASS') : status('FAIL', 'row not found');
+    if (await row.count()) return status('PASS');
+    const dtxt = await openDialogText();
+    return status('FAIL', 'row not found' + (dtxt ? ' | save blocked: ' + dtxt : ' (dialog closed)'));
   });
 
   await op('flow-mts', 'bom.create', async () => {
@@ -4759,8 +4773,8 @@ async function m_flow_mts() {
 
   await op('flow-mts', 'order.complete', async () => {
     if (!F.orderId) return status('SKIP', 'order absent');
-    const rmProd = await firestoreDocByField('products', 'code', flowRMCode);
-    const fgProd = await firestoreDocByField('products', 'code', flowFGCode);
+    const rmProd = await firestoreDocByField('products', 'name', flowRM);
+    const fgProd = await firestoreDocByField('products', 'name', flowFG);
     const wh = await firestoreDocByField('warehouses', 'name', whN);
     F.rmPid = rmProd.id; F.fgPid = fgProd.id; F.whId = wh.id;
     await goto('/production/orders');
@@ -4902,7 +4916,9 @@ async function m_flow_o2c() {
     await fillField(d, 'ملاحظات', TAG);
     await dialogButton('إنشاء العرض');
     await sleep(1500);
-    const cust = await firestoreDocByField('customers', 'name', cusN);
+    // Rename-safe: master edit appends -معدلة to the customer name.
+    const cust = await firestoreDocByPrefix('customers', 'name', cusN);
+    if (!cust) return status('FAIL', 'customer missing server-side');
     const quotes = await firestoreDocsBy('quotations', 'customerId', cust.id);
     if (!quotes.length) {
       const dtxt = await openDialogText();
@@ -4975,7 +4991,7 @@ async function m_flow_o2c() {
 
   await op('flow-o2c', 'delivery.complete', async () => {
     if (!F.delId) return status('SKIP', 'delivery absent');
-    const prod = await firestoreDocByField('products', 'code', flowFGCode);
+    const prod = await firestoreDocByField('products', 'name', flowFG);
     const wh = await firestoreDocByField('warehouses', 'name', whN);
     const before = (await firestoreDocsBy('stock_levels', 'productId', prod.id)).find((l) => l.warehouseId === wh.id);
     if (!before || Number(before.availableQuantity) < 2) return status('SKIP', 'needs MTS FG stock (run flow-mts first)');
@@ -5009,6 +5025,9 @@ async function m_flow_o2c() {
   });
 
   await op('flow-o2c', 'invoice.create', async () => {
+    // Gated on the delivery link: an unlinked manual invoice belongs to the
+    // module suite, not the chain (duplicate-guard + postedEntryId need it).
+    if (!F.delId) return status('SKIP', 'needs delivery link (O2C chain)');
     await goto('/accounting/customer-invoices');
     if (!(await clickIfExists('إضافة فاتورة'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('إضافة فاتورة عملاء');
@@ -5094,9 +5113,9 @@ async function m_flow_o2c() {
     await dialogButton('حفظ');
     const closed = await waitForClosed('role=dialog', 10000).catch(() => false);
     if (!closed) return status('FAIL', 'dialog not closed');
-    const cust = await firestoreDocByField('customers', 'name', cusN);
-    const pays = (await firestoreDocsBy('payments', 'counterpartyId', cust.id))
-      .filter((p) => p.direction === 'receivable' && p.status === 'draft' && Number(p.amount) === 20);
+    const cust = await firestoreDocByPrefix('customers', 'name', cusN);
+    const pays = cust ? (await firestoreDocsBy('payments', 'counterpartyId', cust.id))
+      .filter((p) => p.direction === 'receivable' && p.status === 'draft' && Number(p.amount) === 20) : [];
     if (!pays.length) return status('FAIL', 'receipt not created server-side');
     F.payId = pays[0].id;
     return status('PASS', `receipt ${pays[0].paymentNumber}`);
@@ -5279,6 +5298,43 @@ async function m_flow_p2p() {
     return status('PASS', `GR ${gr.grNumber}`);
   });
 
+  await op('flow-p2p', 'invoice.create', async () => {
+    // Created while the PO is still sent (the PO picker only lists
+    // sent/partially_received) and BEFORE gr.post. GR linkage comes later
+    // via invoice.linkgr once the GR is posted (GR picker lists posted only).
+    await goto('/accounting/supplier-invoices');
+    if (!(await clickIfExists('إضافة فاتورة'))) return status('SKIP', 'no create permission');
+    await page.waitForTimeout(600);
+    const d = await dialogOpen('إضافة فاتورة');
+    if (!(await pickSelect(d, 'المورد', supN))) return status('FAIL', 'supplier not picked');
+    if (!(await fillField(d, 'رقم فاتورة المورد', sinv))) return status('FAIL', 'number not filled');
+    await fillField(d, 'تاريخ الفاتورة', '2026-01-15');
+    await fillField(d, 'تاريخ الاستحقاق', '2026-02-15');
+    if (!(await pickSelect(d, 'أمر الشراء', F.poNumber))) return status('FAIL', `PO not offered (${F.poNumber})`);
+    if (await clickIfExists('إضافة بند', { root: d })) {
+      await page.waitForTimeout(700);
+      const rowEl = d.locator('div.flex.flex-col.gap-2.p-3.border.rounded-lg').last();
+      if (!(await rowEl.count())) return status('FAIL', 'line row missing');
+      const sel = rowEl.locator('select').first();
+      if (!(await pickOptionPoll(sel, flowRM))) return status('FAIL', 'product not picked');
+      await fillField(rowEl, 'الكمية', '10');
+      await fillField(rowEl, 'الوحدة', 'قطعة');
+      await fillField(rowEl, 'سعر الوحدة', '5');
+      await fillField(rowEl, 'الضريبة %', '0');
+    }
+    await dialogButton('حفظ');
+    const closed = await waitForClosed('role=dialog', 10000).catch(() => false);
+    if (!closed) {
+      const dtxt = await openDialogText();
+      return status('FAIL', 'dialog not closed' + (dtxt ? ' | ' + dtxt : ''));
+    }
+    const created = await firestoreDocByField('supplier_invoices', 'supplierInvoiceNumber', sinv).catch(() => null);
+    if (!created || !created.invoiceNumber) return status('FAIL', 'not created server-side');
+    F.invId = created.id; F.invNumber = created.invoiceNumber;
+    if (created.purchaseOrderId !== F.poId) return status('FAIL', 'PO link missing server-side');
+    return status('PASS', `invoice ${created.invoiceNumber} linked to PO`);
+  });
+
   await op('flow-p2p', 'gr.post', async () => {
     if (!F.grId) return status('SKIP', 'GR absent');
     await goto('/procurement/goods-receipts');
@@ -5299,8 +5355,9 @@ async function m_flow_p2p() {
     const je = jes[0];
     const bad = checkDoc(je, { totalDebit: 50, totalCredit: 50 });
     if (bad) return status('FAIL', 'accrual unbalanced: ' + bad);
-    // Stock: fresh TAG product+warehouse => exactly 10 on hand.
-    const prod = await firestoreDocByField('products', 'code', flowRMCode);
+    // Stock: fresh TAG product+warehouse => exactly 10 on hand. Products are
+    // resolved by TAG-unique NAME (codes restart across runs and collide).
+    const prod = await firestoreDocByField('products', 'name', flowRM);
     const wh = await firestoreDocByField('warehouses', 'name', whN);
     const levels = (await firestoreDocsBy('stock_levels', 'productId', prod.id)).filter((l) => l.warehouseId === wh.id);
     const lvl = levels[0];
@@ -5311,34 +5368,27 @@ async function m_flow_p2p() {
     return status('PASS', `posted, accrual ${je.entryNumber}, stock 10`);
   });
 
-  await op('flow-p2p', 'invoice.create', async () => {
+  await op('flow-p2p', 'invoice.linkgr', async () => {
+    // The GR picker only lists POSTED receipts, so linkage happens post-GR.
+    if (!F.invId || !F.grId) return status('SKIP', 'invoice/GR absent');
     await goto('/accounting/supplier-invoices');
-    if (!(await clickIfExists('إضافة فاتورة'))) return status('SKIP', 'no create permission');
-    await page.waitForTimeout(600);
-    const d = await dialogOpen('إضافة فاتورة');
-    if (!(await pickSelect(d, 'المورد', supN))) return status('FAIL', 'supplier not picked');
-    if (!(await fillField(d, 'رقم فاتورة المورد', sinv))) return status('FAIL', 'number not filled');
-    await fillField(d, 'تاريخ الفاتورة', '2026-01-15');
-    await fillField(d, 'تاريخ الاستحقاق', '2026-02-15');
-    if (await clickIfExists('إضافة بند', { root: d })) {
-      await page.waitForTimeout(700);
-      const rowEl = d.locator('div.flex.flex-col.gap-2.p-3.border.rounded-lg').last();
-      if (await rowEl.count()) {
-        const sel = rowEl.locator('select').first();
-        if (!(await pickOptionPoll(sel, flowRM))) return status('FAIL', 'product not picked');
-        await fillField(rowEl, 'الكمية', '10');
-        await fillField(rowEl, 'الوحدة', 'قطعة');
-        await fillField(rowEl, 'سعر الوحدة', '5');
-        await fillField(rowEl, 'الضريبة %', '0');
-      }
-    }
+    await searchByName('بحث برقم الفاتورة أو المورد...', F.invNumber);
+    const row = await divRowByName(F.invNumber);
+    if (!(await row.count())) return status('FAIL', 'invoice row missing');
+    await rowButton(row, 'تعديل');
+    const d = await dialogOpen('تعديل فاتورة');
+    const grBox = d.locator('label').filter({ hasText: F.grNumber }).locator('input[type="checkbox"]');
+    if (!(await grBox.count())) return status('FAIL', `GR not offered (${F.grNumber})`);
+    await grBox.first().check();
     await dialogButton('حفظ');
     const closed = await waitForClosed('role=dialog', 10000).catch(() => false);
-    if (!closed) return status('FAIL', 'dialog not closed');
-    const created = await firestoreDocByField('supplier_invoices', 'supplierInvoiceNumber', sinv).catch(() => null);
-    if (!created || !created.invoiceNumber) return status('FAIL', 'not created server-side');
-    F.invId = created.id; F.invNumber = created.invoiceNumber;
-    return status('PASS', `invoice ${created.invoiceNumber}`);
+    if (!closed) {
+      const dtxt = await openDialogText();
+      return status('FAIL', 'edit dialog not closed' + (dtxt ? ' | ' + dtxt : ''));
+    }
+    const inv = await firestoreDocById('supplier_invoices', F.invId);
+    const linked = (inv.goodsReceiptIds || []).map(String);
+    return linked.includes(F.grId) ? status('PASS', 'GR linked') : status('FAIL', 'GR link missing server-side');
   });
 
   await op('flow-p2p', 'invoice.match', async () => {
@@ -5409,9 +5459,9 @@ async function m_flow_p2p() {
     await dialogButton('حفظ');
     const closed = await waitForClosed('role=dialog', 10000).catch(() => false);
     if (!closed) return status('FAIL', 'dialog not closed');
-    const sup = await firestoreDocByField('suppliers', 'name', supN);
-    const pays = (await firestoreDocsBy('payments', 'counterpartyId', sup.id))
-      .filter((p) => p.direction === 'payable' && p.status === 'draft' && Number(p.amount) === 50);
+    const sup = await firestoreDocByPrefix('suppliers', 'name', supN);
+    const pays = sup ? (await firestoreDocsBy('payments', 'counterpartyId', sup.id))
+      .filter((p) => p.direction === 'payable' && p.status === 'draft' && Number(p.amount) === 50) : [];
     if (!pays.length) return status('FAIL', 'payment not created server-side');
     F.payId = pays[0].id;
     return status('PASS', `payment ${pays[0].paymentNumber}`);
@@ -5504,7 +5554,9 @@ async function m_flow_setup() {
     await dialogButton('حفظ');
     await sleep(900);
     const row = await searchByName('بحث في المستودعات...', flowWH2);
-    return (await row.count()) ? status('PASS') : status('FAIL', 'row not found');
+    if (await row.count()) return status('PASS');
+    const dtxt = await openDialogText();
+    return status('FAIL', 'row not found' + (dtxt ? ' | save blocked: ' + dtxt : ' (dialog closed)'));
   });
 
   // Fail-fast settings gate: every downstream posting depends on these.
