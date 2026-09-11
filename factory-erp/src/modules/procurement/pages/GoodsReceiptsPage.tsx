@@ -9,6 +9,7 @@ import { PageTemplate } from '../../../components/page/PageTemplate';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { GoodsReceiptForm } from '../components/GoodsReceiptForm';
+import { useToast } from '../../../components/feedback/toast/Toast';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import type { GoodsReceipt } from '../../../types/firebase/goods_receipts';
 import type { GoodsReceiptFormData } from '../../../schemas/goodsReceiptSchema';
@@ -17,6 +18,7 @@ const columnHelper = createColumnHelper<GoodsReceipt>();
 
 export default function GoodsReceiptsPage() {
   const { user, hasPermission } = useAuthStore();
+  const { toast } = useToast();
   const canWrite = hasPermission('procurement:write');
   const [searchParams] = useSearchParams();
   const preselectedPOId = searchParams.get('purchaseOrderId') ?? '';
@@ -107,14 +109,24 @@ export default function GoodsReceiptsPage() {
 
   const handlePost = async () => {
     if (!user || !postId) return;
-    await postMutation.mutateAsync({ id: postId, userId: user.id, userEmail: user.email });
-    setPostId(null);
+    try {
+      await postMutation.mutateAsync({ id: postId, userId: user.id, userEmail: user.email });
+      setPostId(null);
+    } catch (e) {
+      // Surface rejections (e.g. the open-NCR guard) as a toast — otherwise
+      // the dialog just sits open with zero user-visible signal.
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل ترحيل الاستلام.' });
+    }
   };
 
   const handleCancel = async () => {
     if (!user || !cancelId) return;
-    await cancelMutation.mutateAsync({ id: cancelId, userId: user.id, userEmail: user.email });
-    setCancelId(null);
+    try {
+      await cancelMutation.mutateAsync({ id: cancelId, userId: user.id, userEmail: user.email });
+      setCancelId(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إلغاء الاستلام.' });
+    }
   };
 
   const isMutationLoading = createMutation.isPending || postMutation.isPending || cancelMutation.isPending;

@@ -4705,18 +4705,26 @@ async function m_flow_quality() {
     await rowAction(row, 'ترحيل');
     await page.waitForTimeout(300);
     if (!(await confirmDialog('تأكيد'))) return status('FAIL', 'post confirm never opened');
-    await sleep(2000);
-    const t = await toastText();
-    const perr = await pageErrorText();
-    const dtxt = await openDialogText();
+    // Poll for the guard message: rejections can land seconds after the
+    // click, and a single-shot read misses them (looks identical to a stall).
+    const hayDeadline = Date.now() + 12000;
+    let hay = '';
+    for (;;) {
+      const t = await toastText();
+      const perr = await pageErrorText();
+      const dtxt = await openDialogText();
+      hay = `${t} ${perr} ${dtxt || ''}`;
+      if (/لا يمكن|تقرير عدم مطابقة/.test(hay)) break;
+      if (Date.now() > hayDeadline) break;
+      await sleep(1500);
+    }
     const gr = await firestoreDocById('goods_receipts', F.grId);
     if (gr.status !== 'draft') return status('FAIL', 'guard did not block: GR posted despite open NCR');
     // Positive evidence required: still-draft alone could be a slow/failed
     // click, not proof of the guard. The guard message may surface as a
-    // toast, a page error, or dialog text — accept any.
-    const hay = `${t} ${perr} ${dtxt || ''}`;
+    // toast, a page error, or dialog text — accept any (hay polled above).
     if (!/لا يمكن|تقرير عدم مطابقة/.test(hay)) {
-      return status('FAIL', `block unverified (no guard message, toast=${t.slice(0, 60)})`);
+      return status('FAIL', `block unverified (no guard message)`);
     }
     return status('PASS', 'post blocked by open NCR as designed');
   });
