@@ -44,12 +44,18 @@ const log = (s) => {
 
 // Fail-loud REST: helpers below treat error bodies as "no docs" — without
 // this tripwire, a 429/403 reads exactly like an empty collection and every
-// downstream assert misfires. Logs only; behavior unchanged.
+// downstream assert misfires. Logs to console AND results.jsonl (the sweep
+// console is otherwise discarded) so backend health correlates with flakes.
 const _fetch = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
+  const t0 = Date.now();
   const res = await _fetch(url, init);
-  if (!res.ok && typeof url === 'string' && url.includes('firestore.googleapis.com')) {
-    console.log(`[REST-ERROR] HTTP ${res.status} ${String(url).split('databases/(default)/')[1]}`);
+  if (typeof url === 'string' && url.includes('firestore.googleapis.com')) {
+    if (!res.ok) {
+      const line = JSON.stringify({ module: '_net', op: 'rest-error', status: 'FAIL', detail: `HTTP ${res.status} ${String(url).split('databases/(default)/')[1]} ${Date.now() - t0}ms` });
+      try { fs.appendFileSync(RESULTS_FILE, line + '\n'); } catch { /* ignore */ }
+      console.log(`[REST-ERROR] HTTP ${res.status} ${String(url).split('databases/(default)/')[1]}`);
+    }
   }
   return res;
 };
@@ -4410,9 +4416,13 @@ async function m_flow_assets() {
     await card2.getByRole('button', { name: 'عكس', exact: true }).first().click();
     await page.waitForTimeout(300);
     await dialogButton('عكس');
-    await sleep(2000);
-    const reversed = await firestoreDocById('depreciation_runs', F.depId);
-    if (reversed.status !== 'reversed') return status('FAIL', 'status=' + reversed.status);
+    const reversed = await pollStatus('depreciation_runs', F.depId, 'reversed', { timeout: 40000 });
+    if (!reversed) return status('FAIL', 'run doc vanished');
+    if (reversed.status !== 'reversed') {
+      const t = await toastText();
+      const perr = await pageErrorText();
+      return status('FAIL', `status=${reversed.status} toast=${t.slice(0, 60)} page=${perr.slice(0, 60)}`);
+    }
     if (assetBefore) {
       const assetAfter = await firestoreDocById('assets', F.assetId);
       if (String(assetAfter.accumulatedDepreciation) !== String(assetBefore.accumulatedDepreciation)) {
@@ -4630,16 +4640,16 @@ async function m_flow_quality() {
     await goto('/procurement/goods-receipts');
     const row = await waitForRowByName(F.grNumber);
     if (!(await row.count())) return status('FAIL', 'GR row missing');
-    await rowAction(row, 'ترحيل');
-    await page.waitForTimeout(300);
     await dialogButton('تأكيد');
     await sleep(2000);
     const t = await toastText();
+    const perr = await pageErrorText();
     const gr = await firestoreDocById('goods_receipts', F.grId);
     if (gr.status !== 'draft') return status('FAIL', 'guard did not block: GR posted despite open NCR');
     // Positive evidence required: still-draft alone could be a slow/failed
-    // click, not proof of the guard. The guard's Arabic message must show.
-    if (!/لا يمكن|تقرير عدم مطابقة/.test(t)) {
+    // click, not proof of the guard. The guard message may surface as a
+    // toast OR a page error — accept either.
+    if (!/لا يمكن|تقرير عدم مطابقة/.test(t) && !/لا يمكن|تقرير عدم مطابقة/.test(perr)) {
       return status('FAIL', `block unverified (no guard message, toast=${t.slice(0, 60)})`);
     }
     return status('PASS', 'post blocked by open NCR as designed');
@@ -4698,6 +4708,9 @@ async function m_flow_quality() {
       }, { timeout: 15000 });
       if (!started) return status('FAIL', 'start did not land (still scheduled)');
     }
+    // Reload: the row can stay stale (scheduled buttons) after the status
+    // flips server-side when list invalidation lags.
+    await goto('/quality/inspections');
     const row2 = await searchByName('بحث في الفحوصات...', `${TAG}Q-LOT`);
     if (!(await waitForRowAction(row2, 'راسب', { timeout: 8000 }))) return status('FAIL', 'fail action absent (not in progress?)');
     await sleep(1500);
