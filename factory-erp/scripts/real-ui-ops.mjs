@@ -4624,7 +4624,7 @@ async function m_flow_quality() {
     }
     const poVal = await d.locator('label').filter({ hasText: 'أمر الشراء' }).first().locator('xpath=..').locator('select').first().evaluate((el) => el.value ?? '').catch(() => '');
     if (!poVal) return status('FAIL', 'PO preselect missing (stale list?)');
-    await pickSelect(d, 'المستودع', whN);
+    if (!(await pickSelect(d, 'المستودع', whN))) return status('FAIL', `warehouse not picked (${whN})`);
     if (!(await clickIfExists('+ إضافة عنصر', { root: d }))) return status('FAIL', 'item add missing');
     let ok = await pickSelect(d, 'المنتج', flowRM);
     if (!ok && flowRMCode) ok = await pickSelect(d, 'المنتج', flowRMCode);
@@ -4768,9 +4768,25 @@ async function m_flow_quality() {
       return all.length ? all : null;
     });
     if (!lots) {
-      const dtxt = await openDialogText();
-      return status('FAIL', dtxt ? 'save blocked | ' + dtxt : 'lot not created (20s poll)');
+      // Dump live dialog state: values actually held distinguish desync
+      // (empty despite verified fills), validation (errors), and hangs.
+      const dstate = await page.locator('[role="dialog"][aria-modal="true"]').last().evaluate((root) => {
+        const out = [];
+        root.querySelectorAll('select').forEach((el, i) => {
+          out.push(`sel${i}=${el.value || '(empty)'}`);
+        });
+        root.querySelectorAll('input').forEach((el, i) => {
+          if (el.type !== 'checkbox') out.push(`in${i}=${(el.value || '').slice(0, 24) || '(empty)'}`);
+        });
+        const btns = [...root.querySelectorAll('button')].filter((b) => /حفظ/.test(b.textContent || ''));
+        out.push(`saveBtns=${btns.map((b) => (b.disabled ? 'disabled' : 'enabled')).join(',') || 'none'}`);
+        return out.join(' ');
+      }).catch(() => 'dump-failed');
+      const errs = await dialogErrors();
+      return status('FAIL', `lot not created (20s poll) | STATE[${dstate}] ERRORS[${errs || 'none'}]`);
     }
+    const bad = checkDoc(lots[0], { lotNumber: `${TAG}Q-LOT` });
+    if (bad) return status('FAIL', 'wrong lot resolved: ' + bad);
     F.lotId = lots[0].id;
     return status('PASS', 'lot created');
   });
@@ -4935,7 +4951,8 @@ async function m_flow_mts() {
       await sleep(1500);
       if (!(await clickIfExists('إنشاء مركز عمل'))) {
         const h1 = ((await page.locator('h1').first().textContent().catch(() => '')) || '').trim().slice(0, 60);
-        return status('SKIP', `no create button (h1=${h1 || 'none'})`);
+        const alert = ((await page.locator('[role="alert"]').first().textContent().catch(() => '')) || '').trim().slice(0, 120);
+        return status('SKIP', `no create button (h1=${h1 || 'none'} alert=${alert || 'none'} url=${page.url().split('/').pop()})`);
       }
     }
     const d = await dialogOpen('إنشاء مركز عمل');
@@ -5506,6 +5523,17 @@ async function m_flow_p2p() {
   const reqMarker = `${TAG}F-RB`;
   const sinv = `${TAG}-SINV-F`;
 
+  await op('flow-p2p', 'fixtures', async () => {
+    // Fail fast: P2P reuses master (supN/whN) + flow-setup (flowRM) fixtures.
+    // Without them, empty pick hints silently bind the WRONG records.
+    const missing = [];
+    if (!supN) missing.push('supN');
+    if (!whN) missing.push('whN');
+    if (!flowRM) missing.push('flowRM');
+    if (missing.length) return status('SKIP', `fixtures absent (${missing.join(',')}) — run master,flow-setup first`);
+    return status('PASS');
+  });
+
   await op('flow-p2p', 'req.create', async () => {
     await goto('/procurement/requisitions');
     if (!(await clickIfExists('طلب شراء جديد'))) return status('SKIP', 'no create permission');
@@ -5647,7 +5675,7 @@ async function m_flow_p2p() {
     }
     const poVal = await d.locator('label').filter({ hasText: 'أمر الشراء' }).first().locator('xpath=..').locator('select').first().evaluate((el) => el.value ?? '').catch(() => '');
     if (!poVal) return status('FAIL', 'PO preselect missing (stale list?)');
-    await pickSelect(d, 'المستودع', whN);
+    if (!(await pickSelect(d, 'المستودع', whN))) return status('FAIL', `warehouse not picked (${whN})`);
     if (!(await clickIfExists('+ إضافة عنصر', { root: d }))) return status('FAIL', 'item add missing');
     let ok = await pickSelect(d, 'المنتج', flowRM);
     if (!ok && flowRMCode) ok = await pickSelect(d, 'المنتج', flowRMCode);
@@ -5656,11 +5684,26 @@ async function m_flow_p2p() {
     await fillField(d, 'الوحدة', 'قطعة');
     await fillField(d, 'سعر الوحدة', '5');
     await dialogButton('حفظ');
-    const grs = await pollRest(() => firestoreDocsBy('goods_receipts', 'purchaseOrderId', F.poId));
+    const grs = await pollRest(async () => {
+      const all = await firestoreDocsBy('goods_receipts', 'purchaseOrderId', F.poId);
+      return all.length ? all : null;
+    }, { timeout: 30000 });
     const gr = grs && grs[0];
     if (!gr) {
-      const dtxt = await openDialogText();
-      return status('FAIL', dtxt ? 'save blocked, dialog open | ' + dtxt : 'GR not created (dialog closed, 20s poll)');
+      const dstate = await page.locator('[role="dialog"][aria-modal="true"]').last().evaluate((root) => {
+        const out = [];
+        root.querySelectorAll('select').forEach((el, i) => {
+          out.push(`sel${i}=${el.value || '(empty)'}`);
+        });
+        root.querySelectorAll('input').forEach((el, i) => {
+          if (el.type !== 'checkbox') out.push(`in${i}=${(el.value || '').slice(0, 24) || '(empty)'}`);
+        });
+        const btns = [...root.querySelectorAll('button')].filter((b) => /حفظ/.test(b.textContent || ''));
+        out.push(`saveBtns=${btns.map((b) => (b.disabled ? 'disabled' : 'enabled')).join(',') || 'none'}`);
+        return out.join(' ');
+      }).catch(() => 'dump-failed');
+      const errs = await dialogErrors();
+      return status('FAIL', `GR not created (30s poll) | STATE[${dstate}] ERRORS[${errs || 'none'}]`);
     }
     F.grId = gr.id; F.grNumber = gr.grNumber;
     return status('PASS', `GR ${gr.grNumber}`);
@@ -5729,7 +5772,9 @@ async function m_flow_p2p() {
     // Stock: fresh TAG product+warehouse => exactly 10 on hand. Products are
     // resolved by TAG-unique NAME (codes restart across runs and collide).
     const prod = await firestoreDocByField('products', 'name', flowRM);
+    if (!prod) return status('FAIL', `product not resolved (${flowRM || 'unset'})`);
     const wh = await firestoreDocByField('warehouses', 'name', whN);
+    if (!wh) return status('FAIL', `warehouse not resolved (${whN || 'unset'} — run master first)`);
     const levels = (await firestoreDocsBy('stock_levels', 'productId', prod.id)).filter((l) => l.warehouseId === wh.id);
     const lvl = levels[0];
     if (!lvl) return status('FAIL', 'stock level missing');
@@ -5807,11 +5852,18 @@ async function m_flow_p2p() {
       return status('FAIL', `status=${inv.status} toast=${t.slice(0, 60)} page=${perr.slice(0, 60)}`);
     }
     if (!inv.postedEntryId) return status('FAIL', 'postedEntryId unset');
-    // Accrual reversal: the GR accrual must be reversed exactly once.
+    // Accrual reversal: the GR accrual must be reversed exactly once. The
+    // reversal JE copies the original's sourceDocumentType, so post-reversal
+    // there are TWO purchase_receipt JEs: the reversed original + its reversal.
     const accruals = await journalBySource(F.grId, 'purchase_receipt');
-    const reversed = accruals.filter((e) => e.status === 'reversed' && e.reversedByEntryId);
-    if (accruals.length !== 1 || reversed.length !== 1) {
-      return status('FAIL', `accruals=${accruals.length} reversed=${reversed.length}`);
+    const originals = accruals.filter((e) => !e.reversesEntryId);
+    const reversals = accruals.filter((e) => e.reversesEntryId);
+    if (originals.length !== 1 || reversals.length !== 1) {
+      return status('FAIL', `accruals=${originals.length} reversals=${reversals.length}`);
+    }
+    const orig = originals[0];
+    if (orig.status !== 'reversed' || orig.reversedByEntryId !== reversals[0].id) {
+      return status('FAIL', `original not cleanly reversed (status=${orig.status})`);
     }
     const sjes = await journalBySource(F.invId, 'supplier_invoice', 'posted');
     if (sjes.length !== 1) return status('FAIL', `supplier JE count=${sjes.length}`);

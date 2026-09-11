@@ -249,10 +249,10 @@ export default function SupplierInvoicesPage() {
                   <button onClick={() => handleCancel(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">حذف</button>
                 </>
               )}
-              {canPost && (
-                <button onClick={() => handlePost(inv.id)} disabled={postMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-green-600 hover:bg-green-50">ترحيل</button>
-              )}
             </>
+          )}
+          {(inv.status === 'draft' || inv.status === 'matched') && canPost && (
+            <button onClick={() => handlePost(inv.id)} disabled={postMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-green-600 hover:bg-green-50">ترحيل</button>
           )}
         </div>
       </div>

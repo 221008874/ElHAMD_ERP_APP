@@ -356,7 +356,9 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         }));
         return {
           ref,
-          original: fresh,
+          // snap.data() carries no doc id — reattach it so the reversal JE
+          // links back via reversesEntryId (else orphaned, unlinkable).
+          original: { ...fresh, id: item.id },
           lines,
           periodId: period.id,
           reversalDate: item.reversalDate,

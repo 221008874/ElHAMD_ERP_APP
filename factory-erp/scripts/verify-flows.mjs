@@ -61,6 +61,27 @@ async function q(collectionId, fieldPath, stringValue, limit = 25) {
   return (Array.isArray(arr) ? arr : []).filter((r) => r.document).map((r) => flat(r.document));
 }
 
+async function qp(collectionId, fieldPath, prefix, limit = 5) {
+  const token = await saToken();
+  const res = await fetch(
+    `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents:runQuery`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId }],
+          where: { fieldFilter: { field: { fieldPath }, op: 'GREATER_THAN_OR_EQUAL', value: { stringValue: prefix } } },
+          orderBy: [{ field: { fieldPath }, direction: 'ASCENDING' }],
+          limit,
+        },
+      }),
+    }
+  );
+  const arr = await res.json();
+  return (Array.isArray(arr) ? arr : []).filter((r) => r.document).map((r) => flat(r.document));
+}
+
 async function getDoc(collectionId, id) {
   const token = await saToken();
   const res = await fetch(
@@ -100,8 +121,12 @@ async function verifyP2P() {
   check('p2p', 'gr', gr.status === 'posted', `status=${gr.status}`);
   const accruals = await q('journal_entries', 'sourceDocumentId', gr.id);
   const acc = accruals.filter((e) => e.sourceDocumentType === 'purchase_receipt');
-  check('p2p', 'accrual', acc.length === 1 && acc[0].status === 'reversed' && !!acc[0].reversedByEntryId,
-    `count=${acc.length} status=${acc[0] && acc[0].status}`);
+  // A reversal JE copies the original's sourceDocumentType, so post-invoice
+  // there are TWO purchase_receipt JEs: the reversed original + its reversal.
+  const accOrig = acc.find((e) => !e.reversesEntryId);
+  const accRev = acc.find((e) => e.reversesEntryId);
+  check('p2p', 'accrual', acc.length === 2 && !!accOrig && accOrig.status === 'reversed' && !!accOrig.reversedByEntryId && !!accRev && accRev.status === 'posted' && accRev.id === accOrig.reversedByEntryId,
+    `count=${acc.length} orig=${accOrig && accOrig.status} rev=${accRev && accRev.status}`);
   const invs = await q('supplier_invoices', 'supplierInvoiceNumber', `${TAG}-SINV-F`);
   const inv = invs[0];
   if (!inv) return check('p2p', 'invoice', false, 'missing');
@@ -111,7 +136,7 @@ async function verifyP2P() {
   const sje = sjes.find((e) => e.sourceDocumentType === 'supplier_invoice' && e.status === 'posted');
   check('p2p', 'supplierJE', !!sje && Math.abs(num(sje.totalDebit) - num(sje.totalCredit)) < 0.01,
     sje ? `dr=${sje.totalDebit} cr=${sje.totalCredit}` : 'missing');
-  const sups = await q('suppliers', 'name', `${TAG} مورد`);
+  const sups = (await qp('suppliers', 'name', `${TAG} مورد`)).filter((s) => String(s.name || '').startsWith(`${TAG} مورد`));
   const pays = sups.length ? await q('payments', 'counterpartyId', sups[0].id) : [];
   const pay = pays.find((p) => p.direction === 'payable' && num(p.amount) === 50);
   if (!pay) return check('p2p', 'payment', false, 'missing');
