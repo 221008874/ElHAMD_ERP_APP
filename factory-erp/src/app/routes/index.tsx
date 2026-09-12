@@ -62,6 +62,7 @@ const JournalEntriesPage = lazy(() => import('../../modules/accounting/pages/Jou
 const JournalEntryDetailPage = lazy(() => import('../../modules/accounting/pages/JournalEntryDetailPage'));
 const FiscalPeriodsPage = lazy(() => import('../../modules/accounting/pages/FiscalPeriodsPage'));
 const CustomerInvoicesPage = lazy(() => import('../../modules/accounting/pages/CustomerInvoicesPage'));
+const CreditNotesPage = lazy(() => import('../../modules/accounting/pages/CreditNotesPage'));
 const AccountingReportsPage = lazy(() => import('../../modules/accounting/pages/AccountingReportsPage'));
 const DepreciationSchedulePage = lazy(() => import('../../modules/assets/pages/DepreciationSchedulePage'));
 const DocumentsPage = lazy(() => import('../../modules/documents/pages/DocumentsPage'));
@@ -235,10 +236,11 @@ export const router = createBrowserRouter([
           { path: 'fiscal-periods', element: <FiscalPeriodsPage /> },
           { path: 'settings', element: <AccountingSettingsPage /> },
           { path: 'supplier-invoices', element: <ProtectedRouteConfig requiredPermissions={['procurement:read']}><SupplierInvoicesPage /></ProtectedRouteConfig> },
+          { path: 'customer-invoices', element: <ProtectedRouteConfig requiredPermissions={['sales:write']}><CustomerInvoicesPage /></ProtectedRouteConfig> },
+          { path: 'credit-notes', element: <ProtectedRouteConfig requiredPermissions={['accounting:read']}><CreditNotesPage /></ProtectedRouteConfig> },
           { path: 'payments', element: <ProtectedRouteConfig requiredPermissions={['procurement:write', 'sales:write']} requireAll={false}><PaymentsPage /></ProtectedRouteConfig> },
           { path: 'journal-entries', element: <JournalEntriesPage /> },
           { path: 'journal-entries/:id', element: <JournalEntryDetailPage /> },
-          { path: 'customer-invoices', element: <ProtectedRouteConfig requiredPermissions={['sales:write']}><CustomerInvoicesPage /></ProtectedRouteConfig> },
           { path: 'reports', element: <AccountingReportsPage /> },
         ],
       },

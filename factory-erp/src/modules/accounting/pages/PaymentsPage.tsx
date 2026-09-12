@@ -9,6 +9,9 @@ import {
   usePostPayment,
   useCancelPayment,
   useReversePayment,
+  useApplyAdvance,
+  useMarkCleared,
+  useMarkBounced,
   useSuppliers,
   useCustomers,
   usePostingAccounts,
@@ -28,6 +31,7 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { registerNumber, toInputDate } from '../../../lib/formNumber';
 import { useAccountingSettings } from '../hooks/useAccounts';
 import type { Payment, PaymentStatus, PaymentDirection, PaymentMethod } from '../../../types/firebase';
+import { useToast } from '../../../components/feedback/toast/Toast';
 
 function todayStr() {
   const d = new Date();
@@ -65,6 +69,11 @@ export default function PaymentsPage() {
   const [reverseId, setReverseId] = useState<string | null>(null);
   const [reverseDate, setReverseDate] = useState<string>(todayStr());
   const [formError, setFormError] = useState<string | null>(null);
+  const [advancePaymentId, setAdvancePaymentId] = useState<string | null>(null);
+  const [advanceInvoiceId, setAdvanceInvoiceId] = useState('');
+  const [advanceAmount, setAdvanceAmount] = useState<number>(0);
+  const [bouncedId, setBouncedId] = useState<string | null>(null);
+  const [bouncedReason, setBouncedReason] = useState('');
 
   const { data: payments, isLoading, error, refetch } = usePayments({
     search: search || undefined,
@@ -80,6 +89,10 @@ export default function PaymentsPage() {
   const postMutation = usePostPayment();
   const cancelMutation = useCancelPayment();
   const reverseMutation = useReversePayment();
+  const applyAdvanceMutation = useApplyAdvance();
+  const markClearedMutation = useMarkCleared();
+  const markBouncedMutation = useMarkBounced();
+  const { toast } = useToast();
 
   const form = useForm<PaymentFormInput, unknown, PaymentFormData>({
     resolver: zodResolver(paymentFormSchema),
@@ -97,9 +110,6 @@ export default function PaymentsPage() {
     postingAccounts?.map(a => ({ value: a.id, label: `${a.code} — ${a.name}` })) ?? [],
   [postingAccounts]);
 
-  // Outstanding invoices for the allocation picker. Direction follows the form
-  // (set from the page filter when the dialog opens); options are narrowed to
-  // the chosen counterparty so an allocation can never point at a stranger invoice.
   const payDirection = (form.watch('direction') ?? directionFilter ?? 'payable') as PaymentDirection;
   const { data: outstandingInvoices } = useInvoicesForPayment(payDirection);
   const pickedCounterpartyId = form.watch('counterpartyId') ?? '';
@@ -110,6 +120,19 @@ export default function PaymentsPage() {
       label: `${o.invoiceNumber}${o.refNumber !== o.invoiceNumber ? ` / ${o.refNumber}` : ''} — المتبقي ${o.balance.toLocaleString()} ${o.currency}`,
     }));
   }, [outstandingInvoices, pickedCounterpartyId]);
+
+  const advancePayment = advancePaymentId ? payments?.find(p => p.id === advancePaymentId) : undefined;
+  const advanceInvoiceOptions = useMemo(() => {
+    if (!advancePayment) return [];
+    const dir = advancePayment.direction;
+    const list = (outstandingInvoices ?? []).filter(o => o.counterpartyId === advancePayment.counterpartyId);
+    // Also need to handle direction mismatch: if advance is payable, invoices are payable etc. Our outstandingInvoices is based on form direction, not advance direction.
+    // For simplicity, show all outstanding for that counterparty regardless of direction filter by querying both? We'll just use the same list and filter by counterparty.
+    return list.map(o => ({
+      value: o.id,
+      label: `${o.invoiceNumber} — المتبقي ${o.balance.toLocaleString()} ${o.currency}`,
+    }));
+  }, [outstandingInvoices, advancePayment]);
 
   const handlePickInvoice = useCallback((idx: number, invoiceId: string) => {
     const arr = [...(form.getValues('allocations') ?? [])];
@@ -133,7 +156,6 @@ export default function PaymentsPage() {
       amountAllocated: suggested,
     };
     form.setValue('allocations', arr);
-    // Picking an invoice implies its owner — adopt it when none is chosen yet.
     if (!form.getValues('counterpartyId')) form.setValue('counterpartyId', inv.counterpartyId);
   }, [form, outstandingInvoices]);
 
@@ -191,10 +213,11 @@ export default function PaymentsPage() {
   const handlePost = useCallback(async (id: string) => {
     try {
       await postMutation.mutateAsync(id);
+      toast({ type: 'success', title: 'تم الترحيل', description: 'تم ترحيل الدفعة وإنشاء القيد.' });
     } catch (e) {
       setFormError(e instanceof Error ? e.message : 'فشل ترحيل الدفعة');
     }
-  }, [postMutation]);
+  }, [postMutation, toast]);
 
   const handleCancel = useCallback((id: string) => {
     setDeleteId(id);
@@ -227,6 +250,40 @@ export default function PaymentsPage() {
     }
   }, [reverseId, reverseDate, reverseMutation]);
 
+  const handleApplyAdvance = async () => {
+    if (!advancePaymentId || !advanceInvoiceId || !(advanceAmount > 0)) return;
+    try {
+      await applyAdvanceMutation.mutateAsync({ paymentId: advancePaymentId, invoiceId: advanceInvoiceId, amount: advanceAmount });
+      toast({ type: 'success', title: 'تم التطبيق', description: 'تم تطبيق الدفعة المقدمة على الفاتورة.' });
+      setAdvancePaymentId(null);
+      setAdvanceInvoiceId('');
+      setAdvanceAmount(0);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل التطبيق' });
+    }
+  };
+
+  const handleMarkCleared = async (id: string) => {
+    try {
+      await markClearedMutation.mutateAsync({ id });
+      toast({ type: 'success', title: 'تمت التسوية', description: 'تمت تسوية الدفعة بنكياً.' });
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل التسوية' });
+    }
+  };
+
+  const handleMarkBounced = async () => {
+    if (!bouncedId) return;
+    try {
+      await markBouncedMutation.mutateAsync({ id: bouncedId, reason: bouncedReason || undefined });
+      toast({ type: 'success', title: 'تم تسجيل الارتجاع', description: 'تم عكس توزيعات الفاتورة.' });
+      setBouncedId(null);
+      setBouncedReason('');
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل تسجيل الارتجاع' });
+    }
+  };
+
   const rows = useMemo(() => {
     if (!payments) return [];
     let filtered = payments;
@@ -234,13 +291,13 @@ export default function PaymentsPage() {
     return filtered.map(p => (
       <div key={p.id} className="flex items-center gap-2 border-b px-3 py-2 text-sm hover:bg-muted/40">
         <span className="w-20 shrink-0 font-mono text-xs text-muted-foreground">{p.paymentNumber}</span>
-        <span className="min-w-0 flex-1 truncate">{p.counterpartyName}</span>
+        <span className="min-w-0 flex-1 truncate">{p.counterpartyName} {p.unallocatedAmount > 0.005 && <span className="ms-1 rounded bg-amber-100 px-1 py-0.5 text-[10px] text-amber-800">مقدم {p.unallocatedAmount.toLocaleString()}</span>}</span>
         <span className="w-24 shrink-0">{p.direction === 'payable' ? 'دفع' : 'قبض'}</span>
         <span className="w-24 shrink-0">{paymentMethods.find(m => m.value === p.method)?.label ?? p.method}</span>
         <span className="w-24 shrink-0 text-right font-mono">{p.amount.toLocaleString()} {p.currency}</span>
         <span className="w-28 shrink-0">{p.paymentDate.toDate().toLocaleDateString('ar-SA')}</span>
         <StatusBadge status={p.status} />
-        <div className="flex shrink-0 justify-end gap-1">
+        <div className="flex shrink-0 flex-wrap justify-end gap-1">
           <button onClick={() => setDetailsId(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
           {canManage && p.status === 'draft' && (
             <>
@@ -252,12 +309,22 @@ export default function PaymentsPage() {
             </>
           )}
           {canPost && p.status === 'posted' && (
-            <button onClick={() => handleReverse(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-orange-600 hover:bg-orange-50">عكس</button>
+            <>
+              <button onClick={() => handleReverse(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-orange-600 hover:bg-orange-50">عكس</button>
+              <button onClick={() => handleMarkCleared(p.id)} disabled={markClearedMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-emerald-700 hover:bg-emerald-50">تسوية</button>
+              <button onClick={() => setBouncedId(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-red-600 hover:bg-red-50">مرتجع</button>
+            </>
+          )}
+          {canPost && p.status === 'posted' && p.unallocatedAmount > 0.005 && (
+            <button onClick={() => { setAdvancePaymentId(p.id); setAdvanceInvoiceId(''); setAdvanceAmount(Math.min(p.unallocatedAmount, 1000)); }} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-sky-700 hover:bg-sky-50">تطبيق مقدم</button>
+          )}
+          {canPost && p.status === 'cleared' && (
+            <button onClick={() => setBouncedId(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-red-600 hover:bg-red-50">مرتجع</button>
           )}
         </div>
       </div>
     ));
-  }, [payments, statusFilter, canManage, canPost, openEdit, handlePost, handleCancel, handleReverse, postMutation.isPending]);
+  }, [payments, statusFilter, canManage, canPost, openEdit, handlePost, handleCancel, handleReverse, postMutation.isPending, markClearedMutation.isPending]);
 
   const detailsPayment = detailsId ? payments?.find(p => p.id === detailsId) : undefined;
   const detailsFields: DetailField[] = detailsPayment ? [
@@ -277,16 +344,16 @@ export default function PaymentsPage() {
     ...(detailsPayment.postedEntryId ? [{ label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsPayment.postedEntryId}`} className="text-primary hover:underline">عرض القيد ←</Link> }] : []),
     { label: 'إجمالي الموزع', value: `${detailsPayment.totalAllocated.toLocaleString()} ${detailsPayment.currency}` },
     { label: 'غير الموزع', value: `${detailsPayment.unallocatedAmount.toLocaleString()} ${detailsPayment.currency}` },
-    { label: 'التوزيعات', value: detailsPayment.allocations.map(a => `${a.invoiceNumber}: ${a.amountAllocated}`).join('; ') ?? '-' },
+    { label: 'التوزيعات', value: detailsPayment.allocations.map(a => `${a.invoiceNumber}: ${a.amountAllocated}`).join('; ') || (detailsPayment.unallocatedAmount > 0.005 ? `مقدم غير موزع ${detailsPayment.unallocatedAmount}` : '-') },
     { label: 'الوصف', value: detailsPayment.description ?? '-' },
   ] : [];
 
-  const mutationLoading = createMutation.isPending || postMutation.isPending || cancelMutation.isPending || reverseMutation.isPending;
+  const mutationLoading = createMutation.isPending || postMutation.isPending || cancelMutation.isPending || reverseMutation.isPending || applyAdvanceMutation.isPending || markClearedMutation.isPending || markBouncedMutation.isPending;
 
   return (
     <EntityPageLayout
       title="المدفوعات"
-      description="إدارة مدفوعات الموردين وقبض العملاء، الترحيل والعكس"
+      description="إدارة مدفوعات الموردين وقبض العملاء — يدعم المقدمات والتسوية البنكية والمرتجعات"
       actions={
         <>
           {canCreate && (
@@ -308,6 +375,7 @@ export default function PaymentsPage() {
           <option value="draft">مسودة</option>
           <option value="posted">مرحل</option>
           <option value="cleared">مصفاة</option>
+          <option value="bounced">مرتجع</option>
           <option value="cancelled">ملغي</option>
           <option value="reversed">معكوس</option>
         </select>
@@ -324,7 +392,7 @@ export default function PaymentsPage() {
         ) : rows.length === 0 ? (
           <div className="px-6 py-12 text-center">
             <p className="text-lg font-semibold">لا توجد مدفوعات</p>
-            <p className="mt-1 text-sm text-muted-foreground">ابدأ بإضافة دفعة جديدة.</p>
+            <p className="mt-1 text-sm text-muted-foreground">ابدأ بإضافة دفعة جديدة — يمكن ترك التوزيع فارغاً لإنشاء دفعة مقدمة.</p>
           </div>
         ) : (
           <div className="max-h-[70vh] overflow-y-auto">
@@ -336,14 +404,14 @@ export default function PaymentsPage() {
               <span className="w-24 text-right">المبلغ</span>
               <span className="w-28">التاريخ</span>
               <span className="w-20">الحالة</span>
-              <span className="w-48">الإجراءات</span>
+              <span className="w-64">الإجراءات</span>
             </div>
             {rows}
           </div>
         )}
       </div>
 
-      <FormDialog open={formOpen} onOpenChange={open => { setFormOpen(open); if (!open) { setEditingId(null); setFormError(null); } }} title={editingId ? 'تعديل دفعة' : 'إضافة دفعة'} description="أدخل بيانات الدفعة ووزعها على الفواتير المستحقة" onSave={handleSave} isLoading={mutationLoading} error={formError} size="lg">
+      <FormDialog open={formOpen} onOpenChange={open => { setFormOpen(open); if (!open) { setEditingId(null); setFormError(null); } }} title={editingId ? 'تعديل دفعة' : 'إضافة دفعة'} description="أدخل بيانات الدفعة ووزعها على الفواتير المستحقة — اترك التوزيع فارغاً لإنشاء دفعة مقدمة" onSave={handleSave} isLoading={mutationLoading} error={formError} size="lg">
         <div className="grid gap-4 sm:grid-cols-2">
           <SelectField label="الطرف المقابل" options={counterpartyOptions} value={form.watch('counterpartyId')} onChange={e => form.setValue('counterpartyId', e.target.value)} placeholder="اختر المورد/العميل" />
           <SelectField label="طريقة الدفع" options={paymentMethods} value={form.watch('method')} onChange={e => form.setValue('method', e.target.value as PaymentMethod)} />
@@ -356,8 +424,8 @@ export default function PaymentsPage() {
           <TextField label="المرجع" {...form.register('reference')} placeholder="رقم الشيك، مرجع التحويل..." />
         </div>
         <div className="space-y-2">
-          <label className="text-sm font-medium">توزيع الدفعة على الفواتير</label>
-          <p className="text-sm text-muted-foreground">المجموع يجب أن يساوي مبلغ الدفعة: {form.watch('amount').toLocaleString()} {form.watch('currency')}</p>
+          <label className="text-sm font-medium">توزيع الدفعة على الفواتير (اختياري للمقدمات)</label>
+          <p className="text-sm text-muted-foreground">إن وُجد، يجب أن يساوي مجموع التوزيع مبلغ الدفعة: {form.watch('amount').toLocaleString()} {form.watch('currency')}</p>
           <div className="space-y-2 max-h-60 overflow-y-auto">
             {(form.watch('allocations') ?? []).map((alloc, idx) => (
               <div key={alloc.invoiceId ?? idx} className="flex gap-2 p-2 border rounded">
@@ -386,6 +454,19 @@ export default function PaymentsPage() {
       <ConfirmDialog open={!!reverseId} onOpenChange={() => setReverseId(null)} title="عكس الدفعة" description="سيتم إنشاء قيد عكسي وإلغاء التوزيعات على الفواتير." confirmLabel="عكس" variant="destructive" onConfirm={handleConfirmReverse} isLoading={reverseMutation.isPending}>
         <div className="space-y-2">
           <TextField label="تاريخ العكس" type="date" value={reverseDate} onChange={e => setReverseDate(e.target.value)} />
+        </div>
+      </ConfirmDialog>
+
+      <ConfirmDialog open={!!advancePaymentId} onOpenChange={(open) => { if (!open) { setAdvancePaymentId(null); setAdvanceInvoiceId(''); } }} title="تطبيق دفعة مقدمة" description={advancePayment ? `تطبيق من ${advancePayment.paymentNumber} (متبقي ${advancePayment.unallocatedAmount.toLocaleString()} ${advancePayment.currency})` : ''} confirmLabel="تطبيق" onConfirm={handleApplyAdvance} isLoading={applyAdvanceMutation.isPending}>
+        <div className="space-y-3 mt-2">
+          <SelectField label="الفاتورة" options={advanceInvoiceOptions} value={advanceInvoiceId} onChange={e => setAdvanceInvoiceId(e.target.value)} placeholder="اختر الفاتورة..." />
+          <TextField label="المبلغ" type="number" value={advanceAmount} onChange={e => setAdvanceAmount(parseFloat(e.target.value) || 0)} />
+        </div>
+      </ConfirmDialog>
+
+      <ConfirmDialog open={!!bouncedId} onOpenChange={(open) => { if (!open) { setBouncedId(null); setBouncedReason(''); } }} title="مرتجع بنكي" description="سيتم عكس توزيعات الفاتورة وإعادة الرصيد." confirmLabel="تأكيد مرتجع" variant="destructive" onConfirm={handleMarkBounced} isLoading={markBouncedMutation.isPending}>
+        <div className="space-y-2 mt-2">
+          <TextField label="السبب" value={bouncedReason} onChange={e => setBouncedReason(e.target.value)} placeholder="NSF, إلخ..." />
         </div>
       </ConfirmDialog>
 

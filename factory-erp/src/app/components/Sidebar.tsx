@@ -120,6 +120,7 @@ const navItems: NavItem[] = [
       { labelKey: 'sidebar.payments', to: '/accounting/payments' },
       { labelKey: 'sidebar.journalEntries', to: '/accounting/journal-entries' },
       { labelKey: 'sidebar.customerInvoices', to: '/accounting/customer-invoices', permission: 'sales:write' },
+      { labelKey: 'sidebar.creditNotes', to: '/accounting/credit-notes' },
       { labelKey: 'sidebar.accountingReports', to: '/accounting/reports' },
     ],
   },

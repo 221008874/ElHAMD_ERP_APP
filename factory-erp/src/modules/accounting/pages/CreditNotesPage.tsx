@@ -1,0 +1,158 @@
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useForm } from 'react-hook-form';
+import { useCreditNotes, useCreateCreditNote, usePostCreditNote, useCancelCreditNote } from '../hooks/useCreditNotes';
+import { useSuppliers } from '../hooks/usePayments';
+import { useCustomers } from '../../sales/hooks/useSales';
+import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
+import { FormDialog } from '../../../components/feedback/FormDialog';
+import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
+import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { SelectField } from '../../../components/forms/SelectField';
+import { TextField } from '../../../components/forms/TextField';
+import { TextAreaField } from '../../../components/forms/TextAreaField';
+import { useToast } from '../../../components/feedback/toast/Toast';
+
+export default function CreditNotesPage() {
+  const { data: notes, isLoading } = useCreditNotes();
+  const createMutation = useCreateCreditNote();
+  const postMutation = usePostCreditNote();
+  const cancelMutation = useCancelCreditNote();
+  const { data: suppliers } = useSuppliers();
+  const { data: customers } = useCustomers();
+  const { toast } = useToast();
+
+  const [formOpen, setFormOpen] = useState(false);
+  const [direction, setDirection] = useState<'ap'|'ar'>('ap');
+  const [counterpartyId, setCounterpartyId] = useState('');
+  const [amount, setAmount] = useState<number>(0);
+  const [taxAmount, setTaxAmount] = useState<number>(0);
+  const [reason, setReason] = useState('');
+  const [notesText, setNotesText] = useState('');
+  const [cancelId, setCancelId] = useState<string|null>(null);
+
+  const counterpartyOptions = useMemo(() => {
+    if (direction === 'ar') return customers?.map(c => ({ value: c.id, label: `${c.code} — ${c.name}` })) ?? [];
+    return suppliers?.map(s => ({ value: s.id, label: `${s.code} — ${s.name}` })) ?? [];
+  }, [direction, customers, suppliers]);
+
+  const handleCreate = async () => {
+    if (!counterpartyId || !(amount > 0) || !reason.trim()) {
+      toast({ type: 'error', title: 'خطأ', description: 'الطرف المقابل والمبلغ والسبب مطلوبة.' });
+      return;
+    }
+    try {
+      await createMutation.mutateAsync({
+        direction,
+        counterpartyId,
+        amount,
+        taxAmount: taxAmount || undefined,
+        reason: reason.trim(),
+        notes: notesText || undefined,
+      });
+      toast({ type: 'success', title: 'تم الإنشاء', description: 'تم إنشاء الإشعار الدائن.' });
+      setFormOpen(false);
+      setCounterpartyId(''); setAmount(0); setTaxAmount(0); setReason(''); setNotesText('');
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الإنشاء' });
+    }
+  };
+
+  const handlePost = async (id: string) => {
+    try {
+      await postMutation.mutateAsync(id);
+      toast({ type: 'success', title: 'تم الترحيل', description: 'تم ترحيل الإشعار وإنشاء القيد.' });
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الترحيل' });
+    }
+  };
+
+  const handleCancel = async () => {
+    if (!cancelId) return;
+    try {
+      await cancelMutation.mutateAsync(cancelId);
+      setCancelId(null);
+      toast({ type: 'success', title: 'تم الإلغاء', description: 'تم إلغاء الإشعار.' });
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الإلغاء' });
+    }
+  };
+
+  return (
+    <EntityPageLayout
+      title="الإشعارات الدائنة"
+      description="إدارة الإشعارات الدائنة للموردين والعملاء — تقلل الذمم بدون حركة مخزنية"
+      actions={
+        <button onClick={() => setFormOpen(true)} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+          إضافة إشعار
+        </button>
+      }
+    >
+      {isLoading ? (
+        <p className="text-sm text-muted-foreground">جاري التحميل...</p>
+      ) : !notes || notes.length === 0 ? (
+        <p className="text-sm text-muted-foreground">لا توجد إشعارات دائنة بعد.</p>
+      ) : (
+        <div className="overflow-x-auto rounded-lg border">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b bg-muted/50">
+                <th className="px-3 py-2 text-start">الرقم</th>
+                <th className="px-3 py-2 text-start">النوع</th>
+                <th className="px-3 py-2 text-start">الطرف المقابل</th>
+                <th className="px-3 py-2 text-start">المبلغ</th>
+                <th className="px-3 py-2 text-start">الضريبة</th>
+                <th className="px-3 py-2 text-start">الإجمالي</th>
+                <th className="px-3 py-2 text-start">الحالة</th>
+                <th className="px-3 py-2 text-start">إجراءات</th>
+              </tr>
+            </thead>
+            <tbody>
+              {notes.map((n) => (
+                <tr key={n.id} className="border-b hover:bg-muted/30">
+                  <td className="px-3 py-2 font-mono text-xs">{n.creditNoteNumber}</td>
+                  <td className="px-3 py-2">{n.direction === 'ap' ? 'مورد' : 'عميل'}</td>
+                  <td className="px-3 py-2">{n.counterpartyName}</td>
+                  <td className="px-3 py-2">{n.amount.toLocaleString()}</td>
+                  <td className="px-3 py-2">{(n.taxAmount ?? 0).toLocaleString()}</td>
+                  <td className="px-3 py-2 font-medium">{n.total.toLocaleString()} {n.currency}</td>
+                  <td className="px-3 py-2"><StatusBadge status={n.status} /></td>
+                  <td className="px-3 py-2">
+                    <div className="flex gap-2">
+                      {n.status === 'draft' && (
+                        <>
+                          <button onClick={() => handlePost(n.id)} disabled={postMutation.isPending} className="text-xs text-green-600 hover:underline">ترحيل</button>
+                          <button onClick={() => setCancelId(n.id)} className="text-xs text-red-600 hover:underline">إلغاء</button>
+                        </>
+                      )}
+                      {n.postedEntryId && (
+                        <Link to={`/accounting/journal-entries/${n.postedEntryId}`} className="text-xs text-primary hover:underline">القيد</Link>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <FormDialog open={formOpen} onOpenChange={setFormOpen} title="إضافة إشعار دائن" description="إشعار يقلل الذمة بدون حركة مخزنية — للمرتجعات المالية وتصحيح الأسعار" onSave={handleCreate} isLoading={createMutation.isPending} size="lg">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <SelectField label="النوع" options={[{ value: 'ap', label: 'مورد (AP)' }, { value: 'ar', label: 'عميل (AR)' }]} value={direction} onChange={(e) => setDirection(e.target.value as 'ap'|'ar')} />
+          <SelectField label="الطرف المقابل" options={counterpartyOptions} value={counterpartyId} onChange={(e) => setCounterpartyId(e.target.value)} placeholder="اختر..." />
+          <TextField label="المبلغ الأساسي" type="number" value={String(amount)} onChange={(e) => setAmount(parseFloat(e.target.value) || 0)} />
+          <TextField label="الضريبة" type="number" value={String(taxAmount)} onChange={(e) => setTaxAmount(parseFloat(e.target.value) || 0)} />
+          <div className="sm:col-span-2">
+            <TextField label="السبب *" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="سبب الإشعار..." />
+          </div>
+          <div className="sm:col-span-2">
+            <TextAreaField label="ملاحظات" value={notesText} onChange={(e) => setNotesText(e.target.value)} />
+          </div>
+        </div>
+      </FormDialog>
+
+      <ConfirmDialog open={!!cancelId} onOpenChange={() => setCancelId(null)} title="إلغاء الإشعار" description="هل تريد إلغاء هذا الإشعار الدائن؟" confirmLabel="تأكيد الإلغاء" variant="destructive" onConfirm={handleCancel} isLoading={cancelMutation.isPending} />
+    </EntityPageLayout>
+  );
+}

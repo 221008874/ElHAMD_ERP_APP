@@ -74,6 +74,40 @@ export function useReversePayment() {
   });
 }
 
+export function useApplyAdvance() {
+  const qc = useQueryClient();
+  const actor = useActor();
+  return useMutation({
+    mutationFn: ({ paymentId, invoiceId, amount }: { paymentId: string; invoiceId: string; amount: number }) =>
+      paymentService.applyAdvanceToInvoice(paymentId, invoiceId, amount, actor.userId, actor.userEmail),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['payments'] });
+      qc.invalidateQueries({ queryKey: ['invoices'] });
+    },
+  });
+}
+
+export function useMarkCleared() {
+  const qc = useQueryClient();
+  const actor = useActor();
+  return useMutation({
+    mutationFn: ({ id, clearedAt }: { id: string; clearedAt?: Date }) => paymentService.markPaymentCleared(id, clearedAt),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['payments'] }),
+  });
+}
+
+export function useMarkBounced() {
+  const qc = useQueryClient();
+  const actor = useActor();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason?: string }) => paymentService.markPaymentBounced(id, reason),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['payments'] });
+      qc.invalidateQueries({ queryKey: ['invoices'] });
+    },
+  });
+}
+
 export function useSuppliers() {
   return useQuery({
     queryKey: ['suppliers', 'active'],
@@ -91,7 +125,6 @@ export function useCustomers() {
 export interface OutstandingInvoice {
   id: string;
   invoiceNumber: string;
-  /** Supplier's own number (payable) or system number (receivable). */
   refNumber: string;
   counterpartyId: string;
   counterpartyName: string;
