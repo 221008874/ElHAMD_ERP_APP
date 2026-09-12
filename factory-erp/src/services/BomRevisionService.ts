@@ -2,7 +2,7 @@ import { where, serverTimestamp, type QueryConstraint } from 'firebase/firestore
 import { BaseService, type PaginatedResult } from './BaseService';
 import { runBusinessTransaction } from './TransactionContext';
 import { COLLECTIONS } from '../constants/collections';
-import type { Bom, BomRevision, BomRevisionCreate, BomRevisionListParams } from '../types/firebase';
+import type { BomRevision, BomRevisionCreate, BomRevisionListParams } from '../types/firebase';
 import { getAuth } from 'firebase/auth';
 
 export class BomRevisionService extends BaseService<BomRevision> {
@@ -54,8 +54,6 @@ export class BomRevisionService extends BaseService<BomRevision> {
     const revision = await this.getById(id);
     if (!revision) throw new Error('Revision not found');
     if (revision.status !== 'draft') throw new Error('Only draft revisions can be approved');
-    const boms = new BaseService<Bom>(COLLECTIONS.BOMS);
-
     await runBusinessTransaction({
       operation: async (ctx) => {
         const revRef = ctx.docRef(COLLECTIONS.BOM_REVISIONS, id);
