@@ -454,7 +454,7 @@ describe('InventoryService', () => {
 
       await expect(
         service.createAdjustment('prod-5', 'wh-1', 3, 'COUNT_CORRECTION', 'Trying to dip below reserved'),
-      ).rejects.toThrow('Cannot adjust below reserved stock: 4 units are reserved, new quantity 3');
+      ).rejects.toThrow('Cannot adjust below committed stock: 4 reserved + 0 held, new quantity 3');
 
       const levels = await service.stockLevels.getAll();
       const level = levels.find((l) => l.productId === 'prod-5' && l.warehouseId === 'wh-1');

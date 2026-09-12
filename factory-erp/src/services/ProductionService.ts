@@ -292,11 +292,12 @@ export class ProductionService {
          for (const { item, data } of reads) {
            if (!data) throw new Error(`Stock level not found for product ${item.item.productId}`);
 
-           const quantityNow = data.quantity as number;
-           const reservedNow = typeof data.reservedQuantity === 'number' ? data.reservedQuantity : 0;
-           const availableNow = typeof data.availableQuantity === 'number'
-             ? data.availableQuantity
-             : quantityNow - reservedNow;
+            const quantityNow = data.quantity as number;
+            const reservedNow = InventoryTransactionService.num(data.reservedQuantity);
+            const heldNow = InventoryTransactionService.num(data.quarantinedQuantity) + InventoryTransactionService.num(data.blockedQuantity);
+            const availableNow = typeof data.availableQuantity === 'number'
+              ? data.availableQuantity
+              : quantityNow - reservedNow - heldNow;
            if (availableNow < item.requiredQty) {
              throw new Error(
                `Insufficient available stock for ${item.item.productName}: have ${availableNow} available, need ${item.requiredQty}`,
@@ -306,11 +307,11 @@ export class ProductionService {
            const levelRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId);
            // Production consumes unreserved stock only, so reservations
            // committed to sales orders are never silently consumed.
-           ctx.update(levelRef, {
-             quantity: quantityNow - item.requiredQty,
-             reservedQuantity: reservedNow,
-             availableQuantity: (quantityNow - item.requiredQty) - reservedNow,
-           });
+            ctx.update(levelRef, {
+              quantity: quantityNow - item.requiredQty,
+              reservedQuantity: reservedNow,
+              availableQuantity: (quantityNow - item.requiredQty) - reservedNow - heldNow,
+            });
 
            InventoryTransactionService.createMovement(ctx, {
              productId: item.item.productId,
@@ -328,28 +329,31 @@ export class ProductionService {
          // read-after-write violation, so it runs against the pre-read snapshot.
          const finishedRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, finishedStockLevelId);
          const finishedData = finishedSnap.data();
-         if (!finishedData) {
-           ctx.set(finishedRef, {
-             productId: order.productId,
-             warehouseId,
-             productName: '',
-             productCode: '',
-             quantity: producedQuantity,
-             reservedQuantity: 0,
-             availableQuantity: producedQuantity,
-             minimumStockLevel: 0,
-           });
-         } else {
-           const fgQuantity = finishedData.quantity as number;
-           const fgReserved = typeof finishedData.reservedQuantity === 'number' ? finishedData.reservedQuantity : 0;
-           const fgNew = fgQuantity + producedQuantity;
-           if (!allowNegativeStock && fgNew < 0) {
-             throw new Error(
-               `Stock quantity cannot be negative for product ${order.productId}. Current: ${finishedData.quantity}, delta: ${producedQuantity}`
-             );
-           }
-           ctx.update(finishedRef, { quantity: fgNew, availableQuantity: fgNew - fgReserved });
-         }
+          if (!finishedData) {
+            ctx.set(finishedRef, {
+              productId: order.productId,
+              warehouseId,
+              productName: '',
+              productCode: '',
+              quantity: producedQuantity,
+              reservedQuantity: 0,
+              availableQuantity: producedQuantity,
+              quarantinedQuantity: 0,
+              blockedQuantity: 0,
+              minimumStockLevel: 0,
+            });
+          } else {
+            const fgQuantity = finishedData.quantity as number;
+            const fgReserved = InventoryTransactionService.num(finishedData.reservedQuantity);
+            const fgHeld = InventoryTransactionService.num(finishedData.quarantinedQuantity) + InventoryTransactionService.num(finishedData.blockedQuantity);
+            const fgNew = fgQuantity + producedQuantity;
+            if (!allowNegativeStock && fgNew < 0) {
+              throw new Error(
+                `Stock quantity cannot be negative for product ${order.productId}. Current: ${finishedData.quantity}, delta: ${producedQuantity}`
+              );
+            }
+            ctx.update(finishedRef, { quantity: fgNew, availableQuantity: fgNew - fgReserved - fgHeld });
+          }
 
          InventoryTransactionService.createMovement(ctx, {
            productId: order.productId,

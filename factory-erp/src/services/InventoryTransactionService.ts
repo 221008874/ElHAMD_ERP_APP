@@ -10,6 +10,17 @@ import { settingsService } from './SettingsService';
 export class InventoryTransactionService {
   private static stockLevels = new BaseService<StockLevel>(COLLECTIONS.STOCK_LEVELS);
 
+  /** Availability invariant: available = on-hand − reserved − quarantined − blocked. Missing fields read as 0 (legacy docs). */
+  static num(value: unknown): number {
+    return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+  }
+
+  static availableOf(data: {
+    quantity?: unknown; reservedQuantity?: unknown; quarantinedQuantity?: unknown; blockedQuantity?: unknown;
+  }): number {
+    return this.num(data.quantity) - this.num(data.reservedQuantity) - this.num(data.quarantinedQuantity) - this.num(data.blockedQuantity);
+  }
+
   static async resolveStockLevelId(
     productId: string,
     warehouseId: string,
@@ -54,16 +65,19 @@ export class InventoryTransactionService {
         quantity: delta,
         reservedQuantity: 0,
         availableQuantity: delta,
+        quarantinedQuantity: 0,
+        blockedQuantity: 0,
         minimumStockLevel: 0,
       });
       return { quantity: delta, availableQuantity: delta };
     }
 
     const newQuantity = (data.quantity as number) + delta;
-    const reservedNow = typeof data.reservedQuantity === 'number' ? data.reservedQuantity : 0;
+    const reservedNow = this.num(data.reservedQuantity);
+    const heldNow = this.num(data.quarantinedQuantity) + this.num(data.blockedQuantity);
     const availableNow = typeof data.availableQuantity === 'number'
       ? data.availableQuantity
-      : (data.quantity as number) - reservedNow;
+      : (data.quantity as number) - reservedNow - heldNow;
 
     // Out-movements must not silently consume reserved (committed-to-orders)
     // stock. Only the explicit allowNegativeStock override permits this.
@@ -78,8 +92,8 @@ export class InventoryTransactionService {
       );
     }
     // Recompute available from the source-of-truth balance (never blind -delta)
-    // so the invariant available = quantity - reserved always holds.
-    const newAvailable = newQuantity - reservedNow;
+    // so the invariant available = quantity - reserved - quarantined - blocked holds.
+    const newAvailable = newQuantity - reservedNow - heldNow;
     ctx.update(ref, { quantity: newQuantity, availableQuantity: newAvailable });
     return { quantity: newQuantity, availableQuantity: newAvailable };
   }
@@ -99,11 +113,12 @@ export class InventoryTransactionService {
       throw new Error(`Stock level not found for reservation (product ${productName ?? productId})`);
     }
 
-    const quantityNow = typeof data.quantity === 'number' ? data.quantity : 0;
-    const reservedNow = typeof data.reservedQuantity === 'number' ? data.reservedQuantity : 0;
+    const quantityNow = this.num(data.quantity);
+    const reservedNow = this.num(data.reservedQuantity);
+    const heldNow = this.num(data.quarantinedQuantity) + this.num(data.blockedQuantity);
     const availableNow = typeof data.availableQuantity === 'number'
       ? data.availableQuantity
-      : quantityNow - reservedNow;
+      : quantityNow - reservedNow - heldNow;
 
     if (availableNow < quantity) {
       throw new Error(
@@ -112,8 +127,9 @@ export class InventoryTransactionService {
     }
 
     const reservedQuantity = reservedNow + quantity;
-    ctx.update(ref, { reservedQuantity, availableQuantity: quantityNow - reservedQuantity });
-    return { quantity: quantityNow, reservedQuantity, availableQuantity: quantityNow - reservedQuantity };
+    const availableQuantity = quantityNow - reservedQuantity - heldNow;
+    ctx.update(ref, { reservedQuantity, availableQuantity });
+    return { quantity: quantityNow, reservedQuantity, availableQuantity };
   }
 
   static async releaseStock(ctx: TransactionContext, stockLevelId: string, quantity: number): Promise<void> {
@@ -122,10 +138,76 @@ export class InventoryTransactionService {
     const data = snap.data();
     if (!data) return;
 
-    const quantityNow = typeof data.quantity === 'number' ? data.quantity : 0;
-    const reservedNow = typeof data.reservedQuantity === 'number' ? data.reservedQuantity : 0;
+    const quantityNow = this.num(data.quantity);
+    const reservedNow = this.num(data.reservedQuantity);
+    const heldNow = this.num(data.quarantinedQuantity) + this.num(data.blockedQuantity);
     const reservedQuantity = Math.max(0, reservedNow - quantity);
-    ctx.update(ref, { reservedQuantity, availableQuantity: quantityNow - reservedQuantity });
+    ctx.update(ref, { reservedQuantity, availableQuantity: quantityNow - reservedQuantity - heldNow });
+  }
+
+  /**
+   * Move `quantity` units from available into quarantine or blocked hold.
+   * Holds never change on-hand; they only reduce availability.
+   */
+  static async holdStock(
+    ctx: TransactionContext,
+    stockLevelId: string,
+    quantity: number,
+    kind: 'quarantine' | 'block',
+    reason: string,
+  ): Promise<{ quarantinedQuantity: number; blockedQuantity: number; availableQuantity: number }> {
+    if (!(quantity > 0)) throw new Error('Hold quantity must be positive');
+    if (!reason?.trim()) throw new Error('A hold reason is required');
+    const ref = ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId);
+    const snap = await ctx.get(ref);
+    const data = snap.data();
+    if (!data) throw new Error('Stock level not found for hold');
+
+    const quantityNow = this.num(data.quantity);
+    const reservedNow = this.num(data.reservedQuantity);
+    const quarantinedNow = this.num(data.quarantinedQuantity);
+    const blockedNow = this.num(data.blockedQuantity);
+    const availableNow = this.availableOf({ quantity: quantityNow, reservedQuantity: reservedNow, quarantinedQuantity: quarantinedNow, blockedQuantity: blockedNow });
+    if (availableNow < quantity) {
+      throw new Error(`Insufficient available stock to hold: have ${availableNow}, need ${quantity}`);
+    }
+    const field = kind === 'quarantine' ? 'quarantinedQuantity' : 'blockedQuantity';
+    const next = {
+      quarantinedQuantity: kind === 'quarantine' ? quarantinedNow + quantity : quarantinedNow,
+      blockedQuantity: kind === 'block' ? blockedNow + quantity : blockedNow,
+    };
+    const availableQuantity = quantityNow - reservedNow - next.quarantinedQuantity - next.blockedQuantity;
+    ctx.update(ref, { [field]: next[field], availableQuantity, holdReason: reason.trim() });
+    return { ...next, availableQuantity };
+  }
+
+  /** Move `quantity` units from a hold back to available. */
+  static async releaseHold(
+    ctx: TransactionContext,
+    stockLevelId: string,
+    quantity: number,
+    kind: 'quarantine' | 'block',
+  ): Promise<{ quarantinedQuantity: number; blockedQuantity: number; availableQuantity: number }> {
+    if (!(quantity > 0)) throw new Error('Release quantity must be positive');
+    const ref = ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId);
+    const snap = await ctx.get(ref);
+    const data = snap.data();
+    if (!data) throw new Error('Stock level not found for hold release');
+
+    const quantityNow = this.num(data.quantity);
+    const reservedNow = this.num(data.reservedQuantity);
+    const field = kind === 'quarantine' ? 'quarantinedQuantity' : 'blockedQuantity';
+    const heldNow = this.num((data as Record<string, unknown>)[field]);
+    if (heldNow < quantity) {
+      throw new Error(`Insufficient ${kind} hold to release: have ${heldNow}, need ${quantity}`);
+    }
+    const next = {
+      quarantinedQuantity: this.num(data.quarantinedQuantity) - (kind === 'quarantine' ? quantity : 0),
+      blockedQuantity: this.num(data.blockedQuantity) - (kind === 'block' ? quantity : 0),
+    };
+    const availableQuantity = quantityNow - reservedNow - next.quarantinedQuantity - next.blockedQuantity;
+    ctx.update(ref, { [field]: next[field], availableQuantity });
+    return { ...next, availableQuantity };
   }
 
   static createMovement(

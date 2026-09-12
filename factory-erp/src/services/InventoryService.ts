@@ -76,6 +76,8 @@ export class InventoryService {
           quantity,
           availableQuantity,
           reservedQuantity: 0,
+          quarantinedQuantity: 0,
+          blockedQuantity: 0,
           minimumStockLevel: 0,
         } as StockLevel;
       },
@@ -359,10 +361,11 @@ export class InventoryService {
           if (!srcData) throw new Error(`Source stock level not found for product ${item.productId}`);
 
           const srcQuantity = srcData.quantity as number;
-          const srcReserved = typeof srcData.reservedQuantity === 'number' ? srcData.reservedQuantity : 0;
+          const srcReserved = InventoryTransactionService.num(srcData.reservedQuantity);
+          const srcHeld = InventoryTransactionService.num(srcData.quarantinedQuantity) + InventoryTransactionService.num(srcData.blockedQuantity);
           const srcAvailable = typeof srcData.availableQuantity === 'number'
             ? srcData.availableQuantity
-            : srcQuantity - srcReserved;
+            : srcQuantity - srcReserved - srcHeld;
 
           if (srcAvailable < item.quantity) {
             throw new Error(
@@ -377,10 +380,10 @@ export class InventoryService {
           } else {
             const srcRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.srcLevelId);
             // Transfers move unreserved stock only; reserved stock stays
-            // committed to its sales order. Invariant: available = quantity - reserved.
+            // committed to its sales order. Invariant: available = quantity - reserved - holds.
             ctx.update(srcRef, {
               quantity: srcQuantity - item.quantity,
-              availableQuantity: (srcQuantity - item.quantity) - srcReserved,
+              availableQuantity: (srcQuantity - item.quantity) - srcReserved - srcHeld,
             });
 
             // Inline ensureAndUpdateStock for the dst level (always a positive
@@ -396,18 +399,21 @@ export class InventoryService {
                 quantity: item.quantity,
                 reservedQuantity: 0,
                 availableQuantity: item.quantity,
+                quarantinedQuantity: 0,
+                blockedQuantity: 0,
                 minimumStockLevel: 0,
               });
             } else {
               const dstQuantity = dstData.quantity as number;
-              const dstReserved = typeof dstData.reservedQuantity === 'number' ? dstData.reservedQuantity : 0;
+              const dstReserved = InventoryTransactionService.num(dstData.reservedQuantity);
+              const dstHeld = InventoryTransactionService.num(dstData.quarantinedQuantity) + InventoryTransactionService.num(dstData.blockedQuantity);
               const newQuantity = dstQuantity + item.quantity;
               if (!allowNegativeStock && newQuantity < 0) {
                 throw new Error(
                   `Stock quantity cannot be negative for product ${item.productName}. Current: ${dstData.quantity}, delta: ${item.quantity}`
                 );
               }
-              ctx.update(dstRef, { quantity: newQuantity, availableQuantity: newQuantity - dstReserved });
+              ctx.update(dstRef, { quantity: newQuantity, availableQuantity: newQuantity - dstReserved - dstHeld });
             }
           }
 
@@ -541,21 +547,24 @@ export class InventoryService {
             quantity: newQuantity,
             reservedQuantity: 0,
             availableQuantity: newQuantity,
+            quarantinedQuantity: 0,
+            blockedQuantity: 0,
             minimumStockLevel: 0,
           });
         } else {
-          const reservedQuantity = (data.reservedQuantity as number) || 0;
-          if (newQuantity < reservedQuantity) {
+          const reservedQuantity = InventoryTransactionService.num(data.reservedQuantity);
+          const heldQuantity = InventoryTransactionService.num(data.quarantinedQuantity) + InventoryTransactionService.num(data.blockedQuantity);
+          if (newQuantity < reservedQuantity + heldQuantity) {
             throw new Error(
-              `Cannot adjust below reserved stock: ${reservedQuantity} units are reserved, new quantity ${newQuantity}`,
+              `Cannot adjust below committed stock: ${reservedQuantity} reserved + ${heldQuantity} held, new quantity ${newQuantity}`,
             );
           }
-          // Seed docs predate availableQuantity; reconstruct it from quantity - reserved
+          // Seed docs predate availableQuantity; reconstruct it from quantity - reserved - holds
           // rather than letting the update write NaN.
           const oldAvailable =
             typeof data.availableQuantity === 'number' && Number.isFinite(data.availableQuantity)
               ? (data.availableQuantity as number)
-              : oldQuantity - reservedQuantity;
+              : oldQuantity - reservedQuantity - heldQuantity;
           ctx.update(ref, {
             quantity: newQuantity,
             availableQuantity: oldAvailable + delta,
@@ -579,6 +588,54 @@ export class InventoryService {
         resource: COLLECTIONS.STOCK_LEVELS,
         resourceId: (r: { stockLevelId: string; oldQuantity: number }) => r.stockLevelId,
         metadata: (r: { stockLevelId: string; oldQuantity: number }) => ({ productId, warehouseId, oldQuantity: r.oldQuantity, newQuantity, reason, notes }),
+      },
+    });
+  }
+
+  /**
+   * Move units from available into quarantine (QA/NCR) or blocked hold.
+   * On-hand is untouched; only availability drops.
+   */
+  async holdStock(
+    productId: string,
+    warehouseId: string,
+    quantity: number,
+    kind: 'quarantine' | 'block',
+    reason: string,
+  ): Promise<void> {
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+    const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(productId, warehouseId);
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        await InventoryTransactionService.holdStock(ctx, stockLevelId, quantity, kind, reason);
+      },
+      audit: {
+        action: kind === 'quarantine' ? 'STOCK_QUARANTINED' : 'STOCK_BLOCKED',
+        resource: COLLECTIONS.STOCK_LEVELS,
+        resourceId: stockLevelId,
+        metadata: { productId, warehouseId, quantity, kind, reason },
+      },
+    });
+  }
+
+  /** Return held units to available. */
+  async releaseHold(
+    productId: string,
+    warehouseId: string,
+    quantity: number,
+    kind: 'quarantine' | 'block',
+  ): Promise<void> {
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+    const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(productId, warehouseId);
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        await InventoryTransactionService.releaseHold(ctx, stockLevelId, quantity, kind);
+      },
+      audit: {
+        action: 'STOCK_HOLD_RELEASED',
+        resource: COLLECTIONS.STOCK_LEVELS,
+        resourceId: stockLevelId,
+        metadata: { productId, warehouseId, quantity, kind },
       },
     });
   }
@@ -717,14 +774,17 @@ export class InventoryService {
             quantity: data.quantity,
             reservedQuantity: 0,
             availableQuantity: data.quantity,
+            quarantinedQuantity: 0,
+            blockedQuantity: 0,
             minimumStockLevel: 0,
           });
           quantity = data.quantity;
           availableQuantity = data.quantity;
         } else {
           const newQuantity = (stockData.quantity as number) + data.quantity;
-          const reservedNow = typeof stockData.reservedQuantity === 'number' ? stockData.reservedQuantity : 0;
-          const newAvailable = newQuantity - reservedNow;
+          const reservedNow = InventoryTransactionService.num(stockData.reservedQuantity);
+          const heldNow = InventoryTransactionService.num(stockData.quarantinedQuantity) + InventoryTransactionService.num(stockData.blockedQuantity);
+          const newAvailable = newQuantity - reservedNow - heldNow;
           ctx.update(stockRef, { quantity: newQuantity, availableQuantity: newAvailable });
           quantity = newQuantity;
           availableQuantity = newAvailable;
@@ -754,6 +814,8 @@ export class InventoryService {
         quantity: result.quantity,
         availableQuantity: result.availableQuantity,
         reservedQuantity: 0,
+        quarantinedQuantity: 0,
+        blockedQuantity: 0,
         minimumStockLevel: 0,
       } as StockLevel,
     };

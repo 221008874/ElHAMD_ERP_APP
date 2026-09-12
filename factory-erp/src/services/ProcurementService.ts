@@ -843,14 +843,17 @@ export class ProcurementService {
               quantity: item.quantity,
               reservedQuantity: 0,
               availableQuantity: item.quantity,
+              quarantinedQuantity: 0,
+              blockedQuantity: 0,
               minimumStockLevel: 0,
             });
           } else {
             const newQuantity = (data.quantity ?? 0) + item.quantity;
-            const reservedNow = typeof data.reservedQuantity === 'number' ? data.reservedQuantity : 0;
+            const reservedNow = InventoryTransactionService.num(data.reservedQuantity);
+            const heldNow = InventoryTransactionService.num(data.quarantinedQuantity) + InventoryTransactionService.num(data.blockedQuantity);
             const availableNow = typeof data.availableQuantity === 'number'
               ? data.availableQuantity
-              : (data.quantity ?? 0) - reservedNow;
+              : (data.quantity ?? 0) - reservedNow - heldNow;
 
             // Out-movements must not silently consume reserved (committed-to-
             // orders) stock. Only the explicit allowNegativeStock override
@@ -867,8 +870,8 @@ export class ProcurementService {
               );
             }
             // Recompute available from the source-of-truth balance (never a
-            // blind -delta) so available = quantity - reserved always holds.
-            const newAvailable = newQuantity - reservedNow;
+            // blind -delta) so available = quantity - reserved - holds always holds.
+            const newAvailable = newQuantity - reservedNow - heldNow;
             ctx.update(ref, { quantity: newQuantity, availableQuantity: newAvailable });
           }
 
@@ -1142,14 +1145,15 @@ export class ProcurementService {
             throw new Error(`No stock to return for product ${item.productName ?? item.productId} in warehouse ${ret.warehouseId}`);
           }
           const quantityNow = data.quantity ?? 0;
-          const reservedNow = typeof data.reservedQuantity === 'number' ? data.reservedQuantity : 0;
+          const reservedNow = InventoryTransactionService.num(data.reservedQuantity);
+          const heldNow = InventoryTransactionService.num(data.quarantinedQuantity) + InventoryTransactionService.num(data.blockedQuantity);
           const newQuantity = quantityNow - item.quantity;
           if (!allowNegativeStock && newQuantity < 0) {
             throw new Error(
               `Insufficient stock to return ${item.productName ?? item.productId}: have ${quantityNow}, need ${item.quantity}`,
             );
           }
-          ctx.update(ref, { quantity: newQuantity, availableQuantity: newQuantity - reservedNow });
+          ctx.update(ref, { quantity: newQuantity, availableQuantity: newQuantity - reservedNow - heldNow });
 
           InventoryTransactionService.createMovement(ctx, {
             productId: item.productId,

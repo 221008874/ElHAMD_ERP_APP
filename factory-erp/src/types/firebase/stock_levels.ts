@@ -9,6 +9,12 @@ export interface StockLevel extends Timestamps {
   quantity: number;
   reservedQuantity: number;
   availableQuantity: number;
+  /** Units held in quarantine (QA/NCR) — excluded from available. Optional for legacy docs (read as 0). */
+  quarantinedQuantity?: number;
+  /** Units blocked for other reasons (damage, audit freeze) — excluded from available. Optional for legacy docs (read as 0). */
+  blockedQuantity?: number;
+  /** Reason for the current hold (quarantine or block), if any. */
+  holdReason?: string;
   minimumStockLevel: number;
   batchNumber?: string;
   lotNumber?: string;
@@ -25,6 +31,9 @@ export interface StockLevelUpdate {
   quantity?: number;
   reservedQuantity?: number;
   availableQuantity?: number;
+  quarantinedQuantity?: number;
+  blockedQuantity?: number;
+  holdReason?: string;
   minimumStockLevel?: number;
   batchNumber?: string;
   lotNumber?: string;

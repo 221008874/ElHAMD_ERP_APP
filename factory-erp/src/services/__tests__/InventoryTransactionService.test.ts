@@ -149,6 +149,8 @@ describe('InventoryTransactionService.ensureAndUpdateStock', () => {
         quantity: 100,
         reservedQuantity: 0,
         availableQuantity: 100,
+        quarantinedQuantity: 0,
+        blockedQuantity: 0,
         minimumStockLevel: 0,
       }
     );

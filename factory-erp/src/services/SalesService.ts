@@ -179,16 +179,17 @@ export class SalesService {
         for (const { item, snap: stockSnap } of stockReads) {
           const stockData = stockSnap.data();
           if (!stockData) throw new Error(`Stock level not found for reservation (product ${item.productName ?? item.productId})`);
-          const quantityNow = typeof stockData.quantity === 'number' ? stockData.quantity : 0;
-          const reservedNow = typeof stockData.reservedQuantity === 'number' ? stockData.reservedQuantity : 0;
-          const availableNow = typeof stockData.availableQuantity === 'number' ? stockData.availableQuantity : quantityNow - reservedNow;
+          const quantityNow = InventoryTransactionService.num(stockData.quantity);
+          const reservedNow = InventoryTransactionService.num(stockData.reservedQuantity);
+          const heldNow = InventoryTransactionService.num((stockData as Partial<StockLevel>).quarantinedQuantity) + InventoryTransactionService.num((stockData as Partial<StockLevel>).blockedQuantity);
+          const availableNow = typeof stockData.availableQuantity === 'number' ? stockData.availableQuantity : quantityNow - reservedNow - heldNow;
           if (availableNow < item.quantity) {
             throw new Error(`Insufficient available stock for ${item.productName ?? item.productId}: have ${availableNow}, need ${item.quantity}`);
           }
           const reservedQuantity = reservedNow + item.quantity;
           ctx.update(ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId), {
             reservedQuantity,
-            availableQuantity: quantityNow - reservedQuantity,
+            availableQuantity: quantityNow - reservedQuantity - heldNow,
           });
         }
 
@@ -256,10 +257,11 @@ export class SalesService {
             if (!stockData) continue;
             const quantityNow = stockData.quantity;
             const reservedNow = stockData.reservedQuantity;
+            const heldNow = InventoryTransactionService.num(stockData.quarantinedQuantity) + InventoryTransactionService.num(stockData.blockedQuantity);
             const reservedQuantity = Math.max(0, reservedNow - item.quantity);
             ctx.update(ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId), {
               reservedQuantity,
-              availableQuantity: quantityNow - reservedQuantity,
+              availableQuantity: quantityNow - reservedQuantity - heldNow,
             });
           }
         }
@@ -455,12 +457,13 @@ export class SalesService {
         // the movement (each is a pure write against the pre-read data).
         for (const { item, ref, data } of stockReads) {
           const quantityNow = data.quantity ?? 0;
-          const reservedNow = typeof data.reservedQuantity === 'number' ? data.reservedQuantity : 0;
+          const reservedNow = InventoryTransactionService.num(data.reservedQuantity);
+          const heldNow = InventoryTransactionService.num((data as Partial<StockLevel>).quarantinedQuantity) + InventoryTransactionService.num((data as Partial<StockLevel>).blockedQuantity);
           const reservedQuantity = Math.max(0, reservedNow - item.quantity);
           ctx.update(ref, {
             quantity: quantityNow - item.quantity,
             reservedQuantity,
-            availableQuantity: (quantityNow - item.quantity) - reservedQuantity,
+            availableQuantity: (quantityNow - item.quantity) - reservedQuantity - heldNow,
           });
 
           InventoryTransactionService.createMovement(ctx, {
