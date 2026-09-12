@@ -337,6 +337,7 @@ let invServerNo = '';
 let cinServerNo = '';
 let grNumber = '';
 let astN = '';
+let astTag = '';
 
 async function sleep(ms) {
   await new Promise((r) => setTimeout(r, ms));
@@ -716,6 +717,16 @@ async function selectValue(root, label, { index = 0 } = {}) {
   } catch {
     return { value: '', text: '' };
   }
+}
+
+// Read back a field's current value (for auto-generated locked codes:
+// the value is prefilled on open, so capture it instead of filling).
+async function readField(root, label, { index = 0 } = {}) {
+  const lbls = labelLocs(root, label);
+  if (!(await lbls.count())) return '';
+  const ctrl = lbls.nth(index).locator('xpath=..').locator('input, select, textarea').first();
+  if (!(await ctrl.count())) return '';
+  return (await ctrl.inputValue().catch(() => '')) || '';
 }
 
 // Verified select pick: poll until an option contains `sub`, select it, and
@@ -1146,7 +1157,7 @@ async function m_master() {
     const d = await dialogOpen('إضافة منتج');
     if (!(await pickSelect(d, 'الفئة', cat))) return status('FAIL', `category not picked (${cat})`);
     await fillField(d, 'الاسم', prodN);
-    await fillField(d, 'الوحدة', 'قطعة');
+    if (!(await pickSelect(d, 'الوحدة', 'قطعة'))) return status('FAIL', 'unit not picked');
     await fillField(d, 'الباركود', TAG);
     await fillField(d, 'الوصف', `${TAG} وصف منتج`);
     await dialogButton('حفظ');
@@ -1292,7 +1303,7 @@ async function m_master() {
     let d = await dialogOpen('إضافة منتج');
     await pickSelect(d, 'الفئة', cat);
     await fillField(d, 'الاسم', delProd);
-    await fillField(d, 'الوحدة', 'قطعة');
+    if (!(await pickSelect(d, 'الوحدة', 'قطعة'))) return status('FAIL', 'unit not picked');
     await fillField(d, 'الباركود', `${TAG}NDEL`);
     await fillField(d, 'الوصف', `${TAG} وصف حذف`);
     await dialogButton('حفظ');
@@ -1544,28 +1555,30 @@ async function m_inventory() {
     if (crashedNow) return status('SKIP', 'lots page error (RangeError expiryDate app bug)');
     if (!(await clickIfExists('دفعة جديدة'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('إنشاء دفعة');
-    await fillField(d, 'رقم الدفعة', `${TAG}-LOT`);
+    const autoLot = await readField(d, 'رقم الدفعة');
+    if (!autoLot) return status('FAIL', 'lot auto-number missing');
     await pickSelect(d, 'المنتج', prodN);
     await pickSelect(d, 'المستودع', whN);
     await fillField(d, 'الكمية', '2');
     await dialogButton('حفظ');
     // Search-narrow: the list is page-limited and the lotNumber range search
     // (LotService) isolates this run's lot regardless of accumulation.
-    const row = await searchByName('بحث في الدفعات...', `${TAG}-LOT`);
-    return (await row.count()) ? status('PASS') : status('FAIL', 'row not found');
+    const row = await searchByName('بحث في الدفعات...', autoLot);
+    return (await row.count()) ? status('PASS', `lot ${autoLot}`) : status('FAIL', 'row not found');
   });
 
   await op('inventory', 'serialNumbers.create', async () => {
     await goto('/inventory/serial-numbers');
     if (!(await clickIfExists('إضافة رقم تسلسلي'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('إضافة رقم تسلسلي');
-    await fillField(d, 'الرقم التسلسلي', `${TAG}-SN`);
+    const autoSn = await readField(d, 'الرقم التسلسلي');
+    if (!autoSn) return status('FAIL', 'serial auto-number missing');
     await pickSelect(d, 'المنتج', prodN);
     await pickSelect(d, 'المستودع', whN);
     await dialogButton('حفظ');
     await sleep(900);
-    const row = await searchByName('بحث في الأرقام التسلسلية...', `${TAG}-SN`);
-    return (await row.count()) ? status('PASS') : status('FAIL', 'row not found');
+    const row = await searchByName('بحث في الأرقام التسلسلية...', autoSn);
+    return (await row.count()) ? status('PASS', `serial ${autoSn}`) : status('FAIL', 'row not found');
   });
 
   await op('inventory', 'warehouseLayout.createZone', async () => {
@@ -1573,7 +1586,7 @@ async function m_inventory() {
     if (!(await clickIfExists('إضافة منطقة'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('إنشاء منطقة');
     await fillField(d, 'اسم المنطقة', `${TAG} منطقة`);
-    await fillField(d, 'كود المنطقة', TAG);
+    // كود المنطقة auto-filled + locked.
     await pickSelect(d, 'المستودع', whN);
     await pickFirstSelectOption(d, 'نوع المنطقة');
     await dialogButton('حفظ');
@@ -1595,7 +1608,7 @@ async function m_procurement() {
     if (!(await clickIfExists('طلب شراء جديد'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('طلب شراء جديد');
     await fillField(d, 'الطالب', reqMarker);
-    await fillField(d, 'القسم', TAG);
+    if (!(await pickSelect(d, 'القسم', 'المشتريات'))) return status('FAIL', 'department not picked');
     await fillField(d, 'الملاحظات', reqMarker);
     // Item add button is actually `+ إضافة عنصر` (leading space+plus), not `إضافة عنصر`.
     if (!(await clickIfExists('+ إضافة عنصر', { root: d }))) {
@@ -1603,7 +1616,7 @@ async function m_procurement() {
     }
     await pickSelect(d, 'المنتج', prodN);
     await fillField(d, 'الكمية', '2');
-    await fillField(d, 'الوحدة', 'قطعة');
+    if (!(await pickSelect(d, 'الوحدة', 'قطعة'))) return status('FAIL', 'unit not picked');
     await fillField(d, 'سعر الوحدة', '5');
     await dialogButton('حفظ');
     await sleep(1200);
@@ -1752,7 +1765,7 @@ async function m_procurement() {
     await clickIfExists('+ إضافة عنصر', { root: d });
     await pickSelect(d, 'المنتج', prodN);
     await fillField(d, 'الكمية', '2');
-    await fillField(d, 'الوحدة', 'قطعة');
+    if (!(await pickSelect(d, 'الوحدة', 'قطعة'))) return status('FAIL', 'unit not picked');
     await fillField(d, 'سعر الوحدة', '5');
     await dialogButton('حفظ');
     await sleep(1200);
@@ -1797,7 +1810,7 @@ async function m_procurement() {
     await clickIfExists('+ إضافة عنصر', { root: d });
     await pickSelect(d, 'المنتج', prodN).catch(() => {});
     await fillField(d, 'الكمية', '1').catch(() => {});
-    await fillField(d, 'الوحدة', 'قطعة').catch(() => {});
+    await pickSelect(d, 'الوحدة', 'قطعة').catch(() => {});
     await fillField(d, 'سعر الوحدة', '5').catch(() => {});
     await dialogButton('حفظ').catch(() => {});
     await sleep(1200);
@@ -1837,7 +1850,7 @@ async function m_production() {
     if (!(await clickIfExists('إضافة مركز عمل'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('إنشاء مركز عمل');
     await fillField(d, 'الاسم', `${TAG} مركز`);
-    await fillField(d, 'الكود', TAG);
+    await d.locator('label').filter({ hasText: 'الكود' }).first().waitFor({ state: 'visible', timeout: 4000 }).catch(() => {}); // auto-filled + locked
     await fillField(d, 'السعة', '100');
     await pickFirstSelectOption(d, 'وحدة السعة');
     await fillField(d, 'التكلفة في الساعة', '50');
@@ -1883,7 +1896,7 @@ async function m_production() {
     // bare code and silently break MRP/stock/match joins.
     if (!(await pickSelect(d, 'منتج البند', prodN))) return status('FAIL', `BOM line product not picked (${prodN})`);
     await fillField(d, 'الكمية', '1');
-    await fillField(d, 'الوحدة', 'قطعة');
+    if (!(await pickSelect(d, 'الوحدة', 'قطعة'))) return status('FAIL', 'unit not picked');
     await fillField(d, 'تكلفة الوحدة', '3');
     await fillField(d, 'نسبة الهدر', '0');
     await dialogButton('حفظ');
@@ -2187,9 +2200,8 @@ async function m_quality() {
     if (!(await clickIfExists('فحص جديد'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('فحص جودة جديد');
     await pickFirstSelectOption(d, 'نوع الفحص');
-    await fillField(d, 'كود المنتج', prodCode || prodN);
-    await fillField(d, 'اسم المنتج', prodN);
-    await fillField(d, 'اسم الفاحص', TAG);
+    if (!(await pickSelect(d, 'المنتج', prodN))) return status('FAIL', `product not picked (${prodN})`);
+    if (!(await pickFirstSelectOption(d, 'اسم الفاحص'))) return status('FAIL', 'inspector not picked');
     await fillField(d, 'الكمية المراد فحصها', '1');
     await dialogButton('إنشاء الفحص');
      await sleep(1000);
@@ -2209,11 +2221,10 @@ async function m_quality() {
     await fillField(d, 'الوصف', `${TAG} وصف`);
     await pickFirstSelectOption(d, 'الخطورة');
     await pickFirstSelectOption(d, 'المصدر');
-    await fillField(d, 'كود المنتج', prodCode || prodN);
-    await fillField(d, 'اسم المنتج', prodN);
-    await fillField(d, 'المبلِّغ', TAG);
+    if (!(await pickSelect(d, 'المنتج', prodN))) return status('FAIL', `product not picked (${prodN})`);
+    if (!(await pickFirstSelectOption(d, 'المبلِّغ'))) return status('FAIL', 'reporter not picked');
     await fillField(d, 'الكمية المتأثرة', '1');
-    await fillField(d, 'الوحدة', 'قطعة');
+    if (!(await pickSelect(d, 'الوحدة', 'قطعة'))) return status('FAIL', 'unit not picked');
     await fillField(d, 'المبلغ', TAG);
      await dialogButton('إنشاء التقرير');
      const row = await waitForRowByName(`${TAG} NCR`);
@@ -2230,9 +2241,9 @@ async function m_quality() {
     await pickFirstSelectOption(d, 'نوع الإجراء');
     await pickFirstSelectOption(d, 'المصدر');
     await fillField(d, 'السبب الجذري', `${TAG} سبب`);
-    await fillField(d, 'المسؤول', TAG);
+    if (!(await pickFirstSelectOption(d, 'المسؤول'))) return status('FAIL', 'assignee not picked');
     await fillField(d, 'وصف الإجراء', `${TAG} إجراء`);
-     await fillField(d, 'الشخص المسؤول', TAG);
+    if (!(await pickFirstSelectOption(d, 'الشخص المسؤول'))) return status('FAIL', 'responsible person not picked');
      await sleep(1200);
      await dialogButton('إنشاء الإجراء');
      const row = await page.locator('div.rounded-lg').filter({ hasText: `${TAG} CAPA` }).first().waitFor({ state: 'visible', timeout: 15000 }).catch(() => null);
@@ -2289,9 +2300,9 @@ async function m_assets() {
     await sleep(1500);
     if (!(await clickIfExists('أصل جديد'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('أصل جديد');
-    // Tag the asset explicitly: work-order completion updates the asset doc
-    // by tag, so the auto-generated tag is replaced with a TAG-scoped one.
-    await fillField(d, 'رمز الأصل', `${TAG}-AS`);
+    // Tag is auto-generated + locked: capture it for work-order linkage.
+    astTag = await readField(d, 'رمز الأصل');
+    if (!astTag) return status('FAIL', 'asset auto-tag missing');
     await fillField(d, 'الاسم', astN);
     await pickFirstSelectOption(d, 'الفئة');
     await fillField(d, 'الشركة المصنعة', TAG);
@@ -2332,12 +2343,12 @@ async function m_assets() {
     // Button + dialog are 'أمر عمل جديد' (not 'أمر صيانة جديد').
     if (!(await clickIfExists('أمر عمل جديد'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('أمر عمل جديد');
-    // Required: title + asset tag/name (free text, no existence check).
+    // Required: title + asset picker (tag/name auto-fill from the asset).
     // Type/priority default to valid values; leave them.
     const woTitle = `${TAG} أمر`;
     await fillField(d, 'العنوان', woTitle);
-    await fillField(d, 'رمز الأصل', `${TAG}-AS`);
-    await fillField(d, 'اسم الأصل', astN);
+    if (!astTag) return status('SKIP', 'no asset fixture (run assets first)');
+    if (!(await pickSelect(d, 'الأصل', astTag))) return status('FAIL', `asset not picked (${astTag})`);
     await fillField(d, 'الوصف', TAG);
     // Save button label is 'إنشاء', not 'حفظ'.
     await dialogButton('إنشاء');
@@ -2740,8 +2751,10 @@ async function m_accounting() {
     await pickSelect(d, 'العميل', cusN);
     await fillField(d, 'تاريخ الفاتورة', '2026-02-01');
     await fillField(d, 'تاريخ الاستحقاق', '2026-03-01');
-    // Default form has one line row with labeled product/qty/price inputs.
-    await fillField(d, 'المنتج', 'منتج UT' + TAG.slice(2));
+    // Default form has one line row with a product picker + qty/price inputs.
+    let cinProdOk = await pickSelect(d, 'المنتج', prodN);
+    if (!cinProdOk && prodCode) cinProdOk = await pickSelect(d, 'المنتج', prodCode);
+    if (!cinProdOk) return status('FAIL', `product not picked (${prodN}/${prodCode})`);
     await fillField(d, 'الكمية', '2');
     await fillField(d, 'السعر', '10');
     await dialogButton('حفظ');
@@ -3347,7 +3360,7 @@ async function m_negative() {
     // detached handle vanish silently (see wo.cancelFlow).
     d = page.locator('[role="dialog"][aria-modal="true"]').last();
     await fillField(d, 'الطالب', negReqMarkerB);
-    await fillField(d, 'القسم', TAG);
+    if (!(await pickSelect(d, 'القسم', 'المشتريات'))) return status('FAIL', 'department not picked');
     await fillField(d, 'الملاحظات', negReqMarkerB);
     if (!(await clickIfExists('+ إضافة عنصر', { root: d }))) return status('FAIL', 'item add missing');
     // Resolve-then-search: fall back to the server number when the name pick
@@ -3356,7 +3369,7 @@ async function m_negative() {
     if (!prodPickOk && prodCode) prodPickOk = await pickSelect(d, 'المنتج', prodCode);
     if (!prodPickOk) return status('FAIL', `product not picked (${prodN}/${prodCode})`);
     await fillField(d, 'الكمية', '1');
-    await fillField(d, 'الوحدة', 'قطعة');
+    if (!(await pickSelect(d, 'الوحدة', 'قطعة'))) return status('FAIL', 'unit not picked');
     await fillField(d, 'سعر الوحدة', '5');
     await dialogButton('حفظ');
     await sleep(1200);
@@ -3394,14 +3407,14 @@ async function m_negative() {
     // detached handle vanish silently (see wo.cancelFlow).
     d = page.locator('[role="dialog"][aria-modal="true"]').last();
     await fillField(d, 'الطالب', negReqMarkerC);
-    await fillField(d, 'القسم', TAG);
+    if (!(await pickSelect(d, 'القسم', 'المشتريات'))) return status('FAIL', 'department not picked');
     await fillField(d, 'الملاحظات', negReqMarkerC);
     if (!(await clickIfExists('+ إضافة عنصر', { root: d }))) return status('FAIL', 'item add missing');
     let prodPickOkC = await pickSelect(d, 'المنتج', prodN);
     if (!prodPickOkC && prodCode) prodPickOkC = await pickSelect(d, 'المنتج', prodCode);
     if (!prodPickOkC) return status('FAIL', `product not picked (${prodN}/${prodCode})`);
     await fillField(d, 'الكمية', '1');
-    await fillField(d, 'الوحدة', 'قطعة');
+    if (!(await pickSelect(d, 'الوحدة', 'قطعة'))) return status('FAIL', 'unit not picked');
     await fillField(d, 'سعر الوحدة', '5');
     await dialogButton('حفظ');
     await sleep(1200);
@@ -3692,8 +3705,8 @@ async function m_negative() {
     // first opens; fills into the detached handle vanish with zero signal.
     d = page.locator('[role="dialog"][aria-modal="true"]').last();
     await fillField(d, 'العنوان', negWoTitle);
-    await fillField(d, 'رمز الأصل', `${TAG}N-AS`);
-    await fillField(d, 'اسم الأصل', astN);
+    if (!astTag) return status('SKIP', 'no asset fixture (run assets first)');
+    if (!(await pickSelect(d, 'الأصل', astTag))) return status('FAIL', `asset not picked (${astTag})`);
     await fillField(d, 'الوصف', TAG);
     await dialogButton('إنشاء');
     const closed = await waitForClosed('role=dialog', 10000).catch(() => false);
@@ -3850,7 +3863,9 @@ async function m_negative() {
     if (!(await pickSelect(d, 'العميل', cusN))) return status('FAIL', `customer not picked (${cusN})`);
     await fillField(d, 'تاريخ الفاتورة', '2026-02-01');
     await fillField(d, 'تاريخ الاستحقاق', '2026-03-01');
-    await fillField(d, 'المنتج', 'منتج UT' + TAG.slice(2));
+    let cinProdOk2 = await pickSelect(d, 'المنتج', prodN);
+    if (!cinProdOk2 && prodCode) cinProdOk2 = await pickSelect(d, 'المنتج', prodCode);
+    if (!cinProdOk2) return status('FAIL', `product not picked (${prodN}/${prodCode})`);
     await fillField(d, 'الكمية', '2');
     await fillField(d, 'السعر', '10');
     await dialogButton('حفظ');
@@ -4362,7 +4377,6 @@ const flow = { p2p: {}, o2c: {}, mts: {}, quality: {}, assets: {} };
 
 async function m_flow_assets() {
   const F = flow.assets;
-  const assetTag = `${TAG}F-AS`;
   const assetName = `${TAG} أصل-تدفق`;
   const spareName = `${TAG}F-SP`;
 
@@ -4371,16 +4385,18 @@ async function m_flow_assets() {
     await sleep(1500);
     if (!(await clickIfExists('أصل جديد'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('أصل جديد');
-    await fillField(d, 'رمز الأصل', assetTag);
+    const autoTag = await readField(d, 'رمز الأصل');
+    if (!autoTag) return status('FAIL', 'asset auto-tag missing');
+    F.assetTag = autoTag;
     await fillField(d, 'الاسم', assetName);
     await pickFirstSelectOption(d, 'الفئة');
     await fillField(d, 'الشركة المصنعة', TAG);
-    await fillField(d, 'الرقم التسلسلي', assetTag);
+    await fillField(d, 'الرقم التسلسلي', autoTag);
     await fillField(d, 'تكلفة الشراء', '1000');
     await fillField(d, 'العمر الإنتاجي (سنوات)', '5');
     await dialogButton('إنشاء أصل');
     const assets = await pollRest(async () => {
-      const all = await firestoreDocsBy('assets', 'assetTag', assetTag);
+      const all = await firestoreDocsBy('assets', 'assetTag', autoTag);
       return all.length ? all : null;
     });
     if (!assets) {
@@ -4389,7 +4405,7 @@ async function m_flow_assets() {
     }
     if (!assets.length) return status('FAIL', 'asset not found server-side');
     F.assetId = assets[0].id;
-    return status('PASS', `asset ${assetTag}`);
+    return status('PASS', `asset ${autoTag}`);
   });
 
   await op('flow-assets', 'capitalize', async () => {
@@ -4430,8 +4446,8 @@ async function m_flow_assets() {
     await page.waitForTimeout(600);
     d = page.locator('[role="dialog"][aria-modal="true"]').last();
     await fillField(d, 'العنوان', woTitle);
-    await fillField(d, 'رمز الأصل', assetTag);
-    await fillField(d, 'اسم الأصل', assetName);
+    if (!F.assetTag) return status('SKIP', 'asset absent (asset.create first)');
+    if (!(await pickSelect(d, 'الأصل', F.assetTag))) return status('FAIL', `asset not picked (${F.assetTag})`);
     await fillField(d, 'الوصف', TAG);
     await dialogButton('إنشاء');
     const closed = await waitForClosed('role=dialog', 10000).catch(() => false);
@@ -4554,13 +4570,13 @@ async function m_flow_quality() {
     await page.waitForTimeout(600);
     d = page.locator('[role="dialog"][aria-modal="true"]').last();
     await fillField(d, 'الطالب', qReq);
-    await fillField(d, 'القسم', TAG);
+    if (!(await pickSelect(d, 'القسم', 'المشتريات'))) return status('FAIL', 'department not picked');
     if (!(await clickIfExists('+ إضافة عنصر', { root: d }))) return status('FAIL', 'item add missing');
     let ok = await pickSelect(d, 'المنتج', flowRM);
     if (!ok && flowRMCode) ok = await pickSelect(d, 'المنتج', flowRMCode);
     if (!ok) return status('FAIL', 'product not picked');
     await fillField(d, 'الكمية', '1');
-    await fillField(d, 'الوحدة', 'قطعة');
+    if (!(await pickSelect(d, 'الوحدة', 'قطعة'))) return status('FAIL', 'unit not picked');
     await fillField(d, 'سعر الوحدة', '5');
     await dialogButton('حفظ');
     const req = await pollRest(() => firestoreDocByField('purchase_requisitions', 'requestedBy', qReq));
@@ -4674,7 +4690,7 @@ async function m_flow_quality() {
     if (!ok && flowRMCode) ok = await pickSelect(d, 'المنتج', flowRMCode);
     if (!ok) return status('FAIL', 'product not picked');
     await fillField(d, 'الكمية', '1');
-    await fillField(d, 'الوحدة', 'قطعة');
+    if (!(await pickSelect(d, 'الوحدة', 'قطعة'))) return status('FAIL', 'unit not picked');
     await fillField(d, 'سعر الوحدة', '5');
     await dialogButton('حفظ');
     const grs = await pollRest(async () => {
@@ -4693,10 +4709,9 @@ async function m_flow_quality() {
     const d = await dialogOpen('فحص جودة جديد');
     const refPick = await pickAndVerify(d, 'مرجع الفحص', 'استلام شراء');
     if (!refPick.ok) return status('FAIL', 'reference pick failed: ' + refPick.detail);
-    if (!(await fillField(d, 'معرف المرجع', F.grId))) return status('FAIL', 'reference id fill missed');
-    await fillField(d, 'كود المنتج', flowRMCode);
-    await fillField(d, 'اسم المنتج', flowRM);
-    await fillField(d, 'اسم الفاحص', TAG);
+    if (!(await pickSelect(d, 'معرف المرجع', F.grNumber))) return status('FAIL', `GR ref not picked (${F.grNumber})`);
+    if (!(await pickSelect(d, 'المنتج', flowRM))) return status('FAIL', `product not picked (${flowRM})`);
+    if (!(await pickFirstSelectOption(d, 'اسم الفاحص'))) return status('FAIL', 'inspector not picked');
     await fillField(d, 'الكمية المراد فحصها', '1');
     await dialogButton('إنشاء الفحص');
     const found = await pollRest(async () => {
@@ -4707,8 +4722,12 @@ async function m_flow_quality() {
       const dtxt = await openDialogText();
       return status('FAIL', dtxt ? 'save blocked | ' + dtxt : 'inspection not created server-side (20s poll)');
     }
-    const row = await searchByName('بحث في الفحوصات...', flowRM);
-    if (!(await row.count())) return status('FAIL', 'inspection row not listed');
+    // Locate OUR row by server-assigned number (the page has no search box
+    // and product names repeat across runs — first-match would hit stale rows).
+    const inspNo = found[0].inspectionNumber;
+    if (!inspNo) return status('FAIL', 'inspection number unset server-side');
+    const row = await waitForRowByName(inspNo);
+    if (!(await row.count())) return status('FAIL', `inspection row missing (${inspNo})`);
     await rowAction(row, 'بدء');
     await sleep(800);
     const list = await firestoreDocsBy('quality_inspections', 'referenceId', F.grId);
@@ -4802,13 +4821,15 @@ async function m_flow_quality() {
     await goto('/inventory/lots');
     if (!(await clickIfExists('دفعة جديدة'))) return status('SKIP', 'no create permission');
     const d = await dialogOpen('إنشاء دفعة');
-    await fillField(d, 'رقم الدفعة', `${TAG}Q-LOT`);
+    const autoLot = await readField(d, 'رقم الدفعة');
+    if (!autoLot) return status('FAIL', 'lot auto-number missing');
+    F.lotNumber = autoLot;
     if (!(await pickSelect(d, 'المنتج', flowRM))) return status('FAIL', 'lot product not picked');
     if (!(await pickSelect(d, 'المستودع', whN))) return status('FAIL', 'lot warehouse not picked');
     await fillField(d, 'الكمية', '2');
     await dialogButton('حفظ');
     const lots = await pollRest(async () => {
-      const all = await firestoreDocsBy('stock_lots', 'lotNumber', `${TAG}Q-LOT`);
+      const all = await firestoreDocsBy('stock_lots', 'lotNumber', autoLot);
       return all.length ? all : null;
     });
     if (!lots) {
@@ -4829,10 +4850,10 @@ async function m_flow_quality() {
       const errs = await dialogErrors();
       return status('FAIL', `lot not created (20s poll) | STATE[${dstate}] ERRORS[${errs || 'none'}]`);
     }
-    const bad = checkDoc(lots[0], { lotNumber: `${TAG}Q-LOT` });
+    const bad = checkDoc(lots[0], { lotNumber: F.lotNumber });
     if (bad) return status('FAIL', 'wrong lot resolved: ' + bad);
     F.lotId = lots[0].id;
-    return status('PASS', 'lot created');
+    return status('PASS', `lot created (${F.lotNumber})`);
   });
 
   await op('flow-quality', 'insp.lotfail', async () => {
@@ -4842,11 +4863,11 @@ async function m_flow_quality() {
     const d = await dialogOpen('فحص جودة جديد');
     const refPick = await pickAndVerify(d, 'مرجع الفحص', 'دفعة مخزون');
     if (!refPick.ok) return status('FAIL', 'reference pick failed: ' + refPick.detail);
-    if (!(await fillField(d, 'معرف المرجع', F.lotId))) return status('FAIL', 'reference id fill missed');
-    await fillField(d, 'كود المنتج', flowRMCode);
-    await fillField(d, 'اسم المنتج', flowRM);
-    await fillField(d, 'رقم الدفعة', `${TAG}Q-LOT`);
-    await fillField(d, 'اسم الفاحص', TAG);
+    if (!F.lotNumber) return status('FAIL', 'lot number absent (lot.create first)');
+    if (!(await pickSelect(d, 'معرف المرجع', F.lotNumber))) return status('FAIL', `lot ref not picked (${F.lotNumber})`);
+    if (!(await pickSelect(d, 'المنتج', flowRM))) return status('FAIL', `product not picked (${flowRM})`);
+    await fillField(d, 'رقم الدفعة', F.lotNumber);
+    if (!(await pickFirstSelectOption(d, 'اسم الفاحص'))) return status('FAIL', 'inspector not picked');
     await fillField(d, 'الكمية المراد فحصها', '1');
     await dialogButton('إنشاء الفحص');
     await sleep(1200);
@@ -4897,7 +4918,7 @@ async function m_flow_quality() {
       return status('FAIL', 'lot not quarantined: ' + (cur && cur.status));
     }
     const ncrs = await pollRest(async () => {
-      const all = await firestoreDocsBy('ncrs', 'lotNumber', `${TAG}Q-LOT`).catch(() => []);
+      const all = await firestoreDocsBy('ncrs', 'lotNumber', F.lotNumber).catch(() => []);
       const open = all.filter((n) => n.status === 'open');
       return open.length ? open : null;
     }, { timeout: 25000 });
@@ -4944,7 +4965,7 @@ async function m_flow_quality() {
     // Uses the LOT-fail NCR (still open): drive it to corrective_action,
     // then create + complete the linked CAPA. (The GR NCR is already closed
     // by ncr.close, and closed NCRs offer no CAPA action.)
-    const lotNcrs = (await firestoreDocsBy('ncrs', 'lotNumber', `${TAG}Q-LOT`)).filter((n) => n.status === 'open');
+    const lotNcrs = (await firestoreDocsBy('ncrs', 'lotNumber', F.lotNumber || `${TAG}Q-LOT-nocreate`)).filter((n) => n.status === 'open');
     if (!lotNcrs.length) return status('SKIP', 'no open lot NCR');
     const ln = lotNcrs[0];
     await goto('/quality/ncrs');
@@ -4992,9 +5013,9 @@ async function m_flow_quality() {
     await pickFirstSelectOption(dc, 'نوع الإجراء');
     await pickFirstSelectOption(dc, 'المصدر');
     await fillField(dc, 'السبب الجذري', `${TAG} سبب`);
-    await fillField(dc, 'المسؤول', TAG);
+    if (!(await pickFirstSelectOption(dc, 'المسؤول'))) return status('FAIL', 'assignee not picked');
     await fillField(dc, 'وصف الإجراء', TAG);
-    await fillField(dc, 'الشخص المسؤول', TAG);
+    if (!(await pickFirstSelectOption(dc, 'الشخص المسؤول'))) return status('FAIL', 'responsible person not picked');
     await dialogButton('إنشاء الإجراء');
     await sleep(1500);
     const capas = await firestoreDocsBy('capas', 'ncrId', ln.id);
@@ -5035,7 +5056,7 @@ async function m_flow_mts() {
     }
     const d = await dialogOpen('إنشاء مركز عمل');
     await fillField(d, 'الاسم', `${TAG} مركز`);
-    await fillField(d, 'الكود', TAG);
+    await d.locator('label').filter({ hasText: 'الكود' }).first().waitFor({ state: 'visible', timeout: 4000 }).catch(() => {}); // auto-filled + locked
     await fillField(d, 'السعة', '100');
     await pickFirstSelectOption(d, 'وحدة السعة');
     await fillField(d, 'التكلفة في الساعة', '50');
@@ -5086,7 +5107,7 @@ async function m_flow_mts() {
     const linePick = await pickAndVerify(d, 'منتج البند', flowRM);
     if (!linePick.ok) return status('FAIL', 'BOM line product not picked: ' + linePick.detail);
     await fillField(d, 'الكمية', '2');
-    await fillField(d, 'الوحدة', 'قطعة');
+    if (!(await pickSelect(d, 'الوحدة', 'قطعة'))) return status('FAIL', 'unit not picked');
     await fillField(d, 'تكلفة الوحدة', '3');
     await fillField(d, 'نسبة الهدر', '0');
     await dialogButton('حفظ');
@@ -5647,14 +5668,14 @@ async function m_flow_p2p() {
     await page.waitForTimeout(600);
     d = page.locator('[role="dialog"][aria-modal="true"]').last();
     await fillField(d, 'الطالب', reqMarker);
-    await fillField(d, 'القسم', TAG);
+    if (!(await pickSelect(d, 'القسم', 'المشتريات'))) return status('FAIL', 'department not picked');
     await fillField(d, 'الملاحظات', reqMarker);
     if (!(await clickIfExists('+ إضافة عنصر', { root: d }))) return status('FAIL', 'item add missing');
     let ok = await pickSelect(d, 'المنتج', flowRM);
     if (!ok && flowRMCode) ok = await pickSelect(d, 'المنتج', flowRMCode);
     if (!ok) return status('FAIL', `product not picked (${flowRM}/${flowRMCode})`);
     await fillField(d, 'الكمية', '10');
-    await fillField(d, 'الوحدة', 'قطعة');
+    if (!(await pickSelect(d, 'الوحدة', 'قطعة'))) return status('FAIL', 'unit not picked');
     await fillField(d, 'سعر الوحدة', '5');
     await dialogButton('حفظ');
     const req = await pollRest(() => firestoreDocByField('purchase_requisitions', 'requestedBy', reqMarker));
@@ -5787,7 +5808,7 @@ async function m_flow_p2p() {
     if (!ok && flowRMCode) ok = await pickSelect(d, 'المنتج', flowRMCode);
     if (!ok) return status('FAIL', 'product not picked');
     await fillField(d, 'الكمية', '10');
-    await fillField(d, 'الوحدة', 'قطعة');
+    if (!(await pickSelect(d, 'الوحدة', 'قطعة'))) return status('FAIL', 'unit not picked');
     await fillField(d, 'سعر الوحدة', '5');
     await dialogButton('حفظ');
     const grs = await pollRest(async () => {
@@ -6073,7 +6094,7 @@ async function m_flow_setup() {
     const d = await dialogOpen('إضافة منتج');
     if (!(await pickSelect(d, 'الفئة', flowCat))) return status('FAIL', `category not picked (${flowCat})`);
     await fillField(d, 'الاسم', flowRM);
-    await fillField(d, 'الوحدة', 'قطعة');
+    if (!(await pickSelect(d, 'الوحدة', 'قطعة'))) return status('FAIL', 'unit not picked');
     await fillField(d, 'الباركود', `${TAG}RM`);
     await fillField(d, 'الوصف', `${TAG} خامة تدفق`);
     await dialogButton('حفظ');
@@ -6091,7 +6112,7 @@ async function m_flow_setup() {
     const d = await dialogOpen('إضافة منتج');
     if (!(await pickSelect(d, 'الفئة', flowCat))) return status('FAIL', `category not picked (${flowCat})`);
     await fillField(d, 'الاسم', flowFG);
-    await fillField(d, 'الوحدة', 'قطعة');
+    if (!(await pickSelect(d, 'الوحدة', 'قطعة'))) return status('FAIL', 'unit not picked');
     await fillField(d, 'الباركود', `${TAG}FG`);
     await fillField(d, 'الوصف', `${TAG} منتج نهائي للتدفق`);
     await dialogButton('حفظ');
@@ -6167,8 +6188,8 @@ async function m_flow_close() {
       ['products', 'name', `${TAG} خامة`],
       ['products', 'name', `${TAG} منتج-نهائي`],
       ['boms', 'name', `${TAG} BOM`],
-      ['stock_lots', 'lotNumber', `${TAG}Q-LOT`],
-      ['assets', 'assetTag', `${TAG}F-AS`],
+      ['stock_lots', 'lotNumber', flow.quality.lotNumber || `${TAG}Q-LOT-nocreate`],
+      ['assets', 'assetTag', flow.assets.assetTag || `${TAG}F-AS-nocreate`],
       ['spare_parts', 'name', `${TAG}F-SP`],
       ['maintenance_work_orders', 'title', `${TAG}F أمر`],
     ];
