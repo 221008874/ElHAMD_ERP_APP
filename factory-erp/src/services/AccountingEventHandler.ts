@@ -104,6 +104,8 @@ class AccountingEventHandler {
         return this.paymentReversal(d, settings, resolveAccount);
       case 'SALES_DELIVERY':
         return this.salesDelivery(d, settings, resolveAccount);
+      case 'SALES_RETURN':
+        return this.salesReturn(d, settings, resolveAccount);
       case 'MATERIAL_ISSUE':
         return this.materialIssue(d, settings, resolveAccount);
       case 'LABOR_ABSORPTION':
@@ -282,6 +284,31 @@ class AccountingEventHandler {
       { accountId: revId, accountCode: revAcc.code, accountName: revAcc.name, debit: 0, credit: receivablesTotal, description: `Sales Revenue from ${d.soNumber}` },
       { accountId: cogsId, accountCode: cogsAcc.code, accountName: cogsAcc.name, debit: cogsTotal, credit: 0, description: `COGS for ${d.soNumber}` },
       { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: 0, credit: cogsTotal, description: `Inventory reduction for ${d.soNumber}` },
+    ];
+  }
+
+  // ── Sales Return: Dr Revenue / Cr AR + Dr Inventory / Cr COGS (mirror of delivery) ──
+  private async salesReturn(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const arId = s.defaultReceivablesAccountId;
+    const revId = s.defaultRevenueAccountId;
+    const cogsId = s.defaultCostOfGoodsSoldAccountId;
+    const invId = s.defaultInventoryAccountId;
+    if (!arId || !revId || !cogsId || !invId) return null;
+
+    const items = d.items as Array<{ totalPrice: number; totalCost: number; productName: string }>;
+    const arAcc = await r(arId);
+    const revAcc = await r(revId);
+    const cogsAcc = await r(cogsId);
+    const invAcc = await r(invId);
+
+    const revenueTotal = items.reduce((sum, i) => sum + i.totalPrice, 0);
+    const cogsTotal = items.reduce((sum, i) => sum + i.totalCost, 0);
+    const returnNo = d.returnNumber as string;
+    return [
+      { accountId: revId, accountCode: revAcc.code, accountName: revAcc.name, debit: revenueTotal, credit: 0, description: `Sales Return ${returnNo} revenue reversal` },
+      { accountId: arId, accountCode: arAcc.code, accountName: arAcc.name, debit: 0, credit: revenueTotal, description: `Sales Return ${returnNo} - ${d.customerName}` },
+      { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: cogsTotal, credit: 0, description: `Sales Return ${returnNo} stock put-back` },
+      { accountId: cogsId, accountCode: cogsAcc.code, accountName: cogsAcc.name, debit: 0, credit: cogsTotal, description: `Sales Return ${returnNo} COGS reversal` },
     ];
   }
 

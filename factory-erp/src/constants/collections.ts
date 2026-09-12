@@ -42,6 +42,7 @@ export const COLLECTIONS = {
   QUOTATIONS: 'quotations',
   SALES_ORDERS: 'sales_orders',
   DELIVERIES: 'deliveries',
+  SALES_RETURNS: 'sales_returns',
   DOCUMENTS: 'documents',
   AUDIT_LOGS: 'audit_logs',
   NOTIFICATIONS: 'notifications',

@@ -630,6 +630,21 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ── Sales Returns ────────────────────────────────────────────────────
+
+    match /sales_returns/{retId} {
+      allow read: if hasPerm('sales:read');
+      allow create: if hasPerm('sales:write');
+
+      allow update: if hasPerm('sales:write') && (
+        validTransition('draft', 'posted')
+        ||
+        validTransition('draft', 'cancelled')
+      );
+
+      allow delete: if false;
+    }
+
     // ── Accounts (Chart of Accounts) ─────────────────────────────────────────────
 
     match /accounts/{accountId} {

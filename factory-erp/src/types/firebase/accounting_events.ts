@@ -9,6 +9,7 @@
 export type AccountingEventType =
   | 'PURCHASE_RECEIPT'
   | 'PURCHASE_RETURN'
+  | 'SALES_RETURN'
   | 'SUPPLIER_INVOICE'
   | 'PAYMENT_PAYABLE'
   | 'PAYMENT_RECEIVABLE'

@@ -37,6 +37,7 @@ export type { ProductionOrder, ProductionOrderCreate, ProductionOrderUpdate } fr
 export type { Quotation, QuotationCreate, QuotationUpdate, QuotationStatus } from './quotations';
 export type { SalesOrder, SalesOrderCreate, SalesOrderUpdate, SalesOrderBackorder } from './sales_orders';
 export type { Delivery, DeliveryCreate, DeliveryUpdate } from './deliveries';
+export type { SalesReturn, SalesReturnCreate, SalesReturnUpdate, SalesReturnStatus } from './sales_returns';
 export type { DocumentRecord, DocumentCreate } from './documents';
 export type { AuditLog } from './audit_logs';
 export type { Notification, NotificationCreate, NotificationUpdate } from './notifications';

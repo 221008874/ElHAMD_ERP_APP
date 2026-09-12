@@ -18,6 +18,7 @@ import type { Customer } from '../types/firebase/customers';
 import type { Quotation, QuotationCreate } from '../types/firebase/quotations';
 import type { SalesOrder, SalesOrderCreate, SalesOrderBackorder } from '../types/firebase/sales_orders';
 import type { Delivery, DeliveryCreate } from '../types/firebase/deliveries';
+import type { SalesReturn, SalesReturnCreate } from '../types/firebase/sales_returns';
 import type { JournalLine, JournalEntryStatus } from '../types/firebase/journal_entries';
 import type { StockLevel } from '../types/firebase/stock_levels';
 
@@ -26,6 +27,7 @@ export class SalesService {
   readonly quotations: BaseService<Quotation>;
   readonly salesOrders: BaseService<SalesOrder>;
   readonly deliveries: BaseService<Delivery>;
+  readonly salesReturns: BaseService<SalesReturn>;
   private readonly productsService: ProductsService;
 
   constructor() {
@@ -33,6 +35,7 @@ export class SalesService {
     this.quotations = new BaseService<Quotation>(COLLECTIONS.QUOTATIONS);
     this.salesOrders = new BaseService<SalesOrder>(COLLECTIONS.SALES_ORDERS);
     this.deliveries = new BaseService<Delivery>(COLLECTIONS.DELIVERIES);
+    this.salesReturns = new BaseService<SalesReturn>(COLLECTIONS.SALES_RETURNS);
     this.productsService = ProductsService.getInstance();
   }
 
@@ -682,6 +685,269 @@ export class SalesService {
           items: delivery.items,
           warehouseId: delivery.warehouseId,
         },
+      },
+    });
+  }
+
+  // ── Sales returns (goods back from customer) ────────────────────
+
+  /** Posted-return totals per product for one delivery. */
+  async getReturnedByDelivery(deliveryId: string): Promise<Map<string, number>> {
+    const snap = await getDocs(
+      query(
+        collection(db, COLLECTIONS.SALES_RETURNS),
+        where('deliveryId', '==', deliveryId),
+        where('status', '==', 'posted'),
+      ),
+    );
+    const returned = new Map<string, number>();
+    for (const d of snap.docs) {
+      for (const item of (d.data() as SalesReturn).items ?? []) {
+        returned.set(item.productId, (returned.get(item.productId) ?? 0) + item.quantity);
+      }
+    }
+    return returned;
+  }
+
+  private assertReturnWithinDelivered(
+    delivery: Delivery,
+    alreadyReturned: Map<string, number>,
+    incoming: SalesReturn['items'],
+  ): void {
+    const deliveredByProduct = new Map<string, number>();
+    for (const line of delivery.items) {
+      deliveredByProduct.set(line.productId, (deliveredByProduct.get(line.productId) ?? 0) + line.quantity);
+    }
+    for (const item of incoming) {
+      if (!item.productId || !(item.quantity > 0)) {
+        throw new Error(`Invalid return line for product ${item.productName ?? item.productId}: quantity must be positive`);
+      }
+      const deliveredQty = deliveredByProduct.get(item.productId) ?? 0;
+      if (deliveredQty <= 0) {
+        throw new Error(`Product ${item.productName ?? item.productId} was not delivered on ${delivery.deliveryNumber}`);
+      }
+      const cumulative = (alreadyReturned.get(item.productId) ?? 0) + item.quantity;
+      if (cumulative - deliveredQty > 1e-9) {
+        throw new Error(
+          `Return exceeds delivered quantity for ${item.productName ?? item.productId}: delivered ${deliveredQty}, already returned ${alreadyReturned.get(item.productId) ?? 0}, incoming ${item.quantity}`,
+        );
+      }
+    }
+  }
+
+  async createSalesReturn(data: SalesReturnCreate): Promise<SalesReturn> {
+    const delivery = await this.deliveries.getById(data.deliveryId);
+    if (!delivery) throw new Error('Delivery not found');
+    if (delivery.status !== 'completed') throw new Error('Sales returns can only be created against a completed delivery');
+    if (!data.reason?.trim()) throw new Error('A return reason is required');
+    if (!data.items || data.items.length === 0) throw new Error('Sales return must contain at least one line');
+    await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
+
+    const alreadyReturned = await this.getReturnedByDelivery(data.deliveryId);
+    this.assertReturnWithinDelivered(delivery, alreadyReturned, data.items);
+
+    const returnNumber = await documentNumberService.next('SRT');
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = doc(ctx.collectionRef(COLLECTIONS.SALES_RETURNS));
+        const docData = {
+          ...data,
+          reason: data.reason.trim(),
+          returnNumber,
+          customerId: delivery.customerId,
+          status: 'draft' as const,
+          returnedBy: ctx.userId,
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+        };
+        ctx.set(ref, docData);
+        return { id: ref.id, ...docData } as SalesReturn;
+      },
+      audit: {
+        action: 'SALES_RETURN_CREATED',
+        resource: COLLECTIONS.SALES_RETURNS,
+        resourceId: (r) => r.id,
+        metadata: { returnNumber, deliveryId: data.deliveryId },
+      },
+    });
+  }
+
+  async postSalesReturn(id: string): Promise<void> {
+    const ret = await this.salesReturns.getById(id);
+    if (!ret) throw new Error('Sales return not found');
+    if (ret.status !== 'draft') throw new Error('Only draft sales returns can be posted');
+
+    const delivery = await this.deliveries.getById(ret.deliveryId);
+    if (!delivery) throw new Error('Associated delivery not found');
+    if (delivery.status !== 'completed') throw new Error('Sales returns can only be posted against a completed delivery');
+    const customer = await this.customers.getById(delivery.customerId);
+    if (!customer) throw new Error('Customer not found');
+
+    await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
+    await AuthorizationService.requireAllPermissions([Permissions.ACCOUNTING_WRITE, Permissions.ACCOUNTING_POST]);
+
+    const alreadyReturned = await this.getReturnedByDelivery(ret.deliveryId);
+    this.assertReturnWithinDelivered(delivery, alreadyReturned, ret.items);
+
+    const preFetched = await Promise.all(
+      ret.items.map(async (item) => {
+        const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(item.productId, ret.warehouseId);
+        return { ...item, stockLevelId };
+      }),
+    );
+    const productCosts = new Map<string, number>();
+    for (const item of ret.items) {
+      const product = await this.productsService.getById(item.productId);
+      productCosts.set(item.productId, product?.costPrice ?? 0);
+    }
+
+    const settings = await accountingSettingsService.getSettings();
+    if (!settings?.autoPostEnabled) {
+      throw new Error('Auto-posting is disabled. Enable in Accounting Settings or post journal entry manually.');
+    }
+    const entryDate = new Date();
+    const entryNumber = await documentNumberService.next('JE');
+    const period = await fiscalPeriodService.requireOpenPeriod(entryDate);
+    const resolved = await accountingEventHandler.resolveEntry({
+      eventType: 'SALES_RETURN',
+      sourceDocumentId: id,
+      sourceModule: 'sales',
+      description: `Sales Return ${ret.returnNumber} - ${customer.name}`,
+      entryDate,
+      data: {
+        returnNumber: ret.returnNumber,
+        returnId: id,
+        deliveryNumber: delivery.deliveryNumber,
+        customerId: delivery.customerId,
+        customerName: customer.name,
+        items: ret.items.map((item) => ({
+          productId: item.productId,
+          productCode: item.productCode,
+          productName: item.productName,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          totalPrice: item.totalPrice,
+          unitCost: productCosts.get(item.productId) ?? 0,
+          totalCost: (productCosts.get(item.productId) ?? 0) * item.quantity,
+        })),
+      },
+    });
+    if (!resolved) {
+      throw new AccountingPostingError(
+        'Failed to post the accounting journal entry for this sales return.',
+        'autoPostDisabledOrAccountMissing',
+      );
+    }
+    const returnLines: JournalLine[] = resolved.lines.map((l, idx) => ({ ...l, id: `line-${idx + 1}` }));
+    const accountIds = [...new Set(returnLines.map((l) => l.accountId))];
+    const accounts = await Promise.all(accountIds.map((aId) => accountingService.getById(aId)));
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const retRef = ctx.docRef(COLLECTIONS.SALES_RETURNS, id);
+        const retSnap = await ctx.get(retRef);
+        if (retSnap.data()?.status !== 'draft') throw new Error('Only draft sales returns can be posted');
+
+        const delRef = ctx.docRef(COLLECTIONS.DELIVERIES, ret.deliveryId);
+        const delSnap = await ctx.get(delRef);
+        if (delSnap.data()?.status !== 'completed') {
+          throw new Error('Sales returns can only be posted against a completed delivery');
+        }
+
+        const stockReads = await Promise.all(
+          preFetched.map(async (item) => {
+            const ref = ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId);
+            const snap = await ctx.get(ref);
+            return { item, ref, data: snap.data() as StockLevel | undefined };
+          }),
+        );
+
+        await accountBalanceService.upsertBalances(period.id, returnLines, accounts, ctx);
+
+        const jeRef = doc(ctx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));
+        ctx.set(jeRef, {
+          entryNumber,
+          entryDate: Timestamp.fromDate(entryDate),
+          status: 'posted' as JournalEntryStatus,
+          sourceModule: 'sales',
+          sourceDocumentId: id,
+          sourceDocumentType: 'sales_return',
+          description: `Sales Return ${ret.returnNumber} - ${customer.name}`,
+          currency: resolved.currency,
+          lines: returnLines,
+          totalDebit: returnLines.reduce((s, l) => s + l.debit, 0),
+          totalCredit: returnLines.reduce((s, l) => s + l.credit, 0),
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+          deletedAt: undefined,
+        });
+
+        for (const { item, ref, data } of stockReads) {
+          if (!data) {
+            ctx.set(ref, {
+              productId: item.productId,
+              warehouseId: ret.warehouseId,
+              productName: item.productName,
+              productCode: item.productCode,
+              quantity: item.quantity,
+              reservedQuantity: 0,
+              availableQuantity: item.quantity,
+              quarantinedQuantity: 0,
+              blockedQuantity: 0,
+              minimumStockLevel: 0,
+            });
+          } else {
+            const newQuantity = (data.quantity ?? 0) + item.quantity;
+            const reservedNow = InventoryTransactionService.num(data.reservedQuantity);
+            const heldNow = InventoryTransactionService.num(data.quarantinedQuantity) + InventoryTransactionService.num(data.blockedQuantity);
+            ctx.update(ref, { quantity: newQuantity, availableQuantity: newQuantity - reservedNow - heldNow });
+          }
+          InventoryTransactionService.createMovement(ctx, {
+            productId: item.productId,
+            warehouseId: ret.warehouseId,
+            movementType: 'in',
+            quantity: item.quantity,
+            referenceType: 'sales_return',
+            referenceId: id,
+            notes: `Sales return ${ret.returnNumber} against delivery ${delivery.deliveryNumber}`,
+          });
+        }
+
+        ctx.update(retRef, { status: 'posted', postedAt: Timestamp.now(), postedEntryId: jeRef.id, updatedAt: serverTimestamp() });
+        ctx.addAuditEntry('SALES_RETURN_POSTED', COLLECTIONS.SALES_RETURNS, id, {
+          returnNumber: ret.returnNumber,
+          deliveryId: ret.deliveryId,
+          items: ret.items,
+        });
+      },
+      audit: {
+        action: 'SALES_RETURN_POSTED',
+        resource: COLLECTIONS.SALES_RETURNS,
+        resourceId: id,
+        metadata: { returnNumber: ret.returnNumber, deliveryId: ret.deliveryId, items: ret.items },
+      },
+    });
+  }
+
+  async cancelSalesReturn(id: string): Promise<void> {
+    const ret = await this.salesReturns.getById(id);
+    if (!ret) throw new Error('Sales return not found');
+    if (ret.status === 'posted') throw new Error('Cannot cancel a posted sales return');
+    if (ret.status === 'cancelled') throw new Error('Sales return is already cancelled');
+    await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.SALES_RETURNS, id);
+        const snap = await ctx.get(ref);
+        if (!snap.data()) throw new Error('Sales return not found');
+        ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
+      },
+      audit: {
+        action: 'SALES_RETURN_CANCELLED',
+        resource: COLLECTIONS.SALES_RETURNS,
+        resourceId: id,
+        metadata: { returnNumber: ret.returnNumber },
       },
     });
   }
