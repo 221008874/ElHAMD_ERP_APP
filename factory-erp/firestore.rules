@@ -596,8 +596,13 @@ service cloud.firestore {
         // cancel (pending or approved) — releases reserved stock if approved
         validTransition('pending', 'cancelled') || validTransition('approved', 'cancelled')
         ||
-        // pending|approved → completed (driven by delivery completion)
-        validTransition('pending', 'completed') || validTransition('approved', 'completed')
+        // approved → partially_delivered → completed (driven by delivery completion)
+        validTransition('approved', 'partially_delivered')
+        ||
+        validTransition('partially_delivered', 'partially_delivered') || validTransition('partially_delivered', 'completed')
+        ||
+        // approved|partially_delivered → completed (full delivery or short-close)
+        validTransition('approved', 'completed') || validTransition('partially_delivered', 'completed')
       );
 
       allow delete: if false;
@@ -610,7 +615,12 @@ service cloud.firestore {
       allow create: if hasPerm('sales:write');
 
       allow update: if hasPerm('sales:write') && (
-        // pending → completed
+        // pending → shipped (dispatch) → completed
+        validTransition('pending', 'shipped')
+        ||
+        validTransition('shipped', 'completed')
+        ||
+        // pending → completed (direct completion without dispatch step)
         validTransition('pending', 'completed')
         ||
         // can update pending freely

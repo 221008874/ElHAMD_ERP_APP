@@ -1,4 +1,5 @@
-import { where, Timestamp, doc, serverTimestamp } from 'firebase/firestore';
+import { where, Timestamp, doc, query, collection, getDocs, serverTimestamp } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
@@ -15,7 +16,7 @@ import { COLLECTIONS } from '../constants/collections';
 import { Permissions } from '../constants/permissions';
 import type { Customer } from '../types/firebase/customers';
 import type { Quotation, QuotationCreate } from '../types/firebase/quotations';
-import type { SalesOrder, SalesOrderCreate } from '../types/firebase/sales_orders';
+import type { SalesOrder, SalesOrderCreate, SalesOrderBackorder } from '../types/firebase/sales_orders';
 import type { Delivery, DeliveryCreate } from '../types/firebase/deliveries';
 import type { JournalLine, JournalEntryStatus } from '../types/firebase/journal_entries';
 import type { StockLevel } from '../types/firebase/stock_levels';
@@ -122,8 +123,89 @@ export class SalesService {
     });
   }
 
+  /** Delivered totals per product across COMPLETED deliveries for one order. */
+  async getDeliveredByProduct(salesOrderId: string): Promise<Map<string, number>> {
+    const snap = await getDocs(
+      query(
+        collection(db, COLLECTIONS.DELIVERIES),
+        where('salesOrderId', '==', salesOrderId),
+        where('status', '==', 'completed'),
+      ),
+    );
+    const delivered = new Map<string, number>();
+    for (const d of snap.docs) {
+      for (const item of (d.data() as Delivery).items ?? []) {
+        delivered.set(item.productId, (delivered.get(item.productId) ?? 0) + item.quantity);
+      }
+    }
+    return delivered;
+  }
+
+  /** Backorder snapshot: ordered vs delivered vs remaining per SO line. */
+  async getSalesOrderBackorder(salesOrderId: string): Promise<SalesOrderBackorder[]> {
+    const order = await this.salesOrders.getById(salesOrderId);
+    if (!order) throw new Error('Sales order not found');
+    const delivered = await this.getDeliveredByProduct(salesOrderId);
+    return order.items.map((line) => {
+      const deliveredQty = delivered.get(line.productId) ?? 0;
+      return {
+        productId: line.productId,
+        productCode: line.productCode,
+        productName: line.productName,
+        unit: line.unit,
+        orderedQty: line.quantity,
+        deliveredQty,
+        remainingQty: Math.max(0, line.quantity - deliveredQty),
+      };
+    });
+  }
+
+  /** No over-delivery: cumulative (delivered + incoming) may not exceed ordered. */
+  private assertDeliveryWithinOrdered(
+    order: SalesOrder,
+    delivered: Map<string, number>,
+    incoming: Delivery['items'],
+  ): void {
+    const orderedByProduct = new Map<string, number>();
+    for (const line of order.items) {
+      orderedByProduct.set(line.productId, (orderedByProduct.get(line.productId) ?? 0) + line.quantity);
+    }
+    for (const item of incoming) {
+      if (!item.productId || !(item.quantity > 0)) {
+        throw new Error(`Invalid delivery line for product ${item.productName ?? item.productId}: quantity must be positive`);
+      }
+      if (!orderedByProduct.has(item.productId)) {
+        throw new Error(`Product ${item.productName ?? item.productId} is not on sales order ${order.soNumber}`);
+      }
+      const orderedQty = orderedByProduct.get(item.productId) ?? 0;
+      const cumulative = (delivered.get(item.productId) ?? 0) + item.quantity;
+      if (cumulative - orderedQty > 1e-9) {
+        throw new Error(
+          `Over-delivery blocked for ${item.productName ?? item.productId}: ordered ${orderedQty}, already delivered ${delivered.get(item.productId) ?? 0}, incoming ${item.quantity}`,
+        );
+      }
+    }
+  }
+
   async createDelivery(data: DeliveryCreate): Promise<Delivery> {
     await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
+
+    if (!data.items || data.items.length === 0) {
+      throw new Error('Delivery must contain at least one line');
+    }
+    // When the sales order exists, enforce its lifecycle and remaining
+    // quantities. (Deliveries without an order keep the legacy lenient path.)
+    const order = data.salesOrderId ? await this.salesOrders.getById(data.salesOrderId) : null;
+    if (order) {
+      if (order.shortClosed) {
+        throw new Error('Sales order was short-closed; no further deliveries can be created');
+      }
+      if (order.status !== 'approved' && order.status !== 'partially_delivered') {
+        throw new Error('Deliveries can only be created against an approved sales order');
+      }
+      const delivered = await this.getDeliveredByProduct(order.id);
+      this.assertDeliveryWithinOrdered(order, delivered, data.items);
+    }
 
     const deliveryNumber = await documentNumberService.next('DEL');
     return runBusinessBatch({
@@ -138,6 +220,75 @@ export class SalesService {
         resource: COLLECTIONS.DELIVERIES,
         resourceId: (r) => r.id,
         metadata: { data },
+      },
+    });
+  }
+
+  /** Dispatch step: pending → shipped (records carrier/tracking). */
+  async shipDelivery(id: string, shipment: { carrier?: string; trackingNumber?: string } = {}): Promise<void> {
+    const delivery = await this.deliveries.getById(id);
+    if (!delivery) throw new Error('Delivery not found');
+    if (delivery.status !== 'pending') throw new Error('Only pending deliveries can be shipped');
+    await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.DELIVERIES, id);
+        const snap = await ctx.get(ref);
+        if (!snap.data()) throw new Error('Delivery not found');
+        if (snap.data()?.status !== 'pending') throw new Error('Only pending deliveries can be shipped');
+        ctx.update(ref, {
+          status: 'shipped',
+          carrier: shipment.carrier,
+          trackingNumber: shipment.trackingNumber,
+          shippedAt: Timestamp.now(),
+          updatedAt: serverTimestamp(),
+        });
+      },
+      audit: {
+        action: 'SHIPPED',
+        resource: COLLECTIONS.DELIVERIES,
+        resourceId: id,
+        metadata: { deliveryNumber: delivery.deliveryNumber, ...shipment },
+      },
+    });
+  }
+
+  /** Short-close an approved/partially-delivered order: remainders are cancelled. */
+  async shortCloseSalesOrder(id: string, reason: string): Promise<void> {
+    const order = await this.salesOrders.getById(id);
+    if (!order) throw new Error('Sales order not found');
+    if (!reason?.trim()) throw new Error('A short-close reason is required');
+    if (order.status !== 'approved' && order.status !== 'partially_delivered') {
+      throw new Error('Only approved or partially delivered sales orders can be short-closed');
+    }
+    if (order.shortClosed) throw new Error('Sales order is already short-closed');
+    await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.SALES_ORDERS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data() as SalesOrder | undefined;
+        if (!data) throw new Error('Sales order not found');
+        if (data.status !== 'approved' && data.status !== 'partially_delivered') {
+          throw new Error('Only approved or partially delivered sales orders can be short-closed');
+        }
+        if (data.shortClosed) throw new Error('Sales order is already short-closed');
+        ctx.update(ref, {
+          status: 'completed',
+          shortClosed: true,
+          shortCloseReason: reason.trim(),
+          shortClosedAt: Timestamp.now(),
+          shortClosedBy: ctx.userId,
+          updatedAt: serverTimestamp(),
+        });
+      },
+      audit: {
+        action: 'SO_SHORT_CLOSED',
+        resource: COLLECTIONS.SALES_ORDERS,
+        resourceId: id,
+        metadata: { soNumber: order.soNumber, reason: reason.trim() },
       },
     });
   }
@@ -292,7 +443,9 @@ export class SalesService {
 
     const delivery = await this.deliveries.getById(id);
     if (!delivery) throw new Error('Delivery not found');
-    if (delivery.status !== 'pending') throw new Error('Only pending deliveries can be completed');
+    if (delivery.status !== 'pending' && delivery.status !== 'shipped') {
+      throw new Error('Only pending or shipped deliveries can be completed');
+    }
 
     // Quality gate (additive): block only when an open NCR for the same
     // product was judged bad (scrap / return-to-supplier) or is critical and
@@ -396,6 +549,12 @@ export class SalesService {
     const accountIds = [...new Set(salesLines.map((l) => l.accountId))];
     const accounts = await Promise.all(accountIds.map((aId) => accountingService.getById(aId)));
 
+    // Cumulative delivered quantities (completed deliveries only, excluding
+    // this one) for the partial-vs-complete decision inside the transaction.
+    const priorDelivered = delivery.salesOrderId
+      ? await this.getDeliveredByProduct(delivery.salesOrderId)
+      : new Map<string, number>();
+
     await runBusinessTransaction({
       operation: async (ctx) => {
         // READ phase — every read happens before any write (the real SDK
@@ -404,7 +563,9 @@ export class SalesService {
         const deliverySnap = await ctx.get(deliveryRef);
         const deliveryData = deliverySnap.data();
         if (!deliveryData) throw new Error('Delivery not found');
-        if (deliveryData.status !== 'pending') throw new Error('Only pending deliveries can be completed');
+        if (deliveryData.status !== 'pending' && deliveryData.status !== 'shipped') {
+          throw new Error('Only pending or shipped deliveries can be completed');
+        }
 
         // Pre-read every affected stock level (sufficiency + current balances)
         // so the inventory phase below is writes-only.
@@ -479,8 +640,29 @@ export class SalesService {
 
         ctx.update(deliveryRef, { status: 'completed', updatedAt: serverTimestamp() });
 
-        if (soRef && soData && (soData.status === 'pending' || soData.status === 'approved')) {
-          ctx.update(soRef, { status: 'completed', updatedAt: serverTimestamp() });
+        // Partial-delivery accounting: the order is completed only when every
+        // line is fully delivered (including this delivery), else partially
+        // delivered. Orders that don't exist (legacy) or were short-closed
+        // are left alone / rejected respectively.
+        if (soRef && soData && (soData.status === 'approved' || soData.status === 'partially_delivered')) {
+          if ((soData as SalesOrder).shortClosed) {
+            throw new Error('Sales order was short-closed; this delivery can no longer be completed');
+          }
+          const orderedByProduct = new Map<string, number>();
+          for (const line of (soData as SalesOrder).items ?? []) {
+            orderedByProduct.set(line.productId, (orderedByProduct.get(line.productId) ?? 0) + line.quantity);
+          }
+          const cumulative = new Map(priorDelivered);
+          for (const item of delivery.items) {
+            cumulative.set(item.productId, (cumulative.get(item.productId) ?? 0) + item.quantity);
+          }
+          const allDelivered = [...orderedByProduct.entries()].every(
+            ([productId, orderedQty]) => (cumulative.get(productId) ?? 0) + 1e-9 >= orderedQty,
+          );
+          ctx.update(soRef, {
+            status: allDelivered ? 'completed' : 'partially_delivered',
+            updatedAt: serverTimestamp(),
+          });
         }
 
         ctx.addAuditEntry('COMPLETED', COLLECTIONS.DELIVERIES, id, {

@@ -35,7 +35,7 @@ export type { MaintenancePlan, MaintenancePlanCreate, MaintenancePlanUpdate, Mai
 export type { SparePart, SparePartCreate, SparePartUpdate, SparePartListParams, SparePartUsage } from './spare_parts';
 export type { ProductionOrder, ProductionOrderCreate, ProductionOrderUpdate } from './production_orders';
 export type { Quotation, QuotationCreate, QuotationUpdate, QuotationStatus } from './quotations';
-export type { SalesOrder, SalesOrderCreate, SalesOrderUpdate } from './sales_orders';
+export type { SalesOrder, SalesOrderCreate, SalesOrderUpdate, SalesOrderBackorder } from './sales_orders';
 export type { Delivery, DeliveryCreate, DeliveryUpdate } from './deliveries';
 export type { DocumentRecord, DocumentCreate } from './documents';
 export type { AuditLog } from './audit_logs';

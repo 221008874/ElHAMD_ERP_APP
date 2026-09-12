@@ -1,3 +1,4 @@
+import type { Timestamp } from 'firebase/firestore';
 import type { Timestamps, OrderStatus, LineItem } from './common';
 
 export interface Delivery extends Timestamps {
@@ -12,6 +13,10 @@ export interface Delivery extends Timestamps {
   deliveryAddress?: string;
   notes?: string;
   warehouseId: string;
+  /** Shipment/dispatch info (set when the delivery ships). */
+  carrier?: string;
+  trackingNumber?: string;
+  shippedAt?: Timestamp;
 }
 
 export interface DeliveryCreate {
@@ -23,6 +28,8 @@ export interface DeliveryCreate {
   deliveryAddress?: string;
   notes?: string;
   warehouseId: string;
+  carrier?: string;
+  trackingNumber?: string;
 }
 
 export interface DeliveryUpdate {
@@ -32,4 +39,6 @@ export interface DeliveryUpdate {
   recipient?: string;
   deliveryAddress?: string;
   notes?: string;
+  carrier?: string;
+  trackingNumber?: string;
 }

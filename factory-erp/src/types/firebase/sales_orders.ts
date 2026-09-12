@@ -16,6 +16,22 @@ export interface SalesOrder extends Timestamps {
   warehouseId?: string;
   deliveryDate?: Timestamp;
   notes?: string;
+  /** True when the order was closed with undelivered remainders (short-close). */
+  shortClosed?: boolean;
+  shortCloseReason?: string;
+  shortClosedAt?: Timestamp;
+  shortClosedBy?: string;
+}
+
+/** Per-line delivery snapshot: ordered vs delivered vs remaining. */
+export interface SalesOrderBackorder {
+  productId: string;
+  productCode: string;
+  productName: string;
+  unit: string;
+  orderedQty: number;
+  deliveredQty: number;
+  remainingQty: number;
 }
 
 export interface SalesOrderCreate {
