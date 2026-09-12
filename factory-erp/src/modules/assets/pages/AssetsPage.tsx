@@ -53,6 +53,8 @@ export default function AssetsPage() {
   const updateStatusMutation = useUpdateAssetStatus();
 
   const openCreate = () => {
+    // Tag from the loaded list only (see LotsPage.openCreate).
+    if (isLoading || !assets) return;
     const autoTag = nextCode((assets ?? []).map((a) => a.assetTag), { prefix: 'AST' });
     setForm({ assetTag: autoTag, name: '', description: '', category: 'equipment', serialNumber: '', manufacturer: '', model: '', criticality: '3', location: '', warehouseName: '', purchaseCost: '', usefulLifeYears: '' });
     setFormError('');
@@ -87,7 +89,7 @@ export default function AssetsPage() {
       title="سجل الأصول"
       description="إدارة معدات ومعدات المصنع"
       actions={canWrite && (
-        <button onClick={openCreate} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">أصل جديد</button>
+        <button onClick={openCreate} disabled={isLoading} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50">أصل جديد</button>
       )}
     >
       <div className="space-y-4">

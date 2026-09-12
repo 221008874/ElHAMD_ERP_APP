@@ -106,6 +106,9 @@ export default function LotsPage() {
   };
 
   const openCreate = () => {
+    // Number from the loaded list only: prefilling over a still-loading
+    // (empty) list duplicates the last code across runs.
+    if (isLoading || !listData) return;
     const autoNumber = nextCode((listData?.data ?? []).map((l) => l.lotNumber), { prefix: 'LOT' });
     setForm({ lotNumber: autoNumber, productId: '', warehouseId: '', quantity: '', expiryDate: '' });
     setFormError('');
@@ -162,7 +165,7 @@ export default function LotsPage() {
       title="إدارة الدفعات"
       description="تتبع أرقام الدفعات لتعقب المخزون"
       actions={canWrite ? (
-        <button onClick={openCreate} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+        <button onClick={openCreate} disabled={isLoading} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
           دفعة جديدة
         </button>
       ) : undefined}

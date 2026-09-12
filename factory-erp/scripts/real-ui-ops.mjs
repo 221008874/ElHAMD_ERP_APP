@@ -1557,14 +1557,16 @@ async function m_inventory() {
     const d = await dialogOpen('إنشاء دفعة');
     const autoLot = await readField(d, 'رقم الدفعة');
     if (!autoLot) return status('FAIL', 'lot auto-number missing');
+    const beforeIds = new Set((await firestoreDocsBy('stock_lots', 'lotNumber', autoLot).catch(() => [])).map((l) => l.id));
     await pickSelect(d, 'المنتج', prodN);
     await pickSelect(d, 'المستودع', whN);
     await fillField(d, 'الكمية', '2');
     await dialogButton('حفظ');
     // Search-narrow: the list is page-limited and the lotNumber range search
     // (LotService) isolates this run's lot regardless of accumulation.
-    const row = await searchByName('بحث في الدفعات...', autoLot);
-    return (await row.count()) ? status('PASS', `lot ${autoLot}`) : status('FAIL', 'row not found');
+    // Resolve by id-difference: auto-numbers can duplicate across runs.
+    const row = await pollNewDoc(() => firestoreDocsBy('stock_lots', 'lotNumber', autoLot), beforeIds);
+    return row ? status('PASS', `lot ${autoLot}`) : status('FAIL', 'row not found');
   });
 
   await op('inventory', 'serialNumbers.create', async () => {
@@ -1573,12 +1575,13 @@ async function m_inventory() {
     const d = await dialogOpen('إضافة رقم تسلسلي');
     const autoSn = await readField(d, 'الرقم التسلسلي');
     if (!autoSn) return status('FAIL', 'serial auto-number missing');
+    const beforeIds = new Set((await firestoreDocsBy('serial_numbers', 'serialNumber', autoSn).catch(() => [])).map((s) => s.id));
     await pickSelect(d, 'المنتج', prodN);
     await pickSelect(d, 'المستودع', whN);
     await dialogButton('حفظ');
     await sleep(900);
-    const row = await searchByName('بحث في الأرقام التسلسلية...', autoSn);
-    return (await row.count()) ? status('PASS', `serial ${autoSn}`) : status('FAIL', 'row not found');
+    const fresh = await pollNewDoc(() => firestoreDocsBy('serial_numbers', 'serialNumber', autoSn), beforeIds, { timeout: 15000 });
+    return fresh ? status('PASS', `serial ${autoSn}`) : status('FAIL', 'row not found');
   });
 
   await op('inventory', 'warehouseLayout.createZone', async () => {
@@ -4319,6 +4322,20 @@ async function firestoreDocsBy(collectionId, fieldPath, stringValue, limit = 25)
 // Field-equality check with tolerant numbers (0.01). Returns '' when clean,
 // else a compact mismatch string for FAIL details.
 function checkDoc(doc, expectations) {
+
+// Resolve a freshly created doc by ID-difference, NOT by code/number:
+// auto-generated codes can duplicate across runs (prefill raced an unloaded
+// list), and a number query then resolves a stale run's doc (false PASS +
+// cross-run contamination). Snapshot matching ids BEFORE the save, poll for
+// an id outside the set AFTER.
+async function pollNewDoc(listFn, knownIds, { timeout = 20000 } = {}) {
+  return pollRest(async () => {
+    const all = await listFn().catch(() => null);
+    if (!all) return null;
+    const fresh = all.filter((d) => d && d.id && !knownIds.has(d.id));
+    return fresh.length ? fresh : null;
+  }, { timeout });
+}
   if (!doc) return 'doc missing';
   const bad = [];
   for (const [k, want] of Object.entries(expectations)) {
@@ -4387,6 +4404,7 @@ async function m_flow_assets() {
     const d = await dialogOpen('أصل جديد');
     const autoTag = await readField(d, 'رمز الأصل');
     if (!autoTag) return status('FAIL', 'asset auto-tag missing');
+    const beforeIds = new Set((await firestoreDocsBy('assets', 'assetTag', autoTag).catch(() => [])).map((a) => a.id));
     F.assetTag = autoTag;
     await fillField(d, 'الاسم', assetName);
     await pickFirstSelectOption(d, 'الفئة');
@@ -4395,10 +4413,7 @@ async function m_flow_assets() {
     await fillField(d, 'تكلفة الشراء', '1000');
     await fillField(d, 'العمر الإنتاجي (سنوات)', '5');
     await dialogButton('إنشاء أصل');
-    const assets = await pollRest(async () => {
-      const all = await firestoreDocsBy('assets', 'assetTag', autoTag);
-      return all.length ? all : null;
-    });
+    const assets = await pollNewDoc(() => firestoreDocsBy('assets', 'assetTag', autoTag), beforeIds);
     if (!assets) {
       const dtxt = await openDialogText();
       return status('FAIL', dtxt ? 'save blocked | ' + dtxt : 'asset not created (20s poll)');
@@ -4823,15 +4838,15 @@ async function m_flow_quality() {
     const d = await dialogOpen('إنشاء دفعة');
     const autoLot = await readField(d, 'رقم الدفعة');
     if (!autoLot) return status('FAIL', 'lot auto-number missing');
+    // Snapshot same-number ids BEFORE save: auto-numbers can duplicate, so
+    // resolve the created doc by id-difference (see pollNewDoc).
+    const beforeIds = new Set((await firestoreDocsBy('stock_lots', 'lotNumber', autoLot).catch(() => [])).map((l) => l.id));
     F.lotNumber = autoLot;
     if (!(await pickSelect(d, 'المنتج', flowRM))) return status('FAIL', 'lot product not picked');
     if (!(await pickSelect(d, 'المستودع', whN))) return status('FAIL', 'lot warehouse not picked');
     await fillField(d, 'الكمية', '2');
     await dialogButton('حفظ');
-    const lots = await pollRest(async () => {
-      const all = await firestoreDocsBy('stock_lots', 'lotNumber', autoLot);
-      return all.length ? all : null;
-    });
+    const lots = await pollNewDoc(() => firestoreDocsBy('stock_lots', 'lotNumber', autoLot), beforeIds);
     if (!lots) {
       // Dump live dialog state: values actually held distinguish desync
       // (empty despite verified fills), validation (errors), and hangs.
@@ -4864,7 +4879,10 @@ async function m_flow_quality() {
     const refPick = await pickAndVerify(d, 'مرجع الفحص', 'دفعة مخزون');
     if (!refPick.ok) return status('FAIL', 'reference pick failed: ' + refPick.detail);
     if (!F.lotNumber) return status('FAIL', 'lot number absent (lot.create first)');
-    if (!(await pickSelect(d, 'معرف المرجع', F.lotNumber))) return status('FAIL', `lot ref not picked (${F.lotNumber})`);
+    // Match the full option label (number + product): bare numbers duplicate
+    // across runs and first-match would bind a stale run's lot.
+    const lotRefPick = await pickAndVerify(d, 'معرف المرجع', `${F.lotNumber} — ${flowRM}`);
+    if (!lotRefPick.ok) return status('FAIL', `lot ref not picked: ${lotRefPick.detail}`);
     if (!(await pickSelect(d, 'المنتج', flowRM))) return status('FAIL', `product not picked (${flowRM})`);
     await fillField(d, 'رقم الدفعة', F.lotNumber);
     if (!(await pickFirstSelectOption(d, 'اسم الفاحص'))) return status('FAIL', 'inspector not picked');

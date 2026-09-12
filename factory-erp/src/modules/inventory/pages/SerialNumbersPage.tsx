@@ -119,11 +119,12 @@ export default function SerialNumbersPage() {
       description="تتبع العناصر الفردية بالأرقام التسلسلية"
       actions={canWrite ? (
         <button onClick={() => {
+          if (isLoading || !listData) return;
           const autoSn = nextCode((listData?.data ?? []).map((s) => s.serialNumber), { prefix: 'SN' });
           setForm({ serialNumber: autoSn, productId: '', warehouseId: '', lotNumber: '' });
           setFormError('');
           setFormOpen(true);
-        }} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+        }} disabled={isLoading} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
           إضافة رقم تسلسلي
         </button>
       ) : undefined}
