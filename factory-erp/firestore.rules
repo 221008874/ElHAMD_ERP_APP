@@ -290,6 +290,14 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ── Bin balances ───────────────────────────────────────────────────
+
+    match /stock_bin_balances/{balanceId} {
+      allow read: if hasPerm('inventory:read');
+      allow create, update: if hasPerm('inventory:write');
+      allow delete: if false;
+    }
+
     // ── Purchase Returns (supplier debit memo) ─────────────────────────
 
     match /purchase_returns/{retId} {

@@ -7,6 +7,8 @@ import { InventoryTransactionService } from './InventoryTransactionService';
 import { COLLECTIONS } from '../constants/collections';
 import { Permissions } from '../constants/permissions';
 import type { StockLevel } from '../types/firebase/stock_levels';
+import type { StockBinBalance, StockBinBalanceListParams } from '../types/firebase/stock_bin_balances';
+import type { WarehouseBin } from '../types/firebase/warehouse_bins';
 import type { StockMovement, StockMovementCreate } from '../types/firebase/stock_movements';
 import type { StockTransfer, StockTransferCreate } from '../types/firebase/stock_transfers';
 import type { StockLot, StockLotCreate } from '../types/firebase/stock_lots';
@@ -50,11 +52,18 @@ export class InventoryService {
   readonly stockLevels: BaseService<StockLevel>;
   readonly stockMovements: BaseService<StockMovement>;
   readonly stockTransfers: BaseService<StockTransfer>;
+  readonly binBalances: BaseService<StockBinBalance>;
 
   constructor() {
     this.stockLevels = new BaseService<StockLevel>(COLLECTIONS.STOCK_LEVELS);
     this.stockMovements = new BaseService<StockMovement>(COLLECTIONS.STOCK_MOVEMENTS);
     this.stockTransfers = new BaseService<StockTransfer>(COLLECTIONS.STOCK_TRANSFERS);
+    this.binBalances = new BaseService<StockBinBalance>(COLLECTIONS.STOCK_BIN_BALANCES);
+  }
+
+  /** Deterministic balance id so bin writes are ctx.get-able (no queries in txn). */
+  static binBalanceId(productId: string, binId: string): string {
+    return `${productId}_${binId}`;
   }
 
   async updateStockQuantity(productId: string, warehouseId: string, delta: number, productName?: string, productCode?: string): Promise<StockLevel> {
@@ -636,6 +645,161 @@ export class InventoryService {
         resource: COLLECTIONS.STOCK_LEVELS,
         resourceId: stockLevelId,
         metadata: { productId, warehouseId, quantity, kind },
+      },
+    });
+  }
+
+  /** Bin balances filtered by product / warehouse / bin (plain query, no txn). */
+  async getBinBalances(params: StockBinBalanceListParams = {}): Promise<StockBinBalance[]> {
+    const constraints: QueryConstraint[] = [];
+    if (params.productId) constraints.push(where('productId', '==', params.productId));
+    if (params.warehouseId) constraints.push(where('warehouseId', '==', params.warehouseId));
+    if (params.binId) constraints.push(where('binId', '==', params.binId));
+    return this.binBalances.query({ constraints, orderByField: 'binId' });
+  }
+
+  private async requireReceivableBin(binId: string, warehouseId: string): Promise<WarehouseBin> {
+    const bins = new BaseService<WarehouseBin>(COLLECTIONS.WAREHOUSE_BINS);
+    const bin = await bins.getById(binId);
+    if (!bin) throw new Error('Bin not found');
+    if (bin.warehouseId !== warehouseId) throw new Error(`Bin ${bin.code} does not belong to warehouse ${warehouseId}`);
+    if (bin.isActive === false) throw new Error(`Bin ${bin.code} is inactive`);
+    if (bin.isReceivable === false) throw new Error(`Bin ${bin.code} is not receivable`);
+    return bin;
+  }
+
+  private async requirePickableBin(binId: string, warehouseId: string): Promise<WarehouseBin> {
+    const bins = new BaseService<WarehouseBin>(COLLECTIONS.WAREHOUSE_BINS);
+    const bin = await bins.getById(binId);
+    if (!bin) throw new Error('Bin not found');
+    if (bin.warehouseId !== warehouseId) throw new Error(`Bin ${bin.code} does not belong to warehouse ${warehouseId}`);
+    if (bin.isActive === false) throw new Error(`Bin ${bin.code} is inactive`);
+    if (bin.isPickable === false) throw new Error(`Bin ${bin.code} is not pickable`);
+    return bin;
+  }
+
+  /** Putaway: add quantity to a receivable bin, enforcing bin capacity. */
+  async putawayToBin(productId: string, warehouseId: string, binId: string, quantity: number): Promise<void> {
+    if (!(quantity > 0)) throw new Error('Putaway quantity must be positive');
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+    const bin = await this.requireReceivableBin(binId, warehouseId);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const binRef = ctx.docRef(COLLECTIONS.WAREHOUSE_BINS, binId);
+        const binSnap = await ctx.get(binRef);
+        const binData = binSnap.data() as WarehouseBin | undefined;
+        if (!binData) throw new Error('Bin not found');
+        const occupancy = binData.currentOccupancy ?? 0;
+        if (binData.capacity != null && occupancy + quantity - binData.capacity > 1e-9) {
+          throw new Error(`Bin ${binData.code} capacity exceeded: occupancy ${occupancy} + ${quantity} > capacity ${binData.capacity}`);
+        }
+
+        const balanceId = InventoryService.binBalanceId(productId, binId);
+        const balRef = ctx.docRef(COLLECTIONS.STOCK_BIN_BALANCES, balanceId);
+        const balSnap = await ctx.get(balRef);
+        const balData = balSnap.data() as StockBinBalance | undefined;
+        if (!balData) {
+          ctx.set(balRef, {
+            productId, warehouseId, binId, zoneId: binData.zoneId,
+            quantity,
+            createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+          });
+        } else {
+          ctx.update(balRef, { quantity: (balData.quantity ?? 0) + quantity, updatedAt: serverTimestamp() });
+        }
+        ctx.update(binRef, { currentOccupancy: occupancy + quantity, updatedAt: serverTimestamp() });
+      },
+      audit: {
+        action: 'BIN_PUTAWAY',
+        resource: COLLECTIONS.STOCK_BIN_BALANCES,
+        resourceId: InventoryService.binBalanceId(productId, binId),
+        metadata: { productId, warehouseId, binId, quantity, binCode: bin.code },
+      },
+    });
+  }
+
+  /** Pick: remove quantity from a pickable bin (never below zero). */
+  async pickFromBin(productId: string, warehouseId: string, binId: string, quantity: number): Promise<void> {
+    if (!(quantity > 0)) throw new Error('Pick quantity must be positive');
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+    const bin = await this.requirePickableBin(binId, warehouseId);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const balanceId = InventoryService.binBalanceId(productId, binId);
+        const balRef = ctx.docRef(COLLECTIONS.STOCK_BIN_BALANCES, balanceId);
+        const balSnap = await ctx.get(balRef);
+        const balData = balSnap.data() as StockBinBalance | undefined;
+        const onHand = balData?.quantity ?? 0;
+        if (onHand < quantity) {
+          throw new Error(`Insufficient bin stock in ${bin.code} for ${productId}: have ${onHand}, need ${quantity}`);
+        }
+        const binRef = ctx.docRef(COLLECTIONS.WAREHOUSE_BINS, binId);
+        const binSnap = await ctx.get(binRef);
+        const occupancy = ((binSnap.data() as WarehouseBin | undefined)?.currentOccupancy ?? 0);
+        ctx.update(balRef, { quantity: onHand - quantity, updatedAt: serverTimestamp() });
+        ctx.update(binRef, { currentOccupancy: Math.max(0, occupancy - quantity), updatedAt: serverTimestamp() });
+      },
+      audit: {
+        action: 'BIN_PICK',
+        resource: COLLECTIONS.STOCK_BIN_BALANCES,
+        resourceId: InventoryService.binBalanceId(productId, binId),
+        metadata: { productId, warehouseId, binId, quantity, binCode: bin.code },
+      },
+    });
+  }
+
+  /** Move quantity between two bins of the same warehouse atomically. */
+  async moveBetweenBins(productId: string, warehouseId: string, fromBinId: string, toBinId: string, quantity: number): Promise<void> {
+    if (!(quantity > 0)) throw new Error('Move quantity must be positive');
+    if (fromBinId === toBinId) throw new Error('Source and destination bins must differ');
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+    const [fromBin, toBin] = await Promise.all([
+      this.requirePickableBin(fromBinId, warehouseId),
+      this.requireReceivableBin(toBinId, warehouseId),
+    ]);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const fromBalRef = ctx.docRef(COLLECTIONS.STOCK_BIN_BALANCES, InventoryService.binBalanceId(productId, fromBinId));
+        const toBalRef = ctx.docRef(COLLECTIONS.STOCK_BIN_BALANCES, InventoryService.binBalanceId(productId, toBinId));
+        const fromBinRef = ctx.docRef(COLLECTIONS.WAREHOUSE_BINS, fromBinId);
+        const toBinRef = ctx.docRef(COLLECTIONS.WAREHOUSE_BINS, toBinId);
+        const [fromBalSnap, toBalSnap, fromBinSnap, toBinSnap] = await Promise.all([
+          ctx.get(fromBalRef), ctx.get(toBalRef), ctx.get(fromBinRef), ctx.get(toBinRef),
+        ]);
+        const fromQty = ((fromBalSnap.data() as StockBinBalance | undefined)?.quantity ?? 0);
+        if (fromQty < quantity) {
+          throw new Error(`Insufficient bin stock in ${fromBin.code} for ${productId}: have ${fromQty}, need ${quantity}`);
+        }
+        const toBinData = toBinSnap.data() as WarehouseBin | undefined;
+        if (!toBinData) throw new Error('Destination bin not found');
+        const toOccupancy = toBinData.currentOccupancy ?? 0;
+        if (toBinData.capacity != null && toOccupancy + quantity - toBinData.capacity > 1e-9) {
+          throw new Error(`Bin ${toBinData.code} capacity exceeded: occupancy ${toOccupancy} + ${quantity} > capacity ${toBinData.capacity}`);
+        }
+        const toQty = ((toBalSnap.data() as StockBinBalance | undefined)?.quantity ?? 0);
+        const toZoneId = toBinData.zoneId;
+        if (toQty === 0 && !(toBalSnap.data())) {
+          ctx.set(toBalRef, {
+            productId, warehouseId, binId: toBinId, zoneId: toZoneId,
+            quantity,
+            createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+          });
+        } else {
+          ctx.update(toBalRef, { quantity: toQty + quantity, updatedAt: serverTimestamp() });
+        }
+        ctx.update(fromBalRef, { quantity: fromQty - quantity, updatedAt: serverTimestamp() });
+        const fromOccupancy = ((fromBinSnap.data() as WarehouseBin | undefined)?.currentOccupancy ?? 0);
+        ctx.update(fromBinRef, { currentOccupancy: Math.max(0, fromOccupancy - quantity), updatedAt: serverTimestamp() });
+        ctx.update(toBinRef, { currentOccupancy: toOccupancy + quantity, updatedAt: serverTimestamp() });
+      },
+      audit: {
+        action: 'BIN_MOVE',
+        resource: COLLECTIONS.STOCK_BIN_BALANCES,
+        resourceId: InventoryService.binBalanceId(productId, toBinId),
+        metadata: { productId, warehouseId, fromBinId, toBinId, quantity },
       },
     });
   }

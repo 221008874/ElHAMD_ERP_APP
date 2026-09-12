@@ -7,6 +7,7 @@ export type { Customer, CustomerCreate, CustomerUpdate } from './customers';
 export type { Warehouse, WarehouseCreate, WarehouseUpdate } from './warehouses';
 export type { Location, LocationCreate, LocationUpdate } from './locations';
 export type { StockLevel, StockLevelUpdate } from './stock_levels';
+export type { StockBinBalance, StockBinBalanceListParams } from './stock_bin_balances';
 export type { StockMovement, StockMovementCreate } from './stock_movements';
 export type { StockTransfer, StockTransferCreate, StockTransferUpdate, TransferItem } from './stock_transfers';
 export type { StockLot, StockLotCreate, StockLotUpdate, StockLotListParams } from './stock_lots';

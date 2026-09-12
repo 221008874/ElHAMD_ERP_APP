@@ -8,6 +8,7 @@ export const COLLECTIONS = {
   WAREHOUSES: 'warehouses',
   LOCATIONS: 'locations',
   STOCK_LEVELS: 'stock_levels',
+  STOCK_BIN_BALANCES: 'stock_bin_balances',
   STOCK_MOVEMENTS: 'stock_movements',
   STOCK_TRANSFERS: 'stock_transfers',
   STOCK_LOTS: 'stock_lots',
