@@ -92,6 +92,8 @@ class AccountingEventHandler {
     switch (event.eventType) {
       case 'PURCHASE_RECEIPT':
         return this.purchaseReceipt(d, settings, resolveAccount);
+      case 'PURCHASE_RETURN':
+        return this.purchaseReturn(d, settings, resolveAccount);
       case 'SUPPLIER_INVOICE':
         return this.supplierInvoice(d, settings, resolveAccount);
       case 'PAYMENT_PAYABLE':
@@ -146,6 +148,33 @@ class AccountingEventHandler {
       description: `Goods Receipt ${d.grNumber} - ${d.supplierName}`,
     });
     return lines;
+  }
+
+  // ── Purchase Return (supplier debit memo): Dr Accounts Payable / Cr Inventory ──
+  private async purchaseReturn(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const invId = s.defaultInventoryAccountId;
+    const apId = s.defaultPayablesAccountId;
+    if (!invId || !apId) return null;
+
+    const items = d.items as Array<{ productName: string; quantity: number; unitCost: number; totalCost: number }>;
+    const invAcc = await r(invId);
+    const apAcc = await r(apId);
+
+    const total = items.reduce((sum, i) => sum + i.totalCost, 0);
+    const returnNo = d.returnNumber as string;
+    const supplierName = d.supplierName as string;
+    return [
+      {
+        accountId: apId, accountCode: apAcc.code, accountName: apAcc.name,
+        debit: total, credit: 0,
+        description: `Purchase Return ${returnNo} - ${supplierName}`,
+      },
+      ...items.map((item) => ({
+        accountId: invId, accountCode: invAcc.code, accountName: invAcc.name,
+        debit: 0, credit: item.totalCost,
+        description: `${returnNo} - ${item.productName} (${item.quantity} × ${item.unitCost})`,
+      })),
+    ];
   }
 
   // ── Supplier Invoice: Dr Inventory / Cr Accounts Payable ──────────

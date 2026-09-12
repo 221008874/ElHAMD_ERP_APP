@@ -515,7 +515,7 @@ describe('ProcurementService', () => {
         purchaseOrderId: po.id,
         warehouseId: 'wh-1',
         receivedBy: 'user-1',
-        items: [],
+        items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
       });
 
       expect(gr.status).toBe('draft');
@@ -733,7 +733,7 @@ describe('ProcurementService', () => {
         purchaseOrderId: po.id,
         warehouseId: 'wh-1',
         receivedBy: 'user-1',
-        items: [],
+        items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
       });
 
       await service.cancelGoodsReceipt(gr.id);

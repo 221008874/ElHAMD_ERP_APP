@@ -16,6 +16,7 @@ export type { WarehouseBin, WarehouseBinCreate, WarehouseBinUpdate, WarehouseBin
 export type { PurchaseRequisition, PurchaseRequisitionCreate, PurchaseRequisitionUpdate } from './purchase_requisitions';
 export type { PurchaseOrder, PurchaseOrderCreate, PurchaseOrderUpdate } from './purchase_orders';
 export type { GoodsReceipt, GoodsReceiptCreate, GoodsReceiptUpdate } from './goods_receipts';
+export type { PurchaseReturn, PurchaseReturnCreate, PurchaseReturnUpdate, PurchaseReturnStatus } from './purchase_returns';
 export type { Bom, BomCreate, BomUpdate } from './boms';
 export type { BomRevision, BomRevisionCreate, BomRevisionListParams } from './bom_revisions';
 export type { WorkCenter, WorkCenterCreate, WorkCenterUpdate, WorkCenterListParams, WorkCenterStatus } from './work_centers';

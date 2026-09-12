@@ -290,6 +290,23 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ── Purchase Returns (supplier debit memo) ─────────────────────────
+
+    match /purchase_returns/{retId} {
+      allow read: if hasPerm('procurement:read');
+      allow create: if hasPerm('procurement:write');
+
+      allow update: if hasPerm('procurement:write') && (
+        // draft → posted
+        validTransition('draft', 'posted')
+        ||
+        // draft → cancelled
+        validTransition('draft', 'cancelled')
+      );
+
+      allow delete: if false;
+    }
+
     // ── BOMs ─────────────────────────────────────────────────────────────────────
 
     match /boms/{bomId} {

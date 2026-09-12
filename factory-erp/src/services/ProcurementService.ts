@@ -16,8 +16,9 @@ import type { Supplier } from '../types/firebase/suppliers';
 import { COLLECTIONS } from '../constants/collections';
 import { Permissions } from '../constants/permissions';
 import type { PurchaseRequisition, PurchaseRequisitionCreate } from '../types/firebase/purchase_requisitions';
-import type { PurchaseOrder, PurchaseOrderCreate } from '../types/firebase/purchase_orders';
+import type { BackorderLine, PurchaseOrder, PurchaseOrderCreate } from '../types/firebase/purchase_orders';
 import type { GoodsReceipt, GoodsReceiptCreate } from '../types/firebase/goods_receipts';
+import type { PurchaseReturn, PurchaseReturnCreate } from '../types/firebase/purchase_returns';
 import type { JournalLine, JournalEntryStatus } from '../types/firebase/journal_entries';
 import type { StockLevel } from '../types/firebase/stock_levels';
 import type { PaginatedResult } from './BaseService';
@@ -41,12 +42,14 @@ export class ProcurementService {
   readonly requisitions: BaseService<PurchaseRequisition>;
   readonly purchaseOrders: BaseService<PurchaseOrder>;
   readonly goodsReceipts: BaseService<GoodsReceipt>;
+  readonly purchaseReturns: BaseService<PurchaseReturn>;
 
   constructor() {
     this.suppliers = new BaseService<Supplier>(COLLECTIONS.SUPPLIERS);
     this.requisitions = new BaseService<PurchaseRequisition>(COLLECTIONS.PURCHASE_REQUISITIONS);
     this.purchaseOrders = new BaseService<PurchaseOrder>(COLLECTIONS.PURCHASE_ORDERS);
     this.goodsReceipts = new BaseService<GoodsReceipt>(COLLECTIONS.GOODS_RECEIPTS);
+    this.purchaseReturns = new BaseService<PurchaseReturn>(COLLECTIONS.PURCHASE_RETURNS);
   }
 
   async getSuppliersByStatus(isActive: boolean): Promise<Supplier[]> {
@@ -482,14 +485,137 @@ export class ProcurementService {
     });
   }
 
+  /**
+   * Per-product received totals across all POSTED goods receipts for a PO.
+   * Firestore transactions cannot run queries, so callers use this outside
+   * the transaction and pass the snapshot in.
+   */
+  async getReceivedByProduct(purchaseOrderId: string): Promise<Map<string, number>> {
+    const postedGRsSnap = await getDocs(
+      query(
+        collection(db, COLLECTIONS.GOODS_RECEIPTS),
+        where('purchaseOrderId', '==', purchaseOrderId),
+        where('status', '==', 'posted'),
+      ),
+    );
+    const received = new Map<string, number>();
+    for (const snap of postedGRsSnap.docs) {
+      for (const item of (snap.data() as GoodsReceipt).items ?? []) {
+        received.set(item.productId, (received.get(item.productId) ?? 0) + item.quantity);
+      }
+    }
+    return received;
+  }
+
+  /** Backorder snapshot: ordered vs posted-received vs remaining per PO line. */
+  async getPurchaseOrderBackorder(purchaseOrderId: string): Promise<BackorderLine[]> {
+    const po = await this.purchaseOrders.getById(purchaseOrderId);
+    if (!po) throw new Error('Purchase order not found');
+    const received = await this.getReceivedByProduct(purchaseOrderId);
+    return po.items.map((line) => {
+      const receivedQty = received.get(line.productId) ?? 0;
+      return {
+        productId: line.productId,
+        productCode: line.productCode,
+        productName: line.productName,
+        unit: line.unit,
+        orderedQty: line.quantity,
+        receivedQty,
+        remainingQty: Math.max(0, line.quantity - receivedQty),
+      };
+    });
+  }
+
+  /**
+   * Enforce receipt-vs-remaining: cumulative (posted + incoming) received may
+   * not exceed ordered * (1 + tolerance). Throws on unknown product,
+   * non-positive quantity, or over-receipt beyond tolerance.
+   */
+  private assertReceiptWithinTolerance(
+    po: PurchaseOrder,
+    posted: Map<string, number>,
+    incoming: GoodsReceipt['items'],
+  ): void {
+    const tolerancePct = po.overReceiptTolerancePct ?? 0;
+    const orderedByProduct = new Map<string, number>();
+    for (const line of po.items) {
+      orderedByProduct.set(line.productId, (orderedByProduct.get(line.productId) ?? 0) + line.quantity);
+    }
+    for (const item of incoming) {
+      if (!item.productId || !(item.quantity > 0)) {
+        throw new Error(`Invalid receipt line for product ${item.productName ?? item.productId}: quantity must be positive`);
+      }
+      if (!orderedByProduct.has(item.productId)) {
+        throw new Error(`Product ${item.productName ?? item.productId} is not on purchase order ${po.poNumber}`);
+      }
+      const orderedQty = orderedByProduct.get(item.productId) ?? 0;
+      const cumulative = (posted.get(item.productId) ?? 0) + item.quantity;
+      const allowed = orderedQty * (1 + tolerancePct / 100);
+      if (cumulative - allowed > 1e-9) {
+        throw new Error(
+          `Over-receipt blocked for ${item.productName ?? item.productId}: ordered ${orderedQty}, already received ${posted.get(item.productId) ?? 0}, incoming ${item.quantity} exceeds allowed ${allowed} (tolerance ${tolerancePct}%)`,
+        );
+      }
+    }
+  }
+
+  /** Short-close a sent/partially-received PO: remaining backorders are cancelled. */
+  async shortClosePurchaseOrder(id: string, reason: string): Promise<void> {
+    const po = await this.purchaseOrders.getById(id);
+    if (!po) throw new Error('Purchase order not found');
+    if (!reason?.trim()) throw new Error('A short-close reason is required');
+    if (po.status !== 'sent' && po.status !== 'partially_received') {
+      throw new Error('Only sent or partially received purchase orders can be short-closed');
+    }
+    if (po.shortClosed) throw new Error('Purchase order is already short-closed');
+
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PURCHASE_ORDERS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data() as PurchaseOrder | undefined;
+        if (!data) throw new Error('Purchase order not found');
+        if (data.status !== 'sent' && data.status !== 'partially_received') {
+          throw new Error('Only sent or partially received purchase orders can be short-closed');
+        }
+        if ((data as PurchaseOrder).shortClosed) throw new Error('Purchase order is already short-closed');
+        ctx.update(ref, {
+          status: 'completed',
+          shortClosed: true,
+          shortCloseReason: reason.trim(),
+          shortClosedAt: Timestamp.now(),
+          shortClosedBy: ctx.userId,
+          updatedAt: serverTimestamp(),
+        });
+      },
+      audit: {
+        action: 'PO_SHORT_CLOSED',
+        resource: COLLECTIONS.PURCHASE_ORDERS,
+        resourceId: id,
+        metadata: { poNumber: po.poNumber, reason: reason.trim() },
+      },
+    });
+  }
+
   async createGoodsReceipt(data: GoodsReceiptCreate): Promise<GoodsReceipt> {
     const po = await this.purchaseOrders.getById(data.purchaseOrderId);
     if (!po) throw new Error('Purchase order not found');
     if (po.status !== 'sent' && po.status !== 'partially_received') {
       throw new Error('Goods receipt can only be created against a sent purchase order');
     }
+    if (po.shortClosed) {
+      throw new Error('Purchase order was short-closed; no further goods receipts can be created');
+    }
 
     await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
+
+    if (!data.items || data.items.length === 0) {
+      throw new Error('Goods receipt must contain at least one line');
+    }
+    const posted = await this.getReceivedByProduct(data.purchaseOrderId);
+    this.assertReceiptWithinTolerance(po, posted, data.items);
 
     const grNumber = await documentNumberService.next('GR');
     return runBusinessBatch({
@@ -570,6 +696,29 @@ export class ProcurementService {
       receivedByProduct.set(item.productId, (receivedByProduct.get(item.productId) ?? 0) + item.quantity);
     }
 
+    // Receipt-vs-remaining guard: cumulative posted (incl. this GR) must stay
+    // within ordered * (1 + tolerance). createGoodsReceipt enforces this at
+    // draft time, but GRs can be created concurrently — re-check at posting.
+    {
+      const tolerancePct = po.overReceiptTolerancePct ?? 0;
+      const orderedByProduct = new Map<string, number>();
+      for (const line of po.items) {
+        orderedByProduct.set(line.productId, (orderedByProduct.get(line.productId) ?? 0) + line.quantity);
+      }
+      for (const [productId, cumulative] of receivedByProduct) {
+        const orderedQty = orderedByProduct.get(productId) ?? 0;
+        if (orderedQty <= 0) {
+          throw new Error(`Product ${productId} is not on purchase order ${po.poNumber}`);
+        }
+        const allowed = orderedQty * (1 + tolerancePct / 100);
+        if (cumulative - allowed > 1e-9) {
+          throw new Error(
+            `Over-receipt blocked for ${productId}: ordered ${orderedQty}, cumulative received ${cumulative} exceeds allowed ${allowed} (tolerance ${tolerancePct}%)`,
+          );
+        }
+      }
+    }
+
     // Pre-fetch the entry number, resolve the posting period, and resolve the
     // journal entry OUTSIDE the transaction: documentNumberService runs its
     // own transaction and the handler reads accounts/settings
@@ -638,6 +787,9 @@ export class ProcurementService {
         if (!currentPo) throw new Error('Associated purchase order not found');
         if (currentPo.status !== 'sent' && currentPo.status !== 'partially_received') {
           throw new Error('Goods receipt can only be posted against a sent purchase order');
+        }
+        if (currentPo.shortClosed) {
+          throw new Error('Purchase order was short-closed; this goods receipt can no longer be posted');
         }
 
         const grRef = ctx.docRef(COLLECTIONS.GOODS_RECEIPTS, id);
@@ -787,6 +939,265 @@ export class ProcurementService {
         resource: COLLECTIONS.GOODS_RECEIPTS,
         resourceId: id,
         metadata: { grNumber: gr.grNumber },
+      },
+    });
+  }
+
+  /** Posted-return totals per product for one GR (returnable = received − returned). */
+  async getReturnedByProduct(goodsReceiptId: string): Promise<Map<string, number>> {
+    const returnsSnap = await getDocs(
+      query(
+        collection(db, COLLECTIONS.PURCHASE_RETURNS),
+        where('goodsReceiptId', '==', goodsReceiptId),
+        where('status', '==', 'posted'),
+      ),
+    );
+    const returned = new Map<string, number>();
+    for (const snap of returnsSnap.docs) {
+      for (const item of (snap.data() as PurchaseReturn).items ?? []) {
+        returned.set(item.productId, (returned.get(item.productId) ?? 0) + item.quantity);
+      }
+    }
+    return returned;
+  }
+
+  private assertReturnWithinReceived(
+    gr: GoodsReceipt,
+    alreadyReturned: Map<string, number>,
+    incoming: PurchaseReturn['items'],
+  ): void {
+    const receivedByProduct = new Map<string, number>();
+    for (const line of gr.items) {
+      receivedByProduct.set(line.productId, (receivedByProduct.get(line.productId) ?? 0) + line.quantity);
+    }
+    for (const item of incoming) {
+      if (!item.productId || !(item.quantity > 0)) {
+        throw new Error(`Invalid return line for product ${item.productName ?? item.productId}: quantity must be positive`);
+      }
+      const receivedQty = receivedByProduct.get(item.productId) ?? 0;
+      if (receivedQty <= 0) {
+        throw new Error(`Product ${item.productName ?? item.productId} was not received on ${gr.grNumber}`);
+      }
+      const cumulative = (alreadyReturned.get(item.productId) ?? 0) + item.quantity;
+      if (cumulative - receivedQty > 1e-9) {
+        throw new Error(
+          `Return exceeds received quantity for ${item.productName ?? item.productId}: received ${receivedQty}, already returned ${alreadyReturned.get(item.productId) ?? 0}, incoming ${item.quantity}`,
+        );
+      }
+    }
+  }
+
+  async createPurchaseReturn(data: PurchaseReturnCreate): Promise<PurchaseReturn> {
+    const po = await this.purchaseOrders.getById(data.purchaseOrderId);
+    if (!po) throw new Error('Purchase order not found');
+    const gr = await this.goodsReceipts.getById(data.goodsReceiptId);
+    if (!gr) throw new Error('Goods receipt not found');
+    if (gr.status !== 'posted') throw new Error('Purchase returns can only be created against a posted goods receipt');
+    if (gr.purchaseOrderId !== data.purchaseOrderId) {
+      throw new Error('Goods receipt does not belong to the given purchase order');
+    }
+    if (!data.reason?.trim()) throw new Error('A return reason is required');
+    if (!data.items || data.items.length === 0) throw new Error('Purchase return must contain at least one line');
+
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
+
+    const alreadyReturned = await this.getReturnedByProduct(data.goodsReceiptId);
+    this.assertReturnWithinReceived(gr, alreadyReturned, data.items);
+
+    const returnNumber = await documentNumberService.next('PRT');
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = doc(ctx.collectionRef(COLLECTIONS.PURCHASE_RETURNS));
+        const docData = {
+          ...data,
+          reason: data.reason.trim(),
+          returnNumber,
+          supplierId: po.supplierId,
+          status: 'draft' as const,
+          returnedBy: ctx.userId,
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+        };
+        ctx.set(ref, docData);
+        return { id: ref.id, ...docData } as PurchaseReturn;
+      },
+      audit: {
+        action: 'PURCHASE_RETURN_CREATED',
+        resource: COLLECTIONS.PURCHASE_RETURNS,
+        resourceId: (r) => r.id,
+        metadata: { returnNumber, goodsReceiptId: data.goodsReceiptId },
+      },
+    });
+  }
+
+  async postPurchaseReturn(id: string): Promise<void> {
+    const ret = await this.purchaseReturns.getById(id);
+    if (!ret) throw new Error('Purchase return not found');
+    if (ret.status !== 'draft') throw new Error('Only draft purchase returns can be posted');
+
+    const po = await this.purchaseOrders.getById(ret.purchaseOrderId);
+    if (!po) throw new Error('Associated purchase order not found');
+    const gr = await this.goodsReceipts.getById(ret.goodsReceiptId);
+    if (!gr) throw new Error('Associated goods receipt not found');
+    if (gr.status !== 'posted') throw new Error('Purchase returns can only be posted against a posted goods receipt');
+    const supplier = await this.suppliers.getById(po.supplierId);
+    if (!supplier) throw new Error('Supplier not found');
+
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
+    await AuthorizationService.requireAllPermissions([Permissions.ACCOUNTING_WRITE, Permissions.ACCOUNTING_POST]);
+
+    const alreadyReturned = await this.getReturnedByProduct(ret.goodsReceiptId);
+    this.assertReturnWithinReceived(gr, alreadyReturned, ret.items);
+
+    const preFetched = await Promise.all(
+      ret.items.map(async (item) => {
+        const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(item.productId, ret.warehouseId);
+        return { ...item, stockLevelId };
+      }),
+    );
+
+    const settings = await accountingSettingsService.getSettings();
+    if (!settings?.autoPostEnabled) {
+      throw new Error('Auto-posting is disabled. Enable in Accounting Settings or post journal entry manually.');
+    }
+    const entryDate = new Date();
+    const entryNumber = await documentNumberService.next('JE');
+    const period = await fiscalPeriodService.requireOpenPeriod(entryDate);
+    const resolved = await accountingEventHandler.resolveEntry({
+      eventType: 'PURCHASE_RETURN',
+      sourceDocumentId: id,
+      sourceModule: 'procurement',
+      description: `Purchase Return ${ret.returnNumber} - ${supplier.name}`,
+      entryDate,
+      data: {
+        returnNumber: ret.returnNumber,
+        returnId: id,
+        grNumber: gr.grNumber,
+        supplierId: po.supplierId,
+        supplierName: supplier.name,
+        items: ret.items.map((item) => ({
+          productId: item.productId,
+          productCode: item.productCode,
+          productName: item.productName,
+          quantity: item.quantity,
+          unitCost: item.unitPrice,
+          totalCost: item.totalPrice,
+        })),
+      },
+    });
+    if (!resolved) {
+      throw new AccountingPostingError(
+        'Failed to post the accounting journal entry for this purchase return.',
+        'autoPostDisabledOrAccountMissing',
+      );
+    }
+    const returnLines: JournalLine[] = resolved.lines.map((l, idx) => ({ ...l, id: `line-${idx + 1}` }));
+    const accountIds = [...new Set(returnLines.map((l) => l.accountId))];
+    const accounts = await Promise.all(accountIds.map((aId) => accountingService.getById(aId)));
+    const generalSettings = await settingsService.getGeneralSettings();
+    const allowNegativeStock = generalSettings?.allowNegativeStock ?? false;
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const retRef = ctx.docRef(COLLECTIONS.PURCHASE_RETURNS, id);
+        const retSnap = await ctx.get(retRef);
+        if (retSnap.data()?.status !== 'draft') throw new Error('Only draft purchase returns can be posted');
+
+        const grRef = ctx.docRef(COLLECTIONS.GOODS_RECEIPTS, ret.goodsReceiptId);
+        const grSnap = await ctx.get(grRef);
+        if (grSnap.data()?.status !== 'posted') {
+          throw new Error('Purchase returns can only be posted against a posted goods receipt');
+        }
+
+        const stockReads = await Promise.all(
+          preFetched.map(async (item) => {
+            const ref = ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId);
+            const snap = await ctx.get(ref);
+            return { item, ref, data: snap.data() as StockLevel | undefined };
+          }),
+        );
+
+        await accountBalanceService.upsertBalances(period.id, returnLines, accounts, ctx);
+
+        const jeRef = doc(ctx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));
+        ctx.set(jeRef, {
+          entryNumber,
+          entryDate: Timestamp.fromDate(entryDate),
+          status: 'posted' as JournalEntryStatus,
+          sourceModule: 'procurement',
+          sourceDocumentId: id,
+          sourceDocumentType: 'purchase_return',
+          description: `Purchase Return ${ret.returnNumber} - ${supplier.name}`,
+          currency: resolved.currency,
+          lines: returnLines,
+          totalDebit: returnLines.reduce((s, l) => s + l.debit, 0),
+          totalCredit: returnLines.reduce((s, l) => s + l.credit, 0),
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+          deletedAt: undefined,
+        });
+
+        for (const { item, ref, data } of stockReads) {
+          if (!data) {
+            throw new Error(`No stock to return for product ${item.productName ?? item.productId} in warehouse ${ret.warehouseId}`);
+          }
+          const quantityNow = data.quantity ?? 0;
+          const reservedNow = typeof data.reservedQuantity === 'number' ? data.reservedQuantity : 0;
+          const newQuantity = quantityNow - item.quantity;
+          if (!allowNegativeStock && newQuantity < 0) {
+            throw new Error(
+              `Insufficient stock to return ${item.productName ?? item.productId}: have ${quantityNow}, need ${item.quantity}`,
+            );
+          }
+          ctx.update(ref, { quantity: newQuantity, availableQuantity: newQuantity - reservedNow });
+
+          InventoryTransactionService.createMovement(ctx, {
+            productId: item.productId,
+            warehouseId: ret.warehouseId,
+            movementType: 'out',
+            quantity: item.quantity,
+            referenceType: 'purchase_return',
+            referenceId: id,
+            notes: `Purchase return ${ret.returnNumber} against GR ${gr.grNumber}`,
+          });
+        }
+
+        ctx.update(retRef, { status: 'posted', postedAt: Timestamp.now(), postedEntryId: jeRef.id, updatedAt: serverTimestamp() });
+        ctx.addAuditEntry('PURCHASE_RETURN_POSTED', COLLECTIONS.PURCHASE_RETURNS, id, {
+          returnNumber: ret.returnNumber,
+          goodsReceiptId: ret.goodsReceiptId,
+          items: ret.items,
+        });
+      },
+      audit: {
+        action: 'PURCHASE_RETURN_POSTED',
+        resource: COLLECTIONS.PURCHASE_RETURNS,
+        resourceId: id,
+        metadata: { returnNumber: ret.returnNumber, goodsReceiptId: ret.goodsReceiptId, items: ret.items },
+      },
+    });
+  }
+
+  async cancelPurchaseReturn(id: string): Promise<void> {
+    const ret = await this.purchaseReturns.getById(id);
+    if (!ret) throw new Error('Purchase return not found');
+    if (ret.status === 'posted') throw new Error('Cannot cancel a posted purchase return');
+    if (ret.status === 'cancelled') throw new Error('Purchase return is already cancelled');
+
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PURCHASE_RETURNS, id);
+        const snap = await ctx.get(ref);
+        if (!snap.data()) throw new Error('Purchase return not found');
+        ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
+      },
+      audit: {
+        action: 'PURCHASE_RETURN_CANCELLED',
+        resource: COLLECTIONS.PURCHASE_RETURNS,
+        resourceId: id,
+        metadata: { returnNumber: ret.returnNumber },
       },
     });
   }

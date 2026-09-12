@@ -17,6 +17,13 @@ export interface PurchaseOrder extends Timestamps {
   sentAt?: Timestamp;
   expectedDelivery?: Timestamp;
   notes?: string;
+  /** Allowed over-receipt percent (0 = exact). Cumulative received may reach ordered * (1 + pct/100). */
+  overReceiptTolerancePct?: number;
+  /** True when the PO was closed with remaining backorder quantities (short-close). */
+  shortClosed?: boolean;
+  shortCloseReason?: string;
+  shortClosedAt?: Timestamp;
+  shortClosedBy?: string;
 }
 
 export interface PurchaseOrderCreate {
@@ -28,6 +35,18 @@ export interface PurchaseOrderCreate {
   total: number;
   expectedDelivery?: Date;
   notes?: string;
+  overReceiptTolerancePct?: number;
+}
+
+/** Per-product backorder snapshot: ordered vs received vs remaining. */
+export interface BackorderLine {
+  productId: string;
+  productCode: string;
+  productName: string;
+  unit: string;
+  orderedQty: number;
+  receivedQty: number;
+  remainingQty: number;
 }
 
 export interface PurchaseOrderUpdate {
@@ -41,4 +60,9 @@ export interface PurchaseOrderUpdate {
   sentAt?: Timestamp;
   expectedDelivery?: Timestamp;
   notes?: string;
+  overReceiptTolerancePct?: number;
+  shortClosed?: boolean;
+  shortCloseReason?: string;
+  shortClosedAt?: Timestamp;
+  shortClosedBy?: string;
 }

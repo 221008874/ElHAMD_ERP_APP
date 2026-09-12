@@ -33,6 +33,7 @@ export const COLLECTIONS = {
   PURCHASE_REQUISITIONS: 'purchase_requisitions',
   PURCHASE_ORDERS: 'purchase_orders',
   GOODS_RECEIPTS: 'goods_receipts',
+  PURCHASE_RETURNS: 'purchase_returns',
   BOMS: 'boms',
   PRODUCTION_ORDERS: 'production_orders',
   QUOTATIONS: 'quotations',
