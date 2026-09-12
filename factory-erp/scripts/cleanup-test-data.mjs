@@ -159,6 +159,9 @@ const PREFIX_PLAN = [
   ['work_centers', 'name'], ['assets', 'assetTag'], ['spare_parts', 'name'],
   ['maintenance_work_orders', 'title'], ['quality_inspections', 'inspectorName'],
   ['ncrs', 'lotNumber'], ['mrp_planned_orders', 'productName'], ['mrp_results', 'productName'],
+  // assets by NAME too: assetTag is auto-generated (AST-xxx, untagged) while
+  // the name still carries the TAG.
+  ['assets', 'name'],
 ];
 for (const [coll, field] of PREFIX_PLAN) {
   const docs = await prefixDocs(coll, field);
@@ -180,7 +183,7 @@ for (const coll of ['ncrs', 'capas']) {
   const ours = new Map([...docs].filter(([, d]) => /^PO-\d{8}-\d{3}$/.test(sval(d, 'orderNumber') || '')));
   const before = byColl.get('mrp_planned_orders')?.size || 0;
   add('mrp_planned_orders', ours);
-  console.log(`mrp_planned_orders runner-format: ${ours.size} (new ${byColl.get('mrp_planned_orders').size - before})`);
+  console.log(`mrp_planned_orders runner-format: ${ours.size} (new ${(byColl.get('mrp_planned_orders')?.size || 0) - before})`);
 }
 
 // B. MRP System requisitions (shared requestedBy; filter by planned-order notes)
