@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useForm } from 'react-hook-form';
 import { useCreditNotes, useCreateCreditNote, usePostCreditNote, useCancelCreditNote } from '../hooks/useCreditNotes';
 import { useSuppliers } from '../hooks/usePayments';
-import { useCustomers } from '../../sales/hooks/useSales';
+import { useSalesCustomers as useCustomers } from '../../sales/hooks/useSales';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
@@ -32,8 +31,8 @@ export default function CreditNotesPage() {
   const [cancelId, setCancelId] = useState<string|null>(null);
 
   const counterpartyOptions = useMemo(() => {
-    if (direction === 'ar') return customers?.map(c => ({ value: c.id, label: `${c.code} — ${c.name}` })) ?? [];
-    return suppliers?.map(s => ({ value: s.id, label: `${s.code} — ${s.name}` })) ?? [];
+    if (direction === 'ar') return customers?.map((c: { id: string; code: string; name: string }) => ({ value: c.id, label: `${c.code} — ${c.name}` })) ?? [];
+    return suppliers?.map((s: { id: string; code: string; name: string }) => ({ value: s.id, label: `${s.code} — ${s.name}` })) ?? [];
   }, [direction, customers, suppliers]);
 
   const handleCreate = async () => {

@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { creditNoteService } from '../../../services/CreditNoteService';
-import { useAuthStore } from '../../../stores/authStore';
 
 export function useCreditNotes() {
   return useQuery({

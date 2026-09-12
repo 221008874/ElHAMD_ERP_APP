@@ -3,6 +3,7 @@ import { useAuthStore } from '../../../stores/authStore';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { useBomList, useCreateBom, useActivateBom, useArchiveBom } from '../hooks/useProduction';
 import { useProductList } from '../../../hooks/useProducts';
+import { useReferenceData } from '../../../hooks/useReferenceData';
 import { PageTemplate } from '../../../components/page/PageTemplate';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { BomForm } from '../components/BomForm';
@@ -37,6 +38,8 @@ export default function BomsPage() {
     value: p.id,
     label: `${p.name} (${p.code})`,
   }));
+  const { warehousesMap } = useReferenceData();
+  const warehouseOptions = [...warehousesMap.entries()].map(([id, name]) => ({ value: id, label: name }));
 
   const createMutation = useCreateBom();
   const activateMutation = useActivateBom();
@@ -73,6 +76,9 @@ export default function BomsPage() {
         })),
         totalCost,
         notes: data.notes,
+        plantId: data.plantId || undefined,
+        effectiveFrom: data.effectiveFrom ? new Date(data.effectiveFrom) : undefined,
+        effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : undefined,
       },
       userId: user.id,
       userEmail: user.email,
@@ -97,6 +103,24 @@ export default function BomsPage() {
   const columns = [
     columnHelper.accessor('name', { header: 'اسم القائمة', enableSorting: true }),
     columnHelper.accessor('version', { header: 'الإصدار' }),
+    columnHelper.accessor('plantId', {
+      header: 'المصنع',
+      cell: (info) => {
+        const pid = info.getValue();
+        return pid ? (warehousesMap.get(pid) ?? pid) : 'عام';
+      },
+    }),
+    columnHelper.display({
+      id: 'window',
+      header: 'النافذة الزمنية',
+      cell: (info) => {
+        const row = info.row.original;
+        const from = row.effectiveFrom ? (row.effectiveFrom as unknown as { toDate?: () => Date })?.toDate?.()?.toLocaleDateString() ?? '' : '—';
+        const to = row.effectiveTo ? (row.effectiveTo as unknown as { toDate?: () => Date })?.toDate?.()?.toLocaleDateString() ?? '' : '—';
+        if (from === '—' && to === '—') return 'دائم';
+        return `${from} → ${to}`;
+      },
+    }),
     columnHelper.accessor('status', {
       header: 'الحالة',
       cell: (info) => <StatusBadge status={info.getValue()} />,
@@ -161,6 +185,7 @@ export default function BomsPage() {
           isLoading={isMutationLoading}
           productOptions={productOptions}
           products={productsData?.data ?? []}
+          warehouseOptions={warehouseOptions}
         />
       }
       confirmations={[

@@ -89,7 +89,6 @@ export function useApplyAdvance() {
 
 export function useMarkCleared() {
   const qc = useQueryClient();
-  const actor = useActor();
   return useMutation({
     mutationFn: ({ id, clearedAt }: { id: string; clearedAt?: Date }) => paymentService.markPaymentCleared(id, clearedAt),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['payments'] }),
@@ -98,7 +97,6 @@ export function useMarkCleared() {
 
 export function useMarkBounced() {
   const qc = useQueryClient();
-  const actor = useActor();
   return useMutation({
     mutationFn: ({ id, reason }: { id: string; reason?: string }) => paymentService.markPaymentBounced(id, reason),
     onSuccess: () => {

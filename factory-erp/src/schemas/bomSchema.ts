@@ -2,8 +2,6 @@ import { z } from 'zod';
 
 const bomItemSchema = z.object({
   productId: z.string().min(1, 'المنتج مطلوب'),
-  // productCode/productName are not editable in BomForm; they are resolved from
-  // the product catalog at submit time (see BomsPage.handleCreate).
   productCode: z.string().optional(),
   productName: z.string().optional(),
   quantity: z.number({ message: 'الرجاء إدخال كمية صحيحة' }).positive('يجب أن تكون الكمية أكبر من صفر'),
@@ -17,7 +15,15 @@ export const bomFormSchema = z.object({
   name: z.string().min(1, 'اسم القائمة مطلوب'),
   version: z.string().min(1, 'الإصدار مطلوب'),
   notes: z.string().optional(),
+  plantId: z.string().optional(),
+  effectiveFrom: z.string().optional(),
+  effectiveTo: z.string().optional(),
   items: z.array(bomItemSchema).min(1, 'يجب إضافة عنصر واحد على الأقل في قائمة المواد'),
-});
+}).refine((data) => {
+  if (data.effectiveFrom && data.effectiveTo) {
+    return new Date(data.effectiveTo) > new Date(data.effectiveFrom);
+  }
+  return true;
+}, { message: 'تاريخ الانتهاء يجب أن يكون بعد تاريخ البداية', path: ['effectiveTo'] });
 
 export type BomFormData = z.infer<typeof bomFormSchema>;

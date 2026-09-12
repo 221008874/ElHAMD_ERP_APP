@@ -12,9 +12,10 @@ interface BomFormProps {
   isLoading?: boolean;
   productOptions: { value: string; label: string }[];
   products: Product[];
+  warehouseOptions?: { value: string; label: string }[];
 }
 
-export function BomForm({ defaultValues, onSave, isLoading, productOptions, products }: BomFormProps) {
+export function BomForm({ defaultValues, onSave, isLoading, productOptions, products, warehouseOptions = [] }: BomFormProps) {
   const { register, handleSubmit, control, watch, setValue, formState: { errors } } = useForm<BomFormData>({
     resolver: zodResolver(bomFormSchema),
     defaultValues: {
@@ -22,6 +23,9 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
       name: '',
       version: '1.0',
       notes: '',
+      plantId: '',
+      effectiveFrom: '',
+      effectiveTo: '',
       items: [],
       ...defaultValues,
     },
@@ -34,9 +38,6 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
     append({ productId: '', productCode: '', productName: '', quantity: 1, unit: 'قطعة', unitCost: 0 });
   };
 
-  // Line product picker (doc id, not free-text code): keeps productId/code/
-  // name consistent so MRP, stock joins, and 3-way match all resolve. Free
-  // text codes used to land in productId, silently breaking every join.
   const handleProductSelect = (index: number, productId: string) => {
     const product = products.find((p) => p.id === productId);
     if (product) {
@@ -66,6 +67,26 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
         error={errors.version?.message}
         {...register('version')}
       />
+      <div className="grid gap-4 sm:grid-cols-3">
+        <SelectField
+          label="المصنع / المستودع (اختياري)"
+          options={[{ value: '', label: 'عام — كل المصانع' }, ...warehouseOptions]}
+          error={errors.plantId?.message}
+          {...register('plantId')}
+        />
+        <TextField
+          label="ساري من"
+          type="date"
+          error={errors.effectiveFrom?.message}
+          {...register('effectiveFrom')}
+        />
+        <TextField
+          label="ساري حتى"
+          type="date"
+          error={errors.effectiveTo?.message}
+          {...register('effectiveTo')}
+        />
+      </div>
       <TextAreaField
         label="ملاحظات"
         error={errors.notes?.message}

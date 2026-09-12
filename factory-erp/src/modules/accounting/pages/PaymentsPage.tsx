@@ -124,10 +124,8 @@ export default function PaymentsPage() {
   const advancePayment = advancePaymentId ? payments?.find(p => p.id === advancePaymentId) : undefined;
   const advanceInvoiceOptions = useMemo(() => {
     if (!advancePayment) return [];
-    const dir = advancePayment.direction;
     const list = (outstandingInvoices ?? []).filter(o => o.counterpartyId === advancePayment.counterpartyId);
-    // Also need to handle direction mismatch: if advance is payable, invoices are payable etc. Our outstandingInvoices is based on form direction, not advance direction.
-    // For simplicity, show all outstanding for that counterparty regardless of direction filter by querying both? We'll just use the same list and filter by counterparty.
+    // Outstanding list follows the form direction filter; counterparty match keeps it scoped.
     return list.map(o => ({
       value: o.id,
       label: `${o.invoiceNumber} — المتبقي ${o.balance.toLocaleString()} ${o.currency}`,
