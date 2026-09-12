@@ -1,9 +1,13 @@
+import { where } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
+import { BaseService } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
 import type { Warehouse } from '../types/firebase/warehouses';
+import type { StockLevel } from '../types/firebase/stock_levels';
 
 export class WarehousesService extends BaseEntityService<Warehouse> {
   private static instance: WarehousesService;
+  private stockLevels = new BaseService<StockLevel>(COLLECTIONS.STOCK_LEVELS);
 
   private constructor() {
     super(COLLECTIONS.WAREHOUSES);
@@ -14,6 +18,25 @@ export class WarehousesService extends BaseEntityService<Warehouse> {
       WarehousesService.instance = new WarehousesService();
     }
     return WarehousesService.instance;
+  }
+
+  override async softDeleteWithAudit(id: string, userId: string, userEmail: string): Promise<void> {
+    const warehouse = await this.getById(id);
+    if (!warehouse) throw new Error('المستودع غير موجود');
+    const levels = await this.stockLevels.query({ constraints: [where('warehouseId', '==', id)], limitCount: 1 });
+    if (levels.length > 0) {
+      throw new Error(`لا يمكن حذف المستودع "${warehouse.name}" لأنه يحتوي على أرصدة مخزنية`);
+    }
+    const transfers = new BaseService(COLLECTIONS.STOCK_TRANSFERS) as BaseService<{ status: string }>;
+    const openTransfers = await transfers.query({ constraints: [where('status', 'in', ['draft', 'approved'])], limitCount: 10 });
+    // Filter client-side for this warehouse ( Firestore cannot OR across two fields )
+    const hasOpen = (openTransfers as unknown as Array<{ sourceWarehouseId: string; destinationWarehouseId: string }>).some(
+      (t) => t.sourceWarehouseId === id || t.destinationWarehouseId === id,
+    );
+    if (hasOpen) {
+      throw new Error(`لا يمكن حذف المستودع "${warehouse.name}" لأنه مرتبط بتحويلات مخزنية مفتوحة`);
+    }
+    await super.softDeleteWithAudit(id, userId, userEmail);
   }
 }
 

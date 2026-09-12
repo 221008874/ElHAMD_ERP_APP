@@ -7,6 +7,9 @@ import { BaseService } from './BaseService';
 import type { StockLevel } from '../types/firebase/stock_levels';
 import type { Bom } from '../types/firebase/boms';
 import type { SerialNumber } from '../types/firebase/serial_numbers';
+import type { SalesOrder } from '../types/firebase/sales_orders';
+import type { PurchaseOrder } from '../types/firebase/purchase_orders';
+import type { ProductionOrder } from '../types/firebase/production_orders';
 
 export class ProductsService extends BaseEntityService<Product> {
   private static instance: ProductsService;
@@ -96,6 +99,32 @@ export class ProductsService extends BaseEntityService<Product> {
     });
     if (boms.length > 0) {
       throw new Error(`لا يمكن حذف المنتج "${product.code} - ${product.name}" لأنه مرتبط بقوائم مكونات`);
+    }
+
+    // Open transactional references — versioning/effective dates matter, so
+    // changing master data must not strand open documents.
+    const salesOrders = new BaseService<SalesOrder>(COLLECTIONS.SALES_ORDERS);
+    const openSales = await salesOrders.query({
+      constraints: [where('status', 'in', ['pending', 'approved', 'partially_delivered'])],
+    });
+    if (openSales.some((o) => o.items?.some((i) => i.productId === id))) {
+      throw new Error(`لا يمكن حذف المنتج "${product.code} - ${product.name}" لأنه مرتبط بطلبات مبيعات مفتوحة`);
+    }
+
+    const purchaseOrders = new BaseService<PurchaseOrder>(COLLECTIONS.PURCHASE_ORDERS);
+    const openPos = await purchaseOrders.query({
+      constraints: [where('status', 'in', ['draft', 'approved', 'sent', 'partially_received'])],
+    });
+    if (openPos.some((o) => o.items?.some((i) => i.productId === id))) {
+      throw new Error(`لا يمكن حذف المنتج "${product.code} - ${product.name}" لأنه مرتبط بأوامر شراء مفتوحة`);
+    }
+
+    const productionOrders = new BaseService<ProductionOrder>(COLLECTIONS.PRODUCTION_ORDERS);
+    const openProd = await productionOrders.query({
+      constraints: [where('status', 'in', ['pending', 'approved', 'in_progress'])],
+    });
+    if (openProd.some((o) => o.productId === id || o.items?.some?.((i: { productId: string }) => i.productId === id))) {
+      throw new Error(`لا يمكن حذف المنتج "${product.code} - ${product.name}" لأنه مرتبط بأوامر إنتاج مفتوحة`);
     }
 
     await super.softDeleteWithAudit(id, userId, userEmail);

@@ -68,12 +68,20 @@ export class ProductionService {
 
   async createBom(data: BomCreate): Promise<Bom> {
     await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+    if (data.effectiveFrom && data.effectiveTo && data.effectiveTo.getTime() <= data.effectiveFrom.getTime()) {
+      throw new Error('BOM effectiveTo must be after effectiveFrom');
+    }
 
     return runBusinessBatch({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.BOMS));
-        const docData = { ...data, status: 'draft' as const };
-        ctx.set(ref, docData);
+        const docData = {
+          ...data,
+          effectiveFrom: data.effectiveFrom ? Timestamp.fromDate(data.effectiveFrom) : undefined,
+          effectiveTo: data.effectiveTo ? Timestamp.fromDate(data.effectiveTo) : undefined,
+          status: 'draft' as const,
+        };
+        ctx.set(ref, docData as Record<string, unknown>);
         return { id: ref.id, ...docData } as Bom;
       },
       audit: {
@@ -83,6 +91,15 @@ export class ProductionService {
         metadata: { data },
       },
     });
+  }
+
+  /** Check if two effective windows overlap. Null means open-ended. */
+  private bomWindowsOverlap(a: Bom, b: Bom): boolean {
+    const aFrom = a.effectiveFrom ? (a.effectiveFrom as unknown as { toDate?: () => Date })?.toDate?.()?.getTime() ?? (a.effectiveFrom as unknown as Date)?.getTime?.() ?? -Infinity : -Infinity;
+    const aTo = a.effectiveTo ? (a.effectiveTo as unknown as { toDate?: () => Date })?.toDate?.()?.getTime() ?? (a.effectiveTo as unknown as Date)?.getTime?.() ?? Infinity : Infinity;
+    const bFrom = b.effectiveFrom ? (b.effectiveFrom as unknown as { toDate?: () => Date })?.toDate?.()?.getTime() ?? (b.effectiveFrom as unknown as Date)?.getTime?.() ?? -Infinity : -Infinity;
+    const bTo = b.effectiveTo ? (b.effectiveTo as unknown as { toDate?: () => Date })?.toDate?.()?.getTime() ?? (b.effectiveTo as unknown as Date)?.getTime?.() ?? Infinity : Infinity;
+    return aFrom <= bTo && bFrom <= aTo;
   }
 
   async createProductionOrder(data: ProductionOrderCreate): Promise<ProductionOrder> {
@@ -522,16 +539,23 @@ export class ProductionService {
         if (!data) throw new Error('BOM not found');
         if (data.status !== 'draft') throw new Error('Only draft BOMs can be activated');
 
-        const existingActive = await this.boms.query({
+        const existingActives = await this.boms.query({
           constraints: [
             where('productId', '==', data.productId),
             where('status', '==', 'active'),
           ],
-          limitCount: 1,
         });
-        if (existingActive.length > 0) {
+        const candidate = snap.data() as Bom;
+        const conflict = existingActives.find((eb) => {
+          // Different plant scope never conflicts
+          const plantA = (candidate.plantId ?? null);
+          const plantB = ((eb as Bom).plantId ?? null);
+          if (plantA !== plantB) return false;
+          return this.bomWindowsOverlap(candidate, eb as Bom);
+        });
+        if (conflict) {
           throw new Error(
-            `Product already has an active BOM (${existingActive[0]!.name} v${existingActive[0]!.version}). Archive it first.`,
+            `Product already has an active BOM for this plant/window (${conflict.name} v${conflict.version}). Archive it first or use a non-overlapping effective window/plant.`,
           );
         }
 
@@ -544,6 +568,29 @@ export class ProductionService {
         metadata: { previousStatus: bom.status, newStatus: 'active' },
       },
     });
+  }
+
+  /** Resolve the single effective BOM for a product+plant at a given date. Null if none or ambiguous. */
+  async getEffectiveBom(productId: string, plantId?: string | null, asOf: Date = new Date()): Promise<Bom | null> {
+    const actives = await this.boms.query({
+      constraints: [where('productId', '==', productId), where('status', '==', 'active')],
+    });
+    const asOfTime = asOf.getTime();
+    const candidates = (actives as Bom[]).filter((b) => {
+      if ((b.plantId ?? null) !== (plantId ?? null)) return false;
+      const from = b.effectiveFrom ? (b.effectiveFrom as unknown as { toDate?: () => Date })?.toDate?.()?.getTime() ?? (b.effectiveFrom as unknown as Date)?.getTime?.() ?? -Infinity : -Infinity;
+      const to = b.effectiveTo ? (b.effectiveTo as unknown as { toDate?: () => Date })?.toDate?.()?.getTime() ?? (b.effectiveTo as unknown as Date)?.getTime?.() ?? Infinity : Infinity;
+      return from <= asOfTime && asOfTime <= to;
+    });
+    if (candidates.length === 0) return null;
+    if (candidates.length === 1) return candidates[0]!;
+    // Prefer the most recent effectiveFrom when multiple overlap (should not happen due to activation guard)
+    candidates.sort((a, b) => {
+      const aFrom = a.effectiveFrom ? (a.effectiveFrom as unknown as { toDate?: () => Date })?.toDate?.()?.getTime() ?? 0 : 0;
+      const bFrom = b.effectiveFrom ? (b.effectiveFrom as unknown as { toDate?: () => Date })?.toDate?.()?.getTime() ?? 0 : 0;
+      return bFrom - aFrom;
+    });
+    return candidates[0]!;
   }
 
   async archiveBom(id: string): Promise<void> {
