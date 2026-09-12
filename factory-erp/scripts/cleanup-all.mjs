@@ -18,6 +18,11 @@ const EXEC = process.argv.includes('--execute');
 
 const OWNER_UID = 'CRfdtRcyikTOpC9hYPjT37qjejj1';
 const OWNER_EMAIL = 'ElhamdOwner@gmail.com';
+// The approver's Firebase Auth account survives a Firestore wipe, so its doc
+// must survive too — otherwise /api/users/create collides on re-bootstrap
+// and the runner's second actor breaks. The runner recreates it if absent,
+// but preserving it is cheaper and safer.
+const APPROVER_UID = 'WETCryBprOdcKUdrV6kr58pACbQ2';
 
 const sa = JSON.parse(fs.readFileSync(path.join(__dirname, 'service-account.json'), 'utf8'));
 async function saToken() {
@@ -84,11 +89,11 @@ for (const coll of WIPE_COLLS) {
   byColl.set(coll, docs);
   console.log(`${coll}: ${docs.size}`);
 }
-// users: everything except the owner
+// users: everything except the owner + approver (Auth accounts persist)
 {
   const users = await listAll('users');
   const victims = new Map([...users].filter(([id, d]) =>
-    id !== OWNER_UID && d.fields?.email?.stringValue !== OWNER_EMAIL));
+    id !== OWNER_UID && id !== APPROVER_UID && d.fields?.email?.stringValue !== OWNER_EMAIL));
   const kept = [...users.keys()].filter((id) => !victims.has(id));
   byColl.set('users', victims);
   console.log(`users: ${victims.size} to delete, kept [${kept.join(', ')}]`);
