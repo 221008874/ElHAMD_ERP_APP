@@ -1,6 +1,6 @@
 import { useState, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { useSalesOrders, useSalesDeliveries, useConfirmSalesOrder, useCancelSalesOrder, useCreateDelivery } from '../hooks/useSales';
+import { useSalesOrders, useSalesDeliveries, useConfirmSalesOrder, useCancelSalesOrder, useCreateDelivery, useShortCloseSalesOrder } from '../hooks/useSales';
 import { useReferenceData } from '../../../hooks/useReferenceData';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
@@ -20,6 +20,7 @@ export default function SalesOrdersPage() {
   const confirmSalesOrder = useConfirmSalesOrder();
   const cancelSalesOrder = useCancelSalesOrder();
   const createDelivery = useCreateDelivery();
+  const shortCloseOrder = useShortCloseSalesOrder();
   const canApprove = hasPermission('sales:approve');
   const canWrite = hasPermission('sales:write');
   const { customerName, warehousesMap } = useReferenceData();
@@ -32,6 +33,9 @@ export default function SalesOrdersPage() {
   const [deliveryWarehouseId, setDeliveryWarehouseId] = useState('');
   const [deliveryRecipient, setDeliveryRecipient] = useState('');
   const [deliveryNotes, setDeliveryNotes] = useState('');
+  const [deliveryQuantities, setDeliveryQuantities] = useState<Record<string, number>>({});
+  const [shortCloseTarget, setShortCloseTarget] = useState<SalesOrder | null>(null);
+  const [shortCloseReason, setShortCloseReason] = useState('');
 
   const handleSearch = useCallback((value: string) => setSearch(value), []);
 
@@ -43,13 +47,28 @@ export default function SalesOrdersPage() {
     return m;
   }, [deliveries]);
 
+  const openCreateDelivery = (o: SalesOrder) => {
+    setCreateDeliveryTarget(o);
+    setDeliveryWarehouseId(o.warehouseId ?? '');
+    const q: Record<string, number> = {};
+    for (const it of o.items) q[it.productId] = it.quantity;
+    setDeliveryQuantities(q);
+  };
+
   const handleCreateDelivery = async () => {
     if (!createDeliveryTarget || !user) return;
+    const items = createDeliveryTarget.items
+      .map((it) => ({ ...it, quantity: deliveryQuantities[it.productId] ?? it.quantity, totalPrice: (deliveryQuantities[it.productId] ?? it.quantity) * it.unitPrice }))
+      .filter((it) => it.quantity > 0);
+    if (items.length === 0) {
+      toast({ type: 'error', title: 'خطأ', description: 'يجب تحديد كمية موجبة لسطر واحد على الأقل.' });
+      return;
+    }
     try {
       await createDelivery.mutateAsync({
         salesOrderId: createDeliveryTarget.id,
         customerId: createDeliveryTarget.customerId,
-        items: createDeliveryTarget.items,
+        items,
         deliveredBy: user.id,
         recipient: deliveryRecipient || undefined,
         warehouseId: deliveryWarehouseId || createDeliveryTarget.warehouseId || '',
@@ -60,8 +79,21 @@ export default function SalesOrdersPage() {
       setDeliveryWarehouseId('');
       setDeliveryRecipient('');
       setDeliveryNotes('');
+      setDeliveryQuantities({});
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء التوصيل.' });
+    }
+  };
+
+  const handleShortClose = async () => {
+    if (!shortCloseTarget || !shortCloseReason.trim()) return;
+    try {
+      await shortCloseOrder.mutateAsync({ id: shortCloseTarget.id, reason: shortCloseReason.trim() });
+      toast({ type: 'success', title: 'تم الإغلاق المختصر', description: `تم إغلاق الطلب ${shortCloseTarget.soNumber} مع إلغاء المتبقي.` });
+      setShortCloseTarget(null);
+      setShortCloseReason('');
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الإغلاق المختصر.' });
     }
   };
 
@@ -101,12 +133,12 @@ export default function SalesOrdersPage() {
     }
   }, [cancelTarget, cancelSalesOrder, toast]);
 
-  const mutationLoading = confirmSalesOrder.isPending || cancelSalesOrder.isPending || createDelivery.isPending;
+  const mutationLoading = confirmSalesOrder.isPending || cancelSalesOrder.isPending || createDelivery.isPending || shortCloseOrder.isPending;
 
   return (
     <EntityPageLayout
       title="أوامر البيع"
-      description="إدارة ومتابعة أوامر البيع"
+      description="إدارة ومتابعة أوامر البيع — يدعم التسليم الجزئي والإغلاق المختصر والشحن"
       actions={
         orders && orders.length > 0 ? (
           <button
@@ -160,7 +192,10 @@ export default function SalesOrdersPage() {
             <tbody>
               {filteredOrders.map((o) => (
                 <tr key={o.id} className="border-b hover:bg-muted/30">
-                  <td className="px-4 py-2 font-medium">{o.soNumber}</td>
+                  <td className="px-4 py-2 font-medium">
+                    {o.soNumber}
+                    {o.shortClosed && <span className="ms-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800">مغلق مختصراً</span>}
+                  </td>
                   <td className="px-4 py-2">{customerName(o.customerId)}</td>
                   <td className="px-4 py-2">
                     {o.quotationId ? (
@@ -178,10 +213,10 @@ export default function SalesOrdersPage() {
                       <span className="text-xs text-muted-foreground">-</span>
                     )}
                   </td>
-                  <td className="px-4 py-2">{fmtCurrency(o.total)}</td>
+                  <td className="px-4 py-2">{fmtCurrency(o.total)} {o.discountTotal ? <span className="text-xs text-muted-foreground">خصم {fmtCurrency(o.discountTotal)}</span> : null}</td>
                   <td className="px-4 py-2"><StatusBadge status={o.status} /></td>
                   <td className="px-4 py-2">
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
                       {canApprove && o.status === 'pending' && (
                         <button
                           onClick={() => handleConfirm(o)}
@@ -200,17 +235,23 @@ export default function SalesOrdersPage() {
                           إلغاء
                         </button>
                       )}
-                      {canWrite && o.status === 'approved' && (
-                        <button
-                          onClick={() => {
-                            setCreateDeliveryTarget(o);
-                            setDeliveryWarehouseId(o.warehouseId ?? '');
-                          }}
-                          disabled={mutationLoading}
-                          className="text-xs text-blue-600 hover:underline disabled:opacity-50"
-                        >
-                          إنشاء توصيل
-                        </button>
+                      {canWrite && (o.status === 'approved' || o.status === 'partially_delivered') && !o.shortClosed && (
+                        <>
+                          <button
+                            onClick={() => openCreateDelivery(o)}
+                            disabled={mutationLoading}
+                            className="text-xs text-blue-600 hover:underline disabled:opacity-50"
+                          >
+                            {o.status === 'partially_delivered' ? 'توصيل متبقي' : 'إنشاء توصيل'}
+                          </button>
+                          <button
+                            onClick={() => setShortCloseTarget(o)}
+                            disabled={mutationLoading}
+                            className="text-xs text-amber-700 hover:underline disabled:opacity-50"
+                          >
+                            إغلاق مختصر
+                          </button>
+                        </>
                       )}
                     </div>
                   </td>
@@ -235,6 +276,26 @@ export default function SalesOrdersPage() {
       />
 
       <ConfirmDialog
+        open={!!shortCloseTarget}
+        onOpenChange={(open) => { if (!open) { setShortCloseTarget(null); setShortCloseReason(''); } }}
+        title="إغلاق مختصر"
+        description={shortCloseTarget ? `سيتم إغلاق الطلب ${shortCloseTarget.soNumber} وإلغاء الكميات المتبقية. أدخل السبب:` : ''}
+        confirmLabel="تأكيد الإغلاق"
+        onConfirm={handleShortClose}
+        isLoading={shortCloseOrder.isPending}
+      >
+        <div className="mt-2">
+          <textarea
+            value={shortCloseReason}
+            onChange={(e) => setShortCloseReason(e.target.value)}
+            placeholder="سبب الإغلاق المختصر..."
+            rows={2}
+            className="w-full rounded-md border bg-background px-3 py-1.5 text-sm"
+          />
+        </div>
+      </ConfirmDialog>
+
+      <ConfirmDialog
         open={!!createDeliveryTarget}
         onOpenChange={(open) => {
           if (!open) {
@@ -242,15 +303,35 @@ export default function SalesOrdersPage() {
             setDeliveryWarehouseId('');
             setDeliveryRecipient('');
             setDeliveryNotes('');
+            setDeliveryQuantities({});
           }
         }}
         title="إنشاء طلب توصيل"
-        description={createDeliveryTarget ? `توصيل للطلب ${createDeliveryTarget.soNumber}` : ''}
+        description={createDeliveryTarget ? `توصيل للطلب ${createDeliveryTarget.soNumber} — حدد الكميات لكل صنف` : ''}
         confirmLabel="إنشاء"
         onConfirm={handleCreateDelivery}
         isLoading={createDelivery.isPending}
       >
-        <div className="space-y-3 mt-2">
+        <div className="space-y-3 mt-2 max-h-[60vh] overflow-y-auto">
+          {createDeliveryTarget && (
+            <div className="space-y-2 rounded border p-2">
+              {createDeliveryTarget.items.map((it) => (
+                <div key={it.productId} className="flex items-center gap-2 text-xs">
+                  <span className="flex-1 truncate">{it.productName} ({it.productCode})</span>
+                  <span className="text-muted-foreground">طُلب {it.quantity} {it.unit}</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={it.quantity}
+                    step={1}
+                    value={deliveryQuantities[it.productId] ?? it.quantity}
+                    onChange={(e) => setDeliveryQuantities((prev) => ({ ...prev, [it.productId]: Math.max(0, Number(e.target.value) || 0) }))}
+                    className="w-20 rounded border bg-background px-2 py-1 text-sm"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
           <div>
             <label className="block text-xs font-medium mb-1">المستودع</label>
             <select

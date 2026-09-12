@@ -1,6 +1,6 @@
 import { useState, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { useSalesDeliveries, useSalesOrders, useCompleteDelivery } from '../hooks/useSales';
+import { useSalesDeliveries, useSalesOrders, useCompleteDelivery, useShipDelivery, useCreateSalesReturn, usePostSalesReturn, useSalesReturns } from '../hooks/useSales';
 import { useReferenceData } from '../../../hooks/useReferenceData';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
@@ -17,6 +17,10 @@ export default function DeliveriesPage() {
   const { data: deliveries, isLoading } = useSalesDeliveries();
   const { data: orders } = useSalesOrders();
   const completeDelivery = useCompleteDelivery();
+  const shipDelivery = useShipDelivery();
+  const createReturn = useCreateSalesReturn();
+  const postReturn = usePostSalesReturn();
+  const { data: returns } = useSalesReturns();
   const canWrite = hasPermission('sales:write');
   const canComplete = hasPermission('sales:write') && hasPermission('inventory:write');
   const { customerName, warehouseName } = useReferenceData();
@@ -24,6 +28,12 @@ export default function DeliveriesPage() {
 
   const [search, setSearch] = useState('');
   const [completeTarget, setCompleteTarget] = useState<Delivery | null>(null);
+  const [shipTarget, setShipTarget] = useState<Delivery | null>(null);
+  const [carrier, setCarrier] = useState('');
+  const [trackingNumber, setTrackingNumber] = useState('');
+  const [returnTarget, setReturnTarget] = useState<Delivery | null>(null);
+  const [returnReason, setReturnReason] = useState('');
+  const [returnQuantities, setReturnQuantities] = useState<Record<string, number>>({});
 
   const handleSearch = useCallback((value: string) => setSearch(value), []);
 
@@ -38,7 +48,7 @@ export default function DeliveriesPage() {
     const term = search.trim().toLowerCase();
     if (!term) return list;
     return list.filter((d) =>
-      [d.deliveryNumber, d.salesOrderId, d.customerId, d.status, d.warehouseId]
+      [d.deliveryNumber, d.salesOrderId, d.customerId, d.status, d.warehouseId, d.carrier ?? '', d.trackingNumber ?? '']
         .join(' ')
         .toLowerCase()
         .includes(term),
@@ -56,10 +66,65 @@ export default function DeliveriesPage() {
     }
   }, [completeTarget, completeDelivery, toast]);
 
+  const handleShip = async () => {
+    if (!shipTarget) return;
+    try {
+      await shipDelivery.mutateAsync({ id: shipTarget.id, carrier: carrier || undefined, trackingNumber: trackingNumber || undefined });
+      toast({ type: 'success', title: 'تم الشحن', description: `تم شحن التوصيل ${shipTarget.deliveryNumber}.` });
+      setShipTarget(null);
+      setCarrier('');
+      setTrackingNumber('');
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الشحن.' });
+    }
+  };
+
+  const openReturn = (d: Delivery) => {
+    setReturnTarget(d);
+    const q: Record<string, number> = {};
+    for (const it of d.items) q[it.productId] = 0;
+    setReturnQuantities(q);
+    setReturnReason('');
+  };
+
+  const handleCreateReturn = async () => {
+    if (!returnTarget) return;
+    const items = returnTarget.items
+      .map((it) => ({ ...it, quantity: returnQuantities[it.productId] ?? 0, totalPrice: (returnQuantities[it.productId] ?? 0) * it.unitPrice }))
+      .filter((it) => it.quantity > 0);
+    if (items.length === 0) {
+      toast({ type: 'error', title: 'خطأ', description: 'حدد كمية موجبة للإرجاع.' });
+      return;
+    }
+    if (!returnReason.trim()) {
+      toast({ type: 'error', title: 'خطأ', description: 'سبب الإرجاع مطلوب.' });
+      return;
+    }
+    try {
+      const ret = await createReturn.mutateAsync({
+        deliveryId: returnTarget.id,
+        warehouseId: returnTarget.warehouseId,
+        items,
+        reason: returnReason.trim(),
+      });
+      toast({ type: 'success', title: 'تم إنشاء الإرجاع', description: `تم إنشاء طلب الإرجاع ${ret.returnNumber}.` });
+      // Auto-post for now (financial reversal + stock put-back)
+      try {
+        await postReturn.mutateAsync(ret.id);
+        toast({ type: 'success', title: 'تم ترحيل الإرجاع', description: 'تمت إعادة المخزون وعكس القيد المحاسبي.' });
+      } catch (e) {
+        toast({ type: 'error', title: 'خطأ في الترحيل', description: e instanceof Error ? e.message : 'فشل ترحيل الإرجاع.' });
+      }
+      setReturnTarget(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء الإرجاع.' });
+    }
+  };
+
   return (
     <EntityPageLayout
       title="التوصيلات"
-      description="متابعة توصيل الطلبات للعملاء"
+      description="متابعة توصيل الطلبات للعملاء — يدعم الشحن وتتبع الناقل والإرجاع"
       actions={
         canWrite && deliveries && deliveries.length > 0 ? (
           <button
@@ -71,6 +136,8 @@ export default function DeliveriesPage() {
                   customerId: d.customerId,
                   status: d.status,
                   warehouseId: d.warehouseId,
+                  carrier: d.carrier ?? '',
+                  trackingNumber: d.trackingNumber ?? '',
                   deliveredBy: d.deliveredBy,
                 })),
                 [
@@ -79,6 +146,8 @@ export default function DeliveriesPage() {
                   { key: 'customerId', label: 'العميل' },
                   { key: 'status', label: 'الحالة' },
                   { key: 'warehouseId', label: 'المستودع' },
+                  { key: 'carrier', label: 'الناقل' },
+                  { key: 'trackingNumber', label: 'رقم التتبع' },
                   { key: 'deliveredBy', label: 'تم التوصيل بواسطة' },
                 ],
                 'deliveries',
@@ -107,6 +176,7 @@ export default function DeliveriesPage() {
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">أمر البيع</th>
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">العميل</th>
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">الناقل</th>
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">المستودع</th>
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">إجراءات</th>
               </tr>
@@ -120,16 +190,35 @@ export default function DeliveriesPage() {
                   </td>
                   <td className="px-4 py-2">{customerName(d.customerId)}</td>
                   <td className="px-4 py-2"><StatusBadge status={d.status} /></td>
+                  <td className="px-4 py-2 text-xs">{d.carrier ? `${d.carrier}${d.trackingNumber ? ` / ${d.trackingNumber}` : ''}` : <span className="text-muted-foreground">-</span>}</td>
                   <td className="px-4 py-2 text-muted-foreground">{warehouseName(d.warehouseId)}</td>
                   <td className="px-4 py-2">
-                    <div className="flex items-center gap-3">
-                      {canComplete && d.status === 'pending' && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {canWrite && d.status === 'pending' && (
+                        <button
+                          onClick={() => { setShipTarget(d); setCarrier(d.carrier ?? ''); setTrackingNumber(d.trackingNumber ?? ''); }}
+                          disabled={shipDelivery.isPending}
+                          className="text-xs text-sky-700 hover:underline disabled:opacity-50"
+                        >
+                          شحن
+                        </button>
+                      )}
+                      {canComplete && (d.status === 'pending' || d.status === 'shipped') && (
                         <button
                           onClick={() => setCompleteTarget(d)}
                           disabled={completeDelivery.isPending}
                           className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
                         >
                           إتمام
+                        </button>
+                      )}
+                      {canWrite && d.status === 'completed' && (
+                        <button
+                          onClick={() => openReturn(d)}
+                          disabled={createReturn.isPending}
+                          className="text-xs text-amber-700 hover:underline disabled:opacity-50"
+                        >
+                          إرجاع
                         </button>
                       )}
                       {d.status === 'completed' && (
@@ -161,6 +250,65 @@ export default function DeliveriesPage() {
         onConfirm={handleComplete}
         isLoading={completeDelivery.isPending}
       />
+
+      <ConfirmDialog
+        open={!!shipTarget}
+        onOpenChange={(open) => { if (!open) { setShipTarget(null); setCarrier(''); setTrackingNumber(''); } }}
+        title="شحن التوصيل"
+        description={shipTarget ? `شحن التوصيل ${shipTarget.deliveryNumber} — أدخل بيانات الناقل` : ''}
+        confirmLabel="تأكيد الشحن"
+        onConfirm={handleShip}
+        isLoading={shipDelivery.isPending}
+      >
+        <div className="space-y-3 mt-2">
+          <div>
+            <label className="block text-xs font-medium mb-1">الناقل</label>
+            <input value={carrier} onChange={(e) => setCarrier(e.target.value)} placeholder="SMSA, Aramex..." className="w-full rounded-md border bg-background px-3 py-1.5 text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">رقم التتبع</label>
+            <input value={trackingNumber} onChange={(e) => setTrackingNumber(e.target.value)} placeholder="TRK-..." className="w-full rounded-md border bg-background px-3 py-1.5 text-sm" />
+          </div>
+        </div>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={!!returnTarget}
+        onOpenChange={(open) => { if (!open) setReturnTarget(null); }}
+        title="إرجاع مبيعات"
+        description={returnTarget ? `إرجاع من التوصيل ${returnTarget.deliveryNumber} — حدد الكميات والسبب` : ''}
+        confirmLabel="إنشاء وترحيل الإرجاع"
+        onConfirm={handleCreateReturn}
+        isLoading={createReturn.isPending || postReturn.isPending}
+      >
+        <div className="space-y-3 mt-2 max-h-[50vh] overflow-y-auto">
+          {returnTarget && (
+            <div className="space-y-2 rounded border p-2">
+              {returnTarget.items.map((it) => (
+                <div key={it.productId} className="flex items-center gap-2 text-xs">
+                  <span className="flex-1 truncate">{it.productName} ({it.productCode})</span>
+                  <span className="text-muted-foreground">تم توصيل {it.quantity} {it.unit}</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={it.quantity}
+                    value={returnQuantities[it.productId] ?? 0}
+                    onChange={(e) => setReturnQuantities((prev) => ({ ...prev, [it.productId]: Math.max(0, Number(e.target.value) || 0) }))}
+                    className="w-20 rounded border bg-background px-2 py-1 text-sm"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+          <div>
+            <label className="block text-xs font-medium mb-1">سبب الإرجاع *</label>
+            <textarea value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="سبب الإرجاع..." rows={2} className="w-full rounded-md border bg-background px-3 py-1.5 text-sm" />
+          </div>
+          {returns && returns.length > 0 && (
+            <p className="text-[11px] text-muted-foreground">يوجد {returns.filter((r: { deliveryId: string }) => r.deliveryId === returnTarget?.id).length} إرجاع سابق لهذا التوصيل.</p>
+          )}
+        </div>
+      </ConfirmDialog>
     </EntityPageLayout>
   );
 }

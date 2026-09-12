@@ -3,6 +3,7 @@ import { salesService } from '../../../services/SalesService';
 import type { QuotationCreate } from '../../../types/firebase/quotations';
 import type { SalesOrderCreate } from '../../../types/firebase/sales_orders';
 import type { DeliveryCreate } from '../../../types/firebase/deliveries';
+import type { SalesReturnCreate } from '../../../types/firebase/sales_returns';
 
 const QK = {
   all: ['sales'] as const,
@@ -12,6 +13,7 @@ const QK = {
   orders: () => [...QK.all, 'orders'] as const,
   ordersByStatus: (s: string) => [...QK.orders(), s] as const,
   deliveries: () => [...QK.all, 'deliveries'] as const,
+  returns: () => [...QK.all, 'returns'] as const,
 };
 
 export function useSalesCustomers(isActive = true) {
@@ -42,6 +44,13 @@ export function useSalesDeliveries() {
   });
 }
 
+export function useSalesReturns() {
+  return useQuery({
+    queryKey: QK.returns(),
+    queryFn: () => salesService.salesReturns.getAll(),
+  });
+}
+
 export function useCreateQuotation() {
   const qc = useQueryClient();
   return useMutation({
@@ -68,7 +77,6 @@ export function useConfirmSalesOrder() {
     mutationFn: (id: string) => salesService.confirmSalesOrder(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: QK.orders() });
-      // Confirming reserves stock, so stock levels/availability must refresh.
       qc.invalidateQueries({ queryKey: ['stockLevels'] });
       qc.invalidateQueries({ queryKey: ['inventory'] });
     },
@@ -81,10 +89,17 @@ export function useCancelSalesOrder() {
     mutationFn: (id: string) => salesService.cancelSalesOrder(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: QK.orders() });
-      // Cancelling an approved order releases the reserved stock.
       qc.invalidateQueries({ queryKey: ['stockLevels'] });
       qc.invalidateQueries({ queryKey: ['inventory'] });
     },
+  });
+}
+
+export function useShortCloseSalesOrder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => salesService.shortCloseSalesOrder(id, reason),
+    onSuccess: () => qc.invalidateQueries({ queryKey: QK.orders() }),
   });
 }
 
@@ -96,6 +111,15 @@ export function useCreateDelivery() {
   });
 }
 
+export function useShipDelivery() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, carrier, trackingNumber }: { id: string; carrier?: string; trackingNumber?: string }) =>
+      salesService.shipDelivery(id, { carrier, trackingNumber }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: QK.deliveries() }),
+  });
+}
+
 export function useCompleteDelivery() {
   const qc = useQueryClient();
   return useMutation({
@@ -103,7 +127,29 @@ export function useCompleteDelivery() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: QK.deliveries() });
       qc.invalidateQueries({ queryKey: QK.orders() });
-      // Completing a delivery decrements stock, so levels/availability must refresh.
+      qc.invalidateQueries({ queryKey: ['stockLevels'] });
+      qc.invalidateQueries({ queryKey: ['inventory'] });
+    },
+  });
+}
+
+export function useCreateSalesReturn() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: SalesReturnCreate) => salesService.createSalesReturn(data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: QK.returns() });
+      qc.invalidateQueries({ queryKey: QK.deliveries() });
+    },
+  });
+}
+
+export function usePostSalesReturn() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => salesService.postSalesReturn(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: QK.returns() });
       qc.invalidateQueries({ queryKey: ['stockLevels'] });
       qc.invalidateQueries({ queryKey: ['inventory'] });
     },
