@@ -42,6 +42,7 @@ export type { CreditNote, CreditNoteCreate, CreditNoteUpdate, CreditNoteStatus, 
 export type { TaxCode, TaxCodeCreate, TaxCodeUpdate, TaxCodeType } from './tax_codes';
 export type { CostCenter, CostCenterCreate, CostCenterUpdate } from './cost_centers';
 export type { FxRate, FxRateCreate } from './fx_rates';
+export type { PriceListEntry, PriceListEntryCreate } from './price_lists';
 export type { DocumentRecord, DocumentCreate } from './documents';
 export type { AuditLog } from './audit_logs';
 export type { Notification, NotificationCreate, NotificationUpdate } from './notifications';

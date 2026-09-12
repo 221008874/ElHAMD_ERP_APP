@@ -9,6 +9,7 @@ export interface SalesOrder extends Timestamps {
   status: OrderStatus;
   items: LineItem[];
   subtotal: number;
+  discountTotal?: number;
   tax: number;
   total: number;
   orderedBy: string;
@@ -39,6 +40,7 @@ export interface SalesOrderCreate {
   quotationId?: string;
   items: LineItem[];
   subtotal: number;
+  discountTotal?: number;
   tax: number;
   total: number;
   warehouseId?: string;
@@ -50,6 +52,7 @@ export interface SalesOrderUpdate {
   status?: OrderStatus;
   items?: LineItem[];
   subtotal?: number;
+  discountTotal?: number;
   tax?: number;
   total?: number;
   approvedBy?: string;

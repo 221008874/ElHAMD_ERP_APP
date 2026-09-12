@@ -645,6 +645,14 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ── Price Lists ────────────────────────────────────────────────────
+
+    match /price_lists/{entryId} {
+      allow read: if isAuth();
+      allow create, update: if hasPerm('sales:write');
+      allow delete: if false;
+    }
+
     // ── Tax Codes ──────────────────────────────────────────────────────
 
     match /tax_codes/{codeId} {
