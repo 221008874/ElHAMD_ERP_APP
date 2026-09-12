@@ -20,6 +20,11 @@ export function makeEntityHooks<T extends { id: string }>(
   service: BaseEntityService<T>,
   queryKey: string,
   searchField = 'name',
+  // Sort field for list queries. Defaults to the search field: sorting by a
+  // field the documents don't have (e.g. 'name' on users, which use
+  // displayName) builds a query no composite index can serve, so the list
+  // silently fails and every dropdown fed by it renders empty.
+  orderByField?: string,
 ) {
   const LIST_KEY = [queryKey, 'list'] as const;
 
@@ -34,6 +39,7 @@ export function makeEntityHooks<T extends { id: string }>(
           cursor: queryParams.cursor,
           pageSize: queryParams.pageSize ?? 20,
           searchField,
+          orderByField: orderByField ?? searchField,
         });
         return result as EntityListResult<T>;
       },
