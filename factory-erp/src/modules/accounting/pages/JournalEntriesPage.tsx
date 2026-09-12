@@ -114,9 +114,14 @@ export default function JournalEntriesPage() {
         <div className="space-y-2">
           {filteredEntries.map((entry) => (
             <div key={entry.id} className="rounded-lg border bg-card">
-              <button
+              {/* div, not button: the row contains action buttons and button
+              nesting is invalid HTML (React hydration warning). */}
+              <div
+                role="button"
+                tabIndex={0}
                 onClick={() => setExpandedId(expandedId === entry.id ? null : entry.id)}
-                className="flex w-full items-center justify-between p-4 text-right hover:bg-muted/30 transition-colors"
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpandedId(expandedId === entry.id ? null : entry.id); } }}
+                className="flex w-full cursor-pointer items-center justify-between p-4 text-right hover:bg-muted/30 transition-colors"
               >
                 <div className="flex items-center gap-4">
                   <span
@@ -144,7 +149,7 @@ export default function JournalEntriesPage() {
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                   </svg>
                 </div>
-              </button>
+              </div>
 
               {expandedId === entry.id && (
                 <div className="border-t px-4 pb-4">

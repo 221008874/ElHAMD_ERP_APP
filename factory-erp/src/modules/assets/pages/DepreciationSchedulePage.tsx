@@ -100,9 +100,14 @@ export default function DepreciationSchedulePage() {
         <div className="space-y-3">
           {runs.map((run) => (
             <div key={run.id} className="rounded-lg border bg-card">
-              <button
+              {/* div, not button: the row contains action buttons and button
+              nesting is invalid HTML (React hydration warning). */}
+              <div
+                role="button"
+                tabIndex={0}
                 onClick={() => setExpandedId(expandedId === run.id ? null : run.id)}
-                className="flex w-full items-center justify-between p-4 text-right hover:bg-muted/30 transition-colors"
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpandedId(expandedId === run.id ? null : run.id); } }}
+                className="flex w-full cursor-pointer items-center justify-between p-4 text-right hover:bg-muted/30 transition-colors"
               >
                 <div className="flex items-center gap-4">
                   <span className="font-mono text-xs text-muted-foreground w-24">{run.runNumber}</span>
@@ -127,7 +132,7 @@ export default function DepreciationSchedulePage() {
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                   </svg>
                 </div>
-              </button>
+              </div>
 
               {expandedId === run.id && (
                 <div className="border-t px-4 pb-4">
