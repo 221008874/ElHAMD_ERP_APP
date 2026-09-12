@@ -34,6 +34,7 @@ export const COLLECTIONS = {
   SPARE_PART_USAGE: 'spare_part_usage',
   PURCHASE_REQUISITIONS: 'purchase_requisitions',
   PURCHASE_ORDERS: 'purchase_orders',
+  BLANKET_ORDERS: 'blanket_orders',
   GOODS_RECEIPTS: 'goods_receipts',
   PURCHASE_RETURNS: 'purchase_returns',
   BOMS: 'boms',

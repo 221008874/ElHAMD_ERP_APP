@@ -290,6 +290,29 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ── Blanket Orders ─────────────────────────────────────────────────
+
+    match /blanket_orders/{blanketId} {
+      allow read: if hasPerm('procurement:read');
+      allow create: if hasPerm('procurement:write');
+
+      allow update: if
+        // draft → active (cannot self-approve)
+        (validTransition('draft', 'active') && hasPerm('procurement:approve') && notSelfApprove('createdBy'))
+        ||
+        // active → exhausted (final release)
+        (validTransition('active', 'exhausted') && hasPerm('procurement:write'))
+        ||
+        // active → expired
+        (validTransition('active', 'expired') && hasPerm('procurement:write'))
+        ||
+        // draft/active → cancelled
+        (newStatus('cancelled') && hasPerm('procurement:write') && (prevStatus('draft') || prevStatus('active')))
+      ;
+
+      allow delete: if false;
+    }
+
     // ── Stocktakes ─────────────────────────────────────────────────────
 
     match /stocktakes/{takeId} {

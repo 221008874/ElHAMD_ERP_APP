@@ -21,6 +21,7 @@ import type { PurchaseRequisition, PurchaseRequisitionCreate } from '../types/fi
 import type { BackorderLine, PurchaseOrder, PurchaseOrderCreate } from '../types/firebase/purchase_orders';
 import type { GoodsReceipt, GoodsReceiptCreate } from '../types/firebase/goods_receipts';
 import type { PurchaseReturn, PurchaseReturnCreate } from '../types/firebase/purchase_returns';
+import type { BlanketOrder, BlanketOrderCreate } from '../types/firebase/blanket_orders';
 import type { JournalLine, JournalEntryStatus } from '../types/firebase/journal_entries';
 import type { StockLevel } from '../types/firebase/stock_levels';
 import type { PaginatedResult } from './BaseService';
@@ -45,6 +46,7 @@ export class ProcurementService {
   readonly purchaseOrders: BaseService<PurchaseOrder>;
   readonly goodsReceipts: BaseService<GoodsReceipt>;
   readonly purchaseReturns: BaseService<PurchaseReturn>;
+  readonly blanketOrders: BaseService<BlanketOrder>;
   readonly products: BaseService<Product>;
 
   constructor() {
@@ -53,6 +55,7 @@ export class ProcurementService {
     this.purchaseOrders = new BaseService<PurchaseOrder>(COLLECTIONS.PURCHASE_ORDERS);
     this.goodsReceipts = new BaseService<GoodsReceipt>(COLLECTIONS.GOODS_RECEIPTS);
     this.purchaseReturns = new BaseService<PurchaseReturn>(COLLECTIONS.PURCHASE_RETURNS);
+    this.blanketOrders = new BaseService<BlanketOrder>(COLLECTIONS.BLANKET_ORDERS);
     this.products = new BaseService<Product>(COLLECTIONS.PRODUCTS);
   }
 
@@ -1249,6 +1252,227 @@ export class ProcurementService {
         resource: COLLECTIONS.PURCHASE_RETURNS,
         resourceId: id,
         metadata: { returnNumber: ret.returnNumber, goodsReceiptId: ret.goodsReceiptId, items: ret.items },
+      },
+    });
+  }
+
+  // ── Blanket / framework orders ────────────────────────────────
+
+  async createBlanketOrder(data: BlanketOrderCreate): Promise<BlanketOrder> {
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
+    if (!data.lines || data.lines.length === 0) throw new Error('Blanket order must contain at least one line');
+    if (!(data.validTo.getTime() > data.validFrom.getTime())) {
+      throw new Error('Blanket validity end must be after its start');
+    }
+    for (const line of data.lines) {
+      if (!line.productId || !(line.committedQty > 0) || !(line.unitPrice >= 0)) {
+        throw new Error(`Invalid blanket line for ${line.productName ?? line.productId}: committed quantity must be positive`);
+      }
+    }
+
+    const blanketNumber = await documentNumberService.next('BLK');
+    const totalCommitted = data.lines.reduce((s, l) => s + l.committedQty * l.unitPrice, 0);
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = doc(ctx.collectionRef(COLLECTIONS.BLANKET_ORDERS));
+        const docData = {
+          supplierId: data.supplierId,
+          lines: data.lines.map((l) => ({ ...l, releasedQty: l.releasedQty ?? 0 })),
+          validFrom: Timestamp.fromDate(data.validFrom),
+          validTo: Timestamp.fromDate(data.validTo),
+          totalCommitted,
+          notes: data.notes ?? '',
+          blanketNumber,
+          status: 'draft' as const,
+          createdBy: ctx.userId,
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+        };
+        ctx.set(ref, docData);
+        return { id: ref.id, ...docData } as BlanketOrder;
+      },
+      audit: {
+        action: 'BLANKET_CREATED',
+        resource: COLLECTIONS.BLANKET_ORDERS,
+        resourceId: (r) => r.id,
+        metadata: { blanketNumber, supplierId: data.supplierId },
+      },
+    });
+  }
+
+  async approveBlanketOrder(id: string): Promise<void> {
+    const blanket = await this.blanketOrders.getById(id);
+    if (!blanket) throw new Error('Blanket order not found');
+    const authCtx = await AuthorizationService.requirePermission(Permissions.PROCUREMENT_APPROVE);
+    if (blanket.createdBy === authCtx.userId) {
+      throw new Error('Cannot approve your own blanket order');
+    }
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.BLANKET_ORDERS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data() as BlanketOrder | undefined;
+        if (!data) throw new Error('Blanket order not found');
+        if (data.status !== 'draft') throw new Error('Only draft blanket orders can be approved');
+        ctx.update(ref, {
+          status: 'active',
+          approvedBy: ctx.userId,
+          approvedAt: Timestamp.now(),
+          updatedAt: serverTimestamp(),
+        });
+      },
+      audit: {
+        action: 'BLANKET_APPROVED',
+        resource: COLLECTIONS.BLANKET_ORDERS,
+        resourceId: id,
+        metadata: { blanketNumber: blanket.blanketNumber },
+      },
+    });
+  }
+
+  /**
+   * Release quantity from an active blanket line into a real (draft) purchase
+   * order. The PO and the released-quantity update commit atomically; the
+   * blanket flips to exhausted once every line is fully released.
+   */
+  async releaseBlanketOrder(
+    id: string,
+    productId: string,
+    quantity: number,
+    opts: { expectedDelivery?: Date; notes?: string } = {},
+  ): Promise<PurchaseOrder> {
+    const blanket = await this.blanketOrders.getById(id);
+    if (!blanket) throw new Error('Blanket order not found');
+    if (!(quantity > 0)) throw new Error('Release quantity must be positive');
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
+
+    const line = blanket.lines.find((l) => l.productId === productId);
+    if (!line) throw new Error(`Product ${productId} is not on blanket order ${blanket.blanketNumber}`);
+
+    const poNumber = await documentNumberService.next('PO', COLLECTIONS.PURCHASE_ORDERS);
+    const lineTotal = quantity * line.unitPrice;
+
+    return runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.BLANKET_ORDERS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data() as BlanketOrder | undefined;
+        if (!data) throw new Error('Blanket order not found');
+        if (data.status !== 'active') throw new Error('Releases can only be made against an active blanket order');
+        const now = Date.now();
+        const fromMs = (data.validFrom as unknown as { toDate?: () => Date })?.toDate?.().getTime()
+          ?? (data.validFrom as unknown as Date)?.getTime?.() ?? 0;
+        const toMs = (data.validTo as unknown as { toDate?: () => Date })?.toDate?.().getTime()
+          ?? (data.validTo as unknown as Date)?.getTime?.() ?? 0;
+        if (now < fromMs || now > toMs) {
+          throw new Error(`Blanket order ${data.blanketNumber} is outside its validity window`);
+        }
+        const liveLine = data.lines.find((l) => l.productId === productId);
+        if (!liveLine) throw new Error(`Product ${productId} is not on blanket order ${data.blanketNumber}`);
+        const remaining = liveLine.committedQty - (liveLine.releasedQty ?? 0);
+        if (quantity - remaining > 1e-9) {
+          throw new Error(
+            `Release exceeds blanket commitment for ${liveLine.productName ?? productId}: committed ${liveLine.committedQty}, already released ${liveLine.releasedQty ?? 0}, requested ${quantity}`,
+          );
+        }
+
+        const poRef = doc(ctx.collectionRef(COLLECTIONS.PURCHASE_ORDERS));
+        const poData = {
+          supplierId: data.supplierId,
+          blanketOrderId: id,
+          items: [{
+            productId: liveLine.productId,
+            productCode: liveLine.productCode,
+            productName: liveLine.productName,
+            quantity,
+            unit: liveLine.unit,
+            unitPrice: liveLine.unitPrice,
+            totalPrice: lineTotal,
+          }],
+          subtotal: lineTotal,
+          tax: 0,
+          total: lineTotal,
+          poNumber,
+          status: 'draft' as const,
+          orderedBy: ctx.userId,
+          expectedDelivery: opts.expectedDelivery ? Timestamp.fromDate(opts.expectedDelivery) : undefined,
+          notes: opts.notes,
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+        };
+        ctx.set(poRef, poData);
+
+        const lines = data.lines.map((l) =>
+          l.productId === productId ? { ...l, releasedQty: (l.releasedQty ?? 0) + quantity } : l,
+        );
+        const exhausted = lines.every((l) => (l.releasedQty ?? 0) - l.committedQty >= -1e-9);
+        ctx.update(ref, {
+          lines,
+          status: exhausted ? 'exhausted' : 'active',
+          updatedAt: serverTimestamp(),
+        });
+        ctx.addAuditEntry('BLANKET_RELEASED', COLLECTIONS.BLANKET_ORDERS, id, {
+          blanketNumber: data.blanketNumber,
+          productId,
+          quantity,
+          purchaseOrderId: poRef.id,
+        });
+        return { id: poRef.id, ...poData } as PurchaseOrder;
+      },
+      audit: {
+        action: 'BLANKET_RELEASED',
+        resource: COLLECTIONS.BLANKET_ORDERS,
+        resourceId: id,
+        metadata: { blanketNumber: blanket.blanketNumber, productId, quantity, poNumber },
+      },
+    });
+  }
+
+  async expireBlanketOrder(id: string): Promise<void> {
+    const blanket = await this.blanketOrders.getById(id);
+    if (!blanket) throw new Error('Blanket order not found');
+    if (blanket.status !== 'active') throw new Error('Only active blanket orders can be expired');
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.BLANKET_ORDERS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data() as BlanketOrder | undefined;
+        if (!data) throw new Error('Blanket order not found');
+        if (data.status !== 'active') throw new Error('Only active blanket orders can be expired');
+        ctx.update(ref, { status: 'expired', updatedAt: serverTimestamp() });
+      },
+      audit: {
+        action: 'BLANKET_EXPIRED',
+        resource: COLLECTIONS.BLANKET_ORDERS,
+        resourceId: id,
+        metadata: { blanketNumber: blanket.blanketNumber },
+      },
+    });
+  }
+
+  async cancelBlanketOrder(id: string): Promise<void> {
+    const blanket = await this.blanketOrders.getById(id);
+    if (!blanket) throw new Error('Blanket order not found');
+    if (blanket.status === 'exhausted' || blanket.status === 'expired' || blanket.status === 'cancelled') {
+      throw new Error('Cannot cancel an exhausted, expired or already-cancelled blanket order');
+    }
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.BLANKET_ORDERS, id);
+        const snap = await ctx.get(ref);
+        if (!snap.data()) throw new Error('Blanket order not found');
+        ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
+      },
+      audit: {
+        action: 'BLANKET_CANCELLED',
+        resource: COLLECTIONS.BLANKET_ORDERS,
+        resourceId: id,
+        metadata: { blanketNumber: blanket.blanketNumber },
       },
     });
   }

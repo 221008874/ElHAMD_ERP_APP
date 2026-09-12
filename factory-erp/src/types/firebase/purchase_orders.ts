@@ -17,6 +17,8 @@ export interface PurchaseOrder extends Timestamps {
   sentAt?: Timestamp;
   expectedDelivery?: Timestamp;
   notes?: string;
+  /** Blanket order this PO was released from, if any. */
+  blanketOrderId?: string;
   /** Allowed over-receipt percent (0 = exact). Cumulative received may reach ordered * (1 + pct/100). */
   overReceiptTolerancePct?: number;
   /** True when the PO was closed with remaining backorder quantities (short-close). */
@@ -29,6 +31,7 @@ export interface PurchaseOrder extends Timestamps {
 export interface PurchaseOrderCreate {
   supplierId: string;
   requisitionId?: string;
+  blanketOrderId?: string;
   items: LineItem[];
   subtotal: number;
   tax: number;
