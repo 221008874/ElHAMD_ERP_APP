@@ -148,7 +148,7 @@ async function verifyP2P() {
 }
 
 async function verifyO2C() {
-  const custs = await q('customers', 'name', `${TAG} عميل`);
+  const custs = (await qp('customers', 'name', `${TAG} عميل`)).filter((s) => String(s.name || '').startsWith(`${TAG} عميل`));
   if (!custs.length) return check('o2c', 'fixtures', false, 'customer missing');
   const quotes = await q('quotations', 'customerId', custs[0].id);
   const quote = quotes.sort((a, b) => String(a.quoteNumber).localeCompare(String(b.quoteNumber))).pop();
@@ -184,7 +184,8 @@ async function verifyO2C() {
 }
 
 async function verifyMTS() {
-  // RM <-> FG conservation: RM + 2*FG(on hand) + 2*deliveredFG == 10 (P2P stocked 10 RM, BOM uses 2 RM/FG).
+  // RM <-> FG conservation: RM + 2*FG(on hand) + 2*deliveredFG == 10 + mini,
+  // where mini is the quality-flow mini GR (+1 RM posted after its NCR closed).
   const rmProd = (await q('products', 'name', `${TAG} خامة`))[0];
   const fgProd = (await q('products', 'name', `${TAG} منتج-نهائي`))[0];
   if (!rmProd || !fgProd) return check('mts', 'fixtures', false, 'RM/FG products missing');
@@ -192,8 +193,19 @@ async function verifyMTS() {
   const fgLevels = await q('stock_levels', 'productId', fgProd.id);
   const rmQty = rmLevels.reduce((s, l) => s + num(l.quantity), 0);
   const fgQty = fgLevels.reduce((s, l) => s + num(l.quantity), 0);
+  // Mini GR contribution: mini req (requestedBy TAGQ-RB) -> PO -> posted GRs.
+  // The runner always receives exactly 1 unit per mini GR.
+  let miniQty = 0;
+  const miniReqs = await q('purchase_requisitions', 'requestedBy', `${TAG}Q-RB`);
+  for (const mr of miniReqs) {
+    const mpos = await q('purchase_orders', 'requisitionId', mr.id);
+    for (const mp of mpos) {
+      const mgrs = await q('goods_receipts', 'purchaseOrderId', mp.id);
+      miniQty += mgrs.filter((x) => x.status === 'posted').length;
+    }
+  }
   // Delivered FG across O2C flow invoices for this tag's customer.
-  const custs = await q('customers', 'name', `${TAG} عميل`);
+  const custs = (await qp('customers', 'name', `${TAG} عميل`)).filter((s) => String(s.name || '').startsWith(`${TAG} عميل`));
   let deliveredFG = 0;
   if (custs.length) {
     const quotes = await q('quotations', 'customerId', custs[0].id);
@@ -210,7 +222,8 @@ async function verifyMTS() {
     }
   }
   const conserved = rmQty + 2 * fgQty + 2 * deliveredFG;
-  check('mts', 'conservation', Math.abs(conserved - 10) < 0.02, `RM=${rmQty} FG=${fgQty} deliveredFG=${deliveredFG} (want RM+2FG+2del=10)`);
+  const want = 10 + miniQty;
+  check('mts', 'conservation', Math.abs(conserved - want) < 0.02, `RM=${rmQty} FG=${fgQty} deliveredFG=${deliveredFG} mini=${miniQty} (want RM+2FG+2del=${want})`);
   const jes = await q('journal_entries', 'sourceModule', 'production');
   const mat = jes.filter((e) => e.sourceDocumentType === 'material_issue' && e.status === 'posted');
   const fgr = jes.filter((e) => e.sourceDocumentType === 'finished_goods_receipt' && e.status === 'posted');
@@ -221,16 +234,21 @@ async function verifyMTS() {
 }
 
 async function verifyQuality() {
-  const lots = await q('stock_lots', 'lotNumber', `${TAG}Q-LOT`);
-  const lot = lots[0];
+  // Lot numbers are auto-generated now: find this run's lot via the flow RM
+  // product, preferring the quarantined one (the lotfail path quarantines it).
+  const rmProd = (await q('products', 'name', `${TAG} خامة`))[0];
+  if (!rmProd) return check('quality', 'lot', false, 'flow RM missing');
+  const lots = await q('stock_lots', 'productId', rmProd.id);
+  const lot = lots.find((l) => l.status === 'quarantine') || lots[0];
   if (!lot) return check('quality', 'lot', false, 'flow lot missing');
-  check('quality', 'quarantine', lot.status === 'quarantine', `status=${lot.status}`);
-  const ncrs = await q('ncrs', 'lotNumber', `${TAG}Q-LOT`);
+  check('quality', 'quarantine', lot.status === 'quarantine', `status=${lot.status} lot=${lot.lotNumber}`);
+  const ncrs = await q('ncrs', 'lotNumber', lot.lotNumber);
   check('quality', 'lotNCR', ncrs.length >= 1, `count=${ncrs.length}`);
 }
 
 async function verifyAssets() {
-  const assets = await q('assets', 'assetTag', `${TAG}F-AS`);
+  // Asset tags are auto-generated now: find this run's asset by its TAG name.
+  const assets = await q('assets', 'name', `${TAG} أصل-تدفق`);
   const asset = assets[0];
   if (!asset) return check('assets', 'asset', false, 'missing');
   check('assets', 'asset', asset.status === 'active', `status=${asset.status}`);

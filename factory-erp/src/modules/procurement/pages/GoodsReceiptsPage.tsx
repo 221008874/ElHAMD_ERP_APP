@@ -230,7 +230,10 @@ export default function GoodsReceiptsPage() {
       createLoading={isMutationLoading}
       createChildren={
         <GoodsReceiptForm
-          key={validPreselectedPOId || 'create'}
+          // NOTE: no key={preselectedPOId} here on purpose. Keying by the
+          // async-validated PO id remounts the form when option queries
+          // resolve, wiping in-progress user input (and automation fills).
+          // PO eligibility is enforced by createGoodsReceipt server-side.
           onSave={handleCreate}
           isLoading={isMutationLoading}
           purchaseOrderOptions={purchaseOrderOptions}
