@@ -87,9 +87,10 @@ export default function InspectionsPage() {
   // Reference picker options follow the chosen reference type; the stored
   // value is always the document id (free text only for manual references).
   const referenceOptions = useMemo(() => {
+    const productNameOf = (id: string) => (productList?.data ?? []).find((p) => p.id === id)?.name ?? '';
     switch (form.referenceType) {
       case 'stock_lot':
-        return [{ value: '', label: 'اختر الدفعة' }, ...(lotList?.data ?? []).map((l) => ({ value: l.id, label: `${l.lotNumber} — ${l.productName ?? ''}` }))];
+        return [{ value: '', label: 'اختر الدفعة' }, ...(lotList?.data ?? []).map((l) => ({ value: l.id, label: `${l.lotNumber} — ${productNameOf(l.productId)}` }))];
       case 'serial_number':
         return [{ value: '', label: 'اختر الرقم التسلسلي' }, ...(serialList?.data ?? []).map((s) => ({ value: s.id, label: s.serialNumber }))];
       case 'production_order':

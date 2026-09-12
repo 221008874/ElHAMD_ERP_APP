@@ -4880,9 +4880,12 @@ async function m_flow_quality() {
     if (!refPick.ok) return status('FAIL', 'reference pick failed: ' + refPick.detail);
     if (!F.lotNumber) return status('FAIL', 'lot number absent (lot.create first)');
     // Match the full option label (number + product): bare numbers duplicate
-    // across runs and first-match would bind a stale run's lot.
+    // across runs and first-match would bind a stale run's lot. Then verify
+    // the picked VALUE is this run's lot id (labels alone can't prove it).
     const lotRefPick = await pickAndVerify(d, 'معرف المرجع', `${F.lotNumber} — ${flowRM}`);
     if (!lotRefPick.ok) return status('FAIL', `lot ref not picked: ${lotRefPick.detail}`);
+    const pickedRef = await selectValue(d, 'معرف المرجع');
+    if (pickedRef.value !== F.lotId) return status('FAIL', `wrong lot bound (want ${F.lotId}, got ${pickedRef.value || 'none'})`);
     if (!(await pickSelect(d, 'المنتج', flowRM))) return status('FAIL', `product not picked (${flowRM})`);
     await fillField(d, 'رقم الدفعة', F.lotNumber);
     if (!(await pickFirstSelectOption(d, 'اسم الفاحص'))) return status('FAIL', 'inspector not picked');
@@ -5076,13 +5079,17 @@ async function m_flow_mts() {
     await fillField(d, 'الاسم', `${TAG} مركز`);
     await d.locator('label').filter({ hasText: 'الكود' }).first().waitFor({ state: 'visible', timeout: 4000 }).catch(() => {}); // auto-filled + locked
     await fillField(d, 'السعة', '100');
-    await pickFirstSelectOption(d, 'وحدة السعة');
+    if (!(await pickFirstSelectOption(d, 'وحدة السعة'))) return status('FAIL', 'capacity unit not picked');
     await fillField(d, 'التكلفة في الساعة', '50');
     await fillField(d, 'وقت الإعداد', '15');
     await fillField(d, 'الكفاءة', '100');
     await dialogButton('حفظ');
     const wc = await pollRest(() => firestoreDocByField('work_centers', 'name', `${TAG} مركز`));
-    if (!wc) return status('FAIL', 'workcenter not created server-side (20s poll)');
+    if (!wc) {
+      const errs = await dialogErrors();
+      const dtxt = errs || await openDialogText();
+      return status('FAIL', 'workcenter not created server-side (20s poll)' + (dtxt ? ' | save blocked: ' + dtxt : ' (dialog closed)'));
+    }
     return status('PASS', `workcenter ${wc.code || ''}`);
   });
 
