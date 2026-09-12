@@ -4322,20 +4322,6 @@ async function firestoreDocsBy(collectionId, fieldPath, stringValue, limit = 25)
 // Field-equality check with tolerant numbers (0.01). Returns '' when clean,
 // else a compact mismatch string for FAIL details.
 function checkDoc(doc, expectations) {
-
-// Resolve a freshly created doc by ID-difference, NOT by code/number:
-// auto-generated codes can duplicate across runs (prefill raced an unloaded
-// list), and a number query then resolves a stale run's doc (false PASS +
-// cross-run contamination). Snapshot matching ids BEFORE the save, poll for
-// an id outside the set AFTER.
-async function pollNewDoc(listFn, knownIds, { timeout = 20000 } = {}) {
-  return pollRest(async () => {
-    const all = await listFn().catch(() => null);
-    if (!all) return null;
-    const fresh = all.filter((d) => d && d.id && !knownIds.has(d.id));
-    return fresh.length ? fresh : null;
-  }, { timeout });
-}
   if (!doc) return 'doc missing';
   const bad = [];
   for (const [k, want] of Object.entries(expectations)) {
@@ -4362,6 +4348,20 @@ async function pollRest(fn, { timeout = 20000, gap = 1500 } = {}) {
     if (Date.now() > deadline) return null;
     await sleep(gap);
   }
+}
+
+// Resolve a freshly created doc by ID-difference, NOT by code/number:
+// auto-generated codes can duplicate across runs (prefill raced an unloaded
+// list), and a number query then resolves a stale run's doc (false PASS +
+// cross-run contamination). Snapshot matching ids BEFORE the save, poll for
+// an id outside the set AFTER.
+async function pollNewDoc(listFn, knownIds, { timeout = 20000 } = {}) {
+  return pollRest(async () => {
+    const all = await listFn().catch(() => null);
+    if (!all) return null;
+    const fresh = all.filter((d) => d && d.id && !knownIds.has(d.id));
+    return fresh.length ? fresh : null;
+  }, { timeout });
 }
 
 // Poll a doc's status field until it equals `want` (slow approver writes and
@@ -5350,23 +5350,24 @@ async function m_flow_mts() {
     if (!rmPlan) return status('SKIP', 'no RM planned order for the run (demand fulfilled?)');
     await goto('/production/mrp');
     await sleep(2000);
-    const rows = page.locator('tr').filter({ hasText: flowRM });
-    const n = await rows.count().catch(() => 0);
-    let clicked = false;
-    for (let i = 0; i < n; i++) {
-      const btn = rows.nth(i).getByRole('button', { name: 'تحويل إلى طلب شراء', exact: true });
-      if (await btn.count()) { await btn.first().click(); clicked = true; break; }
-    }
+    // Locate THIS run's planned-order row by its unique order number first;
+    // product-name rows collide across runs (same product, different runs).
+    const clickConvertIn = async (rows) => {
+      const n = await rows.count().catch(() => 0);
+      for (let i = 0; i < n; i++) {
+        const btn = rows.nth(i).getByRole('button', { name: 'تحويل إلى طلب شراء', exact: true });
+        if (await btn.count()) { await btn.first().click(); return true; }
+      }
+      return false;
+    };
+    let clicked = await clickConvertIn(page.locator('tr').filter({ hasText: rmPlan.orderNumber }));
+    if (!clicked) clicked = await clickConvertIn(page.locator('tr').filter({ hasText: flowRM }));
     if (!clicked) {
       // The run row may be collapsed — expand any run expander first.
       const expanders = page.getByRole('button', { name: /عرض|تفاصيل|expand/i });
       if (await expanders.count()) { await expanders.first().click(); await sleep(1500); }
-      const rows2 = page.locator('tr').filter({ hasText: flowRM });
-      const n2 = await rows2.count().catch(() => 0);
-      for (let i = 0; i < n2; i++) {
-        const btn = rows2.nth(i).getByRole('button', { name: 'تحويل إلى طلب شراء', exact: true });
-        if (await btn.count()) { await btn.first().click(); clicked = true; break; }
-      }
+      if (!clicked) clicked = await clickConvertIn(page.locator('tr').filter({ hasText: rmPlan.orderNumber }));
+      if (!clicked) clicked = await clickConvertIn(page.locator('tr').filter({ hasText: flowRM }));
     }
     if (!clicked) return status('SKIP', 'no RM planned order to convert (demand fulfilled?)');
     await sleep(1500);
