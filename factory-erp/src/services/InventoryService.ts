@@ -758,7 +758,7 @@ export class InventoryService {
     if (!(quantity > 0)) throw new Error('Move quantity must be positive');
     if (fromBinId === toBinId) throw new Error('Source and destination bins must differ');
     await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
-    const [fromBin, toBin] = await Promise.all([
+    const [fromBin] = await Promise.all([
       this.requirePickableBin(fromBinId, warehouseId),
       this.requireReceivableBin(toBinId, warehouseId),
     ]);
@@ -827,7 +827,7 @@ export class InventoryService {
     // Explicit product ids with no level yet still get a line (counted as new).
     for (const pid of data.productIds ?? []) {
       if (!lines.some((l) => l.productId === pid)) {
-        lines.push({ productId: pid, frozenQty: 0 });
+        lines.push({ productId: pid, productCode: undefined, productName: undefined, frozenQty: 0 });
       }
     }
     if (lines.length === 0) throw new Error('Stocktake scope is empty: no products in this warehouse');
