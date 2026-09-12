@@ -645,6 +645,30 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ── Tax Codes ──────────────────────────────────────────────────────
+
+    match /tax_codes/{codeId} {
+      allow read: if isAuth();
+      allow create, update: if hasPerm('accounting:write');
+      allow delete: if false;
+    }
+
+    // ── Cost Centers ─────────────────────────────────────────────────
+
+    match /cost_centers/{ccId} {
+      allow read: if isAuth();
+      allow create, update: if hasPerm('accounting:write');
+      allow delete: if false;
+    }
+
+    // ── FX Rates ─────────────────────────────────────────────────────
+
+    match /fx_rates/{rateId} {
+      allow read: if isAuth();
+      allow create, update: if hasPerm('accounting:write');
+      allow delete: if false;
+    }
+
     // ── Credit Notes ───────────────────────────────────────────────────
 
     match /credit_notes/{cnId} {

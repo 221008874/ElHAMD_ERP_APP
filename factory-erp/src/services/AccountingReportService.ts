@@ -354,6 +354,32 @@ class AccountingReportService {
     }));
   }
 
+  async getVatSummary(from: Date, to: Date): Promise<{ outputVat: number; inputVat: number; netVat: number; outputInvoices: number; inputInvoices: number }> {
+    const [allCustomerInvoices, allSupplierInvoices] = await Promise.all([
+      customerInvoiceService.query({ constraints: [] }),
+      invoiceService.query({ constraints: [] }),
+    ]);
+    const inRange = (d: unknown): boolean => {
+      const date = (d as { toDate?: () => Date })?.toDate?.() ?? (d as Date);
+      const t = date instanceof Date ? date.getTime() : new Date(date as string).getTime();
+      return t >= from.getTime() && t <= to.getTime();
+    };
+    let outputVat = 0, inputVat = 0, outputInvoices = 0, inputInvoices = 0;
+    for (const inv of allCustomerInvoices) {
+      if (inv.status === 'cancelled' || inv.status === 'draft') continue;
+      if (!inRange(inv.invoiceDate)) continue;
+      outputVat += inv.taxTotal ?? 0;
+      outputInvoices++;
+    }
+    for (const inv of allSupplierInvoices) {
+      if (inv.status === 'cancelled' || inv.status === 'draft') continue;
+      if (!inRange(inv.invoiceDate)) continue;
+      inputVat += inv.taxTotal ?? 0;
+      inputInvoices++;
+    }
+    return { outputVat: Math.round(outputVat * 100) / 100, inputVat: Math.round(inputVat * 100) / 100, netVat: Math.round((outputVat - inputVat) * 100) / 100, outputInvoices, inputInvoices };
+  }
+
   // ────────── Inventory Valuation ──────────
   async getInventoryValuation(): Promise<InventoryValuationRow[]> {
     const accounts = await accountingService.getChart();

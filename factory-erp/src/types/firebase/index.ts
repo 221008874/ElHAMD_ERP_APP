@@ -39,6 +39,9 @@ export type { SalesOrder, SalesOrderCreate, SalesOrderUpdate, SalesOrderBackorde
 export type { Delivery, DeliveryCreate, DeliveryUpdate } from './deliveries';
 export type { SalesReturn, SalesReturnCreate, SalesReturnUpdate, SalesReturnStatus } from './sales_returns';
 export type { CreditNote, CreditNoteCreate, CreditNoteUpdate, CreditNoteStatus, CreditNoteDirection } from './credit_notes';
+export type { TaxCode, TaxCodeCreate, TaxCodeUpdate, TaxCodeType } from './tax_codes';
+export type { CostCenter, CostCenterCreate, CostCenterUpdate } from './cost_centers';
+export type { FxRate, FxRateCreate } from './fx_rates';
 export type { DocumentRecord, DocumentCreate } from './documents';
 export type { AuditLog } from './audit_logs';
 export type { Notification, NotificationCreate, NotificationUpdate } from './notifications';
