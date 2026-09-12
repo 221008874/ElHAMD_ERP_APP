@@ -8,6 +8,7 @@ import { COLLECTIONS } from '../constants/collections';
 import { Permissions } from '../constants/permissions';
 import type { StockLevel } from '../types/firebase/stock_levels';
 import type { StockBinBalance, StockBinBalanceListParams } from '../types/firebase/stock_bin_balances';
+import type { Stocktake, StocktakeCreate, StocktakeCount } from '../types/firebase/stocktakes';
 import type { WarehouseBin } from '../types/firebase/warehouse_bins';
 import type { StockMovement, StockMovementCreate } from '../types/firebase/stock_movements';
 import type { StockTransfer, StockTransferCreate } from '../types/firebase/stock_transfers';
@@ -53,12 +54,14 @@ export class InventoryService {
   readonly stockMovements: BaseService<StockMovement>;
   readonly stockTransfers: BaseService<StockTransfer>;
   readonly binBalances: BaseService<StockBinBalance>;
+  readonly stocktakes: BaseService<Stocktake>;
 
   constructor() {
     this.stockLevels = new BaseService<StockLevel>(COLLECTIONS.STOCK_LEVELS);
     this.stockMovements = new BaseService<StockMovement>(COLLECTIONS.STOCK_MOVEMENTS);
     this.stockTransfers = new BaseService<StockTransfer>(COLLECTIONS.STOCK_TRANSFERS);
     this.binBalances = new BaseService<StockBinBalance>(COLLECTIONS.STOCK_BIN_BALANCES);
+    this.stocktakes = new BaseService<Stocktake>(COLLECTIONS.STOCKTAKES);
   }
 
   /** Deterministic balance id so bin writes are ctx.get-able (no queries in txn). */
@@ -800,6 +803,255 @@ export class InventoryService {
         resource: COLLECTIONS.STOCK_BIN_BALANCES,
         resourceId: InventoryService.binBalanceId(productId, toBinId),
         metadata: { productId, warehouseId, fromBinId, toBinId, quantity },
+      },
+    });
+  }
+
+  // ── Stocktakes (cycle count / full count) ──────────────────────────
+
+  /** Create a draft stocktake scoped to explicit products or all stocked products. */
+  async createStocktake(data: StocktakeCreate): Promise<Stocktake> {
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+    if (!data.warehouseId) throw new Error('A warehouse is required');
+
+    const levels = await this.getStockLevelsByWarehouse(data.warehouseId);
+    const scoped = data.productIds?.length
+      ? levels.filter((l) => data.productIds!.includes(l.productId))
+      : levels;
+    const lines = scoped.map((l) => ({
+      productId: l.productId,
+      productCode: l.productCode,
+      productName: l.productName,
+      frozenQty: 0,
+    }));
+    // Explicit product ids with no level yet still get a line (counted as new).
+    for (const pid of data.productIds ?? []) {
+      if (!lines.some((l) => l.productId === pid)) {
+        lines.push({ productId: pid, frozenQty: 0 });
+      }
+    }
+    if (lines.length === 0) throw new Error('Stocktake scope is empty: no products in this warehouse');
+
+    const takeNumber = await documentNumberService.next('ST');
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = doc(ctx.collectionRef(COLLECTIONS.STOCKTAKES));
+        const docData = {
+          takeNumber,
+          warehouseId: data.warehouseId,
+          status: 'draft' as const,
+          lines,
+          notes: data.notes ?? '',
+          createdBy: ctx.userId,
+        };
+        ctx.set(ref, docData);
+        return { id: ref.id, ...docData } as Stocktake;
+      },
+      audit: {
+        action: 'STOCKTAKE_CREATED',
+        resource: COLLECTIONS.STOCKTAKES,
+        resourceId: (r) => r.id,
+        metadata: { takeNumber, warehouseId: data.warehouseId, lines: lines.length },
+      },
+    });
+  }
+
+  /** Freeze: snapshot current on-hand per line. Counts are variances against this. */
+  async freezeStocktake(id: string): Promise<void> {
+    const take = await this.stocktakes.getById(id);
+    if (!take) throw new Error('Stocktake not found');
+    if (take.status !== 'draft') throw new Error('Only draft stocktakes can be frozen');
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+
+    const preFetched = await Promise.all(
+      take.lines.map(async (line) => {
+        const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(line.productId, take.warehouseId);
+        return { ...line, stockLevelId };
+      }),
+    );
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.STOCKTAKES, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data() as Stocktake | undefined;
+        if (!data) throw new Error('Stocktake not found');
+        if (data.status !== 'draft') throw new Error('Only draft stocktakes can be frozen');
+
+        const reads = await Promise.all(
+          preFetched.map(async (line) => ({
+            line,
+            level: (await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LEVELS, line.stockLevelId))).data() as StockLevel | undefined,
+          })),
+        );
+        const lines = reads.map(({ line, level }) => ({
+          productId: line.productId,
+          productCode: line.productCode,
+          productName: line.productName,
+          frozenQty: level?.quantity ?? 0,
+        }));
+        ctx.update(ref, { lines, status: 'frozen', frozenAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      },
+      audit: {
+        action: 'STOCKTAKE_FROZEN',
+        resource: COLLECTIONS.STOCKTAKES,
+        resourceId: id,
+        metadata: { takeNumber: take.takeNumber },
+      },
+    });
+  }
+
+  /** Record blind counts; each line gets variance = counted − frozen. */
+  async recordStocktakeCounts(id: string, counts: StocktakeCount[]): Promise<void> {
+    const take = await this.stocktakes.getById(id);
+    if (!take) throw new Error('Stocktake not found');
+    if (take.status !== 'frozen') throw new Error('Counts can only be recorded on a frozen stocktake');
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+
+    const countByProduct = new Map(counts.map((c) => [c.productId, c.countedQty]));
+    for (const [pid, qty] of countByProduct) {
+      if (!take.lines.some((l) => l.productId === pid)) {
+        throw new Error(`Product ${pid} is not in this stocktake's scope`);
+      }
+      if (!Number.isFinite(qty) || qty < 0) {
+        throw new Error(`Invalid counted quantity for ${pid}: must be a non-negative number`);
+      }
+    }
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.STOCKTAKES, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data() as Stocktake | undefined;
+        if (!data) throw new Error('Stocktake not found');
+        if (data.status !== 'frozen') throw new Error('Counts can only be recorded on a frozen stocktake');
+        const lines = data.lines.map((line) => {
+          const countedQty = countByProduct.get(line.productId);
+          return countedQty === undefined
+            ? line
+            : { ...line, countedQty, variance: countedQty - line.frozenQty };
+        });
+        ctx.update(ref, { lines, status: 'counted', countedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      },
+      audit: {
+        action: 'STOCKTAKE_COUNTED',
+        resource: COLLECTIONS.STOCKTAKES,
+        resourceId: id,
+        metadata: { takeNumber: take.takeNumber, countedLines: countByProduct.size },
+      },
+    });
+  }
+
+  /** Approve: post every non-zero variance as an adjustment (qty → counted). */
+  async approveStocktake(id: string): Promise<void> {
+    const take = await this.stocktakes.getById(id);
+    if (!take) throw new Error('Stocktake not found');
+    if (take.status !== 'counted') throw new Error('Only counted stocktakes can be approved');
+    const authCtx = await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+
+    if (take.createdBy && take.createdBy === authCtx.userId) {
+      throw new Error('Cannot approve your own stocktake');
+    }
+
+    const preFetched = await Promise.all(
+      take.lines.map(async (line) => {
+        const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(line.productId, take.warehouseId);
+        return { ...line, stockLevelId };
+      }),
+    );
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.STOCKTAKES, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data() as Stocktake | undefined;
+        if (!data) throw new Error('Stocktake not found');
+        if (data.status !== 'counted') throw new Error('Only counted stocktakes can be approved');
+
+        const reads = await Promise.all(
+          preFetched.map(async (line) => ({
+            line,
+            levelSnap: await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LEVELS, line.stockLevelId)),
+          })),
+        );
+
+        for (const { line, levelSnap } of reads) {
+          const variance = line.variance ?? (line.countedQty !== undefined ? line.countedQty - line.frozenQty : 0);
+          if (!variance) continue;
+          const countedQty = line.countedQty ?? line.frozenQty + variance;
+          const level = levelSnap.data() as StockLevel | undefined;
+          const reservedNow = InventoryTransactionService.num(level?.reservedQuantity);
+          const heldNow = InventoryTransactionService.num(level?.quarantinedQuantity) + InventoryTransactionService.num(level?.blockedQuantity);
+          if (countedQty < reservedNow + heldNow) {
+            throw new Error(
+              `Cannot approve count for ${line.productName ?? line.productId}: counted ${countedQty} is below committed ${reservedNow + heldNow}`,
+            );
+          }
+          const levelRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, line.stockLevelId);
+          if (!level) {
+            ctx.set(levelRef, {
+              productId: line.productId,
+              warehouseId: data.warehouseId,
+              productName: line.productName ?? '',
+              productCode: line.productCode ?? '',
+              quantity: countedQty,
+              reservedQuantity: 0,
+              availableQuantity: countedQty,
+              quarantinedQuantity: 0,
+              blockedQuantity: 0,
+              minimumStockLevel: 0,
+            });
+          } else {
+            ctx.update(levelRef, {
+              quantity: countedQty,
+              availableQuantity: countedQty - reservedNow - heldNow,
+            });
+          }
+          InventoryTransactionService.createMovement(ctx, {
+            productId: line.productId,
+            warehouseId: data.warehouseId,
+            movementType: 'adjustment',
+            quantity: variance,
+            referenceType: 'stocktake',
+            referenceId: id,
+            notes: `Stocktake ${data.takeNumber}: counted ${countedQty} vs frozen ${line.frozenQty}`,
+          });
+        }
+
+        ctx.update(ref, { status: 'approved', approvedBy: ctx.userId, approvedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      },
+      audit: {
+        action: 'STOCKTAKE_APPROVED',
+        resource: COLLECTIONS.STOCKTAKES,
+        resourceId: id,
+        metadata: { takeNumber: take.takeNumber },
+      },
+    });
+  }
+
+  async cancelStocktake(id: string): Promise<void> {
+    const take = await this.stocktakes.getById(id);
+    if (!take) throw new Error('Stocktake not found');
+    if (take.status === 'approved') throw new Error('Cannot cancel an approved stocktake');
+    if (take.status === 'cancelled') throw new Error('Stocktake is already cancelled');
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.STOCKTAKES, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data() as Stocktake | undefined;
+        if (!data) throw new Error('Stocktake not found');
+        if (data.status === 'approved' || data.status === 'cancelled') {
+          throw new Error('Cannot cancel an approved or already-cancelled stocktake');
+        }
+        ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
+      },
+      audit: {
+        action: 'STOCKTAKE_CANCELLED',
+        resource: COLLECTIONS.STOCKTAKES,
+        resourceId: id,
+        metadata: { takeNumber: take.takeNumber },
       },
     });
   }

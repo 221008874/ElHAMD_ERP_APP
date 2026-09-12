@@ -290,6 +290,27 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ── Stocktakes ─────────────────────────────────────────────────────
+
+    match /stocktakes/{takeId} {
+      allow read: if hasPerm('inventory:read');
+      allow create: if hasPerm('inventory:write');
+
+      allow update: if hasPerm('inventory:write') && (
+        // draft → frozen → counted → approved
+        validTransition('draft', 'frozen')
+        ||
+        validTransition('frozen', 'counted')
+        ||
+        (validTransition('counted', 'approved') && !isOwner('createdBy'))
+        ||
+        // any → cancelled (except approved)
+        (newStatus('cancelled') && !prevStatus('approved'))
+      );
+
+      allow delete: if false;
+    }
+
     // ── Bin balances ───────────────────────────────────────────────────
 
     match /stock_bin_balances/{balanceId} {
