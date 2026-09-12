@@ -185,7 +185,7 @@ export default function LotsPage() {
         onSave={handleCreate}
         isLoading={createLotMutation.isPending}
       >
-        <TextField label="رقم الدفعة" value={form.lotNumber} onChange={(e) => setForm({ ...form, lotNumber: e.target.value })} placeholder="مثال: LOT-2026-001" />
+        <TextField label="رقم الدفعة" value={form.lotNumber} onChange={(e) => setForm({ ...form, lotNumber: e.target.value })} placeholder="مثال: LOT-2026-001" disabled title="يُنشأ تلقائياً" />
         <SelectField label="المنتج" options={productOptions} value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })} placeholder="اختر المنتج" />
         <SelectField label="المستودع" options={warehouseOptions} value={form.warehouseId} onChange={(e) => setForm({ ...form, warehouseId: e.target.value })} placeholder="اختر المستودع" />
         <TextField label="الكمية" type="number" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />

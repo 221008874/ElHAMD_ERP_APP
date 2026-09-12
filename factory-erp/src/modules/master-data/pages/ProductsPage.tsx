@@ -25,6 +25,7 @@ import type { DetailField } from '../../../components/master-data/DetailsDrawer'
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
+import { unitOptions } from '../../../components/forms/unitOptions';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { nextCode } from '../../../lib/codeGenerator';
@@ -222,12 +223,12 @@ export default function ProductsPage() {
         size="lg"
       >
         <div className="grid grid-cols-2 gap-4">
-          <TextField label="الكود (SKU)" error={form.formState.errors.code?.message} {...form.register('code')} />
+          <TextField label="الكود (SKU)" error={form.formState.errors.code?.message} {...form.register('code')} disabled title="يُنشأ تلقائياً" />
           <SelectField label="الفئة" options={categoryOptions} placeholder="اختر الفئة..." error={form.formState.errors.categoryId?.message} {...form.register('categoryId')} />
         </div>
         <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />
         <div className="grid grid-cols-2 gap-4">
-          <TextField label="الوحدة" error={form.formState.errors.unit?.message} {...form.register('unit')} />
+          <SelectField label="الوحدة" options={unitOptions} placeholder="اختر الوحدة..." error={form.formState.errors.unit?.message} {...form.register('unit')} />
           <TextField label="الباركود" error={form.formState.errors.barcode?.message} {...form.register('barcode')} />
         </div>
         <TextAreaField label="الوصف" error={form.formState.errors.description?.message} {...form.register('description')} />

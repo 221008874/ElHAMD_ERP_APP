@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useInspectionList, useCreateInspection, useStartInspection, useCompleteInspection, useCancelInspection } from '../hooks/useQuality';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
@@ -8,6 +8,11 @@ import { FormDialog } from '../../../components/feedback/FormDialog';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { useAuthStore } from '../../../stores/authStore';
+import { useProductList } from '../../../hooks/useProducts';
+import { useUserList } from '../../../hooks/useUsers';
+import { useLotList, useSerialNumberList } from '../../inventory/hooks/useInventory';
+import { useProductionOrderList } from '../../production/hooks/useProduction';
+import { useGoodsReceiptList } from '../../procurement/hooks/useProcurement';
 import type { QualityInspection, InspectionResult } from '../../../types/firebase';
 
 const inspectionTypeOptions = [
@@ -57,6 +62,49 @@ export default function InspectionsPage() {
     checkExpected: '',
   });
   const [formError, setFormError] = useState('');
+
+  const { data: productList } = useProductList({ pageSize: 500 });
+  const { data: userList } = useUserList({ pageSize: 500 });
+
+  const userOptions = useMemo(() => {
+    const rows = userList?.data ?? [];
+    return [{ value: '', label: 'اختر الفاحص' }, ...rows.map((u) => ({ value: u.id, label: u.displayName }))];
+  }, [userList]);
+
+  const handleInspectorPick = (userId: string) => {
+    const u = (userList?.data ?? []).find((x) => x.id === userId);
+    setForm((f) => ({ ...f, inspectorId: userId, inspectorName: u?.displayName ?? '' }));
+  };  const { data: lotList } = useLotList({ limit: 500 });
+  const { data: serialList } = useSerialNumberList({ limit: 500 });
+  const { data: orderList } = useProductionOrderList({ pageSize: 500 });
+  const { data: grList } = useGoodsReceiptList({ pageSize: 500 });
+
+  const productOptions = useMemo(() => {
+    const rows = productList?.data ?? [];
+    return [{ value: '', label: 'اختر المنتج' }, ...rows.map((p) => ({ value: p.id, label: `${p.code} — ${p.name}` }))];
+  }, [productList]);
+
+  // Reference picker options follow the chosen reference type; the stored
+  // value is always the document id (free text only for manual references).
+  const referenceOptions = useMemo(() => {
+    switch (form.referenceType) {
+      case 'stock_lot':
+        return [{ value: '', label: 'اختر الدفعة' }, ...(lotList?.data ?? []).map((l) => ({ value: l.id, label: `${l.lotNumber} — ${l.productName ?? ''}` }))];
+      case 'serial_number':
+        return [{ value: '', label: 'اختر الرقم التسلسلي' }, ...(serialList?.data ?? []).map((s) => ({ value: s.id, label: s.serialNumber }))];
+      case 'production_order':
+        return [{ value: '', label: 'اختر أمر الإنتاج' }, ...(orderList?.data ?? []).map((o) => ({ value: o.id, label: `${o.orderNumber} — ${o.productId ?? ''}` }))];
+      case 'purchase_receipt':
+        return [{ value: '', label: 'اختر الاستلام' }, ...(grList?.data ?? []).map((g) => ({ value: g.id, label: `${g.grNumber} — ${g.purchaseOrderId ?? ''}` }))];
+      default:
+        return [];
+    }
+  }, [form.referenceType, lotList, serialList, orderList, grList]);
+
+  const handleProductPick = (productId: string) => {
+    const p = (productList?.data ?? []).find((x) => x.id === productId);
+    setForm((f) => ({ ...f, productId, productCode: p?.code ?? '', productName: p?.name ?? '' }));
+  };
 
   const { data: inspections, isLoading } = useInspectionList({
     status: statusFilter || undefined,
@@ -255,25 +303,29 @@ export default function InspectionsPage() {
         <SelectField
           label="مرجع الفحص"
           value={form.referenceType}
-          onChange={(e) => setForm((f) => ({ ...f, referenceType: e.target.value as QualityInspection['referenceType'] }))}
+          onChange={(e) => setForm((f) => ({ ...f, referenceType: e.target.value as QualityInspection['referenceType'], referenceId: '' }))}
           options={referenceTypeOptions}
         />
-        <TextField
-          label="معرف المرجع"
-          value={form.referenceId}
-          onChange={(e) => setForm((f) => ({ ...f, referenceId: e.target.value }))}
-          placeholder="معرف الدفعة / أمر الإنتاج / الاستلام (اختياري)"
-        />
-        <TextField
-          label="كود المنتج"
-          value={form.productCode}
-          onChange={(e) => setForm((f) => ({ ...f, productCode: e.target.value }))}
-          required
-        />
-        <TextField
-          label="اسم المنتج"
-          value={form.productName}
-          onChange={(e) => setForm((f) => ({ ...f, productName: e.target.value }))}
+        {form.referenceType === 'manual' ? (
+          <TextField
+            label="معرف المرجع"
+            value={form.referenceId}
+            onChange={(e) => setForm((f) => ({ ...f, referenceId: e.target.value }))}
+            placeholder="معرف الدفعة / أمر الإنتاج / الاستلام (اختياري)"
+          />
+        ) : (
+          <SelectField
+            label="معرف المرجع"
+            value={form.referenceId}
+            onChange={(e) => setForm((f) => ({ ...f, referenceId: e.target.value }))}
+            options={referenceOptions}
+          />
+        )}
+        <SelectField
+          label="المنتج"
+          value={form.productId}
+          onChange={(e) => handleProductPick(e.target.value)}
+          options={productOptions}
           required
         />
         <TextField
@@ -288,10 +340,11 @@ export default function InspectionsPage() {
           onChange={(e) => setForm((f) => ({ ...f, serialNumber: e.target.value }))}
           placeholder="اختياري"
         />
-        <TextField
+        <SelectField
           label="اسم الفاحص"
-          value={form.inspectorName}
-          onChange={(e) => setForm((f) => ({ ...f, inspectorName: e.target.value }))}
+          value={form.inspectorId}
+          onChange={(e) => handleInspectorPick(e.target.value)}
+          options={userOptions}
           required
         />
         <TextField

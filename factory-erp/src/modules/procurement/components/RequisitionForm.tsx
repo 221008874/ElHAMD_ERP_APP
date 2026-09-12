@@ -1,6 +1,7 @@
 import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { TextField, TextAreaField, SelectField } from '../../../components/forms';
+import { unitOptions, departmentOptions } from '../../../components/forms/unitOptions';
 import { registerNumber } from '../../../lib/formNumber';
 import { requisitionFormSchema, type RequisitionFormData } from '../../../schemas/requisitionSchema';
 import type { Product } from '../../../types/firebase/products';
@@ -66,8 +67,10 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
           error={errors.requestedBy?.message}
           {...register('requestedBy')}
         />
-        <TextField
+        <SelectField
           label="القسم"
+          options={departmentOptions}
+          placeholder="اختر القسم..."
           error={errors.department?.message}
           {...register('department')}
         />
@@ -114,8 +117,9 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
               />
             </div>
             <div>
-              <TextField
+              <SelectField
                 label="الوحدة"
+                options={unitOptions}
                 {...register(`items.${index}.unit`)}
                 error={errors.items?.[index]?.unit?.message}
               />

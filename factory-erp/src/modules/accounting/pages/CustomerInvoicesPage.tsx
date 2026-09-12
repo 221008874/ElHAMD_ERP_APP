@@ -11,6 +11,7 @@ import {
   useCancelCustomerInvoice,
   useCustomers,
 } from '../hooks/useCustomerInvoices';
+import { useProductList } from '../../../hooks/useProducts';
 import { useSalesDeliveries } from '../../../modules/sales/hooks/useSales';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { FormDialog } from '../../../components/feedback/FormDialog';
@@ -95,6 +96,7 @@ export default function CustomerInvoicesPage() {
   });
   const { data: customers } = useCustomers();
   const { data: deliveries } = useSalesDeliveries();
+  const { data: productList } = useProductList({ pageSize: 500 });
   const createMutation = useCreateCustomerInvoice();
   const postMutation = usePostCustomerInvoice();
   const cancelMutation = useCancelCustomerInvoice();
@@ -107,6 +109,19 @@ export default function CustomerInvoicesPage() {
   const customerOptions = useMemo(() =>
     customers?.map(c => ({ value: c.id, label: `${c.code} — ${c.name}` })) ?? [],
   [customers]);
+
+  const productOptions = useMemo(() => {
+    const rows = productList?.data ?? [];
+    return [{ value: '', label: 'اختر المنتج' }, ...rows.map(p => ({ value: p.id, code: p.code, name: p.name, label: `${p.code} — ${p.name}` }))];
+  }, [productList]);
+
+  const handleLineProductPick = (idx: number, productId: string) => {
+    const arr = [...(form.getValues('lines') ?? [])];
+    const prev = arr[idx]!;
+    const p = (productList?.data ?? []).find(x => x.id === productId);
+    arr[idx] = { ...prev, productId, productCode: p?.code ?? '', productName: p?.name ?? '' };
+    form.setValue('lines', arr);
+  };
 
   const watchedCustomerId = form.watch('customerId');
   const deliveryOptions = useMemo(() => {
@@ -351,7 +366,7 @@ export default function CustomerInvoicesPage() {
           <label className="text-sm font-medium">الأصناف</label>
           {(form.watch('lines') ?? []).map((line, idx) => (
             <div key={idx} className="flex gap-2 items-end p-2 border rounded">
-              <TextField label="المنتج" value={line.productName} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; arr[idx] = { productId: prev.productId, productCode: prev.productCode, productName: e.target.value, unit: prev.unit, quantity: prev.quantity, unitPrice: prev.unitPrice, totalPrice: prev.totalPrice, taxAmount: prev.taxAmount, taxRate: prev.taxRate, discountAmount: prev.discountAmount, discountRate: prev.discountRate, description: prev.description }; form.setValue('lines', arr); }} className="flex-1" />
+              <SelectField label="المنتج" options={productOptions} value={line.productId} onChange={e => handleLineProductPick(idx, e.target.value)} className="flex-1" />
               <TextField label="الكمية" type="number" value={line.quantity} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; const qty = parseFloat(e.target.value) || 0; arr[idx] = { productId: prev.productId, productCode: prev.productCode, productName: prev.productName, unit: prev.unit, quantity: qty, unitPrice: prev.unitPrice, totalPrice: qty * prev.unitPrice, taxAmount: prev.taxAmount, taxRate: prev.taxRate, discountAmount: prev.discountAmount, discountRate: prev.discountRate, description: prev.description }; form.setValue('lines', arr); }} className="w-20" />
               <TextField label="السعر" type="number" value={line.unitPrice} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; const price = parseFloat(e.target.value) || 0; arr[idx] = { productId: prev.productId, productCode: prev.productCode, productName: prev.productName, unit: prev.unit, quantity: prev.quantity, unitPrice: price, totalPrice: prev.quantity * price, taxAmount: prev.taxAmount, taxRate: prev.taxRate, discountAmount: prev.discountAmount, discountRate: prev.discountRate, description: prev.description }; form.setValue('lines', arr); }} className="w-24" />
               <span className="text-sm font-mono w-24 text-right">{line.totalPrice.toLocaleString()}</span>

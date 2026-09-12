@@ -181,7 +181,7 @@ export default function LocationsPage() {
       createChildren={
         <>
           <SelectField label="المستودع" options={warehouseOptions} placeholder="اختر المستودع..." error={form.formState.errors.warehouseId?.message} {...form.register('warehouseId')} />
-          <TextField label="الكود" error={form.formState.errors.code?.message} {...form.register('code')} />
+          <TextField label="الكود" error={form.formState.errors.code?.message} {...form.register('code')} disabled title="يُنشأ تلقائياً" />
           <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />
           <TextAreaField label="ملاحظات" error={form.formState.errors.notes?.message} {...form.register('notes')} />
         </>

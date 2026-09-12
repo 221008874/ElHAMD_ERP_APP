@@ -1,7 +1,12 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../../../stores/authStore';
 import { useDocumentList, useDocument } from '../hooks/useDocuments';
+import { useProductList } from '../../../hooks/useProducts';
+import { useCustomerList } from '../../../hooks/useCustomers';
+import { useSupplierList } from '../../../hooks/useSuppliers';
+import { useSalesOrders } from '../../sales/hooks/useSales';
+import { useProductionOrderList } from '../../production/hooks/useProduction';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
@@ -58,6 +63,33 @@ export default function DocumentsPage() {
   });
 
   const { data: detailsDocument } = useDocument(detailsId);
+
+  const { data: productList } = useProductList({ pageSize: 500 });
+  const { data: customerList } = useCustomerList({ pageSize: 500 });
+  const { data: supplierList } = useSupplierList({ pageSize: 500 });
+  const { data: salesOrders } = useSalesOrders();
+  const { data: productionOrders } = useProductionOrderList();
+
+  // Entity picker options follow the reference type; the stored value is
+  // always the document id (free text only for general references).
+  const referenceOptions = useMemo(() => {
+    switch (uploadRefType) {
+      case 'product':
+        return [{ value: '', label: 'اختياري' }, ...(productList?.data ?? []).map((p) => ({ value: p.id, label: `${p.code} — ${p.name}` }))];
+      case 'customer':
+        return [{ value: '', label: 'اختياري' }, ...(customerList?.data ?? []).map((c) => ({ value: c.id, label: `${c.code} — ${c.name}` }))];
+      case 'supplier':
+        return [{ value: '', label: 'اختياري' }, ...(supplierList?.data ?? []).map((s) => ({ value: s.id, label: `${s.code} — ${s.name}` }))];
+      case 'order':
+        return [
+          { value: '', label: 'اختياري' },
+          ...(productionOrders?.data ?? []).map((o) => ({ value: o.id, label: `إنتاج: ${o.orderNumber}` })),
+          ...(salesOrders ?? []).map((o) => ({ value: o.id, label: `بيع: ${o.soNumber}` })),
+        ];
+      default:
+        return [];
+    }
+  }, [uploadRefType, productList, customerList, supplierList, salesOrders, productionOrders]);
 
   const {
     currentFile, isUploading, isDownloading, isDeleting,
@@ -262,7 +294,7 @@ export default function DocumentsPage() {
             <label className="text-sm font-medium">نوع المرجع</label>
             <select
               value={uploadRefType}
-              onChange={(e) => setUploadRefType(e.target.value)}
+              onChange={(e) => { setUploadRefType(e.target.value); setUploadRefId(''); }}
               className="w-full rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {REF_TYPE_OPTIONS.map((opt) => (
@@ -272,13 +304,25 @@ export default function DocumentsPage() {
           </div>
           <div className="space-y-1.5">
             <label className="text-sm font-medium">رقم المرجع</label>
-            <input
-              type="text"
-              value={uploadRefId}
-              onChange={(e) => setUploadRefId(e.target.value)}
-              placeholder="اختياري"
-              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
+            {uploadRefType === 'general' ? (
+              <input
+                type="text"
+                value={uploadRefId}
+                onChange={(e) => setUploadRefId(e.target.value)}
+                placeholder="اختياري"
+                className="w-full rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            ) : (
+              <select
+                value={uploadRefId}
+                onChange={(e) => setUploadRefId(e.target.value)}
+                className="w-full rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {referenceOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+            )}
           </div>
         </div>
         {currentFile && (

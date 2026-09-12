@@ -3,6 +3,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { TextField, SelectField, TextAreaField } from '../../../components/forms';
 import { registerNumber } from '../../../lib/formNumber';
 import { productionOrderFormSchema, type ProductionOrderFormData } from '../../../schemas/productionOrderSchema';
+import { useUserList } from '../../../hooks/useUsers';
 
 interface ProductionOrderFormProps {
   defaultValues?: Partial<ProductionOrderFormData>;
@@ -25,6 +26,9 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
       ...defaultValues,
     },
   });
+
+  const { data: userList } = useUserList({ pageSize: 500 });
+  const userOptions = [{ value: '', label: 'اختياري' }, ...((userList?.data ?? []).map((u) => ({ value: u.displayName, label: u.displayName })))]
 
   return (
     <form onSubmit={handleSubmit(onSave)} className="space-y-4">
@@ -55,8 +59,9 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
         error={errors.startDate?.message}
         {...register('startDate')}
       />
-      <TextField
+      <SelectField
         label="مخصص لـ"
+        options={userOptions}
         error={errors.assignedTo?.message}
         {...register('assignedTo')}
       />

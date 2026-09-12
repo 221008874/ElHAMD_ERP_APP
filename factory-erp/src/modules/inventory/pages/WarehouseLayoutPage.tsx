@@ -219,7 +219,7 @@ export default function WarehouseLayoutPage() {
         isLoading={createZoneMutation.isPending}
       >
         <TextField label="اسم المنطقة" value={zoneForm.name} onChange={(e) => setZoneForm({ ...zoneForm, name: e.target.value })} placeholder="مثال: التخزين الرئيسي" />
-        <TextField label="كود المنطقة" value={zoneForm.code} onChange={(e) => setZoneForm({ ...zoneForm, code: e.target.value })} placeholder="مثال: A" />
+        <TextField label="كود المنطقة" value={zoneForm.code} onChange={(e) => setZoneForm({ ...zoneForm, code: e.target.value })} placeholder="مثال: A" disabled title="يُنشأ تلقائياً" />
         <SelectField label="المستودع" options={warehouseOptions} value={zoneForm.warehouseId} onChange={(e) => setZoneForm({ ...zoneForm, warehouseId: e.target.value })} placeholder="اختر المستودع" />
         <SelectField label="نوع المنطقة" options={zoneTypeOptions} value={zoneForm.type} onChange={(e) => setZoneForm({ ...zoneForm, type: e.target.value })} placeholder="اختر النوع" />
         <TextField label="الوصف" value={zoneForm.description} onChange={(e) => setZoneForm({ ...zoneForm, description: e.target.value })} placeholder="الوصف (اختياري)" />
@@ -234,7 +234,7 @@ export default function WarehouseLayoutPage() {
         isLoading={createBinMutation.isPending}
       >
         <TextField label="اسم الرف" value={binForm.name} onChange={(e) => setBinForm({ ...binForm, name: e.target.value })} placeholder="مثال: A-01-03" />
-        <TextField label="كود الرف" value={binForm.code} onChange={(e) => setBinForm({ ...binForm, code: e.target.value })} placeholder="مثال: A0103" />
+        <TextField label="كود الرف" value={binForm.code} onChange={(e) => setBinForm({ ...binForm, code: e.target.value })} placeholder="مثال: A0103" disabled title="يُنشأ تلقائياً" />
         <SelectField label="المنطقة" options={zoneOptions} value={binForm.zoneId} onChange={(e) => setBinForm({ ...binForm, zoneId: e.target.value })} placeholder="اختر المنطقة" />
         <SelectField label="المستودع" options={warehouseOptions} value={binForm.warehouseId} onChange={(e) => setBinForm({ ...binForm, warehouseId: e.target.value })} placeholder="اختر المستودع" />
         <div className="grid grid-cols-3 gap-4">

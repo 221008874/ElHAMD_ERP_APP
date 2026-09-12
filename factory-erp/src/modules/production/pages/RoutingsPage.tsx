@@ -19,7 +19,7 @@ export default function RoutingsPage() {
   const [, setPageCursors] = useState<Record<number, unknown>>({});
   const [formOpen, setFormOpen] = useState(false);
   const [stepsFormOpen, setStepsFormOpen] = useState(false);
-  const [form, setForm] = useState({ productId: '', name: '', version: '', notes: '' });
+  const [form, setForm] = useState({ productId: '', name: '', version: '1.0', notes: '' });
   const [steps, setSteps] = useState<Array<{ name: string; workCenterId: string; setupTimeMinutes: string; runTimeMinutes: string }>>([]);
   const [formError, setFormError] = useState('');
 
@@ -104,7 +104,7 @@ export default function RoutingsPage() {
       });
       setFormOpen(false);
       setStepsFormOpen(false);
-      setForm({ productId: '', name: '', version: '', notes: '' });
+      setForm({ productId: '', name: '', version: '1.0', notes: '' });
       setSteps([]);
       setFormError('');
     } catch {
@@ -218,7 +218,7 @@ export default function RoutingsPage() {
   );
 
   function resetForm() {
-    setForm({ productId: '', name: '', version: '', notes: '' });
+    setForm({ productId: '', name: '', version: '1.0', notes: '' });
     setFormError('');
   }
 }

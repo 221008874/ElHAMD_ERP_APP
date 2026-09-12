@@ -6,8 +6,10 @@ import { LoadingState } from '../../../components/feedback/LoadingState';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
+import { unitOptions } from '../../../components/forms/unitOptions';
 import { nextCode } from '../../../lib/codeGenerator';
 import { useAuthStore } from '../../../stores/authStore';
+import { useSupplierList } from '../../../hooks/useSuppliers';
 import type { SparePart } from '../../../types/firebase';
 
 const categoryOptions = [
@@ -28,11 +30,22 @@ export default function SparePartsPage() {
   const [form, setForm] = useState({
     code: '', name: '', description: '', category: 'mechanical',
     stockQuantity: '', minimumStock: '', reorderQuantity: '', unit: 'pcs',
-    unitCost: '', supplierName: '', leadTimeDays: '', storageLocation: '',
+    unitCost: '', supplierId: '', supplierName: '', leadTimeDays: '', storageLocation: '',
   });
   const [formError, setFormError] = useState('');
 
   const { data: parts, isLoading } = useSparePartList({ lowStock: showLowStock || undefined });
+  const { data: supplierList } = useSupplierList({ pageSize: 500 });
+
+  const supplierOptions = useMemo(() => {
+    const rows = supplierList?.data ?? [];
+    return [{ value: '', label: 'اختياري' }, ...rows.map((s) => ({ value: s.id, label: `${s.code} — ${s.name}` }))];
+  }, [supplierList]);
+
+  const handleSupplierPick = (supplierId: string) => {
+    const s = (supplierList?.data ?? []).find((x) => x.id === supplierId);
+    setForm((f) => ({ ...f, supplierId, supplierName: s?.name ?? '' }));
+  };
   const { data: allUsage } = useSparePartUsageList({ limit: 1000 });
   const createMutation = useCreateSparePart();
 
@@ -48,7 +61,7 @@ export default function SparePartsPage() {
 
   const openCreate = () => {
     const autoCode = nextCode((parts ?? []).map((p) => p.code), { prefix: 'SP' });
-    setForm({ code: autoCode, name: '', description: '', category: 'mechanical', stockQuantity: '', minimumStock: '', reorderQuantity: '', unit: 'pcs', unitCost: '', supplierName: '', leadTimeDays: '', storageLocation: '' });
+    setForm({ code: autoCode, name: '', description: '', category: 'mechanical', stockQuantity: '', minimumStock: '', reorderQuantity: '', unit: 'pcs', unitCost: '', supplierId: '', supplierName: '', leadTimeDays: '', storageLocation: '' });
     setFormError('');
     setFormOpen(true);
   };
@@ -65,12 +78,13 @@ export default function SparePartsPage() {
         stockQuantity: Number(form.stockQuantity), minimumStock: Number(form.minimumStock) || 0,
         reorderQuantity: Number(form.reorderQuantity) || 0, unit: form.unit,
         unitCost: Number(form.unitCost),
+        supplierId: form.supplierId || undefined,
         supplierName: form.supplierName || undefined,
         leadTimeDays: form.leadTimeDays ? Number(form.leadTimeDays) : undefined,
         storageLocation: form.storageLocation || undefined,
       });
       setFormOpen(false);
-      setForm({ code: '', name: '', description: '', category: 'mechanical', stockQuantity: '', minimumStock: '', reorderQuantity: '', unit: 'pcs', unitCost: '', supplierName: '', leadTimeDays: '', storageLocation: '' });
+      setForm({ code: '', name: '', description: '', category: 'mechanical', stockQuantity: '', minimumStock: '', reorderQuantity: '', unit: 'pcs', unitCost: '', supplierId: '', supplierName: '', leadTimeDays: '', storageLocation: '' });
     } catch { setFormError('فشل في إنشاء قطعة غيار'); }
   };
 
@@ -166,16 +180,16 @@ export default function SparePartsPage() {
       </div>
 
       <FormDialog open={formOpen} onOpenChange={(open) => setFormOpen(open)} title="قطعة غيار جديدة" onSave={handleCreate} saveLabel="إنشاء" isLoading={createMutation.isPending} error={formError}>
-        <TextField label="كود القطعة" value={form.code} onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))} required />
+        <TextField label="كود القطعة" value={form.code} onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))} required disabled title="يُنشأ تلقائياً" />
         <TextField label="الاسم" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} required />
         <TextField label="الوصف" value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} />
         <SelectField label="الفئة" value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} options={categoryOptions} />
         <TextField label="كمية المخزون" type="number" value={form.stockQuantity} onChange={(e) => setForm((f) => ({ ...f, stockQuantity: e.target.value }))} required />
         <TextField label="الحد الأدنى للمخزون" type="number" value={form.minimumStock} onChange={(e) => setForm((f) => ({ ...f, minimumStock: e.target.value }))} />
         <TextField label="كمية إعادة الطلب" type="number" value={form.reorderQuantity} onChange={(e) => setForm((f) => ({ ...f, reorderQuantity: e.target.value }))} />
-        <TextField label="الوحدة" value={form.unit} onChange={(e) => setForm((f) => ({ ...f, unit: e.target.value }))} />
+        <SelectField label="الوحدة" options={unitOptions} value={form.unit} onChange={(e) => setForm((f) => ({ ...f, unit: e.target.value }))} />
         <TextField label="تكلفة الوحدة" type="number" value={form.unitCost} onChange={(e) => setForm((f) => ({ ...f, unitCost: e.target.value }))} required />
-        <TextField label="المورد" value={form.supplierName} onChange={(e) => setForm((f) => ({ ...f, supplierName: e.target.value }))} />
+        <SelectField label="المورد" options={supplierOptions} value={form.supplierId} onChange={(e) => handleSupplierPick(e.target.value)} />
         <TextField label="مدة التسليم (أيام)" type="number" value={form.leadTimeDays} onChange={(e) => setForm((f) => ({ ...f, leadTimeDays: e.target.value }))} />
         <TextField label="موقع التخزين" value={form.storageLocation} onChange={(e) => setForm((f) => ({ ...f, storageLocation: e.target.value }))} />
       </FormDialog>

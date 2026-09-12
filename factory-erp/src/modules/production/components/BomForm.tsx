@@ -1,6 +1,7 @@
 import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { TextField, SelectField, TextAreaField } from '../../../components/forms';
+import { unitOptions } from '../../../components/forms/unitOptions';
 import { registerNumber } from '../../../lib/formNumber';
 import { bomFormSchema, type BomFormData } from '../../../schemas/bomSchema';
 import type { Product } from '../../../types/firebase/products';
@@ -30,7 +31,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
   const items = watch('items');
 
   const handleAddItem = () => {
-    append({ productId: '', productCode: '', productName: '', quantity: 1, unit: 'pcs', unitCost: 0 });
+    append({ productId: '', productCode: '', productName: '', quantity: 1, unit: 'قطعة', unitCost: 0 });
   };
 
   // Line product picker (doc id, not free-text code): keeps productId/code/
@@ -104,8 +105,9 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
               />
             </div>
             <div className="w-24">
-              <TextField
+              <SelectField
                 label="الوحدة"
+                options={unitOptions}
                 {...register(`items.${index}.unit`)}
                 error={errors.items?.[index]?.unit?.message}
               />

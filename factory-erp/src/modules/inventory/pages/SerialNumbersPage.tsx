@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useReactTable, getCoreRowModel, type ColumnDef } from '@tanstack/react-table';
-import { useSerialNumberList, useCreateSerialNumber } from '../hooks/useInventory';
+import { useSerialNumberList, useCreateSerialNumber, useLotList } from '../hooks/useInventory';
 import { useProductList } from '../../../hooks/useProducts';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
 import { DataTable } from '../../../components/data-table/DataTable';
@@ -8,6 +8,7 @@ import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { FormDialog } from '../../../components/feedback/FormDialog';
+import { nextCode } from '../../../lib/codeGenerator';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -40,6 +41,7 @@ export default function SerialNumbersPage() {
 
   const { data: productsData } = useProductList({ pageSize: 500 });
   const { data: warehousesData } = useWarehouseList({ pageSize: 500 });
+  const { data: lotsData } = useLotList({ limit: 500 });
 
   const createSerialMutation = useCreateSerialNumber();
 
@@ -83,6 +85,10 @@ export default function SerialNumbersPage() {
     value: w.id, label: w.name,
   })), [warehousesData]);
 
+  const lotOptions = useMemo(() => (lotsData?.data ?? []).map((l) => ({
+    value: l.lotNumber, label: `${l.lotNumber} — ${l.productName ?? ''}`,
+  })), [lotsData]);
+
   const columns = useMemo<ColumnDef<SerialNumber>[]>(() => [
     { accessorKey: 'serialNumber', header: 'الرقم التسلسلي' },
     { accessorKey: 'productName', header: 'المنتج', cell: ({ row }) => row.original.productName || row.original.productId },
@@ -112,7 +118,12 @@ export default function SerialNumbersPage() {
       title="إدارة الأرقام التسلسلية"
       description="تتبع العناصر الفردية بالأرقام التسلسلية"
       actions={canWrite ? (
-        <button onClick={() => setFormOpen(true)} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+        <button onClick={() => {
+          const autoSn = nextCode((listData?.data ?? []).map((s) => s.serialNumber), { prefix: 'SN' });
+          setForm({ serialNumber: autoSn, productId: '', warehouseId: '', lotNumber: '' });
+          setFormError('');
+          setFormOpen(true);
+        }} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
           إضافة رقم تسلسلي
         </button>
       ) : undefined}
@@ -135,10 +146,10 @@ export default function SerialNumbersPage() {
         onSave={handleCreate}
         isLoading={createSerialMutation.isPending}
       >
-        <TextField label="الرقم التسلسلي" value={form.serialNumber} onChange={(e) => setForm({ ...form, serialNumber: e.target.value })} placeholder="مثال: SN-001234" />
+        <TextField label="الرقم التسلسلي" value={form.serialNumber} onChange={(e) => setForm({ ...form, serialNumber: e.target.value })} placeholder="مثال: SN-001234" disabled title="يُنشأ تلقائياً" />
         <SelectField label="المنتج" options={productOptions} value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })} placeholder="اختر المنتج" />
         <SelectField label="المستودع" options={warehouseOptions} value={form.warehouseId} onChange={(e) => setForm({ ...form, warehouseId: e.target.value })} placeholder="اختر المستودع" />
-        <TextField label="رقم الدفعة" value={form.lotNumber} onChange={(e) => setForm({ ...form, lotNumber: e.target.value })} placeholder="رقم الدفعة (اختياري)" />
+        <SelectField label="رقم الدفعة" options={lotOptions} value={form.lotNumber} onChange={(e) => setForm({ ...form, lotNumber: e.target.value })} placeholder="رقم الدفعة (اختياري)" />
         {formError && <p className="text-sm text-destructive">{formError}</p>}
       </FormDialog>
     </EntityPageLayout>

@@ -22,7 +22,7 @@ export default function SalesOrdersPage() {
   const createDelivery = useCreateDelivery();
   const canApprove = hasPermission('sales:approve');
   const canWrite = hasPermission('sales:write');
-  const { customerName } = useReferenceData();
+  const { customerName, warehousesMap } = useReferenceData();
   const { toast } = useToast();
   const fmtCurrency = useFormatCurrency();
 
@@ -259,7 +259,9 @@ export default function SalesOrdersPage() {
               className="w-full rounded-md border bg-background px-3 py-1.5 text-sm"
             >
               <option value="">اختر المستودع...</option>
-              <option value="main">المستودع الرئيسي</option>
+              {[...warehousesMap.entries()].map(([id, name]) => (
+                <option key={id} value={id}>{name}</option>
+              ))}
             </select>
           </div>
           <div>

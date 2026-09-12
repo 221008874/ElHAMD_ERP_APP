@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useWorkOrderList, useCreateWorkOrder, useStartWorkOrder, useCompleteWorkOrder, useCancelWorkOrder } from '../hooks/useMaintenance';
-import { useSparePartList } from '../hooks/useAsset';
+import { useSparePartList, useAssetList } from '../hooks/useAsset';
+import { useUserList } from '../../../hooks/useUsers';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -59,6 +60,23 @@ export default function WorkOrdersPage() {
 
   const { data: workOrders, isLoading } = useWorkOrderList({ status: (statusFilter || undefined) as MaintenanceStatus | undefined });
   const { data: spareParts } = useSparePartList({ limit: 500 });
+  const { data: assets } = useAssetList({ limit: 500 });
+  const { data: userList } = useUserList({ pageSize: 500 });
+
+  const assigneeOptions = useMemo(() => {
+    const rows = userList?.data ?? [];
+    return [{ value: '', label: 'اختياري' }, ...rows.map((u) => ({ value: u.displayName, label: u.displayName }))];
+  }, [userList]);
+
+  const assetOptions = useMemo(() => {
+    const rows = assets ?? [];
+    return [{ value: '', label: 'اختر الأصل' }, ...rows.map((a) => ({ value: a.id, label: `${a.assetTag} — ${a.name}` }))];
+  }, [assets]);
+
+  const handleAssetPick = (assetId: string) => {
+    const a = (assets ?? []).find((x) => x.id === assetId);
+    setForm((f) => ({ ...f, assetId, assetTag: a?.assetTag ?? '', assetName: a?.name ?? '' }));
+  };
   const createMutation = useCreateWorkOrder();
   const startMutation = useStartWorkOrder();
   const completeMutation = useCompleteWorkOrder();
@@ -81,7 +99,7 @@ export default function WorkOrdersPage() {
   };
 
   const handleCreate = async () => {
-    if (!form.title || !form.assetTag || !form.assetName) { setFormError('العنوان ورمز الأصل واسم الأصل مطلوبان'); return; }
+    if (!form.title || !form.assetId) { setFormError('العنوان والأصل مطلوبان'); return; }
     try {
       await createMutation.mutateAsync({
         title: form.title, description: form.description || undefined,
@@ -212,11 +230,10 @@ export default function WorkOrdersPage() {
         <TextAreaField label="الوصف" value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} />
         <SelectField label="النوع" value={form.maintenanceType} onChange={(e) => setForm((f) => ({ ...f, maintenanceType: e.target.value as MaintenanceType }))} options={typeOptions} />
         <SelectField label="الأولوية" value={form.priority} onChange={(e) => setForm((f) => ({ ...f, priority: e.target.value as MaintenancePriority }))} options={priorityOptions} />
-        <TextField label="رمز الأصل" value={form.assetTag} onChange={(e) => setForm((f) => ({ ...f, assetTag: e.target.value }))} required />
-        <TextField label="اسم الأصل" value={form.assetName} onChange={(e) => setForm((f) => ({ ...f, assetName: e.target.value }))} required />
+        <SelectField label="الأصل" value={form.assetId} onChange={(e) => handleAssetPick(e.target.value)} options={assetOptions} required />
         <TextField label="التاريخ المجدول" type="date" value={form.scheduledDate} onChange={(e) => setForm((f) => ({ ...f, scheduledDate: e.target.value }))} />
         <TextField label="المدة التقديرية (دقيقة)" type="number" value={form.estimatedDurationMinutes} onChange={(e) => setForm((f) => ({ ...f, estimatedDurationMinutes: e.target.value }))} />
-        <TextField label="المسؤول" value={form.assignedToName} onChange={(e) => setForm((f) => ({ ...f, assignedToName: e.target.value }))} />
+        <SelectField label="المسؤول" value={form.assignedToName} onChange={(e) => setForm((f) => ({ ...f, assignedToName: e.target.value }))} options={assigneeOptions} />
         <TextField label="وصف المهمة" value={form.taskDescription} onChange={(e) => setForm((f) => ({ ...f, taskDescription: e.target.value }))} />
       </FormDialog>
 

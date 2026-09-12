@@ -141,7 +141,7 @@ export default function WorkCentersPage() {
         size="lg"
       >
         <TextField label="الاسم" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="مثال: آلة CNC 01" />
-        <TextField label="الكود" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="مثال: WC-CNC-01" />
+        <TextField label="الكود" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="مثال: WC-CNC-01" disabled title="يُنشأ تلقائياً" />
         <TextField label="الوصف" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="وصف اختياري" />
         <div className="grid grid-cols-2 gap-4">
           <TextField label="السعة" type="number" value={form.capacity} onChange={(e) => setForm({ ...form, capacity: e.target.value })} placeholder="100" />

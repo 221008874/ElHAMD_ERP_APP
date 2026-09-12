@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -24,6 +24,20 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
   const [reason, setReason] = useState('');
   const [approveId, setApproveId] = useState<string | null>(null);
   const [supersedeId, setSupersedeId] = useState<string | null>(null);
+
+  // Suggest the next minor version from the BOM's current version (1.0 → 1.1),
+  // resetting whenever a different BOM is opened (render-time adjustment,
+  // the endorsed pattern for derived form state).
+  const suggestedVersion = useMemo(() => {
+    const m = /^(\d+)\.(\d+)$/.exec((bom?.version ?? '').trim());
+    if (!m) return '1.0';
+    return `${m[1]}.${Number(m[2]) + 1}`;
+  }, [bom?.version]);
+  const [lastBomId, setLastBomId] = useState<string | null>(null);
+  if (bom && bom.id !== lastBomId) {
+    setLastBomId(bom.id);
+    setVersion(suggestedVersion);
+  }
 
   const createMutation = useCreateBomRevision();
   const approveMutation = useApproveBomRevision();

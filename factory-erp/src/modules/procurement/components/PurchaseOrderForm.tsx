@@ -1,6 +1,7 @@
 import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { TextField, SelectField, TextAreaField } from '../../../components/forms';
+import { unitOptions } from '../../../components/forms/unitOptions';
 import { registerNumber } from '../../../lib/formNumber';
 import { purchaseOrderFormSchema, type PurchaseOrderFormData } from '../../../schemas/purchaseOrderSchema';
 import type { Product } from '../../../types/firebase/products';
@@ -117,8 +118,9 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
               />
             </div>
             <div>
-              <TextField
+              <SelectField
                 label="الوحدة"
+                options={unitOptions}
                 {...register(`items.${index}.unit`)}
                 error={errors.items?.[index]?.unit?.message}
               />

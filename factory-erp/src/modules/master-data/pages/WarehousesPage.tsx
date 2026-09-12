@@ -189,7 +189,7 @@ export default function WarehousesPage() {
       createChildren={
         <>
           <div className="grid grid-cols-2 gap-4">
-            <TextField label="الكود" error={form.formState.errors.code?.message} {...form.register('code')} />
+            <TextField label="الكود" error={form.formState.errors.code?.message} {...form.register('code')} disabled title="يُنشأ تلقائياً" />
             <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />
           </div>
           <fieldset className="space-y-4 rounded-md border p-4">

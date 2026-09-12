@@ -1,6 +1,7 @@
 import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { TextField, SelectField, TextAreaField } from '../../../components/forms';
+import { unitOptions } from '../../../components/forms/unitOptions';
 import { registerNumber } from '../../../lib/formNumber';
 import { goodsReceiptFormSchema, type GoodsReceiptFormData } from '../../../schemas/goodsReceiptSchema';
 import type { Product } from '../../../types/firebase/products';
@@ -118,8 +119,9 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
               />
             </div>
             <div>
-              <TextField
+              <SelectField
                 label="الوحدة"
+                options={unitOptions}
                 {...register(`items.${index}.unit`)}
                 error={errors.items?.[index]?.unit?.message}
               />

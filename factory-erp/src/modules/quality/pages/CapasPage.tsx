@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Timestamp } from 'firebase/firestore';
 import { useCapaList, useCreateCapa, useCompleteCapaAction, useVerifyCapa, useUpdateCapaStatus } from '../hooks/useQuality';
+import { useUserList } from '../../../hooks/useUsers';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -77,6 +78,12 @@ export default function CapasPage() {
   const [formError, setFormError] = useState('');
 
   const { data: capas, isLoading } = useCapaList({ status: statusFilter || undefined });
+  const { data: userList } = useUserList({ pageSize: 500 });
+
+  const userOptions = useMemo(() => {
+    const rows = userList?.data ?? [];
+    return [{ value: '', label: 'اختر' }, ...rows.map((u) => ({ value: u.displayName, label: u.displayName }))];
+  }, [userList]);
   const createMutation = useCreateCapa();
   const completeActionMutation = useCompleteCapaAction();
   const verifyMutation = useVerifyCapa();
@@ -257,14 +264,14 @@ export default function CapasPage() {
         <SelectField label="المصدر" value={form.source} onChange={(e) => setForm((f) => ({ ...f, source: e.target.value as Capa['source'] }))} options={[{ value: 'ncr', label: 'تقرير عدم مطابقة' }, { value: 'audit', label: 'تدقيق' }, { value: 'customer_feedback', label: 'ملاحظات العميل' }, { value: 'internal_review', label: 'مراجعة داخلية' }, { value: 'management_review', label: 'إدارة مراجعة' }, { value: 'other', label: 'أخرى' }]} />
         <TextAreaField label="السبب الجذري" value={form.rootCause} onChange={(e) => setForm((f) => ({ ...f, rootCause: e.target.value }))} />
         <SelectField label="فئة السبب الجذري" value={form.rootCauseCategory} onChange={(e) => setForm((f) => ({ ...f, rootCauseCategory: e.target.value }))} options={[{ value: 'process', label: 'عملية' }, { value: 'material', label: 'مادة' }, { value: 'equipment', label: 'معدات' }, { value: 'human', label: 'بشري' }, { value: 'design', label: 'تصميم' }, { value: 'supplier', label: 'مورد' }, { value: 'other', label: 'أخرى' }]} />
-        <TextField label="المسؤول" value={form.assignedToName} onChange={(e) => setForm((f) => ({ ...f, assignedToName: e.target.value }))} required />
+          <SelectField label="المسؤول" value={form.assignedToName} onChange={(e) => setForm((f) => ({ ...f, assignedToName: e.target.value }))} options={userOptions} required />
         <TextField label="التاريخ المستهدف" type="date" value={form.targetDate} onChange={(e) => setForm((f) => ({ ...f, targetDate: e.target.value }))} />
         <SelectField label="الأولوية" value={form.priority} onChange={(e) => setForm((f) => ({ ...f, priority: e.target.value as Capa['priority'] }))} options={priorityOptions} />
         <TextAreaField label="معايير التحقق" value={form.verificationCriteria} onChange={(e) => setForm((f) => ({ ...f, verificationCriteria: e.target.value }))} placeholder="كيف سيتم قياس الفعالية؟" />
         <hr className="my-2" />
         <p className="text-sm font-medium">بند الإجراء</p>
         <TextField label="وصف الإجراء" value={form.actionDescription} onChange={(e) => setForm((f) => ({ ...f, actionDescription: e.target.value }))} required />
-        <TextField label="الشخص المسؤول" value={form.actionResponsible} onChange={(e) => setForm((f) => ({ ...f, actionResponsible: e.target.value }))} required />
+          <SelectField label="الشخص المسؤول" value={form.actionResponsible} onChange={(e) => setForm((f) => ({ ...f, actionResponsible: e.target.value }))} options={userOptions} required />
         <TextField label="موعد الإجراء النهائي" type="date" value={form.actionDueDate} onChange={(e) => setForm((f) => ({ ...f, actionDueDate: e.target.value }))} />
       </FormDialog>
 

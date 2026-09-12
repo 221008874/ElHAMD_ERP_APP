@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useNcrList, useCreateNcr, useInvestigateNcr, useDispositionNcr, useCloseNcr } from '../hooks/useQuality';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
@@ -9,6 +9,11 @@ import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useAuthStore } from '../../../stores/authStore';
+import { unitOptions } from '../../../components/forms/unitOptions';
+import { useProductList } from '../../../hooks/useProducts';
+import { useUserList } from '../../../hooks/useUsers';
+import { useProductionOrderList } from '../../production/hooks/useProduction';
+import { useGoodsReceiptList } from '../../procurement/hooks/useProcurement';
 import type { Ncr, NcrSeverity, NcrSource } from '../../../types/firebase';
 
 const severityOptions = [
@@ -87,6 +92,34 @@ export default function NcrsPage() {
     status: statusFilter || undefined,
     severity: severityFilter || undefined,
   });
+
+  const { data: productList } = useProductList({ pageSize: 500 });
+  const { data: userList } = useUserList({ pageSize: 500 });
+
+  const reporterOptions = useMemo(() => {
+    const rows = userList?.data ?? [];
+    return [{ value: '', label: 'اختر المبلِّغ' }, ...rows.map((u) => ({ value: u.displayName, label: u.displayName }))];
+  }, [userList]);
+  const { data: orderList } = useProductionOrderList({ pageSize: 500 });
+  const { data: grList } = useGoodsReceiptList({ pageSize: 500 });
+
+  const productOptions = useMemo(() => {
+    const rows = productList?.data ?? [];
+    return [{ value: '', label: 'اختر المنتج' }, ...rows.map((p) => ({ value: p.id, label: `${p.code} — ${p.name}` }))];
+  }, [productList]);
+  const orderOptions = useMemo(() => {
+    const rows = orderList?.data ?? [];
+    return [{ value: '', label: 'اختياري' }, ...rows.map((o) => ({ value: o.id, label: `${o.orderNumber} — ${o.productId ?? ''}` }))];
+  }, [orderList]);
+  const grOptions = useMemo(() => {
+    const rows = grList?.data ?? [];
+    return [{ value: '', label: 'اختياري' }, ...rows.map((g) => ({ value: g.id, label: `${g.grNumber} — ${g.purchaseOrderId ?? ''}` }))];
+  }, [grList]);
+
+  const handleProductPick = (productId: string) => {
+    const p = (productList?.data ?? []).find((x) => x.id === productId);
+    setForm((f) => ({ ...f, productId, productCode: p?.code ?? '', productName: p?.name ?? '' }));
+  };
 
   const createMutation = useCreateNcr();
   const investigateMutation = useInvestigateNcr();
@@ -282,15 +315,14 @@ export default function NcrsPage() {
         <TextAreaField label="الوصف" value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} required />
         <SelectField label="الخطورة" value={form.severity} onChange={(e) => setForm((f) => ({ ...f, severity: e.target.value as NcrSeverity }))} options={severityOptions} />
         <SelectField label="المصدر" value={form.source} onChange={(e) => setForm((f) => ({ ...f, source: e.target.value as NcrSource }))} options={sourceOptions} />
-        <TextField label="كود المنتج" value={form.productCode} onChange={(e) => setForm((f) => ({ ...f, productCode: e.target.value }))} />
-        <TextField label="اسم المنتج" value={form.productName} onChange={(e) => setForm((f) => ({ ...f, productName: e.target.value }))} />
+        <SelectField label="المنتج" value={form.productId} onChange={(e) => handleProductPick(e.target.value)} options={productOptions} />
         <TextField label="رقم الدفعة" value={form.lotNumber} onChange={(e) => setForm((f) => ({ ...f, lotNumber: e.target.value }))} placeholder="اختياري" />
         <TextField label="الرقم التسلسلي" value={form.serialNumber} onChange={(e) => setForm((f) => ({ ...f, serialNumber: e.target.value }))} placeholder="اختياري" />
-        <TextField label="معرف أمر الإنتاج" value={form.productionOrderId} onChange={(e) => setForm((f) => ({ ...f, productionOrderId: e.target.value }))} placeholder="اختياري" />
-        <TextField label="معرف استلام الشراء" value={form.goodsReceiptId} onChange={(e) => setForm((f) => ({ ...f, goodsReceiptId: e.target.value }))} placeholder="اختياري" />
+        <SelectField label="أمر الإنتاج" value={form.productionOrderId} onChange={(e) => setForm((f) => ({ ...f, productionOrderId: e.target.value }))} options={orderOptions} />
+        <SelectField label="استلام الشراء" value={form.goodsReceiptId} onChange={(e) => setForm((f) => ({ ...f, goodsReceiptId: e.target.value }))} options={grOptions} />
         <TextField label="الكمية المتأثرة" type="number" value={form.affectedQuantity} onChange={(e) => setForm((f) => ({ ...f, affectedQuantity: e.target.value }))} required />
-        <TextField label="الوحدة" value={form.unit} onChange={(e) => setForm((f) => ({ ...f, unit: e.target.value }))} placeholder="مثال: قطع، كجم" />
-        <TextField label="المبلِّغ" value={form.reportedByName} onChange={(e) => setForm((f) => ({ ...f, reportedByName: e.target.value }))} required />
+        <SelectField label="الوحدة" value={form.unit} onChange={(e) => setForm((f) => ({ ...f, unit: e.target.value }))} options={unitOptions} placeholder="اختياري" />
+        <SelectField label="المبلِّغ" value={form.reportedByName} onChange={(e) => setForm((f) => ({ ...f, reportedByName: e.target.value }))} options={reporterOptions} required />
       </FormDialog>
 
       {/* Investigate Dialog */}

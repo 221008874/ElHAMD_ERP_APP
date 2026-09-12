@@ -18,6 +18,8 @@ import type { DetailField } from '../../../components/master-data/DetailsDrawer'
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
+import { SelectField } from '../../../components/forms/SelectField';
+import { paymentTermsOptions } from '../../../components/forms/unitOptions';
 import { nextCode } from '../../../lib/codeGenerator';
 import type { Supplier } from '../../../types/firebase/suppliers';
 
@@ -197,7 +199,7 @@ export default function SuppliersPage() {
       createChildren={
         <>
           <div className="grid grid-cols-2 gap-4">
-            <TextField label="الكود" error={form.formState.errors.code?.message} {...form.register('code')} />
+            <TextField label="الكود" error={form.formState.errors.code?.message} {...form.register('code')} disabled title="يُنشأ تلقائياً" />
             <TextField label="الهاتف" error={form.formState.errors.phone?.message} {...form.register('phone')} />
           </div>
           <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />
@@ -220,7 +222,12 @@ export default function SuppliersPage() {
           </fieldset>
           <div className="grid grid-cols-2 gap-4">
             <TextField label="الرقم الضريبي" {...form.register('taxId')} />
-            <TextField label="شروط الدفع" {...form.register('paymentTerms')} />
+            <SelectField label="شروط الدفع" options={(() => {
+              const cur = String(form.watch('paymentTerms') ?? '');
+              const opts = [...paymentTermsOptions];
+              if (cur && !opts.some((o) => o.value === cur)) opts.push({ value: cur, label: cur });
+              return opts;
+            })()} {...form.register('paymentTerms')} />
           </div>
           <TextAreaField label="ملاحظات" {...form.register('notes')} />
         </>
