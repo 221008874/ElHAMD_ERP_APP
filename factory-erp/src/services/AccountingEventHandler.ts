@@ -96,6 +96,10 @@ class AccountingEventHandler {
         return this.purchaseReturn(d, settings, resolveAccount);
       case 'SUPPLIER_INVOICE':
         return this.supplierInvoice(d, settings, resolveAccount);
+      case 'CREDIT_NOTE_AP':
+        return this.creditNoteAp(d, settings, resolveAccount);
+      case 'CREDIT_NOTE_AR':
+        return this.creditNoteAr(d, settings, resolveAccount);
       case 'PAYMENT_PAYABLE':
         return this.paymentPayable(d, settings, resolveAccount);
       case 'PAYMENT_RECEIVABLE':
@@ -176,6 +180,38 @@ class AccountingEventHandler {
         debit: 0, credit: item.totalCost,
         description: `${returnNo} - ${item.productName} (${item.quantity} × ${item.unitCost})`,
       })),
+    ];
+  }
+
+  // ── Credit Note AP (supplier): Dr AP / Cr Inventory — reverses part of supplier invoice ──
+  private async creditNoteAp(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const apId = s.defaultPayablesAccountId;
+    const invId = s.defaultInventoryAccountId;
+    if (!apId || !invId) return null;
+    const apAcc = await r(apId);
+    const invAcc = await r(invId);
+    const amount = (d.total as number) ?? (d.amount as number) ?? 0;
+    const creditNo = d.creditNoteNumber as string;
+    const counterpartyName = d.counterpartyName as string;
+    return [
+      { accountId: apId, accountCode: apAcc.code, accountName: apAcc.name, debit: amount, credit: 0, description: `Credit Note ${creditNo} - ${counterpartyName}` },
+      { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: 0, credit: amount, description: `Credit Note ${creditNo} reversal` },
+    ];
+  }
+
+  // ── Credit Note AR (customer): Dr Revenue / Cr AR ──
+  private async creditNoteAr(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const arId = s.defaultReceivablesAccountId;
+    const revId = s.defaultRevenueAccountId;
+    if (!arId || !revId) return null;
+    const arAcc = await r(arId);
+    const revAcc = await r(revId);
+    const amount = (d.total as number) ?? (d.amount as number) ?? 0;
+    const creditNo = d.creditNoteNumber as string;
+    const counterpartyName = d.counterpartyName as string;
+    return [
+      { accountId: revId, accountCode: revAcc.code, accountName: revAcc.name, debit: amount, credit: 0, description: `Credit Note ${creditNo} - ${counterpartyName}` },
+      { accountId: arId, accountCode: arAcc.code, accountName: arAcc.name, debit: 0, credit: amount, description: `Credit Note ${creditNo} reversal` },
     ];
   }
 

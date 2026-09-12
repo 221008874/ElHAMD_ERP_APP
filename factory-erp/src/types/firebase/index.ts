@@ -38,6 +38,7 @@ export type { Quotation, QuotationCreate, QuotationUpdate, QuotationStatus } fro
 export type { SalesOrder, SalesOrderCreate, SalesOrderUpdate, SalesOrderBackorder } from './sales_orders';
 export type { Delivery, DeliveryCreate, DeliveryUpdate } from './deliveries';
 export type { SalesReturn, SalesReturnCreate, SalesReturnUpdate, SalesReturnStatus } from './sales_returns';
+export type { CreditNote, CreditNoteCreate, CreditNoteUpdate, CreditNoteStatus, CreditNoteDirection } from './credit_notes';
 export type { DocumentRecord, DocumentCreate } from './documents';
 export type { AuditLog } from './audit_logs';
 export type { Notification, NotificationCreate, NotificationUpdate } from './notifications';

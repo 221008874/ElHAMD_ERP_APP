@@ -1,5 +1,5 @@
 import { Permissions } from '../constants/permissions';
-import { where, Timestamp, doc } from 'firebase/firestore';
+import { where, Timestamp, doc, serverTimestamp } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessBatch, runBusinessTransaction } from './TransactionContext';
@@ -75,15 +75,15 @@ export class PaymentService extends BaseEntityService<Payment> {
     await AuthorizationService.requirePermission(perm);
     const paymentNumber = await documentNumberService.next('PY');
 
-    if (data.allocations.length === 0) {
-      throw new Error('Payment must allocate to at least one invoice');
-    }
-    const totalAllocated = data.allocations.reduce(
-      (sum, a) => sum + a.amountAllocated,
-      0
-    );
-    if (Math.abs(totalAllocated - data.amount) > 0.005) {
-      throw new Error('Total allocated amount must equal payment amount');
+    const totalAllocated = data.allocations.reduce((sum, a) => sum + a.amountAllocated, 0);
+    if (data.allocations.length > 0) {
+      if (Math.abs(totalAllocated - data.amount) > 0.005) {
+        throw new Error('Total allocated amount must equal payment amount');
+      }
+    } else {
+      // No allocations: treat the whole amount as an advance / unallocated.
+      // Must be a real counterparty so the advance can be applied later.
+      if (totalAllocated !== 0) throw new Error('Advance payment must have zero allocations');
     }
 
     const account = await accountingService.getById(data.accountId);
@@ -190,12 +190,11 @@ export class PaymentService extends BaseEntityService<Payment> {
     }
 
     if (data.allocations) {
-      const totalAllocated = data.allocations.reduce(
-        (sum, a) => sum + a.amountAllocated,
-        0
-      );
+      const totalAllocated = data.allocations.reduce((sum, a) => sum + a.amountAllocated, 0);
       const amount = data.amount ?? existing.amount;
-      if (Math.abs(totalAllocated - amount) > 0.005) {
+      if (data.allocations.length === 0) {
+        if (totalAllocated !== 0) throw new Error('Advance payment must have zero allocations');
+      } else if (Math.abs(totalAllocated - amount) > 0.005) {
         throw new Error('Total allocated amount must equal payment amount');
       }
     }
@@ -396,10 +395,12 @@ export class PaymentService extends BaseEntityService<Payment> {
         }
 
         // Mark the payment as posted inside the same transaction.
+        // Advances (no allocations) keep their full amount as unallocated.
+        const totalAllocatedNow = payment.allocations.reduce((s, a) => s + a.amountAllocated, 0);
         ctx.update(paymentRef, {
           status: 'posted' as PaymentStatus,
           postedEntryId: jeRef.id,
-          unallocatedAmount: 0,
+          unallocatedAmount: Math.max(0, payment.amount - totalAllocatedNow),
           updatedAt: Timestamp.now(),
         });
 
@@ -442,6 +443,134 @@ export class PaymentService extends BaseEntityService<Payment> {
       userId,
       userEmail
     );
+  }
+
+  /** Apply part of an already-posted advance's unallocated amount to an invoice. */
+  async applyAdvanceToInvoice(
+    paymentId: string,
+    invoiceId: string,
+    amount: number,
+    _userId: string,
+    _userEmail: string,
+  ): Promise<void> {
+    if (!(amount > 0)) throw new Error('Advance application amount must be positive');
+    const payment = await this.getById(paymentId);
+    if (!payment) throw new Error('Payment not found');
+    if (payment.status !== 'posted') throw new Error('Only posted payments can have advances applied');
+    if (payment.unallocatedAmount + 1e-9 < amount) throw new Error(`Insufficient unallocated amount: have ${payment.unallocatedAmount}, need ${amount}`);
+    await AuthorizationService.requireAllPermissions([Permissions.ACCOUNTING_WRITE, Permissions.ACCOUNTING_POST]);
+
+    const invCollection = payment.direction === 'payable' ? COLLECTIONS.SUPPLIER_INVOICES : COLLECTIONS.CUSTOMER_INVOICES;
+    const { doc: docFn, getDoc } = await import('firebase/firestore');
+    const { db } = await import('../lib/firebase');
+    const invSnap = await getDoc(docFn(db, invCollection, invoiceId));
+    if (!invSnap.exists()) throw new Error('Invoice not found: ' + invoiceId);
+    const inv = invSnap.data() as { balance: number; invoiceNumber: string };
+    if (inv.balance + 1e-9 < amount) throw new Error(`Invoice ${inv.invoiceNumber} has insufficient balance: have ${inv.balance}, need ${amount}`);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const paymentRef = ctx.docRef(COLLECTIONS.PAYMENTS, paymentId);
+        const pSnap = await ctx.get(paymentRef);
+        const fresh = pSnap.data() as Payment | undefined;
+        if (!fresh) throw new Error('Payment not found');
+        if (fresh.status !== 'posted') throw new Error('Only posted payments can have advances applied');
+        if (fresh.unallocatedAmount + 1e-9 < amount) throw new Error(`Insufficient unallocated amount at commit: have ${fresh.unallocatedAmount}, need ${amount}`);
+
+        const invRef = ctx.docRef(invCollection, invoiceId);
+        const iSnap = await ctx.get(invRef);
+        if (!iSnap.exists()) throw new Error('Invoice not found: ' + invoiceId);
+        const freshInv = iSnap.data() as { paidAmount: number; total: number; status: string; balance: number; invoiceNumber: string };
+        if (freshInv.balance + 1e-9 < amount) throw new Error(`Invoice ${freshInv.invoiceNumber} has insufficient balance at commit`);
+        if (freshInv.status === 'cancelled') throw new Error('Cannot apply payment to cancelled invoice');
+
+        const newPaidAmount = freshInv.paidAmount + amount;
+        const newBalance = freshInv.total - newPaidAmount;
+        let newStatus: SupplierInvoiceStatus | CustomerInvoiceStatus;
+        if (newBalance <= 0.005) newStatus = 'paid';
+        else if (newPaidAmount > 0) newStatus = 'partially_paid';
+        else newStatus = freshInv.status as SupplierInvoiceStatus | CustomerInvoiceStatus;
+
+        ctx.update(invRef, { paidAmount: newPaidAmount, balance: Math.max(0, newBalance), status: newStatus, updatedAt: Timestamp.now() });
+
+        const newAlloc = {
+          invoiceId,
+          invoiceNumber: freshInv.invoiceNumber as string,
+          supplierId: (fresh as { counterpartyId: string }).counterpartyId,
+          supplierName: (fresh as { counterpartyName: string }).counterpartyName,
+          amountAllocated: amount,
+          invoiceCurrency: (fresh as { currency: string }).currency,
+        };
+        ctx.update(paymentRef, {
+          allocations: [...fresh.allocations, newAlloc],
+          totalAllocated: (fresh.totalAllocated ?? 0) + amount,
+          unallocatedAmount: Math.max(0, fresh.unallocatedAmount - amount),
+          updatedAt: Timestamp.now(),
+        });
+        ctx.addAuditEntry('ADVANCE_APPLIED', COLLECTIONS.PAYMENTS, paymentId, { invoiceId, amount });
+      },
+      audit: {
+        action: 'ADVANCE_APPLIED',
+        resource: COLLECTIONS.PAYMENTS,
+        resourceId: paymentId,
+        metadata: { invoiceId, amount },
+      },
+    });
+  }
+
+  /** Mark a posted payment as cleared / bounced (bank reconciliation). */
+  async markPaymentCleared(id: string, clearedAt: Date = new Date()): Promise<void> {
+    const payment = await this.getById(id);
+    if (!payment) throw new Error('Payment not found');
+    if (payment.status !== 'posted') throw new Error('Only posted payments can be cleared');
+    await AuthorizationService.requireAllPermissions([Permissions.ACCOUNTING_WRITE, Permissions.ACCOUNTING_POST]);
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PAYMENTS, id);
+        const snap = await ctx.get(ref);
+        if (snap.data()?.status !== 'posted') throw new Error('Only posted payments can be cleared');
+        ctx.update(ref, { status: 'cleared', clearedAt: Timestamp.fromDate(clearedAt), clearedBy: ctx.userId, updatedAt: serverTimestamp() });
+      },
+      audit: { action: 'PAYMENT_CLEARED', resource: COLLECTIONS.PAYMENTS, resourceId: id, metadata: { clearedAt: clearedAt.toISOString() } },
+    });
+  }
+
+  async markPaymentBounced(id: string, reason?: string): Promise<void> {
+    const payment = await this.getById(id);
+    if (!payment) throw new Error('Payment not found');
+    if (payment.status !== 'posted' && payment.status !== 'cleared') throw new Error('Only posted or cleared payments can be marked bounced');
+    await AuthorizationService.requireAllPermissions([Permissions.ACCOUNTING_WRITE, Permissions.ACCOUNTING_POST]);
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PAYMENTS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data() as Payment | undefined;
+        if (!data || (data.status !== 'posted' && data.status !== 'cleared')) throw new Error('Only posted or cleared payments can be marked bounced');
+        // Reverse the invoice allocations (same as reversePayment but without JE reversal — bounced is a status, JE stays for audit).
+        const invCollection = data.direction === 'payable' ? COLLECTIONS.SUPPLIER_INVOICES : COLLECTIONS.CUSTOMER_INVOICES;
+        const invReads = await Promise.all(
+          data.allocations.map(async (alloc) => {
+            const invRef = ctx.docRef(invCollection, alloc.invoiceId);
+            const invSnap = await ctx.get(invRef);
+            return { invRef, invSnap, alloc };
+          }),
+        );
+        for (const { invRef, invSnap, alloc } of invReads) {
+          if (!invSnap.exists()) continue;
+          const inv = invSnap.data() as { paidAmount: number; total: number };
+          const newPaidAmount = Math.max(0, inv.paidAmount - alloc.amountAllocated);
+          const newBalance = inv.total - newPaidAmount;
+          let newStatus: SupplierInvoiceStatus | CustomerInvoiceStatus;
+          if (newBalance <= 0.005) newStatus = 'paid';
+          else if (newPaidAmount > 0) newStatus = 'partially_paid';
+          else newStatus = 'posted';
+          ctx.update(invRef, { paidAmount: newPaidAmount, balance: Math.max(0, newBalance), status: newStatus, updatedAt: Timestamp.now() });
+        }
+        ctx.update(ref, { status: 'bounced', updatedAt: serverTimestamp() });
+        ctx.addAuditEntry('PAYMENT_BOUNCED', COLLECTIONS.PAYMENTS, id, { reason });
+      },
+      audit: { action: 'PAYMENT_BOUNCED', resource: COLLECTIONS.PAYMENTS, resourceId: id, metadata: { reason } },
+    });
   }
 
   async reversePayment(

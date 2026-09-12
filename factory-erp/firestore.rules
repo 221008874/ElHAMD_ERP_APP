@@ -645,6 +645,21 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ── Credit Notes ───────────────────────────────────────────────────
+
+    match /credit_notes/{cnId} {
+      allow read: if hasAnyPerm(['sales:read', 'procurement:read']);
+      allow create: if hasAnyPerm(['sales:write', 'procurement:write']);
+
+      allow update: if hasAnyPerm(['sales:write', 'procurement:write']) && (
+        validTransition('draft', 'posted')
+        ||
+        validTransition('draft', 'cancelled')
+      );
+
+      allow delete: if false;
+    }
+
     // ── Accounts (Chart of Accounts) ─────────────────────────────────────────────
 
     match /accounts/{accountId} {

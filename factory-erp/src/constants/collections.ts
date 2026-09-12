@@ -55,6 +55,7 @@ export const COLLECTIONS = {
   ACCOUNT_BALANCES: 'account_balances',
   SUPPLIER_INVOICES: 'supplier_invoices',
   CUSTOMER_INVOICES: 'customer_invoices',
+  CREDIT_NOTES: 'credit_notes',
   PAYMENTS: 'payments',
   DEPRECIATION_RUNS: 'depreciation_runs',
 } as const;
