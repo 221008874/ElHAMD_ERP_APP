@@ -27,7 +27,7 @@ export class WarehousesService extends BaseEntityService<Warehouse> {
     if (levels.length > 0) {
       throw new Error(`لا يمكن حذف المستودع "${warehouse.name}" لأنه يحتوي على أرصدة مخزنية`);
     }
-    const transfers = new BaseService(COLLECTIONS.STOCK_TRANSFERS) as BaseService<{ status: string }>;
+    const transfers = new BaseService<StockLevel>(COLLECTIONS.STOCK_TRANSFERS) as unknown as BaseService<{ id: string; status: string; sourceWarehouseId: string; destinationWarehouseId: string }>;
     const openTransfers = await transfers.query({ constraints: [where('status', 'in', ['draft', 'approved'])], limitCount: 10 });
     // Filter client-side for this warehouse ( Firestore cannot OR across two fields )
     const hasOpen = (openTransfers as unknown as Array<{ sourceWarehouseId: string; destinationWarehouseId: string }>).some(

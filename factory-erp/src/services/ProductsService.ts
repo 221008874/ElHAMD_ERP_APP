@@ -123,7 +123,7 @@ export class ProductsService extends BaseEntityService<Product> {
     const openProd = await productionOrders.query({
       constraints: [where('status', 'in', ['pending', 'approved', 'in_progress'])],
     });
-    if (openProd.some((o) => o.productId === id || o.items?.some?.((i: { productId: string }) => i.productId === id))) {
+    if (openProd.some((o) => o.productId === id)) {
       throw new Error(`لا يمكن حذف المنتج "${product.code} - ${product.name}" لأنه مرتبط بأوامر إنتاج مفتوحة`);
     }
 

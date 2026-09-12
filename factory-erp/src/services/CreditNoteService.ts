@@ -1,4 +1,4 @@
-import { where, Timestamp, doc, serverTimestamp } from 'firebase/firestore';
+import { Timestamp, doc, serverTimestamp } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessBatch, runBusinessTransaction } from './TransactionContext';

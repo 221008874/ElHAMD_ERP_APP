@@ -21,10 +21,10 @@ export class CustomersService extends BaseEntityService<Customer> {
   override async softDeleteWithAudit(id: string, userId: string, userEmail: string): Promise<void> {
     const customer = await this.getById(id);
     if (!customer) throw new Error('العميل غير موجود');
-    const orders = new BaseService(COLLECTIONS.SALES_ORDERS) as BaseService<{ customerId: string; status: string }>;
+    const orders = new BaseService(COLLECTIONS.SALES_ORDERS) as unknown as BaseService<{ id: string; customerId: string; status: string }>;
     const openOrders = await orders.query({ constraints: [where('customerId', '==', id), where('status', 'in', ['pending', 'approved', 'partially_delivered'])], limitCount: 1 });
     if (openOrders.length > 0) throw new Error(`لا يمكن حذف العميل "${customer.name}" لأنه مرتبط بطلبات مبيعات مفتوحة`);
-    const invoices = new BaseService(COLLECTIONS.CUSTOMER_INVOICES) as BaseService<{ customerId: string; status: string }>;
+    const invoices = new BaseService(COLLECTIONS.CUSTOMER_INVOICES) as unknown as BaseService<{ id: string; customerId: string; status: string }>;
     const openInv = await invoices.query({ constraints: [where('customerId', '==', id), where('status', 'in', ['draft', 'posted', 'partially_paid'])], limitCount: 1 });
     if (openInv.length > 0) throw new Error(`لا يمكن حذف العميل "${customer.name}" لأنه مرتبط بفواتير عملاء مفتوحة`);
     await super.softDeleteWithAudit(id, userId, userEmail);
