@@ -13,6 +13,8 @@ import { qualityService } from './QualityService';
 import { settingsService } from './SettingsService';
 import { AccountingPostingError } from '../types/errors';
 import type { Supplier } from '../types/firebase/suppliers';
+import type { Product } from '../types/firebase/products';
+import { convertQuantity } from './UomService';
 import { COLLECTIONS } from '../constants/collections';
 import { Permissions } from '../constants/permissions';
 import type { PurchaseRequisition, PurchaseRequisitionCreate } from '../types/firebase/purchase_requisitions';
@@ -43,6 +45,7 @@ export class ProcurementService {
   readonly purchaseOrders: BaseService<PurchaseOrder>;
   readonly goodsReceipts: BaseService<GoodsReceipt>;
   readonly purchaseReturns: BaseService<PurchaseReturn>;
+  readonly products: BaseService<Product>;
 
   constructor() {
     this.suppliers = new BaseService<Supplier>(COLLECTIONS.SUPPLIERS);
@@ -50,6 +53,35 @@ export class ProcurementService {
     this.purchaseOrders = new BaseService<PurchaseOrder>(COLLECTIONS.PURCHASE_ORDERS);
     this.goodsReceipts = new BaseService<GoodsReceipt>(COLLECTIONS.GOODS_RECEIPTS);
     this.purchaseReturns = new BaseService<PurchaseReturn>(COLLECTIONS.PURCHASE_RETURNS);
+    this.products = new BaseService<Product>(COLLECTIONS.PRODUCTS);
+  }
+
+  /**
+   * Convert line quantities into the PO line unit for the same product, using
+   * the product master's UOM conversions. Lines already in the PO unit pass
+   * through untouched; unknown units throw. Stored documents keep their
+   * as-received units — only tolerance/backorder math is normalized.
+   */
+  private async convertItemsToPoUnits<T extends { productId: string; productName?: string; quantity: number; unit: string }>(
+    po: PurchaseOrder,
+    items: T[],
+  ): Promise<T[]> {
+    const poUnitByProduct = new Map<string, string>();
+    for (const line of po.items) {
+      if (!poUnitByProduct.has(line.productId)) poUnitByProduct.set(line.productId, line.unit);
+    }
+    const productIds = [...new Set(items.map((i) => i.productId))];
+    const fetched = await Promise.all(productIds.map((pid) => this.products.getById(pid)));
+    const productById = new Map(fetched.filter((p): p is Product => !!p).map((p) => [p.id, p]));
+    return items.map((item) => {
+      const poUnit = poUnitByProduct.get(item.productId);
+      if (!poUnit || poUnit === item.unit) return item;
+      const product = productById.get(item.productId);
+      if (!product) {
+        throw new Error(`Cannot convert unit '${item.unit}' to '${poUnit}' for ${item.productName ?? item.productId}: product master not found`);
+      }
+      return { ...item, quantity: convertQuantity(product, item.quantity, item.unit, poUnit), unit: poUnit };
+    });
   }
 
   async getSuppliersByStatus(isActive: boolean): Promise<Supplier[]> {
@@ -507,11 +539,38 @@ export class ProcurementService {
     return received;
   }
 
+  /**
+   * Posted-received totals in PO line units (UOM-normalized via the product
+   * master). Use for all receipt-vs-remaining math; the raw-unit
+   * getReceivedByProduct stays for display of as-received quantities.
+   */
+  async getReceivedByProductInPoUnits(po: PurchaseOrder): Promise<Map<string, number>> {
+    const postedGRsSnap = await getDocs(
+      query(
+        collection(db, COLLECTIONS.GOODS_RECEIPTS),
+        where('purchaseOrderId', '==', po.id),
+        where('status', '==', 'posted'),
+      ),
+    );
+    const raw: Array<{ productId: string; productName: string; quantity: number; unit: string }> = [];
+    for (const snap of postedGRsSnap.docs) {
+      for (const item of (snap.data() as GoodsReceipt).items ?? []) {
+        raw.push({ productId: item.productId, productName: item.productName, quantity: item.quantity, unit: item.unit });
+      }
+    }
+    const normalized = await this.convertItemsToPoUnits(po, raw);
+    const received = new Map<string, number>();
+    for (const item of normalized) {
+      received.set(item.productId, (received.get(item.productId) ?? 0) + item.quantity);
+    }
+    return received;
+  }
+
   /** Backorder snapshot: ordered vs posted-received vs remaining per PO line. */
   async getPurchaseOrderBackorder(purchaseOrderId: string): Promise<BackorderLine[]> {
     const po = await this.purchaseOrders.getById(purchaseOrderId);
     if (!po) throw new Error('Purchase order not found');
-    const received = await this.getReceivedByProduct(purchaseOrderId);
+    const received = await this.getReceivedByProductInPoUnits(po);
     return po.items.map((line) => {
       const receivedQty = received.get(line.productId) ?? 0;
       return {
@@ -614,8 +673,8 @@ export class ProcurementService {
     if (!data.items || data.items.length === 0) {
       throw new Error('Goods receipt must contain at least one line');
     }
-    const posted = await this.getReceivedByProduct(data.purchaseOrderId);
-    this.assertReceiptWithinTolerance(po, posted, data.items);
+    const posted = await this.getReceivedByProductInPoUnits(po);
+    this.assertReceiptWithinTolerance(po, posted, await this.convertItemsToPoUnits(po, data.items));
 
     const grNumber = await documentNumberService.next('GR');
     return runBusinessBatch({
@@ -675,24 +734,13 @@ export class ProcurementService {
       }),
     );
 
-    // Cumulative received quantities across ALL posted GRs for this PO.
+    // Cumulative received quantities across ALL posted GRs for this PO, in PO
+    // line units (UOM-normalized).
     // Firestore transactions cannot run queries (only get() on document refs),
     // so this read-only aggregation is prefetched outside the transaction.
-    const postedGRsSnap = await getDocs(
-      query(
-        collection(db, COLLECTIONS.GOODS_RECEIPTS),
-        where('purchaseOrderId', '==', gr.purchaseOrderId),
-        where('status', '==', 'posted'),
-      ),
-    );
-    const receivedByProduct = new Map<string, number>();
-    for (const snap of postedGRsSnap.docs) {
-      for (const item of (snap.data() as GoodsReceipt).items ?? []) {
-        receivedByProduct.set(item.productId, (receivedByProduct.get(item.productId) ?? 0) + item.quantity);
-      }
-    }
-    // Include this GR itself (being posted now).
-    for (const item of gr.items) {
+    const receivedByProduct = await this.getReceivedByProductInPoUnits(po);
+    // Include this GR itself (being posted now), normalized to PO units.
+    for (const item of await this.convertItemsToPoUnits(po, gr.items)) {
       receivedByProduct.set(item.productId, (receivedByProduct.get(item.productId) ?? 0) + item.quantity);
     }
 
@@ -964,6 +1012,29 @@ export class ProcurementService {
     return returned;
   }
 
+  /** Convert return lines into the GR line unit for the same product. */
+  private async convertItemsToGrUnits<T extends { productId: string; productName?: string; quantity: number; unit: string }>(
+    gr: GoodsReceipt,
+    items: T[],
+  ): Promise<T[]> {
+    const grUnitByProduct = new Map<string, string>();
+    for (const line of gr.items) {
+      if (!grUnitByProduct.has(line.productId)) grUnitByProduct.set(line.productId, line.unit);
+    }
+    const productIds = [...new Set(items.map((i) => i.productId))];
+    const fetched = await Promise.all(productIds.map((pid) => this.products.getById(pid)));
+    const productById = new Map(fetched.filter((p): p is Product => !!p).map((p) => [p.id, p]));
+    return items.map((item) => {
+      const grUnit = grUnitByProduct.get(item.productId);
+      if (!grUnit || grUnit === item.unit) return item;
+      const product = productById.get(item.productId);
+      if (!product) {
+        throw new Error(`Cannot convert unit '${item.unit}' to '${grUnit}' for ${item.productName ?? item.productId}: product master not found`);
+      }
+      return { ...item, quantity: convertQuantity(product, item.quantity, item.unit, grUnit), unit: grUnit };
+    });
+  }
+
   private assertReturnWithinReceived(
     gr: GoodsReceipt,
     alreadyReturned: Map<string, number>,
@@ -1005,7 +1076,7 @@ export class ProcurementService {
     await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
 
     const alreadyReturned = await this.getReturnedByProduct(data.goodsReceiptId);
-    this.assertReturnWithinReceived(gr, alreadyReturned, data.items);
+    this.assertReturnWithinReceived(gr, alreadyReturned, await this.convertItemsToGrUnits(gr, data.items));
 
     const returnNumber = await documentNumberService.next('PRT');
     return runBusinessBatch({
@@ -1050,7 +1121,7 @@ export class ProcurementService {
     await AuthorizationService.requireAllPermissions([Permissions.ACCOUNTING_WRITE, Permissions.ACCOUNTING_POST]);
 
     const alreadyReturned = await this.getReturnedByProduct(ret.goodsReceiptId);
-    this.assertReturnWithinReceived(gr, alreadyReturned, ret.items);
+    this.assertReturnWithinReceived(gr, alreadyReturned, await this.convertItemsToGrUnits(gr, ret.items));
 
     const preFetched = await Promise.all(
       ret.items.map(async (item) => {

@@ -1,5 +1,15 @@
 import type { Timestamps } from './common';
 
+/**
+ * Conversion from an alternate unit into the product's base unit:
+ * quantityInBase = quantityInFromUnit * factor (factor > 0).
+ * Example: { fromUnit: 'box', factor: 12 } with baseUnit 'pcs'.
+ */
+export interface UomConversion {
+  fromUnit: string;
+  factor: number;
+}
+
 export interface Product extends Timestamps {
   id: string;
   code: string;
@@ -10,6 +20,10 @@ export interface Product extends Timestamps {
   unitPrice: number;
   costPrice: number;
   unit: string;
+  /** Base (stock) unit. Defaults to `unit` when absent (legacy products). */
+  baseUnit?: string;
+  /** Alternate-unit → base-unit conversions. */
+  uomConversions?: UomConversion[];
   isActive: boolean;
   imageURL?: string;
   barcode?: string;
@@ -25,6 +39,8 @@ export interface ProductCreate {
   unitPrice: number;
   costPrice: number;
   unit: string;
+  baseUnit?: string;
+  uomConversions?: UomConversion[];
   barcode?: string;
   notes?: string;
 }
@@ -37,6 +53,8 @@ export interface ProductUpdate {
   unitPrice?: number;
   costPrice?: number;
   unit?: string;
+  baseUnit?: string;
+  uomConversions?: UomConversion[];
   isActive?: boolean;
   imageURL?: string;
   barcode?: string;

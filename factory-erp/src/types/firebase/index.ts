@@ -1,6 +1,6 @@
 export type { User, UserCreate, UserUpdate } from './users';
 export type { Role } from './roles';
-export type { Product, ProductCreate, ProductUpdate } from './products';
+export type { Product, ProductCreate, ProductUpdate, UomConversion } from './products';
 export type { Category, CategoryCreate, CategoryUpdate } from './categories';
 export type { Supplier, SupplierCreate, SupplierUpdate } from './suppliers';
 export type { Customer, CustomerCreate, CustomerUpdate } from './customers';
