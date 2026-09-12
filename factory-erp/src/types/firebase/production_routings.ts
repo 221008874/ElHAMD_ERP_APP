@@ -32,6 +32,9 @@ export interface ProductionRouting extends Timestamps {
   standardLaborCostPerUnit?: number;
   standardOverheadCostPerUnit?: number;
   notes?: string;
+  plantId?: string;
+  effectiveFrom?: import('firebase/firestore').Timestamp;
+  effectiveTo?: import('firebase/firestore').Timestamp;
 }
 
 export interface ProductionRoutingCreate {
@@ -43,6 +46,9 @@ export interface ProductionRoutingCreate {
   standardLaborCostPerUnit?: number;
   standardOverheadCostPerUnit?: number;
   notes?: string;
+  plantId?: string;
+  effectiveFrom?: Date;
+  effectiveTo?: Date;
 }
 
 export interface ProductionRoutingUpdate {
@@ -54,6 +60,9 @@ export interface ProductionRoutingUpdate {
   standardLaborCostPerUnit?: number;
   standardOverheadCostPerUnit?: number;
   notes?: string;
+  plantId?: string;
+  effectiveFrom?: import('firebase/firestore').Timestamp;
+  effectiveTo?: import('firebase/firestore').Timestamp;
 }
 
 export interface ProductionRoutingListParams {
