@@ -251,10 +251,28 @@ export class ProductionService {
     id: string,
     producedQuantity: number,
     warehouseId: string,
+    opts: { scrapQuantity?: number; scrapReason?: string; reworkQuantity?: number; reworkNotes?: string } = {},
   ): Promise<void> {
     const order = await this.productionOrders.getById(id);
     if (!order) throw new Error('Production order not found');
-    if (order.status !== 'processing') throw new Error('Only processing orders can be completed');
+    if (order.status !== 'processing' && order.status !== 'partially_completed') {
+      throw new Error('Only processing or partially completed orders can be completed');
+    }
+    if (order.shortClosed) throw new Error('Production order was short-closed and cannot be completed');
+    if (!(producedQuantity > 0)) throw new Error('Produced quantity must be positive');
+
+    const scrapQty = opts.scrapQuantity ?? 0;
+    const reworkQty = opts.reworkQuantity ?? 0;
+    if (scrapQty < 0 || reworkQty < 0) throw new Error('Scrap and rework quantities cannot be negative');
+    if (scrapQty > 0 && !opts.scrapReason?.trim()) {
+      throw new Error('A scrap reason is required when recording scrap');
+    }
+    const priorProduced = order.producedQuantity ?? 0;
+    if (priorProduced + producedQuantity - order.quantity > 1e-9) {
+      throw new Error(
+        `Over-production blocked: order ${order.orderNumber} calls for ${order.quantity}, already produced ${priorProduced}, incoming ${producedQuantity}`,
+      );
+    }
 
     const bom = await this.boms.getById(order.bomId);
     if (!bom) throw new Error('Associated BOM not found');
@@ -264,9 +282,12 @@ export class ProductionService {
     const stages = await productionStageService.getStagesByOrder(id);
     const openStages = stages.filter((s) => s.status === 'pending' || s.status === 'in_progress');
 
+    // Materials are consumed for good output AND scrap. Rework is a recorded
+    // memo only — top-up materials flow through manual adjustments.
+    const consumeBasis = producedQuantity + scrapQty;
     const consumptionItems = bom.items.map((item) => {
       const wasteMultiplier = 1 + ((item.wastePercentage ?? 0) / 100);
-      return { item, requiredQty: Math.round(item.quantity * producedQuantity * wasteMultiplier * 100) / 100 };
+      return { item, requiredQty: Math.round(item.quantity * consumeBasis * wasteMultiplier * 100) / 100 };
     });
 
     const preFetchedLevels = await Promise.all(
@@ -286,12 +307,27 @@ export class ProductionService {
          // transaction). ensureAndUpdateStock reads the finished-goods level
          // internally, so its snapshot is pre-read here instead of letting it
          // read after the consumption updates below.
-         const orderSnap = await ctx.get(orderRef);
-         const orderData = orderSnap.data();
-         if (!orderData) throw new Error('Production order not found');
-         if (orderData.status !== 'processing') {
-           throw new Error('Only processing orders can be completed');
-         }
+          const orderSnap = await ctx.get(orderRef);
+          const orderData = orderSnap.data() as {
+            status?: string; shortClosed?: boolean; producedQuantity?: number;
+            quantity?: number; scrappedQuantity?: number; reworkQuantity?: number;
+            reworkNotes?: string; orderNumber?: string;
+          } | undefined;
+          if (!orderData) throw new Error('Production order not found');
+          if (orderData.status !== 'processing' && orderData.status !== 'partially_completed') {
+            throw new Error('Only processing or partially completed orders can be completed');
+          }
+          if (orderData.shortClosed) {
+            throw new Error('Production order was short-closed and cannot be completed');
+          }
+          const freshProduced = orderData.producedQuantity ?? 0;
+          const newProducedTotal = freshProduced + producedQuantity;
+          if (newProducedTotal - (orderData.quantity ?? 0) > 1e-9) {
+            throw new Error(
+              `Over-production blocked: order calls for ${orderData.quantity}, already produced ${freshProduced}, incoming ${producedQuantity}`,
+            );
+          }
+          const isFinal = newProducedTotal - (orderData.quantity ?? 0) >= -1e-9;
 
           const allowNegativeStock = await InventoryTransactionService.resolveNegativeStockAllowed(warehouseId);
 
@@ -381,18 +417,29 @@ export class ProductionService {
          });
 
         ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id), {
-          status: 'completed',
-          producedQuantity,
-          endDate: serverTimestamp(),
+          status: isFinal ? 'completed' : 'partially_completed',
+          producedQuantity: newProducedTotal,
+          scrappedQuantity: (orderData.scrappedQuantity ?? 0) + scrapQty,
+          reworkQuantity: (orderData.reworkQuantity ?? 0) + reworkQty,
+          reworkNotes: opts.reworkNotes ?? orderData.reworkNotes,
+          ...(isFinal ? { endDate: serverTimestamp() } : {}),
           updatedAt: serverTimestamp(),
           updatedBy: ctx.userId,
         });
+        ctx.addAuditEntry(isFinal ? 'PRODUCTION_COMPLETED' : 'PRODUCTION_PARTIALLY_COMPLETED', COLLECTIONS.PRODUCTION_ORDERS, id, {
+          orderNumber: orderData.orderNumber,
+          producedQuantity,
+          scrapQuantity: scrapQty,
+          scrapReason: opts.scrapReason,
+          reworkQuantity: reworkQty,
+          cumulativeProduced: newProducedTotal,
+        });
 
         for (const stage of openStages) {
+          const stageCompleted = ((stage as { quantityCompleted?: number }).quantityCompleted ?? 0) + producedQuantity;
           ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, stage.id), {
-            status: 'completed',
-            completedAt: new Date(),
-            quantityCompleted: producedQuantity,
+            ...(isFinal ? { status: 'completed', completedAt: new Date() } : {}),
+            quantityCompleted: stageCompleted,
           });
         }
       },
@@ -403,6 +450,8 @@ export class ProductionService {
         metadata: {
           orderNumber: order.orderNumber,
           producedQuantity,
+          scrapQuantity: scrapQty,
+          reworkQuantity: reworkQty,
           warehouseId,
           bomId: order.bomId,
           materialConsumed: consumptionItems.map((ci) => ({
@@ -502,8 +551,12 @@ export class ProductionService {
           }
         }
 
-        // Update order with cost tracking
-        const unitCost = producedQty > 0 ? totalProductionCost / producedQty : 0;
+        // Update order with cost tracking. Costs accumulate across partial
+        // completions (movement-driven), so the unit cost divides by the
+        // cumulative produced quantity, not just this completion.
+        const freshOrder = await this.productionOrders.getById(id);
+        const cumulativeProduced = freshOrder?.producedQuantity ?? producedQty;
+        const unitCost = cumulativeProduced > 0 ? totalProductionCost / cumulativeProduced : 0;
         await this.productionOrders.update(id, {
           totalMaterialCost,
           totalLaborCost,
@@ -612,6 +665,45 @@ export class ProductionService {
         resource: COLLECTIONS.BOMS,
         resourceId: id,
         metadata: { previousStatus: bom.status, newStatus: 'archived' },
+      },
+    });
+  }
+
+  /** Explicitly close an order with quantity left unproduced (short-close). */
+  async shortCloseProductionOrder(id: string, reason: string): Promise<void> {
+    const order = await this.productionOrders.getById(id);
+    if (!order) throw new Error('Production order not found');
+    if (!reason?.trim()) throw new Error('A short-close reason is required');
+    if (order.status !== 'processing' && order.status !== 'partially_completed') {
+      throw new Error('Only processing or partially completed orders can be short-closed');
+    }
+    if (order.shortClosed) throw new Error('Production order is already short-closed');
+    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data() as { status?: string; shortClosed?: boolean } | undefined;
+        if (!data) throw new Error('Production order not found');
+        if (data.status !== 'processing' && data.status !== 'partially_completed') {
+          throw new Error('Only processing or partially completed orders can be short-closed');
+        }
+        if (data.shortClosed) throw new Error('Production order is already short-closed');
+        ctx.update(ref, {
+          status: 'completed',
+          shortClosed: true,
+          shortCloseReason: reason.trim(),
+          shortClosedBy: ctx.userId,
+          endDate: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      },
+      audit: {
+        action: 'PRODUCTION_SHORT_CLOSED',
+        resource: COLLECTIONS.PRODUCTION_ORDERS,
+        resourceId: id,
+        metadata: { orderNumber: order.orderNumber, reason: reason.trim() },
       },
     });
   }

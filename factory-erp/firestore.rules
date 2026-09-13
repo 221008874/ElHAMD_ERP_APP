@@ -584,6 +584,14 @@ service cloud.firestore {
         // processing → completed
         (validTransition('processing', 'completed') && hasPerm('production:write'))
         ||
+        // processing → partially_completed → partially_completed/completed
+        // (partial completions accumulate produced/scrapped/rework quantities)
+        (validTransition('processing', 'partially_completed') && hasPerm('production:write'))
+        ||
+        (validTransition('partially_completed', 'partially_completed') && hasPerm('production:write'))
+        ||
+        (validTransition('partially_completed', 'completed') && hasPerm('production:write'))
+        ||
         // completed → completed: post-completion cost tracking written by the
         // completion flow (cost totals + journal entry refs). Status is
         // immutable here and only cost keys may change.

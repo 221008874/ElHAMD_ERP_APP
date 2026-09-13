@@ -8,7 +8,16 @@ export interface ProductionOrder extends Timestamps {
   bomId: string;
   routingId?: string;
   quantity: number;
+  /** Cumulative good output across (possibly partial) completions. */
   producedQuantity: number;
+  /** Cumulative scrapped units (consumed materials, never received to FG). */
+  scrappedQuantity?: number;
+  /** Cumulative units sent to rework (memo only — never added to produced). */
+  reworkQuantity?: number;
+  reworkNotes?: string;
+  /** True when closed with remaining quantity unproduced (short-close). */
+  shortClosed?: boolean;
+  shortCloseReason?: string;
   status: OrderStatus;
   startDate?: Timestamp;
   endDate?: Timestamp;
