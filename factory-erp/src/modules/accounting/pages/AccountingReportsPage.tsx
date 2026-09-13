@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useAuthStore } from '../../../stores/authStore';
-import { GeneralLedgerTab, TrialBalanceTab, IncomeStatementTab, BalanceSheetTab, CashFlowTab, ArAgingTab, ApAgingTab, InventoryValuationTab } from '../../reports/components/AccountingReportComponents';
+import { GeneralLedgerTab, TrialBalanceTab, IncomeStatementTab, BalanceSheetTab, CashFlowTab, ArAgingTab, ApAgingTab, InventoryValuationTab, VatSummaryTab } from '../../reports/components/AccountingReportComponents';
 import { ACCOUNTING_SUB_TABS } from '../../reports/components/accountingReportConstants';
 import type { AccountingSubTab } from '../../reports/components/accountingReportConstants';
 
@@ -13,6 +13,7 @@ const TAB_COMPONENTS: Record<AccountingSubTab, React.FC<{ canExport: boolean }>>
   'ar-aging': ArAgingTab,
   'ap-aging': ApAgingTab,
   'inventory-valuation': InventoryValuationTab,
+  'vat-summary': VatSummaryTab,
 };
 
 export default function AccountingReportsPage() {

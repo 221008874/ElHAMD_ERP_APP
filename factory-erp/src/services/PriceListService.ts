@@ -1,11 +1,30 @@
-import { where } from 'firebase/firestore';
+import { where, Timestamp } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
-import type { PriceListEntry } from '../types/firebase/price_lists';
+import type { PriceListEntry, PriceListEntryCreate } from '../types/firebase/price_lists';
 
 export class PriceListService extends BaseService<PriceListEntry> {
   constructor() {
     super(COLLECTIONS.PRICE_LISTS);
+  }
+
+  async createEntry(data: PriceListEntryCreate): Promise<PriceListEntry> {
+    if (!(data.unitPrice > 0)) throw new Error('Unit price must be positive');
+    if (data.effectiveFrom && data.effectiveTo && data.effectiveTo.getTime() <= data.effectiveFrom.getTime()) {
+      throw new Error('Price effectiveTo must be after effectiveFrom');
+    }
+    return this.create({
+      ...data,
+      effectiveFrom: data.effectiveFrom ? Timestamp.fromDate(data.effectiveFrom) : undefined,
+      effectiveTo: data.effectiveTo ? Timestamp.fromDate(data.effectiveTo) : undefined,
+      isActive: true,
+    } as Partial<PriceListEntry> & Record<string, unknown>);
+  }
+
+  async setActive(id: string, isActive: boolean): Promise<void> {
+    const entry = await this.getById(id);
+    if (!entry) throw new Error('Price list entry not found');
+    await this.update(id, { isActive } as Partial<PriceListEntry> & Record<string, unknown>);
   }
 
   /** Resolve the effective unit price for a customer+product at a given date. Falls back to null if no entry matches. */

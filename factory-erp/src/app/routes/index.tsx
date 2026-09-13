@@ -47,6 +47,7 @@ const SalesDashboardPage = lazy(() => import('../../modules/sales/pages/SalesDas
 const QuotationsPage = lazy(() => import('../../modules/sales/pages/QuotationsPage'));
 const SalesOrdersPage = lazy(() => import('../../modules/sales/pages/SalesOrdersPage'));
 const DeliveriesPage = lazy(() => import('../../modules/sales/pages/DeliveriesPage'));
+const PriceListsPage = lazy(() => import('../../modules/sales/pages/PriceListsPage'));
 const ReportsPage = lazy(() => import('../../modules/reports/pages/ReportsPage'));
 const ProfilePage = lazy(() => import('../../modules/settings/pages/ProfilePage'));
 const GeneralSettingsPage = lazy(() => import('../../modules/settings/pages/GeneralSettingsPage'));
@@ -63,6 +64,7 @@ const JournalEntryDetailPage = lazy(() => import('../../modules/accounting/pages
 const FiscalPeriodsPage = lazy(() => import('../../modules/accounting/pages/FiscalPeriodsPage'));
 const CustomerInvoicesPage = lazy(() => import('../../modules/accounting/pages/CustomerInvoicesPage'));
 const CreditNotesPage = lazy(() => import('../../modules/accounting/pages/CreditNotesPage'));
+const FinancialMastersPage = lazy(() => import('../../modules/accounting/pages/FinancialMastersPage'));
 const AccountingReportsPage = lazy(() => import('../../modules/accounting/pages/AccountingReportsPage'));
 const DepreciationSchedulePage = lazy(() => import('../../modules/assets/pages/DepreciationSchedulePage'));
 const DocumentsPage = lazy(() => import('../../modules/documents/pages/DocumentsPage'));
@@ -195,6 +197,7 @@ export const router = createBrowserRouter([
           { path: 'quotations', element: <QuotationsPage /> },
           { path: 'orders', element: <SalesOrdersPage /> },
           { path: 'deliveries', element: <DeliveriesPage /> },
+          { path: 'price-lists', element: <PriceListsPage /> },
         ],
       },
       {
@@ -238,6 +241,7 @@ export const router = createBrowserRouter([
           { path: 'supplier-invoices', element: <ProtectedRouteConfig requiredPermissions={['procurement:read']}><SupplierInvoicesPage /></ProtectedRouteConfig> },
           { path: 'customer-invoices', element: <ProtectedRouteConfig requiredPermissions={['sales:write']}><CustomerInvoicesPage /></ProtectedRouteConfig> },
           { path: 'credit-notes', element: <ProtectedRouteConfig requiredPermissions={['accounting:read']}><CreditNotesPage /></ProtectedRouteConfig> },
+          { path: 'masters', element: <ProtectedRouteConfig requiredPermissions={['accounting:read']}><FinancialMastersPage /></ProtectedRouteConfig> },
           { path: 'payments', element: <ProtectedRouteConfig requiredPermissions={['procurement:write', 'sales:write']} requireAll={false}><PaymentsPage /></ProtectedRouteConfig> },
           { path: 'journal-entries', element: <JournalEntriesPage /> },
           { path: 'journal-entries/:id', element: <JournalEntryDetailPage /> },

@@ -7,8 +7,8 @@ import {
 } from '../components/accountingReportConstants';
 
 describe('ACCOUNTING_SUB_TABS', () => {
-  it('should contain 8 report tabs', () => {
-    expect(ACCOUNTING_SUB_TABS).toHaveLength(8);
+  it('should contain 9 report tabs', () => {
+    expect(ACCOUNTING_SUB_TABS).toHaveLength(9);
   });
 
   it('should have unique keys for each tab', () => {
@@ -21,9 +21,9 @@ describe('ACCOUNTING_SUB_TABS', () => {
     expect(ACCOUNTING_SUB_TABS[0]!.label).toBe('دفتر الأستاذ العام');
   });
 
-  it('should end with inventory-valuation', () => {
-    expect(ACCOUNTING_SUB_TABS[7]!.key).toBe('inventory-valuation');
-    expect(ACCOUNTING_SUB_TABS[7]!.label).toBe('تقييم المخزون');
+  it('should end with vat-summary', () => {
+    expect(ACCOUNTING_SUB_TABS[8]!.key).toBe('vat-summary');
+    expect(ACCOUNTING_SUB_TABS[8]!.label).toBe('ملخص الضريبة');
   });
 
   it('should include all required report keys', () => {
@@ -36,6 +36,7 @@ describe('ACCOUNTING_SUB_TABS', () => {
       'ar-aging',
       'ap-aging',
       'inventory-valuation',
+      'vat-summary',
     ];
     for (const key of required) {
       expect(ACCOUNTING_SUB_TABS.some((t) => t.key === key)).toBe(true);

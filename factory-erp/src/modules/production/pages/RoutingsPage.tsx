@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useReactTable, getCoreRowModel, type ColumnDef } from '@tanstack/react-table';
 import { useRoutingList, useCreateRouting, useAvailableWorkCenters } from '../hooks/useProduction';
 import { useProductList } from '../../../hooks/useProducts';
+import { useReferenceData } from '../../../hooks/useReferenceData';
 import { DataTable } from '../../../components/data-table/DataTable';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
@@ -19,13 +20,14 @@ export default function RoutingsPage() {
   const [, setPageCursors] = useState<Record<number, unknown>>({});
   const [formOpen, setFormOpen] = useState(false);
   const [stepsFormOpen, setStepsFormOpen] = useState(false);
-  const [form, setForm] = useState({ productId: '', name: '', version: '1.0', notes: '' });
+  const [form, setForm] = useState({ productId: '', name: '', version: '1.0', notes: '', plantId: '', effectiveFrom: '', effectiveTo: '' });
   const [steps, setSteps] = useState<Array<{ name: string; workCenterId: string; setupTimeMinutes: string; runTimeMinutes: string }>>([]);
   const [formError, setFormError] = useState('');
 
   const pageSize = 20;
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('production:write');
+  const { warehousesMap } = useReferenceData();
 
   const { data: listData, isLoading, error, refetch } = useRoutingList({
     search: search || undefined,
@@ -95,16 +97,23 @@ export default function RoutingsPage() {
         quantityPerStep: 1,
       }));
 
+      if (form.effectiveFrom && form.effectiveTo && new Date(form.effectiveTo) <= new Date(form.effectiveFrom)) {
+        setFormError('تاريخ الانتهاء يجب أن يكون بعد تاريخ البداية');
+        return;
+      }
       await createMutation.mutateAsync({
         productId: form.productId,
         name: form.name,
         version: form.version,
         steps: routingSteps,
         notes: form.notes || undefined,
+        plantId: form.plantId || undefined,
+        effectiveFrom: form.effectiveFrom ? new Date(form.effectiveFrom) : undefined,
+        effectiveTo: form.effectiveTo ? new Date(form.effectiveTo) : undefined,
       });
       setFormOpen(false);
       setStepsFormOpen(false);
-      setForm({ productId: '', name: '', version: '1.0', notes: '' });
+      setForm({ productId: '', name: '', version: '1.0', notes: '', plantId: '', effectiveFrom: '', effectiveTo: '' });
       setSteps([]);
       setFormError('');
     } catch {
@@ -122,6 +131,22 @@ export default function RoutingsPage() {
     { accessorKey: 'productId', header: 'المنتج', cell: ({ row }) => prodMap[row.original.productId] ?? row.original.productId.slice(0, 8) },
     { accessorKey: 'version', header: 'الإصدار' },
     {
+      id: 'plant' as const, header: 'المصنع',
+      cell: ({ row }) => {
+        const pid = (row.original as { plantId?: string }).plantId;
+        return pid ? (warehousesMap.get(pid) ?? pid) : 'عام';
+      },
+    },
+    {
+      id: 'window', header: 'النافذة',
+      cell: ({ row }) => {
+        const r = row.original as { effectiveFrom?: { toDate?: () => Date }; effectiveTo?: { toDate?: () => Date } };
+        const from = r.effectiveFrom?.toDate?.()?.toLocaleDateString() ?? '—';
+        const to = r.effectiveTo?.toDate?.()?.toLocaleDateString() ?? '—';
+        return from === '—' && to === '—' ? 'دائم' : `${from} ← ${to}`;
+      },
+    },
+    {
       id: 'steps', header: 'الخطوات',
       cell: ({ row }) => `${row.original.steps.length} خطوات`,
     },
@@ -130,7 +155,7 @@ export default function RoutingsPage() {
       cell: ({ row }) => `${row.original.totalSetupTime + row.original.totalRunTime} دقيقة`,
     },
     { accessorKey: 'status', header: 'الحالة', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
-  ], [prodMap]);
+  ], [prodMap, warehousesMap]);
 
   const table = useReactTable({
     data: listData?.data ?? [],
@@ -173,6 +198,11 @@ export default function RoutingsPage() {
         <SelectField label="المنتج" options={productOptions} value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })} placeholder="اختر المنتج" />
         <TextField label="اسم المسار" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="مثال: عملية التجميع" />
         <TextField label="الإصدار" value={form.version} onChange={(e) => setForm({ ...form, version: e.target.value })} placeholder="مثال: 1.0" />
+        <SelectField label="المصنع (اختياري)" options={[{ value: '', label: 'عام — كل المصانع' }, ...[...warehousesMap.entries()].map(([id, name]) => ({ value: id, label: name }))]} value={form.plantId} onChange={(e) => setForm({ ...form, plantId: e.target.value })} />
+        <div className="grid grid-cols-2 gap-4">
+          <TextField label="ساري من" type="date" value={form.effectiveFrom} onChange={(e) => setForm({ ...form, effectiveFrom: e.target.value })} />
+          <TextField label="ساري حتى" type="date" value={form.effectiveTo} onChange={(e) => setForm({ ...form, effectiveTo: e.target.value })} />
+        </div>
         <TextField label="ملاحظات" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="ملاحظات اختيارية" />
         {formError && <p className="text-sm text-destructive">{formError}</p>}
       </FormDialog>
@@ -218,7 +248,7 @@ export default function RoutingsPage() {
   );
 
   function resetForm() {
-    setForm({ productId: '', name: '', version: '1.0', notes: '' });
+    setForm({ productId: '', name: '', version: '1.0', notes: '', plantId: '', effectiveFrom: '', effectiveTo: '' });
     setFormError('');
   }
 }

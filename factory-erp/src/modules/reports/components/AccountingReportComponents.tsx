@@ -5,7 +5,7 @@ import { exportToCsv } from '../../../lib/exportCsv';
 import { resolveSourceDocument, sourceModuleLabel, sourceDocumentTypeLabel } from '../../../lib/sourceDocumentResolver';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import type { JournalSourceModule } from '../../../types/firebase/journal_entries';
-import { useGeneralLedger, useTrialBalance, useIncomeStatement, useBalanceSheet, useCashFlow, useArAging, useApAging, useInventoryValuation } from '../hooks/useAccountingReports';
+import { useGeneralLedger, useTrialBalance, useIncomeStatement, useBalanceSheet, useCashFlow, useArAging, useApAging, useInventoryValuation, useVatSummary } from '../hooks/useAccountingReports';
 import { ACCOUNTING_SUB_TABS, today, startOfYear, toInputDate } from './accountingReportConstants';
 import type { AccountingSubTab } from './accountingReportConstants';
 
@@ -617,6 +617,53 @@ export function InventoryValuationTab({ canExport }: { canExport: boolean }) {
   );
 }
 
+export function VatSummaryTab({ canExport }: { canExport: boolean }) {
+  const [from, setFrom] = useState(startOfYear);
+  const [to, setTo] = useState(today);
+  const { data, isLoading } = useVatSummary(from, to);
+
+  if (isLoading) return <LoadingState />;
+
+  const fmt = (v: number) => v.toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <h2 className="font-semibold">ملخص ضريبة القيمة المضافة</h2>
+        <div className="flex flex-wrap items-center gap-3">
+          <DateRangePicker from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} />
+          <ExportCsvButton canExport={canExport} onExport={() => data && exportToCsv(
+            [
+              { item: 'ضريبة المخرجات (مبيعات)', invoices: data.outputInvoices, amount: data.outputVat },
+              { item: 'ضريبة المدخلات (مشتريات)', invoices: data.inputInvoices, amount: data.inputVat },
+              { item: 'صافي الضريبة المستحقة', invoices: '', amount: data.netVat },
+            ],
+            [{ key: 'item', label: 'البند' }, { key: 'invoices', label: 'عدد الفواتير' }, { key: 'amount', label: 'المبلغ' }],
+            'vat-summary',
+          )} />
+        </div>
+      </div>
+      <div className="rounded-lg border bg-card p-4">
+        <div className="space-y-3">
+          <div className="flex items-center justify-between border-b pb-2">
+            <span>ضريبة المخرجات — فواتير العملاء ({data?.outputInvoices ?? 0})</span>
+            <span className="font-mono font-semibold">{fmt(data?.outputVat ?? 0)}</span>
+          </div>
+          <div className="flex items-center justify-between border-b pb-2">
+            <span>ضريبة المدخلات — فواتير الموردين ({data?.inputInvoices ?? 0})</span>
+            <span className="font-mono font-semibold">{fmt(data?.inputVat ?? 0)}</span>
+          </div>
+          <div className="flex items-center justify-between pt-1 text-lg">
+            <span className="font-bold">صافي الضريبة المستحقة</span>
+            <span className={`font-mono font-bold ${(data?.netVat ?? 0) >= 0 ? 'text-red-600' : 'text-green-700 dark:text-green-400'}`}>{fmt(data?.netVat ?? 0)}</span>
+          </div>
+          <p className="text-xs text-muted-foreground">تُحتسب من إجمالي الضريبة على الفواتير المرحلة (غير الملغية/المسودة) ضمن الفترة. الموجب = مستحق الدفع.</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const TAB_COMPONENTS: Record<AccountingSubTab, React.FC<{ canExport: boolean }>> = {
   'general-ledger': GeneralLedgerTab,
   'trial-balance': TrialBalanceTab,
@@ -626,6 +673,7 @@ const TAB_COMPONENTS: Record<AccountingSubTab, React.FC<{ canExport: boolean }>>
   'ar-aging': ArAgingTab,
   'ap-aging': ApAgingTab,
   'inventory-valuation': InventoryValuationTab,
+  'vat-summary': VatSummaryTab,
 };
 
 export function AccountingReportsTab({ canExport }: { canExport: boolean }) {

@@ -71,3 +71,12 @@ export function useInventoryValuation() {
     staleTime: 2 * 60_000,
   });
 }
+
+export function useVatSummary(from: Date | null, to: Date | null) {
+  return useQuery({
+    queryKey: ['report-vat-summary', from?.toISOString(), to?.toISOString()],
+    queryFn: () => accountingReportService.getVatSummary(from!, to!),
+    enabled: !!from && !!to,
+    staleTime: 2 * 60_000,
+  });
+}
