@@ -43,6 +43,7 @@ export type { DunningNotice, DunningNoticeCreate, DunningChannel } from './dunni
 export type { TaxCode, TaxCodeCreate, TaxCodeUpdate, TaxCodeType } from './tax_codes';
 export type { CostCenter, CostCenterCreate, CostCenterUpdate } from './cost_centers';
 export type { FxRate, FxRateCreate } from './fx_rates';
+export type { FxRevaluation } from './fx_revaluations';
 export type { PriceListEntry, PriceListEntryCreate } from './price_lists';
 export type { DocumentRecord, DocumentCreate } from './documents';
 export type { AuditLog } from './audit_logs';

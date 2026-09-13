@@ -49,6 +49,8 @@ export interface AccountingSettings extends Timestamps {
   defaultDepreciationExpenseAccountId?: string;
   /** Loss on Disposal account (expense — debited/credited for disposal gain/loss). */
   defaultDisposalGainLossAccountId?: string;
+  /** Exchange gain/loss account (other income/expense — Dr/Cr by sign on FX revaluation). */
+  defaultExchangeGainLossAccountId?: string;
   /**
    * Whether operational transactions auto-post journal entries.
    * Phase A stores the preference; actual posting hooks are added in
@@ -79,6 +81,7 @@ export interface AccountingSettingsUpdate {
   defaultAccumulatedDepreciationAccountId?: string;
   defaultDepreciationExpenseAccountId?: string;
   defaultDisposalGainLossAccountId?: string;
+  defaultExchangeGainLossAccountId?: string;
   autoPostEnabled?: boolean;
   updatedBy?: string;
 }

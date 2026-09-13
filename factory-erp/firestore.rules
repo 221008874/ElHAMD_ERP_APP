@@ -669,6 +669,15 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ── FX Revaluations (append-only runs) ─────────────────────────────
+
+    match /fx_revaluations/{runId} {
+      allow read: if hasPerm('accounting:read');
+      allow create: if hasAllPerms(['accounting:write', 'accounting:post']);
+      allow update: if false;
+      allow delete: if false;
+    }
+
     // ── FX Rates ─────────────────────────────────────────────────────
 
     match /fx_rates/{rateId} {

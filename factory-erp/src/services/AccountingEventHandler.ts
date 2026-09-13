@@ -100,6 +100,8 @@ class AccountingEventHandler {
         return this.creditNoteAp(d, settings, resolveAccount);
       case 'CREDIT_NOTE_AR':
         return this.creditNoteAr(d, settings, resolveAccount);
+      case 'FX_REVALUATION':
+        return this.fxRevaluation(d, settings, resolveAccount);
       case 'PAYMENT_PAYABLE':
         return this.paymentPayable(d, settings, resolveAccount);
       case 'PAYMENT_RECEIVABLE':
@@ -213,6 +215,28 @@ class AccountingEventHandler {
       { accountId: revId, accountCode: revAcc.code, accountName: revAcc.name, debit: amount, credit: 0, description: `Credit Note ${creditNo} - ${counterpartyName}` },
       { accountId: arId, accountCode: arAcc.code, accountName: arAcc.name, debit: 0, credit: amount, description: `Credit Note ${creditNo} reversal` },
     ];
+  }
+
+  // ── FX Revaluation: aggregate unrealized gain/loss vs AR/AP/FX accounts ──
+  private async fxRevaluation(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const arId = s.defaultReceivablesAccountId;
+    const apId = s.defaultPayablesAccountId;
+    const fxId = s.defaultExchangeGainLossAccountId;
+    if (!arId || !apId || !fxId) return null;
+    const arAcc = await r(arId);
+    const apAcc = await r(apId);
+    const fxAcc = await r(fxId);
+    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+    const asOf = d.asOf as string;
+    const lines: Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number; description: string }> = [];
+    const push = (accountId: string, accountCode: string, accountName: string, debit: number, credit: number, description: string) => {
+      if (debit > 0.005 || credit > 0.005) lines.push({ accountId, accountCode, accountName, debit, credit, description });
+    };
+    push(arId, arAcc.code, arAcc.name, num(d.arDebit), num(d.arCredit), `FX revaluation AR ${asOf}`);
+    push(apId, apAcc.code, apAcc.name, num(d.apDebit), num(d.apCredit), `FX revaluation AP ${asOf}`);
+    push(fxId, fxAcc.code, fxAcc.name, num(d.fxDebit), num(d.fxCredit), `FX revaluation gain/loss ${asOf}`);
+    if (lines.length === 0) return null;
+    return lines;
   }
 
   // ── Supplier Invoice: Dr Inventory / Cr Accounts Payable ──────────

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { accountingReportService } from '../../../services/AccountingReportService';
 import { customerInvoiceService } from '../../../services/CustomerInvoiceService';
+import { fxRevaluationService } from '../../../services/FxRevaluationService';
 
 export function useGeneralLedger(from: Date | null, to: Date | null) {
   return useQuery({
@@ -106,5 +107,16 @@ export function useRecordDunningNotice() {
     mutationFn: (data: Parameters<typeof customerInvoiceService.recordDunningNotice>[0]) =>
       customerInvoiceService.recordDunningNotice(data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['report-dunning'] }),
+  });
+}
+
+export function useFxRevaluation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (asOf: Date) => fxRevaluationService.run(asOf),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['report-fx-exposure'] });
+      qc.invalidateQueries({ queryKey: ['report-trial-balance'] });
+    },
   });
 }

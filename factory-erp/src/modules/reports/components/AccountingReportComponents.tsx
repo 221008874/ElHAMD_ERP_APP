@@ -5,7 +5,7 @@ import { exportToCsv } from '../../../lib/exportCsv';
 import { resolveSourceDocument, sourceModuleLabel, sourceDocumentTypeLabel } from '../../../lib/sourceDocumentResolver';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import type { JournalSourceModule } from '../../../types/firebase/journal_entries';
-import { useGeneralLedger, useTrialBalance, useIncomeStatement, useBalanceSheet, useCashFlow, useArAging, useApAging, useInventoryValuation, useVatSummary, useDunning, useFxExposure, useRecordDunningNotice } from '../hooks/useAccountingReports';
+import { useGeneralLedger, useTrialBalance, useIncomeStatement, useBalanceSheet, useCashFlow, useArAging, useApAging, useInventoryValuation, useVatSummary, useDunning, useFxExposure, useRecordDunningNotice, useFxRevaluation } from '../hooks/useAccountingReports';
 import type { DunningChannel } from '../../../types/firebase/dunning_notices';
 import { ACCOUNTING_SUB_TABS, today, startOfYear, toInputDate } from './accountingReportConstants';
 import type { AccountingSubTab } from './accountingReportConstants';
@@ -777,8 +777,23 @@ export function DunningTab({ canExport }: { canExport: boolean }) {
 export function FxExposureTab({ canExport }: { canExport: boolean }) {
   const [asOfDate, setAsOfDate] = useState(today);
   const { data, isLoading } = useFxExposure(asOfDate);
+  const revalue = useFxRevaluation();
+  const [confirming, setConfirming] = useState(false);
+  const [revalueError, setRevalueError] = useState('');
+  const [revalueDone, setRevalueDone] = useState('');
 
   if (isLoading) return <LoadingState />;
+
+  const handleRevalue = async () => {
+    try {
+      const run = await revalue.mutateAsync(asOfDate);
+      setRevalueDone(`تم ترحيل إعادة التقييم ${run.runNumber} — صافي غير محقق ${run.netUnrealized.toLocaleString()}.`);
+      setConfirming(false);
+      setRevalueError('');
+    } catch (e) {
+      setRevalueError(e instanceof Error ? e.message : 'فشل الترحيل');
+    }
+  };
 
   const fmt = (v: number) => v.toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const totalUnrealized = (data ?? []).reduce((s, r) => s + (r.unrealized ?? 0), 0);
@@ -788,6 +803,9 @@ export function FxExposureTab({ canExport }: { canExport: boolean }) {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h2 className="font-semibold">التعرض للعملات ({data?.length ?? 0} فاتورة أجنبية)</h2>
         <div className="flex flex-wrap items-center gap-3">
+          <button onClick={() => { setConfirming(true); setRevalueError(''); setRevalueDone(''); }} className="rounded-md border px-3 py-1.5 text-sm hover:bg-accent">
+            ترحيل إعادة التقييم
+          </button>
           <AsOfDatePicker value={asOfDate} onChange={setAsOfDate} />
           <ExportCsvButton canExport={canExport} onExport={() => data && exportToCsv(
             data.map((r) => ({ kind: r.kind, invoiceNumber: r.invoiceNumber, counterpartyName: r.counterpartyName, currency: r.currency, foreignBalance: r.foreignBalance, bookedRate: r.bookedRate, currentRate: r.currentRate ?? '', bookedBase: r.bookedBase, currentBase: r.currentBase ?? '', unrealized: r.unrealized ?? '' })),
@@ -834,7 +852,21 @@ export function FxExposureTab({ canExport }: { canExport: boolean }) {
               </tr>
             </tfoot>
           </table>
-          <p className="px-3 py-2 text-[11px] text-muted-foreground">تقرير استرشادي فقط — لا تُرحّل قيود إعادة تقييم. الموجب على المدينة = ربح غير محقق، وعلى الدائنة = خسارة غير محققة.</p>
+          <p className="px-3 py-2 text-[11px] text-muted-foreground">الموجب على المدينة = ربح غير محقق، وعلى الدائنة = خسارة غير محققة. زر الترحيل ينشئ قيداً إجمالياً واحداً وسجل تشغيل.</p>
+        </div>
+      )}
+      {revalueDone && <p className="text-sm text-emerald-700">{revalueDone}</p>}
+      {confirming && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-lg bg-background p-6">
+            <h3 className="mb-1 text-lg font-semibold">ترحيل إعادة التقييم</h3>
+            <p className="mb-4 text-sm text-muted-foreground">سيتم إنشاء قيد إجمالي واحد بالأرباح/الخسائر غير المحققة بتاريخ التقرير. الفواتير نفسها لا تتغير (غير محقق).</p>
+            {revalueError && <p className="mb-2 text-sm text-destructive">{revalueError}</p>}
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setConfirming(false)} className="rounded-md border px-4 py-2 text-sm">إلغاء</button>
+              <button onClick={handleRevalue} disabled={revalue.isPending} className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">تأكيد الترحيل</button>
+            </div>
+          </div>
         </div>
       )}
     </div>

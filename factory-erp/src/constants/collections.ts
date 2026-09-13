@@ -60,6 +60,7 @@ export const COLLECTIONS = {
   TAX_CODES: 'tax_codes',
   COST_CENTERS: 'cost_centers',
   FX_RATES: 'fx_rates',
+  FX_REVALUATIONS: 'fx_revaluations',
   PRICE_LISTS: 'price_lists',
   PAYMENTS: 'payments',
   DEPRECIATION_RUNS: 'depreciation_runs',
