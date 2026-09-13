@@ -112,6 +112,8 @@ export interface SupplierInvoice extends Timestamps {
   notes?: string;
   /** Posted journal entry reference */
   postedEntryId?: string;
+  /** Cost-center dimension for reporting (from PO/GR). */
+  costCenterId?: string;
 }
 
 /** Data to create a new supplier invoice (draft). */
@@ -127,6 +129,7 @@ export interface SupplierInvoiceCreate {
   goodsReceiptIds: string[];
   lines: Omit<SupplierInvoiceLine, 'id'>[];
   notes?: string;
+  costCenterId?: string;
 }
 
 /** Data to update a draft supplier invoice. */
@@ -141,6 +144,7 @@ export interface SupplierInvoiceUpdate {
   goodsReceiptIds?: string[];
   lines?: Omit<SupplierInvoiceLine, 'id'>[];
   notes?: string;
+  costCenterId?: string;
 }
 
 /** Three-way match result summary. */

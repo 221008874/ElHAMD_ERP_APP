@@ -68,5 +68,7 @@ export const COLLECTIONS = {
   FX_REVALUATIONS: 'fx_revaluations',
   PRICE_LISTS: 'price_lists',
   PAYMENTS: 'payments',
+  BANK_STATEMENTS: 'bank_statements',
+  BANK_TRANSACTIONS: 'bank_transactions',
   DEPRECIATION_RUNS: 'depreciation_runs',
 } as const;

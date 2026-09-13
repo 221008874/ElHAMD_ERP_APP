@@ -24,6 +24,7 @@ export interface ProductionOrder extends Timestamps {
   assignedTo?: string;
   notes?: string;
   createdBy: string;
+  costCenterId?: string;
   /** Total material cost consumed (sum of component costs × quantities). Populated on completion. */
   totalMaterialCost?: number;
   /** Total labor/machine cost absorbed (sum of stage times × work center rates). Populated on completion. */
@@ -64,6 +65,7 @@ export interface ProductionOrderCreate {
   startDate?: Date;
   assignedTo?: string;
   notes?: string;
+  costCenterId?: string;
 }
 
 export interface ProductionOrderUpdate {
@@ -74,6 +76,7 @@ export interface ProductionOrderUpdate {
   endDate?: Timestamp;
   assignedTo?: string;
   notes?: string;
+  costCenterId?: string;
   totalMaterialCost?: number;
   totalLaborCost?: number;
   totalOverheadCost?: number;

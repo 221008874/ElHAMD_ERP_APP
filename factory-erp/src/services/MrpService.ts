@@ -126,7 +126,7 @@ export class MrpService {
       const componentDemandMap = new Map<string, ComponentDemand>();
 
       const explode = (
-        finishedProductId: string,
+        _finishedProductId: string,
         finishedQty: number,
         source: { productionOrderId: string; orderNumber: string; demandSource: DemandSource },
         bom: Bom,

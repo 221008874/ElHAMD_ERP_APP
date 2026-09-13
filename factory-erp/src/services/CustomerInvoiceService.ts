@@ -141,10 +141,11 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
     // Fetch delivery/SO info before batch (since batch doesn't support reads)
     let deliveryNumber: string | undefined;
     let salesOrderNumber: string | undefined;
+    let inheritedCostCenterId: string | undefined = (data as { costCenterId?: string }).costCenterId;
     if (data.deliveryId) {
       const deliverySnap = await getDoc(doc(db, COLLECTIONS.DELIVERIES, data.deliveryId));
       if (deliverySnap.exists()) {
-        const deliveryData = deliverySnap.data() as { deliveryNumber: string; taxTotal?: number; totalPrice?: number };
+        const deliveryData = deliverySnap.data() as { deliveryNumber: string; taxTotal?: number; totalPrice?: number; salesOrderId?: string };
         deliveryNumber = deliveryData.deliveryNumber;
         // GL/subledger reconciliation: the invoice must carry the same VAT
         // the delivery JE recognized (revenue is booked at delivery).
@@ -155,13 +156,18 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
             `Invoice tax ${invoiceTax} does not match delivery VAT ${deliveryTax} (delivery ${deliveryData.deliveryNumber})`,
           );
         }
+        if (!inheritedCostCenterId && deliveryData.salesOrderId) {
+          const soSnap2 = await getDoc(doc(db, COLLECTIONS.SALES_ORDERS, deliveryData.salesOrderId));
+          if (soSnap2.exists()) inheritedCostCenterId = (soSnap2.data() as { costCenterId?: string }).costCenterId;
+        }
       }
     }
     if (data.salesOrderId) {
       const soSnap = await getDoc(doc(db, COLLECTIONS.SALES_ORDERS, data.salesOrderId));
       if (soSnap.exists()) {
-        const soData = soSnap.data() as { soNumber: string };
+        const soData = soSnap.data() as { soNumber: string; costCenterId?: string };
         salesOrderNumber = soData.soNumber;
+        if (!inheritedCostCenterId) inheritedCostCenterId = soData.costCenterId;
       }
     }
 
@@ -194,6 +200,7 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
           salesOrderId: data.salesOrderId,
           salesOrderNumber,
           lines: linesWithId,
+          costCenterId: inheritedCostCenterId,
           subtotal,
           discountTotal,
           taxTotal,

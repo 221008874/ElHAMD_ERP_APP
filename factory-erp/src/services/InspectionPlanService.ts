@@ -1,7 +1,7 @@
 import { where, Timestamp } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
-import type { InspectionPlan, InspectionPlanCreate, PlanCheck } from '../types/firebase/inspection_plans';
+import type { InspectionPlan, InspectionPlanCreate } from '../types/firebase/inspection_plans';
 import { documentNumberService } from './DocumentNumberService';
 import { runBusinessBatch } from './TransactionContext';
 import { doc } from 'firebase/firestore';

@@ -644,7 +644,7 @@ export class ProcurementService {
     if (!(weightTotal > 0)) throw new Error('Cannot allocate landed cost: receipt lines have no value/quantity');
     let assigned = 0;
     let largestIdx = 0;
-    const shares = items.map((item, i) => {
+    const shares = items.map((_item, i) => {
       if (weights[i]! > (weights[largestIdx] ?? 0)) largestIdx = i;
       const share = Math.round((total * weights[i]!) / weightTotal * 100) / 100;
       assigned = Math.round((assigned + share) * 100) / 100;
@@ -904,6 +904,7 @@ export class ProcurementService {
         supplierId: po.supplierId,
         supplierName: supplier.name,
         items: loadedLines,
+        costCenterId: po.costCenterId,
       },
     });
     if (!resolved) {
@@ -1316,6 +1317,7 @@ export class ProcurementService {
         grNumber: gr.grNumber,
         supplierId: po.supplierId,
         supplierName: supplier.name,
+        costCenterId: po.costCenterId,
         items: ret.items.map((item) => {
           // Returns restore inventory at loaded cost (line price + frozen
           // landed share); legacy GRs without allocation fall back to price.
@@ -1800,7 +1802,7 @@ export class ProcurementService {
   async compareQuotes(rfqId: string): Promise<Array<{
     productId: string; productCode: string; productName: string; quantity: number; unit: string;
     bestSupplierId: string | null; bestPrice: number | null;
-    quotes: Array<{ supplierId: string; supplierName?: string; unitPrice: number }>;
+    quotes: Array<{ supplierId: string; supplierName: string | undefined; unitPrice: number }>;
   }>> {
     const rfq = await this.rfqs.getById(rfqId);
     if (!rfq) throw new Error('RFQ not found');
@@ -1810,8 +1812,8 @@ export class ProcurementService {
           const ql = q.lines.find((l) => l.productId === line.productId);
           return ql ? { supplierId: q.supplierId, supplierName: q.supplierName, unitPrice: ql.unitPrice } : null;
         })
-        .filter((q): q is { supplierId: string; supplierName?: string; unitPrice: number } => !!q)
-        .sort((a, b) => a.unitPrice - b.unitPrice);
+        .filter((q): q is { supplierId: string; supplierName: string | undefined; unitPrice: number } => q !== null)
+        .sort((a, b) => (a.unitPrice ?? 0) - (b.unitPrice ?? 0));
       return {
         productId: line.productId,
         productCode: line.productCode,

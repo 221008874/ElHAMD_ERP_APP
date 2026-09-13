@@ -60,4 +60,5 @@ export interface SalesOrderUpdate {
   approvedBy?: string;
   deliveryDate?: Timestamp;
   notes?: string;
+  costCenterId?: string;
 }

@@ -192,9 +192,9 @@ export class MaintenanceService {
         let assetHours: number | undefined;
         if (plan.frequency === 'hours_based') {
           if (!assetHoursCache.has(plan.assetId)) {
-            const svc = new BaseService<{ operatingHours?: number }>(COLLECTIONS.ASSETS);
+            const svc = new BaseService<{ id: string; operatingHours?: number }>(COLLECTIONS.ASSETS);
             const doc = await svc.getById(plan.assetId).catch(() => null);
-            assetHoursCache.set(plan.assetId, (doc as { operatingHours?: number })?.operatingHours);
+            assetHoursCache.set(plan.assetId, (doc as { operatingHours?: number } | null)?.operatingHours);
           }
           assetHours = assetHoursCache.get(plan.assetId);
         }

@@ -102,6 +102,7 @@ export type {
   LotStatus, SerialStatus, QualityStatus, ZoneType,
   LineItem, Address, ContactInfo,
 } from './common';
+export type { BankStatement, BankStatementCreate, BankTransaction, BankTransactionStatus, BankTransactionMatch } from './bank_statements';
 export type { MaterialCostItem, MaterialCostResult, MaterialCostSource } from './material_costing';
 export type { LaborCostStageItem, LaborCostResult, TimeSource } from './labor_costing';
 export type { OverheadCostStageItem, OverheadCostResult } from './overhead_costing';

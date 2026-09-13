@@ -851,6 +851,21 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ── Bank Statements (import) ────────────────────────────────────────────
+    match /bank_statements/{stmtId} {
+      allow read: if hasPerm('accounting:read');
+      allow create: if hasPerm('accounting:write');
+      allow update: if hasPerm('accounting:write');
+      allow delete: if false;
+    }
+
+    match /bank_transactions/{txId} {
+      allow read: if hasPerm('accounting:read');
+      allow create: if hasPerm('accounting:write');
+      allow update: if hasPerm('accounting:write');
+      allow delete: if false;
+    }
+
     // ── Depreciation Runs ───────────────────────────────────────────────────────
 
     match /depreciation_runs/{runId} {

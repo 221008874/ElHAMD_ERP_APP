@@ -1276,7 +1276,7 @@ export class InventoryService {
       audit: {
         action: 'LOT_MOVEMENT',
         resource: COLLECTIONS.STOCK_LOTS,
-        resourceId: (r) => r.id,
+        resourceId: (r) => r.lotId,
         metadata: (r) => ({ movementType, quantity, lotNumber: r.lotNumber, overrideReason: opts.overrideReason?.trim() }),
       },
     });

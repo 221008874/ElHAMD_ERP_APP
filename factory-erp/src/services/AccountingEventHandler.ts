@@ -60,8 +60,20 @@ class AccountingEventHandler {
    * Concurrent-safe: settings and accounts are read non-transactionally
    * (configuration data), matching `emit`'s previous behavior exactly.
    */
+  private applyCostCenter(
+    lines: Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number; description?: string; dimensions?: Record<string, string> }>,
+    costCenterId: unknown,
+  ): typeof lines {
+    const cc = typeof costCenterId === 'string' && costCenterId.trim() ? costCenterId.trim() : null;
+    if (!cc) return lines;
+    return lines.map((l) => ({
+      ...l,
+      dimensions: { ...(l.dimensions ?? {}), costCenterId: cc },
+    }));
+  }
+
   async resolveEntry(event: AccountingEvent): Promise<{
-    lines: Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number; description?: string }>;
+    lines: Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number; description?: string; dimensions?: Record<string, string> }>;
     currency: string;
   } | null> {
     const settings = await accountingSettingsService.getSettings();
@@ -76,9 +88,9 @@ class AccountingEventHandler {
       return acc;
     };
 
-    const lines = await this.buildLines(event, settings, resolveAccount);
-    if (!lines) return null;
-
+    const rawLines = await this.buildLines(event, settings, resolveAccount);
+    if (!rawLines) return null;
+    const lines = this.applyCostCenter(rawLines as unknown as Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number; description?: string; dimensions?: Record<string, string> }>, (event.data as Record<string, unknown>).costCenterId);
     return { lines, currency: settings.currency ?? 'SAR' };
   }
 

@@ -590,6 +590,7 @@ export class SalesService {
         customerId: delivery.customerId,
         customerName: customer.name,
         taxTotal: deliveryTax,
+        costCenterId: (linkedOrder as unknown as { costCenterId?: string })?.costCenterId,
         items: delivery.items.map((item) => ({
           productId: item.productId,
           productCode: item.productCode,
@@ -1125,6 +1126,8 @@ export class SalesService {
     const entryDate = new Date();
     const entryNumber = await documentNumberService.next('JE');
     const period = await fiscalPeriodService.requireOpenPeriod(entryDate);
+    // costCenter from linked SO if available
+    const linkedOrderForReturn = delivery.salesOrderId ? await this.salesOrders.getById(delivery.salesOrderId) : null;
     const resolved = await accountingEventHandler.resolveEntry({
       eventType: 'SALES_RETURN',
       sourceDocumentId: id,
@@ -1138,6 +1141,7 @@ export class SalesService {
         customerId: delivery.customerId,
         customerName: customer.name,
         taxTotal: ret.taxTotal ?? 0,
+        costCenterId: (linkedOrderForReturn as unknown as { costCenterId?: string })?.costCenterId,
         items: ret.items.map((item) => ({
           productId: item.productId,
           productCode: item.productCode,

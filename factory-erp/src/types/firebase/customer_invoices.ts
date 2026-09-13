@@ -84,6 +84,8 @@ export interface CustomerInvoice extends Timestamps {
   postedEntryId?: string;
   /** Notes */
   notes?: string;
+  /** Cost-center dimension (from SO/delivery). */
+  costCenterId?: string;
 }
 
 /** Data to create a new customer invoice (draft). */
@@ -98,6 +100,7 @@ export interface CustomerInvoiceCreate {
   salesOrderId?: string;
   lines: Omit<CustomerInvoiceLine, 'id'>[];
   notes?: string;
+  costCenterId?: string;
 }
 
 /** Data to update a draft customer invoice. */
@@ -111,6 +114,7 @@ export interface CustomerInvoiceUpdate {
   salesOrderId?: string;
   lines?: Omit<CustomerInvoiceLine, 'id'>[];
   notes?: string;
+  costCenterId?: string;
 }
 
 /** Customer Invoice list query params. */

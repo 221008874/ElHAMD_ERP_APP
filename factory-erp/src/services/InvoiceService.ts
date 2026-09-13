@@ -129,11 +129,15 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
         const total = subtotal + taxTotal;
 
         let poNumber: string | undefined;
+        let inheritedCostCenterId: string | undefined;
         if (data.purchaseOrderId) {
           const poSnap = await ctx.get(doc(ctx.collectionRef(COLLECTIONS.PURCHASE_ORDERS), data.purchaseOrderId));
           if (!poSnap.data()) throw new Error('Referenced Purchase Order not found');
-          const poData = poSnap.data();
-          if (poData) poNumber = poData.poNumber;
+          const poData = poSnap.data() as { poNumber?: string; costCenterId?: string };
+          if (poData) {
+            poNumber = poData.poNumber;
+            inheritedCostCenterId = poData.costCenterId;
+          }
         }
         for (const grId of data.goodsReceiptIds) {
           const grSnap = await ctx.get(doc(ctx.collectionRef(COLLECTIONS.GOODS_RECEIPTS), grId));
@@ -159,6 +163,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
       purchaseOrderNumber: poNumber,
       goodsReceiptIds: data.goodsReceiptIds,
       lines: linesWithId,
+      costCenterId: data.costCenterId ?? inheritedCostCenterId,
       subtotal,
       taxTotal,
       total,
@@ -228,6 +233,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
     if (data.purchaseOrderId) payload.purchaseOrderId = data.purchaseOrderId;
     if (data.goodsReceiptIds) payload.goodsReceiptIds = data.goodsReceiptIds;
     if (data.notes !== undefined) payload.notes = data.notes;
+    if (data.costCenterId !== undefined) payload.costCenterId = data.costCenterId;
 
     await this.updateWithAudit(id, payload, userId, userEmail);
   }
@@ -388,6 +394,12 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
     // — neither can run inside the pending business transaction.
     const entryNumber = await documentNumberService.next('JE');
     const invoicePeriod = await fiscalPeriodService.requireOpenPeriod(invoice.invoiceDate.toDate());
+    // Resolve cost-center from invoice or fallback to PO
+    let resolvedCostCenterId: string | undefined = (invoice as SupplierInvoice & { costCenterId?: string }).costCenterId;
+    if (!resolvedCostCenterId && invoice.purchaseOrderId) {
+      const po = await this._fetchPO(invoice.purchaseOrderId);
+      resolvedCostCenterId = po?.costCenterId;
+    }
     const resolved = await accountingEventHandler.resolveEntry({
       eventType: 'SUPPLIER_INVOICE',
       sourceDocumentId: id,
@@ -400,6 +412,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
         supplierId: invoice.supplierId,
         supplierName: invoice.supplierName,
         total: invoice.total,
+        costCenterId: resolvedCostCenterId,
         lines: invoice.lines.map((line) => ({
           productId: line.productId,
           productName: line.productName,

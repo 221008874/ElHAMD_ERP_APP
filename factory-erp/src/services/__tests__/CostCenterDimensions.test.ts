@@ -1,0 +1,181 @@
+import { vi, describe, it, expect, beforeEach } from 'vitest';
+
+vi.mock('../AuthorizationService', () => ({
+  AuthorizationService: { requirePermission: vi.fn().mockResolvedValue(undefined), requireAllPermissions: vi.fn().mockResolvedValue(undefined) },
+}));
+
+const mockAccounts: Record<string, { id: string; code: string; name: string }> = {
+  'acc-inv': { id: 'acc-inv', code: 'INV', name: 'Inventory' },
+  'acc-ap': { id: 'acc-ap', code: 'AP', name: 'Payables' },
+  'acc-ar': { id: 'acc-ar', code: 'AR', name: 'Receivables' },
+  'acc-rev': { id: 'acc-rev', code: 'REV', name: 'Revenue' },
+  'acc-cogs': { id: 'acc-cogs', code: 'COGS', name: 'COGS' },
+  'acc-vat-in': { id: 'acc-vat-in', code: 'VAT-IN', name: 'VAT In' },
+  'acc-vat-out': { id: 'acc-vat-out', code: 'VAT-OUT', name: 'VAT Out' },
+};
+
+vi.mock('../AccountingService', async () => {
+  const actual = await vi.importActual<typeof import('../AccountingService')>('../AccountingService');
+  return {
+    ...actual,
+    accountingService: {
+      getById: vi.fn(async (id: string) => mockAccounts[id] as never),
+      getChart: vi.fn(async () => Object.values(mockAccounts).map((a) => ({ ...a, accountType: a.id === 'acc-rev' ? 'revenue' : a.id === 'acc-cogs' ? 'expense' : a.id === 'acc-ap' ? 'liability' : 'asset', level: 3, isGroup: false, isActive: true, allowPosting: true } as never))),
+    },
+    accountingSettingsService: {
+      getSettings: vi.fn(async () => ({
+        currency: 'SAR',
+        autoPostEnabled: true,
+        defaultInventoryAccountId: 'acc-inv',
+        defaultPayablesAccountId: 'acc-ap',
+        defaultReceivablesAccountId: 'acc-ar',
+        defaultRevenueAccountId: 'acc-rev',
+        defaultCostOfGoodsSoldAccountId: 'acc-cogs',
+        defaultVatReceivableAccountId: 'acc-vat-in',
+        defaultVatPayableAccountId: 'acc-vat-out',
+      } as never)),
+    },
+  };
+});
+
+vi.mock('../FiscalPeriodService', () => ({
+  fiscalPeriodService: { requireOpenPeriod: vi.fn(async () => ({ id: 'fp-1' })) },
+}));
+
+vi.mock('../JournalService', () => ({
+  journalService: {
+    getPostedEntriesByDateRange: vi.fn(async () => []),
+    getPostedEntries: vi.fn(async () => []),
+  },
+}));
+
+const { accountingEventHandler } = await import('../AccountingEventHandler');
+const { accountingReportService } = await import('../AccountingReportService');
+const { journalService } = await import('../JournalService');
+const { accountingService } = await import('../AccountingService');
+
+describe('F2 — JE cost-center dimensions', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('purchase receipt legs carry costCenterId on every line', async () => {
+    const res = await accountingEventHandler.resolveEntry({
+      eventType: 'PURCHASE_RECEIPT',
+      sourceDocumentId: 'gr-1',
+      sourceModule: 'procurement',
+      description: 'GR',
+      entryDate: new Date('2026-06-15'),
+      data: { grNumber: 'GR-1', items: [{ productName: 'Widget', quantity: 10, unitCost: 10, totalCost: 100 }], costCenterId: 'cc-1' },
+    });
+    expect(res).not.toBeNull();
+    expect(res!.lines.every((l) => l.dimensions?.costCenterId === 'cc-1')).toBe(true);
+    expect(res!.lines.length).toBe(2);
+  });
+
+  it('sales delivery legs carry costCenterId', async () => {
+    const res = await accountingEventHandler.resolveEntry({
+      eventType: 'SALES_DELIVERY',
+      sourceDocumentId: 'del-1',
+      sourceModule: 'sales',
+      description: 'Delivery',
+      entryDate: new Date('2026-06-15'),
+      data: {
+        deliveryNumber: 'DEL-1',
+        customerName: 'Acme',
+        soNumber: 'SO-1',
+        taxTotal: 15,
+        costCenterId: 'cc-2',
+        items: [{ totalPrice: 100, totalCost: 60 }],
+      },
+    });
+    expect(res).not.toBeNull();
+    expect(res!.lines.every((l) => l.dimensions?.costCenterId === 'cc-2')).toBe(true);
+  });
+
+  it('supplier invoice with VAT and costCenter carries dimension on VAT line', async () => {
+    const res = await accountingEventHandler.resolveEntry({
+      eventType: 'SUPPLIER_INVOICE',
+      sourceDocumentId: 'inv-1',
+      sourceModule: 'procurement',
+      description: 'Invoice',
+      entryDate: new Date('2026-06-15'),
+      data: {
+        invoiceNumber: 'SI-1',
+        supplierName: 'Supp',
+        total: 115,
+        costCenterId: 'cc-3',
+        lines: [{ productName: 'Widget', quantity: 10, unitPrice: 10, totalPrice: 100, taxAmount: 15 }],
+      },
+    });
+    expect(res).not.toBeNull();
+    expect(res!.lines.every((l) => l.dimensions?.costCenterId === 'cc-3')).toBe(true);
+    const vatLine = res!.lines.find((l) => l.accountId === 'acc-vat-in');
+    expect(vatLine?.dimensions?.costCenterId).toBe('cc-3');
+  });
+
+  it('without costCenterId no dimensions are added', async () => {
+    const res = await accountingEventHandler.resolveEntry({
+      eventType: 'PURCHASE_RECEIPT',
+      sourceDocumentId: 'gr-2',
+      sourceModule: 'procurement',
+      description: 'GR',
+      entryDate: new Date('2026-06-15'),
+      data: { grNumber: 'GR-2', items: [{ productName: 'Widget', quantity: 5, unitCost: 10, totalCost: 50 }] },
+    });
+    expect(res!.lines.every((l) => !l.dimensions?.costCenterId)).toBe(true);
+  });
+
+  it('balanced JE behavior unchanged', async () => {
+    const res = await accountingEventHandler.resolveEntry({
+      eventType: 'PURCHASE_RECEIPT',
+      sourceDocumentId: 'gr-3',
+      sourceModule: 'procurement',
+      description: 'GR',
+      entryDate: new Date('2026-06-15'),
+      data: { grNumber: 'GR-3', items: [{ productName: 'A', quantity: 2, unitCost: 50, totalCost: 100 }], costCenterId: 'cc-9' },
+    });
+    const totalDebit = res!.lines.reduce((s, l) => s + l.debit, 0);
+    const totalCredit = res!.lines.reduce((s, l) => s + l.credit, 0);
+    expect(totalDebit).toBe(totalCredit);
+    expect(totalDebit).toBe(100);
+  });
+
+  it('cost-center P&L filtering works', async () => {
+    // Mock journalService to return two posted entries with different cost centers
+    const d = new Date('2026-06-15');
+    const je1 = {
+      id: 'je-1', entryNumber: 'JE-0001', entryDate: { toDate: () => d, valueOf: () => d.getTime() },
+      status: 'posted', sourceModule: 'procurement', sourceDocumentId: 'gr-1', sourceDocumentType: 'purchase_receipt',
+      description: 'test', currency: 'SAR',
+      lines: [
+        { id: 'line-1', accountId: 'acc-inv', accountCode: 'INV', accountName: 'Inventory', debit: 100, credit: 0, dimensions: { costCenterId: 'cc-1' } },
+        { id: 'line-2', accountId: 'acc-ap', accountCode: 'AP', accountName: 'Payables', debit: 0, credit: 100, dimensions: { costCenterId: 'cc-1' } },
+      ],
+      totalDebit: 100, totalCredit: 100,
+    };
+    const je2 = {
+      id: 'je-2', entryNumber: 'JE-0002', entryDate: { toDate: () => d, valueOf: () => d.getTime() },
+      status: 'posted', sourceModule: 'procurement', sourceDocumentId: 'gr-2', sourceDocumentType: 'purchase_receipt',
+      description: 'test', currency: 'SAR',
+      lines: [
+        { id: 'line-1', accountId: 'acc-inv', accountCode: 'INV', accountName: 'Inventory', debit: 200, credit: 0, dimensions: { costCenterId: 'cc-2' } },
+        { id: 'line-2', accountId: 'acc-ap', accountCode: 'AP', accountName: 'Payables', debit: 0, credit: 200, dimensions: { costCenterId: 'cc-2' } },
+      ],
+      totalDebit: 200, totalCredit: 200,
+    };
+    vi.mocked(journalService.getPostedEntriesByDateRange).mockResolvedValue([je1, je2] as never);
+    vi.mocked(journalService.getPostedEntries).mockResolvedValue([je1, je2] as never);
+    vi.mocked(accountingService.getChart).mockResolvedValue([
+      { id: 'acc-inv', code: 'INV', name: 'Inventory', accountType: 'asset', level: 3, isGroup: false, isActive: true, allowPosting: true },
+      { id: 'acc-ap', code: 'AP', name: 'Payables', accountType: 'liability', level: 3, isGroup: false, isActive: true, allowPosting: true },
+    ] as never);
+
+    const all = await accountingReportService.getTrialBalance(new Date('2026-06-01'), new Date('2026-06-30'));
+    expect(all.totalDebit).toBe(300);
+    const cc1 = await accountingReportService.getTrialBalance(new Date('2026-06-01'), new Date('2026-06-30'), 'cc-1');
+    expect(cc1.totalDebit).toBe(100);
+    const cc2 = await accountingReportService.getTrialBalance(new Date('2026-06-01'), new Date('2026-06-30'), 'cc-2');
+    expect(cc2.totalDebit).toBe(200);
+  });
+});

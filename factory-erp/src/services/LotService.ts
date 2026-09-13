@@ -141,7 +141,7 @@ export class LotService extends BaseService<StockLot> {
     productId: string,
     warehouseId: string,
     quantity: number,
-    asOf: Date = new Date(),
+    _asOf: Date = new Date(),
   ): Promise<Array<{ lotId: string; lotNumber: string; take: number }>> {
     if (!(quantity > 0)) throw new Error('FEFO quantity must be positive');
     const lots = await this.getLotsByProduct(productId, warehouseId);

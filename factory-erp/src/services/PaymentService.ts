@@ -283,6 +283,28 @@ export class PaymentService extends BaseEntityService<Payment> {
 
     const eventType = payment.direction === 'payable' ? 'PAYMENT_PAYABLE' as const : 'PAYMENT_RECEIVABLE' as const;
 
+    // Derive costCenter from first allocated invoice for dimensional reporting
+    let paymentCostCenterId: string | undefined;
+    if (payment.allocations && payment.allocations.length > 0) {
+      const firstAlloc = payment.allocations[0]!.invoiceId;
+      try {
+        if (payment.direction === 'payable') {
+          const { invoiceService } = await import('./InvoiceService');
+          const inv = await invoiceService.getById(firstAlloc);
+          paymentCostCenterId = (inv as unknown as { costCenterId?: string })?.costCenterId;
+          if (!paymentCostCenterId && inv?.purchaseOrderId) {
+            const { getDoc, doc: fDoc } = await import('firebase/firestore');
+            const snap = await getDoc(fDoc(db, COLLECTIONS.PURCHASE_ORDERS, inv.purchaseOrderId));
+            paymentCostCenterId = (snap.data() as { costCenterId?: string } | undefined)?.costCenterId;
+          }
+        } else {
+          const { customerInvoiceService } = await import('./CustomerInvoiceService');
+          const inv = await customerInvoiceService.getById(firstAlloc);
+          paymentCostCenterId = (inv as unknown as { costCenterId?: string })?.costCenterId;
+        }
+      } catch { /* best-effort */ }
+    }
+
     // Resolve the journal lines + currency OUTSIDE the transaction
     // (account/settings reads are non-transactional), identical source of
     // truth to the AccountingEventHandler's emit path.
@@ -297,6 +319,7 @@ export class PaymentService extends BaseEntityService<Payment> {
         counterpartyAccountId,
         amount: payment.baseAmount,
         counterpartyName: payment.counterpartyName,
+        costCenterId: paymentCostCenterId,
       },
     });
     if (!resolved) {

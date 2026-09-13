@@ -45,8 +45,13 @@ class AccountingReportService {
     }
   }
 
+  private lineMatchesCostCenter(line: { dimensions?: Record<string, string> }, costCenterId?: string): boolean {
+    if (!costCenterId) return true;
+    return line.dimensions?.costCenterId === costCenterId;
+  }
+
   // ────────── General Ledger ──────────
-  async getGeneralLedger(from: Date, to: Date): Promise<GeneralLedgerRow[]> {
+  async getGeneralLedger(from: Date, to: Date, costCenterId?: string): Promise<GeneralLedgerRow[]> {
     const entries = await journalService.getPostedEntriesByDateRange(from, to);
     const accounts = await accountingService.getChart();
     const accountMap = new Map<string, Account>();
@@ -55,6 +60,7 @@ class AccountingReportService {
     const rows: GeneralLedgerRow[] = [];
     for (const entry of entries) {
       for (const line of entry.lines) {
+        if (!this.lineMatchesCostCenter(line, costCenterId)) continue;
         rows.push({
           accountId: line.accountId,
           accountCode: line.accountCode,
@@ -87,7 +93,7 @@ class AccountingReportService {
   }
 
   // ────────── Trial Balance ──────────
-  async getTrialBalance(from: Date, to: Date): Promise<{
+  async getTrialBalance(from: Date, to: Date, costCenterId?: string): Promise<{
     rows: TrialBalanceRow[];
     totalDebit: number;
     totalCredit: number;
@@ -100,6 +106,7 @@ class AccountingReportService {
     const creditMap = new Map<string, number>();
     for (const entry of entries) {
       for (const line of entry.lines) {
+        if (!this.lineMatchesCostCenter(line, costCenterId)) continue;
         debitMap.set(line.accountId, (debitMap.get(line.accountId) ?? 0) + line.debit);
         creditMap.set(line.accountId, (creditMap.get(line.accountId) ?? 0) + line.credit);
       }
@@ -129,7 +136,7 @@ class AccountingReportService {
   }
 
   // ────────── Income Statement ──────────
-  async getIncomeStatement(from: Date, to: Date): Promise<IncomeStatementData> {
+  async getIncomeStatement(from: Date, to: Date, costCenterId?: string): Promise<IncomeStatementData> {
     const entries = await journalService.getPostedEntriesByDateRange(from, to);
     const accounts = await accountingService.getChart();
 
@@ -146,6 +153,7 @@ class AccountingReportService {
     const creditMap = new Map<string, number>();
     for (const entry of entries) {
       for (const line of entry.lines) {
+        if (!this.lineMatchesCostCenter(line, costCenterId)) continue;
         debitMap.set(line.accountId, (debitMap.get(line.accountId) ?? 0) + line.debit);
         creditMap.set(line.accountId, (creditMap.get(line.accountId) ?? 0) + line.credit);
       }
