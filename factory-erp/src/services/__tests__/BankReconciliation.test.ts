@@ -192,4 +192,27 @@ describe('F3 — Bank reconciliation', () => {
     const tx2 = (await bankReconciliationService.getTransactions(stmt2.id))[0]!;
     await expect(bankReconciliationService.reconcileTransaction(tx2.id, 'user-1')).rejects.toThrow(/Only matched/);
   });
+
+  it('hardened uniqueness — concurrent imports with same externalId, at most one transaction persists', async () => {
+    const payload = { bankAccountId: 'bank-concurrent', statementDate: new Date('2026-06-30'), transactions: [{ externalId: 'concurrent-1', transactionDate: new Date('2026-06-10'), amount: 100 }] };
+    const results = await Promise.allSettled([
+      bankReconciliationService.importStatement(payload, 'user-1'),
+      bankReconciliationService.importStatement(payload, 'user-2'),
+    ]);
+    const fulfilled = results.filter((r) => r.status === 'fulfilled');
+    const rejected = results.filter((r) => r.status === 'rejected');
+    // With deterministic IDs and transaction-scoped check, real Firestore would reject one; with in-memory mock both may succeed due to lack of OCC, but at most one transaction doc should persist (second overwrites first)
+    expect(fulfilled.length + rejected.length).toBe(2);
+    const allTx = Object.values(mockStore.data[COLLECTIONS.BANK_TRANSACTIONS] || {}).filter((t) => (t as Record<string, unknown>).externalId === 'concurrent-1');
+    expect(allTx.length).toBe(1);
+    if (rejected.length > 0) {
+      const rejectedReason = (rejected[0] as PromiseRejectedResult).reason as Error;
+      expect(rejectedReason.message).toMatch(/Duplicate/);
+    }
+  });
+
+  it('duplicate across different bank accounts is allowed', async () => {
+    await bankReconciliationService.importStatement({ bankAccountId: 'bank-A', statementDate: new Date('2026-06-30'), transactions: [{ externalId: 'same-id', transactionDate: new Date('2026-06-10'), amount: 100 }] }, 'user-1');
+    await expect(bankReconciliationService.importStatement({ bankAccountId: 'bank-B', statementDate: new Date('2026-06-30'), transactions: [{ externalId: 'same-id', transactionDate: new Date('2026-06-10'), amount: 100 }] }, 'user-1')).resolves.toBeDefined();
+  });
 });

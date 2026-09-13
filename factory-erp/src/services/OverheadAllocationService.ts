@@ -176,6 +176,9 @@ export class OverheadAllocationService {
 
     if (costResult.totalOverheadCost <= 0) return undefined;
 
+    const order = await this.productionOrders.getById(costResult.productionOrderId);
+    const costCenterId = (order as unknown as { costCenterId?: string })?.costCenterId;
+
     const journalEntryId = await accountingEventHandler.emit({
       eventType: 'OVERHEAD_ABSORPTION',
       sourceDocumentId: costResult.productionOrderId,
@@ -185,6 +188,7 @@ export class OverheadAllocationService {
       data: {
         orderNumber: costResult.orderNumber,
         amount: costResult.totalOverheadCost,
+        costCenterId,
         stages: costResult.stages.map((s) => ({
           stageId: s.stageId,
           stageName: s.stageName,

@@ -1030,6 +1030,31 @@
         { "fieldPath": "status", "order": "ASCENDING" },
         { "fieldPath": "assetTag", "order": "ASCENDING" }
       ]
+    },
+    // ── Bank Transactions (dedup: bankAccountId + externalId) ─────────
+    {
+      "collectionGroup": "bank_transactions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "bankAccountId", "order": "ASCENDING" },
+        { "fieldPath": "externalId", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "bank_transactions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "statementId", "order": "ASCENDING" },
+        { "fieldPath": "transactionDate", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "bank_transactions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "transactionDate", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

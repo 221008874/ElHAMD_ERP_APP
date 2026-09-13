@@ -283,26 +283,41 @@ export class PaymentService extends BaseEntityService<Payment> {
 
     const eventType = payment.direction === 'payable' ? 'PAYMENT_PAYABLE' as const : 'PAYMENT_RECEIVABLE' as const;
 
-    // Derive costCenter from first allocated invoice for dimensional reporting
+    // Derive costCenter — detect mixed cost centers across allocations.
+    // If allocations contain different cost centers, reject explicitly instead of silently picking the first.
     let paymentCostCenterId: string | undefined;
     if (payment.allocations && payment.allocations.length > 0) {
-      const firstAlloc = payment.allocations[0]!.invoiceId;
       try {
+        const costCenterIds: (string | undefined)[] = [];
         if (payment.direction === 'payable') {
           const { invoiceService } = await import('./InvoiceService');
-          const inv = await invoiceService.getById(firstAlloc);
-          paymentCostCenterId = (inv as unknown as { costCenterId?: string })?.costCenterId;
-          if (!paymentCostCenterId && inv?.purchaseOrderId) {
-            const { getDoc, doc: fDoc } = await import('firebase/firestore');
-            const snap = await getDoc(fDoc(db, COLLECTIONS.PURCHASE_ORDERS, inv.purchaseOrderId));
-            paymentCostCenterId = (snap.data() as { costCenterId?: string } | undefined)?.costCenterId;
+          for (const alloc of payment.allocations) {
+            const inv = await invoiceService.getById(alloc.invoiceId);
+            let cc = (inv as unknown as { costCenterId?: string })?.costCenterId;
+            if (!cc && inv?.purchaseOrderId) {
+              const { getDoc, doc: fDoc } = await import('firebase/firestore');
+              const snap = await getDoc(fDoc(db, COLLECTIONS.PURCHASE_ORDERS, inv.purchaseOrderId));
+              cc = (snap.data() as { costCenterId?: string } | undefined)?.costCenterId;
+            }
+            costCenterIds.push(cc?.trim() ? cc!.trim() : undefined);
           }
         } else {
           const { customerInvoiceService } = await import('./CustomerInvoiceService');
-          const inv = await customerInvoiceService.getById(firstAlloc);
-          paymentCostCenterId = (inv as unknown as { costCenterId?: string })?.costCenterId;
+          for (const alloc of payment.allocations) {
+            const inv = await customerInvoiceService.getById(alloc.invoiceId);
+            const cc = (inv as unknown as { costCenterId?: string })?.costCenterId;
+            costCenterIds.push(cc?.trim() ? cc!.trim() : undefined);
+          }
         }
-      } catch { /* best-effort */ }
+        const distinctDefined = [...new Set(costCenterIds.filter((v): v is string => !!v))];
+        if (distinctDefined.length > 1) {
+          throw new Error(`Mixed cost centers detected in payment allocations: ${distinctDefined.join(', ')}. Split the payment or ensure all invoices share the same cost center.`);
+        }
+        paymentCostCenterId = distinctDefined[0];
+      } catch (e) {
+        if (e instanceof Error && e.message.includes('Mixed cost centers')) throw e;
+        /* best-effort fallback: leave undefined */
+      }
     }
 
     // Resolve the journal lines + currency OUTSIDE the transaction

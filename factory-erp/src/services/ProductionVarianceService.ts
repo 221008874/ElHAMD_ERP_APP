@@ -99,6 +99,9 @@ export class ProductionVarianceService {
     const settings = await accountingSettingsService.getSettings();
     if (!settings?.autoPostEnabled || !settings.defaultProductionVarianceAccountId) return undefined;
 
+    const order = await this.productionOrders.getById(result.productionOrderId);
+    const costCenterId = (order as unknown as { costCenterId?: string })?.costCenterId;
+
     const journalEntryId = await accountingEventHandler.emit({
       eventType: 'PRODUCTION_VARIANCE',
       sourceDocumentId: result.productionOrderId,
@@ -108,6 +111,7 @@ export class ProductionVarianceService {
       data: {
         orderNumber: result.orderNumber,
         amount: result.variance,
+        costCenterId,
         actualTotalCost: result.actualTotalCost,
         expectedTotalCost: result.expectedTotalCost,
         direction: result.direction,

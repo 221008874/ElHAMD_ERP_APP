@@ -119,6 +119,9 @@ export class MaterialCostingService {
 
     if (costResult.totalMaterialCost <= 0) return undefined;
 
+    const order = await this.productionOrders.getById(costResult.productionOrderId);
+    const costCenterId = (order as unknown as { costCenterId?: string })?.costCenterId;
+
     const journalEntryId = await accountingEventHandler.emit({
       eventType: 'MATERIAL_ISSUE',
       sourceDocumentId: costResult.productionOrderId,
@@ -128,6 +131,7 @@ export class MaterialCostingService {
       data: {
         orderNumber: costResult.orderNumber,
         amount: costResult.totalMaterialCost,
+        costCenterId,
         items: costResult.items.map((i) => ({
           productId: i.productId,
           productCode: i.productCode,

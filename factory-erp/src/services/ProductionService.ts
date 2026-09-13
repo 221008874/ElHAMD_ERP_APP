@@ -528,7 +528,7 @@ export class ProductionService {
               sourceModule: 'production',
               description: `FG Receipt for ${order.orderNumber} - ${bom.name}`,
               entryDate: new Date(),
-              data: { orderNumber: order.orderNumber, amount: totalProductionCost, producedQuantity: producedQty },
+              data: { orderNumber: order.orderNumber, amount: totalProductionCost, producedQuantity: producedQty, costCenterId: (order as unknown as { costCenterId?: string }).costCenterId },
             });
             completionEntryId = entryId ?? undefined;
           } catch (fgErr) {

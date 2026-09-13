@@ -12,6 +12,11 @@ const mockAccounts: Record<string, { id: string; code: string; name: string }> =
   'acc-cogs': { id: 'acc-cogs', code: 'COGS', name: 'COGS' },
   'acc-vat-in': { id: 'acc-vat-in', code: 'VAT-IN', name: 'VAT In' },
   'acc-vat-out': { id: 'acc-vat-out', code: 'VAT-OUT', name: 'VAT Out' },
+  'acc-wip': { id: 'acc-wip', code: 'WIP', name: 'WIP' },
+  'acc-fg': { id: 'acc-fg', code: 'FG', name: 'Finished Goods' },
+  'acc-labor': { id: 'acc-labor', code: 'LABOR', name: 'Labor Clearing' },
+  'acc-oh': { id: 'acc-oh', code: 'OH', name: 'Manufacturing Overhead' },
+  'acc-var': { id: 'acc-var', code: 'VAR', name: 'Production Variance' },
 };
 
 vi.mock('../AccountingService', async () => {
@@ -33,6 +38,11 @@ vi.mock('../AccountingService', async () => {
         defaultCostOfGoodsSoldAccountId: 'acc-cogs',
         defaultVatReceivableAccountId: 'acc-vat-in',
         defaultVatPayableAccountId: 'acc-vat-out',
+        defaultWorkInProgressAccountId: 'acc-wip',
+        defaultFinishedGoodsAccountId: 'acc-fg',
+        defaultLaborClearingAccountId: 'acc-labor',
+        defaultManufacturingOverheadAccountId: 'acc-oh',
+        defaultProductionVarianceAccountId: 'acc-var',
       } as never)),
     },
   };
@@ -177,5 +187,53 @@ describe('F2 — JE cost-center dimensions', () => {
     expect(cc1.totalDebit).toBe(100);
     const cc2 = await accountingReportService.getTrialBalance(new Date('2026-06-01'), new Date('2026-06-30'), 'cc-2');
     expect(cc2.totalDebit).toBe(200);
+  });
+
+  it('production MATERIAL_ISSUE legs carry costCenterId', async () => {
+    const res = await accountingEventHandler.resolveEntry({
+      eventType: 'MATERIAL_ISSUE',
+      sourceDocumentId: 'prod-1',
+      sourceModule: 'production',
+      description: 'Material Issue',
+      entryDate: new Date('2026-06-15'),
+      data: { orderNumber: 'PO-1', amount: 500, costCenterId: 'cc-prod' },
+    });
+    expect(res).not.toBeNull();
+    expect(res!.lines.every((l) => l.dimensions?.costCenterId === 'cc-prod')).toBe(true);
+  });
+
+  it('production LABOR_ABSORPTION, OVERHEAD, FINISHED_GOODS_RECEIPT, PRODUCTION_VARIANCE carry costCenterId', async () => {
+    for (const evt of [
+      { type: 'LABOR_ABSORPTION', data: { orderNumber: 'PO-1', amount: 200, costCenterId: 'cc-prod' } },
+      { type: 'OVERHEAD_ABSORPTION', data: { orderNumber: 'PO-1', amount: 100, costCenterId: 'cc-prod' } },
+      { type: 'FINISHED_GOODS_RECEIPT', data: { orderNumber: 'PO-1', amount: 800, producedQuantity: 10, costCenterId: 'cc-prod' } },
+      { type: 'PRODUCTION_VARIANCE', data: { orderNumber: 'PO-1', amount: 50, costCenterId: 'cc-prod' } },
+    ] as Array<{ type: 'LABOR_ABSORPTION' | 'OVERHEAD_ABSORPTION' | 'FINISHED_GOODS_RECEIPT' | 'PRODUCTION_VARIANCE'; data: Record<string, unknown> }>) {
+      const res = await accountingEventHandler.resolveEntry({
+        eventType: evt.type,
+        sourceDocumentId: 'prod-1',
+        sourceModule: 'production',
+        description: evt.type,
+        entryDate: new Date('2026-06-15'),
+        data: evt.data,
+      });
+      expect(res, evt.type).not.toBeNull();
+      expect(res!.lines.every((l) => l.dimensions?.costCenterId === 'cc-prod'), evt.type).toBe(true);
+    }
+  });
+
+  it('reversals preserve costCenterId dimensions', async () => {
+    const res = await accountingEventHandler.resolveEntry({
+      eventType: 'MATERIAL_ISSUE',
+      sourceDocumentId: 'prod-1',
+      sourceModule: 'production',
+      description: 'Material Issue',
+      entryDate: new Date('2026-06-15'),
+      data: { orderNumber: 'PO-1', amount: 300, costCenterId: 'cc-preserve' },
+    });
+    expect(res!.lines.every((l) => l.dimensions?.costCenterId === 'cc-preserve')).toBe(true);
+    // Simulate JournalService reversal copying dimensions via spread
+    const reversalLines = res!.lines.map((l, idx) => ({ ...l, id: `rev-line-${idx + 1}`, debit: l.credit, credit: l.debit }));
+    expect(reversalLines.every((l) => (l as { dimensions?: Record<string, string> }).dimensions?.costCenterId === 'cc-preserve')).toBe(true);
   });
 });

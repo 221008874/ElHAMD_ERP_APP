@@ -5,7 +5,7 @@ import { COLLECTIONS } from '../constants/collections';
 import { AuthorizationService } from './AuthorizationService';
 import { Permissions } from '../constants/permissions';
 import { documentNumberService } from './DocumentNumberService';
-import { runBusinessBatch, runBusinessTransaction } from './TransactionContext';
+import { runBusinessTransaction } from './TransactionContext';
 import type { BankStatement, BankStatementCreate, BankTransaction } from '../types/firebase/bank_statements';
 import { paymentService } from './PaymentService';
 
@@ -38,14 +38,23 @@ class BankReconciliationService {
     const statementNumber = await documentNumberService.next('BS');
 
     let createdStatementId = '';
-    await runBusinessBatch({
+    // Use a transaction so the duplicate check is atomic with the writes — concurrent imports that pass the pre-check outside cannot both commit.
+    await runBusinessTransaction({
       operation: async (ctx) => {
+        // Transaction-scoped uniqueness: also check inside the transaction
+        for (const t of data.transactions) {
+          const sanitizedId = `${data.bankAccountId}_${t.externalId}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+          const existingRef = ctx.docRef(COLLECTIONS.BANK_TRANSACTIONS, sanitizedId);
+          const snap = await ctx.get(existingRef);
+          if (snap.data()) throw new Error(`Duplicate bank transaction: externalId ${t.externalId} already imported`);
+        }
+
         const stmtRef = doc(ctx.collectionRef(COLLECTIONS.BANK_STATEMENTS));
         createdStatementId = stmtRef.id;
         const stmtData = {
           statementNumber,
           bankAccountId: data.bankAccountId,
-          bankAccountName: data.bankAccountId, // denormalized later if needed
+          bankAccountName: data.bankAccountId,
           statementDate: Timestamp.fromDate(data.statementDate),
           totalAmount,
           transactionCount: data.transactions.length,
@@ -58,7 +67,8 @@ class BankReconciliationService {
         ctx.set(stmtRef, stmtData);
 
         for (const t of data.transactions) {
-          const txRef = doc(ctx.collectionRef(COLLECTIONS.BANK_TRANSACTIONS));
+          const sanitizedId = `${data.bankAccountId}_${t.externalId}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+          const txRef = ctx.docRef(COLLECTIONS.BANK_TRANSACTIONS, sanitizedId);
           ctx.set(txRef, {
             statementId: stmtRef.id,
             bankAccountId: data.bankAccountId,
@@ -73,13 +83,8 @@ class BankReconciliationService {
             deletedAt: undefined,
           });
         }
+        ctx.addAuditEntry('BANK_STATEMENT_IMPORTED', COLLECTIONS.BANK_STATEMENTS, stmtRef.id, { statementNumber, bankAccountId: data.bankAccountId, count: data.transactions.length });
         return { id: stmtRef.id, ...stmtData } as BankStatement;
-      },
-      audit: {
-        action: 'BANK_STATEMENT_IMPORTED',
-        resource: COLLECTIONS.BANK_STATEMENTS,
-        resourceId: (r: BankStatement) => r.id,
-        metadata: { statementNumber, bankAccountId: data.bankAccountId, count: data.transactions.length },
       },
     });
 

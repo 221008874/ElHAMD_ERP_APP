@@ -178,6 +178,9 @@ export class LaborCostingService {
 
     if (costResult.totalLaborCost <= 0) return undefined;
 
+    const order = await this.productionOrders.getById(costResult.productionOrderId);
+    const costCenterId = (order as unknown as { costCenterId?: string })?.costCenterId;
+
     const journalEntryId = await accountingEventHandler.emit({
       eventType: 'LABOR_ABSORPTION',
       sourceDocumentId: costResult.productionOrderId,
@@ -187,6 +190,7 @@ export class LaborCostingService {
       data: {
         orderNumber: costResult.orderNumber,
         amount: costResult.totalLaborCost,
+        costCenterId,
         stages: costResult.stages.map((s) => ({
           stageId: s.stageId,
           stageName: s.stageName,
