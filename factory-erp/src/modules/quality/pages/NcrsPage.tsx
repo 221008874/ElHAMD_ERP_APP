@@ -13,8 +13,21 @@ import { unitOptions } from '../../../components/forms/unitOptions';
 import { useProductList } from '../../../hooks/useProducts';
 import { useUserList } from '../../../hooks/useUsers';
 import { useProductionOrderList } from '../../production/hooks/useProduction';
-import { useGoodsReceiptList } from '../../procurement/hooks/useProcurement';
+import { useGoodsReceiptList, usePurchaseReturnsForNcr } from '../../procurement/hooks/useProcurement';
+import { useSalesReturnsForNcr } from '../../sales/hooks/useSales';
 import type { Ncr, NcrSeverity, NcrSource } from '../../../types/firebase';
+
+function NcrReturnsCell({ ncrId }: { ncrId: string }) {
+  const { data: purchaseReturns, isLoading: loadingPr } = usePurchaseReturnsForNcr(ncrId);
+  const { data: salesReturns, isLoading: loadingSr } = useSalesReturnsForNcr(ncrId);
+  if (loadingPr || loadingSr) return <span className="text-xs text-muted-foreground">...</span>;
+  const items: string[] = [
+    ...((purchaseReturns ?? []).map((r) => `${r.returnNumber} (${r.status})`)),
+    ...((salesReturns ?? []).map((r) => `${r.returnNumber} (${r.status})`)),
+  ];
+  if (items.length === 0) return <span className="text-muted-foreground text-xs">-</span>;
+  return <span className="text-xs" title={items.join('\n')}>{items.length === 1 ? items[0] : `${items.length} مرتجعات`}</span>;
+}
 
 const severityOptions = [
   { value: 'critical', label: 'حرج' },
@@ -217,6 +230,7 @@ export default function NcrsPage() {
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">المبلِّغ</th>
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">الإجراء</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">المرتجعات المرتبطة</th>
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">إجراءات</th>
                 </tr>
               </thead>
@@ -251,6 +265,7 @@ export default function NcrsPage() {
                     <td className="px-4 py-2">{ncr.reportedByName}</td>
                     <td className="px-4 py-2"><StatusBadge status={ncr.status} /></td>
                     <td className="px-4 py-2">{ncr.disposition ? <StatusBadge status={ncr.disposition} /> : '-'}</td>
+                    <td className="px-4 py-2"><NcrReturnsCell ncrId={ncr.id} /></td>
                     <td className="px-4 py-2">
                       {canWrite && (
                         <div className="flex gap-2">

@@ -156,6 +156,14 @@ export function usePostSalesReturn() {
   });
 }
 
+export function useSalesReturnsForNcr(ncrId: string | null) {
+  return useQuery({
+    queryKey: ['sales', 'returns', 'forNcr', ncrId],
+    queryFn: () => salesService.getSalesReturnsForNcr(ncrId!),
+    enabled: !!ncrId,
+  });
+}
+
 export function useSalesDashboard() {
   const quotations = useSalesQuotations();
   const orders = useSalesOrders();

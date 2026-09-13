@@ -250,6 +250,14 @@ export function useCancelGoodsReceipt() {
   });
 }
 
+export function usePurchaseReturnsForNcr(ncrId: string | null) {
+  return useQuery({
+    queryKey: ['procurement', 'purchaseReturns', 'forNcr', ncrId],
+    queryFn: () => procurementService.getPurchaseReturnsForNcr(ncrId!),
+    enabled: !!ncrId,
+  });
+}
+
 export function useProcurementDashboard() {
   return useQuery({
     queryKey: ['procurement', 'dashboard'],
