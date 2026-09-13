@@ -623,6 +623,61 @@ export class ProcurementService {
     }
   }
 
+  /**
+   * Allocate landed-cost charges across receipt lines. by_value splits
+   * pro-rata of line totalPrice; by_quantity splits pro-rata of quantity
+   * (approximate when lines mix UOMs). Returns per-product amounts rounded
+   * to cents with the dust swept onto the largest line.
+   */
+  static allocateLandedCost(
+    items: Array<{ productId: string; quantity: number; totalPrice: number }>,
+    landedCosts: Array<{ amount: number }>,
+    method: 'by_value' | 'by_quantity' = 'by_value',
+  ): Map<string, number> {
+    const result = new Map<string, number>();
+    for (const item of items) result.set(item.productId, 0);
+    const total = landedCosts.reduce((s, c) => s + c.amount, 0);
+    if (!(total > 0)) return result;
+    const weights = items.map((item) => (method === 'by_value' ? item.totalPrice : item.quantity));
+    const weightTotal = weights.reduce((s, w) => s + w, 0);
+    if (!(weightTotal > 0)) throw new Error('Cannot allocate landed cost: receipt lines have no value/quantity');
+    let assigned = 0;
+    let largestIdx = 0;
+    const shares = items.map((item, i) => {
+      if (weights[i]! > (weights[largestIdx] ?? 0)) largestIdx = i;
+      const share = Math.round((total * weights[i]!) / weightTotal * 100) / 100;
+      assigned = Math.round((assigned + share) * 100) / 100;
+      return share;
+    });
+    shares[largestIdx] = Math.round((shares[largestIdx]! + (total - assigned)) * 100) / 100;
+    items.forEach((item, i) => {
+      result.set(item.productId, (result.get(item.productId) ?? 0) + shares[i]!);
+    });
+    return result;
+  }
+
+  /**
+   * Loaded unit cost for a product on a posted GR: line price plus the
+   * frozen landed-cost share. Legacy GRs without `landedAllocation`
+   * fall back to the plain line unit price.
+   */
+  static landedUnitCost(
+    gr: Pick<GoodsReceipt, 'items' | 'landedAllocation'>,
+    productId: string,
+    fallbackUnitPrice: number,
+  ): number {
+    let qty = 0;
+    let value = 0;
+    for (const line of gr.items ?? []) {
+      if (line.productId !== productId) continue;
+      qty += line.quantity;
+      value += line.totalPrice;
+    }
+    if (!(qty > 0)) return fallbackUnitPrice;
+    const share = (gr.landedAllocation ?? []).find((a) => a.productId === productId)?.amount ?? 0;
+    return Math.round(((value + share) / qty) * 10000) / 10000;
+  }
+
   /** Short-close a sent/partially-received PO: remaining backorders are cancelled. */
   async shortClosePurchaseOrder(id: string, reason: string): Promise<void> {
     const po = await this.purchaseOrders.getById(id);
@@ -678,6 +733,16 @@ export class ProcurementService {
     if (!data.items || data.items.length === 0) {
       throw new Error('Goods receipt must contain at least one line');
     }
+    const landedCosts = data.landedCosts ?? [];
+    for (const charge of landedCosts) {
+      if (!['freight', 'customs', 'insurance', 'other'].includes(charge.type)) {
+        throw new Error(`Invalid landed cost type: ${charge.type}`);
+      }
+      if (!(charge.amount >= 0)) throw new Error('Landed cost amounts must be non-negative');
+    }
+    if (data.landedCostAllocation && !['by_value', 'by_quantity'].includes(data.landedCostAllocation)) {
+      throw new Error(`Invalid landed cost allocation: ${data.landedCostAllocation}`);
+    }
     const posted = await this.getReceivedByProductInPoUnits(po);
     this.assertReceiptWithinTolerance(po, posted, await this.convertItemsToPoUnits(po, data.items));
 
@@ -687,6 +752,8 @@ export class ProcurementService {
         const ref = doc(ctx.collectionRef(COLLECTIONS.GOODS_RECEIPTS));
         const docData = {
           ...data,
+          landedCosts,
+          landedCostAllocation: data.landedCostAllocation ?? (landedCosts.length > 0 ? 'by_value' : undefined),
           grNumber,
           status: 'draft' as const,
           receivedBy: ctx.userId,
@@ -785,11 +852,49 @@ export class ProcurementService {
     const entryDate = new Date();
     const entryNumber = await documentNumberService.next('JE');
     const period = await fiscalPeriodService.requireOpenPeriod(entryDate);
+    // Landed costs load inventory value: allocate once here (same math is
+    // frozen onto the GR at posting for later returns).
+    const landedAllocation = ProcurementService.allocateLandedCost(
+      gr.items,
+      gr.landedCosts ?? [],
+      gr.landedCostAllocation ?? 'by_value',
+    );
+    const landedTotal = [...landedAllocation.values()].reduce((s, v) => s + v, 0);
+    // Split each product's share across its lines pro-rata by line value
+    // (duplicate product lines must not double-count the share).
+    const lineTotals = gr.items.map((l) => l.totalPrice);
+    const productTotals = new Map<string, number>();
+    for (const item of gr.items) {
+      productTotals.set(item.productId, (productTotals.get(item.productId) ?? 0) + item.totalPrice);
+    }
+    const loadedLines = gr.items.map((item, idx) => {
+      const share = landedAllocation.get(item.productId) ?? 0;
+      const lineShare = share > 0 && (productTotals.get(item.productId) ?? 0) > 0
+        ? Math.round((share * lineTotals[idx]!) / productTotals.get(item.productId)! * 100) / 100
+        : 0;
+      // Dust from per-line rounding returns to the first line of the product.
+      const loaded = Math.round((item.totalPrice + lineShare) * 100) / 100;
+      return {
+        productId: item.productId,
+        productCode: item.productCode,
+        productName: item.productName,
+        quantity: item.quantity,
+        unitCost: item.quantity > 0 ? Math.round((loaded / item.quantity) * 10000) / 10000 : item.unitPrice,
+        totalCost: loaded,
+      };
+    });
+    // Reconcile rounding dust so JE inventory equals lines + landed exactly.
+    const loadedSum = loadedLines.reduce((s, l) => s + l.totalCost, 0);
+    const linesSum = gr.items.reduce((s, l) => s + l.totalPrice, 0);
+    const dust = Math.round((linesSum + landedTotal - loadedSum) * 100) / 100;
+    if (Math.abs(dust) > 0.0001 && loadedLines.length > 0) {
+      loadedLines[0]!.totalCost = Math.round((loadedLines[0]!.totalCost + dust) * 100) / 100;
+    }
     const resolved = await accountingEventHandler.resolveEntry({
       eventType: 'PURCHASE_RECEIPT',
       sourceDocumentId: id,
       sourceModule: 'procurement',
-      description: `Goods Receipt ${gr.grNumber} - ${supplier.name}`,
+      description: `Goods Receipt ${gr.grNumber} - ${supplier.name}${landedTotal > 0 ? ` (incl. landed ${landedTotal})` : ''}`,
       entryDate,
       data: {
         grNumber: gr.grNumber,
@@ -797,14 +902,7 @@ export class ProcurementService {
         warehouseId: gr.warehouseId,
         supplierId: po.supplierId,
         supplierName: supplier.name,
-        items: gr.items.map((item) => ({
-          productId: item.productId,
-          productCode: item.productCode,
-          productName: item.productName,
-          quantity: item.quantity,
-          unitCost: item.unitPrice,
-          totalCost: item.totalPrice,
-        })),
+        items: loadedLines,
       },
     });
     if (!resolved) {
@@ -949,7 +1047,12 @@ export class ProcurementService {
         const newPoStatus = allProductsReceived ? 'completed' : 'partially_received';
 
         ctx.update(poRef, { status: newPoStatus, updatedAt: serverTimestamp() });
-        ctx.update(grRef, { status: 'posted', postedAt: Timestamp.now(), updatedAt: serverTimestamp() });
+        ctx.update(grRef, {
+          status: 'posted',
+          postedAt: Timestamp.now(),
+          landedAllocation: [...landedAllocation.entries()].map(([productId, amount]) => ({ productId, amount })),
+          updatedAt: serverTimestamp(),
+        });
 
         ctx.addAuditEntry('GOODS_RECEIPT_POSTED', COLLECTIONS.GOODS_RECEIPTS, id, {
           grNumber: gr.grNumber,
@@ -1179,14 +1282,19 @@ export class ProcurementService {
         grNumber: gr.grNumber,
         supplierId: po.supplierId,
         supplierName: supplier.name,
-        items: ret.items.map((item) => ({
-          productId: item.productId,
-          productCode: item.productCode,
-          productName: item.productName,
-          quantity: item.quantity,
-          unitCost: item.unitPrice,
-          totalCost: item.totalPrice,
-        })),
+        items: ret.items.map((item) => {
+          // Returns restore inventory at loaded cost (line price + frozen
+          // landed share); legacy GRs without allocation fall back to price.
+          const loadedUnit = ProcurementService.landedUnitCost(gr, item.productId, item.unitPrice);
+          return {
+            productId: item.productId,
+            productCode: item.productCode,
+            productName: item.productName,
+            quantity: item.quantity,
+            unitCost: loadedUnit,
+            totalCost: Math.round(loadedUnit * item.quantity * 100) / 100,
+          };
+        }),
       },
     });
     if (!resolved) {
