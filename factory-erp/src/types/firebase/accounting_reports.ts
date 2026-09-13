@@ -161,4 +161,6 @@ export interface DunningRow {
   balance: number;
   currency: string;
   level: 1 | 2 | 3;
+  noticesSent: number;
+  lastNoticeAt?: Date;
 }

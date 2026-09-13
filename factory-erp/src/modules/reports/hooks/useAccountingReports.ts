@@ -1,5 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { accountingReportService } from '../../../services/AccountingReportService';
+import { customerInvoiceService } from '../../../services/CustomerInvoiceService';
 
 export function useGeneralLedger(from: Date | null, to: Date | null) {
   return useQuery({
@@ -96,5 +97,14 @@ export function useFxExposure(asOfDate: Date | null) {
     queryFn: () => accountingReportService.getFxExposure(asOfDate!),
     enabled: !!asOfDate,
     staleTime: 2 * 60_000,
+  });
+}
+
+export function useRecordDunningNotice() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: Parameters<typeof customerInvoiceService.recordDunningNotice>[0]) =>
+      customerInvoiceService.recordDunningNotice(data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['report-dunning'] }),
   });
 }

@@ -8,6 +8,21 @@ const mockStore = vi.hoisted(() => ({
 
 const mockTimestamp = new Date('2026-06-21T00:00:00Z');
 
+const mockAuthCtx = vi.hoisted(() => ({
+  userId: 'user-1',
+  userEmail: 'user@test.com',
+  roleId: 'admin',
+  permissions: ['sales:write', 'accounting:write', 'accounting:post'] as any,
+}));
+
+vi.mock('../AuthorizationService', () => ({
+  AuthorizationService: {
+    requirePermission: vi.fn().mockResolvedValue(mockAuthCtx),
+    requireAllPermissions: vi.fn().mockResolvedValue(mockAuthCtx),
+    resolveAuthContext: vi.fn().mockResolvedValue(mockAuthCtx),
+  },
+}));
+
 vi.mock('firebase/firestore', () => {
   function genId() { mockStore.docCounter++; return `mock-${mockStore.docCounter}`; }
   function matches(v: Record<string, unknown>, cs: { field: string; op: string; value: unknown }[]) {
@@ -89,6 +104,35 @@ describe('finance depth: dunning, VAT summary, FX exposure', () => {
       ['CIN-2', 2, 47],
       ['CIN-3', 3, 122],
     ]);
+  });
+
+  it('validates dunning notices and surfaces notice history in candidates', async () => {
+    const asOf = new Date(Date.UTC(2026, 7, 1));
+    mockStore.data[COLLECTIONS.CUSTOMER_INVOICES] = {
+      'i1': { id: 'i1', invoiceNumber: 'CIN-1', customerId: 'c1', customerName: 'C1', status: 'posted', balance: 100, total: 100, paidAmount: 0, currency: 'SAR', dueDate: D(2026, 7, 20), invoiceDate: D(2026, 6, 20), createdAt: mockTimestamp, updatedAt: mockTimestamp },
+      'i2-ok': { id: 'i2-ok', invoiceNumber: 'CIN-2', customerId: 'c1', customerName: 'C1', status: 'posted', balance: 50, total: 50, paidAmount: 0, currency: 'SAR', dueDate: D(2027, 9, 1), invoiceDate: D(2026, 6, 20), createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    };
+    // Validation first (no writes involved)
+    await expect(customerInvoiceService.recordDunningNotice({ invoiceId: 'missing', channel: 'email' })).rejects.toThrow(/not found/);
+    await expect(customerInvoiceService.recordDunningNotice({ invoiceId: 'i1', channel: 'pigeon' as 'email' })).rejects.toThrow(/Invalid dunning channel/);
+    await expect(customerInvoiceService.recordDunningNotice({ invoiceId: 'i2-ok', channel: 'email' })).rejects.toThrow(/not overdue/);
+
+    // Seeded history surfaces on the candidate rows
+    mockStore.data[COLLECTIONS.DUNNING_NOTICES] = {
+      'dn1': {
+        id: 'dn1', noticeNumber: 'DUN-1', invoiceId: 'i1', invoiceNumber: 'CIN-1', customerId: 'c1', customerName: 'C1',
+        level: 1, daysOverdue: 5, balance: 100, currency: 'SAR', channel: 'email',
+        sentAt: D(2026, 7, 26), sentBy: 'u1', createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      },
+    };
+    const rows = await customerInvoiceService.getDunningCandidates(asOf);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ invoiceNumber: 'CIN-1', noticesSent: 1 });
+    expect(rows[0]!.lastNoticeAt).toBeInstanceOf(Date);
+
+    const history = await customerInvoiceService.getDunningNotices('i1');
+    expect(history.map((h) => h.noticeNumber)).toEqual(['DUN-1']);
+    expect(await customerInvoiceService.getDunningNotices('i2-ok')).toHaveLength(0);
   });
 
   it('summarizes output/input VAT over posted invoices in range', async () => {

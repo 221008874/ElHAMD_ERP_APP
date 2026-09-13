@@ -56,6 +56,7 @@ export const COLLECTIONS = {
   SUPPLIER_INVOICES: 'supplier_invoices',
   CUSTOMER_INVOICES: 'customer_invoices',
   CREDIT_NOTES: 'credit_notes',
+  DUNNING_NOTICES: 'dunning_notices',
   TAX_CODES: 'tax_codes',
   COST_CENTERS: 'cost_centers',
   FX_RATES: 'fx_rates',

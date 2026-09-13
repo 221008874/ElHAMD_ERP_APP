@@ -5,7 +5,8 @@ import { exportToCsv } from '../../../lib/exportCsv';
 import { resolveSourceDocument, sourceModuleLabel, sourceDocumentTypeLabel } from '../../../lib/sourceDocumentResolver';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import type { JournalSourceModule } from '../../../types/firebase/journal_entries';
-import { useGeneralLedger, useTrialBalance, useIncomeStatement, useBalanceSheet, useCashFlow, useArAging, useApAging, useInventoryValuation, useVatSummary, useDunning, useFxExposure } from '../hooks/useAccountingReports';
+import { useGeneralLedger, useTrialBalance, useIncomeStatement, useBalanceSheet, useCashFlow, useArAging, useApAging, useInventoryValuation, useVatSummary, useDunning, useFxExposure, useRecordDunningNotice } from '../hooks/useAccountingReports';
+import type { DunningChannel } from '../../../types/firebase/dunning_notices';
 import { ACCOUNTING_SUB_TABS, today, startOfYear, toInputDate } from './accountingReportConstants';
 import type { AccountingSubTab } from './accountingReportConstants';
 
@@ -667,10 +668,29 @@ export function VatSummaryTab({ canExport }: { canExport: boolean }) {
 export function DunningTab({ canExport }: { canExport: boolean }) {
   const [asOfDate, setAsOfDate] = useState(today);
   const { data, isLoading } = useDunning(asOfDate);
+  const recordNotice = useRecordDunningNotice();
+  const [noticeTarget, setNoticeTarget] = useState<string | null>(null);
+  const [channel, setChannel] = useState<DunningChannel>('email');
+  const [noticeNotes, setNoticeNotes] = useState('');
+  const [noticeError, setNoticeError] = useState('');
 
   if (isLoading) return <LoadingState />;
 
   const levelLabel: Record<number, string> = { 1: 'تذكير أول', 2: 'تذكير ثانٍ', 3: 'تصعيد' };
+
+  const handleRecordNotice = async () => {
+    if (!noticeTarget) return;
+    const row = (data ?? []).find((r) => r.invoiceId === noticeTarget);
+    if (!row) return;
+    try {
+      await recordNotice.mutateAsync({ invoiceId: row.invoiceId, channel, notes: noticeNotes || undefined });
+      setNoticeTarget(null);
+      setNoticeNotes('');
+      setNoticeError('');
+    } catch (e) {
+      setNoticeError(e instanceof Error ? e.message : 'فشل تسجيل الإشعار');
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -697,6 +717,8 @@ export function DunningTab({ canExport }: { canExport: boolean }) {
                 <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">أيام التأخير</th>
                 <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">الرصيد</th>
                 <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المستوى</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">إشعارات</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">إجراء</th>
               </tr>
             </thead>
             <tbody>
@@ -707,10 +729,45 @@ export function DunningTab({ canExport }: { canExport: boolean }) {
                   <td className={`px-3 py-2 text-end font-mono ${r.level >= 3 ? 'text-red-600 font-semibold' : ''}`}>{r.daysOverdue}</td>
                   <td className="px-3 py-2 text-end font-mono">{r.balance.toLocaleString()} {r.currency}</td>
                   <td className="px-3 py-2"><span className={`rounded px-1.5 py-0.5 text-[11px] ${r.level >= 3 ? 'bg-red-100 text-red-800' : r.level === 2 ? 'bg-amber-100 text-amber-800' : 'bg-sky-100 text-sky-800'}`}>{levelLabel[r.level]}</span></td>
+                  <td className="px-3 py-2 text-xs text-muted-foreground">{r.noticesSent > 0 ? `${r.noticesSent} (آخر: ${r.lastNoticeAt?.toLocaleDateString() ?? '—'})` : '—'}</td>
+                  <td className="px-3 py-2">
+                    <button onClick={() => { setNoticeTarget(r.invoiceId); setNoticeError(''); }} className="text-xs text-blue-600 hover:underline">
+                      تسجيل إشعار
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+      {noticeTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-lg bg-background p-6">
+            <h3 className="mb-1 text-lg font-semibold">تسجيل إشعار تحصيل</h3>
+            <p className="mb-4 text-sm text-muted-foreground">توثيق إرسال تذكير للعميل — يُحتسب ضمن تاريخ المتابعة.</p>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium mb-1">القناة</label>
+                <select value={channel} onChange={(e) => setChannel(e.target.value as DunningChannel)} className="w-full rounded-md border bg-background px-3 py-1.5 text-sm">
+                  <option value="email">بريد إلكتروني</option>
+                  <option value="letter">خطاب</option>
+                  <option value="call">اتصال</option>
+                  <option value="visit">زيارة</option>
+                  <option value="other">أخرى</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">ملاحظات</label>
+                <textarea value={noticeNotes} onChange={(e) => setNoticeNotes(e.target.value)} rows={2} className="w-full rounded-md border bg-background px-3 py-1.5 text-sm" />
+              </div>
+              {noticeError && <p className="text-sm text-destructive">{noticeError}</p>}
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button onClick={() => setNoticeTarget(null)} className="rounded-md border px-4 py-2 text-sm">إلغاء</button>
+              <button onClick={handleRecordNotice} disabled={recordNotice.isPending} className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">تسجيل</button>
+            </div>
+          </div>
         </div>
       )}
     </div>

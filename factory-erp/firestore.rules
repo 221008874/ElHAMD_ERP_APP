@@ -677,6 +677,15 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ── Dunning Notices ────────────────────────────────────────────────
+
+    match /dunning_notices/{noticeId} {
+      allow read: if hasPerm('sales:read');
+      allow create: if hasPerm('sales:write');
+      allow update: if false;
+      allow delete: if false;
+    }
+
     // ── Credit Notes ───────────────────────────────────────────────────
 
     match /credit_notes/{cnId} {

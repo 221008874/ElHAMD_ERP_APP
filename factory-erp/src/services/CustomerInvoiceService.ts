@@ -12,6 +12,7 @@ import type {
   CustomerInvoiceListParams,
   ArAgingBucket,
 } from '../types/firebase/customer_invoices';
+import type { DunningNotice, DunningNoticeCreate, DunningChannel } from '../types/firebase/dunning_notices';
 import type { Customer } from '../types/firebase/customers';
 import { db } from '../lib/firebase';
 import { Permissions } from '../constants/permissions';
@@ -405,21 +406,36 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
     balance: number;
     currency: string;
     level: 1 | 2 | 3;
+    noticesSent: number;
+    lastNoticeAt?: Date;
   }>> {
-    const allInvoices = await this.query({
-      constraints: [where('status', 'in', ['posted', 'partially_paid'])],
-      orderByField: 'dueDate',
-      orderDirection: 'asc',
-    });
+    const [allInvoices, allNotices] = await Promise.all([
+      this.query({
+        constraints: [where('status', 'in', ['posted', 'partially_paid'])],
+        orderByField: 'dueDate',
+        orderDirection: 'asc',
+      }),
+      new BaseEntityService<DunningNotice>(COLLECTIONS.DUNNING_NOTICES).query({ constraints: [] }),
+    ]);
+    const noticesByInvoice = new Map<string, DunningNotice[]>();
+    for (const n of allNotices) {
+      const list = noticesByInvoice.get(n.invoiceId) ?? [];
+      list.push(n);
+      noticesByInvoice.set(n.invoiceId, list);
+    }
     const out: Array<{
       invoiceId: string; invoiceNumber: string; customerId: string; customerName: string;
       dueDate: Date; daysOverdue: number; balance: number; currency: string; level: 1 | 2 | 3;
+      noticesSent: number; lastNoticeAt?: Date;
     }> = [];
     for (const inv of allInvoices) {
       if (inv.balance <= 0.005) continue;
       const due = inv.dueDate.toDate();
       const daysOverdue = Math.ceil((asOfDate.getTime() - due.getTime()) / 86_400_000);
       if (daysOverdue <= 0) continue;
+      const notices = (noticesByInvoice.get(inv.id) ?? []).sort(
+        (a, b) => b.sentAt.toDate().getTime() - a.sentAt.toDate().getTime(),
+      );
       out.push({
         invoiceId: inv.id,
         invoiceNumber: inv.invoiceNumber,
@@ -430,9 +446,70 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
         balance: inv.balance,
         currency: inv.currency,
         level: daysOverdue <= 30 ? 1 : daysOverdue <= 60 ? 2 : 3,
+        noticesSent: notices.length,
+        lastNoticeAt: notices[0]?.sentAt.toDate(),
       });
     }
     return out;
+  }
+
+  /** Record that a dunning notice was sent for an overdue invoice. */
+  async recordDunningNotice(data: DunningNoticeCreate): Promise<DunningNotice> {
+    await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
+    if (!['email', 'letter', 'call', 'visit', 'other'].includes(data.channel)) {
+      throw new Error('Invalid dunning channel');
+    }
+    const invoice = await this.getById(data.invoiceId);
+    if (!invoice) throw new Error('Invoice not found');
+    if (invoice.status === 'cancelled' || invoice.status === 'draft') {
+      throw new Error('Cannot dun a cancelled or draft invoice');
+    }
+    if (invoice.balance <= 0.005) throw new Error('Invoice has no outstanding balance');
+    const daysOverdue = Math.ceil((Date.now() - invoice.dueDate.toDate().getTime()) / 86_400_000);
+    if (daysOverdue <= 0) throw new Error('Invoice is not overdue yet');
+    const level = (daysOverdue <= 30 ? 1 : daysOverdue <= 60 ? 2 : 3) as 1 | 2 | 3;
+
+    const noticeNumber = await documentNumberService.next('DUN');
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = doc(ctx.collectionRef(COLLECTIONS.DUNNING_NOTICES));
+        const docData = {
+          noticeNumber,
+          invoiceId: invoice.id,
+          invoiceNumber: invoice.invoiceNumber,
+          customerId: invoice.customerId,
+          customerName: invoice.customerName,
+          level,
+          daysOverdue,
+          balance: invoice.balance,
+          currency: invoice.currency,
+          channel: data.channel as DunningChannel,
+          notes: data.notes,
+          sentAt: Timestamp.now(),
+          sentBy: ctx.userId,
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+        };
+        ctx.set(ref, docData);
+        return { id: ref.id, ...docData } as DunningNotice;
+      },
+      audit: {
+        action: 'DUNNING_NOTICE_SENT',
+        resource: COLLECTIONS.DUNNING_NOTICES,
+        resourceId: (r) => r.id,
+        metadata: { noticeNumber, invoiceId: invoice.id, level, channel: data.channel },
+      },
+    });
+  }
+
+  /** Notice history for one invoice, newest first. */
+  async getDunningNotices(invoiceId: string): Promise<DunningNotice[]> {
+    const notices = new BaseEntityService<DunningNotice>(COLLECTIONS.DUNNING_NOTICES);
+    return notices.query({
+      constraints: [where('invoiceId', '==', invoiceId)],
+      orderByField: 'sentAt',
+      orderDirection: 'desc',
+    });
   }
 
   /** Get customer statement (all invoices with balance > 0). */
