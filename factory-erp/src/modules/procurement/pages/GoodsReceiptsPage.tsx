@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
-import { useGoodsReceiptList, useGoodsReceiptById, useCreateGoodsReceipt, usePostGoodsReceipt, useCancelGoodsReceipt } from '../hooks/useProcurement';
+import { useGoodsReceiptList, useGoodsReceiptById, useCreateGoodsReceipt, usePostGoodsReceipt, useCancelGoodsReceipt, useCreatePurchaseReturn, usePostPurchaseReturn } from '../hooks/useProcurement';
+import { useOpenNcrsForGr } from '../../quality/hooks/useQuality';
 import { usePurchaseOrderList } from '../hooks/useProcurement';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
 import { useProductList } from '../../../hooks/useProducts';
@@ -31,6 +32,10 @@ export default function GoodsReceiptsPage() {
   const [postId, setPostId] = useState<string | null>(null);
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
+  const [returnTarget, setReturnTarget] = useState<GoodsReceipt | null>(null);
+  const [returnQuantities, setReturnQuantities] = useState<Record<string, number>>({});
+  const [returnReason, setReturnReason] = useState('');
+  const [returnNcrId, setReturnNcrId] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('');
 
   const cursor = page > 0 ? pageCursors[page - 1] : undefined;
@@ -80,6 +85,9 @@ export default function GoodsReceiptsPage() {
   const createMutation = useCreateGoodsReceipt();
   const postMutation = usePostGoodsReceipt();
   const cancelMutation = useCancelGoodsReceipt();
+  const createReturnMutation = useCreatePurchaseReturn();
+  const postReturnMutation = usePostPurchaseReturn();
+  const { data: openNcrs } = useOpenNcrsForGr(returnTarget?.id ?? null);
   const handleSearch = (value: string) => {
     setSearch(value);
     setPage(0);
@@ -131,6 +139,50 @@ export default function GoodsReceiptsPage() {
 
   const isMutationLoading = createMutation.isPending || postMutation.isPending || cancelMutation.isPending;
 
+  const openReturn = (gr: GoodsReceipt) => {
+    setReturnTarget(gr);
+    const q: Record<string, number> = {};
+    for (const it of gr.items ?? []) q[it.productId] = 0;
+    setReturnQuantities(q);
+    setReturnReason('');
+    setReturnNcrId('');
+  };
+
+  const handleCreateReturn = async () => {
+    if (!returnTarget) return;
+    const items = (returnTarget.items ?? [])
+      .map((it) => ({ ...it, quantity: returnQuantities[it.productId] ?? 0, totalPrice: (returnQuantities[it.productId] ?? 0) * it.unitPrice }))
+      .filter((it) => it.quantity > 0);
+    if (items.length === 0) {
+      toast({ type: 'error', title: 'خطأ', description: 'حدد كمية موجبة للإرجاع.' });
+      return;
+    }
+    if (!returnReason.trim()) {
+      toast({ type: 'error', title: 'خطأ', description: 'سبب الإرجاع مطلوب.' });
+      return;
+    }
+    try {
+      const ret = await createReturnMutation.mutateAsync({
+        purchaseOrderId: returnTarget.purchaseOrderId,
+        goodsReceiptId: returnTarget.id,
+        warehouseId: returnTarget.warehouseId,
+        items,
+        reason: returnReason.trim(),
+        ncrId: returnNcrId || undefined,
+      });
+      toast({ type: 'success', title: 'تم إنشاء الإرجاع', description: `تم إنشاء طلب الإرجاع ${ret.returnNumber}.` });
+      try {
+        await postReturnMutation.mutateAsync(ret.id);
+        toast({ type: 'success', title: 'تم ترحيل الإرجاع', description: 'تم عكس المخزون والقيد، وتسجيل التصرف على الـ NCR المرتبط إن وجد.' });
+      } catch (e) {
+        toast({ type: 'error', title: 'خطأ في الترحيل', description: e instanceof Error ? e.message : 'فشل ترحيل الإرجاع.' });
+      }
+      setReturnTarget(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء الإرجاع.' });
+    }
+  };
+
   const columns = [
     columnHelper.accessor('grNumber', { header: 'رقم الاستلام', enableSorting: true }),
     columnHelper.accessor('purchaseOrderId', {
@@ -170,6 +222,9 @@ export default function GoodsReceiptsPage() {
             )}
             {row.status === 'draft' && canWrite && (
               <button onClick={() => setCancelId(row.id)} className="text-xs text-red-600 hover:underline">إلغاء</button>
+            )}
+            {row.status === 'posted' && canWrite && (
+              <button onClick={() => openReturn(row)} className="text-xs text-amber-700 hover:underline">إرجاع</button>
             )}
             {row.status === 'posted' && (
               <Link
@@ -281,12 +336,61 @@ export default function GoodsReceiptsPage() {
       pageSize={20}
       onPageChange={setPage}
       extra={
-        <DetailsDrawer
-          open={!!detailsId}
-          onOpenChange={() => setDetailsId(null)}
-          title="تفاصيل استلام البضائع"
-          fields={detailsFields}
-        />
+        <>
+          <DetailsDrawer
+            open={!!detailsId}
+            onOpenChange={() => setDetailsId(null)}
+            title="تفاصيل استلام البضائع"
+            fields={detailsFields}
+          />
+          {returnTarget && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+              <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg bg-background p-6">
+                <h3 className="mb-1 text-lg font-semibold">إرجاع مشتريات</h3>
+                <p className="mb-4 text-sm text-muted-foreground">إرجاع من الاستلام {returnTarget.grNumber} — حدد الكميات والسبب، واربط NCR مفتوحاً عند الحاجة (الترحيل يسجل تصرف الإرجاع للمورد تلقائياً).</p>
+                <div className="space-y-2 rounded border p-2">
+                  {(returnTarget.items ?? []).map((it) => (
+                    <div key={it.productId} className="flex items-center gap-2 text-xs">
+                      <span className="flex-1 truncate">{it.productName} ({it.productCode})</span>
+                      <span className="text-muted-foreground">تم استلام {it.quantity} {it.unit}</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={it.quantity}
+                        value={returnQuantities[it.productId] ?? 0}
+                        onChange={(e) => setReturnQuantities((prev) => ({ ...prev, [it.productId]: Math.max(0, Number(e.target.value) || 0) }))}
+                        className="w-20 rounded border bg-background px-2 py-1 text-sm"
+                      />
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-3 space-y-3">
+                  <div>
+                    <label className="block text-xs font-medium mb-1">NCR مرتبط (اختياري)</label>
+                    <select
+                      value={returnNcrId}
+                      onChange={(e) => setReturnNcrId(e.target.value)}
+                      className="w-full rounded-md border bg-background px-3 py-1.5 text-sm"
+                    >
+                      <option value="">بدون ربط</option>
+                      {(openNcrs ?? []).map((n) => (
+                        <option key={n.id} value={n.id}>{n.ncrNumber} — {n.title}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium mb-1">سبب الإرجاع *</label>
+                    <textarea value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="سبب الإرجاع..." rows={2} className="w-full rounded-md border bg-background px-3 py-1.5 text-sm" />
+                  </div>
+                </div>
+                <div className="mt-4 flex justify-end gap-2">
+                  <button onClick={() => setReturnTarget(null)} className="rounded-md border px-4 py-2 text-sm">إلغاء</button>
+                  <button onClick={handleCreateReturn} disabled={createReturnMutation.isPending || postReturnMutation.isPending} className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">إنشاء وترحيل الإرجاع</button>
+                </div>
+              </div>
+            </div>
+          )}
+        </>
       }
     />
   );

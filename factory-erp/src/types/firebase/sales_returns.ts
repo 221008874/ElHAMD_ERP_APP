@@ -15,6 +15,9 @@ export interface SalesReturn extends Timestamps {
   items: LineItem[];
   reason: string;
   returnedBy: string;
+  /** Linked customer NCR (optional, traceability only — disposition stays manual). */
+  ncrId?: string;
+  ncrNumber?: string;
   postedAt?: Timestamp;
   postedEntryId?: string;
 }
@@ -25,6 +28,7 @@ export interface SalesReturnCreate {
   warehouseId: string;
   items: LineItem[];
   reason: string;
+  ncrId?: string;
 }
 
 export interface SalesReturnUpdate {

@@ -15,6 +15,9 @@ export interface PurchaseReturn extends Timestamps {
   items: LineItem[];
   reason: string;
   returnedBy: string;
+  /** Linked NCR (optional). Posting auto-sets its disposition to return_to_supplier when unset. */
+  ncrId?: string;
+  ncrNumber?: string;
   postedAt?: Timestamp;
   postedEntryId?: string;
 }
@@ -25,6 +28,7 @@ export interface PurchaseReturnCreate {
   warehouseId: string;
   items: LineItem[];
   reason: string;
+  ncrId?: string;
 }
 
 export interface PurchaseReturnUpdate {

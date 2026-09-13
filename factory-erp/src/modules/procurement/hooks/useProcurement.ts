@@ -256,3 +256,29 @@ export function useProcurementDashboard() {
     queryFn: () => procurementService.getDashboardSummary(),
   });
 }
+
+export function useCreatePurchaseReturn() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: Parameters<typeof procurementService.createPurchaseReturn>[0]) =>
+      procurementService.createPurchaseReturn(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['procurement', 'goodsReceipts'] });
+      queryClient.invalidateQueries({ queryKey: ['quality', 'ncrs'] });
+    },
+  });
+}
+
+export function usePostPurchaseReturn() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => procurementService.postPurchaseReturn(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['procurement', 'goodsReceipts'] });
+      queryClient.invalidateQueries({ queryKey: ['stockLevels'] });
+      queryClient.invalidateQueries({ queryKey: ['stockMovements'] });
+      queryClient.invalidateQueries({ queryKey: ['inventory'] });
+      queryClient.invalidateQueries({ queryKey: ['quality', 'ncrs'] });
+    },
+  });
+}

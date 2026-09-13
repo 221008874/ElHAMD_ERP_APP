@@ -2,6 +2,7 @@ import { useState, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useSalesDeliveries, useSalesOrders, useCompleteDelivery, useShipDelivery, useCreateSalesReturn, usePostSalesReturn, useSalesReturns } from '../hooks/useSales';
 import { useReferenceData } from '../../../hooks/useReferenceData';
+import { useOpenNcrsForProducts } from '../../quality/hooks/useQuality';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -34,6 +35,8 @@ export default function DeliveriesPage() {
   const [returnTarget, setReturnTarget] = useState<Delivery | null>(null);
   const [returnReason, setReturnReason] = useState('');
   const [returnQuantities, setReturnQuantities] = useState<Record<string, number>>({});
+  const [returnNcrId, setReturnNcrId] = useState('');
+  const { data: returnNcrs } = useOpenNcrsForProducts(returnTarget ? returnTarget.items.map((i) => i.productId) : []);
 
   const handleSearch = useCallback((value: string) => setSearch(value), []);
 
@@ -85,6 +88,7 @@ export default function DeliveriesPage() {
     for (const it of d.items) q[it.productId] = 0;
     setReturnQuantities(q);
     setReturnReason('');
+    setReturnNcrId('');
   };
 
   const handleCreateReturn = async () => {
@@ -106,6 +110,7 @@ export default function DeliveriesPage() {
         warehouseId: returnTarget.warehouseId,
         items,
         reason: returnReason.trim(),
+        ncrId: returnNcrId || undefined,
       });
       toast({ type: 'success', title: 'تم إنشاء الإرجاع', description: `تم إنشاء طلب الإرجاع ${ret.returnNumber}.` });
       // Auto-post for now (financial reversal + stock put-back)
@@ -300,6 +305,19 @@ export default function DeliveriesPage() {
               ))}
             </div>
           )}
+          <div>
+            <label className="block text-xs font-medium mb-1">NCR مرتبط (اختياري — للربط فقط)</label>
+            <select
+              value={returnNcrId}
+              onChange={(e) => setReturnNcrId(e.target.value)}
+              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm"
+            >
+              <option value="">بدون ربط</option>
+              {(returnNcrs ?? []).map((n) => (
+                <option key={n.id} value={n.id}>{n.ncrNumber} — {n.title}</option>
+              ))}
+            </select>
+          </div>
           <div>
             <label className="block text-xs font-medium mb-1">سبب الإرجاع *</label>
             <textarea value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="سبب الإرجاع..." rows={2} className="w-full rounded-md border bg-background px-3 py-1.5 text-sm" />

@@ -746,6 +746,19 @@ export class SalesService {
     const alreadyReturned = await this.getReturnedByDelivery(data.deliveryId);
     this.assertReturnWithinDelivered(delivery, alreadyReturned, data.items);
 
+    // Optional NCR link (traceability only — disposition stays with quality):
+    // must be open, and when it names a product it must be on this return.
+    let ncrNumber: string | undefined;
+    if (data.ncrId) {
+      const ncr = await qualityService.getNcrById(data.ncrId);
+      if (!ncr) throw new Error('Linked NCR not found');
+      if (ncr.status === 'closed' || ncr.status === 'cancelled') throw new Error(`Linked NCR ${ncr.ncrNumber} is not open`);
+      if (ncr.productId && !data.items.some((i) => i.productId === ncr.productId)) {
+        throw new Error(`Linked NCR ${ncr.ncrNumber} is for a product not on this return`);
+      }
+      ncrNumber = ncr.ncrNumber;
+    }
+
     const returnNumber = await documentNumberService.next('SRT');
     return runBusinessBatch({
       operation: async (ctx) => {
@@ -755,6 +768,7 @@ export class SalesService {
           reason: data.reason.trim(),
           returnNumber,
           customerId: delivery.customerId,
+          ncrNumber,
           status: 'draft' as const,
           returnedBy: ctx.userId,
           createdAt: Timestamp.now(),
@@ -767,8 +781,17 @@ export class SalesService {
         action: 'SALES_RETURN_CREATED',
         resource: COLLECTIONS.SALES_RETURNS,
         resourceId: (r) => r.id,
-        metadata: { returnNumber, deliveryId: data.deliveryId },
+        metadata: { returnNumber, deliveryId: data.deliveryId, ncrId: data.ncrId },
       },
+    });
+  }
+
+  /** Posted sales returns linked to one NCR (traceability from quality). */
+  async getSalesReturnsForNcr(ncrId: string): Promise<SalesReturn[]> {
+    return this.salesReturns.query({
+      constraints: [where('ncrId', '==', ncrId)],
+      orderByField: 'createdAt',
+      orderDirection: 'desc',
     });
   }
 

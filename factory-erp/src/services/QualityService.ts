@@ -203,6 +203,17 @@ export class QualityService {
     return ncrs.filter((n) => n.status !== 'closed' && n.status !== 'cancelled');
   }
 
+  /** Open NCRs across several products (return-dialog pickers; `in` caps at 10). */
+  async getOpenNcrsForProducts(productIds: string[]): Promise<Ncr[]> {
+    const ids = [...new Set(productIds)].slice(0, 10);
+    if (ids.length === 0) return [];
+    const ncrs = await this.ncrs.query({
+      constraints: [where('productId', 'in', ids)],
+      limitCount: 50,
+    });
+    return ncrs.filter((n) => n.status !== 'closed' && n.status !== 'cancelled');
+  }
+
   async cancelInspection(id: string): Promise<void> {
     await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
     await runBusinessTransaction({

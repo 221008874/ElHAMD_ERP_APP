@@ -118,6 +118,23 @@ export function useNcr(id: string) {
   });
 }
 
+export function useOpenNcrsForGr(goodsReceiptId: string | null) {
+  return useQuery({
+    queryKey: ['quality', 'ncrs', 'openForGr', goodsReceiptId],
+    queryFn: () => qualityService.getOpenNcrsForGr(goodsReceiptId!),
+    enabled: !!goodsReceiptId,
+  });
+}
+
+export function useOpenNcrsForProducts(productIds: string[]) {
+  const key = [...productIds].sort().join(',');
+  return useQuery({
+    queryKey: ['quality', 'ncrs', 'openForProducts', key],
+    queryFn: () => qualityService.getOpenNcrsForProducts(productIds),
+    enabled: productIds.length > 0,
+  });
+}
+
 export function useCreateNcr() {
   const qc = useQueryClient();
   return useMutation({

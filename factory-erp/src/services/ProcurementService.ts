@@ -1081,6 +1081,18 @@ export class ProcurementService {
     const alreadyReturned = await this.getReturnedByProduct(data.goodsReceiptId);
     this.assertReturnWithinReceived(gr, alreadyReturned, await this.convertItemsToGrUnits(gr, data.items));
 
+    // Optional NCR link: must be open and raised against this same GR.
+    let ncrNumber: string | undefined;
+    if (data.ncrId) {
+      const ncr = await qualityService.getNcrById(data.ncrId);
+      if (!ncr) throw new Error('Linked NCR not found');
+      if (ncr.status === 'closed' || ncr.status === 'cancelled') throw new Error(`Linked NCR ${ncr.ncrNumber} is not open`);
+      if (ncr.goodsReceiptId && ncr.goodsReceiptId !== data.goodsReceiptId) {
+        throw new Error(`Linked NCR ${ncr.ncrNumber} belongs to a different goods receipt`);
+      }
+      ncrNumber = ncr.ncrNumber;
+    }
+
     const returnNumber = await documentNumberService.next('PRT');
     return runBusinessBatch({
       operation: async (ctx) => {
@@ -1090,6 +1102,7 @@ export class ProcurementService {
           reason: data.reason.trim(),
           returnNumber,
           supplierId: po.supplierId,
+          ncrNumber,
           status: 'draft' as const,
           returnedBy: ctx.userId,
           createdAt: Timestamp.now(),
@@ -1102,8 +1115,17 @@ export class ProcurementService {
         action: 'PURCHASE_RETURN_CREATED',
         resource: COLLECTIONS.PURCHASE_RETURNS,
         resourceId: (r) => r.id,
-        metadata: { returnNumber, goodsReceiptId: data.goodsReceiptId },
+        metadata: { returnNumber, goodsReceiptId: data.goodsReceiptId, ncrId: data.ncrId },
       },
+    });
+  }
+
+  /** Posted purchase returns linked to one NCR (traceability from quality). */
+  async getPurchaseReturnsForNcr(ncrId: string): Promise<PurchaseReturn[]> {
+    return this.purchaseReturns.query({
+      constraints: [where('ncrId', '==', ncrId)],
+      orderByField: 'createdAt',
+      orderDirection: 'desc',
     });
   }
 
@@ -1122,6 +1144,10 @@ export class ProcurementService {
 
     await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
     await AuthorizationService.requireAllPermissions([Permissions.ACCOUNTING_WRITE, Permissions.ACCOUNTING_POST]);
+    // A linked NCR gets its disposition decided by this posting — quality owns that call.
+    if (ret.ncrId) {
+      await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
+    }
 
     const alreadyReturned = await this.getReturnedByProduct(ret.goodsReceiptId);
     this.assertReturnWithinReceived(gr, alreadyReturned, await this.convertItemsToGrUnits(gr, ret.items));
@@ -1194,6 +1220,11 @@ export class ProcurementService {
           }),
         );
 
+        // Linked-NCR snapshot also belongs to the READ phase (real SDK rejects
+        // read-after-write; the disposition write happens below).
+        const ncrSnap = ret.ncrId ? await ctx.get(ctx.docRef(COLLECTIONS.NCRS, ret.ncrId)) : null;
+        const ncrData = ncrSnap?.data() as { status?: string; disposition?: string } | undefined;
+
         await accountBalanceService.upsertBalances(period.id, returnLines, accounts, ctx);
 
         const jeRef = doc(ctx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));
@@ -1240,11 +1271,28 @@ export class ProcurementService {
           });
         }
 
+        // Linked NCR: record the return_to_supplier disposition decided by this
+        // posting (same atomic unit; mirrors QualityService.dispositionNcr).
+        if (ret.ncrId) {
+          if (!ncrData) throw new Error('Linked NCR not found');
+          if (!ncrData.disposition) {
+            ctx.update(ctx.docRef(COLLECTIONS.NCRS, ret.ncrId), {
+              status: 'corrective_action',
+              disposition: 'return_to_supplier',
+              dispositionBy: ctx.userId,
+              dispositionDate: Timestamp.now(),
+              dispositionNotes: `Purchase return ${ret.returnNumber}`,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+
         ctx.update(retRef, { status: 'posted', postedAt: Timestamp.now(), postedEntryId: jeRef.id, updatedAt: serverTimestamp() });
         ctx.addAuditEntry('PURCHASE_RETURN_POSTED', COLLECTIONS.PURCHASE_RETURNS, id, {
           returnNumber: ret.returnNumber,
           goodsReceiptId: ret.goodsReceiptId,
           items: ret.items,
+          ncrId: ret.ncrId,
         });
       },
       audit: {
