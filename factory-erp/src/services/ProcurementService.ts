@@ -10,6 +10,7 @@ import { accountingSettingsService, accountingService } from './AccountingServic
 import { accountBalanceService } from './AccountBalanceService';
 import { fiscalPeriodService } from './FiscalPeriodService';
 import { qualityService } from './QualityService';
+import { inspectionPlanService, InspectionPlanService } from './InspectionPlanService';
 import { AccountingPostingError } from '../types/errors';
 import type { Supplier } from '../types/firebase/suppliers';
 import type { Product } from '../types/firebase/products';
@@ -1073,6 +1074,39 @@ export class ProcurementService {
         },
       },
     });
+
+    // Best-effort: auto-create incoming inspections for items that have an active plan.
+    // Never fails the GR posting — a plan lookup/creation error is logged only.
+    for (const item of gr.items) {
+      try {
+        const plan = await inspectionPlanService.getPlanForProduct(item.productId, 'incoming');
+        if (!plan) continue;
+        const inspectedQuantity = InspectionPlanService.sampledQuantity(plan, item.quantity);
+        await qualityService.createInspection({
+          inspectionType: 'incoming',
+          referenceType: 'purchase_receipt',
+          referenceId: id,
+          productId: item.productId,
+          productCode: item.productCode,
+          productName: item.productName,
+          warehouseId: gr.warehouseId,
+          inspectorId: gr.receivedBy,
+          inspectorName: supplier.name,
+          scheduledDate: new Date(),
+          checks: plan.checks.map((c) => ({
+            parameter: c.parameter,
+            expectedValue: c.expectedValue ?? '',
+            unit: c.unit,
+            toleranceLower: c.toleranceLower,
+            toleranceUpper: c.toleranceUpper,
+          })),
+          inspectedQuantity,
+          notes: `Auto-created from GR ${gr.grNumber} via plan ${plan.planNumber}`,
+        });
+      } catch (e) {
+        console.error('Auto incoming inspection skipped for', item.productId, e);
+      }
+    }
   }
 
   async cancelGoodsReceipt(id: string): Promise<void> {

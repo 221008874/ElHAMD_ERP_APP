@@ -123,11 +123,13 @@ export class MaintenanceService {
         };
         ctx.set(ref, docData);
 
-        // Update plan counters
+        // Update plan counters and next due (calendar) or hours watermark (meter)
         const planRef = ctx.docRef(COLLECTIONS.MAINTENANCE_PLANS, planId);
+        const nextDue = this.computeNextDue(plan, new Date());
         ctx.update(planRef, {
           workOrdersGenerated: plan.workOrdersGenerated + 1,
           lastGeneratedDate: Timestamp.now(),
+          ...(nextDue ? { nextScheduledDate: Timestamp.fromDate(nextDue) } : {}),
           updatedAt: serverTimestamp(),
         });
 
@@ -140,6 +142,76 @@ export class MaintenanceService {
         metadata: { planId, woNumber },
       },
     });
+  }
+
+  private computeNextDue(plan: MaintenancePlan, from: Date): Date | null {
+    if (plan.frequency === 'hours_based') return null;
+    const d = new Date(from);
+    switch (plan.frequency) {
+      case 'daily': d.setDate(d.getDate() + 1); break;
+      case 'weekly': d.setDate(d.getDate() + 7); break;
+      case 'biweekly': d.setDate(d.getDate() + 14); break;
+      case 'monthly': d.setMonth(d.getMonth() + 1); break;
+      case 'quarterly': d.setMonth(d.getMonth() + 3); break;
+      case 'semiannual': d.setMonth(d.getMonth() + 6); break;
+      case 'annual': d.setFullYear(d.getFullYear() + 1); break;
+      default: return null;
+    }
+    return d;
+  }
+
+  private isPlanDue(plan: MaintenancePlan, asOf: Date, assetHours?: number): boolean {
+    if (!plan.isActive) return false;
+    if (plan.frequency === 'hours_based') {
+      if (plan.hoursInterval == null || assetHours == null) return false;
+      const lastHours = (plan as unknown as { lastGeneratedHours?: number }).lastGeneratedHours ?? 0;
+      return assetHours - lastHours >= plan.hoursInterval;
+    }
+    const next = plan.nextScheduledDate ? (plan.nextScheduledDate as unknown as { toDate?: () => Date })?.toDate?.() ?? new Date(plan.nextScheduledDate as unknown as string) : null;
+    if (!next) return true;
+    return next.getTime() <= asOf.getTime();
+  }
+
+  /**
+   * Auto-generate work orders for all due plans. Idempotent — a plan with
+   * an open (scheduled/in_progress) work order is skipped, and the same
+   * calendar due date will not create duplicates.
+   */
+  async generateDueWorkOrders(asOf: Date = new Date()): Promise<MaintenanceWorkOrder[]> {
+    await AuthorizationService.requirePermission(Permissions.ASSETS_WRITE);
+    const plans = await this.listPlans({ isActive: true });
+    const plansList = (plans as unknown as { data?: MaintenancePlan[] })?.data ?? (plans as unknown as MaintenancePlan[]);
+    const allPlans: MaintenancePlan[] = Array.isArray(plansList) ? plansList : [];
+    // Fallback when listPlans returns PaginatedResult
+    const actualPlans = allPlans.length > 0 ? allPlans : await this.plans.query({ constraints: [where('isActive', '==', true)] });
+
+    const created: MaintenanceWorkOrder[] = [];
+    const assetHoursCache = new Map<string, number | undefined>();
+    for (const plan of actualPlans) {
+      try {
+        let assetHours: number | undefined;
+        if (plan.frequency === 'hours_based') {
+          if (!assetHoursCache.has(plan.assetId)) {
+            const svc = new BaseService<{ operatingHours?: number }>(COLLECTIONS.ASSETS);
+            const doc = await svc.getById(plan.assetId).catch(() => null);
+            assetHoursCache.set(plan.assetId, (doc as { operatingHours?: number })?.operatingHours);
+          }
+          assetHours = assetHoursCache.get(plan.assetId);
+        }
+        if (!this.isPlanDue(plan, asOf, assetHours)) continue;
+        // Idempotency: skip if an open WO for this plan already exists
+        const open = await this.workOrders.query({
+          constraints: [where('maintenancePlanId', '==', plan.id), where('status', 'in', ['scheduled', 'in_progress'])],
+          limitCount: 1,
+        });
+        if (open.length > 0) continue;
+        const wo = await this.generateWorkOrder(plan.id);
+        created.push(wo);
+      } catch (e) {
+        console.error('Auto PM skipped for plan', plan.id, e);
+      }
+    }
+    return created;
   }
 
   // ── Work Orders ──────────────────────────────────────────────────────────────

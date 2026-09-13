@@ -17,6 +17,7 @@ export interface SalesOrder extends Timestamps {
   warehouseId?: string;
   deliveryDate?: Timestamp;
   notes?: string;
+  costCenterId?: string;
   /** True when the order was closed with undelivered remainders (short-close). */
   shortClosed?: boolean;
   shortCloseReason?: string;
@@ -46,6 +47,7 @@ export interface SalesOrderCreate {
   warehouseId?: string;
   deliveryDate?: Date;
   notes?: string;
+  costCenterId?: string;
 }
 
 export interface SalesOrderUpdate {

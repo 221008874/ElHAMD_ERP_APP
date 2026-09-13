@@ -460,6 +460,13 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /inspection_plans/{planId} {
+      allow read: if hasPerm('quality:read');
+      allow create: if hasPerm('quality:write');
+      allow update: if hasPerm('quality:write');
+      allow delete: if false;
+    }
+
     match /rfqs/{rfqId} {
       allow read: if hasPerm('procurement:read');
       allow create: if hasPerm('procurement:write');

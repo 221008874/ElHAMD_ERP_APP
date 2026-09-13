@@ -17,6 +17,7 @@ export interface PurchaseOrder extends Timestamps {
   sentAt?: Timestamp;
   expectedDelivery?: Timestamp;
   notes?: string;
+  costCenterId?: string;
   /** Blanket order this PO was released from, if any. */
   blanketOrderId?: string;
   /** RFQ this PO was awarded from, if any. Awarded prices are frozen on the PO. */
@@ -40,6 +41,7 @@ export interface PurchaseOrderCreate {
   total: number;
   expectedDelivery?: Date;
   notes?: string;
+  costCenterId?: string;
   overReceiptTolerancePct?: number;
 }
 
@@ -65,6 +67,7 @@ export interface PurchaseOrderUpdate {
   sentAt?: Timestamp;
   expectedDelivery?: Timestamp;
   notes?: string;
+  costCenterId?: string;
   overReceiptTolerancePct?: number;
   shortClosed?: boolean;
   shortCloseReason?: string;
