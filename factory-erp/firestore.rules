@@ -453,6 +453,13 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /demand_forecasts/{forecastId} {
+      allow read: if hasPerm('production:read');
+      allow create: if hasPerm('production:write');
+      allow update: if hasPerm('production:write');
+      allow delete: if false;
+    }
+
     // ── Quality Inspections ─────────────────────────────────────────────────────
 
     match /quality_inspections/{inspectionId} {

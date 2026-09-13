@@ -23,6 +23,7 @@ export const COLLECTIONS = {
   MRP_RUNS: 'mrp_runs',
   MRP_RESULTS: 'mrp_results',
   MRP_PLANNED_ORDERS: 'mrp_planned_orders',
+  DEMAND_FORECASTS: 'demand_forecasts',
   QUALITY_INSPECTIONS: 'quality_inspections',
   NCRS: 'ncrs',
   CAPAS: 'capas',

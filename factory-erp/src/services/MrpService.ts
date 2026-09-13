@@ -9,10 +9,14 @@ import { db } from '../lib/firebase';
 import type { Bom } from '../types/firebase/boms';
 import type { ProductionOrder } from '../types/firebase/production_orders';
 import type { StockLevel } from '../types/firebase/stock_levels';
-import type { MrpRun, MrpResult, MrpPlannedOrder } from '../types/firebase/mrp';
+import type { MrpRun, MrpResult, MrpPlannedOrder, DemandForecast } from '../types/firebase/mrp';
+import { salesService } from './SalesService';
+import { forecastService } from './ForecastService';
 
 const DEFAULT_LEAD_TIME_DAYS = 14;
 const SAFETY_STOCK_BUFFER = 1.1;
+
+type DemandSource = 'production_order' | 'sales_order' | 'forecast';
 
 interface ComponentDemand {
   productId: string;
@@ -27,7 +31,14 @@ interface ComponentDemand {
     orderNumber: string;
     bomId: string;
     quantity: number;
+    demandSource: DemandSource;
   }>;
+}
+
+export interface MrpRunOptions {
+  /** Effective-date / plant context for BOM resolution (defaults: now, global). */
+  asOfDate?: Date;
+  plantId?: string;
 }
 
 interface StockInfo {
@@ -49,12 +60,15 @@ export class MrpService {
   async runMrp(productionService: {
     getOrdersByStatus: (s: string) => Promise<ProductionOrder[]>;
     getBomsByProduct: (p: string) => Promise<Bom[]>;
+    getEffectiveBom?: (productId: string, plantId?: string | null, asOf?: Date) => Promise<Bom | null>;
   }, inventoryService: {
     getStockLevelsByProduct: (p: string) => Promise<StockLevel[]>;
-  }): Promise<MrpRun> {
+  }, opts: MrpRunOptions = {}): Promise<MrpRun> {
     await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
 
     const runNumber = await documentNumberService.next('MRP');
+    const asOfDate = opts.asOfDate ?? new Date();
+    const plantId = opts.plantId;
 
     // 1. Create the run record (status: running)
     const runRef = doc(collection(db, COLLECTIONS.MRP_RUNS));
@@ -66,6 +80,8 @@ export class MrpService {
       startedAt: Timestamp.now(),
       status: 'running',
       productionOrdersProcessed: 0,
+      salesOrdersProcessed: 0,
+      forecastsProcessed: 0,
       componentsAnalyzed: 0,
       plannedOrdersGenerated: 0,
       shortagesFound: 0,
@@ -84,33 +100,50 @@ export class MrpService {
     await this.runs.createWithId(runId, runData as Partial<MrpRun> & Record<string, unknown>);
 
     try {
-      // 2. Get all open production orders
-      const [pendingOrders, processingOrders] = await Promise.all([
+      // 2. Collect demand from all sources: open production orders,
+      // confirmed sales orders (approved/partially_delivered), and active
+      // configured forecasts. Finished-good quantities explode through the
+      // EFFECTIVE BOM (product + plant + date) — never the first active BOM.
+      const [pendingOrders, processingOrders, approvedSales, partialSales, forecasts] = await Promise.all([
         productionService.getOrdersByStatus('pending'),
         productionService.getOrdersByStatus('processing'),
+        salesService.getOrdersByStatus('approved').catch(() => []),
+        salesService.getOrdersByStatus('partially_delivered').catch(() => []),
+        forecastService.listActive().catch(() => []),
       ]);
       const openOrders = [...pendingOrders, ...processingOrders];
+      const confirmedSales = [...approvedSales, ...partialSales];
+
+      const resolveBom = async (productId: string): Promise<Bom | null> => {
+        if (productionService.getEffectiveBom) {
+          return productionService.getEffectiveBom(productId, plantId ?? null, asOfDate);
+        }
+        const boms = await productionService.getBomsByProduct(productId);
+        return boms.find((b) => b.status === 'active') ?? boms[0] ?? null;
+      };
 
       // 3. Explode BOMs — aggregate component demand
       const componentDemandMap = new Map<string, ComponentDemand>();
 
-      for (const order of openOrders) {
-        const boms = await productionService.getBomsByProduct(order.productId);
-        const activeBom = boms.find((b) => b.status === 'active') ?? boms[0];
-        if (!activeBom) continue;
-
-        for (const bomItem of activeBom.items) {
-          const wasteMultiplier = 1 + (bomItem.wastePercentage ?? 0) / 100;
-          const grossReq = order.quantity * bomItem.quantity * wasteMultiplier;
+      const explode = (
+        finishedProductId: string,
+        finishedQty: number,
+        source: { productionOrderId: string; orderNumber: string; demandSource: DemandSource },
+        bom: Bom,
+      ) => {
+        for (const bomItem of bom.items) {
+          const wasteMultiplier = 1 + ((bomItem.wastePercentage ?? 0) / 100);
+          const grossReq = finishedQty * bomItem.quantity * wasteMultiplier;
 
           const existing = componentDemandMap.get(bomItem.productId);
           if (existing) {
             existing.grossRequirement += grossReq;
             existing.sourceOrders.push({
-              productionOrderId: order.id,
-              orderNumber: order.orderNumber,
-              bomId: activeBom.id,
-              quantity: order.quantity,
+              productionOrderId: source.productionOrderId,
+              orderNumber: source.orderNumber,
+              bomId: bom.id,
+              quantity: finishedQty,
+              demandSource: source.demandSource,
             });
           } else {
             componentDemandMap.set(bomItem.productId, {
@@ -123,15 +156,48 @@ export class MrpService {
               grossRequirement: grossReq,
               sourceOrders: [
                 {
-                  productionOrderId: order.id,
-                  orderNumber: order.orderNumber,
-                  bomId: activeBom.id,
-                  quantity: order.quantity,
+                  productionOrderId: source.productionOrderId,
+                  orderNumber: source.orderNumber,
+                  bomId: bom.id,
+                  quantity: finishedQty,
+                  demandSource: source.demandSource,
                 },
               ],
             });
           }
         }
+      };
+
+      for (const order of openOrders) {
+        const bom = await resolveBom(order.productId);
+        if (!bom) continue;
+        explode(order.productId, order.quantity, {
+          productionOrderId: order.id,
+          orderNumber: order.orderNumber,
+          demandSource: 'production_order',
+        }, bom);
+      }
+
+      for (const so of confirmedSales) {
+        for (const line of so.items ?? []) {
+          const bom = await resolveBom(line.productId);
+          if (!bom) continue;
+          explode(line.productId, line.quantity, {
+            productionOrderId: so.id,
+            orderNumber: so.soNumber,
+            demandSource: 'sales_order',
+          }, bom);
+        }
+      }
+
+      for (const forecast of forecasts as DemandForecast[]) {
+        const bom = await resolveBom(forecast.productId);
+        if (!bom) continue;
+        explode(forecast.productId, forecast.quantity, {
+          productionOrderId: forecast.id,
+          orderNumber: `FCST-${forecast.id.slice(0, 8)}`,
+          demandSource: 'forecast',
+        }, bom);
       }
 
       // 4. Get current stock for all components
@@ -165,7 +231,10 @@ export class MrpService {
 
       for (const [productId, demand] of componentDemandMap) {
         const stock = stockMap.get(productId) ?? { availableStock: 0, reservedStock: 0 };
-        const netReq = Math.max(0, demand.grossRequirement - stock.availableStock + stock.reservedStock);
+        // availableStock already excludes reserved/quarantined/blocked units
+        // (stock-level invariant), so netting adds nothing back.
+        const netReq = Math.max(0, demand.grossRequirement - stock.availableStock);
+        const demandSources = [...new Set(demand.sourceOrders.map((s) => s.demandSource))];
         const suggestedQty = Math.ceil(netReq * SAFETY_STOCK_BUFFER);
         const shortageCost = netReq * demand.unitCost;
 
@@ -199,6 +268,7 @@ export class MrpService {
           orderDueDate,
           orderReleaseDate,
           disposition: netReq > 0 ? 'planned' : 'fulfilled',
+          demandSources,
           createdAt: Timestamp.now(),
           updatedAt: Timestamp.now(),
           createdBy: '',
@@ -239,6 +309,7 @@ export class MrpService {
               suggestedOrderDate: orderReleaseDate,
               status: 'pending',
               sourceOrderIds: demand.sourceOrders.map((s) => s.productionOrderId),
+              demandSources: [...new Set(demand.sourceOrders.map((s) => s.demandSource))],
               createdAt: Timestamp.now(),
               updatedAt: Timestamp.now(),
               createdBy: '',
@@ -269,6 +340,8 @@ export class MrpService {
             completedAt: Timestamp.now(),
             status: 'completed',
             productionOrdersProcessed: openOrders.length,
+            salesOrdersProcessed: confirmedSales.length,
+            forecastsProcessed: forecasts.length,
             componentsAnalyzed: componentDemandMap.size,
             plannedOrdersGenerated: plannedOrderMap.size,
             shortagesFound,
@@ -291,6 +364,8 @@ export class MrpService {
           metadata: {
             runNumber,
             productionOrdersProcessed: openOrders.length,
+            salesOrdersProcessed: confirmedSales.length,
+            forecastsProcessed: forecasts.length,
             componentsAnalyzed: componentDemandMap.size,
             plannedOrdersGenerated: plannedOrderMap.size,
             shortagesFound,

@@ -17,6 +17,10 @@ export interface MrpRun extends Timestamps {
   status: 'running' | 'completed' | 'failed';
   /** Number of production orders processed */
   productionOrdersProcessed: number;
+  /** Number of confirmed sales orders feeding demand */
+  salesOrdersProcessed: number;
+  /** Number of active forecasts feeding demand */
+  forecastsProcessed: number;
   /** Number of unique components analyzed */
   componentsAnalyzed: number;
   /** Number of planned purchase orders generated */
@@ -64,7 +68,11 @@ export interface MrpResult extends Timestamps {
   availableStock: number;
   /** Stock already reserved for other orders */
   reservedStock: number;
-  /** Net requirement = max(0, grossRequirement - availableStock + reservedStock) */
+  /**
+   * Net requirement = max(0, grossRequirement - availableStock).
+   * `availableStock` already excludes reserved/quarantined/blocked units
+   * (stock-level invariant), so reserved must NOT be added back.
+   */
   netRequirement: number;
   /** Unit of measure */
   unit: string;
@@ -82,6 +90,8 @@ export interface MrpResult extends Timestamps {
   orderReleaseDate?: Timestamp;
   /** 'planned' | 'ordered' | 'fulfilled' | 'ignored' */
   disposition: 'planned' | 'ordered' | 'fulfilled' | 'ignored';
+  /** Distinct demand sources behind this component (production_order | sales_order | forecast) */
+  demandSources: Array<'production_order' | 'sales_order' | 'forecast'>;
   /** Notes or special instructions */
   notes?: string;
 }
@@ -128,11 +138,39 @@ export interface MrpPlannedOrder extends Timestamps {
   prNumber?: string;
   /** Which production orders contributed to this planned order */
   sourceOrderIds: string[];
+  /** Distinct demand sources behind this planned order */
+  demandSources: Array<'production_order' | 'sales_order' | 'forecast'>;
   /** Notes */
   notes?: string;
 }
 
 export type MrpRunCreate = Omit<MrpRun, 'id' | 'runNumber' | 'startedAt' | 'completedAt' | 'status' | 'productionOrdersProcessed' | 'componentsAnalyzed' | 'plannedOrdersGenerated' | 'shortagesFound' | 'lowStockItems' | 'errorMessage' | 'summary' | 'createdAt' | 'updatedAt' | 'createdBy'>;
+
+/** Configured forecast demand: finished-good quantities needed by date. */
+export interface DemandForecast extends Timestamps {
+  id: string;
+  productId: string;
+  productCode?: string;
+  productName?: string;
+  quantity: number;
+  unit?: string;
+  unitCost?: number;
+  requiredByDate?: Timestamp;
+  notes?: string;
+  isActive: boolean;
+  createdBy: string;
+}
+
+export interface DemandForecastCreate {
+  productId: string;
+  productCode?: string;
+  productName?: string;
+  quantity: number;
+  unit?: string;
+  unitCost?: number;
+  requiredByDate?: Date;
+  notes?: string;
+}
 
 export type MrpResultUpdate = Partial<Pick<MrpResult, 'disposition' | 'notes'>>;
 

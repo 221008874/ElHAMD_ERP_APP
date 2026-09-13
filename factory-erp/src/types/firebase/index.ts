@@ -25,7 +25,7 @@ export type { BomRevision, BomRevisionCreate, BomRevisionListParams } from './bo
 export type { WorkCenter, WorkCenterCreate, WorkCenterUpdate, WorkCenterListParams, WorkCenterStatus } from './work_centers';
 export type { ProductionRouting, ProductionRoutingCreate, ProductionRoutingUpdate, ProductionRoutingListParams, RoutingStep } from './production_routings';
 export type { ProductionStage, ProductionStageCreate, ProductionStageUpdate, ProductionStageListParams, StageStatus } from './production_stages';
-export type { MrpRun, MrpRunCreate, MrpResult, MrpResultUpdate, MrpPlannedOrder, MrpPlannedOrderUpdate, MrpRunSummary } from './mrp';
+export type { MrpRun, MrpRunCreate, MrpResult, MrpResultUpdate, MrpPlannedOrder, MrpPlannedOrderUpdate, MrpRunSummary, DemandForecast, DemandForecastCreate } from './mrp';
 export type { QualityInspection, QualityInspectionCreate, QualityInspectionUpdate, QualityInspectionListParams, InspectionCheck, InspectionType, InspectionResult } from './quality_inspections';
 export type { Ncr, NcrCreate, NcrUpdate, NcrListParams, NcrSeverity, NcrSource } from './ncr';
 export type { Capa, CapaCreate, CapaUpdate, CapaListParams, CapaAction, CapaType, CapaStatus } from './capa';
