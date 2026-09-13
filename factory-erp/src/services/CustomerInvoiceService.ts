@@ -1,5 +1,7 @@
 import { where, Timestamp, doc, getDoc, type QueryConstraint } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
+import { BaseService } from './BaseService';
+import { AuditService } from './AuditService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessBatch } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
@@ -14,6 +16,8 @@ import type {
 } from '../types/firebase/customer_invoices';
 import type { DunningNotice, DunningNoticeCreate, DunningChannel } from '../types/firebase/dunning_notices';
 import type { Customer } from '../types/firebase/customers';
+import type { SalesOrder } from '../types/firebase/sales_orders';
+import type { Delivery } from '../types/firebase/deliveries';
 import { db } from '../lib/firebase';
 import { Permissions } from '../constants/permissions';
 
@@ -261,12 +265,23 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
   }
 
   /** Post a draft invoice: links to existing delivery journal entry. */
-  async postInvoice(id: string, userId: string, userEmail: string): Promise<CustomerInvoice> {
+  async postInvoice(
+    id: string,
+    userId: string,
+    userEmail: string,
+    opts: { creditOverrideReason?: string } = {},
+  ): Promise<CustomerInvoice> {
     const invoice = await this.getById(id);
     if (!invoice) throw new Error('Invoice not found');
     if (invoice.status !== 'draft') throw new Error('Only draft invoices can be posted');
 
     await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
+
+    // Credit-limit gate: posting recognizes the AR balance.
+    const creditOverrideReason = opts.creditOverrideReason?.trim() || undefined;
+    await this.assertWithinCreditLimit(invoice.customerId, invoice.balance, {
+      overrideReason: creditOverrideReason,
+    });
 
     // Find the linked delivery's journal entry
     let postedEntryId = invoice.postedEntryId;
@@ -283,6 +298,21 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
       postedEntryId,
       updatedAt: Timestamp.now(),
     }, userId, userEmail);
+
+    if (creditOverrideReason) {
+      await AuditService.log({
+        action: 'CREDIT_OVERRIDE',
+        resource: COLLECTIONS.CUSTOMER_INVOICES,
+        resourceId: id,
+        userId,
+        userEmail,
+        details: {
+          invoiceNumber: invoice.invoiceNumber,
+          reason: creditOverrideReason,
+          invoiceBalance: invoice.balance,
+        },
+      });
+    }
 
     const updatedInvoice = await this.getById(id);
     if (!updatedInvoice) throw new Error('Invoice not found after update');
@@ -510,6 +540,77 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
       orderByField: 'sentAt',
       orderDirection: 'desc',
     });
+  }
+
+  /**
+   * Credit exposure = open AR (posted/partially_paid balances) + open sales
+   * order remainders (approved/partially_delivered, undelivered value).
+   * Paid/cancelled/draft invoices and completed/cancelled orders never count.
+   * Customers without a numeric creditLimit are unlimited (limit: null).
+   */
+  async getCustomerExposure(customerId: string, opts: { excludeOrderId?: string } = {}): Promise<{
+    limit: number | null;
+    arOpen: number;
+    ordersOpen: number;
+    total: number;
+  }> {
+    const customers = new BaseService<Customer>(COLLECTIONS.CUSTOMERS);
+    const customer = await customers.getById(customerId);
+    const limit = typeof customer?.creditLimit === 'number' ? customer.creditLimit : null;
+
+    const invoices = await this.query({ constraints: [where('customerId', '==', customerId)] });
+    let arOpen = 0;
+    for (const inv of invoices) {
+      if ((inv.status === 'posted' || inv.status === 'partially_paid') && inv.balance > 0.005) {
+        arOpen += inv.balance;
+      }
+    }
+
+    const salesOrders = new BaseService<SalesOrder>(COLLECTIONS.SALES_ORDERS);
+    const orders = await salesOrders.query({ constraints: [where('customerId', '==', customerId)] });
+    const deliveries = new BaseService<Delivery>(COLLECTIONS.DELIVERIES);
+    let ordersOpen = 0;
+    for (const order of orders) {
+      if (order.id === opts.excludeOrderId) continue;
+      if (order.status !== 'approved' && order.status !== 'partially_delivered') continue;
+      const delivered = await deliveries.query({
+        constraints: [where('salesOrderId', '==', order.id), where('status', '==', 'completed')],
+      });
+      const deliveredByProduct = new Map<string, number>();
+      for (const d of delivered) {
+        for (const item of d.items ?? []) {
+          deliveredByProduct.set(item.productId, (deliveredByProduct.get(item.productId) ?? 0) + item.quantity);
+        }
+      }
+      for (const line of order.items ?? []) {
+        const remaining = Math.max(0, line.quantity - (deliveredByProduct.get(line.productId) ?? 0));
+        ordersOpen += remaining * line.unitPrice;
+      }
+    }
+
+    const round = (v: number) => Math.round(v * 100) / 100;
+    arOpen = round(arOpen);
+    ordersOpen = round(ordersOpen);
+    return { limit, arOpen, ordersOpen, total: round(arOpen + ordersOpen) };
+  }
+
+  /**
+   * Throw when `additional` exposure would breach the customer's credit
+   * limit (equality allowed). An explicit `overrideReason` bypasses the
+   * block — the caller must audit it.
+   */
+  async assertWithinCreditLimit(
+    customerId: string,
+    additional: number,
+    opts: { excludeOrderId?: string; overrideReason?: string } = {},
+  ): Promise<{ limit: number | null; arOpen: number; ordersOpen: number; total: number }> {
+    const exposure = await this.getCustomerExposure(customerId, opts);
+    if (exposure.limit == null) return exposure;
+    if (exposure.total + additional <= exposure.limit + 0.005) return exposure;
+    if (opts.overrideReason?.trim()) return exposure;
+    throw new Error(
+      `Credit limit exceeded for customer: exposure ${exposure.total} + ${additional} exceeds limit ${exposure.limit} (AR open ${exposure.arOpen}, orders open ${exposure.ordersOpen})`,
+    );
   }
 
   /** Get customer statement (all invoices with balance > 0). */

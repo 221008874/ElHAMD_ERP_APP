@@ -12,6 +12,7 @@ import { fiscalPeriodService } from './FiscalPeriodService';
 import { qualityService } from './QualityService';
 import { ProductsService } from './ProductsService';
 import { AccountingPostingError } from '../types/errors';
+import { customerInvoiceService } from './CustomerInvoiceService';
 import { COLLECTIONS } from '../constants/collections';
 import { Permissions } from '../constants/permissions';
 import type { Customer } from '../types/firebase/customers';
@@ -296,13 +297,20 @@ export class SalesService {
     });
   }
 
-  async confirmSalesOrder(id: string): Promise<void> {
+  async confirmSalesOrder(id: string, opts: { creditOverrideReason?: string } = {}): Promise<void> {
     await AuthorizationService.requirePermission(Permissions.SALES_APPROVE);
 
     const order = await this.salesOrders.getById(id);
     if (!order) throw new Error('Sales order not found');
     if (order.status !== 'pending') throw new Error('Only pending sales orders can be confirmed');
     if (!order.warehouseId) throw new Error('Sales order must have a warehouse to reserve stock');
+
+    // Credit-limit gate: confirming reserves stock and commits exposure.
+    const creditOverrideReason = opts.creditOverrideReason?.trim() || undefined;
+    await customerInvoiceService.assertWithinCreditLimit(order.customerId, order.total, {
+      excludeOrderId: id,
+      overrideReason: creditOverrideReason,
+    });
 
     const preFetched = await Promise.all(
       order.items.map(async (item) => {
@@ -348,6 +356,13 @@ export class SalesService {
         }
 
         ctx.update(ref, { status: 'approved', approvedBy: ctx.userId, updatedAt: serverTimestamp() });
+        if (creditOverrideReason) {
+          ctx.addAuditEntry('CREDIT_OVERRIDE', COLLECTIONS.SALES_ORDERS, id, {
+            soNumber: order.soNumber,
+            reason: creditOverrideReason,
+            orderTotal: order.total,
+          });
+        }
       },
       audit: {
         action: 'CONFIRMED',
@@ -359,6 +374,7 @@ export class SalesService {
           newStatus: 'approved',
           warehouseId: order.warehouseId,
           items: order.items,
+          creditOverrideReason: creditOverrideReason ?? null,
         },
       },
     });

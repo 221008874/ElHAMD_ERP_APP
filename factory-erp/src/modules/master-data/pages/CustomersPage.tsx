@@ -1,6 +1,8 @@
 ﻿import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useForm } from 'react-hook-form';
+import { useQuery } from '@tanstack/react-query';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { customerInvoiceService } from '../../../services/CustomerInvoiceService';
 import {
   useReactTable,
   getCoreRowModel,
@@ -47,6 +49,12 @@ export default function CustomersPage() {
   });
 
   const { data: detailsCustomer } = useCustomer(detailsId);
+  const { data: exposure } = useQuery({
+    queryKey: ['customerExposure', detailsId],
+    queryFn: () => customerInvoiceService.getCustomerExposure(detailsId!),
+    enabled: !!detailsId,
+    staleTime: 30_000,
+  });
 
   const createMutation = useCreateCustomer();
   const updateMutation = useUpdateCustomer();
@@ -182,6 +190,12 @@ export default function CustomersPage() {
     { label: 'العنوان', value: formatAddress(detailsCustomer.address) },
     { label: 'الرقم الضريبي', value: detailsCustomer.taxId ?? '-' },
     { label: 'حد الائتمان', value: detailsCustomer.creditLimit ? fmtCurrency(detailsCustomer.creditLimit) : '-' },
+    {
+      label: 'التعرض الائتماني',
+      value: exposure
+        ? `${fmtCurrency(exposure.total)} (ذمم ${fmtCurrency(exposure.arOpen)} + طلبات ${fmtCurrency(exposure.ordersOpen)})${exposure.limit != null && exposure.total > exposure.limit ? ' — متجاوز للحد!' : ''}`
+        : '...',
+    },
     { label: 'شروط الدفع', value: detailsCustomer.paymentTerms ?? '-' },
     { label: 'الحالة', value: <StatusBadge status={detailsCustomer.isActive ? 'active' : 'inactive'} /> },
   ] : [];

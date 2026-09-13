@@ -1,0 +1,219 @@
+import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { COLLECTIONS } from '../../constants/collections';
+
+const mockStore = vi.hoisted(() => ({
+  data: {} as Record<string, Record<string, Record<string, unknown>>>,
+  docCounter: 0,
+}));
+
+const mockTimestamp = new Date('2026-06-21T00:00:00Z');
+
+const mockAuthCtx = vi.hoisted(() => ({
+  userId: 'user-1',
+  userEmail: 'user@test.com',
+  roleId: 'admin',
+  permissions: ['sales:write', 'sales:approve', 'inventory:write', 'accounting:write'] as any,
+}));
+
+vi.mock('../AuthorizationService', () => ({
+  AuthorizationService: {
+    requirePermission: vi.fn().mockResolvedValue(mockAuthCtx),
+    requireAllPermissions: vi.fn().mockResolvedValue(mockAuthCtx),
+    resolveAuthContext: vi.fn().mockResolvedValue(mockAuthCtx),
+  },
+}));
+
+vi.mock('firebase/firestore', () => {
+  function genId() { mockStore.docCounter++; return `mock-${mockStore.docCounter}`; }
+  function matches(v: Record<string, unknown>, cs: { field: string; op: string; value: unknown }[]) {
+    for (const c of cs) {
+      if (c.op === '==') { if (v[c.field] !== c.value) return false; }
+      else if (c.op === 'in') { if (!(c.value as unknown[]).includes(v[c.field])) return false; }
+    }
+    return true;
+  }
+  return {
+    collection: (_db: unknown, name: string) => { if (!mockStore.data[name]) mockStore.data[name] = {}; return { id: name, col: name, collectionName: name }; },
+    doc: vi.fn((first: unknown, second?: string, third?: string) => {
+      if (second === undefined) { const ref = first as { collectionName?: string; id: string }; return { col: ref.collectionName ?? ref.id, id: genId() }; }
+      if (third === undefined) return { col: second }; return { col: second, id: third };
+    }),
+    getDoc: vi.fn(async (ref: { col: string; id: string }) => {
+      const d = mockStore.data[ref.col]?.[ref.id]; if (!d) return { id: ref.id, exists: () => false, data: () => undefined };
+      return { id: ref.id, exists: () => true, data: () => ({ ...d }) };
+    }),
+    getDocs: vi.fn(async (q: unknown) => {
+      const qObj = q as Record<string, unknown>; const colName = (qObj.col as string) || (qObj.collectionName as string);
+      const cs = (qObj.constraints as { field: string; op: string; value: unknown }[]) ?? [];
+      const colData = mockStore.data[colName]; if (!colData) return { docs: [], size: 0, forEach: () => {} };
+      let entries = Object.entries(colData); if (cs.length) entries = entries.filter(([, d]) => matches(d as Record<string, unknown>, cs));
+      const docs = entries.map(([id, d]) => ({ id, data: () => { const { id: _id, ...rest } = d; return rest; } }));
+      return { docs, size: docs.length, forEach: (fn: (d: unknown) => void) => docs.forEach(fn) };
+    }),
+    addDoc: vi.fn(async (colRef: { id: string }, data: Record<string, unknown>) => {
+      const id = genId(); if (!mockStore.data[colRef.id]) mockStore.data[colRef.id] = {};
+      mockStore.data[colRef.id]![id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
+      return { id, col: colRef.id };
+    }),
+    updateDoc: vi.fn(async (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+      if (mockStore.data[ref.col]?.[ref.id]) {
+        mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp };
+      }
+    }),
+    deleteDoc: vi.fn(async () => {}), setDoc: vi.fn(async () => {}),
+    query: vi.fn((colRef: { id: string }, ...cs: unknown[]) => {
+      const parsed: { field: string; op: string; value: unknown }[] = [];
+      for (const c of cs) if (c && typeof c === 'object' && 'field' in (c as object) && 'op' in (c as object)) parsed.push(c as { field: string; op: string; value: unknown });
+      return { col: colRef.id, collectionName: colRef.id, constraints: parsed };
+    }),
+    where: vi.fn((f: string, o: string, v: unknown) => ({ field: f, op: o, value: v })),
+    orderBy: vi.fn(() => ({})), limit: vi.fn(() => ({})), startAfter: vi.fn(() => ({})),
+    serverTimestamp: vi.fn(() => mockTimestamp),
+    Timestamp: { now: vi.fn(() => mockTimestamp), fromDate: vi.fn((d: Date) => ({ toDate: () => d, valueOf: () => d.getTime() })) },
+    runTransaction: vi.fn(async (_db: unknown, cb: (txn: any) => Promise<unknown>) => {
+      const txn = {
+        get: async (ref: { col: string; id: string }) => { const d = mockStore.data[ref.col]?.[ref.id]; if (!d) return { id: ref.id, exists: () => false, data: () => undefined }; return { id: ref.id, exists: () => true, data: () => ({ ...d }) }; },
+        set: (ref: { col: string; id: string }, data: Record<string, unknown>) => { if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {}; mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp }; },
+        update: (ref: { col: string; id: string }, data: Record<string, unknown>) => { if (mockStore.data[ref.col]?.[ref.id]) { mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp }; } },
+        delete: (ref: { col: string; id: string }) => { delete mockStore.data[ref.col]?.[ref.id]; },
+      }; return cb(txn);
+    }),
+    writeBatch: vi.fn(() => {
+      const ops: (() => void)[] = []; return {
+        set: (ref: { col: string; id: string }, data: Record<string, unknown>) => { ops.push(() => { if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {}; mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp }; }); },
+        update: (ref: { col: string; id: string }, data: Record<string, unknown>) => { ops.push(() => { if (mockStore.data[ref.col]?.[ref.id]) { mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp }; } }); },
+        delete: (ref: { col: string; id: string }) => { ops.push(() => { delete mockStore.data[ref.col]?.[ref.id]; }); },
+        commit: async () => { ops.forEach((op) => op()); },
+      };
+    }),
+  };
+});
+
+vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
+
+const { SalesService } = await import('../SalesService');
+const { customerInvoiceService } = await import('../CustomerInvoiceService');
+
+function seedCustomer(limit?: number) {
+  mockStore.data[COLLECTIONS.CUSTOMERS] = {
+    'cust-1': {
+      id: 'cust-1', name: 'Customer A', code: 'CUST-1',
+      ...(limit === undefined ? {} : { creditLimit: limit }),
+      createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    },
+  };
+}
+
+function seedOrder(id: string, status: string, total = 1000) {
+  if (!mockStore.data[COLLECTIONS.SALES_ORDERS]) mockStore.data[COLLECTIONS.SALES_ORDERS] = {};
+  mockStore.data[COLLECTIONS.SALES_ORDERS]![id] = {
+    id, soNumber: `SO-${id}`, customerId: 'cust-1', status,
+    items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', quantity: 10, unit: 'pcs', unitPrice: total / 10, totalPrice: total }],
+    subtotal: total, tax: 0, total, orderedBy: 'u', warehouseId: 'wh-1',
+    createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
+  if (!mockStore.data[COLLECTIONS.STOCK_LEVELS]) mockStore.data[COLLECTIONS.STOCK_LEVELS] = {};
+  mockStore.data[COLLECTIONS.STOCK_LEVELS]![`sl-${id}`] = {
+    id: `sl-${id}`, productId: 'prod-1', warehouseId: 'wh-1',
+    quantity: 100, reservedQuantity: 0, availableQuantity: 100,
+    quarantinedQuantity: 0, blockedQuantity: 0, minimumStockLevel: 0,
+    createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
+}
+
+function seedInvoice(id: string, status: string, balance: number, paid: number, total = 1000) {
+  if (!mockStore.data[COLLECTIONS.CUSTOMER_INVOICES]) mockStore.data[COLLECTIONS.CUSTOMER_INVOICES] = {};
+  mockStore.data[COLLECTIONS.CUSTOMER_INVOICES]![id] = {
+    id, invoiceNumber: `CIN-${id}`, customerId: 'cust-1', customerName: 'Customer A',
+    status, total, paidAmount: paid, balance, currency: 'SAR',
+    invoiceDate: mockTimestamp, dueDate: mockTimestamp,
+    lines: [], subtotal: total, discountTotal: 0, taxTotal: 0,
+    createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
+}
+
+function audits(): Record<string, unknown>[] {
+  return Object.values(mockStore.data[COLLECTIONS.AUDIT_LOGS] ?? {});
+}
+
+describe('customer credit-limit enforcement', () => {
+  let sales: SalesService;
+  beforeEach(() => {
+    mockStore.data = {};
+    mockStore.docCounter = 0;
+    vi.clearAllMocks();
+    sales = new SalesService();
+  });
+
+  it('confirms below the limit and exactly at the limit', async () => {
+    seedCustomer(5000);
+    seedOrder('so-1', 'pending', 1000);
+    await sales.confirmSalesOrder('so-1');
+    expect((await sales.salesOrders.getById('so-1'))!.status).toBe('approved');
+
+    // so-1 (1000 undelivered) still counts: limit 2000, new order 1000 → exactly at limit
+    seedCustomer(2000);
+    seedOrder('so-2', 'pending', 1000);
+    await sales.confirmSalesOrder('so-2');
+    expect((await sales.salesOrders.getById('so-2'))!.status).toBe('approved');
+  });
+
+  it('blocks over-limit confirmation with exposure numbers', async () => {
+    seedCustomer(500);
+    seedOrder('so-1', 'pending', 1000);
+    await expect(sales.confirmSalesOrder('so-1')).rejects.toThrow(/Credit limit exceeded.*exposure 0 \+ 1000 exceeds limit 500/);
+    expect((await sales.salesOrders.getById('so-1'))!.status).toBe('pending');
+  });
+
+  it('allows an explicit audited override', async () => {
+    seedCustomer(500);
+    seedOrder('so-1', 'pending', 1000);
+    await sales.confirmSalesOrder('so-1', { creditOverrideReason: 'Key account, CFO approved' });
+    expect((await sales.salesOrders.getById('so-1'))!.status).toBe('approved');
+    expect(audits().some((a) => a.action === 'CREDIT_OVERRIDE')).toBe(true);
+  });
+
+  it('counts open AR but ignores paid invoices and customers without limits', async () => {
+    seedCustomer(1000);
+    seedInvoice('paid-1', 'paid', 0, 900, 900);
+    seedOrder('so-1', 'pending', 1000);
+    await sales.confirmSalesOrder('so-1'); // 900 paid invoice does not count
+    expect((await sales.salesOrders.getById('so-1'))!.status).toBe('approved');
+
+    seedInvoice('open-1', 'partially_paid', 100, 900, 1000);
+    seedOrder('so-2', 'pending', 1000); // 100 AR + 1000 order > 1000 limit
+    await expect(sales.confirmSalesOrder('so-2')).rejects.toThrow(/AR open 100/);
+
+    seedCustomer(undefined);
+    seedOrder('so-3', 'pending', 99999);
+    await sales.confirmSalesOrder('so-3'); // no limit → unlimited
+    expect((await sales.salesOrders.getById('so-3'))!.status).toBe('approved');
+  });
+
+  it('counts undelivered remainders of open orders, not full totals', async () => {
+    seedCustomer(1000);
+    // Approved order of 1000 with 6/10 delivered → remainder 600
+    seedOrder('so-open', 'approved', 1000);
+    if (!mockStore.data[COLLECTIONS.DELIVERIES]) mockStore.data[COLLECTIONS.DELIVERIES] = {};
+    mockStore.data[COLLECTIONS.DELIVERIES]!['del-1'] = {
+      id: 'del-1', deliveryNumber: 'DLV-1', salesOrderId: 'so-open', customerId: 'cust-1',
+      status: 'completed',
+      items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', quantity: 6, unit: 'pcs', unitPrice: 100, totalPrice: 600 }],
+      deliveredBy: 'u', warehouseId: 'wh-1', createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    };
+    // 400 remainder + 700 new order = 1100 > 1000 → blocked
+    seedOrder('so-new', 'pending', 700);
+    await expect(sales.confirmSalesOrder('so-new')).rejects.toThrow(/orders open 400/);
+  });
+
+  it('blocks invoice posting over the limit, with override path', async () => {
+    seedCustomer(500);
+    seedInvoice('draft-1', 'draft', 600, 0, 600);
+    await expect(customerInvoiceService.postInvoice('draft-1', 'u', 'u@e')).rejects.toThrow(/Credit limit exceeded/);
+    expect((await customerInvoiceService.getById('draft-1'))!.status).toBe('draft');
+
+    await customerInvoiceService.postInvoice('draft-1', 'u', 'u@e', { creditOverrideReason: 'Disputed, finance approved' });
+    expect((await customerInvoiceService.getById('draft-1'))!.status).toBe('posted');
+    expect(audits().some((a) => a.action === 'CREDIT_OVERRIDE')).toBe(true);
+  });
+});
