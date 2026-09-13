@@ -10,7 +10,6 @@ import { accountingSettingsService, accountingService } from './AccountingServic
 import { accountBalanceService } from './AccountBalanceService';
 import { fiscalPeriodService } from './FiscalPeriodService';
 import { qualityService } from './QualityService';
-import { settingsService } from './SettingsService';
 import { AccountingPostingError } from '../types/errors';
 import type { Supplier } from '../types/firebase/suppliers';
 import type { Product } from '../types/firebase/products';
@@ -823,8 +822,7 @@ export class ProcurementService {
     }));
     const accountIds = [...new Set(supplierLines.map((l) => l.accountId))];
     const accounts = await Promise.all(accountIds.map((aId) => accountingService.getById(aId)));
-    const generalSettings = await settingsService.getGeneralSettings();
-    const allowNegativeStock = generalSettings?.allowNegativeStock ?? false;
+    const allowNegativeStock = await InventoryTransactionService.resolveNegativeStockAllowed(gr.warehouseId);
 
     await runBusinessTransaction({
       operation: async (ctx) => {
@@ -1197,8 +1195,7 @@ export class ProcurementService {
     const returnLines: JournalLine[] = resolved.lines.map((l, idx) => ({ ...l, id: `line-${idx + 1}` }));
     const accountIds = [...new Set(returnLines.map((l) => l.accountId))];
     const accounts = await Promise.all(accountIds.map((aId) => accountingService.getById(aId)));
-    const generalSettings = await settingsService.getGeneralSettings();
-    const allowNegativeStock = generalSettings?.allowNegativeStock ?? false;
+    const allowNegativeStock = await InventoryTransactionService.resolveNegativeStockAllowed(ret.warehouseId);
 
     await runBusinessTransaction({
       operation: async (ctx) => {

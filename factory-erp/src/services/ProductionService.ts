@@ -12,7 +12,6 @@ import { overheadAllocationService } from './OverheadAllocationService';
 import { productionVarianceService } from './ProductionVarianceService';
 import { productionStageService } from './ProductionStageService';
 import { routingService } from './RoutingService';
-import { settingsService } from './SettingsService';
 import { COLLECTIONS } from '../constants/collections';
 import type { Bom, BomCreate } from '../types/firebase/boms';
 import type { ProductionOrder, ProductionOrderCreate } from '../types/firebase/production_orders';
@@ -294,8 +293,7 @@ export class ProductionService {
            throw new Error('Only processing orders can be completed');
          }
 
-         const settings = await settingsService.getGeneralSettings();
-         const allowNegativeStock = settings?.allowNegativeStock ?? false;
+          const allowNegativeStock = await InventoryTransactionService.resolveNegativeStockAllowed(warehouseId);
 
          const reads = await Promise.all(
            preFetchedLevels.map(async (item) => ({

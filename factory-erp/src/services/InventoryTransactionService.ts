@@ -4,11 +4,27 @@ import { COLLECTIONS } from '../constants/collections';
 import { db } from '../lib/firebase';
 import type { TransactionContext, BatchContext } from './TransactionContext';
 import type { StockLevel } from '../types/firebase/stock_levels';
+import type { Warehouse } from '../types/firebase/warehouses';
 import type { InventoryMovementType } from '../types/firebase/common';
 import { settingsService } from './SettingsService';
 
 export class InventoryTransactionService {
   private static stockLevels = new BaseService<StockLevel>(COLLECTIONS.STOCK_LEVELS);
+  private static warehouses = new BaseService<Warehouse>(COLLECTIONS.WAREHOUSES);
+
+  /**
+   * Negative-stock policy: per-warehouse override wins, otherwise the global
+   * `GeneralSettings.allowNegativeStock` (default false). Configuration read
+   * (non-transactional), matching the previous settings-only behavior.
+   */
+  static async resolveNegativeStockAllowed(warehouseId?: string | null): Promise<boolean> {
+    if (warehouseId) {
+      const warehouse = await this.warehouses.getById(warehouseId).catch(() => null);
+      if (warehouse?.allowNegativeStock !== undefined) return warehouse.allowNegativeStock;
+    }
+    const settings = await settingsService.getGeneralSettings();
+    return settings?.allowNegativeStock ?? false;
+  }
 
   /** Availability invariant: available = on-hand − reserved − quarantined − blocked. Missing fields read as 0 (legacy docs). */
   static num(value: unknown): number {
@@ -52,9 +68,8 @@ export class InventoryTransactionService {
     const snap = await ctx.get(ref);
     const data = snap.data();
 
-    // Fetch setting for negative stock allowance (default false)
-    const settings = await settingsService.getGeneralSettings();
-    const allowNegativeStock = settings?.allowNegativeStock ?? false;
+    // Warehouse override first, then global setting (default false)
+    const allowNegativeStock = await this.resolveNegativeStockAllowed(warehouseId);
 
     if (!data) {
       ctx.set(ref, {

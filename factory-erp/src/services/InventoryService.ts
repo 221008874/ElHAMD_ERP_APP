@@ -17,7 +17,6 @@ import type { SerialNumber, SerialNumberCreate } from '../types/firebase/serial_
 import type { InventoryMovementType, TransferStatus } from '../types/firebase/common';
 import { lotService } from './LotService';
 import { serialNumberService } from './SerialNumberService';
-import { settingsService } from './SettingsService';
 
 export interface InventorySummary {
   totalProducts: number;
@@ -354,8 +353,9 @@ export class InventoryService {
         // transaction). ensureAndUpdateStock reads the dst level internally,
         // so dst snapshots are pre-read here instead of letting it read
         // after the src update below.
-        const settings = await settingsService.getGeneralSettings();
-        const allowNegativeStock = settings?.allowNegativeStock ?? false;
+        // NOTE: settingsService read here is non-transactional config (same as
+        // before); the destination-warehouse override resolves the same way.
+        const allowNegativeStock = await InventoryTransactionService.resolveNegativeStockAllowed(transfer.destinationWarehouseId);
         const reads = await Promise.all(
           preFetched.map(async (item) => {
             const srcSnap = await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.srcLevelId));

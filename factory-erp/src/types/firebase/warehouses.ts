@@ -7,6 +7,12 @@ export interface Warehouse extends Timestamps {
   address: Address;
   isActive: boolean;
   notes?: string;
+  /**
+   * Per-warehouse negative-stock override. When set, it wins over the global
+   * `GeneralSettings.allowNegativeStock` for every warehouse-scoped stock
+   * write. Undefined = inherit global.
+   */
+  allowNegativeStock?: boolean;
 }
 
 export interface WarehouseCreate {
@@ -14,6 +20,7 @@ export interface WarehouseCreate {
   name: string;
   address: Address;
   notes?: string;
+  allowNegativeStock?: boolean;
 }
 
 export interface WarehouseUpdate {
@@ -21,4 +28,5 @@ export interface WarehouseUpdate {
   address?: Address;
   isActive?: boolean;
   notes?: string;
+  allowNegativeStock?: boolean;
 }
