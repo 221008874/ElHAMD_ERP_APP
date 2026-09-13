@@ -15,7 +15,7 @@ import type { StockTransfer, StockTransferCreate } from '../types/firebase/stock
 import type { StockLot, StockLotCreate } from '../types/firebase/stock_lots';
 import type { SerialNumber, SerialNumberCreate } from '../types/firebase/serial_numbers';
 import type { InventoryMovementType, TransferStatus } from '../types/firebase/common';
-import { lotService } from './LotService';
+import { lotService, LotService } from './LotService';
 import { serialNumberService } from './SerialNumberService';
 
 export interface InventorySummary {
@@ -1074,6 +1074,7 @@ export class InventoryService {
     referenceType?: string,
     referenceId?: string,
     notes?: string,
+    opts: { overrideReason?: string } = {},
   ): Promise<StockLot> {
     await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
 
@@ -1088,11 +1089,23 @@ export class InventoryService {
         const reservedQuantity = (data.reservedQuantity as number) ?? 0;
         let newQuantity = data.quantity as number;
         let availableQuantity = data.availableQuantity as number;
+        let overridden = false;
 
         if (movementType === 'in' || movementType === 'transfer_in') {
           newQuantity += quantity;
           availableQuantity += quantity;
         } else if (movementType === 'out' || movementType === 'transfer_out') {
+          if (quantity > 0) {
+            overridden = LotService.assertLotPickable(
+              {
+                lotNumber,
+                status: data.status as StockLot['status'],
+                qualityStatus: data.qualityStatus as StockLot['qualityStatus'],
+                expiryDate: data.expiryDate as StockLot['expiryDate'],
+              },
+              opts,
+            ).overridden;
+          }
           if (availableQuantity < quantity) {
             throw new Error(`Insufficient available quantity in lot ${lotNumber}. Available: ${availableQuantity}, Requested: ${quantity}`);
           }
@@ -1115,13 +1128,22 @@ export class InventoryService {
           notes: notes || `Lot ${lotNumber} ${movementType}`,
         });
 
+        if (overridden) {
+          ctx.addAuditEntry('LOT_ISSUE_OVERRIDE', COLLECTIONS.STOCK_LOTS, lotId, {
+            lotNumber,
+            movementType,
+            quantity,
+            overrideReason: opts.overrideReason!.trim(),
+          });
+        }
+
         return { lotId, lotNumber };
       },
       audit: {
         action: 'LOT_MOVEMENT',
         resource: COLLECTIONS.STOCK_LOTS,
-        resourceId: (r) => r.lotId,
-        metadata: (r) => ({ movementType, quantity, lotNumber: r.lotNumber }),
+        resourceId: (r) => r.id,
+        metadata: (r) => ({ movementType, quantity, lotNumber: r.lotNumber, overrideReason: opts.overrideReason?.trim() }),
       },
     });
 
@@ -1240,9 +1262,10 @@ export class InventoryService {
   async allocateLot(
     lotId: string,
     quantity: number,
+    opts: { overrideReason?: string } = {},
   ): Promise<void> {
     await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
-    await lotService.reserveLotQuantity(lotId, quantity, 'system', 'system@erp.com');
+    await lotService.reserveLotQuantity(lotId, quantity, 'system', 'system@erp.com', opts);
   }
 
   async releaseLot(
@@ -1259,6 +1282,7 @@ export class InventoryService {
     referenceType?: string,
     referenceId?: string,
     notes?: string,
+    opts: { overrideReason?: string } = {},
   ): Promise<StockLot> {
     await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
 
@@ -1274,7 +1298,38 @@ export class InventoryService {
       referenceType,
       referenceId,
       notes || `Consumed from lot ${lot.lotNumber}`,
+      opts,
     );
+  }
+
+  /**
+   * FEFO consumption: auto-allocates `quantity` across the earliest-expiry
+   * pickable lots first. Each lot movement is atomic; a shortage anywhere
+   * aborts before any movement is written (pre-validated by pickFefoLots).
+   */
+  async consumeFefo(
+    productId: string,
+    warehouseId: string,
+    quantity: number,
+    referenceType?: string,
+    referenceId?: string,
+    notes?: string,
+  ): Promise<Array<{ lotId: string; lotNumber: string; take: number }>> {
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+    const picks = await lotService.pickFefoLots(productId, warehouseId, quantity);
+    for (const pick of picks) {
+      await this.createLotMovement(
+        pick.lotId,
+        'out',
+        pick.take,
+        productId,
+        warehouseId,
+        referenceType,
+        referenceId,
+        notes || `FEFO consumption from lot ${pick.lotNumber}`,
+      );
+    }
+    return picks;
   }
 
   async getExpiringLots(daysAhead: number = 30): Promise<StockLot[]> {

@@ -1,0 +1,188 @@
+import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { COLLECTIONS } from '../../constants/collections';
+
+const mockStore = vi.hoisted(() => ({
+  data: {} as Record<string, Record<string, Record<string, unknown>>>,
+  docCounter: 0,
+}));
+
+const mockTimestamp = new Date('2026-06-21T00:00:00Z');
+
+const mockAuthCtx = vi.hoisted(() => ({
+  userId: 'user-1',
+  userEmail: 'user@test.com',
+  roleId: 'admin',
+  permissions: ['inventory:write', 'inventory:transfer'] as any,
+}));
+
+vi.mock('../AuthorizationService', () => ({
+  AuthorizationService: {
+    requirePermission: vi.fn().mockResolvedValue(mockAuthCtx),
+    requireAllPermissions: vi.fn().mockResolvedValue(mockAuthCtx),
+    resolveAuthContext: vi.fn().mockResolvedValue(mockAuthCtx),
+  },
+}));
+
+vi.mock('firebase/firestore', () => {
+  function genId() { mockStore.docCounter++; return `mock-${mockStore.docCounter}`; }
+  function matches(v: Record<string, unknown>, cs: { field: string; op: string; value: unknown }[]) {
+    for (const c of cs) {
+      if (c.op === '==') { if (v[c.field] !== c.value) return false; }
+      else if (c.op === 'in') { if (!(c.value as unknown[]).includes(v[c.field])) return false; }
+    }
+    return true;
+  }
+  return {
+    collection: (_db: unknown, name: string) => { if (!mockStore.data[name]) mockStore.data[name] = {}; return { id: name, col: name, collectionName: name }; },
+    doc: vi.fn((first: unknown, second?: string, third?: string) => {
+      if (second === undefined) { const ref = first as { collectionName?: string; id: string }; return { col: ref.collectionName ?? ref.id, id: genId() }; }
+      if (third === undefined) return { col: second }; return { col: second, id: third };
+    }),
+    getDoc: vi.fn(async (ref: { col: string; id: string }) => {
+      const d = mockStore.data[ref.col]?.[ref.id]; if (!d) return { id: ref.id, exists: () => false, data: () => undefined };
+      return { id: ref.id, exists: () => true, data: () => ({ ...d }) };
+    }),
+    getDocs: vi.fn(async (q: unknown) => {
+      const qObj = q as Record<string, unknown>; const colName = (qObj.col as string) || (qObj.collectionName as string);
+      const cs = (qObj.constraints as { field: string; op: string; value: unknown }[]) ?? [];
+      const colData = mockStore.data[colName]; if (!colData) return { docs: [], size: 0, forEach: () => {} };
+      let entries = Object.entries(colData); if (cs.length) entries = entries.filter(([, d]) => matches(d as Record<string, unknown>, cs));
+      const docs = entries.map(([id, d]) => ({ id, data: () => { const { id: _id, ...rest } = d; return rest; } }));
+      return { docs, size: docs.length, forEach: (fn: (d: unknown) => void) => docs.forEach(fn) };
+    }),
+    addDoc: vi.fn(async (colRef: { id: string }, data: Record<string, unknown>) => {
+      const id = genId(); if (!mockStore.data[colRef.id]) mockStore.data[colRef.id] = {};
+      mockStore.data[colRef.id]![id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
+      return { id, col: colRef.id };
+    }),
+    updateDoc: vi.fn(async (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+      if (mockStore.data[ref.col]?.[ref.id]) {
+        mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp };
+      }
+    }),
+    deleteDoc: vi.fn(async () => {}), setDoc: vi.fn(async () => {}),
+    query: vi.fn((colRef: { id: string }, ...cs: unknown[]) => {
+      const parsed: { field: string; op: string; value: unknown }[] = [];
+      for (const c of cs) if (c && typeof c === 'object' && 'field' in (c as object) && 'op' in (c as object)) parsed.push(c as { field: string; op: string; value: unknown });
+      return { col: colRef.id, collectionName: colRef.id, constraints: parsed };
+    }),
+    where: vi.fn((f: string, o: string, v: unknown) => ({ field: f, op: o, value: v })),
+    orderBy: vi.fn(() => ({})), limit: vi.fn(() => ({})), startAfter: vi.fn(() => ({})),
+    serverTimestamp: vi.fn(() => mockTimestamp),
+    Timestamp: { now: vi.fn(() => mockTimestamp), fromDate: vi.fn((d: Date) => ({ toDate: () => d, valueOf: () => d.getTime() })) },
+    runTransaction: vi.fn(async (_db: unknown, cb: (txn: any) => Promise<unknown>) => {
+      const txn = {
+        get: async (ref: { col: string; id: string }) => { const d = mockStore.data[ref.col]?.[ref.id]; if (!d) return { id: ref.id, exists: () => false, data: () => undefined }; return { id: ref.id, exists: () => true, data: () => ({ ...d }) }; },
+        set: (ref: { col: string; id: string }, data: Record<string, unknown>) => { if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {}; mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp }; },
+        update: (ref: { col: string; id: string }, data: Record<string, unknown>) => { if (mockStore.data[ref.col]?.[ref.id]) { mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp }; } },
+        delete: (ref: { col: string; id: string }) => { delete mockStore.data[ref.col]?.[ref.id]; },
+      }; return cb(txn);
+    }),
+    writeBatch: vi.fn(() => {
+      const ops: (() => void)[] = []; return {
+        set: (ref: { col: string; id: string }, data: Record<string, unknown>) => { ops.push(() => { if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {}; mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp }; }); },
+        update: (ref: { col: string; id: string }, data: Record<string, unknown>) => { ops.push(() => { if (mockStore.data[ref.col]?.[ref.id]) { mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp }; } }); },
+        delete: (ref: { col: string; id: string }) => { ops.push(() => { delete mockStore.data[ref.col]?.[ref.id]; }); },
+        commit: async () => { ops.forEach((op) => op()); },
+      };
+    }),
+  };
+});
+
+vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
+
+const { InventoryService } = await import('../InventoryService');
+const { lotService } = await import('../LotService');
+
+const DAY = 86_400_000;
+// Real clock: isLotExpired defaults asOf to new Date(), so anchor fixtures to it.
+const NOW = Date.now();
+const ts = (t: number) => ({ toDate: () => new Date(t), valueOf: () => t });
+
+function seedLot(id: string, extra: Record<string, unknown> = {}) {
+  if (!mockStore.data[COLLECTIONS.STOCK_LOTS]) mockStore.data[COLLECTIONS.STOCK_LOTS] = {};
+  mockStore.data[COLLECTIONS.STOCK_LOTS]![id] = {
+    id, lotNumber: `LOT-${id}`, productId: 'prod-1', warehouseId: 'wh-1',
+    quantity: 10, reservedQuantity: 0, availableQuantity: 10,
+    status: 'active', qualityStatus: 'passed',
+    createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    ...extra,
+  };
+}
+
+function getAudits(): Record<string, unknown>[] {
+  return Object.values(mockStore.data[COLLECTIONS.AUDIT_LOGS] ?? {});
+}
+
+describe('lot expiry enforcement + FEFO', () => {
+  let service: InventoryService;
+  beforeEach(() => {
+    mockStore.data = {};
+    mockStore.docCounter = 0;
+    vi.clearAllMocks();
+    service = new InventoryService();
+  });
+
+  it('blocks reserving expired, quarantined, and failed lots', async () => {
+    seedLot('expired', { expiryDate: ts(NOW - DAY) });
+    seedLot('quar', { status: 'quarantine' });
+    seedLot('failed', { qualityStatus: 'failed' });
+    await expect(lotService.reserveLotQuantity('expired', 1, 'u', 'u@e')).rejects.toThrow(/not pickable.*expired/);
+    await expect(lotService.reserveLotQuantity('quar', 1, 'u', 'u@e')).rejects.toThrow(/not pickable/);
+    await expect(lotService.reserveLotQuantity('failed', 1, 'u', 'u@e')).rejects.toThrow(/not pickable/);
+    // Nothing reserved anywhere
+    for (const id of ['expired', 'quar', 'failed']) {
+      expect((mockStore.data[COLLECTIONS.STOCK_LOTS]![id] as Record<string, unknown>).reservedQuantity).toBe(0);
+    }
+  });
+
+  it('blocks out movements on expired lots', async () => {
+    seedLot('expired', { expiryDate: ts(NOW - DAY) });
+    await expect(service.createLotMovement('expired', 'out', 2, 'prod-1', 'wh-1')).rejects.toThrow(/not pickable.*expired/);
+    expect((mockStore.data[COLLECTIONS.STOCK_LOTS]!['expired'] as Record<string, unknown>).quantity).toBe(10);
+  });
+
+  it('FEFO picks earliest expiry first and skips unpickable lots', async () => {
+    seedLot('a-late', { expiryDate: ts(NOW + 30 * DAY) });
+    seedLot('b-early', { expiryDate: ts(NOW + 5 * DAY) });
+    seedLot('c-noexp', {});
+    seedLot('d-expired', { quantity: 100, availableQuantity: 100, expiryDate: ts(NOW - DAY) });
+    seedLot('e-quar', { quantity: 100, availableQuantity: 100, status: 'quarantine' });
+    const picks = await lotService.pickFefoLots('prod-1', 'wh-1', 25);
+    expect(picks.map((p) => [p.lotId, p.take])).toEqual([
+      ['b-early', 10],
+      ['a-late', 10],
+      ['c-noexp', 5],
+    ]);
+  });
+
+  it('FEFO throws when pickable stock is insufficient', async () => {
+    seedLot('only', { quantity: 3, availableQuantity: 3, expiryDate: ts(NOW + DAY) });
+    seedLot('dead', { quantity: 100, availableQuantity: 100, expiryDate: ts(NOW - DAY) });
+    await expect(lotService.pickFefoLots('prod-1', 'wh-1', 10)).rejects.toThrow(/Insufficient pickable/);
+  });
+
+  it('explicit override with reason works and is audit-trailed', async () => {
+    seedLot('expired', { expiryDate: ts(NOW - DAY) });
+    await expect(lotService.reserveLotQuantity('expired', 2, 'u', 'u@e')).rejects.toThrow(/override reason/);
+    await lotService.reserveLotQuantity('expired', 2, 'u', 'u@e', { overrideReason: 'QA waiver W-12' });
+    expect((mockStore.data[COLLECTIONS.STOCK_LOTS]!['expired'] as Record<string, unknown>).reservedQuantity).toBe(2);
+    expect(getAudits().some((a) => a.action === 'LOT_RESERVE_OVERRIDE')).toBe(true);
+
+    // Movement-path override writes LOT_ISSUE_OVERRIDE in-transaction
+    await service.createLotMovement('expired', 'out', 1, 'prod-1', 'wh-1', 'test', 'ref-1', undefined, { overrideReason: 'QA waiver W-12' });
+    expect(getAudits().some((a) => a.action === 'LOT_ISSUE_OVERRIDE')).toBe(true);
+    expect((mockStore.data[COLLECTIONS.STOCK_LOTS]!['expired'] as Record<string, unknown>).quantity).toBe(9);
+  });
+
+  it('consumeFefo spreads consumption across lots earliest-first', async () => {
+    seedLot('a-late', { expiryDate: ts(NOW + 30 * DAY) });
+    seedLot('b-early', { expiryDate: ts(NOW + 5 * DAY) });
+    const picks = await service.consumeFefo('prod-1', 'wh-1', 12, 'test', 'ref-9');
+    expect(picks.map((p) => [p.lotId, p.take])).toEqual([['b-early', 10], ['a-late', 2]]);
+    expect((mockStore.data[COLLECTIONS.STOCK_LOTS]!['b-early'] as Record<string, unknown>).quantity).toBe(0);
+    expect((mockStore.data[COLLECTIONS.STOCK_LOTS]!['a-late'] as Record<string, unknown>).quantity).toBe(8);
+    const movements = Object.values(mockStore.data[COLLECTIONS.STOCK_MOVEMENTS] ?? {});
+    expect(movements.filter((m) => (m as Record<string, unknown>).referenceId === 'ref-9')).toHaveLength(2);
+  });
+});
