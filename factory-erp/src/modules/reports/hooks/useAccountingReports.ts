@@ -80,3 +80,21 @@ export function useVatSummary(from: Date | null, to: Date | null) {
     staleTime: 2 * 60_000,
   });
 }
+
+export function useDunning(asOfDate: Date | null) {
+  return useQuery({
+    queryKey: ['report-dunning', asOfDate?.toISOString()],
+    queryFn: () => accountingReportService.getDunning(asOfDate!),
+    enabled: !!asOfDate,
+    staleTime: 2 * 60_000,
+  });
+}
+
+export function useFxExposure(asOfDate: Date | null) {
+  return useQuery({
+    queryKey: ['report-fx-exposure', asOfDate?.toISOString()],
+    queryFn: () => accountingReportService.getFxExposure(asOfDate!),
+    enabled: !!asOfDate,
+    staleTime: 2 * 60_000,
+  });
+}

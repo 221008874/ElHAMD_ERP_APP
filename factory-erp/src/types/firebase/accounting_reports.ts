@@ -129,3 +129,36 @@ export interface InventoryValuationRow {
   unitCost: number;
   totalValue: number;
 }
+
+export interface FxExposureRow {
+  kind: 'AR' | 'AP';
+  invoiceId: string;
+  invoiceNumber: string;
+  counterpartyId: string;
+  counterpartyName: string;
+  currency: string;
+  foreignBalance: number;
+  /** Base-per-foreign rate booked on the invoice (defaults to 1). */
+  bookedRate: number;
+  /** Current base-per-foreign rate, or null when no FX rate covers asOf. */
+  currentRate: number | null;
+  bookedBase: number;
+  currentBase: number | null;
+  /**
+   * currentBase − bookedBase. Positive on AR = unrealized gain, on AP =
+   * unrealized loss (you owe more base currency than booked).
+   */
+  unrealized: number | null;
+}
+
+export interface DunningRow {
+  invoiceId: string;
+  invoiceNumber: string;
+  customerId: string;
+  customerName: string;
+  dueDate: Date;
+  daysOverdue: number;
+  balance: number;
+  currency: string;
+  level: 1 | 2 | 3;
+}

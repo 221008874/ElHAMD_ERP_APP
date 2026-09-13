@@ -390,6 +390,51 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
     return Array.from(customerBalances.values()).sort((a, b) => b.total - a.total);
   }
 
+  /**
+   * Dunning candidates: overdue posted/partially_paid invoices with an
+   * escalation level (1 = 1–30d, 2 = 31–60d, 3 = 61+d overdue).
+   * Levels only; sending/tracking notices is a follow-up.
+   */
+  async getDunningCandidates(asOfDate: Date = new Date()): Promise<Array<{
+    invoiceId: string;
+    invoiceNumber: string;
+    customerId: string;
+    customerName: string;
+    dueDate: Date;
+    daysOverdue: number;
+    balance: number;
+    currency: string;
+    level: 1 | 2 | 3;
+  }>> {
+    const allInvoices = await this.query({
+      constraints: [where('status', 'in', ['posted', 'partially_paid'])],
+      orderByField: 'dueDate',
+      orderDirection: 'asc',
+    });
+    const out: Array<{
+      invoiceId: string; invoiceNumber: string; customerId: string; customerName: string;
+      dueDate: Date; daysOverdue: number; balance: number; currency: string; level: 1 | 2 | 3;
+    }> = [];
+    for (const inv of allInvoices) {
+      if (inv.balance <= 0.005) continue;
+      const due = inv.dueDate.toDate();
+      const daysOverdue = Math.ceil((asOfDate.getTime() - due.getTime()) / 86_400_000);
+      if (daysOverdue <= 0) continue;
+      out.push({
+        invoiceId: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        customerId: inv.customerId,
+        customerName: inv.customerName,
+        dueDate: due,
+        daysOverdue,
+        balance: inv.balance,
+        currency: inv.currency,
+        level: daysOverdue <= 30 ? 1 : daysOverdue <= 60 ? 2 : 3,
+      });
+    }
+    return out;
+  }
+
   /** Get customer statement (all invoices with balance > 0). */
   async getCustomerStatement(customerId: string): Promise<{
     invoices: CustomerInvoice[];

@@ -13,6 +13,8 @@ const TAB_COMPONENTS_KEYS: AccountingSubTab[] = [
   'ap-aging',
   'inventory-valuation',
   'vat-summary',
+  'dunning',
+  'fx-exposure',
 ];
 
 describe('AccountingReportsPage tab coverage', () => {

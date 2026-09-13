@@ -1,4 +1,4 @@
-export type AccountingSubTab = 'general-ledger' | 'trial-balance' | 'income-statement' | 'balance-sheet' | 'cash-flow' | 'ar-aging' | 'ap-aging' | 'inventory-valuation' | 'vat-summary';
+export type AccountingSubTab = 'general-ledger' | 'trial-balance' | 'income-statement' | 'balance-sheet' | 'cash-flow' | 'ar-aging' | 'ap-aging' | 'inventory-valuation' | 'vat-summary' | 'dunning' | 'fx-exposure';
 
 export const ACCOUNTING_SUB_TABS: { key: AccountingSubTab; label: string }[] = [
   { key: 'general-ledger', label: 'دفتر الأستاذ العام' },
@@ -10,6 +10,8 @@ export const ACCOUNTING_SUB_TABS: { key: AccountingSubTab; label: string }[] = [
   { key: 'ap-aging', label: 'أعمار الذمم الدائنة' },
   { key: 'inventory-valuation', label: 'تقييم المخزون' },
   { key: 'vat-summary', label: 'ملخص الضريبة' },
+  { key: 'dunning', label: 'المتابعة التحصيلية' },
+  { key: 'fx-exposure', label: 'التعرض للعملات' },
 ];
 
 export function today() { return new Date(); }

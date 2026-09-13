@@ -1,7 +1,8 @@
 import { journalService } from './JournalService';
-import { accountingService } from './AccountingService';
+import { accountingService, accountingSettingsService } from './AccountingService';
 import { invoiceService } from './InvoiceService';
 import { customerInvoiceService } from './CustomerInvoiceService';
+import { fxRateService } from './FxRateService';
 import type { Account, AccountCategory } from '../types/firebase/accounts';
 import type {
   GeneralLedgerRow,
@@ -12,6 +13,8 @@ import type {
   ArAgingRow,
   ApAgingRow,
   InventoryValuationRow,
+  FxExposureRow,
+  DunningRow,
 } from '../types/firebase/accounting_reports';
 
 class AccountingReportService {
@@ -378,6 +381,70 @@ class AccountingReportService {
       inputInvoices++;
     }
     return { outputVat: Math.round(outputVat * 100) / 100, inputVat: Math.round(inputVat * 100) / 100, netVat: Math.round((outputVat - inputVat) * 100) / 100, outputInvoices, inputInvoices };
+  }
+
+  // ────────── Dunning (escalation levels over AR aging) ──────────
+  async getDunning(asOfDate: Date = new Date()): Promise<DunningRow[]> {
+    return customerInvoiceService.getDunningCandidates(asOfDate);
+  }
+
+  // ────────── FX Exposure (report-only; no revaluation postings) ──────────
+  async getFxExposure(asOfDate: Date = new Date()): Promise<FxExposureRow[]> {
+    const base = (await accountingSettingsService.getSettings())?.currency ?? 'SAR';
+    const [customerInvoices, supplierInvoices] = await Promise.all([
+      customerInvoiceService.query({ constraints: [] }),
+      invoiceService.query({ constraints: [] }),
+    ]);
+    const rateCache = new Map<string, number | null>();
+    const currentBasePerForeign = async (foreign: string): Promise<number | null> => {
+      if (foreign === base) return 1;
+      if (!rateCache.has(foreign)) {
+        // FxRate stores target-per-base; invoices book base-per-foreign.
+        const direct = await fxRateService.getRate(foreign, base, asOfDate);
+        if (direct != null) {
+          rateCache.set(foreign, direct);
+        } else {
+          const inverse = await fxRateService.getRate(base, foreign, asOfDate);
+          rateCache.set(foreign, inverse != null && inverse !== 0 ? 1 / inverse : null);
+        }
+      }
+      return rateCache.get(foreign) ?? null;
+    };
+
+    const rows: FxExposureRow[] = [];
+    const collect = async (
+      kind: 'AR' | 'AP',
+      inv: {
+        id: string; invoiceNumber: string; currency: string;
+        balance: number; status: string; exchangeRate?: number;
+        customerId?: string; customerName?: string; supplierId?: string; supplierName?: string;
+      },
+    ) => {
+      if (inv.status === 'cancelled' || inv.status === 'draft') return;
+      if (inv.balance <= 0.005) return;
+      if (!inv.currency || inv.currency === base) return;
+      const bookedRate = inv.exchangeRate ?? 1;
+      const currentRate = await currentBasePerForeign(inv.currency);
+      const bookedBase = Math.round(inv.balance * bookedRate * 100) / 100;
+      const currentBase = currentRate == null ? null : Math.round(inv.balance * currentRate * 100) / 100;
+      rows.push({
+        kind,
+        invoiceId: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        counterpartyId: inv.customerId ?? inv.supplierId ?? '',
+        counterpartyName: inv.customerName ?? inv.supplierName ?? '',
+        currency: inv.currency,
+        foreignBalance: inv.balance,
+        bookedRate,
+        currentRate,
+        bookedBase,
+        currentBase,
+        unrealized: currentBase == null ? null : Math.round((currentBase - bookedBase) * 100) / 100,
+      });
+    };
+    for (const inv of customerInvoices) await collect('AR', inv);
+    for (const inv of supplierInvoices) await collect('AP', inv);
+    return rows.sort((a, b) => Math.abs(b.unrealized ?? 0) - Math.abs(a.unrealized ?? 0));
   }
 
   // ────────── Inventory Valuation ──────────

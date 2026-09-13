@@ -5,7 +5,7 @@ import { exportToCsv } from '../../../lib/exportCsv';
 import { resolveSourceDocument, sourceModuleLabel, sourceDocumentTypeLabel } from '../../../lib/sourceDocumentResolver';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import type { JournalSourceModule } from '../../../types/firebase/journal_entries';
-import { useGeneralLedger, useTrialBalance, useIncomeStatement, useBalanceSheet, useCashFlow, useArAging, useApAging, useInventoryValuation, useVatSummary } from '../hooks/useAccountingReports';
+import { useGeneralLedger, useTrialBalance, useIncomeStatement, useBalanceSheet, useCashFlow, useArAging, useApAging, useInventoryValuation, useVatSummary, useDunning, useFxExposure } from '../hooks/useAccountingReports';
 import { ACCOUNTING_SUB_TABS, today, startOfYear, toInputDate } from './accountingReportConstants';
 import type { AccountingSubTab } from './accountingReportConstants';
 
@@ -664,6 +664,126 @@ export function VatSummaryTab({ canExport }: { canExport: boolean }) {
   );
 }
 
+export function DunningTab({ canExport }: { canExport: boolean }) {
+  const [asOfDate, setAsOfDate] = useState(today);
+  const { data, isLoading } = useDunning(asOfDate);
+
+  if (isLoading) return <LoadingState />;
+
+  const levelLabel: Record<number, string> = { 1: 'تذكير أول', 2: 'تذكير ثانٍ', 3: 'تصعيد' };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <h2 className="font-semibold">المتابعة التحصيلية ({data?.length ?? 0} فاتورة متأخرة)</h2>
+        <div className="flex flex-wrap items-center gap-3">
+          <AsOfDatePicker value={asOfDate} onChange={setAsOfDate} />
+          <ExportCsvButton canExport={canExport} onExport={() => data && exportToCsv(
+            data.map((r) => ({ invoiceNumber: r.invoiceNumber, customerName: r.customerName, daysOverdue: r.daysOverdue, balance: r.balance, currency: r.currency, level: r.level })),
+            [{ key: 'invoiceNumber', label: 'الفاتورة' }, { key: 'customerName', label: 'العميل' }, { key: 'daysOverdue', label: 'أيام التأخير' }, { key: 'balance', label: 'الرصيد' }, { key: 'currency', label: 'العملة' }, { key: 'level', label: 'المستوى' }],
+            'dunning',
+          )} />
+        </div>
+      </div>
+      {data && data.length === 0 ? (
+        <p className="py-8 text-center text-sm text-muted-foreground">لا توجد فواتير متأخرة — التحصيل سليم</p>
+      ) : (
+        <div className="overflow-x-auto rounded-lg border">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b bg-muted/50">
+                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الفاتورة</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">العميل</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">أيام التأخير</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">الرصيد</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المستوى</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(data ?? []).map((r) => (
+                <tr key={r.invoiceId} className="border-b hover:bg-muted/30">
+                  <td className="px-3 py-2 font-mono text-xs">{r.invoiceNumber}</td>
+                  <td className="px-3 py-2">{r.customerName}</td>
+                  <td className={`px-3 py-2 text-end font-mono ${r.level >= 3 ? 'text-red-600 font-semibold' : ''}`}>{r.daysOverdue}</td>
+                  <td className="px-3 py-2 text-end font-mono">{r.balance.toLocaleString()} {r.currency}</td>
+                  <td className="px-3 py-2"><span className={`rounded px-1.5 py-0.5 text-[11px] ${r.level >= 3 ? 'bg-red-100 text-red-800' : r.level === 2 ? 'bg-amber-100 text-amber-800' : 'bg-sky-100 text-sky-800'}`}>{levelLabel[r.level]}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function FxExposureTab({ canExport }: { canExport: boolean }) {
+  const [asOfDate, setAsOfDate] = useState(today);
+  const { data, isLoading } = useFxExposure(asOfDate);
+
+  if (isLoading) return <LoadingState />;
+
+  const fmt = (v: number) => v.toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const totalUnrealized = (data ?? []).reduce((s, r) => s + (r.unrealized ?? 0), 0);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <h2 className="font-semibold">التعرض للعملات ({data?.length ?? 0} فاتورة أجنبية)</h2>
+        <div className="flex flex-wrap items-center gap-3">
+          <AsOfDatePicker value={asOfDate} onChange={setAsOfDate} />
+          <ExportCsvButton canExport={canExport} onExport={() => data && exportToCsv(
+            data.map((r) => ({ kind: r.kind, invoiceNumber: r.invoiceNumber, counterpartyName: r.counterpartyName, currency: r.currency, foreignBalance: r.foreignBalance, bookedRate: r.bookedRate, currentRate: r.currentRate ?? '', bookedBase: r.bookedBase, currentBase: r.currentBase ?? '', unrealized: r.unrealized ?? '' })),
+            [{ key: 'kind', label: 'النوع' }, { key: 'invoiceNumber', label: 'الفاتورة' }, { key: 'counterpartyName', label: 'الطرف' }, { key: 'currency', label: 'العملة' }, { key: 'foreignBalance', label: 'الرصيد الأجنبي' }, { key: 'bookedRate', label: 'السعر المحجوز' }, { key: 'currentRate', label: 'السعر الحالي' }, { key: 'bookedBase', label: 'الأساس المحجوز' }, { key: 'currentBase', label: 'الأساس الحالي' }, { key: 'unrealized', label: 'غير المحقق' }],
+            'fx-exposure',
+          )} />
+        </div>
+      </div>
+      {data && data.length === 0 ? (
+        <p className="py-8 text-center text-sm text-muted-foreground">لا يوجد رصيد مفتوح بعملات أجنبية</p>
+      ) : (
+        <div className="overflow-x-auto rounded-lg border">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b bg-muted/50">
+                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">النوع</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الفاتورة</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الطرف</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">الرصيد الأجنبي</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">المحجوز</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">الحالي</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">غير المحقق</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(data ?? []).map((r) => (
+                <tr key={`${r.kind}-${r.invoiceId}`} className="border-b hover:bg-muted/30">
+                  <td className="px-3 py-2 text-xs">{r.kind === 'AR' ? 'مدينة' : 'دائنة'}</td>
+                  <td className="px-3 py-2 font-mono text-xs">{r.invoiceNumber}</td>
+                  <td className="px-3 py-2">{r.counterpartyName}</td>
+                  <td className="px-3 py-2 text-end font-mono">{r.foreignBalance.toLocaleString()} {r.currency}</td>
+                  <td className="px-3 py-2 text-end font-mono">{fmt(r.bookedBase)}</td>
+                  <td className="px-3 py-2 text-end font-mono">{r.currentBase == null ? '—' : fmt(r.currentBase)}</td>
+                  <td className={`px-3 py-2 text-end font-mono font-medium ${r.unrealized == null ? '' : r.unrealized >= 0 ? 'text-green-700 dark:text-green-400' : 'text-red-600'}`}>
+                    {r.unrealized == null ? 'لا سعر' : fmt(r.unrealized)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="border-t-2 bg-muted/50 font-semibold">
+                <td colSpan={6} className="px-3 py-2">إجمالي غير المحقق (تقريبي)</td>
+                <td className="px-3 py-2 text-end font-mono">{fmt(totalUnrealized)}</td>
+              </tr>
+            </tfoot>
+          </table>
+          <p className="px-3 py-2 text-[11px] text-muted-foreground">تقرير استرشادي فقط — لا تُرحّل قيود إعادة تقييم. الموجب على المدينة = ربح غير محقق، وعلى الدائنة = خسارة غير محققة.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 const TAB_COMPONENTS: Record<AccountingSubTab, React.FC<{ canExport: boolean }>> = {
   'general-ledger': GeneralLedgerTab,
   'trial-balance': TrialBalanceTab,
@@ -674,6 +794,8 @@ const TAB_COMPONENTS: Record<AccountingSubTab, React.FC<{ canExport: boolean }>>
   'ap-aging': ApAgingTab,
   'inventory-valuation': InventoryValuationTab,
   'vat-summary': VatSummaryTab,
+  'dunning': DunningTab,
+  'fx-exposure': FxExposureTab,
 };
 
 export function AccountingReportsTab({ canExport }: { canExport: boolean }) {
