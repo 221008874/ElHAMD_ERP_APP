@@ -18,6 +18,7 @@ import type { DetailField } from '../../../components/master-data/DetailsDrawer'
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
+import { SelectField } from '../../../components/forms/SelectField';
 import { nextCode } from '../../../lib/codeGenerator';
 import type { Warehouse } from '../../../types/firebase/warehouses';
 
@@ -65,8 +66,14 @@ export default function WarehousesPage() {
       code: '', name: '',
       address: { line1: '', city: '', country: '' },
       notes: '',
+      negativeStockPolicy: 'inherit',
     },
   });
+
+  const policyToForm = (wh: Pick<Warehouse, 'allowNegativeStock'>): 'inherit' | 'allow' | 'forbid' =>
+    wh.allowNegativeStock === true ? 'allow' : wh.allowNegativeStock === false ? 'forbid' : 'inherit';
+  const policyToPayload = (p: string | undefined): boolean | undefined =>
+    p === 'allow' ? true : p === 'forbid' ? false : undefined;
 
   const openCreate = useCallback(() => {
     setEditingId(null);
@@ -75,6 +82,7 @@ export default function WarehousesPage() {
       code: autoCode, name: '',
       address: { line1: '', line2: '', city: '', state: '', postalCode: '', country: '' },
       notes: '',
+      negativeStockPolicy: 'inherit',
     });
     setFormOpen(true);
   }, [form, listData]);
@@ -93,6 +101,7 @@ export default function WarehousesPage() {
         country: wh.address.country,
       },
       notes: wh.notes ?? '',
+      negativeStockPolicy: policyToForm(wh),
     });
     setFormOpen(true);
   }, [form]);
@@ -103,10 +112,11 @@ export default function WarehousesPage() {
     const values = form.getValues();
     const userId = user?.id ?? '';
     const userEmail = user?.email ?? '';
+    const payload = { ...values, allowNegativeStock: policyToPayload(values.negativeStockPolicy), isActive: true } as unknown as Record<string, unknown>;
     if (editingId) {
-      await updateMutation.mutateAsync({ id: editingId, values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
+      await updateMutation.mutateAsync({ id: editingId, values: payload, userId, userEmail });
     } else {
-      await createMutation.mutateAsync({ values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
+      await createMutation.mutateAsync({ values: payload, userId, userEmail });
     }
     setFormOpen(false);
     setEditingId(null);
@@ -206,6 +216,16 @@ export default function WarehousesPage() {
             </div>
           </fieldset>
           <TextAreaField label="ملاحظات" {...form.register('notes')} />
+          <SelectField
+            label="سياسة المخزون السالب"
+            options={[
+              { value: 'inherit', label: 'وراثة الإعداد العام' },
+              { value: 'allow', label: 'السماح في هذا المستودع' },
+              { value: 'forbid', label: 'المنع في هذا المستودع' },
+            ]}
+            value={form.watch('negativeStockPolicy') ?? 'inherit'}
+            onChange={(e) => form.setValue('negativeStockPolicy', e.target.value as 'inherit' | 'allow' | 'forbid')}
+          />
         </>
       }
       confirmOpen={!!deleteId}
