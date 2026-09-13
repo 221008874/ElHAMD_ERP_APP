@@ -21,6 +21,7 @@ import type { BackorderLine, PurchaseOrder, PurchaseOrderCreate } from '../types
 import type { GoodsReceipt, GoodsReceiptCreate } from '../types/firebase/goods_receipts';
 import type { PurchaseReturn, PurchaseReturnCreate } from '../types/firebase/purchase_returns';
 import type { BlanketOrder, BlanketOrderCreate } from '../types/firebase/blanket_orders';
+import type { Rfq, RfqCreate, RfqQuoteInput, RfqQuote } from '../types/firebase/rfqs';
 import type { JournalLine, JournalEntryStatus } from '../types/firebase/journal_entries';
 import type { StockLevel } from '../types/firebase/stock_levels';
 import type { PaginatedResult } from './BaseService';
@@ -47,6 +48,7 @@ export class ProcurementService {
   readonly purchaseReturns: BaseService<PurchaseReturn>;
   readonly blanketOrders: BaseService<BlanketOrder>;
   readonly products: BaseService<Product>;
+  readonly rfqs: BaseService<Rfq>;
 
   constructor() {
     this.suppliers = new BaseService<Supplier>(COLLECTIONS.SUPPLIERS);
@@ -56,6 +58,7 @@ export class ProcurementService {
     this.purchaseReturns = new BaseService<PurchaseReturn>(COLLECTIONS.PURCHASE_RETURNS);
     this.blanketOrders = new BaseService<BlanketOrder>(COLLECTIONS.BLANKET_ORDERS);
     this.products = new BaseService<Product>(COLLECTIONS.PRODUCTS);
+    this.rfqs = new BaseService<Rfq>(COLLECTIONS.RFQS);
   }
 
   /**
@@ -1542,6 +1545,268 @@ export class ProcurementService {
         resource: COLLECTIONS.PURCHASE_RETURNS,
         resourceId: id,
         metadata: { returnNumber: ret.returnNumber },
+      },
+    });
+  }
+
+  // ── RFQ (request for quotation) ────────────────────────────────
+
+  async createRfq(data: RfqCreate): Promise<Rfq> {
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
+    if (!data.lines || data.lines.length === 0) throw new Error('RFQ must contain at least one line');
+    if (!data.supplierIds || data.supplierIds.length === 0) throw new Error('RFQ must invite at least one supplier');
+    for (const line of data.lines) {
+      if (!line.productId || !(line.quantity > 0)) {
+        throw new Error(`Invalid RFQ line for ${line.productName ?? line.productId}: quantity must be positive`);
+      }
+    }
+
+    const rfqNumber = await documentNumberService.next('RFQ');
+    return runBusinessBatch({
+      operation: async (ctx) => {
+        const ref = doc(ctx.collectionRef(COLLECTIONS.RFQS));
+        const docData = {
+          ...data,
+          deadline: data.deadline ? Timestamp.fromDate(data.deadline) : undefined,
+          rfqNumber,
+          quotes: [],
+          status: 'draft' as const,
+          notes: data.notes ?? '',
+          createdBy: ctx.userId,
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+        };
+        ctx.set(ref, docData);
+        return { id: ref.id, ...docData } as Rfq;
+      },
+      audit: {
+        action: 'RFQ_CREATED',
+        resource: COLLECTIONS.RFQS,
+        resourceId: (r) => r.id,
+        metadata: { rfqNumber, lines: data.lines.length, suppliers: data.supplierIds.length },
+      },
+    });
+  }
+
+  async sendRfq(id: string): Promise<void> {
+    const rfq = await this.rfqs.getById(id);
+    if (!rfq) throw new Error('RFQ not found');
+    if (rfq.status !== 'draft') throw new Error('Only draft RFQs can be sent');
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.RFQS, id);
+        const snap = await ctx.get(ref);
+        if (snap.data()?.status !== 'draft') throw new Error('Only draft RFQs can be sent');
+        ctx.update(ref, { status: 'sent', updatedAt: serverTimestamp() });
+      },
+      audit: {
+        action: 'RFQ_SENT',
+        resource: COLLECTIONS.RFQS,
+        resourceId: id,
+        metadata: { rfqNumber: rfq.rfqNumber, suppliers: rfq.supplierIds },
+      },
+    });
+  }
+
+  async submitQuote(rfqId: string, quote: RfqQuoteInput): Promise<void> {
+    const rfq = await this.rfqs.getById(rfqId);
+    if (!rfq) throw new Error('RFQ not found');
+    if (rfq.status !== 'sent') throw new Error('Quotes can only be submitted against a sent RFQ');
+    if (!rfq.supplierIds.includes(quote.supplierId)) throw new Error('Supplier was not invited to this RFQ');
+    if (!quote.lines || quote.lines.length === 0) throw new Error('Quote must contain at least one line');
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
+
+    const lineByProduct = new Map(rfq.lines.map((l) => [l.productId, l]));
+    for (const ql of quote.lines) {
+      if (!lineByProduct.has(ql.productId)) {
+        throw new Error(`Quoted product ${ql.productId} is not on RFQ ${rfq.rfqNumber}`);
+      }
+      if (!(ql.unitPrice > 0)) throw new Error(`Invalid quoted price for ${ql.productId}: must be positive`);
+    }
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.RFQS, rfqId);
+        const snap = await ctx.get(ref);
+        const data = snap.data() as Rfq | undefined;
+        if (!data) throw new Error('RFQ not found');
+        if (data.status !== 'sent') throw new Error('Quotes can only be submitted against a sent RFQ');
+        const supplier = await this.suppliers.getById(quote.supplierId);
+        const newQuote: RfqQuote = {
+          supplierId: quote.supplierId,
+          supplierName: supplier?.name,
+          lines: quote.lines,
+          validTo: quote.validTo ? Timestamp.fromDate(quote.validTo) : undefined,
+          notes: quote.notes,
+          submittedAt: Timestamp.now(),
+        };
+        const quotes = [...(data.quotes ?? []).filter((q) => q.supplierId !== quote.supplierId), newQuote];
+        ctx.update(ref, { quotes, updatedAt: serverTimestamp() });
+      },
+      audit: {
+        action: 'RFQ_QUOTE_SUBMITTED',
+        resource: COLLECTIONS.RFQS,
+        resourceId: rfqId,
+        metadata: { rfqNumber: rfq.rfqNumber, supplierId: quote.supplierId },
+      },
+    });
+  }
+
+  /** Per-line price comparison across submitted quotes (lowest valid price wins). */
+  async compareQuotes(rfqId: string): Promise<Array<{
+    productId: string; productCode: string; productName: string; quantity: number; unit: string;
+    bestSupplierId: string | null; bestPrice: number | null;
+    quotes: Array<{ supplierId: string; supplierName?: string; unitPrice: number }>;
+  }>> {
+    const rfq = await this.rfqs.getById(rfqId);
+    if (!rfq) throw new Error('RFQ not found');
+    return rfq.lines.map((line) => {
+      const quotes = (rfq.quotes ?? [])
+        .map((q) => {
+          const ql = q.lines.find((l) => l.productId === line.productId);
+          return ql ? { supplierId: q.supplierId, supplierName: q.supplierName, unitPrice: ql.unitPrice } : null;
+        })
+        .filter((q): q is { supplierId: string; supplierName?: string; unitPrice: number } => !!q)
+        .sort((a, b) => a.unitPrice - b.unitPrice);
+      return {
+        productId: line.productId,
+        productCode: line.productCode,
+        productName: line.productName,
+        quantity: line.quantity,
+        unit: line.unit,
+        bestSupplierId: quotes[0]?.supplierId ?? null,
+        bestPrice: quotes[0]?.unitPrice ?? null,
+        quotes,
+      };
+    });
+  }
+
+  /**
+   * Award the RFQ to one supplier: creates a draft PO at the quoted prices
+   * (prices frozen on the PO) and records standing supplier prices for
+   * history. Quotes stay immutable on the awarded RFQ.
+   */
+  async awardRfq(id: string, supplierId: string): Promise<PurchaseOrder> {
+    const rfq = await this.rfqs.getById(id);
+    if (!rfq) throw new Error('RFQ not found');
+    if (rfq.status !== 'sent') throw new Error('Only sent RFQs can be awarded');
+    const authCtx = await AuthorizationService.requirePermission(Permissions.PROCUREMENT_APPROVE);
+    if (rfq.createdBy === authCtx.userId) {
+      throw new Error('Cannot award your own RFQ');
+    }
+    const quote = (rfq.quotes ?? []).find((q) => q.supplierId === supplierId);
+    if (!quote) throw new Error('Supplier has not quoted on this RFQ');
+
+    const priceByProduct = new Map(quote.lines.map((l) => [l.productId, l.unitPrice]));
+    for (const line of rfq.lines) {
+      if (!priceByProduct.has(line.productId)) {
+        throw new Error(`Award blocked: winning quote is missing a price for ${line.productName ?? line.productId}`);
+      }
+    }
+
+    const poNumber = await documentNumberService.next('PO', COLLECTIONS.PURCHASE_ORDERS);
+    const items = rfq.lines.map((line) => {
+      const unitPrice = priceByProduct.get(line.productId)!;
+      return {
+        productId: line.productId,
+        productCode: line.productCode,
+        productName: line.productName,
+        quantity: line.quantity,
+        unit: line.unit,
+        unitPrice,
+        totalPrice: Math.round(unitPrice * line.quantity * 100) / 100,
+      };
+    });
+    const subtotal = items.reduce((s, i) => s + i.totalPrice, 0);
+
+    return runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.RFQS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data() as Rfq | undefined;
+        if (!data) throw new Error('RFQ not found');
+        if (data.status !== 'sent') throw new Error('Only sent RFQs can be awarded');
+        if (!(data.quotes ?? []).some((q) => q.supplierId === supplierId)) {
+          throw new Error('Supplier has not quoted on this RFQ');
+        }
+
+        const poRef = doc(ctx.collectionRef(COLLECTIONS.PURCHASE_ORDERS));
+        const poData = {
+          supplierId,
+          rfqId: id,
+          items,
+          subtotal,
+          tax: 0,
+          total: subtotal,
+          poNumber,
+          status: 'draft' as const,
+          orderedBy: ctx.userId,
+          notes: `Awarded from ${data.rfqNumber}`,
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+        };
+        ctx.set(poRef, poData);
+
+        for (const item of items) {
+          const priceRef = doc(ctx.collectionRef(COLLECTIONS.SUPPLIER_PRICES));
+          ctx.set(priceRef, {
+            supplierId,
+            productId: item.productId,
+            productCode: item.productCode,
+            productName: item.productName,
+            unitPrice: item.unitPrice,
+            isActive: true,
+            sourceRfqId: id,
+            createdAt: Timestamp.now(),
+            updatedAt: Timestamp.now(),
+          });
+        }
+
+        ctx.update(ref, {
+          status: 'awarded',
+          awardedSupplierId: supplierId,
+          awardedAt: Timestamp.now(),
+          awardedPurchaseOrderId: poRef.id,
+          updatedAt: serverTimestamp(),
+        });
+        ctx.addAuditEntry('RFQ_AWARDED', COLLECTIONS.RFQS, id, {
+          rfqNumber: data.rfqNumber,
+          supplierId,
+          purchaseOrderId: poRef.id,
+        });
+        return { id: poRef.id, ...poData } as PurchaseOrder;
+      },
+      audit: {
+        action: 'RFQ_AWARDED',
+        resource: COLLECTIONS.RFQS,
+        resourceId: id,
+        metadata: { rfqNumber: rfq.rfqNumber, supplierId, poNumber },
+      },
+    });
+  }
+
+  async cancelRfq(id: string): Promise<void> {
+    const rfq = await this.rfqs.getById(id);
+    if (!rfq) throw new Error('RFQ not found');
+    if (rfq.status === 'awarded' || rfq.status === 'cancelled') {
+      throw new Error('Cannot cancel an awarded or already-cancelled RFQ');
+    }
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.RFQS, id);
+        const snap = await ctx.get(ref);
+        if (!snap.data()) throw new Error('RFQ not found');
+        ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
+      },
+      audit: {
+        action: 'RFQ_CANCELLED',
+        resource: COLLECTIONS.RFQS,
+        resourceId: id,
+        metadata: { rfqNumber: rfq.rfqNumber },
       },
     });
   }

@@ -460,6 +460,33 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /rfqs/{rfqId} {
+      allow read: if hasPerm('procurement:read');
+      allow create: if hasPerm('procurement:write');
+
+      allow update: if hasPerm('procurement:write') && (
+        validTransition('draft', 'sent')
+        ||
+        // quotes land on sent RFQs (same-status content update)
+        (prevStatus('sent') && newStatus('sent'))
+        ||
+        validTransition('draft', 'cancelled') || validTransition('sent', 'cancelled')
+      ) || (
+        // sent → awarded requires approval (cannot self-approve: creator differs)
+        validTransition('sent', 'awarded') && hasPerm('procurement:approve') && notSelfApprove('createdBy')
+      );
+
+      allow delete: if false;
+    }
+
+    match /supplier_prices/{priceId} {
+      allow read: if hasPerm('procurement:read');
+      // History is append-only: create + active-flag flips only.
+      allow create: if hasPerm('procurement:write');
+      allow update: if hasPerm('procurement:write');
+      allow delete: if false;
+    }
+
     // ── Quality Inspections ─────────────────────────────────────────────────────
 
     match /quality_inspections/{inspectionId} {

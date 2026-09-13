@@ -19,6 +19,8 @@ export interface PurchaseOrder extends Timestamps {
   notes?: string;
   /** Blanket order this PO was released from, if any. */
   blanketOrderId?: string;
+  /** RFQ this PO was awarded from, if any. Awarded prices are frozen on the PO. */
+  rfqId?: string;
   /** Allowed over-receipt percent (0 = exact). Cumulative received may reach ordered * (1 + pct/100). */
   overReceiptTolerancePct?: number;
   /** True when the PO was closed with remaining backorder quantities (short-close). */

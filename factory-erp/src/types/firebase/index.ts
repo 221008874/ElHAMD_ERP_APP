@@ -20,6 +20,8 @@ export type { PurchaseOrder, PurchaseOrderCreate, PurchaseOrderUpdate } from './
 export type { GoodsReceipt, GoodsReceiptCreate, GoodsReceiptUpdate } from './goods_receipts';
 export type { PurchaseReturn, PurchaseReturnCreate, PurchaseReturnUpdate, PurchaseReturnStatus } from './purchase_returns';
 export type { BlanketOrder, BlanketOrderCreate, BlanketOrderLine, BlanketOrderStatus } from './blanket_orders';
+export type { SupplierPrice, SupplierPriceCreate } from './supplier_prices';
+export type { Rfq, RfqCreate, RfqQuote, RfqQuoteInput, RfqQuoteLine, RfqLine, RfqStatus } from './rfqs';
 export type { Bom, BomCreate, BomUpdate } from './boms';
 export type { BomRevision, BomRevisionCreate, BomRevisionListParams } from './bom_revisions';
 export type { WorkCenter, WorkCenterCreate, WorkCenterUpdate, WorkCenterListParams, WorkCenterStatus } from './work_centers';
