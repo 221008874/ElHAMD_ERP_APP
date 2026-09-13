@@ -211,11 +211,20 @@ export class SalesService {
       this.assertDeliveryWithinOrdered(order, delivered, data.items);
     }
 
+    // VAT follows the order's header tax pro-rata by delivered value, so each
+    // partial delivery (and later each return) carries its exact VAT share.
+    let taxTotal = 0;
+    if (order) {
+      const orderValue = order.items.reduce((s, l) => s + l.totalPrice, 0);
+      const deliveryValue = data.items.reduce((s, l) => s + l.totalPrice, 0);
+      taxTotal = orderValue > 0 ? Math.round(((order.tax ?? 0) * deliveryValue) / orderValue * 100) / 100 : 0;
+    }
+
     const deliveryNumber = await documentNumberService.next('DEL');
     return runBusinessBatch({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.DELIVERIES));
-        const docData = { ...data, deliveryNumber, status: 'pending' as const };
+        const docData = { ...data, deliveryNumber, status: 'pending' as const, taxTotal };
         ctx.set(ref, docData);
         return { id: ref.id, ...docData } as Delivery;
       },
@@ -508,9 +517,19 @@ export class SalesService {
     const customer = await this.customers.getById(delivery.customerId);
     if (!customer) throw new Error('Customer not found');
 
-    const soNumber = delivery.salesOrderId
-      ? (await this.salesOrders.getById(delivery.salesOrderId))?.soNumber ?? ''
-      : '';
+    const linkedOrder = delivery.salesOrderId
+      ? await this.salesOrders.getById(delivery.salesOrderId)
+      : null;
+    const soNumber = linkedOrder?.soNumber ?? '';
+    // Legacy deliveries predate stored taxTotal: recompute the same pro-rata
+    // share from the linked order so the JE still carries exact VAT.
+    let deliveryTax = (delivery as { taxTotal?: number }).taxTotal;
+    if (deliveryTax == null && linkedOrder) {
+      const orderValue = linkedOrder.items.reduce((s, l) => s + l.totalPrice, 0);
+      const deliveryValue = delivery.items.reduce((s, l) => s + l.totalPrice, 0);
+      deliveryTax = orderValue > 0 ? Math.round(((linkedOrder.tax ?? 0) * deliveryValue) / orderValue * 100) / 100 : 0;
+    }
+    deliveryTax = deliveryTax ?? 0;
 
     // Option A: resolve and prepare the accounting entry BEFORE the transaction
     // (documentNumberService runs its own transaction and resolveEntry reads
@@ -538,6 +557,7 @@ export class SalesService {
         soNumber,
         customerId: delivery.customerId,
         customerName: customer.name,
+        taxTotal: deliveryTax,
         items: delivery.items.map((item) => ({
           productId: item.productId,
           productCode: item.productCode,
@@ -775,6 +795,13 @@ export class SalesService {
       ncrNumber = ncr.ncrNumber;
     }
 
+    // VAT follows the delivery VAT pro-rata by returned value.
+    const deliveryValue = delivery.items.reduce((s, l) => s + l.totalPrice, 0);
+    const returnValue = data.items.reduce((s, l) => s + l.totalPrice, 0);
+    const returnTax = deliveryValue > 0
+      ? Math.round(((delivery.taxTotal ?? 0) * returnValue) / deliveryValue * 100) / 100
+      : 0;
+
     const returnNumber = await documentNumberService.next('SRT');
     return runBusinessBatch({
       operation: async (ctx) => {
@@ -784,6 +811,7 @@ export class SalesService {
           reason: data.reason.trim(),
           returnNumber,
           customerId: delivery.customerId,
+          taxTotal: returnTax,
           ncrNumber,
           status: 'draft' as const,
           returnedBy: ctx.userId,
@@ -859,6 +887,7 @@ export class SalesService {
         deliveryNumber: delivery.deliveryNumber,
         customerId: delivery.customerId,
         customerName: customer.name,
+        taxTotal: ret.taxTotal ?? 0,
         items: ret.items.map((item) => ({
           productId: item.productId,
           productCode: item.productCode,

@@ -20,6 +20,8 @@ export const accountingSettingsSchema = z.object({
   defaultAccumulatedDepreciationAccountId: z.string().optional(),
   defaultDepreciationExpenseAccountId: z.string().optional(),
   defaultDisposalGainLossAccountId: z.string().optional(),
+  defaultVatReceivableAccountId: z.string().optional(),
+  defaultVatPayableAccountId: z.string().optional(),
   autoPostEnabled: z.boolean(),
 });
 

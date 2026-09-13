@@ -13,6 +13,8 @@ export interface Delivery extends Timestamps {
   deliveryAddress?: string;
   notes?: string;
   warehouseId: string;
+  /** VAT share of this delivery (pro-rata of the order header tax by value). */
+  taxTotal?: number;
   /** Shipment/dispatch info (set when the delivery ships). */
   carrier?: string;
   trackingNumber?: string;

@@ -49,6 +49,10 @@ export interface AccountingSettings extends Timestamps {
   defaultDepreciationExpenseAccountId?: string;
   /** Loss on Disposal account (expense — debited/credited for disposal gain/loss). */
   defaultDisposalGainLossAccountId?: string;
+  /** VAT receivable / input-tax account (asset — debited for purchase VAT). */
+  defaultVatReceivableAccountId?: string;
+  /** VAT payable / output-tax account (liability — credited for sales VAT). */
+  defaultVatPayableAccountId?: string;
   /** Exchange gain/loss account (other income/expense — Dr/Cr by sign on FX revaluation). */
   defaultExchangeGainLossAccountId?: string;
   /**
@@ -82,6 +86,8 @@ export interface AccountingSettingsUpdate {
   defaultDepreciationExpenseAccountId?: string;
   defaultDisposalGainLossAccountId?: string;
   defaultExchangeGainLossAccountId?: string;
+  defaultVatReceivableAccountId?: string;
+  defaultVatPayableAccountId?: string;
   autoPostEnabled?: boolean;
   updatedBy?: string;
 }

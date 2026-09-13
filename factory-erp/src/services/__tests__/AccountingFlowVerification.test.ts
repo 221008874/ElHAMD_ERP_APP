@@ -242,6 +242,8 @@ function seedSettings(overrides: Record<string, unknown> = {}) {
     defaultDepreciationExpenseAccountId: 'acc-dep-exp',
     defaultDisposalGainLossAccountId: 'acc-disposal',
     defaultRetainedEarningsAccountId: 'acc-re',
+    defaultVatReceivableAccountId: 'acc-vat-in',
+    defaultVatPayableAccountId: 'acc-vat-out',
     ...overrides,
   };
 }
@@ -262,6 +264,7 @@ function seedFiscalPeriod(id: string, status = 'open', startDate?: Date, endDate
 
 function seedChart() {
   // Assets
+  seedAccount('acc-vat-in', '1160', 'ضريبة القيمة المضافة المدينة');
   seedAccount('acc-inv', '1141', 'المواد الخام');
   seedAccount('acc-wip', '1145', 'المخزون تحت التشغيل');
   seedAccount('acc-fg', '1150', 'البضائع التامة الصنع');
@@ -271,6 +274,7 @@ function seedChart() {
   seedAccount('acc-fixed', '1210', 'المباني');
   // Liabilities
   seedAccount('acc-ap', '2110', 'حسابات الدفع');
+  seedAccount('acc-vat-out', '2130', 'ضريبة القيمة المضافة الدائنة');
   // Equity
   seedAccount('acc-re', '3200', 'الأرباح المحتجزة');
   // Revenue
@@ -468,16 +472,18 @@ describe('Phase E — Financial-Flow Verification', () => {
       expect(je.sourceDocumentId).toBe('inv-001');
       expect(je.sourceDocumentType).toBe('supplier_invoice');
 
-      // Dr Inventory per line = totalPrice + taxAmount; Cr AP = total (mirrors
-      // the previous inline InvoiceService.postInvoice logic exactly).
+      // Dr Inventory per line = totalPrice (net, VAT excluded); Dr VAT input =
+      // line tax; Cr AP = gross total. Recoverable VAT must not inflate stock.
       const lines = je.lines as any[];
-      expect(lines.length).toBe(3); // 2 inventory lines + 1 AP line
+      expect(lines.length).toBe(4); // 2 inventory lines + 1 VAT line + 1 AP line
 
       const invLines = lines.filter((l: any) => l.accountId === 'acc-inv');
+      const vatLine = lines.find((l: any) => l.accountId === 'acc-vat-in');
       const apLine = lines.find((l: any) => l.accountId === 'acc-ap');
       expect(invLines.length).toBe(2);
-      expect(invLines[0].debit).toBe(5500); // 5000 + 500 tax
+      expect(invLines[0].debit).toBe(5000); // net — VAT excluded
       expect(invLines[1].debit).toBe(650);
+      expect(vatLine.debit).toBe(500);
       expect(apLine.credit).toBe(6150);
 
       const totalDebit = lines.reduce((s: number, l: any) => s + l.debit, 0);
@@ -485,11 +491,13 @@ describe('Phase E — Financial-Flow Verification', () => {
       expect(totalDebit).toBeCloseTo(totalCredit);
       expect(totalDebit).toBe(6150);
 
-      // Account balance updated for AP (liability credit) and Inventory (asset debit)
+      // Account balance updated for AP (liability credit), Inventory (asset debit, net) and VAT input
       const balances = getAccountBalances();
       const invBal = balances.find((b: any) => b.accountId === 'acc-inv');
+      const vatBal = balances.find((b: any) => b.accountId === 'acc-vat-in');
       const apBal = balances.find((b: any) => b.accountId === 'acc-ap');
-      expect(invBal!.periodDebit).toBe(6150);
+      expect(invBal!.periodDebit).toBe(5650);
+      expect(vatBal!.periodDebit).toBe(500);
       expect(apBal!.periodCredit).toBe(6150);
     });
 

@@ -15,6 +15,8 @@ export interface SalesReturn extends Timestamps {
   items: LineItem[];
   reason: string;
   returnedBy: string;
+  /** VAT share of this return (pro-rata of the delivery VAT by returned value). */
+  taxTotal?: number;
   /** Linked customer NCR (optional, traceability only — disposition stays manual). */
   ncrId?: string;
   ncrNumber?: string;

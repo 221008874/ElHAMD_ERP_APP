@@ -77,6 +77,8 @@ export default function AccountingSettingsPage() {
       defaultDepreciationExpenseAccountId: settings?.defaultDepreciationExpenseAccountId ?? '',
       defaultDisposalGainLossAccountId: settings?.defaultDisposalGainLossAccountId ?? '',
       defaultLaborClearingAccountId: settings?.defaultLaborClearingAccountId ?? '',
+      defaultVatReceivableAccountId: settings?.defaultVatReceivableAccountId ?? '',
+      defaultVatPayableAccountId: settings?.defaultVatPayableAccountId ?? '',
       autoPostEnabled: settings?.autoPostEnabled ?? true,
     }),
     [settings],
@@ -120,6 +122,8 @@ export default function AccountingSettingsPage() {
         defaultDepreciationExpenseAccountId: data.defaultDepreciationExpenseAccountId || null,
         defaultDisposalGainLossAccountId: data.defaultDisposalGainLossAccountId || null,
         defaultLaborClearingAccountId: data.defaultLaborClearingAccountId || null,
+        defaultVatReceivableAccountId: data.defaultVatReceivableAccountId || null,
+        defaultVatPayableAccountId: data.defaultVatPayableAccountId || null,
       };
       if (user?.email) payload.updatedBy = user.email;
       await saveSettings.mutateAsync(payload as AccountingSettingsUpdate);
@@ -242,6 +246,26 @@ export default function AccountingSettingsPage() {
               </Field>
               <Field id="defaultPayablesAccountId" label="حساب الموردين (دفع)">
                 <select id="defaultPayablesAccountId" className={inputCls} {...register('defaultPayablesAccountId')}>
+                  <option value="">غير محدد</option>
+                  {accountOptions.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field id="defaultVatReceivableAccountId" label="حساب ضريبة المدخلات (مستردة)">
+                <select id="defaultVatReceivableAccountId" className={inputCls} {...register('defaultVatReceivableAccountId')}>
+                  <option value="">غير محدد</option>
+                  {accountOptions.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field id="defaultVatPayableAccountId" label="حساب ضريبة المخرجات (مستحقة)">
+                <select id="defaultVatPayableAccountId" className={inputCls} {...register('defaultVatPayableAccountId')}>
                   <option value="">غير محدد</option>
                   {accountOptions.map((o) => (
                     <option key={o.value} value={o.value}>

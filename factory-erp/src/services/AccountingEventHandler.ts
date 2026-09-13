@@ -185,36 +185,52 @@ class AccountingEventHandler {
     ];
   }
 
-  // ── Credit Note AP (supplier): Dr AP / Cr Inventory — reverses part of supplier invoice ──
+  // ── Credit Note AP (supplier): Dr AP / Cr Inventory + Cr VAT receivable ──
   private async creditNoteAp(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
     const apId = s.defaultPayablesAccountId;
     const invId = s.defaultInventoryAccountId;
     if (!apId || !invId) return null;
+    const amount = (d.total as number) ?? (d.amount as number) ?? 0;
+    const tax = (d.taxAmount as number) ?? 0;
+    const vatId = s.defaultVatReceivableAccountId;
+    if (tax > 0.005 && !vatId) return null;
     const apAcc = await r(apId);
     const invAcc = await r(invId);
-    const amount = (d.total as number) ?? (d.amount as number) ?? 0;
+    const vatAcc = vatId && tax > 0.005 ? await r(vatId) : null;
     const creditNo = d.creditNoteNumber as string;
     const counterpartyName = d.counterpartyName as string;
-    return [
+    const lines = [
       { accountId: apId, accountCode: apAcc.code, accountName: apAcc.name, debit: amount, credit: 0, description: `Credit Note ${creditNo} - ${counterpartyName}` },
-      { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: 0, credit: amount, description: `Credit Note ${creditNo} reversal` },
+      { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: 0, credit: amount - tax, description: `Credit Note ${creditNo} reversal` },
     ];
+    if (vatAcc && vatId) {
+      lines.push({ accountId: vatId, accountCode: vatAcc.code, accountName: vatAcc.name, debit: 0, credit: tax, description: `Credit Note ${creditNo} VAT reversal` });
+    }
+    return lines;
   }
 
-  // ── Credit Note AR (customer): Dr Revenue / Cr AR ──
+  // ── Credit Note AR (customer): Dr Revenue + Dr VAT payable / Cr AR ──
   private async creditNoteAr(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
     const arId = s.defaultReceivablesAccountId;
     const revId = s.defaultRevenueAccountId;
     if (!arId || !revId) return null;
+    const amount = (d.total as number) ?? (d.amount as number) ?? 0;
+    const tax = (d.taxAmount as number) ?? 0;
+    const vatId = s.defaultVatPayableAccountId;
+    if (tax > 0.005 && !vatId) return null;
     const arAcc = await r(arId);
     const revAcc = await r(revId);
-    const amount = (d.total as number) ?? (d.amount as number) ?? 0;
+    const vatAcc = vatId && tax > 0.005 ? await r(vatId) : null;
     const creditNo = d.creditNoteNumber as string;
     const counterpartyName = d.counterpartyName as string;
-    return [
-      { accountId: revId, accountCode: revAcc.code, accountName: revAcc.name, debit: amount, credit: 0, description: `Credit Note ${creditNo} - ${counterpartyName}` },
+    const lines = [
+      { accountId: revId, accountCode: revAcc.code, accountName: revAcc.name, debit: amount - tax, credit: 0, description: `Credit Note ${creditNo} - ${counterpartyName}` },
       { accountId: arId, accountCode: arAcc.code, accountName: arAcc.name, debit: 0, credit: amount, description: `Credit Note ${creditNo} reversal` },
     ];
+    if (vatAcc && vatId) {
+      lines.splice(1, 0, { accountId: vatId, accountCode: vatAcc.code, accountName: vatAcc.name, debit: tax, credit: 0, description: `Credit Note ${creditNo} VAT reversal` });
+    }
+    return lines;
   }
 
   // ── FX Revaluation: aggregate unrealized gain/loss vs AR/AP/FX accounts ──
@@ -239,21 +255,32 @@ class AccountingEventHandler {
     return lines;
   }
 
-  // ── Supplier Invoice: Dr Inventory / Cr Accounts Payable ──────────
+  // ── Supplier Invoice: Dr Inventory (net) + Dr VAT receivable / Cr AP (gross) ──
   private async supplierInvoice(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
     const invId = s.defaultInventoryAccountId;
     const apId = s.defaultPayablesAccountId;
     if (!invId || !apId) return null;
 
     const lines = d.lines as Array<{ productName: string; quantity: number; unitPrice: number; totalPrice: number; taxAmount?: number }>;
+    const taxTotal = lines.reduce((sum, l) => sum + (l.taxAmount ?? 0), 0);
+    const vatId = s.defaultVatReceivableAccountId;
+    if (taxTotal > 0.005 && !vatId) return null;
     const invAcc = await r(invId);
     const apAcc = await r(apId);
+    const vatAcc = vatId && taxTotal > 0.005 ? await r(vatId) : null;
 
     const invLines = lines.map((line) => ({
       accountId: invId, accountCode: invAcc.code, accountName: invAcc.name,
-      debit: line.totalPrice + (line.taxAmount ?? 0), credit: 0,
+      debit: line.totalPrice, credit: 0,
       description: `${d.invoiceNumber} - ${line.productName} (${line.quantity} × ${line.unitPrice})`,
     }));
+    if (vatAcc && vatId) {
+      invLines.push({
+        accountId: vatId, accountCode: vatAcc.code, accountName: vatAcc.name,
+        debit: Math.round(taxTotal * 100) / 100, credit: 0,
+        description: `Supplier Invoice ${d.invoiceNumber} - VAT input`,
+      });
+    }
 
     const total = d.total as number;
     invLines.push({
@@ -322,7 +349,7 @@ class AccountingEventHandler {
     ];
   }
 
-  // ── Sales Delivery: Dr AR / Cr Revenue + Dr COGS / Cr Inventory ──
+  // ── Sales Delivery: Dr AR (net + VAT) / Cr Revenue (net) + Cr VAT payable + Dr COGS / Cr Inventory ──
   private async salesDelivery(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
     const arId = s.defaultReceivablesAccountId;
     const revId = s.defaultRevenueAccountId;
@@ -331,23 +358,36 @@ class AccountingEventHandler {
     if (!arId || !revId || !cogsId || !invId) return null;
 
     const items = d.items as Array<{ totalPrice: number; totalCost: number; productName: string }>;
+    const taxTotal = (d.taxTotal as number) ?? 0;
+    const vatId = s.defaultVatPayableAccountId;
+    if (taxTotal > 0.005 && !vatId) return null;
     const arAcc = await r(arId);
     const revAcc = await r(revId);
     const cogsAcc = await r(cogsId);
     const invAcc = await r(invId);
+    const vatAcc = vatId && taxTotal > 0.005 ? await r(vatId) : null;
 
+    // Line totalPrice values are NET (they sum to the order subtotal); the
+    // customer owes net + VAT, so AR carries the gross amount.
     const receivablesTotal = items.reduce((sum, i) => sum + i.totalPrice, 0);
     const cogsTotal = items.reduce((sum, i) => sum + i.totalCost, 0);
 
-    return [
-      { accountId: arId, accountCode: arAcc.code, accountName: arAcc.name, debit: receivablesTotal, credit: 0, description: `Delivery ${d.deliveryNumber} - ${d.customerName}` },
+    const lines = [
+      { accountId: arId, accountCode: arAcc.code, accountName: arAcc.name, debit: Math.round((receivablesTotal + taxTotal) * 100) / 100, credit: 0, description: `Delivery ${d.deliveryNumber} - ${d.customerName}` },
       { accountId: revId, accountCode: revAcc.code, accountName: revAcc.name, debit: 0, credit: receivablesTotal, description: `Sales Revenue from ${d.soNumber}` },
+    ];
+    if (vatAcc && vatId) {
+      lines.push({ accountId: vatId, accountCode: vatAcc.code, accountName: vatAcc.name, debit: 0, credit: taxTotal, description: `Delivery ${d.deliveryNumber} - VAT output` });
+    }
+    lines.push(
       { accountId: cogsId, accountCode: cogsAcc.code, accountName: cogsAcc.name, debit: cogsTotal, credit: 0, description: `COGS for ${d.soNumber}` },
       { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: 0, credit: cogsTotal, description: `Inventory reduction for ${d.soNumber}` },
-    ];
+    );
+    return lines;
   }
 
-  // ── Sales Return: Dr Revenue / Cr AR + Dr Inventory / Cr COGS (mirror of delivery) ──
+  // ── Sales Return: Dr Revenue (net) + Dr VAT payable / Cr AR (gross) + Dr Inventory / Cr COGS ──
+  // (Return line totalPrice values are net, mirroring delivery lines.)
   private async salesReturn(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
     const arId = s.defaultReceivablesAccountId;
     const revId = s.defaultRevenueAccountId;
@@ -356,20 +396,31 @@ class AccountingEventHandler {
     if (!arId || !revId || !cogsId || !invId) return null;
 
     const items = d.items as Array<{ totalPrice: number; totalCost: number; productName: string }>;
+    const taxTotal = (d.taxTotal as number) ?? 0;
+    const vatId = s.defaultVatPayableAccountId;
+    if (taxTotal > 0.005 && !vatId) return null;
     const arAcc = await r(arId);
     const revAcc = await r(revId);
     const cogsAcc = await r(cogsId);
     const invAcc = await r(invId);
+    const vatAcc = vatId && taxTotal > 0.005 ? await r(vatId) : null;
 
     const revenueTotal = items.reduce((sum, i) => sum + i.totalPrice, 0);
+    const grossTotal = Math.round((revenueTotal + taxTotal) * 100) / 100;
     const cogsTotal = items.reduce((sum, i) => sum + i.totalCost, 0);
     const returnNo = d.returnNumber as string;
-    return [
+    const lines = [
       { accountId: revId, accountCode: revAcc.code, accountName: revAcc.name, debit: revenueTotal, credit: 0, description: `Sales Return ${returnNo} revenue reversal` },
-      { accountId: arId, accountCode: arAcc.code, accountName: arAcc.name, debit: 0, credit: revenueTotal, description: `Sales Return ${returnNo} - ${d.customerName}` },
+      { accountId: arId, accountCode: arAcc.code, accountName: arAcc.name, debit: 0, credit: grossTotal, description: `Sales Return ${returnNo} - ${d.customerName}` },
+    ];
+    if (vatAcc && vatId) {
+      lines.splice(1, 0, { accountId: vatId, accountCode: vatAcc.code, accountName: vatAcc.name, debit: taxTotal, credit: 0, description: `Sales Return ${returnNo} VAT reversal` });
+    }
+    lines.push(
       { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: cogsTotal, credit: 0, description: `Sales Return ${returnNo} stock put-back` },
       { accountId: cogsId, accountCode: cogsAcc.code, accountName: cogsAcc.name, debit: 0, credit: cogsTotal, description: `Sales Return ${returnNo} COGS reversal` },
-    ];
+    );
+    return lines;
   }
 
   // ── Material Issue: Dr WIP / Cr Inventory ─────────────────────────

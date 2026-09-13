@@ -144,8 +144,17 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
     if (data.deliveryId) {
       const deliverySnap = await getDoc(doc(db, COLLECTIONS.DELIVERIES, data.deliveryId));
       if (deliverySnap.exists()) {
-        const deliveryData = deliverySnap.data() as { deliveryNumber: string };
+        const deliveryData = deliverySnap.data() as { deliveryNumber: string; taxTotal?: number; totalPrice?: number };
         deliveryNumber = deliveryData.deliveryNumber;
+        // GL/subledger reconciliation: the invoice must carry the same VAT
+        // the delivery JE recognized (revenue is booked at delivery).
+        const invoiceTax = data.lines.reduce((s, l) => s + (l.taxAmount ?? 0), 0);
+        const deliveryTax = deliveryData.taxTotal ?? 0;
+        if (Math.abs(invoiceTax - deliveryTax) > 0.005) {
+          throw new Error(
+            `Invoice tax ${invoiceTax} does not match delivery VAT ${deliveryTax} (delivery ${deliveryData.deliveryNumber})`,
+          );
+        }
       }
     }
     if (data.salesOrderId) {
