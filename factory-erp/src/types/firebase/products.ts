@@ -24,6 +24,8 @@ export interface Product extends Timestamps {
   baseUnit?: string;
   /** Alternate-unit → base-unit conversions. */
   uomConversions?: UomConversion[];
+  /** ABC cycle-count class (defaults to C when absent). */
+  abcClass?: 'A' | 'B' | 'C';
   isActive: boolean;
   imageURL?: string;
   barcode?: string;
@@ -41,6 +43,7 @@ export interface ProductCreate {
   unit: string;
   baseUnit?: string;
   uomConversions?: UomConversion[];
+  abcClass?: 'A' | 'B' | 'C';
   barcode?: string;
   notes?: string;
 }
@@ -55,6 +58,7 @@ export interface ProductUpdate {
   unit?: string;
   baseUnit?: string;
   uomConversions?: UomConversion[];
+  abcClass?: 'A' | 'B' | 'C';
   isActive?: boolean;
   imageURL?: string;
   barcode?: string;

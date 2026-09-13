@@ -15,6 +15,8 @@ export interface StockLevel extends Timestamps {
   blockedQuantity?: number;
   /** Reason for the current hold (quarantine or block), if any. */
   holdReason?: string;
+  /** Last blind-count timestamp (stocktake approval stamps this). */
+  lastCountedAt?: import('firebase/firestore').Timestamp;
   minimumStockLevel: number;
   batchNumber?: string;
   lotNumber?: string;

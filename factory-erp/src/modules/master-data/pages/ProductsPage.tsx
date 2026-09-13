@@ -84,13 +84,13 @@ export default function ProductsPage() {
 
   const form = useForm<ProductFormData>({
     resolver: zodResolver(productFormSchema),
-    defaultValues: { code: '', name: '', categoryId: '', unit: '', description: '', barcode: '', notes: '' },
+    defaultValues: { code: '', name: '', categoryId: '', unit: '', abcClass: undefined, description: '', barcode: '', notes: '' },
   });
 
   const openCreate = useCallback(() => {
     setEditingId(null);
     const autoCode = nextCode((listData?.data ?? []).map((p) => p.code), { prefix: 'PRD' });
-    form.reset({ code: autoCode, name: '', categoryId: '', unit: '', description: '', barcode: '', notes: '' });
+    form.reset({ code: autoCode, name: '', categoryId: '', unit: '', abcClass: undefined, description: '', barcode: '', notes: '' });
     setFormOpen(true);
   }, [form, listData]);
 
@@ -101,6 +101,7 @@ export default function ProductsPage() {
       name: prod.name,
       categoryId: prod.categoryId,
       unit: prod.unit,
+      abcClass: prod.abcClass,
       description: prod.description ?? '',
       barcode: prod.barcode ?? '',
       notes: prod.notes ?? '',
@@ -190,6 +191,7 @@ export default function ProductsPage() {
     { label: 'الاسم', value: detailsProduct.name },
     { label: 'الفئة', value: categoryMap[detailsProduct.categoryId] ?? detailsProduct.categoryId },
     { label: 'الوحدة', value: detailsProduct.unit },
+    { label: 'فئة ABC', value: detailsProduct.abcClass ?? 'C (افتراضي)' },
     { label: 'الوصف', value: detailsProduct.description ?? '-' },
     { label: 'الباركود', value: detailsProduct.barcode ?? '-' },
     { label: 'الحالة', value: <StatusBadge status={detailsProduct.isActive ? 'active' : 'inactive'} /> },
@@ -231,6 +233,17 @@ export default function ProductsPage() {
           <SelectField label="الوحدة" options={unitOptions} placeholder="اختر الوحدة..." error={form.formState.errors.unit?.message} {...form.register('unit')} />
           <TextField label="الباركود" error={form.formState.errors.barcode?.message} {...form.register('barcode')} />
         </div>
+        <SelectField
+          label="فئة الجرد الدوري (ABC)"
+          options={[
+            { value: '', label: 'بدون تصنيف (تُعامل كـ C)' },
+            { value: 'A', label: 'A — جرد متكرر' },
+            { value: 'B', label: 'B — جرد متوسط' },
+            { value: 'C', label: 'C — جرد متباعد' },
+          ]}
+          value={form.watch('abcClass') ?? ''}
+          onChange={(e) => form.setValue('abcClass', (e.target.value || undefined) as 'A' | 'B' | 'C' | undefined)}
+        />
         <TextAreaField label="الوصف" error={form.formState.errors.description?.message} {...form.register('description')} />
         <TextAreaField label="ملاحظات" error={form.formState.errors.notes?.message} {...form.register('notes')} />
       </FormDialog>

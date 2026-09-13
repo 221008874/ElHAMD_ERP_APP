@@ -1,12 +1,14 @@
-import { where, doc, serverTimestamp, type QueryConstraint } from 'firebase/firestore';
+import { where, doc, serverTimestamp, Timestamp, type QueryConstraint } from 'firebase/firestore';
 import { BaseService, type PaginatedResult } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { InventoryTransactionService } from './InventoryTransactionService';
+import { settingsService } from './SettingsService';
 import { COLLECTIONS } from '../constants/collections';
 import { Permissions } from '../constants/permissions';
 import type { StockLevel } from '../types/firebase/stock_levels';
+import type { Product } from '../types/firebase/products';
 import type { StockBinBalance, StockBinBalanceListParams } from '../types/firebase/stock_bin_balances';
 import type { Stocktake, StocktakeCreate, StocktakeCount } from '../types/firebase/stocktakes';
 import type { WarehouseBin } from '../types/firebase/warehouse_bins';
@@ -23,6 +25,8 @@ export interface InventorySummary {
   totalItems: number;
   lowStockCount: number;
   negativeStockCount: number;
+  cycleDueCount: number;
+  cycleOverdueCount: number;
 }
 
 export interface MovementFilters {
@@ -36,6 +40,19 @@ export interface MovementFilters {
   search?: string;
   pageSize?: number;
   cursor?: unknown;
+}
+
+export interface CycleCountDue {
+  productId: string;
+  productName?: string;
+  productCode?: string;
+  warehouseId: string;
+  abcClass: 'A' | 'B' | 'C';
+  frequencyDays: number;
+  lastCountedAt: Date | null;
+  daysSinceCount: number | null;
+  dueInDays: number;
+  overdue: boolean;
 }
 
 function tsMillis(value: unknown): number {
@@ -124,11 +141,14 @@ export class InventoryService {
     const totalItems = allLevels.reduce((sum, l) => sum + l.quantity, 0);
     const lowStockCount = allLevels.filter((l) => l.quantity <= l.minimumStockLevel).length;
     const negativeStockCount = allLevels.filter((l) => l.quantity < 0).length;
+    const dueCounts = await this.getDueCycleCounts().catch(() => []);
     return {
       totalProducts: uniqueProducts.size,
       totalItems,
       lowStockCount,
       negativeStockCount,
+      cycleDueCount: dueCounts.length,
+      cycleOverdueCount: dueCounts.filter((d) => d.overdue).length,
     };
   }
 
@@ -977,9 +997,18 @@ export class InventoryService {
 
         for (const { line, levelSnap } of reads) {
           const variance = line.variance ?? (line.countedQty !== undefined ? line.countedQty - line.frozenQty : 0);
-          if (!variance) continue;
           const countedQty = line.countedQty ?? line.frozenQty + variance;
           const level = levelSnap.data() as StockLevel | undefined;
+          // Every counted line refreshes its blind-count timestamp, even
+          // when the variance is zero (it was still physically verified).
+          if (!variance) {
+            if (level) {
+              ctx.update(ctx.docRef(COLLECTIONS.STOCK_LEVELS, line.stockLevelId), {
+                lastCountedAt: Timestamp.now(),
+              });
+            }
+            continue;
+          }
           const reservedNow = InventoryTransactionService.num(level?.reservedQuantity);
           const heldNow = InventoryTransactionService.num(level?.quarantinedQuantity) + InventoryTransactionService.num(level?.blockedQuantity);
           if (countedQty < reservedNow + heldNow) {
@@ -1000,11 +1029,13 @@ export class InventoryService {
               quarantinedQuantity: 0,
               blockedQuantity: 0,
               minimumStockLevel: 0,
+              lastCountedAt: Timestamp.now(),
             });
           } else {
             ctx.update(levelRef, {
               quantity: countedQty,
               availableQuantity: countedQty - reservedNow - heldNow,
+              lastCountedAt: Timestamp.now(),
             });
           }
           InventoryTransactionService.createMovement(ctx, {
@@ -1053,6 +1084,109 @@ export class InventoryService {
         resourceId: id,
         metadata: { takeNumber: take.takeNumber },
       },
+    });
+  }
+
+  // ── ABC cycle counting ───────────────────────────────────────
+
+  static readonly DEFAULT_CYCLE_DAYS = { A: 30, B: 90, C: 180 } as const;
+
+  private static cycleDaysFor(
+    abcClass: string | undefined,
+    configured?: { A?: number; B?: number; C?: number },
+  ): number {
+    const cls = (abcClass === 'A' || abcClass === 'B' || abcClass === 'C') ? abcClass : 'C';
+    const custom = configured?.[cls];
+    return custom && custom > 0 ? custom : InventoryService.DEFAULT_CYCLE_DAYS[cls];
+  }
+
+  private static millisOf(value: unknown): number | null {
+    if (!value) return null;
+    if (value instanceof Date) return value.getTime();
+    if (typeof value === 'object') {
+      const o = value as { toMillis?: () => number; toDate?: () => Date; seconds?: number };
+      if (typeof o.toMillis === 'function') return o.toMillis();
+      if (typeof o.toDate === 'function') return o.toDate().getTime();
+      if (typeof o.seconds === 'number') return o.seconds * 1000;
+    }
+    return null;
+  }
+
+  /**
+   * Due/overdue blind counts per product/warehouse. Never-counted levels are
+   * due immediately (but only overdue past 2× frequency). Frequencies come
+   * from GeneralSettings.cycleCountDays with A:30/B:90/C:180 defaults.
+   */
+  async getDueCycleCounts(
+    warehouseId?: string,
+    asOf: Date = new Date(),
+  ): Promise<CycleCountDue[]> {
+    const [levels, settings] = await Promise.all([
+      warehouseId ? this.getStockLevelsByWarehouse(warehouseId) : this.stockLevels.getAll(),
+      settingsService.getGeneralSettings(),
+    ]);
+    const products = new BaseService<Product>(COLLECTIONS.PRODUCTS);
+    const classByProduct = new Map<string, 'A' | 'B' | 'C'>();
+    await Promise.all([...new Set(levels.map((l) => l.productId))].map(async (pid) => {
+      const product = await products.getById(pid).catch(() => null);
+      const cls = product?.abcClass;
+      classByProduct.set(pid, cls === 'A' || cls === 'B' || cls === 'C' ? cls : 'C');
+    }));
+
+    const asOfTime = asOf.getTime();
+    const due: CycleCountDue[] = [];
+    for (const level of levels) {
+      const abcClass = classByProduct.get(level.productId) ?? 'C';
+      const frequencyDays = InventoryService.cycleDaysFor(abcClass, settings?.cycleCountDays);
+      const lastMs = InventoryService.millisOf(level.lastCountedAt);
+      const daysSinceCount = lastMs == null ? null : Math.floor((asOfTime - lastMs) / 86_400_000);
+      const dueInDays = daysSinceCount == null ? 0 : frequencyDays - daysSinceCount;
+      const overdue = daysSinceCount == null ? false : daysSinceCount >= 2 * frequencyDays;
+      if (dueInDays <= 0) {
+        due.push({
+          productId: level.productId,
+          productName: level.productName,
+          productCode: level.productCode,
+          warehouseId: level.warehouseId,
+          abcClass,
+          frequencyDays,
+          lastCountedAt: lastMs == null ? null : new Date(lastMs),
+          daysSinceCount,
+          dueInDays,
+          overdue,
+        });
+      }
+    }
+    due.sort((a, b) => Number(b.overdue) - Number(a.overdue) || a.dueInDays - b.dueInDays);
+    return due;
+  }
+
+  /**
+   * Generate a draft stocktake from everything currently due (optionally one
+   * warehouse). Count/approve flow through the normal stocktake process,
+   * which stamps lastCountedAt and feeds the next schedule.
+   */
+  async generateDueCycleCount(warehouseId?: string, asOf: Date = new Date()): Promise<Stocktake> {
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+    const due = await this.getDueCycleCounts(warehouseId, asOf);
+    if (due.length === 0) throw new Error('No cycle counts are due');
+    const groups = new Map<string, typeof due>();
+    for (const d of due) {
+      const list = groups.get(d.warehouseId) ?? [];
+      list.push(d);
+      groups.set(d.warehouseId, list);
+    }
+    // One stocktake per warehouse; single-warehouse scope stays single.
+    const [firstWarehouse, firstLines] = [...groups.entries()][0]!;
+    if (!warehouseId && groups.size > 1) {
+      throw new Error(
+        `Cycle counts are due in ${groups.size} warehouses; generate per warehouse: ${[...groups.keys()].join(', ')}`,
+      );
+    }
+    return this.createStocktake({
+      warehouseId: firstWarehouse,
+      productIds: firstLines.map((d) => d.productId),
+      notes: `Auto-generated cycle count (${firstLines.length} due lines)`,
     });
   }
 

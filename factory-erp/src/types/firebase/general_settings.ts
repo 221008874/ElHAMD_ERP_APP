@@ -26,6 +26,8 @@ export interface GeneralSettings extends Timestamps {
   fiscalYear?: string;
   /** Whether the system allows negative stock */
   allowNegativeStock?: boolean;
+  /** Cycle-count frequency in days per ABC class (defaults A:30, B:90, C:180). */
+  cycleCountDays?: { A?: number; B?: number; C?: number };
   /** Grace period (days) before expired lots are flagged */
   expiryAlertDays?: number;
   /** Updated by */
@@ -43,6 +45,7 @@ export interface GeneralSettingsUpdate {
   address?: string;
   fiscalYear?: string;
   allowNegativeStock?: boolean;
+  cycleCountDays?: { A?: number; B?: number; C?: number };
   expiryAlertDays?: number;
   updatedBy?: string;
 }
