@@ -298,6 +298,9 @@ describe('VAT GL postings', () => {
       deliveredBy: 'u', warehouseId: 'wh-1',
     });
     expect(del.taxTotal).toBe(150);
+    const picks = await sales.getPickListsByDelivery(del.id);
+    await sales.pickLine(picks[0]!.id, 'prod-1', 10);
+    await sales.packPickList(picks[0]!.id);
     await sales.completeDelivery(del.id);
 
     const jes = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {});

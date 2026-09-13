@@ -664,6 +664,27 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ── Pick Lists ───────────────────────────────────────────────────────
+
+    match /pick_lists/{pickId} {
+      allow read: if hasPerm('sales:read');
+      allow create: if hasPerm('sales:write');
+
+      allow update: if hasPerm('inventory:write') && (
+        validTransition('draft', 'picking')
+        ||
+        (prevStatus('picking') && newStatus('picking'))
+        ||
+        validTransition('draft', 'packed') || validTransition('picking', 'packed')
+        ||
+        validTransition('packed', 'completed')
+        ||
+        (newStatus('cancelled') && !prevStatus('completed'))
+      );
+
+      allow delete: if false;
+    }
+
     // ── Sales Returns ────────────────────────────────────────────────────
 
     match /sales_returns/{retId} {

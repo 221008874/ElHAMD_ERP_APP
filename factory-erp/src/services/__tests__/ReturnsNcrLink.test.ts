@@ -228,6 +228,9 @@ describe('returns ↔ NCR linkage', () => {
     const del = await sales.createDelivery({
       salesOrderId: 'so-1', customerId: 'cust-1', items: [{ ...line(10, 100) }], deliveredBy: 'u', warehouseId: 'wh-1',
     });
+    const picks1 = await sales.getPickListsByDelivery(del.id);
+    await sales.pickLine(picks1[0]!.id, 'prod-1', 10);
+    await sales.packPickList(picks1[0]!.id);
     await sales.completeDelivery(del.id);
     seedNcr('ncr-c1', { source: 'customer' });
 
@@ -262,6 +265,9 @@ describe('returns ↔ NCR linkage', () => {
     const del = await sales.createDelivery({
       salesOrderId: 'so-1', customerId: 'cust-1', items: [{ ...line(10, 100) }], deliveredBy: 'u', warehouseId: 'wh-1',
     });
+    const picks2 = await sales.getPickListsByDelivery(del.id);
+    await sales.pickLine(picks2[0]!.id, 'prod-1', 10);
+    await sales.packPickList(picks2[0]!.id);
     await sales.completeDelivery(del.id);
     seedNcr('ncr-other-prod', { source: 'customer', productId: 'prod-999' });
     await expect(sales.createSalesReturn({

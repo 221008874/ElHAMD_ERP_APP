@@ -200,11 +200,22 @@ describe('partial delivery + backorder + short-close + ship', () => {
     service = new SalesService();
   });
 
+  async function packDelivery(deliveryId: string) {
+    const picks = await service.getPickListsByDelivery(deliveryId);
+    expect(picks).toHaveLength(1);
+    const delivery = await service.deliveries.getById(deliveryId);
+    for (const item of delivery!.items) {
+      await service.pickLine(picks[0]!.id, item.productId, item.quantity);
+    }
+    await service.packPickList(picks[0]!.id);
+  }
+
   it('delivers partially then completes, tracking the order status', async () => {
     seedOrder('approved');
     const d1 = await service.createDelivery({
       salesOrderId: 'so-1', customerId: 'cust-1', items: [delLine(6)], deliveredBy: 'user-1', warehouseId: 'wh-1',
     });
+    await packDelivery(d1.id);
     await service.completeDelivery(d1.id);
     expect((await service.salesOrders.getById('so-1'))!.status).toBe('partially_delivered');
 
@@ -214,6 +225,7 @@ describe('partial delivery + backorder + short-close + ship', () => {
     const d2 = await service.createDelivery({
       salesOrderId: 'so-1', customerId: 'cust-1', items: [delLine(4)], deliveredBy: 'user-1', warehouseId: 'wh-1',
     });
+    await packDelivery(d2.id);
     await service.completeDelivery(d2.id);
     expect((await service.salesOrders.getById('so-1'))!.status).toBe('completed');
     expect((await service.getSalesOrderBackorder('so-1'))[0]!.remainingQty).toBe(0);
@@ -261,6 +273,7 @@ describe('partial delivery + backorder + short-close + ship', () => {
     expect(shipped!.carrier).toBe('SMSA');
     expect(shipped!.trackingNumber).toBe('TRK-1');
     await expect(service.shipDelivery(d.id)).rejects.toThrow(/pending/);
+    await packDelivery(d.id);
     await service.completeDelivery(d.id);
     expect((await service.deliveries.getById(d.id))!.status).toBe('completed');
     expect((await service.salesOrders.getById('so-1'))!.status).toBe('completed');

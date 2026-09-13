@@ -19,6 +19,9 @@ import type { Customer } from '../types/firebase/customers';
 import type { Quotation, QuotationCreate } from '../types/firebase/quotations';
 import type { SalesOrder, SalesOrderCreate, SalesOrderBackorder } from '../types/firebase/sales_orders';
 import type { Delivery, DeliveryCreate } from '../types/firebase/deliveries';
+import type { PickList, PickListLine } from '../types/firebase/pick_lists';
+import type { StockBinBalance } from '../types/firebase/stock_bin_balances';
+import { lotService, LotService } from './LotService';
 import type { SalesReturn, SalesReturnCreate } from '../types/firebase/sales_returns';
 import type { JournalLine, JournalEntryStatus } from '../types/firebase/journal_entries';
 import type { StockLevel } from '../types/firebase/stock_levels';
@@ -29,6 +32,9 @@ export class SalesService {
   readonly salesOrders: BaseService<SalesOrder>;
   readonly deliveries: BaseService<Delivery>;
   readonly salesReturns: BaseService<SalesReturn>;
+  readonly pickLists: BaseService<PickList>;
+  readonly stockLevels: BaseService<StockLevel>;
+  readonly binBalances: BaseService<StockBinBalance>;
   private readonly productsService: ProductsService;
 
   constructor() {
@@ -37,6 +43,9 @@ export class SalesService {
     this.salesOrders = new BaseService<SalesOrder>(COLLECTIONS.SALES_ORDERS);
     this.deliveries = new BaseService<Delivery>(COLLECTIONS.DELIVERIES);
     this.salesReturns = new BaseService<SalesReturn>(COLLECTIONS.SALES_RETURNS);
+    this.pickLists = new BaseService<PickList>(COLLECTIONS.PICK_LISTS);
+    this.stockLevels = new BaseService<StockLevel>(COLLECTIONS.STOCK_LEVELS);
+    this.binBalances = new BaseService<StockBinBalance>(COLLECTIONS.STOCK_BIN_BALANCES);
     this.productsService = ProductsService.getInstance();
   }
 
@@ -221,11 +230,34 @@ export class SalesService {
     }
 
     const deliveryNumber = await documentNumberService.next('DEL');
+    const pickNumber = await documentNumberService.next('PCK');
     return runBusinessBatch({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.DELIVERIES));
         const docData = { ...data, deliveryNumber, status: 'pending' as const, taxTotal };
         ctx.set(ref, docData);
+        // Every delivery opens a pick workflow: picker confirms per-line
+        // quantities (bins/lots) and packs before completion.
+        const pickRef = doc(ctx.collectionRef(COLLECTIONS.PICK_LISTS));
+        const pickLines: PickListLine[] = data.items.map((item) => ({
+          productId: item.productId,
+          productCode: item.productCode,
+          productName: item.productName,
+          unit: item.unit,
+          requiredQty: item.quantity,
+          pickedQty: 0,
+        }));
+        ctx.set(pickRef, {
+          pickNumber,
+          deliveryId: ref.id,
+          salesOrderId: data.salesOrderId,
+          warehouseId: data.warehouseId,
+          status: 'draft' as const,
+          lines: pickLines,
+          createdBy: ctx.userId,
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+        });
         return { id: ref.id, ...docData } as Delivery;
       },
       audit: {
@@ -594,6 +626,15 @@ export class SalesService {
       ? await this.getDeliveredByProduct(delivery.salesOrderId)
       : new Map<string, number>();
 
+    // Pick/pack gate: an open (draft/picking) pick list means the warehouse
+    // has not confirmed the pick — completion is blocked. Deliveries that
+    // predate pick lists (none exist) keep the legacy path.
+    const pickLists = await this.getPickListsByDelivery(id);
+    const openPick = pickLists.find((p) => p.status === 'draft' || p.status === 'picking');
+    if (openPick) {
+      throw new Error(`Pick list ${openPick.pickNumber} must be packed before completing delivery ${delivery.deliveryNumber}`);
+    }
+
     await runBusinessTransaction({
       operation: async (ctx) => {
         // READ phase — every read happens before any write (the real SDK
@@ -628,6 +669,20 @@ export class SalesService {
           : null;
         const soSnap = soRef ? await ctx.get(soRef) : null;
         const soData = soSnap?.data();
+
+        // Re-read pick lists in-transaction (they gate completion).
+        const pickReads = await Promise.all(
+          pickLists.map(async (p) => ({
+            ref: ctx.docRef(COLLECTIONS.PICK_LISTS, p.id),
+            snap: await ctx.get(ctx.docRef(COLLECTIONS.PICK_LISTS, p.id)),
+          })),
+        );
+        for (const { snap } of pickReads) {
+          const status = snap.data()?.status;
+          if (status === 'draft' || status === 'picking') {
+            throw new Error('A pick list for this delivery is still open; pack it before completing');
+          }
+        }
 
         // Upsert the journal's account balances within the same transaction —
         // it runs its own read-then-write phase, so it must come AFTER all
@@ -678,6 +733,14 @@ export class SalesService {
         }
 
         ctx.update(deliveryRef, { status: 'completed', updatedAt: serverTimestamp() });
+
+        // Close out packed pick lists with the delivery (single atomic unit —
+        // a packed pick can never complete two deliveries).
+        for (const { ref, snap } of pickReads) {
+          if (snap.data()?.status === 'packed') {
+            ctx.update(ref, { status: 'completed', completedAt: Timestamp.now(), updatedAt: serverTimestamp() });
+          }
+        }
 
         // Partial-delivery accounting: the order is completed only when every
         // line is fully delivered (including this delivery), else partially
@@ -769,6 +832,193 @@ export class SalesService {
         );
       }
     }
+  }
+
+  // ── Pick / packing workflow ────────────────────────────────────
+
+  async getPickListsByDelivery(deliveryId: string): Promise<PickList[]> {
+    return this.pickLists.query({
+      constraints: [where('deliveryId', '==', deliveryId)],
+      orderByField: 'createdAt',
+      orderDirection: 'asc',
+    });
+  }
+
+  /**
+   * Pick detail: each line enriched with live bin balances and FEFO lot
+   * candidates so the picker sees warehouse/bin/lot quantities in one read.
+   */
+  async getPickListDetail(pickId: string): Promise<{
+    pick: PickList;
+    lines: Array<{
+      line: PickListLine;
+      onHand: number;
+      bins: Array<{ binId: string; quantity: number }>;
+      fefoLots: Array<{ lotId: string; lotNumber: string; available: number; expiry: Date | null }>;
+    }>;
+  }> {
+    const pick = await this.pickLists.getById(pickId);
+    if (!pick) throw new Error('Pick list not found');
+    const lines = await Promise.all(pick.lines.map(async (line) => {
+      const [levels, binBalances, lots] = await Promise.all([
+        InventoryTransactionService.resolveStockLevelId(line.productId, pick.warehouseId).then(
+          async ({ id }) => this.stockLevels.getById(id).catch(() => null),
+        ).catch(() => null),
+        this.binBalances.query({
+          constraints: [where('productId', '==', line.productId), where('warehouseId', '==', pick.warehouseId)],
+        }).catch(() => []),
+        lotService.getLotsByProduct(line.productId, pick.warehouseId).catch(() => []),
+      ]);
+      const fefo = lots
+        .filter((l) => {
+          try {
+            LotService.assertLotPickable(l);
+            return true;
+          } catch {
+            return false;
+          }
+        })
+        .map((l) => {
+          const exp = LotService.lotExpiryTime(l);
+          return { lotId: l.id, lotNumber: l.lotNumber, available: l.availableQuantity ?? 0, expiry: exp == null ? null : new Date(exp) };
+        })
+        .sort((a, b) => (a.expiry?.getTime() ?? Number.POSITIVE_INFINITY) - (b.expiry?.getTime() ?? Number.POSITIVE_INFINITY));
+      return {
+        line,
+        onHand: (levels as { quantity?: number } | null)?.quantity ?? 0,
+        bins: binBalances.map((b) => ({ binId: b.binId, quantity: b.quantity })),
+        fefoLots: fefo,
+      };
+    }));
+    return { pick, lines };
+  }
+
+  /**
+   * Record a pick against one line. Cumulative picks cannot exceed the
+   * required quantity nor the physical on-hand stock. No stock movement is
+   * written here — decrement happens once at delivery completion, so a
+   * pick can never double-decrement.
+   */
+  async pickLine(
+    pickId: string,
+    productId: string,
+    quantity: number,
+    opts: { binId?: string; lotId?: string } = {},
+  ): Promise<void> {
+    if (!(quantity > 0)) throw new Error('Pick quantity must be positive');
+    const pick = await this.pickLists.getById(pickId);
+    if (!pick) throw new Error('Pick list not found');
+    if (pick.status !== 'draft' && pick.status !== 'picking') {
+      throw new Error('Only draft or picking lists can be picked');
+    }
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+
+    const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(productId, pick.warehouseId);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PICK_LISTS, pickId);
+        const snap = await ctx.get(ref);
+        const data = snap.data() as PickList | undefined;
+        if (!data) throw new Error('Pick list not found');
+        if (data.status !== 'draft' && data.status !== 'picking') {
+          throw new Error('Only draft or picking lists can be picked');
+        }
+        const levelSnap = await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId));
+        const onHand = InventoryTransactionService.num((levelSnap.data() as { quantity?: unknown } | undefined)?.quantity);
+
+        const lines = data.lines.map((line) => {
+          if (line.productId !== productId) return line;
+          const picked = (line.pickedQty ?? 0) + quantity;
+          if (picked - line.requiredQty > 1e-9) {
+            throw new Error(`Pick exceeds required quantity for ${line.productName ?? productId}: required ${line.requiredQty}, already picked ${line.pickedQty ?? 0}`);
+          }
+          if (picked - onHand > 1e-9) {
+            throw new Error(`Pick exceeds on-hand stock for ${line.productName ?? productId}: on hand ${onHand}`);
+          }
+          return { ...line, pickedQty: picked, binId: opts.binId ?? line.binId, lotId: opts.lotId ?? line.lotId };
+        });
+        if (!data.lines.some((l) => l.productId === productId)) {
+          throw new Error(`Product ${productId} is not on pick list`);
+        }
+        ctx.update(ref, { lines, status: 'picking', updatedAt: serverTimestamp() });
+        ctx.addAuditEntry('PICK_LINE', COLLECTIONS.PICK_LISTS, pickId, {
+          productId, quantity, binId: opts.binId, lotId: opts.lotId,
+        });
+      },
+      audit: {
+        action: 'PICK_LINE',
+        resource: COLLECTIONS.PICK_LISTS,
+        resourceId: pickId,
+        metadata: { productId, quantity },
+      },
+    });
+  }
+
+  /**
+   * Pack confirmation: at least one picked line required; short packs are
+   * allowed and recorded (partial picking stays auditable).
+   */
+  async packPickList(pickId: string): Promise<void> {
+    const pick = await this.pickLists.getById(pickId);
+    if (!pick) throw new Error('Pick list not found');
+    if (pick.status !== 'draft' && pick.status !== 'picking') {
+      throw new Error('Only draft or picking lists can be packed');
+    }
+    if (!pick.lines.some((l) => (l.pickedQty ?? 0) > 0)) {
+      throw new Error('Cannot pack an empty pick list: pick at least one line');
+    }
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PICK_LISTS, pickId);
+        const snap = await ctx.get(ref);
+        const data = snap.data() as PickList | undefined;
+        if (!data) throw new Error('Pick list not found');
+        if (data.status !== 'draft' && data.status !== 'picking') {
+          throw new Error('Only draft or picking lists can be packed');
+        }
+        const shortfall = data.lines
+          .filter((l) => (l.pickedQty ?? 0) < l.requiredQty)
+          .map((l) => ({ productId: l.productId, required: l.requiredQty, picked: l.pickedQty ?? 0 }));
+        ctx.update(ref, { status: 'packed', packedBy: ctx.userId, packedAt: Timestamp.now(), updatedAt: serverTimestamp() });
+        ctx.addAuditEntry('PICK_PACKED', COLLECTIONS.PICK_LISTS, pickId, {
+          shortfall,
+          fullyPicked: shortfall.length === 0,
+        });
+      },
+      audit: {
+        action: 'PICK_PACKED',
+        resource: COLLECTIONS.PICK_LISTS,
+        resourceId: pickId,
+        metadata: { pickNumber: pick.pickNumber, deliveryId: pick.deliveryId },
+      },
+    });
+  }
+
+  async cancelPickList(pickId: string): Promise<void> {
+    const pick = await this.pickLists.getById(pickId);
+    if (!pick) throw new Error('Pick list not found');
+    if (pick.status === 'completed' || pick.status === 'cancelled') {
+      throw new Error('Cannot cancel a completed or already-cancelled pick list');
+    }
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PICK_LISTS, pickId);
+        const snap = await ctx.get(ref);
+        if (!snap.data()) throw new Error('Pick list not found');
+        ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
+      },
+      audit: {
+        action: 'PICK_CANCELLED',
+        resource: COLLECTIONS.PICK_LISTS,
+        resourceId: pickId,
+        metadata: { pickNumber: pick.pickNumber },
+      },
+    });
   }
 
   async createSalesReturn(data: SalesReturnCreate): Promise<SalesReturn> {

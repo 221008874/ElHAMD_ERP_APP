@@ -40,6 +40,7 @@ export type { Quotation, QuotationCreate, QuotationUpdate, QuotationStatus } fro
 export type { SalesOrder, SalesOrderCreate, SalesOrderUpdate, SalesOrderBackorder } from './sales_orders';
 export type { Delivery, DeliveryCreate, DeliveryUpdate } from './deliveries';
 export type { SalesReturn, SalesReturnCreate, SalesReturnUpdate, SalesReturnStatus } from './sales_returns';
+export type { PickList, PickListLine, PickListStatus } from './pick_lists';
 export type { CreditNote, CreditNoteCreate, CreditNoteUpdate, CreditNoteStatus, CreditNoteDirection } from './credit_notes';
 export type { DunningNotice, DunningNoticeCreate, DunningChannel } from './dunning_notices';
 export type { TaxCode, TaxCodeCreate, TaxCodeUpdate, TaxCodeType } from './tax_codes';

@@ -191,6 +191,11 @@ async function setupCompletedDelivery(service: SalesService) {
   const del = await service.createDelivery({
     salesOrderId: 'so-1', customerId: 'cust-1', items: [retLine(10)], deliveredBy: 'user-1', warehouseId: 'wh-1',
   });
+  const picks = await service.getPickListsByDelivery(del.id);
+  for (const item of del.items) {
+    await service.pickLine(picks[0]!.id, item.productId, item.quantity);
+  }
+  await service.packPickList(picks[0]!.id);
   await service.completeDelivery(del.id);
   return del;
 }

@@ -365,6 +365,16 @@ describe('SalesService', () => {
   });
 
   describe('completeDelivery', () => {
+    // New required path: pick + pack before completion.
+    async function packDelivery(deliveryId: string) {
+      const picks = await service.getPickListsByDelivery(deliveryId);
+      expect(picks).toHaveLength(1);
+      const delivery = await service.deliveries.getById(deliveryId);
+      for (const item of delivery!.items) {
+        await service.pickLine(picks[0]!.id, item.productId, item.quantity);
+      }
+      await service.packPickList(picks[0]!.id);
+    }
     beforeEach(() => {
       mockStore.data[COLLECTIONS.CUSTOMERS] = {
         'cust-1': {
@@ -400,6 +410,7 @@ describe('SalesService', () => {
         warehouseId: 'wh-1',
       });
 
+      await packDelivery(delivery.id);
       await service.completeDelivery(delivery.id);
       const updated = await service.deliveries.getById(delivery.id);
       expect(updated!.status).toBe('completed');
@@ -429,6 +440,7 @@ describe('SalesService', () => {
         warehouseId: 'wh-1',
       });
 
+      await packDelivery(delivery.id);
       await service.completeDelivery(delivery.id);
 
       const stockData = mockStore.data[stockCol]['sl-prod-1'];
@@ -453,6 +465,7 @@ describe('SalesService', () => {
         warehouseId: 'wh-1',
       });
 
+      await packDelivery(delivery.id);
       await service.completeDelivery(delivery.id);
 
       expect(accountingEventHandler.resolveEntry).toHaveBeenCalledWith(
@@ -488,6 +501,7 @@ describe('SalesService', () => {
         warehouseId: 'wh-1',
       });
 
+      await packDelivery(delivery.id);
       vi.mocked(accountingEventHandler.resolveEntry).mockResolvedValue(null);
 
       await expect(service.completeDelivery(delivery.id)).rejects.toThrow(
