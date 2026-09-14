@@ -120,6 +120,7 @@ export class SalesService {
           soNumber,
           status: 'pending' as const,
           orderedBy: ctx.userId,
+          costCenterId: data.costCenterId,
         };
         ctx.set(orderRef, orderData);
 

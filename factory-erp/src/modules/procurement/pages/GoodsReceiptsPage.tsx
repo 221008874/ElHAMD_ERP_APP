@@ -1,11 +1,13 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
 import { useGoodsReceiptList, useGoodsReceiptById, useCreateGoodsReceipt, usePostGoodsReceipt, useCancelGoodsReceipt, useCreatePurchaseReturn, usePostPurchaseReturn } from '../hooks/useProcurement';
 import { useOpenNcrsForGr } from '../../quality/hooks/useQuality';
 import { usePurchaseOrderList } from '../hooks/useProcurement';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
 import { useProductList } from '../../../hooks/useProducts';
+import { useWarehouseBinList, usePutawayGoodsReceiptItem } from '../../inventory/hooks/useInventory';
+import { ScanButton } from '../../../components/ux/ScanButton';
 import { PageTemplate } from '../../../components/page/PageTemplate';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -17,10 +19,30 @@ import type { GoodsReceiptFormData } from '../../../schemas/goodsReceiptSchema';
 
 const columnHelper = createColumnHelper<GoodsReceipt>();
 
+function GrNcrBadge({ grId, onOpen }: { grId: string; onOpen: (id: string) => void }) {
+  const { data, isLoading } = useOpenNcrsForGr(grId);
+  if (isLoading) return <span className="text-xs text-muted-foreground">…</span>;
+  const count = data?.length ?? 0;
+  if (count === 0) return <span className="text-xs text-muted-foreground">—</span>;
+  const hasCritical = (data ?? []).some((n) => n.severity === 'critical');
+  return (
+    <button
+      onClick={() => onOpen(grId)}
+      className={`rounded-full px-2 py-0.5 text-xs font-medium hover:underline ${hasCritical ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'}`}
+      title={`${count} NCR(s) open`}
+    >
+      {count} NCR
+    </button>
+  );
+}
+
 export default function GoodsReceiptsPage() {
   const { user, hasPermission } = useAuthStore();
   const { toast } = useToast();
+  const navigate = useNavigate();
   const canWrite = hasPermission('procurement:write');
+  const canQuality = hasPermission('quality:write');
+  const canInventory = hasPermission('inventory:write');
   const [searchParams] = useSearchParams();
   const preselectedPOId = searchParams.get('purchaseOrderId') ?? '';
 
@@ -37,6 +59,11 @@ export default function GoodsReceiptsPage() {
   const [returnReason, setReturnReason] = useState('');
   const [returnNcrId, setReturnNcrId] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('');
+  const [ncrDrawerGrId, setNcrDrawerGrId] = useState<string | null>(null);
+  const [putAwayGrId, setPutAwayGrId] = useState<string | null>(null);
+  const [putAwayItemIdx, setPutAwayItemIdx] = useState(0);
+  const [putAwayQty, setPutAwayQty] = useState<number>(0);
+  const [putAwayBinId, setPutAwayBinId] = useState('');
 
   const cursor = page > 0 ? pageCursors[page - 1] : undefined;
   const { data: listData, isLoading, error, refetch } = useGoodsReceiptList({ cursor, pageSize: 20, status: statusFilter || undefined, search: search || undefined });
@@ -58,6 +85,7 @@ export default function GoodsReceiptsPage() {
   // form would submit a PO that `createGoodsReceipt` rejects ("sent purchase order" guard).
   const preselectedPO = poData?.data.find((po) => po.id === preselectedPOId && canCreateAgainst(po.status));
   const validPreselectedPOId = preselectedPO?.id ?? '';
+  const preselectedPOCostCenterId = (preselectedPO as unknown as { costCenterId?: string } | undefined)?.costCenterId ?? '';
 
   useEffect(() => {
     if (preselectedPOId && poData && preselectedPO && !formOpen) {
@@ -88,6 +116,60 @@ export default function GoodsReceiptsPage() {
   const createReturnMutation = useCreatePurchaseReturn();
   const postReturnMutation = usePostPurchaseReturn();
   const { data: openNcrs } = useOpenNcrsForGr(returnTarget?.id ?? null);
+  const { data: drawerNcrs } = useOpenNcrsForGr(ncrDrawerGrId);
+  const putawayMutation = usePutawayGoodsReceiptItem();
+  // Server-side progress lives on the GR doc (`putAway`), so the dialog
+  // derives from the fresh list row — shared across users/devices.
+  const putAwayGr: GoodsReceipt | null = putAwayGrId
+    ? (listData?.data ?? []).find((g) => g.id === putAwayGrId) ?? null
+    : null;
+  const { data: putAwayBins } = useWarehouseBinList(putAwayGr ? { warehouseId: putAwayGr.warehouseId } : {});
+
+  const putAwayDoneOf = (gr: GoodsReceipt): Record<string, number> => (gr as unknown as { putAway?: Record<string, number> }).putAway ?? {};
+  const putAwayRemaining = (gr: GoodsReceipt): number => {
+    const done = putAwayDoneOf(gr);
+    return (gr.items ?? []).reduce((s, it) => s + Math.max(0, it.quantity - (done[it.productId] ?? 0)), 0);
+  };
+  const openPutAway = (gr: GoodsReceipt) => {
+    const done = putAwayDoneOf(gr);
+    const idx = (gr.items ?? []).findIndex((it) => (done[it.productId] ?? 0) < it.quantity);
+    const at = idx >= 0 ? idx : 0;
+    const item = (gr.items ?? [])[at];
+    setPutAwayGrId(gr.id);
+    setPutAwayItemIdx(at);
+    setPutAwayQty(item ? Math.max(0, item.quantity - (done[item.productId] ?? 0)) : 0);
+    setPutAwayBinId('');
+  };
+  const putAwayItem = putAwayGr ? (putAwayGr.items ?? [])[putAwayItemIdx] : undefined;
+  const putAwayDone = putAwayGr ? putAwayDoneOf(putAwayGr) : {};
+  const putAwayRemainingForItem = putAwayItem ? Math.max(0, putAwayItem.quantity - (putAwayDone[putAwayItem.productId] ?? 0)) : 0;
+  const receivableBins = ((putAwayBins as unknown as { data?: Array<{ id: string; code: string; name?: string; isActive?: boolean; isReceivable?: boolean; capacity?: number; currentOccupancy?: number }> } | undefined)?.data ?? (Array.isArray(putAwayBins) ? (putAwayBins as unknown as Array<{ id: string; code: string; name?: string; isActive?: boolean; isReceivable?: boolean; capacity?: number; currentOccupancy?: number }>) : []))
+    .filter((b) => b.isActive !== false && b.isReceivable !== false);
+  const suggestedBin = receivableBins.find((b) => (b.capacity == null ? true : (b.currentOccupancy ?? 0) < b.capacity)) ?? receivableBins[0];
+  const selectedBin = receivableBins.find((b) => b.id === putAwayBinId) ?? (putAwayBinId ? undefined : suggestedBin);
+  const handleConfirmPutAway = async () => {
+    if (!putAwayGr || !putAwayItem || !selectedBin) return;
+    const qty = Math.min(putAwayQty, putAwayRemainingForItem);
+    if (!(qty > 0)) {
+      toast({ type: 'error', title: 'خطأ', description: 'أدخل كمية موجبة.' });
+      return;
+    }
+    try {
+      const done = await putawayMutation.mutateAsync({ grId: putAwayGr.id, productId: putAwayItem.productId, binId: selectedBin.id, quantity: qty });
+      toast({ type: 'success', title: 'تم التخزين', description: `تم تخزين ${qty} من ${putAwayItem.productName} في ${selectedBin.code}.` });
+      const nextIdx = (putAwayGr.items ?? []).findIndex((it, i) => i > putAwayItemIdx && ((done[it.productId] ?? 0) < it.quantity));
+      if (nextIdx >= 0) {
+        const next = (putAwayGr.items ?? [])[nextIdx]!;
+        setPutAwayItemIdx(nextIdx);
+        setPutAwayQty(Math.max(0, next.quantity - (done[next.productId] ?? 0)));
+        setPutAwayBinId('');
+      } else {
+        setPutAwayGrId(null);
+      }
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل التخزين.' });
+    }
+  };
   const handleSearch = (value: string) => {
     setSearch(value);
     setPage(0);
@@ -105,6 +187,7 @@ export default function GoodsReceiptsPage() {
       data: {
         purchaseOrderId: data.purchaseOrderId,
         warehouseId: data.warehouseId,
+        costCenterId: data.costCenterId || undefined,
         receivedBy: user.id,
         items: data.items,
         notes: data.notes,
@@ -210,6 +293,11 @@ export default function GoodsReceiptsPage() {
       },
     }),
     columnHelper.display({
+      id: 'ncr',
+      header: 'NCR',
+      cell: (info) => <GrNcrBadge grId={info.row.original.id} onOpen={setNcrDrawerGrId} />,
+    }),
+    columnHelper.display({
       id: 'actions',
       header: 'إجراءات',
       cell: (info) => {
@@ -225,6 +313,9 @@ export default function GoodsReceiptsPage() {
             )}
             {row.status === 'posted' && canWrite && (
               <button onClick={() => openReturn(row)} className="text-xs text-amber-700 hover:underline">إرجاع</button>
+            )}
+            {row.status === 'posted' && canInventory && putAwayRemaining(row) > 0 && (
+              <button onClick={() => openPutAway(row)} className="text-xs text-blue-700 hover:underline">Put Away</button>
             )}
             {row.status === 'posted' && (
               <Link
@@ -295,7 +386,8 @@ export default function GoodsReceiptsPage() {
           warehouseOptions={warehouseOptions}
           productOptions={productOptions}
           products={productsData?.data ?? []}
-          defaultValues={validPreselectedPOId ? { purchaseOrderId: validPreselectedPOId } : undefined}
+          defaultValues={validPreselectedPOId ? { purchaseOrderId: validPreselectedPOId, costCenterId: preselectedPOCostCenterId || undefined } : undefined}
+          inheritedCostCenterFrom={preselectedPOCostCenterId ? 'PO' : undefined}
         />
       }
       confirmations={[
@@ -343,6 +435,106 @@ export default function GoodsReceiptsPage() {
             title="تفاصيل استلام البضائع"
             fields={detailsFields}
           />
+          <DetailsDrawer
+            open={!!ncrDrawerGrId}
+            onOpenChange={() => setNcrDrawerGrId(null)}
+            title="NCRs المرتبطة بالاستلام"
+            fields={[
+              ...((drawerNcrs ?? []).map((n) => ({
+                label: `NCR ${n.ncrNumber}`,
+                value: (
+                  <div className="space-y-1 text-sm">
+                    <div><span className="text-muted-foreground">Reason: </span>{n.title}</div>
+                    <div><span className="text-muted-foreground">Status: </span>{n.status}</div>
+                    <div><span className="text-muted-foreground">Disposition: </span>{n.disposition ?? '—'}</div>
+                    <div><span className="text-muted-foreground">Lot/Item: </span>{n.lotNumber ?? n.productName ?? '—'}</div>
+                  </div>
+                ),
+              }))),
+              ...(((drawerNcrs ?? []).length === 0) ? [{ label: 'NCR', value: '—' }] : []),
+              ...(canQuality ? [{
+                label: 'Open NCR',
+                value: (
+                  <button
+                    onClick={() => { setNcrDrawerGrId(null); navigate('/quality/ncrs'); }}
+                    className="text-xs text-primary hover:underline"
+                  >
+                    Open NCR
+                  </button>
+                ),
+              }] : []),
+            ]}
+          />
+          {putAwayGr && putAwayItem && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+              <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg bg-background p-6">
+                <h3 className="mb-1 text-lg font-semibold">Put Away — Received → Put Away</h3>
+                <p className="mb-4 text-sm text-muted-foreground">استلام {putAwayGr.grNumber}</p>
+                <div className="space-y-2 rounded border p-3 text-sm">
+                  <div><span className="text-muted-foreground">Product: </span>{putAwayItem.productName} ({putAwayItem.productCode})</div>
+                  <div><span className="text-muted-foreground">Received quantity: </span>{putAwayItem.quantity} {putAwayItem.unit}</div>
+                  <div><span className="text-muted-foreground">Remaining: </span>{putAwayRemainingForItem} {putAwayItem.unit}</div>
+                </div>
+                <div className="mt-3 rounded border bg-muted/30 p-3 text-sm">
+                  <div className="text-xs text-muted-foreground">System-suggested destination bin</div>
+                  <div className="font-medium">{suggestedBin ? `${suggestedBin.code}${suggestedBin.name ? ` — ${suggestedBin.name}` : ''}` : '—'}</div>
+                  {suggestedBin && (
+                    <div className="text-xs text-muted-foreground">
+                      Available: {suggestedBin.capacity != null ? Math.max(0, suggestedBin.capacity - (suggestedBin.currentOccupancy ?? 0)) : '—'}
+                      {suggestedBin.capacity != null ? ` / ${suggestedBin.capacity}` : ' (capacity not set)'}
+                    </div>
+                  )}
+                </div>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-medium mb-1">Quantity</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={putAwayRemainingForItem}
+                      value={putAwayQty}
+                      onChange={(e) => setPutAwayQty(Math.max(0, Number(e.target.value) || 0))}
+                      className="w-full rounded border bg-background px-2 py-1.5 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium mb-1">Destination Bin</label>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={selectedBin?.id ?? ''}
+                        onChange={(e) => setPutAwayBinId(e.target.value)}
+                        className="w-full rounded-md border bg-background px-3 py-1.5 text-sm"
+                      >
+                        <option value="">اختر البن...</option>
+                        {receivableBins.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.code}{b.capacity != null ? ` — متاح: ${Math.max(0, b.capacity - (b.currentOccupancy ?? 0))}` : ''}
+                          </option>
+                        ))}
+                      </select>
+                      <ScanButton onScan={(v) => {
+                        const found = receivableBins.find((b) => b.code === v || b.id === v);
+                        if (found) setPutAwayBinId(found.id);
+                        else toast({ type: 'error', title: 'خطأ', description: 'لم يتم العثور على البن.' });
+                      }} />
+                    </div>
+                    {selectedBin && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Available capacity/stock: {selectedBin.capacity != null ? Math.max(0, selectedBin.capacity - (selectedBin.currentOccupancy ?? 0)) : '—'}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="mt-4 flex justify-between gap-2">
+                  <button onClick={() => setPutAwayBinId('')} className="rounded-md border px-4 py-2 text-sm">Change Bin</button>
+                  <div className="flex gap-2">
+                    <button onClick={() => setPutAwayGrId(null)} className="rounded-md border px-4 py-2 text-sm">إلغاء</button>
+                    <button onClick={handleConfirmPutAway} disabled={putawayMutation.isPending || !(putAwayQty > 0) || !selectedBin} className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">Confirm Put Away</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
           {returnTarget && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
               <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg bg-background p-6">

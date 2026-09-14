@@ -5,6 +5,8 @@ import { unitOptions } from '../../../components/forms/unitOptions';
 import { registerNumber } from '../../../lib/formNumber';
 import { goodsReceiptFormSchema, type GoodsReceiptFormData } from '../../../schemas/goodsReceiptSchema';
 import type { Product } from '../../../types/firebase/products';
+import { useCostCenterList } from '../../../hooks/useCostCenters';
+import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
 
 interface GoodsReceiptFormProps {
   defaultValues?: Partial<GoodsReceiptFormData>;
@@ -14,19 +16,24 @@ interface GoodsReceiptFormProps {
   warehouseOptions: { value: string; label: string }[];
   productOptions: { value: string; label: string }[];
   products: Product[];
+  inheritedCostCenterFrom?: string;
 }
 
-export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrderOptions, warehouseOptions, productOptions, products }: GoodsReceiptFormProps) {
+export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrderOptions, warehouseOptions, productOptions, products, inheritedCostCenterFrom }: GoodsReceiptFormProps) {
   const { register, handleSubmit, control, watch, setValue, formState: { errors } } = useForm<GoodsReceiptFormData>({
     resolver: zodResolver(goodsReceiptFormSchema),
     defaultValues: {
       purchaseOrderId: '',
       warehouseId: '',
+      costCenterId: '',
       notes: '',
       items: [],
       ...defaultValues,
     },
   });
+
+  const { data: costCenters } = useCostCenterList({ pageSize: 200 });
+  const costCenterOptions = (costCenters?.data ?? []).filter(c => c.isActive).map(c => ({ value: c.id, label: `${c.code} — ${c.name}` }));
 
   const { fields, append, remove } = useFieldArray({ control, name: 'items' });
   const items = watch('items');
@@ -71,17 +78,29 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
         {...register('purchaseOrderId')}
       />
       <SelectField
+        label="Cost Center"
+        options={costCenterOptions}
+        placeholder="اختر مركز التكلفة (اختياري)"
+        error={errors.costCenterId?.message}
+        {...register('costCenterId')}
+      />
+      {inheritedCostCenterFrom && defaultValues?.costCenterId ? (
+        <p className="text-xs text-muted-foreground">Inherited from {inheritedCostCenterFrom}</p>
+      ) : null}
+      <SelectField
         label="المستودع"
         options={warehouseOptions}
         placeholder="اختر المستودع"
         error={errors.warehouseId?.message}
         {...register('warehouseId')}
       />
-      <TextAreaField
-        label="ملاحظات"
-        error={errors.notes?.message}
-        {...register('notes')}
-      />
+      <ProgressiveDisclosure label="More details">
+        <TextAreaField
+          label="ملاحظات"
+          error={errors.notes?.message}
+          {...register('notes')}
+        />
+      </ProgressiveDisclosure>
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">

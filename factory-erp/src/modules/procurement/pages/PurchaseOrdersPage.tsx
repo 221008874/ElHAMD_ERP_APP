@@ -87,6 +87,7 @@ export default function PurchaseOrdersPage() {
       await createMutation.mutateAsync({
         data: {
           supplierId: data.supplierId,
+          costCenterId: data.costCenterId || undefined,
           requisitionId: data.requisitionId || undefined,
           items: data.items,
           subtotal,

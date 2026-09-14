@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -30,6 +30,8 @@ import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { registerNumber, toInputDate } from '../../../lib/formNumber';
 import type { SupplierInvoice, SupplierInvoiceStatus } from '../../../types/firebase';
+import { useCostCenterList } from '../../../hooks/useCostCenters';
+import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
 
 interface InvoiceLineRowProps {
   line: SupplierInvoiceFormData['lines'][0];
@@ -78,6 +80,7 @@ const emptyDefaults = (): SupplierInvoiceFormInput => ({
   paymentTerms: '',
   purchaseOrderId: '',
   goodsReceiptIds: [],
+  costCenterId: '',
   lines: [],
   notes: '',
 });
@@ -102,6 +105,8 @@ export default function SupplierInvoicesPage() {
   const { data: purchaseOrders } = usePurchaseOrders();
   const { data: goodsReceipts } = useGoodsReceipts();
   const { data: allProducts } = useProductList();
+  const { data: costCenterList } = useCostCenterList({ pageSize: 200 });
+  const [inheritedCcFrom, setInheritedCcFrom] = useState<string | null>(null);
   const createMutation = useCreateInvoice();
   const matchMutation = useMatchInvoice();
   const postMutation = usePostInvoice();
@@ -113,6 +118,32 @@ export default function SupplierInvoicesPage() {
   });
 
   const supplierOptions = useMemo(() => suppliers?.map(s => ({ value: s.id, label: `${s.code} — ${s.name}` })) ?? [], [suppliers]);
+  const costCenterOptions = useMemo(() => (costCenterList?.data ?? []).filter((c) => c.isActive).map((c) => ({ value: c.id, label: `${c.code} — ${c.name}` })), [costCenterList]);
+  const watchedPO = form.watch('purchaseOrderId');
+  const watchedGRs = form.watch('goodsReceiptIds');
+  const watchedCC = form.watch('costCenterId');
+  useEffect(() => {
+    if (watchedCC) {
+      if (!inheritedCcFrom) return;
+      // If user picked a different value than the inherited one, clear the indicator.
+      return;
+    }
+    const grId = (watchedGRs ?? [])[0];
+    const gr = (goodsReceipts ?? []).find((g) => g.id === grId) as unknown as { costCenterId?: string } | undefined;
+    if (gr?.costCenterId) {
+      form.setValue('costCenterId', gr.costCenterId);
+      setInheritedCcFrom('GR → PO');
+      return;
+    }
+    const po = (purchaseOrders ?? []).find((p) => p.id === watchedPO) as unknown as { costCenterId?: string } | undefined;
+    if (po?.costCenterId) {
+      form.setValue('costCenterId', po.costCenterId);
+      setInheritedCcFrom('PO');
+      return;
+    }
+    setInheritedCcFrom(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watchedPO, watchedGRs, watchedCC, purchaseOrders, goodsReceipts]);
   const poOptions = useMemo(() => purchaseOrders?.filter(p => p.status === 'sent' || p.status === 'partially_received').map(p => ({ value: p.id, label: `${p.poNumber} — ${p.supplierId ? 'مورد' : ''}` })) ?? [], [purchaseOrders]);
   const grOptions = useMemo(() => goodsReceipts?.filter(g => g.status === 'posted').map(g => ({ value: g.id, label: `${g.grNumber} — ${g.purchaseOrderId ? 'PO' : ''}` })) ?? [], [goodsReceipts]);
   const productOptions = useMemo(() => {
@@ -126,6 +157,7 @@ export default function SupplierInvoicesPage() {
   const openCreate = useCallback(() => {
     setEditingId(null);
     setFormError(null);
+    setInheritedCcFrom(null);
     form.reset(emptyDefaults());
     setFormOpen(true);
   }, [form]);
@@ -133,6 +165,7 @@ export default function SupplierInvoicesPage() {
   const openEdit = useCallback((invoice: SupplierInvoice) => {
     setEditingId(invoice.id);
     setFormError(null);
+    setInheritedCcFrom(null);
     form.reset({
       supplierId: invoice.supplierId,
       supplierInvoiceNumber: invoice.supplierInvoiceNumber,
@@ -143,6 +176,7 @@ export default function SupplierInvoicesPage() {
       paymentTerms: invoice.paymentTerms ?? '',
       purchaseOrderId: invoice.purchaseOrderId ?? '',
       goodsReceiptIds: invoice.goodsReceiptIds,
+      costCenterId: (invoice as unknown as { costCenterId?: string }).costCenterId ?? '',
       lines: invoice.lines.map(l => ({
         id: l.id,
         productId: l.productId,
@@ -343,13 +377,23 @@ export default function SupplierInvoicesPage() {
         <div className="grid gap-4 sm:grid-cols-2">
           <SelectField label="المورد" options={supplierOptions} value={form.watch('supplierId')} onChange={e => form.setValue('supplierId', e.target.value)} placeholder="اختر المورد" />
           <TextField label="رقم فاتورة المورد" {...form.register('supplierInvoiceNumber')} placeholder="مثال: INV-2026-001" />
-          <TextField label="العملة" {...form.register('currency')} placeholder="SAR" />
-          <TextField label="سعر الصرف" type="number" {...form.register('exchangeRate', registerNumber)} placeholder="1" />
+          <SelectField label="أمر الشراء" options={poOptions} value={form.watch('purchaseOrderId')} onChange={e => form.setValue('purchaseOrderId', e.target.value)} placeholder="اختر أمر الشراء (اختياري)" />
+          <div>
+            <SelectField label="Cost Center" options={costCenterOptions} value={form.watch('costCenterId') ?? ''} onChange={e => { form.setValue('costCenterId', e.target.value); setInheritedCcFrom(null); }} placeholder="اختر مركز التكلفة (اختياري)" />
+            {inheritedCcFrom && form.watch('costCenterId') ? (
+              <p className="text-xs text-muted-foreground">Inherited from {inheritedCcFrom}</p>
+            ) : null}
+          </div>
           <TextField label="تاريخ الفاتورة" type="date" {...form.register('invoiceDate')} />
           <TextField label="تاريخ الاستحقاق" type="date" {...form.register('dueDate')} />
-          <TextField label="شروط الدفع" {...form.register('paymentTerms')} placeholder="مثال: Net 30" />
-          <SelectField label="أمر الشراء" options={poOptions} value={form.watch('purchaseOrderId')} onChange={e => form.setValue('purchaseOrderId', e.target.value)} placeholder="اختر أمر الشراء (اختياري)" />
         </div>
+        <ProgressiveDisclosure label="More details">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <TextField label="العملة" {...form.register('currency')} placeholder="SAR" />
+            <TextField label="سعر الصرف" type="number" {...form.register('exchangeRate', registerNumber)} placeholder="1" />
+            <TextField label="شروط الدفع" {...form.register('paymentTerms')} placeholder="مثال: Net 30" />
+          </div>
+        </ProgressiveDisclosure>
         <div className="space-y-2">
           <label className="text-sm font-medium">استلام البضائع المرتبطة</label>
           <div className="flex flex-wrap gap-2">

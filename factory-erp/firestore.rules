@@ -279,12 +279,23 @@ service cloud.firestore {
       allow read: if hasPerm('procurement:read');
       allow create: if hasPerm('procurement:write');
 
-      allow update: if hasPerm('procurement:write') && (
-        // draft → posted
-        validTransition('draft', 'posted')
+      allow update: if (
+        hasPerm('procurement:write') && (
+          // draft → posted
+          validTransition('draft', 'posted')
+          ||
+          // draft → cancelled
+          validTransition('draft', 'cancelled')
+        )
         ||
-        // draft → cancelled
-        validTransition('draft', 'cancelled')
+        // posted → posted: put-away progress only (warehouse put-away flow).
+        // Progress is a per-product map persisted on the GR so it is shared
+        // across users/devices; quantities are enforced server-side.
+        (hasPerm('inventory:write')
+          && prevStatus('posted') && newStatus('posted')
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['putAway', 'updatedAt'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasAny(['putAway'])
+          && request.resource.data.putAway is map)
       );
 
       allow delete: if false;
@@ -799,10 +810,31 @@ service cloud.firestore {
 
     // ── Journal Entries ─────────────────────────────────────────────────────────
 
+    // ── Journal Entries — fiscal-period-closed bypass fix ───────────────────
+    // Direct `status: posted` writes must belong to an open fiscal period.
+    // Draft creation remains open (no period check); posting is gated.
+    function isPeriodOpen(periodId) {
+      return periodId != null
+        && get(/databases/$(database)/documents/fiscal_periods/$(periodId)).data.status == 'open';
+    }
+    function postedRequiresOpenPeriod() {
+      return request.resource.data.status != 'posted'
+        || (
+          request.resource.data.keys().hasAll(['periodId', 'entryDate'])
+          && isPeriodOpen(request.resource.data.periodId)
+          && request.resource.data.entryDate >= get(/databases/$(database)/documents/fiscal_periods/$(request.resource.data.periodId)).data.startDate
+          && request.resource.data.entryDate <= get(/databases/$(database)/documents/fiscal_periods/$(request.resource.data.periodId)).data.endDate
+        );
+    }
+
     match /journal_entries/{entryId} {
       allow read: if hasPerm('accounting:read');
-      allow create: if hasPerm('accounting:write');
-      allow update: if hasPerm('accounting:write');
+      allow create: if hasPerm('accounting:write') && postedRequiresOpenPeriod();
+      allow update: if hasPerm('accounting:write') && (
+        resource.data.status == request.resource.data.status
+        || (resource.data.status == 'draft' && request.resource.data.status == 'posted' && postedRequiresOpenPeriod())
+        || (resource.data.status == 'posted' && request.resource.data.status == 'reversed')
+      );
       allow delete: if false;
     }
 

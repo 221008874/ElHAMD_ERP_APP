@@ -14,6 +14,7 @@ import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { useAuthStore } from '../../../stores/authStore';
+import { useCostCenterList } from '../../../hooks/useCostCenters';
 import { useFormatCurrency, useCurrencySymbol } from '../../../hooks/useCurrencySymbol';
 import type { Quotation } from '../../../types/firebase/quotations';
 
@@ -36,6 +37,9 @@ export default function QuotationsPage() {
   const { customerName } = useReferenceData();
   const warehousesMap = useWarehousesMap();
   const [convertWarehouseId, setConvertWarehouseId] = useState('');
+  const [convertCostCenterId, setConvertCostCenterId] = useState('');
+  const { data: costCenterList } = useCostCenterList({ pageSize: 200 });
+  const costCenterOptions = (costCenterList?.data ?? []).filter((c) => c.isActive).map((c) => ({ value: c.id, label: `${c.code} — ${c.name}` }));
   const createQuotation = useCreateQuotation();
   const convertToOrder = useConvertToOrder();
 
@@ -145,10 +149,13 @@ export default function QuotationsPage() {
           total: convertTarget.total,
           notes: convertTarget.notes,
           warehouseId: convertWarehouseId || undefined,
+          costCenterId: convertCostCenterId || undefined,
         },
       });
       toast({ type: 'success', title: 'تم تحويل العرض لأمر', description: `رقم الأمر: ${so.soNumber}` });
       setConvertTarget(null);
+      setConvertWarehouseId('');
+      setConvertCostCenterId('');
       navigate('/sales/orders');
     } catch {
       setConvertError('فشل في تحويل العرض إلى أمر');
@@ -210,6 +217,8 @@ export default function QuotationsPage() {
                         onClick={() => {
                           setConvertTarget(q);
                           setConvertError(null);
+                          setConvertWarehouseId('');
+                          setConvertCostCenterId('');
                         }}
                         className="text-xs text-blue-600 hover:underline"
                       >
@@ -299,6 +308,7 @@ export default function QuotationsPage() {
           if (!open) {
             setConvertTarget(null);
             setConvertWarehouseId('');
+            setConvertCostCenterId('');
           }
         }}
         title="تحويل العرض إلى أمر بيع"
@@ -313,6 +323,13 @@ export default function QuotationsPage() {
           onChange={(e) => setConvertWarehouseId(e.target.value)}
           options={Array.from(warehousesMap, ([id, name]) => ({ value: id, label: name }))}
           placeholder="اختر المستودع"
+        />
+        <SelectField
+          label="Cost Center"
+          value={convertCostCenterId}
+          onChange={(e) => setConvertCostCenterId(e.target.value)}
+          options={costCenterOptions}
+          placeholder="اختر مركز التكلفة (اختياري)"
         />
         {convertError && (
           <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{convertError}</p>

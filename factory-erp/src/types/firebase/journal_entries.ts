@@ -72,6 +72,8 @@ export interface JournalEntry extends Timestamps {
   totalDebit: number;
   /** Total credit amount (denormalized for quick display). */
   totalCredit: number;
+  /** Fiscal period that this entry belongs to (set on posting). */
+  periodId?: string;
   /** ID of the reversing entry (if this entry was reversed). */
   reversedByEntryId?: string;
   /** ID of the entry this entry reverses (if this is a reversal). */

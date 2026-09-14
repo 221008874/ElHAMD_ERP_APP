@@ -14,6 +14,7 @@ const receivedLineItemSchema = z.object({
 export const goodsReceiptFormSchema = z.object({
   purchaseOrderId: z.string().min(1, 'أمر الشراء مطلوب'),
   warehouseId: z.string().min(1, 'المستودع مطلوب'),
+  costCenterId: z.string().optional(),
   notes: z.string().optional(),
   items: z.array(receivedLineItemSchema).min(1, 'يجب إضافة عنصر واحد على الأقل'),
 });

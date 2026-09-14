@@ -5,6 +5,8 @@ import { unitOptions } from '../../../components/forms/unitOptions';
 import { registerNumber } from '../../../lib/formNumber';
 import { purchaseOrderFormSchema, type PurchaseOrderFormData } from '../../../schemas/purchaseOrderSchema';
 import type { Product } from '../../../types/firebase/products';
+import { useCostCenterList } from '../../../hooks/useCostCenters';
+import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
 
 interface PurchaseOrderFormProps {
   defaultValues?: Partial<PurchaseOrderFormData>;
@@ -20,6 +22,7 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
     resolver: zodResolver(purchaseOrderFormSchema),
     defaultValues: {
       supplierId: '',
+      costCenterId: '',
       requisitionId: '',
       expectedDelivery: '',
       notes: '',
@@ -27,6 +30,9 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
       ...defaultValues,
     },
   });
+
+  const { data: costCenters } = useCostCenterList({ pageSize: 200 });
+  const costCenterOptions = (costCenters?.data ?? []).filter(c => c.isActive).map(c => ({ value: c.id, label: `${c.code} — ${c.name}` }));
 
   const { fields, append, remove } = useFieldArray({ control, name: 'items' });
   const items = watch('items');
@@ -70,17 +76,26 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
         error={errors.supplierId?.message}
         {...register('supplierId')}
       />
+      <SelectField
+        label="Cost Center"
+        options={costCenterOptions}
+        placeholder="اختر مركز التكلفة (اختياري)"
+        error={errors.costCenterId?.message}
+        {...register('costCenterId')}
+      />
       <TextField
         label="التسليم المتوقع"
         type="date"
         error={errors.expectedDelivery?.message}
         {...register('expectedDelivery')}
       />
-      <TextAreaField
-        label="ملاحظات"
-        error={errors.notes?.message}
-        {...register('notes')}
-      />
+      <ProgressiveDisclosure label="More details">
+        <TextAreaField
+          label="ملاحظات"
+          error={errors.notes?.message}
+          {...register('notes')}
+        />
+      </ProgressiveDisclosure>
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">

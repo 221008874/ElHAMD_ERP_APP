@@ -11,6 +11,7 @@ import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useAuthStore } from '../../../stores/authStore';
+import { ScanButton } from '../../../components/ux/ScanButton';
 import type { MaintenanceWorkOrder, MaintenanceStatus, MaintenanceType, MaintenancePriority, SparePart } from '../../../types/firebase';
 
 interface PartLine {
@@ -230,7 +231,15 @@ export default function WorkOrdersPage() {
         <TextAreaField label="الوصف" value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} />
         <SelectField label="النوع" value={form.maintenanceType} onChange={(e) => setForm((f) => ({ ...f, maintenanceType: e.target.value as MaintenanceType }))} options={typeOptions} />
         <SelectField label="الأولوية" value={form.priority} onChange={(e) => setForm((f) => ({ ...f, priority: e.target.value as MaintenancePriority }))} options={priorityOptions} />
-        <SelectField label="الأصل" value={form.assetId} onChange={(e) => handleAssetPick(e.target.value)} options={assetOptions} required />
+        <div className="flex items-end gap-2">
+          <div className="flex-1">
+            <SelectField label="الأصل" value={form.assetId} onChange={(e) => handleAssetPick(e.target.value)} options={assetOptions} required />
+          </div>
+          <ScanButton onScan={(v) => {
+            const found = (assets ?? []).find((a) => a.assetTag === v || a.id === v);
+            if (found) handleAssetPick(found.id);
+          }} />
+        </div>
         <TextField label="التاريخ المجدول" type="date" value={form.scheduledDate} onChange={(e) => setForm((f) => ({ ...f, scheduledDate: e.target.value }))} />
         <TextField label="المدة التقديرية (دقيقة)" type="number" value={form.estimatedDurationMinutes} onChange={(e) => setForm((f) => ({ ...f, estimatedDurationMinutes: e.target.value }))} />
         <SelectField label="المسؤول" value={form.assignedToName} onChange={(e) => setForm((f) => ({ ...f, assignedToName: e.target.value }))} options={assigneeOptions} />
@@ -260,6 +269,10 @@ export default function WorkOrdersPage() {
                 placeholder="اختر قطعة"
               />
             </div>
+            <ScanButton onScan={(v) => {
+              const found = (spareParts ?? []).find((p) => p.code === v || p.id === v);
+              if (found) setSelectedPartId(found.id);
+            }} />
             <div className="w-24">
               <TextField
                 label="الكمية"

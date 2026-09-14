@@ -162,6 +162,20 @@ function balance(productId: string, binId: string) {
   return mockStore.data[COLLECTIONS.STOCK_BIN_BALANCES]?.[`${productId}_${binId}`] as Record<string, unknown> | undefined;
 }
 
+function seedPostedGr(id = 'gr-1', qty = 10) {
+  if (!mockStore.data[COLLECTIONS.GOODS_RECEIPTS]) mockStore.data[COLLECTIONS.GOODS_RECEIPTS] = {};
+  mockStore.data[COLLECTIONS.GOODS_RECEIPTS]![id] = {
+    id, grNumber: 'GR-1', purchaseOrderId: 'po-1', warehouseId: 'wh-1', receivedBy: 'u1',
+    status: 'posted',
+    items: [{ productId: 'prod-1', productCode: 'P1', productName: 'Widget', quantity: qty, unit: 'pcs', unitPrice: 5, totalPrice: 5 * qty }],
+    createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
+}
+
+function grPutAway(id = 'gr-1') {
+  return (mockStore.data[COLLECTIONS.GOODS_RECEIPTS]?.[id] as Record<string, unknown> | undefined)?.putAway as Record<string, number> | undefined;
+}
+
 function occupancy(binId: string) {
   return (mockStore.data[COLLECTIONS.WAREHOUSE_BINS]?.[binId] as Record<string, unknown>)?.currentOccupancy;
 }
@@ -231,6 +245,50 @@ describe('bin-level balances', () => {
     await expect(service.moveBetweenBins('prod-1', 'wh-1', 'bin-A', 'bin-B', 5)).rejects.toThrow(/capacity exceeded/);
     expect(balance('prod-1', 'bin-A')?.quantity).toBe(20);
     expect(balance('prod-1', 'bin-B')?.quantity).toBe(8);
+  });
+
+  it('putawayGoodsReceiptItem persists progress on the GR and bins the stock', async () => {
+    seedPostedGr('gr-1', 10);
+    const done = await service.putawayGoodsReceiptItem('gr-1', 'prod-1', 'bin-A', 6);
+    expect(done).toEqual({ 'prod-1': 6 });
+    expect(grPutAway('gr-1')).toEqual({ 'prod-1': 6 });
+    expect(balance('prod-1', 'bin-A')?.quantity).toBe(6);
+    expect(occupancy('bin-A')).toBe(6);
+  });
+
+  it('putawayGoodsReceiptItem cannot exceed received quantity', async () => {
+    seedPostedGr('gr-1', 10);
+    await service.putawayGoodsReceiptItem('gr-1', 'prod-1', 'bin-A', 7);
+    await expect(service.putawayGoodsReceiptItem('gr-1', 'prod-1', 'bin-A', 4)).rejects.toThrow(/exceeds remaining/);
+    // failed confirm wrote nothing: progress and bins unchanged
+    expect(grPutAway('gr-1')).toEqual({ 'prod-1': 7 });
+    expect(balance('prod-1', 'bin-A')?.quantity).toBe(7);
+    expect(occupancy('bin-A')).toBe(7);
+  });
+
+  it('putawayGoodsReceiptItem completes across confirms then blocks further puts', async () => {
+    seedPostedGr('gr-1', 10);
+    await service.putawayGoodsReceiptItem('gr-1', 'prod-1', 'bin-A', 6);
+    await service.putawayGoodsReceiptItem('gr-1', 'prod-1', 'bin-B', 4);
+    expect(grPutAway('gr-1')).toEqual({ 'prod-1': 10 });
+    await expect(service.putawayGoodsReceiptItem('gr-1', 'prod-1', 'bin-A', 1)).rejects.toThrow(/fully put away/);
+    expect(balance('prod-1', 'bin-A')?.quantity).toBe(6);
+    expect(balance('prod-1', 'bin-B')?.quantity).toBe(4);
+  });
+
+  it('putawayGoodsReceiptItem rejects draft receipts, unknown products, and bin violations', async () => {
+    seedPostedGr('gr-1', 10);
+    mockStore.data[COLLECTIONS.GOODS_RECEIPTS]!['gr-draft'] = {
+      ...(mockStore.data[COLLECTIONS.GOODS_RECEIPTS]!['gr-1'] as Record<string, unknown>),
+      id: 'gr-draft', status: 'draft',
+    };
+    await expect(service.putawayGoodsReceiptItem('gr-draft', 'prod-1', 'bin-A', 1)).rejects.toThrow(/posted goods receipts/);
+    await expect(service.putawayGoodsReceiptItem('gr-1', 'prod-9', 'bin-A', 1)).rejects.toThrow(/not on this goods receipt/);
+    await expect(service.putawayGoodsReceiptItem('gr-missing', 'prod-1', 'bin-A', 1)).rejects.toThrow(/Goods receipt not found/);
+    seedPostedGr('gr-cap', 20);
+    await expect(service.putawayGoodsReceiptItem('gr-cap', 'prod-1', 'bin-B', 11)).rejects.toThrow(/capacity exceeded/);
+    expect(grPutAway('gr-1')).toBeUndefined();
+    expect(balance('prod-1', 'bin-B')).toBeUndefined();
   });
 
   it('getBinBalances filters by product and bin', async () => {

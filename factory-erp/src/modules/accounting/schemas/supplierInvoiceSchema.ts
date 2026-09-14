@@ -30,6 +30,7 @@ export const supplierInvoiceFormSchema = z.object({
   paymentTerms: z.string().optional(),
   purchaseOrderId: z.string().optional(),
   goodsReceiptIds: z.array(z.string()).optional(),
+  costCenterId: z.string().optional(),
   lines: z.array(supplierInvoiceLineSchema).min(1, 'يجب إضافة بند واحد على الأقل'),
   notes: z.string().optional(),
 });

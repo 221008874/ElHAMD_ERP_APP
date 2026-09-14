@@ -90,6 +90,7 @@ export default function ProductionOrdersPage() {
       data: {
         productId: data.productId,
         bomId: data.bomId,
+        costCenterId: data.costCenterId || undefined,
         quantity: data.quantity,
         startDate: data.startDate ? new Date(data.startDate) : undefined,
         assignedTo: data.assignedTo || undefined,

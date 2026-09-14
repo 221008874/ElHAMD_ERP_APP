@@ -215,9 +215,10 @@ export class JournalService extends BaseEntityService<JournalEntry> {
           ctx,
         );
 
-        // Mark entry as posted
+        // Mark entry as posted — include periodId so Firestore rules can verify open period
         ctx.update(ref, {
           status: 'posted',
+          periodId: period.id,
           updatedAt: Timestamp.now(),
         });
       },

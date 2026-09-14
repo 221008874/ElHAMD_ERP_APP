@@ -367,6 +367,33 @@ export function useUpdateWarehouseZone() {
   });
 }
 
+export function usePutawayToBin() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { productId: string; warehouseId: string; binId: string; quantity: number }) =>
+      inventoryService.putawayToBin(input.productId, input.warehouseId, input.binId, input.quantity),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['warehouseBins'] });
+      queryClient.invalidateQueries({ queryKey: ['stockLevels'] });
+      queryClient.invalidateQueries({ queryKey: ['inventory'] });
+    },
+  });
+}
+
+export function usePutawayGoodsReceiptItem() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { grId: string; productId: string; binId: string; quantity: number }) =>
+      inventoryService.putawayGoodsReceiptItem(input.grId, input.productId, input.binId, input.quantity),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['procurement', 'goodsReceipts'] });
+      queryClient.invalidateQueries({ queryKey: ['warehouseBins'] });
+      queryClient.invalidateQueries({ queryKey: ['stockLevels'] });
+      queryClient.invalidateQueries({ queryKey: ['inventory'] });
+    },
+  });
+}
+
 export function useWarehouseBinList(params: WarehouseBinListParams = {}) {
   const debouncedSearch = useDebouncedValue(params.search, 300);
   const queryParams: WarehouseBinListParams = { ...params, search: debouncedSearch };

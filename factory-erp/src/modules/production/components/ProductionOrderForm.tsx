@@ -4,6 +4,8 @@ import { TextField, SelectField, TextAreaField } from '../../../components/forms
 import { registerNumber } from '../../../lib/formNumber';
 import { productionOrderFormSchema, type ProductionOrderFormData } from '../../../schemas/productionOrderSchema';
 import { useUserList } from '../../../hooks/useUsers';
+import { useCostCenterList } from '../../../hooks/useCostCenters';
+import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
 
 interface ProductionOrderFormProps {
   defaultValues?: Partial<ProductionOrderFormData>;
@@ -18,6 +20,7 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
     resolver: zodResolver(productionOrderFormSchema),
     defaultValues: {
       productId: '',
+      costCenterId: '',
       bomId: '',
       quantity: 1,
       startDate: '',
@@ -29,6 +32,8 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
 
   const { data: userList } = useUserList({ pageSize: 500 });
   const userOptions = [{ value: '', label: 'اختياري' }, ...((userList?.data ?? []).map((u) => ({ value: u.displayName, label: u.displayName })))]
+  const { data: costCenters } = useCostCenterList({ pageSize: 200 });
+  const costCenterOptions = (costCenters?.data ?? []).filter((c) => c.isActive).map((c) => ({ value: c.id, label: `${c.code} — ${c.name}` }));
 
   return (
     <form onSubmit={handleSubmit(onSave)} className="space-y-4">
@@ -38,6 +43,13 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
         placeholder="اختر المنتج"
         error={errors.productId?.message}
         {...register('productId')}
+      />
+      <SelectField
+        label="Cost Center"
+        options={costCenterOptions}
+        placeholder="اختر مركز التكلفة (اختياري)"
+        error={errors.costCenterId?.message}
+        {...register('costCenterId')}
       />
       <SelectField
         label="قائمة المواد"
@@ -53,23 +65,25 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
         error={errors.quantity?.message}
         {...register('quantity', registerNumber)}
       />
-      <TextField
-        label="تاريخ البداية"
-        type="date"
-        error={errors.startDate?.message}
-        {...register('startDate')}
-      />
-      <SelectField
-        label="مخصص لـ"
-        options={userOptions}
-        error={errors.assignedTo?.message}
-        {...register('assignedTo')}
-      />
-      <TextAreaField
-        label="ملاحظات"
-        error={errors.notes?.message}
-        {...register('notes')}
-      />
+      <ProgressiveDisclosure label="More details">
+        <TextField
+          label="تاريخ البداية"
+          type="date"
+          error={errors.startDate?.message}
+          {...register('startDate')}
+        />
+        <SelectField
+          label="مخصص لـ"
+          options={userOptions}
+          error={errors.assignedTo?.message}
+          {...register('assignedTo')}
+        />
+        <TextAreaField
+          label="ملاحظات"
+          error={errors.notes?.message}
+          {...register('notes')}
+        />
+      </ProgressiveDisclosure>
       <div className="flex justify-end gap-3">
         <button
           type="submit"

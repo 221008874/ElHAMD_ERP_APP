@@ -16,6 +16,7 @@ import type { StockMovement, StockMovementCreate } from '../types/firebase/stock
 import type { StockTransfer, StockTransferCreate } from '../types/firebase/stock_transfers';
 import type { StockLot, StockLotCreate } from '../types/firebase/stock_lots';
 import type { SerialNumber, SerialNumberCreate } from '../types/firebase/serial_numbers';
+import type { GoodsReceipt } from '../types/firebase/goods_receipts';
 import type { InventoryMovementType, TransferStatus } from '../types/firebase/common';
 import { lotService, LotService } from './LotService';
 import { serialNumberService } from './SerialNumberService';
@@ -738,6 +739,88 @@ export class InventoryService {
         resource: COLLECTIONS.STOCK_BIN_BALANCES,
         resourceId: InventoryService.binBalanceId(productId, binId),
         metadata: { productId, warehouseId, binId, quantity, binCode: bin.code },
+      },
+    });
+  }
+
+  /**
+   * Put-away for one goods-receipt line into a receivable bin, with the
+   * per-product progress persisted on the GR document in the SAME
+   * transaction as the bin write.
+   *
+   * Server-side progress (`putAway` on the GR) is shared across
+   * users/devices and survives refresh — unlike client-only tracking.
+   * The in-transaction re-read of the GR makes concurrent confirms
+   * serialize: the second transaction sees the first one's progress, so
+   * the total can never exceed the received quantity and the same stock
+   * is never decremented twice.
+   */
+  async putawayGoodsReceiptItem(grId: string, productId: string, binId: string, quantity: number): Promise<Record<string, number>> {
+    if (!(quantity > 0)) throw new Error('Putaway quantity must be positive');
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+
+    const grs = new BaseService<GoodsReceipt>(COLLECTIONS.GOODS_RECEIPTS);
+    const gr = await grs.getById(grId);
+    if (!gr) throw new Error('Goods receipt not found');
+    if (gr.status !== 'posted') throw new Error('Put-away is only allowed for posted goods receipts');
+    if (!(gr.items ?? []).some((it) => it.productId === productId)) {
+      throw new Error('Product is not on this goods receipt');
+    }
+    const bin = await this.requireReceivableBin(binId, gr.warehouseId);
+
+    return runBusinessTransaction({
+      operation: async (ctx) => {
+        const grRef = ctx.docRef(COLLECTIONS.GOODS_RECEIPTS, grId);
+        const grSnap = await ctx.get(grRef);
+        const fresh = grSnap.data() as GoodsReceipt | undefined;
+        if (!fresh) throw new Error('Goods receipt not found');
+        if (fresh.status !== 'posted') throw new Error('Put-away is only allowed for posted goods receipts');
+        const line = (fresh.items ?? []).find((it) => it.productId === productId);
+        if (!line) throw new Error('Product is not on this goods receipt');
+        const done = { ...((fresh as unknown as { putAway?: Record<string, number> }).putAway ?? {}) };
+        const already = done[productId] ?? 0;
+        const remaining = line.quantity - already;
+        if (!(remaining > 0)) throw new Error('This line is already fully put away');
+        if (quantity - remaining > 1e-9) {
+          throw new Error(`Put-away exceeds remaining quantity: remaining ${remaining}, requested ${quantity}`);
+        }
+
+        const binRef = ctx.docRef(COLLECTIONS.WAREHOUSE_BINS, binId);
+        const binSnap = await ctx.get(binRef);
+        const binData = binSnap.data() as WarehouseBin | undefined;
+        if (!binData) throw new Error('Bin not found');
+        if (binData.warehouseId !== fresh.warehouseId) throw new Error(`Bin ${binData.code} does not belong to warehouse ${fresh.warehouseId}`);
+        if (binData.isActive === false) throw new Error(`Bin ${binData.code} is inactive`);
+        if (binData.isReceivable === false) throw new Error(`Bin ${binData.code} is not receivable`);
+        const occupancy = binData.currentOccupancy ?? 0;
+        if (binData.capacity != null && occupancy + quantity - binData.capacity > 1e-9) {
+          throw new Error(`Bin ${binData.code} capacity exceeded: occupancy ${occupancy} + ${quantity} > capacity ${binData.capacity}`);
+        }
+
+        const balanceId = InventoryService.binBalanceId(productId, binId);
+        const balRef = ctx.docRef(COLLECTIONS.STOCK_BIN_BALANCES, balanceId);
+        const balSnap = await ctx.get(balRef);
+        const balData = balSnap.data() as StockBinBalance | undefined;
+        if (!balData) {
+          ctx.set(balRef, {
+            productId, warehouseId: fresh.warehouseId, binId, zoneId: binData.zoneId,
+            quantity,
+            createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+          });
+        } else {
+          ctx.update(balRef, { quantity: (balData.quantity ?? 0) + quantity, updatedAt: serverTimestamp() });
+        }
+        ctx.update(binRef, { currentOccupancy: occupancy + quantity, updatedAt: serverTimestamp() });
+
+        done[productId] = Math.round((already + quantity) * 10000) / 10000;
+        ctx.update(grRef, { putAway: done, updatedAt: serverTimestamp() });
+        return done;
+      },
+      audit: {
+        action: 'BIN_PUTAWAY',
+        resource: COLLECTIONS.STOCK_BIN_BALANCES,
+        resourceId: InventoryService.binBalanceId(productId, binId),
+        metadata: { productId, warehouseId: gr.warehouseId, binId, quantity, binCode: bin.code, goodsReceiptId: grId },
       },
     });
   }

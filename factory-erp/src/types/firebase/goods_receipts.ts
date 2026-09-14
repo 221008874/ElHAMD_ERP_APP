@@ -20,6 +20,9 @@ export interface GoodsReceipt extends Timestamps {
   status: GoodsReceiptStatus;
   items: LineItem[];
   notes?: string;
+  costCenterId?: string;
+  /** Server-side put-away progress: productId → quantity already binned. Shared across users/devices. */
+  putAway?: Record<string, number>;
   postedAt?: Timestamp;
   /** Extra landed-cost charges captured at receipt (allocated into inventory value at posting). */
   landedCosts?: LandedCostCharge[];
@@ -34,6 +37,7 @@ export interface GoodsReceiptCreate {
   receivedBy: string;
   items: LineItem[];
   notes?: string;
+  costCenterId?: string;
   landedCosts?: LandedCostCharge[];
   landedCostAllocation?: LandedCostAllocation;
 }
@@ -42,5 +46,7 @@ export interface GoodsReceiptUpdate {
   status?: GoodsReceiptStatus;
   items?: LineItem[];
   notes?: string;
+  costCenterId?: string;
+  putAway?: Record<string, number>;
   postedAt?: Timestamp;
 }

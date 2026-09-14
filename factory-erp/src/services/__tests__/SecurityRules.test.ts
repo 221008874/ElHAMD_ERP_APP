@@ -716,8 +716,8 @@ afterAll(async () => {
       await assertSucceeds(updateDoc(doc(adminDb(), 'sales_orders', 'so-v1'), { status: 'approved', approvedBy: 'other-user' }));
     });
 
-    it('should allow pending → completed (delivery completion)', async () => {
-      await setDoc(doc(adminDb(), 'sales_orders', 'so-v2'), { status: 'pending' });
+    it('should allow approved → completed (delivery completion)', async () => {
+      await setDoc(doc(adminDb(), 'sales_orders', 'so-v2'), { status: 'approved' });
       await assertSucceeds(updateDoc(doc(adminDb(), 'sales_orders', 'so-v2'), { status: 'completed' }));
     });
 
@@ -732,6 +732,39 @@ afterAll(async () => {
       await setDoc(doc(adminDb(), 'deliveries', 'del-v1'), { status: 'pending' });
       await assertSucceeds(updateDoc(doc(adminDb(), 'deliveries', 'del-v1'), { status: 'completed' }));
     });
+  });
+});
+
+// ── GR Put-Away Progress (server-side, shared) ───────────────────────────────
+
+  maybeDescribe('Goods receipt put-away progress', () => {
+  const adminCtx = () => testEnv.authenticatedContext('admin-user', { roleId: 'admin-role' });
+  const adminDb = () => adminCtx().firestore();
+  const clerkCtx = () => testEnv.authenticatedContext('clerk-user', { roleId: 'inventory-clerk-role' });
+  const clerkDb = () => clerkCtx().firestore();
+  const viewerCtx = () => testEnv.authenticatedContext('viewer-user', { roleId: 'viewer-role' });
+  const viewerDb = () => viewerCtx().firestore();
+
+  beforeAll(async () => {
+    await seedRoles();
+  });
+
+  it('allows inventory clerk to record put-away progress on a posted GR', async () => {
+    await setDoc(doc(adminDb(), 'goods_receipts', 'gr-putaway'), { status: 'posted' });
+    await assertSucceeds(updateDoc(doc(clerkDb(), 'goods_receipts', 'gr-putaway'), { putAway: { 'prod-1': 6 } }));
+    const snap = await getDoc(doc(adminDb(), 'goods_receipts', 'gr-putaway'));
+    expect(snap.data()?.putAway).toEqual({ 'prod-1': 6 });
+  });
+
+  it('denies put-away updates that smuggle status or item changes', async () => {
+    await assertFails(updateDoc(doc(clerkDb(), 'goods_receipts', 'gr-putaway'), { putAway: { 'prod-1': 7 }, status: 'draft' }));
+    await assertFails(updateDoc(doc(clerkDb(), 'goods_receipts', 'gr-putaway'), { putAway: { 'prod-1': 7 }, notes: 'tampered' }));
+  });
+
+  it('denies put-away progress on non-posted GRs and for read-only roles', async () => {
+    await setDoc(doc(adminDb(), 'goods_receipts', 'gr-putaway-draft'), { status: 'draft' });
+    await assertFails(updateDoc(doc(clerkDb(), 'goods_receipts', 'gr-putaway-draft'), { putAway: { 'prod-1': 1 } }));
+    await assertFails(updateDoc(doc(viewerDb(), 'goods_receipts', 'gr-putaway'), { putAway: { 'prod-1': 8 } }));
   });
 });
 
@@ -773,8 +806,8 @@ afterAll(async () => {
     await assertSucceeds(updateDoc(doc(clerkDb(), 'sales_orders', 'so-w4'), { status: 'cancelled' }));
   });
 
-  it('should allow pending → completed with sales:write (delivery completion)', async () => {
-    await setDoc(doc(adminDb(), 'sales_orders', 'so-w6'), { status: 'pending' });
+  it('should allow approved → completed with sales:write (delivery completion)', async () => {
+    await setDoc(doc(adminDb(), 'sales_orders', 'so-w6'), { status: 'approved' });
     await assertSucceeds(updateDoc(doc(clerkDb(), 'sales_orders', 'so-w6'), { status: 'completed' }));
   });
 });
