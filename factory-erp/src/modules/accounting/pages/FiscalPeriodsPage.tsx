@@ -1,11 +1,15 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useForm } from 'react-hook-form';
 import { useFiscalPeriods, useCreateFiscalPeriod, useCloseFiscalPeriod, useLockFiscalPeriod } from '../hooks/useFiscalPeriods';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
+import { FormDialog } from '../../../components/feedback/FormDialog';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
-import type { FiscalPeriodStatus, FiscalPeriodCreate } from '../../../types/firebase/fiscal_periods';
+import type { FiscalPeriodStatus } from '../../../types/firebase/fiscal_periods';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { TextField } from '../../../components/forms/TextField';
+import { SelectField } from '../../../components/forms/SelectField';
 
 const STATUS_LABELS: Record<FiscalPeriodStatus | 'all', string> = {
   all: 'جميع الحالات',
@@ -19,6 +23,12 @@ const GRANULARITY_LABELS: Record<string, string> = {
   quarterly: 'ربع سنوية',
   yearly: 'سنوية',
 };
+
+const GRANULARITY_OPTIONS = [
+  { value: 'monthly', label: 'شهرية' },
+  { value: 'quarterly', label: 'ربع سنوية' },
+  { value: 'yearly', label: 'سنوية' },
+];
 
 function formatDate(ts: { toDate(): Date } | undefined): string {
   if (!ts) return '-';
@@ -46,6 +56,55 @@ export default function FiscalPeriodsPage() {
   );
 
   const loading = isLoading || createMutation.isPending || closeMutation.isPending || lockMutation.isPending;
+
+  // Form for creating new period
+  const form = useForm<{
+    name: string;
+    startDate: Date;
+    endDate: Date;
+    granularity: 'monthly' | 'quarterly' | 'yearly';
+  }>({
+    defaultValues: {
+      name: '',
+      startDate: new Date(),
+      endDate: new Date(),
+      granularity: 'monthly',
+    },
+  });
+
+  const handleCreateSubmit = async (formData: {
+    name: string;
+    startDate: Date;
+    endDate: Date;
+    granularity: 'monthly' | 'quarterly' | 'yearly';
+  }) => {
+    await createMutation.mutateAsync(formData);
+    setShowCreate(false);
+    form.reset({
+      name: '',
+      startDate: new Date(),
+      endDate: new Date(),
+      granularity: 'monthly',
+    });
+  };
+
+  // Helper to build lock description
+  const getLockDescription = (lockId: string | null): string => {
+    if (!lockId) return 'سيتم قفل الفترة نهائياً. لا يمكن فتحها أو إضافة قيود إليها بعد ذلك.';
+    const period = periods?.find((p) => p.id === lockId);
+    return period
+      ? `سيتم قفل الفترة "${period.name}" (${formatDate(period.startDate)} - ${formatDate(period.endDate)}) نهائياً. لا يمكن فتحها أو إضافة قيود إليها بعد ذلك.`
+      : 'سيتم قفل الفترة نهائياً. لا يمكن فتحها أو إضافة قيود إليها بعد ذلك.';
+  };
+
+  // Helper to build close description
+  const getCloseDescription = (closeId: string | null): string => {
+    if (!closeId) return 'سيتم إنشاء قيد إغلاق يحول صافي الدخل/الخسارة إلي الأرباح المحتجزة. لا يمكن التراجع عن هذا الإجراء.';
+    const period = periods?.find((p) => p.id === closeId);
+    return period
+      ? `سيتم إغلاق الفترة "${period.name}" (${formatDate(period.startDate)} - ${formatDate(period.endDate)}). سيتم إنشاء قيد إغلاق يحول صافي الدخل/الخسارة إلي الأرباح المحتجزة. لا يمكن التراجع عن هذا الإجراء.`
+      : 'سيتم إنشاء قيد إغلاق يحول صافي الدخل/الخسارة إلي الأرباح المحتجزة. لا يمكن التراجع عن هذا الإجراء.';
+  };
 
   return (
     <EntityPageLayout
@@ -193,16 +252,45 @@ export default function FiscalPeriodsPage() {
 
       {/* Create dialog */}
       {showCreate && (
-        <CreatePeriodDialog
+        <FormDialog
           open={showCreate}
-          onClose={() => setShowCreate(false)}
-          onSubmit={async (data) => {
-            await createMutation.mutateAsync(data);
-            setShowCreate(false);
+          onOpenChange={(open) => {
+            if (!open) setShowCreate(false);
           }}
+          title="إضافة فترة محاسبية"
+          description="أدخل بيانات الفترة المحاسبية الجديدة"
+          onSave={() => form.handleSubmit(handleCreateSubmit)()}
+          saveLabel="إنشاء"
           isLoading={createMutation.isPending}
-          error={createMutation.error as Error | null}
-        />
+          error={createMutation.error?.message ?? null}
+          size="md"
+        >
+          <TextField
+            label="اسم الفترة"
+            error={form.formState.errors.name?.message}
+            {...form.register('name', { required: 'اسم الفترة مطلوب' })}
+            placeholder="مثال: يناير 2026"
+          />
+          <TextField
+            label="تاريخ البداية"
+            type="date"
+            error={form.formState.errors.startDate?.message}
+            {...form.register('startDate', { required: 'تاريخ البداية مطلوب' })}
+          />
+          <TextField
+            label="تاريخ النهاية"
+            type="date"
+            error={form.formState.errors.endDate?.message}
+            {...form.register('endDate', { required: 'تاريخ النهاية مطلوب' })}
+          />
+          <SelectField
+            label="النوع"
+            options={GRANULARITY_OPTIONS}
+            value={form.watch('granularity')}
+            onChange={(e) => form.setValue('granularity', e.target.value as 'monthly' | 'quarterly' | 'yearly')}
+            error={form.formState.errors.granularity?.message}
+          />
+        </FormDialog>
       )}
 
       {/* Close confirmation */}
@@ -210,7 +298,7 @@ export default function FiscalPeriodsPage() {
         open={!!closeId}
         onOpenChange={() => setCloseId(null)}
         title="إغلاق الفترة المحاسبية"
-        description="سيتم إنشاء قيد إغلاق يحول صافي الدخل/الخسارة إلي الأرباح المحتجزة. لا يمكن التراجع عن هذا الإجراء."
+        description={getCloseDescription(closeId)}
         confirmLabel="إغلاق"
         variant="destructive"
         onConfirm={async () => {
@@ -230,7 +318,7 @@ export default function FiscalPeriodsPage() {
         open={!!lockId}
         onOpenChange={() => setLockId(null)}
         title="قفل الفترة المحاسبية"
-        description="سيتم قفل الفترة نهائياً. لا يمكن فتحها أو إضافة قيود إليها بعد ذلك."
+        description={getLockDescription(lockId)}
         confirmLabel="قفل"
         variant="destructive"
         onConfirm={async () => {
@@ -245,120 +333,5 @@ export default function FiscalPeriodsPage() {
         isLoading={lockMutation.isPending}
       />
     </EntityPageLayout>
-  );
-}
-
-// ── Create Period Dialog ──────────────────────────────────────
-
-function CreatePeriodDialog({
-  open,
-  onClose,
-  onSubmit,
-  isLoading,
-  error,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onSubmit: (data: FiscalPeriodCreate) => Promise<void>;
-  isLoading: boolean;
-  error: Error | null;
-}) {
-  const [name, setName] = useState('');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
-  const [granularity, setGranularity] = useState<'monthly' | 'quarterly' | 'yearly'>('monthly');
-
-  if (!open) return null;
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name || !startDate || !endDate) return;
-    await onSubmit({
-      name,
-      startDate: new Date(startDate),
-      endDate: new Date(endDate),
-      granularity,
-    });
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative z-50 w-full max-w-md rounded-lg border bg-card p-6 shadow-xl">
-        <h2 className="text-lg font-semibold mb-4">إضافة فترة محاسبية جديدة</h2>
-
-        {error && (
-          <div className="mb-4 rounded-md bg-destructive/15 p-3 text-sm text-destructive">
-            {error.message}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="text-sm font-medium">اسم الفترة</label>
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="مثال: يناير 2026"
-              className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
-              required
-            />
-          </div>
-
-          <div>
-            <label className="text-sm font-medium">الدقة</label>
-            <select
-              value={granularity}
-              onChange={(e) => setGranularity(e.target.value as 'monthly' | 'quarterly' | 'yearly')}
-              className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
-            >
-              <option value="monthly">شهرية</option>
-              <option value="quarterly">ربع سنوية</option>
-              <option value="yearly">سنوية</option>
-            </select>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="text-sm font-medium">تاريخ البداية</label>
-              <input
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
-                required
-              />
-            </div>
-            <div>
-              <label className="text-sm font-medium">تاريخ النهاية</label>
-              <input
-                type="date"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
-                required
-              />
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-accent"
-            >
-              إلغاء
-            </button>
-            <button
-              type="submit"
-              disabled={isLoading || !name || !startDate || !endDate}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-            >
-              {isLoading ? 'جاري الإنشاء...' : 'إنشاء'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
   );
 }

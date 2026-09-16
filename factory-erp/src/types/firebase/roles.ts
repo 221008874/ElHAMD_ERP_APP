@@ -19,7 +19,9 @@ export type Permission =
   | 'reports:read' | 'reports:export'
   | 'audit:read'
   | 'settings:read' | 'settings:write'
-  | 'documents:read' | 'documents:write';
+  | 'documents:read' | 'documents:write'
+  | 'maintenance:read' | 'maintenance:write'
+  | 'admin:read' | 'admin:write';
 
 export const ALL_PERMISSIONS: Permission[] = [
   'users:read', 'users:write', 'users:delete',
@@ -41,6 +43,8 @@ export const ALL_PERMISSIONS: Permission[] = [
   'audit:read',
   'settings:read', 'settings:write',
   'documents:read', 'documents:write',
+  'maintenance:read', 'maintenance:write',
+  'admin:read', 'admin:write',
 ];
 
 export interface Role extends Timestamps {

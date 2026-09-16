@@ -9,6 +9,8 @@ export const productFormSchema = z.object({
   description: z.string().optional(),
   barcode: z.string().optional(),
   notes: z.string().optional(),
+  packageSize: z.number({ message: 'الرجاء إدخال حجم صحيح' }).positive('حجم العبوة يجب أن يكون أكبر من صفر').optional(),
+  packageUnit: z.string().optional(),
 });
 
 export type ProductFormData = z.infer<typeof productFormSchema>;

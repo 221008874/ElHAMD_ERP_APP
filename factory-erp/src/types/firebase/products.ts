@@ -30,6 +30,14 @@ export interface Product extends Timestamps {
   imageURL?: string;
   barcode?: string;
   notes?: string;
+  /**
+   * Finished-pack size expressed in the product's `unit` (e.g. 0.2 for a
+   * 200g pack when unit is kg). Powers the per-pack cost on the BOM
+   * formula cost sheet. Absent = no per-pack readout.
+   */
+  packageSize?: number;
+  /** Label for the pack (e.g. 'عبوة ٢٠٠ جرام'). Informational only. */
+  packageUnit?: string;
 }
 
 export interface ProductCreate {
@@ -46,6 +54,8 @@ export interface ProductCreate {
   abcClass?: 'A' | 'B' | 'C';
   barcode?: string;
   notes?: string;
+  packageSize?: number;
+  packageUnit?: string;
 }
 
 export interface ProductUpdate {
@@ -63,4 +73,6 @@ export interface ProductUpdate {
   imageURL?: string;
   barcode?: string;
   notes?: string;
+  packageSize?: number;
+  packageUnit?: string;
 }

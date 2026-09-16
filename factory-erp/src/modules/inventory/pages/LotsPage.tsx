@@ -8,6 +8,7 @@ import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { FormDialog } from '../../../components/feedback/FormDialog';
+import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -36,6 +37,7 @@ export default function LotsPage() {
   const [page, setPage] = useState(0);
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
   const [formOpen, setFormOpen] = useState(false);
+  const [quarantineLot, setQuarantineLot] = useState<StockLot | null>(null);
   const [form, setForm] = useState({
     lotNumber: '',
     productId: '',
@@ -81,13 +83,16 @@ export default function LotsPage() {
 
   const { toast } = useToast();
 
-    const handleQuarantine = useCallback(async (lotId: string) => {
+    const handleQuarantine = useCallback(async () => {
+    if (!quarantineLot) return;
     try {
-      await updateLotMutation.mutateAsync({ id: lotId, data: { status: 'quarantine', qualityStatus: 'failed' } });
+      await updateLotMutation.mutateAsync({ id: quarantineLot.id, data: { status: 'quarantine', qualityStatus: 'failed' } });
+      toast({ type: 'success', title: 'تم', description: `تم حجز الدفعة ${quarantineLot.lotNumber}.` });
+      setQuarantineLot(null);
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حجز الدفعة.' });
     }
-  }, [updateLotMutation, toast]);
+  }, [quarantineLot, updateLotMutation, toast]);
 
   const handleCreate = async () => {
     if (!form.lotNumber || !form.productId || !form.warehouseId) {
@@ -124,10 +129,31 @@ export default function LotsPage() {
 
   const warehouseOptions = useMemo(() => (warehousesData?.data ?? []).map((w) => warehouseOption({ id: w.id, code: w.code, name: w.name, city: w.address?.city })), [warehousesData]);
 
+  const warehouseMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    (warehousesData?.data ?? []).forEach((w) => { map[w.id] = w.name; });
+    return map;
+  }, [warehousesData]);
+
   const columns = useMemo<ColumnDef<StockLot>[]>(() => [
     { accessorKey: 'lotNumber', header: 'رقم الدفعة' },
     { accessorKey: 'productName', header: 'المنتج', cell: ({ row }) => row.original.productName || row.original.productId },
+    {
+      id: 'warehouse',
+      header: 'المستودع',
+      cell: ({ row }) => warehouseMap[row.original.warehouseId] ?? row.original.warehouseId,
+    },
     { accessorKey: 'quantity', header: 'الكمية', cell: ({ row }) => `${row.original.quantity} ${row.original.unitOfMeasure || ''}` },
+    {
+      id: 'availability',
+      header: 'متاح / محجوز',
+      cell: ({ row }) => `${row.original.availableQuantity} / ${row.original.reservedQuantity}`,
+    },
+    {
+      id: 'bin',
+      header: 'الموقع',
+      cell: ({ row }) => [row.original.locationZone, row.original.locationBin].filter(Boolean).join(' / ') || '-',
+    },
     {
       accessorKey: 'expiryDate', header: 'تاريخ الانتهاء',
       cell: ({ row }) => {
@@ -143,13 +169,13 @@ export default function LotsPage() {
         const lot = row.original;
         if (lot.status !== 'active' || !canWrite) return null;
         return (
-          <button className="text-sm text-destructive hover:underline" onClick={() => handleQuarantine(lot.id)}>
+          <button className="text-sm text-destructive hover:underline" onClick={() => setQuarantineLot(lot)}>
             حجر صحي
           </button>
         );
       },
     },
-  ], [canWrite, handleQuarantine]);
+  ], [canWrite, warehouseMap]);
 
   const table = useReactTable({
     data: listData?.data ?? [],
@@ -196,6 +222,19 @@ export default function LotsPage() {
         <TextField label="تاريخ الانتهاء" type="date" value={form.expiryDate} onChange={(e) => setForm({ ...form, expiryDate: e.target.value })} />
         {formError && <p className="text-sm text-destructive">{formError}</p>}
       </FormDialog>
+
+      <ConfirmDialog
+        open={quarantineLot !== null}
+        onOpenChange={(open) => { if (!open) setQuarantineLot(null); }}
+        title="حجز الدفعة في الحجر الصحي"
+        description={quarantineLot
+          ? `سيتم حجز الدفعة "${quarantineLot.lotNumber}" للمنتج "${quarantineLot.productName || quarantineLot.productId}" (الكمية ${quarantineLot.quantity} ${quarantineLot.unitOfMeasure || ''}، المستودع ${warehouseMap[quarantineLot.warehouseId] ?? quarantineLot.warehouseId}). لن تكون الدفعة متاحة للاستخدام حتى يتم فحصها وإخلاؤها من الحجر.`
+          : ''}
+        confirmLabel="تأكيد الحجر"
+        variant="destructive"
+        onConfirm={handleQuarantine}
+        isLoading={updateLotMutation.isPending}
+      />
     </EntityPageLayout>
   );
 }

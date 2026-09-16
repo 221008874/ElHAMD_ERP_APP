@@ -8,6 +8,7 @@ import { PageTemplate } from '../../../components/page/PageTemplate';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { BomForm } from '../components/BomForm';
 import { BomRevisionsDialog } from '../components/BomRevisionsDialog';
+import { BomCostSheetDialog } from '../components/BomCostSheetDialog';
 import { useReactTable, getCoreRowModel, getSortedRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import type { Bom } from '../../../types/firebase/boms';
 import type { BomFormData } from '../../../schemas/bomSchema';
@@ -31,6 +32,7 @@ export default function BomsPage() {
   const [activateId, setActivateId] = useState<string | null>(null);
   const [archiveId, setArchiveId] = useState<string | null>(null);
   const [revisionsBom, setRevisionsBom] = useState<Bom | null>(null);
+  const [costSheetBom, setCostSheetBom] = useState<Bom | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('');
 
   const cursor = page > 0 ? pageCursors[page - 1] : undefined;
@@ -38,6 +40,7 @@ export default function BomsPage() {
   const { data: productsData } = useProductList({ pageSize: 200 });
 
   const productOptions = (productsData?.data ?? []).map((p) => productOption(p));
+  const productNameById = new Map((productsData?.data ?? []).map((p) => [p.id, p.name] as const));
   const { warehousesMap } = useReferenceData();
   const warehouseOptions = [...warehousesMap.entries()].map(([id, w]) => warehouseOption({ id, code: w.code, name: w.name }));
 
@@ -112,8 +115,19 @@ export default function BomsPage() {
 
   const isMutationLoading = createMutation.isPending || activateMutation.isPending || archiveMutation.isPending;
 
+  const activateBom = activateId ? (listData?.data ?? []).find((b) => b.id === activateId) ?? null : null;
+  const archiveBom = archiveId ? (listData?.data ?? []).find((b) => b.id === archiveId) ?? null : null;
+
   const columns = [
     columnHelper.accessor('name', { header: 'اسم القائمة', enableSorting: true }),
+    columnHelper.accessor('productId', {
+      header: 'المنتج',
+      cell: (info) => {
+        const pid = info.getValue();
+        const name = productNameById.get(pid);
+        return name ? <span title={pid}>{name}</span> : <span title={pid}>غير معروف</span>;
+      },
+    }),
     columnHelper.accessor('version', { header: 'الإصدار' }),
     columnHelper.accessor('plantId', {
       header: 'المصنع',
@@ -132,6 +146,11 @@ export default function BomsPage() {
         if (from === '—' && to === '—') return 'دائم';
         return `${from} → ${to}`;
       },
+    }),
+    columnHelper.display({
+      id: 'itemCount',
+      header: 'عدد البنود',
+      cell: (info) => info.row.original.items.length,
     }),
     columnHelper.accessor('status', {
       header: 'الحالة',
@@ -155,6 +174,7 @@ export default function BomsPage() {
         const row = info.row.original;
         return (
           <div className="flex gap-2">
+            <button onClick={() => setCostSheetBom(row)} className="text-xs text-green-700 hover:underline dark:text-green-400">ورقة التكلفة</button>
             <button onClick={() => setRevisionsBom(row)} className="text-xs text-blue-600 hover:underline dark:text-blue-400">المراجعات</button>
             {row.status === 'draft' && canWrite && (
               <button onClick={() => setActivateId(row.id)} className="text-xs text-green-700 dark:text-green-400 hover:underline">تفعيل</button>
@@ -204,7 +224,9 @@ export default function BomsPage() {
         {
           open: !!activateId,
           title: 'تفعيل قائمة المواد',
-          description: 'هل أنت متأكد من تفعيل قائمة المواد هذه؟ ستكون متاحة لأوامر الإنتاج.',
+          description: activateBom
+            ? `تفعيل قائمة المواد "${activateBom.name}" (الإصدار ${activateBom.version}) للمنتج ${productNameById.get(activateBom.productId) ?? 'غير معروف'}؟ ستصبح متاحة لأوامر الإنتاج الجديدة. يمكن أرشفتها لاحقاً لعكس التفعيل.`
+            : 'هل أنت متأكد من تفعيل قائمة المواد هذه؟ ستكون متاحة لأوامر الإنتاج.',
           onConfirm: handleActivate,
           onClose: () => setActivateId(null),
           isLoading: activateMutation.isPending,
@@ -212,7 +234,9 @@ export default function BomsPage() {
         {
           open: !!archiveId,
           title: 'أرشفة قائمة المواد',
-          description: 'هل أنت متأكد من أرشفة قائمة المواد هذه؟',
+          description: archiveBom
+            ? `أرشفة قائمة المواد "${archiveBom.name}" (الإصدار ${archiveBom.version}) للمنتج ${productNameById.get(archiveBom.productId) ?? 'غير معروف'}؟ لن تكون متاحة لأوامر الإنتاج الجديدة.`
+            : 'هل أنت متأكد من أرشفة قائمة المواد هذه؟',
           variant: 'destructive',
           onConfirm: handleArchive,
           onClose: () => setArchiveId(null),
@@ -246,6 +270,13 @@ export default function BomsPage() {
       }}
       canWrite={canWrite}
     />
+    {costSheetBom && (
+      <BomCostSheetDialog
+        bom={costSheetBom}
+        products={productsData?.data ?? []}
+        onClose={() => setCostSheetBom(null)}
+      />
+    )}
     </>
   );
 }

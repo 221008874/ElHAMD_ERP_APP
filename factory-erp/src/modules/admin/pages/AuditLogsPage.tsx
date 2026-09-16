@@ -1,15 +1,26 @@
-import { useState, useCallback, useMemo } from 'react';
+﻿import { useState, useCallback, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '../../../stores/authStore';
 import { AuditService } from '../../../services/AuditService';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { useTranslation } from '../../../i18n';
-import type { AuditLog } from '../../../types/firebase/audit_logs';
+
 import { SelectField } from '../../../components/forms/SelectField';
 import { userOption } from '../../../lib/selectLabels';
 import { matchAuditUserFilter } from '../../../lib/auditUserFilter';
 import { useUserList } from '../../../hooks/useUsers';
+
+const ACTION_LABELS: Record<string, string> = {
+  create: '\u0625\u0646\u0634\u0627\u0621',
+  update: '\u062A\u0639\u062F\u064A\u0644',
+  delete: '\u062D\u0630\u0641',
+  APPROVED: '\u0645\u0648\u0627\u0641\u0642',
+  REJECTED: '\u0631\u0641\u0636',
+  COMPLETED: '\u0625\u0643\u0645\u0627\u0644',
+  STARTED: '\u0628\u062F\u0621',
+  GOODS_RECEIPT_CREATED: '\u0625\u0646\u0634\u0627\u0621 \u0627\u0633\u062A\u0644\u0627\u0645',
+};
 
 const ACTION_COLORS: Record<string, string> = {
   create: 'bg-blue-500',
@@ -20,6 +31,10 @@ const ACTION_COLORS: Record<string, string> = {
   COMPLETED: 'bg-purple-500',
   STARTED: 'bg-cyan-500',
   GOODS_RECEIPT_CREATED: 'bg-teal-500',
+};
+
+const getActionBadgeClass = (action: string) => {
+  return 'inline-block rounded-full px-2 py-0.5 text-xs font-medium text-white ' + (ACTION_COLORS[action] ?? 'bg-gray-500');
 };
 
 export default function AuditLogsPage() {
@@ -38,20 +53,17 @@ export default function AuditLogsPage() {
     [userList]
   );
 
-  // The user dropdown stores the user id (userOption value), while audit
-  // logs carry the actor's email. Resolve the selected id back to its email
-  // so the filter keeps matching the same rows as before the migration.
   const selectedUserEmail = useMemo(
     () => (userList?.data ?? []).find((u) => u.id === userFilter)?.email,
     [userList, userFilter],
   );
 
-  const { data, isLoading, refetch } = useQuery<AuditLog[]>({
+  const { data, isLoading, refetch } = useQuery({
     queryKey: ['audit-logs', actionFilter, userFilter, resourceFilter, selectedUserEmail],
     queryFn: async () => {
       if (!canRead) return [];
       const logs = await AuditService.getRecent(200);
-      return logs.filter((log: AuditLog) => {
+      return logs.filter((log) => {
         if (actionFilter && log.action !== actionFilter) return false;
         if (!matchAuditUserFilter(log, userFilter, userList?.data ?? [])) return false;
         if (resourceFilter && !log.resource.toLowerCase().includes(resourceFilter.toLowerCase())) return false;
@@ -66,6 +78,11 @@ export default function AuditLogsPage() {
     refetch();
     toast({ type: 'info', title: t('settings.loading') });
   }, [refetch, toast, t]);
+
+  const actionOptions = useMemo(
+    () => [...new Set(data?.map((log) => log.action) ?? [])].map((a) => ({ value: a, label: ACTION_LABELS[a] ?? a })),
+    [data]
+  );
 
   if (!canRead) {
     return (
@@ -94,21 +111,13 @@ export default function AuditLogsPage() {
           onChange={(e) => setResourceFilter(e.target.value)}
           className="rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
-        <select
+        <SelectField
           value={actionFilter}
           onChange={(e) => setActionFilter(e.target.value)}
+          options={actionOptions}
+          placeholder={t('settings.auditLogs.filterByAction')}
           className="rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <option value="">{t('settings.auditLogs.filterByAction')}</option>
-          <option value="create">{t('settings.auditLogs.create')}</option>
-          <option value="update">{t('settings.auditLogs.update')}</option>
-          <option value="delete">{t('settings.auditLogs.delete')}</option>
-          <option value="APPROVED">{t('settings.auditLogs.approved')}</option>
-          <option value="REJECTED">{t('settings.auditLogs.rejected')}</option>
-          <option value="COMPLETED">{t('settings.auditLogs.completed')}</option>
-          <option value="STARTED">{t('settings.auditLogs.started')}</option>
-          <option value="GOODS_RECEIPT_CREATED">{t('settings.auditLogs.goodsReceiptCreated')}</option>
-        </select>
+        />
         <button
           type="button"
           onClick={handleRefetch}
@@ -134,7 +143,6 @@ export default function AuditLogsPage() {
                 <th className="px-4 py-2 font-medium">{t('settings.auditLogs.action')}</th>
                 <th className="px-4 py-2 font-medium">{t('settings.auditLogs.resource')}</th>
                 <th className="px-4 py-2 font-medium">{t('settings.auditLogs.user')}</th>
-                <th className="px-4 py-2 font-medium">{t('settings.auditLogs.email')}</th>
                 <th className="px-4 py-2 font-medium">{t('settings.auditLogs.timestamp')}</th>
               </tr>
             </thead>
@@ -142,13 +150,12 @@ export default function AuditLogsPage() {
               {data.map((log) => (
                 <tr key={log.id} className="border-b hover:bg-muted/30">
                   <td className="px-4 py-2">
-                    <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium text-white ${ACTION_COLORS[log.action] ?? 'bg-gray-500'}`}>
-                      {log.action}
+                    <span className={getActionBadgeClass(log.action)}>
+                      {ACTION_LABELS[log.action] ?? log.action}
                     </span>
                   </td>
                   <td className="px-4 py-2 text-muted-foreground">{log.resource}</td>
                   <td className="px-4 py-2">{log.userEmail}</td>
-                  <td className="px-4 py-2 text-muted-foreground">{log.userEmail}</td>
                   <td className="px-4 py-2 text-muted-foreground">
                     {log.timestamp instanceof Date
                       ? log.timestamp.toLocaleString('ar-EG')

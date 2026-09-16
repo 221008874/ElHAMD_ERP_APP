@@ -59,9 +59,13 @@ export default function ProductionOrderDetailPage() {
   if (orderLoading || stagesLoading) return <LoadingState />;
   if (!order) return <div className="p-8 text-center text-muted-foreground">أمر الإنتاج غير موجود</div>;
 
-  const productName = (productsData?.data ?? []).find((p) => p.id === order.productId)?.name ?? order.productId;
+  const products = productsData?.data ?? [];
+  const product = products.find((p) => p.id === order.productId);
+  const productName = product?.name ?? 'غير معروف';
   const hasCosts = order.totalProductionCost != null && order.totalProductionCost > 0;
   const hasExpected = order.expectedProductionCost != null;
+  const remaining = Math.max(0, order.quantity - order.producedQuantity);
+  const progressPct = order.quantity > 0 ? Math.min(100, Math.round((order.producedQuantity / order.quantity) * 100)) : null;
 
   return (
     <EntityPageLayout
@@ -91,7 +95,7 @@ export default function ProductionOrderDetailPage() {
             </div>
             <div>
               <p className="text-xs text-muted-foreground">المنتج</p>
-              <p className="font-medium">{productName}</p>
+              <p className="font-medium" title={order.productId}>{productName}</p>
             </div>
             <div>
               <p className="text-xs text-muted-foreground">الكمية المخططة</p>
@@ -100,6 +104,18 @@ export default function ProductionOrderDetailPage() {
             <div>
               <p className="text-xs text-muted-foreground">الكمية الفعلية</p>
               <p className="font-mono">{order.producedQuantity}</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">المتبقي</p>
+              <p className="font-mono">{remaining}</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">نسبة الإنجاز</p>
+              <p className="font-mono">{progressPct != null ? `${progressPct}%` : '-'}</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">المسؤول</p>
+              <p>{order.assignedTo ?? '-'}</p>
             </div>
             <div>
               <p className="text-xs text-muted-foreground">تاريخ البداية</p>
@@ -150,6 +166,34 @@ export default function ProductionOrderDetailPage() {
                       <td className="px-3 py-2 text-end font-mono" colSpan={hasExpected ? 2 : 1}>{fmt(order.unitCost)}</td>
                     </tr>
                   )}
+                </tfoot>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* Planned Costs (visible before completion) */}
+        {!hasCosts && hasExpected && (
+          <div className="rounded-lg border bg-card p-4">
+            <h3 className="mb-3 text-sm font-semibold text-muted-foreground">التكاليف المتوقعة (قبل الإكمال)</h3>
+            <div className="overflow-x-auto rounded-lg border">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b bg-muted/50">
+                    <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">البند</th>
+                    <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">المتوقع</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <CostRow label="المواد" actual={order.expectedMaterialCost ?? 0} />
+                  <CostRow label="الأجور" actual={order.expectedLaborCost ?? 0} />
+                  <CostRow label="النفقات العامة" actual={order.expectedOverheadCost ?? 0} />
+                </tbody>
+                <tfoot>
+                  <tr className="border-t-2 bg-muted/50 font-semibold">
+                    <td className="px-3 py-2">الإجمالي المتوقع</td>
+                    <td className="px-3 py-2 text-end font-mono">{fmt(order.expectedProductionCost ?? 0)}</td>
+                  </tr>
                 </tfoot>
               </table>
             </div>

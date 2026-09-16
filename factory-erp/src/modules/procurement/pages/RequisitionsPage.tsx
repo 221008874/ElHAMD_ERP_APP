@@ -117,6 +117,25 @@ export default function RequisitionsPage() {
     [suppliersData]
   );
 
+  const findReq = (id: string | null) =>
+    (listData?.data ?? []).find((r) => r.id === id) ?? null;
+  const reqTotal = (r: PurchaseRequisition) =>
+    (r.items ?? []).reduce((s, it) => s + (it.totalPrice ?? 0), 0);
+  const submitReq = findReq(submitId);
+  const approveReq = findReq(approveId);
+  const rejectReq = findReq(rejectId);
+  const cancelReq = findReq(cancelId);
+  const createPOReq = findReq(createPORequisitionId);
+
+  const reqSummary = (r: PurchaseRequisition | null) =>
+    r ? (
+      <div className="rounded-md border bg-muted/30 p-3 text-sm">
+        <div><span className="text-muted-foreground">رقم الطلب: </span><span className="font-medium">{r.prNumber}</span></div>
+        <div><span className="text-muted-foreground">مقدم الطلب: </span>{r.requestedBy || '—'}<span className="text-muted-foreground"> · القسم: </span>{r.department || '—'}</div>
+        <div><span className="text-muted-foreground">البنود: </span>{r.items?.length ?? 0}<span className="text-muted-foreground"> · الإجمالي التقديري: </span>{reqTotal(r)}</div>
+      </div>
+    ) : null;
+
   const handleCreatePO = async () => {
     if (!user || !createPORequisitionId || !supplierId) return;
     try {
@@ -141,8 +160,30 @@ export default function RequisitionsPage() {
 
   const columns = [
     columnHelper.accessor('prNumber', { header: 'رقم الطلب', enableSorting: true }),
-    columnHelper.accessor('requestedBy', { header: 'طلب بواسطة' }),
+    columnHelper.accessor('requestedBy', {
+      header: 'مقدم الطلب',
+      cell: (info) => {
+        const v = info.getValue();
+        return <span className="text-xs" title="مقدم الطلب">{v || '—'}</span>;
+      },
+    }),
     columnHelper.accessor('department', { header: 'القسم' }),
+    columnHelper.display({
+      id: 'itemsSummary',
+      header: 'البنود',
+      cell: (info) => {
+        const items = info.row.original.items ?? [];
+        if (items.length === 0) return <span className="text-xs text-muted-foreground">لا بنود</span>;
+        const total = items.reduce((s, it) => s + (it.totalPrice ?? 0), 0);
+        const first = items.slice(0, 2).map((it) => it.productName || it.productCode).join('، ');
+        return (
+          <div className="max-w-48 text-xs">
+            <div>{items.length} بنود · الإجمالي {total}</div>
+            <div className="truncate text-muted-foreground">{first}{items.length > 2 ? '…' : ''}</div>
+          </div>
+        );
+      },
+    }),
     columnHelper.accessor('status', {
       header: 'الحالة',
       cell: (info) => <StatusBadge status={info.getValue()} />,
@@ -212,45 +253,59 @@ export default function RequisitionsPage() {
         {
           open: !!submitId,
           title: 'إرسال طلب الشراء',
-          description: 'هل أنت متأكد من إرسال هذا الطلب؟',
+          description: submitReq
+            ? `سيتم إرسال الطلب ${submitReq.prNumber} إلى الاعتماد. لن يمكن تعديله بعد الإرسال.`
+            : 'هل أنت متأكد من إرسال هذا الطلب؟',
           onConfirm: handleSubmit,
           onClose: () => setSubmitId(null),
           isLoading: submitMutation.isPending,
+          children: reqSummary(submitReq),
         },
         {
           open: !!approveId,
           title: 'موافقة على طلب الشراء',
-          description: 'هل أنت متأكد من الموافقة على هذا الطلب؟',
+          description: approveReq
+            ? `الموافقة على الطلب ${approveReq.prNumber} تعني اعتماد هذا الإنفاق ويمكن بعدها إنشاء أمر شراء.`
+            : 'هل أنت متأكد من الموافقة على هذا الطلب؟',
           onConfirm: handleApprove,
           onClose: () => setApproveId(null),
           isLoading: approveMutation.isPending,
+          children: reqSummary(approveReq),
         },
         {
           open: !!rejectId,
           title: 'رفض طلب الشراء',
-          description: 'أدخل سبب الرفض (اختياري)',
+          description: rejectReq
+            ? `سيتم رفض الطلب ${rejectReq.prNumber} وإعادته لمقدم الطلب مع السبب أدناه.`
+            : 'أدخل سبب الرفض (اختياري)',
           variant: 'destructive',
           onConfirm: handleReject,
           onClose: () => { setRejectId(null); setRejectReason(''); },
           isLoading: rejectMutation.isPending,
           children: (
-            <textarea
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
-              placeholder="سبب الرفض..."
-              rows={3}
-              className="mt-3 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-            />
+            <>
+              {reqSummary(rejectReq)}
+              <textarea
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="سبب الرفض..."
+                rows={3}
+                className="mt-3 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              />
+            </>
           ),
         },
         {
           open: !!cancelId,
           title: 'إلغاء طلب الشراء',
-          description: 'هل أنت متأكد من إلغاء هذا الطلب؟',
+          description: cancelReq
+            ? `سيتم إلغاء الطلب ${cancelReq.prNumber} نهائياً ولن يمكن إرساله للاعتماد بعد ذلك.`
+            : 'هل أنت متأكد من إلغاء هذا الطلب؟',
           variant: 'destructive',
           onConfirm: handleCancel,
           onClose: () => setCancelId(null),
           isLoading: cancelMutation.isPending,
+          children: reqSummary(cancelReq),
         },
       ]}
       searchValue={search}
@@ -281,6 +336,17 @@ export default function RequisitionsPage() {
               <p className="text-sm text-muted-foreground mb-4">
                 سيتم نقل بنود الطلب المعتمد إلى أمر شراء جديد. اختر المورد أولاً.
               </p>
+              {createPOReq && (
+                <div className="mb-4 rounded-md border bg-muted/30 p-3 text-sm">
+                  <div><span className="text-muted-foreground">الطلب المصدر: </span><span className="font-medium">{createPOReq.prNumber}</span></div>
+                  <div className="mt-1"><span className="text-muted-foreground">البنود ({createPOReq.items?.length ?? 0}) · الإجمالي التقديري: </span>{reqTotal(createPOReq)}</div>
+                  <ul className="mt-1 list-disc space-y-0.5 pr-5 text-xs">
+                    {(createPOReq.items ?? []).map((it) => (
+                      <li key={it.productId}>{it.productName || it.productCode} — الكمية {it.quantity} {it.unit}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <div className="mb-4">
                 <label className="text-sm font-medium">المورد</label>
                 <SelectField

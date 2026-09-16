@@ -84,9 +84,26 @@ export default function SerialNumbersPage() {
 
   const lotOptions = useMemo(() => (lotsData?.data ?? []).map((l) => lotOption({ lotNumber: l.lotNumber, availableQuantity: l.availableQuantity, unitOfMeasure: l.unitOfMeasure }, l.productName ?? '', l.lotNumber)), [lotsData]);
 
+  const warehouseMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    (warehousesData?.data ?? []).forEach((w) => { map[w.id] = w.name; });
+    return map;
+  }, [warehousesData]);
+
   const columns = useMemo<ColumnDef<SerialNumber>[]>(() => [
     { accessorKey: 'serialNumber', header: 'الرقم التسلسلي' },
     { accessorKey: 'productName', header: 'المنتج', cell: ({ row }) => row.original.productName || row.original.productId },
+    {
+      id: 'warehouse',
+      header: 'المستودع',
+      cell: ({ row }) => warehouseMap[row.original.warehouseId] ?? row.original.warehouseId,
+    },
+    {
+      id: 'bin',
+      header: 'الموقع',
+      cell: ({ row }) => [row.original.locationZone, row.original.locationBin].filter(Boolean).join(' / ') || '-',
+    },
+    { accessorKey: 'lotNumber', header: 'الدفعة', cell: ({ row }) => row.original.lotNumber || '-' },
     { accessorKey: 'status', header: 'الحالة', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
     { accessorKey: 'qualityStatus', header: 'الجودة', cell: ({ row }) => <StatusBadge status={row.original.qualityStatus} /> },
     {
@@ -96,7 +113,7 @@ export default function SerialNumbersPage() {
         return d ? format(new Date(d), 'dd/MM/yyyy HH:mm') : 'لم يتم';
       },
     },
-  ], []);
+  ], [warehouseMap]);
 
   const table = useReactTable({
     data: listData?.data ?? [],

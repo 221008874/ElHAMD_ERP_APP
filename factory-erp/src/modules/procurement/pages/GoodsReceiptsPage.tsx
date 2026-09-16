@@ -108,6 +108,14 @@ export default function GoodsReceiptsPage() {
     return m;
   }, [poData?.data]);
 
+  const whMap2 = useMemo(() => {
+    const m: Record<string, string> = {};
+    (warehousesData?.data ?? []).forEach((w) => { m[w.id] = w.name; });
+    return m;
+  }, [warehousesData]);
+
+  
+
   const createMutation = useCreateGoodsReceipt();
   const postMutation = usePostGoodsReceipt();
   const cancelMutation = useCancelGoodsReceipt();
@@ -352,11 +360,6 @@ export default function GoodsReceiptsPage() {
     (poData?.data ?? []).forEach((p) => { m[p.id] = p.poNumber; });
     return m;
   }, [poData]);
-  const whMap2 = useMemo(() => {
-    const m: Record<string, string> = {};
-    (warehousesData?.data ?? []).forEach((w) => { m[w.id] = w.name; });
-    return m;
-  }, [warehousesData]);
   const detailsFields = detailsData ? [
     { label: 'رقم الاستلام', value: detailsData.grNumber },
     { label: 'رقم أمر الشراء', value: poMap[detailsData.purchaseOrderId] ?? detailsData.purchaseOrderId.slice(0, 8) },

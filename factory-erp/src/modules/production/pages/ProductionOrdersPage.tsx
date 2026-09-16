@@ -149,10 +149,44 @@ export default function ProductionOrdersPage() {
 
   const isMutationLoading = createMutation.isPending || approveMutation.isPending || startMutation.isPending || completeMutation.isPending || cancelMutation.isPending;
 
+  const orders = listData?.data ?? [];
+  const approveOrder = approveId ? orders.find((o) => o.id === approveId) ?? null : null;
+  const startOrder = startId ? orders.find((o) => o.id === startId) ?? null : null;
+  const completeOrder = completeId ? orders.find((o) => o.id === completeId) ?? null : null;
+  const cancelOrder = cancelId ? orders.find((o) => o.id === cancelId) ?? null : null;
+  const orderSummary = (o: (typeof orders)[number] | null) =>
+    o ? `الأمر ${o.orderNumber} — المنتج ${productNameById.get(o.productId) ?? 'غير معروف'} — الكمية ${o.quantity}` : '';
+
   const columns = [
     columnHelper.accessor('orderNumber', { header: 'رقم الأمر', enableSorting: true }),
+    columnHelper.accessor('productId', {
+      header: 'المنتج',
+      cell: (info) => {
+        const pid = info.getValue();
+        const name = productNameById.get(pid);
+        return name ? <span title={pid}>{name}</span> : <span title={pid}>غير معروف</span>;
+      },
+    }),
     columnHelper.accessor('quantity', { header: 'الكمية' }),
     columnHelper.accessor('producedQuantity', { header: 'المنتج' }),
+    columnHelper.display({
+      id: 'remaining',
+      header: 'المتبقي',
+      cell: (info) => {
+        const row = info.row.original;
+        return Math.max(0, row.quantity - row.producedQuantity);
+      },
+    }),
+    columnHelper.display({
+      id: 'progress',
+      header: 'نسبة الإنجاز',
+      cell: (info) => {
+        const row = info.row.original;
+        if (!row.quantity || row.quantity <= 0) return '-';
+        const pct = Math.min(100, Math.round((row.producedQuantity / row.quantity) * 100));
+        return `${pct}%`;
+      },
+    }),
     columnHelper.accessor('status', {
       header: 'الحالة',
       cell: (info) => <StatusBadge status={info.getValue()} />,
@@ -300,7 +334,7 @@ export default function ProductionOrdersPage() {
         open={!!approveId}
         onOpenChange={() => setApproveId(null)}
         title="موافقة على أمر الإنتاج"
-        description="هل أنت متأكد من الموافقة على أمر الإنتاج هذا?"
+        description={approveOrder ? `الموافقة على ${orderSummary(approveOrder)}؟ سيبدأ الأمر بعد الموافقة.` : 'هل أنت متأكد من الموافقة على أمر الإنتاج هذا?'}
         onConfirm={handleApprove}
       />
 
@@ -308,7 +342,7 @@ export default function ProductionOrdersPage() {
         open={!!startId}
         onOpenChange={() => setStartId(null)}
         title="بدء الإنتاج"
-        description="هل أنت متأكد من بدء أمر الإنتاج هذا?"
+        description={startOrder ? `بدء تنفيذ ${orderSummary(startOrder)}؟` : 'هل أنت متأكد من بدء أمر الإنتاج هذا?'}
         onConfirm={handleStart}
       />
 
@@ -316,7 +350,7 @@ export default function ProductionOrdersPage() {
         open={!!completeId}
         onOpenChange={() => setCompleteId(null)}
         title="إكمال الإنتاج"
-        description="أدخل الكمية الفعلية المنتجة واختر المستودع لاستلام المنتجات النهائية."
+        description={completeOrder ? `إكمال ${orderSummary(completeOrder)}؟ المخطط ${completeOrder.quantity} — المنتج حتى الآن ${completeOrder.producedQuantity} — المتبقي ${Math.max(0, completeOrder.quantity - completeOrder.producedQuantity)}.` : 'أدخل الكمية الفعلية المنتجة واختر المستودع لاستلام المنتجات النهائية.'}
         onConfirm={handleComplete}
       >
         <div className="mb-4 space-y-3">
@@ -344,7 +378,7 @@ export default function ProductionOrdersPage() {
         open={!!cancelId}
         onOpenChange={() => setCancelId(null)}
         title="إلغاء أمر الإنتاج"
-        description="هل أنت متأكد من إلغاء أمر الإنتاج هذا?"
+        description={cancelOrder ? `إلغاء ${orderSummary(cancelOrder)}؟ سيتم إيقاف الأمر ولن يمكن تنفيذه بعد الإلغاء.` : 'هل أنت متأكد من إلغاء أمر الإنتاج هذا?'}
         onConfirm={handleCancel}
         variant="destructive"
       />

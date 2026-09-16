@@ -29,7 +29,7 @@ import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { registerNumber, toInputDate } from '../../../lib/formNumber';
-import type { SupplierInvoice, SupplierInvoiceStatus } from '../../../types/firebase';
+import type { SupplierInvoice, SupplierInvoiceStatus, ThreeWayMatchResult } from '../../../types/firebase';
 import { useCostCenterList } from '../../../hooks/useCostCenters';
 import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
 import { supplierOption, costCenterOption, purchaseOrderOption, goodsReceiptOption, productOption } from '../../../lib/selectLabels';
@@ -52,17 +52,37 @@ function PostSupplierInvoiceButton({ inv }: { inv: SupplierInvoice }) {
       toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل ترحيل الفاتورة' });
     }
   };
+  const blockMessage = !gate.loading && gate.blocked ? gate.issues[0]?.message : undefined;
   return (
-    <button
-      onClick={handlePost}
-      disabled={postMutation.isPending || gate.loading || gate.blocked}
-      title={gate.issues[0]?.message}
-      className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-green-600 hover:bg-green-50 disabled:pointer-events-none disabled:opacity-50"
-    >
-      ترحيل
-    </button>
+    <span className="inline-flex items-center gap-1">
+      <button
+        onClick={handlePost}
+        disabled={postMutation.isPending || gate.loading || gate.blocked}
+        title={gate.issues[0]?.message}
+        className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-green-600 hover:bg-green-50 disabled:pointer-events-none disabled:opacity-50"
+      >
+        ترحيل
+      </button>
+      {blockMessage && <span className="max-w-40 truncate text-[11px] text-amber-700" title={blockMessage}>{blockMessage}</span>}
+    </span>
   );
 }
+
+const MATCH_STATUS_LABELS: Record<string, string> = {
+  fully_matched: 'مطابق بالكامل',
+  partial_match: 'مطابقة جزئية',
+  mismatch: 'تباين',
+  pending: 'بانتظار المطابقة',
+};
+
+const LINE_MATCH_LABELS: Record<string, string> = {
+  matched: 'مطابق',
+  price_variance: 'تباين سعر',
+  qty_variance: 'تباين كمية',
+  missing_gr: 'لا يوجد استلام',
+  mismatch: 'غير مطابق',
+  pending: 'بانتظار',
+};
 
 interface InvoiceLineRowProps {
   line: SupplierInvoiceFormData['lines'][0];
@@ -129,7 +149,7 @@ export default function SupplierInvoicesPage() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [matchId, setMatchId] = useState<string | null>(null);
-  const [matchResult, setMatchResult] = useState<{ overallStatus: string; totalPriceVariance: number; totalQtyVariance: number; lineResults: { matchResult: string }[] } | null>(null);
+  const [matchResult, setMatchResult] = useState<ThreeWayMatchResult | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   const { data: invoices, isLoading, error, refetch } = useInvoices({ search: search || undefined, status: statusFilter || undefined });
@@ -160,6 +180,11 @@ export default function SupplierInvoicesPage() {
     for (const p of purchaseOrders ?? []) m.set(p.id, p.poNumber);
     return m;
   }, [purchaseOrders]);
+  const grNumberById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const g of goodsReceipts ?? []) m.set(g.id, g.grNumber);
+    return m;
+  }, [goodsReceipts]);
   const watchedPO = form.watch('purchaseOrderId');
   const watchedGRs = form.watch('goodsReceiptIds');
   const watchedCC = form.watch('costCenterId');
@@ -307,6 +332,9 @@ export default function SupplierInvoicesPage() {
         <span className="w-28 shrink-0">{inv.invoiceDate.toDate().toLocaleDateString('ar-SA')}</span>
         <span className="w-28 shrink-0">{inv.dueDate.toDate().toLocaleDateString('ar-SA')}</span>
         <span className="w-24 shrink-0 text-right font-mono text-sm">{inv.total.toLocaleString()} {inv.currency}</span>
+        <span className="w-24 shrink-0 text-right font-mono text-sm" title={`المدفوع ${inv.paidAmount.toLocaleString()}`}>{inv.balance.toLocaleString()} {inv.currency}</span>
+        <span className="w-24 shrink-0 text-xs text-muted-foreground">{MATCH_STATUS_LABELS[inv.matchStatus ?? 'pending'] ?? inv.matchStatus ?? '-'}</span>
+        <span className="w-24 shrink-0 font-mono text-xs text-muted-foreground">{inv.purchaseOrderId ? (poNumberById.get(inv.purchaseOrderId) ?? inv.purchaseOrderNumber ?? '-') : '-'}</span>
         <StatusBadge status={inv.status} />
         <div className="flex shrink-0 justify-end gap-1">
           <button onClick={() => setDetailsId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
@@ -327,7 +355,7 @@ export default function SupplierInvoicesPage() {
         </div>
       </div>
     ));
-  }, [invoices, statusFilter, canWrite, canPost, openEdit, handleCancel, matchMutation, toast]);
+  }, [invoices, statusFilter, canWrite, canPost, openEdit, handleCancel, matchMutation, toast, poNumberById]);
 
   const detailsInvoice = detailsId ? invoices?.find(i => i.id === detailsId) : undefined;
   const detailsFields: DetailField[] = detailsInvoice ? [
@@ -338,16 +366,19 @@ export default function SupplierInvoicesPage() {
     { label: 'تاريخ الفاتورة', value: detailsInvoice.invoiceDate.toDate().toLocaleDateString('ar-SA') },
     { label: 'تاريخ الاستحقاق', value: detailsInvoice.dueDate.toDate().toLocaleDateString('ar-SA') },
     { label: 'شروط الدفع', value: detailsInvoice.paymentTerms ?? '-' },
-    { label: 'أمر الشراء', value: detailsInvoice.purchaseOrderNumber ?? '-' },
-    { label: 'استلام البضائع', value: detailsInvoice.goodsReceiptIds.join(', ') ?? '-' },
+    { label: 'أمر الشراء', value: detailsInvoice.purchaseOrderNumber ?? (detailsInvoice.purchaseOrderId ? (poNumberById.get(detailsInvoice.purchaseOrderId) ?? detailsInvoice.purchaseOrderId) : '-') },
+    { label: 'استلام البضائع', value: detailsInvoice.goodsReceiptIds.length > 0 ? detailsInvoice.goodsReceiptIds.map((id) => grNumberById.get(id) ?? id).join('، ') : '-' },
     { label: 'الحالة', value: <StatusBadge status={detailsInvoice.status} /> },
     ...(detailsInvoice.postedEntryId ? [{ label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsInvoice.postedEntryId}`} className="text-primary hover:underline">عرض القيد ←</Link> }] : []),
-    { label: 'مطابقة', value: detailsInvoice.matchStatus ?? '-' },
+    { label: 'مطابقة', value: MATCH_STATUS_LABELS[detailsInvoice.matchStatus ?? 'pending'] ?? detailsInvoice.matchStatus ?? '-' },
     { label: 'المجموع', value: `${detailsInvoice.total.toLocaleString()} ${detailsInvoice.currency}` },
     { label: 'المدفوع', value: `${detailsInvoice.paidAmount.toLocaleString()} ${detailsInvoice.currency}` },
     { label: 'الرصيد', value: `${detailsInvoice.balance.toLocaleString()} ${detailsInvoice.currency}` },
+    { label: 'البنود', value: detailsInvoice.lines.map((l) => `${l.productName} ×${l.quantity} بسعر ${l.unitPrice.toLocaleString()} = ${l.totalPrice.toLocaleString()}`).join('؛ ') || '-' },
     { label: 'الملاحظات', value: detailsInvoice.notes ?? '-' },
   ] : [];
+
+  const deleteInvoice = deleteId ? invoices?.find((i) => i.id === deleteId) : undefined;
 
   return (
     <EntityPageLayout
@@ -394,13 +425,16 @@ export default function SupplierInvoicesPage() {
           </div>
         ) : (
           <div className="max-h-[70vh] overflow-y-auto">
-            <div className="grid grid-cols-[auto_1fr_auto_auto_auto_auto_auto_auto_auto] gap-2 px-3 py-2 text-xs font-medium text-muted-foreground border-b bg-muted/50">
+            <div className="grid grid-cols-[auto_1fr_auto_auto_auto_auto_auto_auto_auto_auto_auto_auto] gap-2 px-3 py-2 text-xs font-medium text-muted-foreground border-b bg-muted/50">
               <span className="w-24">رقم الفاتورة</span>
               <span>المورد</span>
               <span className="w-20">فاتورة المورد</span>
               <span className="w-28">التاريخ</span>
               <span className="w-28">الاستحقاق</span>
               <span className="w-24 text-right">المجموع</span>
+              <span className="w-24 text-right">المتبقي</span>
+              <span className="w-24">المطابقة</span>
+              <span className="w-24">أمر الشراء</span>
               <span className="w-20">الحالة</span>
               <span className="w-48">الإجراءات</span>
             </div>
@@ -454,15 +488,16 @@ export default function SupplierInvoicesPage() {
         <TextAreaField label="ملاحظات" {...form.register('notes')} />
       </FormDialog>
 
-      <ConfirmDialog open={!!deleteId} onOpenChange={() => setDeleteId(null)} title="إلغاء الفاتورة" description="سيتم إلغاء هذه الفاتورة. لا يمكن إلغاء فاتورة مرحل أو مدفوعة." confirmLabel="تأكيد الإلغاء" variant="destructive" onConfirm={handleConfirmCancel} isLoading={cancelMutation.isPending} />
+      <ConfirmDialog open={!!deleteId} onOpenChange={() => setDeleteId(null)} title="إلغاء الفاتورة" description={deleteInvoice ? `سيتم إلغاء الفاتورة ${deleteInvoice.invoiceNumber} للمورد ${deleteInvoice.supplierName} بمبلغ ${deleteInvoice.total.toLocaleString()} ${deleteInvoice.currency}. لا يمكن إلغاء فاتورة مرحلة أو مدفوعة.` : 'سيتم إلغاء هذه الفاتورة. لا يمكن إلغاء فاتورة مرحل أو مدفوعة.'} confirmLabel="تأكيد الإلغاء" variant="destructive" onConfirm={handleConfirmCancel} isLoading={cancelMutation.isPending} />
 
       {matchResult && (
         <DetailsDrawer open={!!matchId} onOpenChange={() => { setMatchId(null); setMatchResult(null); }} title="نتيجة المطابقة الثلاثية" fields={[
-          { label: 'الحالة العامة', value: matchResult.overallStatus },
+          { label: 'الحالة العامة', value: MATCH_STATUS_LABELS[matchResult.overallStatus] ?? matchResult.overallStatus },
           { label: 'تباين السعر الإجمالي', value: matchResult.totalPriceVariance.toLocaleString() },
           { label: 'تباين الكمية الإجمالي', value: matchResult.totalQtyVariance.toLocaleString() },
           { label: 'البنود المطابقة', value: matchResult.lineResults.filter(r => r.matchResult === 'matched').length },
           { label: 'البنود ذات التباين', value: matchResult.lineResults.filter(r => r.matchResult !== 'matched').length },
+          { label: 'تفاصيل البنود', value: matchResult.lineResults.map((r) => `${r.productName} (${r.productCode}): أمر ${r.poQty} / استلام ${r.grQty} / فاتورة ${r.invQty} — ${LINE_MATCH_LABELS[r.matchResult] ?? r.matchResult}`).join('؛ ') || '-' },
         ]} />
       )}
 

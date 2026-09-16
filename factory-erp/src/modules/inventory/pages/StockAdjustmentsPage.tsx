@@ -112,10 +112,18 @@ export default function StockAdjustmentsPage() {
     {
       id: 'type',
       header: 'النوع',
-      cell: ({ row }) => <span className="capitalize">{row.original.movementType}</span>,
+      cell: () => <span>تعديل</span>,
     },
-    { accessorKey: 'productId', header: 'المنتج' },
-    { accessorKey: 'warehouseId', header: 'المستودع' },
+    {
+      id: 'product',
+      header: 'المنتج',
+      cell: ({ row }) => productsData?.data?.find((p) => p.id === row.original.productId)?.name ?? row.original.productId,
+    },
+    {
+      id: 'warehouse',
+      header: 'المستودع',
+      cell: ({ row }) => warehousesData?.data?.find((w) => w.id === row.original.warehouseId)?.name ?? row.original.warehouseId,
+    },
     {
       id: 'quantity',
       header: 'التغيير',

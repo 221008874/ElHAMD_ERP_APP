@@ -28,6 +28,7 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
 
   const { fields, append, remove } = useFieldArray({ control, name: 'items' });
   const items = watch('items');
+  const grandTotal = (items ?? []).reduce((s, it) => s + (Number(it?.totalPrice) || 0), 0);
 
   const handleAddItem = () => {
     append({
@@ -162,6 +163,10 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
         {errors.items?.message && (
           <p className="text-sm text-red-500">{errors.items.message}</p>
         )}
+        <div className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2 text-sm">
+          <span className="text-muted-foreground">الإجمالي التقديري للطلب ({fields.length} بنود)</span>
+          <span className="font-bold">{grandTotal}</span>
+        </div>
       </div>
 
       <div className="flex justify-end gap-3">

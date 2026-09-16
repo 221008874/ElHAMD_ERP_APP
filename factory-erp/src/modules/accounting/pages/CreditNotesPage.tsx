@@ -59,6 +59,8 @@ export default function CreditNotesPage() {
   const [notesText, setNotesText] = useState('');
   const [cancelId, setCancelId] = useState<string|null>(null);
 
+  const cancelNote = cancelId ? notes?.find((n) => n.id === cancelId) : undefined;
+
   const counterpartyOptions = useMemo(() => {
     if (direction === 'ar') return customers?.map((c: { id: string; code: string; name: string }) => customerOption({ id: c.id, code: c.code, name: c.name })) ?? [];
     return suppliers?.map((s: { id: string; code: string; name: string }) => supplierOption({ id: s.id, code: s.code, name: s.name })) ?? [];
@@ -122,6 +124,9 @@ export default function CreditNotesPage() {
                 <th className="px-3 py-2 text-start">المبلغ</th>
                 <th className="px-3 py-2 text-start">الضريبة</th>
                 <th className="px-3 py-2 text-start">الإجمالي</th>
+                <th className="px-3 py-2 text-start">الفاتورة المرتبطة</th>
+                <th className="px-3 py-2 text-start">السبب</th>
+                <th className="px-3 py-2 text-start">التاريخ</th>
                 <th className="px-3 py-2 text-start">الحالة</th>
                 <th className="px-3 py-2 text-start">إجراءات</th>
               </tr>
@@ -135,6 +140,9 @@ export default function CreditNotesPage() {
                   <td className="px-3 py-2">{n.amount.toLocaleString()}</td>
                   <td className="px-3 py-2">{(n.taxAmount ?? 0).toLocaleString()}</td>
                   <td className="px-3 py-2 font-medium">{n.total.toLocaleString()} {n.currency}</td>
+                  <td className="px-3 py-2 font-mono text-xs">{n.invoiceNumber ?? '-'}</td>
+                  <td className="px-3 py-2 max-w-48 truncate" title={n.reason}>{n.reason}</td>
+                  <td className="px-3 py-2 text-xs text-muted-foreground">{n.createdAt?.toDate?.()?.toLocaleDateString('ar-SA') ?? '-'}</td>
                   <td className="px-3 py-2"><StatusBadge status={n.status} /></td>
                   <td className="px-3 py-2">
                     <div className="flex gap-2">
@@ -162,6 +170,9 @@ export default function CreditNotesPage() {
           <SelectField label="الطرف المقابل" options={counterpartyOptions} value={counterpartyId} onChange={(e) => setCounterpartyId(e.target.value)} placeholder="اختر..." />
           <TextField label="المبلغ الأساسي" type="number" value={String(amount)} onChange={(e) => setAmount(parseFloat(e.target.value) || 0)} />
           <TextField label="الضريبة" type="number" value={String(taxAmount)} onChange={(e) => setTaxAmount(parseFloat(e.target.value) || 0)} />
+          <div className="sm:col-span-2 rounded-md bg-muted/50 px-3 py-2 text-sm">
+            الإجمالي المتوقع: <span className="font-mono font-medium">{((amount || 0) + (taxAmount || 0)).toLocaleString()}</span>
+          </div>
           <div className="sm:col-span-2">
             <TextField label="السبب *" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="سبب الإشعار..." />
           </div>
@@ -171,7 +182,14 @@ export default function CreditNotesPage() {
         </div>
       </FormDialog>
 
-      <ConfirmDialog open={!!cancelId} onOpenChange={() => setCancelId(null)} title="إلغاء الإشعار" description="هل تريد إلغاء هذا الإشعار الدائن؟" confirmLabel="تأكيد الإلغاء" variant="destructive" onConfirm={handleCancel} isLoading={cancelMutation.isPending} />
+      <ConfirmDialog open={!!cancelId} onOpenChange={() => setCancelId(null)} title="إلغاء الإشعار" description={cancelNote ? `سيتم إلغاء الإشعار ${cancelNote.creditNoteNumber} (${cancelNote.direction === 'ap' ? 'مورد' : 'عميل'}: ${cancelNote.counterpartyName}) بمبلغ ${cancelNote.total.toLocaleString()} ${cancelNote.currency}. الإشعار مسودة ولم يرحل — لن يتأثر أي قيد.` : 'هل تريد إلغاء هذا الإشعار الدائن؟'} confirmLabel="تأكيد الإلغاء" variant="destructive" onConfirm={handleCancel} isLoading={cancelMutation.isPending}>
+        {cancelNote && (
+          <div className="space-y-1 text-sm">
+            <p><span className="text-muted-foreground">السبب: </span>{cancelNote.reason}</p>
+            {cancelNote.invoiceNumber && <p><span className="text-muted-foreground">الفاتورة المرتبطة: </span><span className="font-mono text-xs">{cancelNote.invoiceNumber}</span></p>}
+          </div>
+        )}
+      </ConfirmDialog>
     </EntityPageLayout>
   );
 }

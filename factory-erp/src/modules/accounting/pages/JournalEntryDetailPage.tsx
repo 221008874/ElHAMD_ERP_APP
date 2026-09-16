@@ -94,7 +94,7 @@ export default function JournalEntryDetailPage() {
           </div>
           <div>
             <p className="text-xs text-muted-foreground">رقم المستند</p>
-            <p className="font-mono text-xs">{entry.sourceDocumentId}</p>
+            <p className="font-mono text-xs">{sourceLink ? sourceLink.label : entry.sourceDocumentId}</p>
           </div>
         </div>
         {sourceLink && (

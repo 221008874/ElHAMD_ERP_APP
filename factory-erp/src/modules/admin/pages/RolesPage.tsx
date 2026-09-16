@@ -10,6 +10,59 @@ import type { Role } from '../../../types/firebase/roles';
 import type { Permission } from '../../../types/firebase/roles';
 import { ALL_PERMISSIONS } from '../../../types/firebase/roles';
 
+const PERMISSION_LABELS: Record<Permission, string> = {
+  'accounting:write': 'كتابة المحاسبة',
+  'accounting:post': 'ترحيل المحاسبة',
+  'accounting:read': 'قراءة المحاسبة',
+  'procurement:write': 'كتابة المشتريات',
+  'procurement:read': 'قراءة المشتريات',
+  'procurement:approve': 'اعتماد المشتريات',
+  'sales:write': 'كتابة المبيعات',
+  'sales:read': 'قراءة المبيعات',
+  'sales:approve': 'اعتماد المبيعات',
+  'inventory:write': 'كتابة المخزون',
+  'inventory:read': 'قراءة المخزون',
+  'inventory:transfer': 'نقل المخزون',
+  'production:write': 'كتابة الإنتاج',
+  'production:read': 'قراءة الإنتاج',
+  'production:approve': 'اعتماد الإنتاج',
+  'quality:write': 'كتابة الجودة',
+  'quality:read': 'قراءة الجودة',
+  'assets:write': 'كتابة الأصول',
+  'assets:read': 'قراءة الأصول',
+  'maintenance:write': 'كتابة الصيانة',
+  'maintenance:read': 'قراءة الصيانة',
+  'reports:read': 'قراءة التقارير',
+  'reports:export': 'تصدير التقارير',
+  'admin:write': 'كتابة الإعدادات',
+  'admin:read': 'قراءة الإعدادات',
+  'users:write': 'كتابة المستخدمين',
+  'users:read': 'قراءة المستخدمين',
+  'users:delete': 'حذف المستخدمين',
+  'roles:write': 'كتابة الأدوار',
+  'roles:read': 'قراءة الأدوار',
+  'audit:read': 'قراءة سجلات التدقيق',
+  'documents:write': 'كتابة المستندات',
+  'documents:read': 'قراءة المستندات',
+  'settings:write': 'كتابة الإعدادات العامة',
+  'settings:read': 'قراءة الإعدادات العامة',
+  'products:read': 'قراءة المنتجات',
+  'products:write': 'كتابة المنتجات',
+  'products:delete': 'حذف المنتجات',
+  'categories:read': 'قراءة الفئات',
+  'categories:write': 'كتابة الفئات',
+  'suppliers:read': 'قراءة الموردين',
+  'suppliers:write': 'كتابة الموردين',
+  'suppliers:delete': 'حذف الموردين',
+  'customers:read': 'قراءة العملاء',
+  'customers:write': 'كتابة العملاء',
+  'customers:delete': 'حذف العملاء',
+  'warehouses:read': 'قراءة المستودعات',
+  'warehouses:write': 'كتابة المستودعات',
+  'locations:read': 'قراءة المواقع',
+  'locations:write': 'كتابة المواقع',
+};
+
 export default function RolesPage() {
   const { hasPermission } = useAuthStore();
   const { toast } = useToast();
@@ -168,7 +221,7 @@ export default function RolesPage() {
                     key={perm}
                     className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
                   >
-                    {perm}
+                    {PERMISSION_LABELS[perm] ?? perm}
                   </span>
                 ))}
               </div>
@@ -212,7 +265,7 @@ export default function RolesPage() {
                         checked={formPermissions.includes(perm)}
                         onChange={() => togglePermission(perm)}
                       />
-                      {perm}
+                      {PERMISSION_LABELS[perm] ?? perm}
                     </label>
                   ))}
                 </div>

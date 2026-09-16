@@ -239,8 +239,9 @@ export default function PaymentsPage() {
     setDeleteId(id);
   }, []);
 
-  const handleConfirmCancel = async () => {
+  const handleConfirmCancel = useCallback(async () => {
     if (!deleteId) return;
+    
     try {
       await cancelMutation.mutateAsync(deleteId);
       setDeleteId(null);
@@ -250,7 +251,7 @@ export default function PaymentsPage() {
       toast({ type: 'error', title: 'خطأ', description: message });
       setDeleteId(null);
     }
-  };
+  }, [deleteId, cancelMutation, toast]);
 
   const handleReverse = useCallback((id: string) => {
     setReverseId(id);
@@ -259,6 +260,8 @@ export default function PaymentsPage() {
 
   const handleConfirmReverse = async () => {
     if (!reverseId) return;
+    
+    
     try {
       await reverseMutation.mutateAsync({ id: reverseId, reversalDate: new Date(reverseDate) });
       setReverseId(null);
@@ -294,6 +297,8 @@ export default function PaymentsPage() {
 
   const handleMarkBounced = async () => {
     if (!bouncedId) return;
+    
+    
     try {
       await markBouncedMutation.mutateAsync({ id: bouncedId, reason: bouncedReason || undefined });
       toast({ type: 'success', title: 'تم تسجيل الارتجاع', description: 'تم عكس توزيعات الفاتورة.' });

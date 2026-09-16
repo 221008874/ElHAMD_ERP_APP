@@ -29,6 +29,7 @@ import { unitOptions } from '../../../components/forms/unitOptions';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { nextCode } from '../../../lib/codeGenerator';
+import { registerNumber } from '../../../lib/formNumber';
 import type { Product } from '../../../types/firebase/products';
 
 export default function ProductsPage() {
@@ -84,13 +85,13 @@ export default function ProductsPage() {
 
   const form = useForm<ProductFormData>({
     resolver: zodResolver(productFormSchema),
-    defaultValues: { code: '', name: '', categoryId: '', unit: '', abcClass: undefined, description: '', barcode: '', notes: '' },
+    defaultValues: { code: '', name: '', categoryId: '', unit: '', abcClass: undefined, description: '', barcode: '', notes: '', packageSize: undefined, packageUnit: '' },
   });
 
   const openCreate = useCallback(() => {
     setEditingId(null);
     const autoCode = nextCode((listData?.data ?? []).map((p) => p.code), { prefix: 'PRD' });
-    form.reset({ code: autoCode, name: '', categoryId: '', unit: '', abcClass: undefined, description: '', barcode: '', notes: '' });
+    form.reset({ code: autoCode, name: '', categoryId: '', unit: '', abcClass: undefined, description: '', barcode: '', notes: '', packageSize: undefined, packageUnit: '' });
     setFormOpen(true);
   }, [form, listData]);
 
@@ -105,6 +106,8 @@ export default function ProductsPage() {
       description: prod.description ?? '',
       barcode: prod.barcode ?? '',
       notes: prod.notes ?? '',
+      packageSize: prod.packageSize,
+      packageUnit: prod.packageUnit ?? '',
     });
     setFormOpen(true);
   }, [form]);
@@ -194,6 +197,7 @@ export default function ProductsPage() {
     { label: 'فئة ABC', value: detailsProduct.abcClass ?? 'C (افتراضي)' },
     { label: 'الوصف', value: detailsProduct.description ?? '-' },
     { label: 'الباركود', value: detailsProduct.barcode ?? '-' },
+    { label: 'حجم العبوة', value: detailsProduct.packageSize != null ? `${detailsProduct.packageSize} ${detailsProduct.unit}${detailsProduct.packageUnit ? ` (${detailsProduct.packageUnit})` : ''}` : '-' },
     { label: 'الحالة', value: <StatusBadge status={detailsProduct.isActive ? 'active' : 'inactive'} /> },
   ] : [];
 
@@ -232,6 +236,10 @@ export default function ProductsPage() {
         <div className="grid grid-cols-2 gap-4">
           <SelectField label="الوحدة" options={unitOptions} placeholder="اختر الوحدة..." error={form.formState.errors.unit?.message} {...form.register('unit')} />
           <TextField label="الباركود" error={form.formState.errors.barcode?.message} {...form.register('barcode')} />
+        </div>
+        <div className="grid grid-cols-2 gap-4">
+          <TextField label="حجم العبوة (بنفس وحدة المنتج — فارغ بدون عبوة)" type="number" min={0} step="any" error={form.formState.errors.packageSize?.message} {...form.register('packageSize', registerNumber)} />
+          <TextField label="اسم العبوة" placeholder="مثال: عبوة ٢٠٠ جرام" error={form.formState.errors.packageUnit?.message} {...form.register('packageUnit')} />
         </div>
         <SelectField
           label="فئة الجرد الدوري (ABC)"

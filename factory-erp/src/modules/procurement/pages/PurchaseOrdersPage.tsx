@@ -62,6 +62,24 @@ export default function PurchaseOrdersPage() {
     return m;
   }, [grData?.data]);
 
+  const findPO = (id: string | null) =>
+    (listData?.data ?? []).find((po) => po.id === id) ?? null;
+  const approvePO = findPO(approveId);
+  const sendPO = findPO(sendId);
+  const cancelPO = findPO(cancelId);
+
+  const poSummary = (po: PurchaseOrder | null) =>
+    po ? (
+      <div className="rounded-md border bg-muted/30 p-3 text-sm">
+        <div><span className="text-muted-foreground">رقم الأمر: </span><span className="font-medium">{po.poNumber}</span></div>
+        <div><span className="text-muted-foreground">المورد: </span>{supplierMap.get(po.supplierId) ?? po.supplierId}</div>
+        <div><span className="text-muted-foreground">البنود: </span>{po.items?.length ?? 0}<span className="text-muted-foreground"> · الإجمالي: </span>{fmtCurrency(po.total)}</div>
+        {po.expectedDelivery?.toDate ? (
+          <div><span className="text-muted-foreground">التسليم المتوقع: </span>{po.expectedDelivery.toDate().toLocaleDateString()}</div>
+        ) : null}
+      </div>
+    ) : null;
+
   const createMutation = useCreatePurchaseOrder();
   const approveMutation = useApprovePurchaseOrder();
   const sendMutation = useSendPurchaseOrder();
@@ -154,7 +172,7 @@ export default function PurchaseOrdersPage() {
       cell: (info) => {
         const id = info.getValue();
         if (!id) return <span className="text-xs text-muted-foreground">-</span>;
-        return <Link to="/procurement/requisitions" className="text-primary hover:underline text-xs">عرض الطلب</Link>;
+        return <Link to="/procurement/requisitions" className="text-primary hover:underline text-xs" title={`طلب الشراء المرتبط ${id}`}>عرض الطلب ({id.slice(0, 8)})</Link>;
       },
     }),
     columnHelper.display({
@@ -176,6 +194,28 @@ export default function PurchaseOrdersPage() {
     columnHelper.accessor('total', {
       header: 'الإجمالي',
       cell: (info) => fmtCurrency(info.getValue()),
+    }),
+    columnHelper.display({
+      id: 'itemsSummary',
+      header: 'البنود',
+      cell: (info) => {
+        const items = info.row.original.items ?? [];
+        if (items.length === 0) return <span className="text-xs text-muted-foreground">لا بنود</span>;
+        const first = items.slice(0, 2).map((it) => it.productName || it.productCode).join('، ');
+        return (
+          <div className="max-w-48 text-xs">
+            <div>{items.length} بنود</div>
+            <div className="truncate text-muted-foreground">{first}{items.length > 2 ? '…' : ''}</div>
+          </div>
+        );
+      },
+    }),
+    columnHelper.accessor('expectedDelivery', {
+      header: 'التسليم المتوقع',
+      cell: (info) => {
+        const val = info.getValue();
+        return <span className="text-xs">{val?.toDate ? val.toDate().toLocaleDateString() : '—'}</span>;
+      },
     }),
     columnHelper.accessor('createdAt', {
       header: 'أنشئ في',
@@ -243,27 +283,36 @@ export default function PurchaseOrdersPage() {
         {
           open: !!approveId,
           title: 'موافقة على أمر الشراء',
-          description: 'هل أنت متأكد من الموافقة على أمر الشراء هذا?',
+          description: approvePO
+            ? `الموافقة على الأمر ${approvePO.poNumber} تعني اعتماد هذا الإنفاق ويمكن بعدها إرساله للمورد.`
+            : 'هل أنت متأكد من الموافقة على أمر الشراء هذا؟',
           onConfirm: handleApprove,
           onClose: () => setApproveId(null),
           isLoading: approveMutation.isPending,
+          children: poSummary(approvePO),
         },
         {
           open: !!sendId,
           title: 'إرسال أمر الشراء',
-          description: 'تحديد أمر الشراء هذا كمُرسل إلى المورد?',
+          description: sendPO
+            ? `سيتم تحديد الأمر ${sendPO.poNumber} كمُرسل إلى المورد (${supplierMap.get(sendPO.supplierId) ?? sendPO.supplierId}).`
+            : 'تحديد أمر الشراء هذا كمُرسل إلى المورد؟',
           onConfirm: handleSend,
           onClose: () => setSendId(null),
           isLoading: sendMutation.isPending,
+          children: poSummary(sendPO),
         },
         {
           open: !!cancelId,
           title: 'إلغاء أمر الشراء',
-          description: 'هل أنت متأكد من إلغاء أمر الشراء هذا?',
+          description: cancelPO
+            ? `سيتم إلغاء الأمر ${cancelPO.poNumber} نهائياً ولن يمكن إرساله أو الاستلام عليه بعد ذلك.`
+            : 'هل أنت متأكد من إلغاء أمر الشراء هذا؟',
           variant: 'destructive',
           onConfirm: handleCancel,
           onClose: () => setCancelId(null),
           isLoading: cancelMutation.isPending,
+          children: poSummary(cancelPO),
         },
       ]}
       searchValue={search}
