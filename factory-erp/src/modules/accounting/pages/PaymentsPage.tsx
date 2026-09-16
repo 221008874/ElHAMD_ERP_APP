@@ -33,10 +33,42 @@ import { useAccountingSettings } from '../hooks/useAccounts';
 import { supplierOption, customerOption, accountOption, invoiceAllocationOption } from '../../../lib/selectLabels';
 import type { Payment, PaymentStatus, PaymentDirection, PaymentMethod } from '../../../types/firebase';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { usePostingGate } from '../../../hooks/usePostingGate';
 
 function todayStr() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Row-level post button with WI-2 pre-checks (server posts on paymentDate). */
+function PostPaymentButton({ payment }: { payment: Payment }) {
+  const postMutation = usePostPayment();
+  const { toast } = useToast();
+  const gate = usePostingGate('payment', {
+    entryDate: payment.paymentDate?.toDate?.() ?? null,
+    extraAccounts: [{ id: payment.accountId, label: 'حساب الدفعة' }],
+    extraRequiredFields: [
+      payment.direction === 'payable' ? 'defaultPayablesAccountId' : 'defaultReceivablesAccountId',
+    ],
+  });
+  const handlePost = async () => {
+    try {
+      await postMutation.mutateAsync(payment.id);
+      toast({ type: 'success', title: 'تم الترحيل', description: 'تم ترحيل الدفعة وإنشاء القيد.' });
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل ترحيل الدفعة' });
+    }
+  };
+  return (
+    <button
+      onClick={handlePost}
+      disabled={postMutation.isPending || gate.loading || gate.blocked}
+      title={gate.issues[0]?.message}
+      className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-green-600 hover:bg-green-50 disabled:pointer-events-none disabled:opacity-50"
+    >
+      ترحيل
+    </button>
+  );
 }
 
 const emptyDefaults = (direction: PaymentDirection): PaymentFormInput => ({
@@ -203,45 +235,40 @@ export default function PaymentsPage() {
     }
   }, [form, editingId, createMutation]);
 
-  const handlePost = useCallback(async (id: string) => {
-    try {
-      await postMutation.mutateAsync(id);
-      toast({ type: 'success', title: 'تم الترحيل', description: 'تم ترحيل الدفعة وإنشاء القيد.' });
-    } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'فشل ترحيل الدفعة');
-    }
-  }, [postMutation, toast]);
-
   const handleCancel = useCallback((id: string) => {
     setDeleteId(id);
   }, []);
 
-  const handleConfirmCancel = useCallback(async () => {
+  const handleConfirmCancel = async () => {
     if (!deleteId) return;
     try {
       await cancelMutation.mutateAsync(deleteId);
       setDeleteId(null);
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'فشل إلغاء الدفعة');
+      const message = e instanceof Error ? e.message : 'فشل إلغاء الدفعة';
+      setFormError(message);
+      toast({ type: 'error', title: 'خطأ', description: message });
       setDeleteId(null);
     }
-  }, [deleteId, cancelMutation]);
+  };
 
   const handleReverse = useCallback((id: string) => {
     setReverseId(id);
     setReverseDate(todayStr());
   }, []);
 
-  const handleConfirmReverse = useCallback(async () => {
+  const handleConfirmReverse = async () => {
     if (!reverseId) return;
     try {
       await reverseMutation.mutateAsync({ id: reverseId, reversalDate: new Date(reverseDate) });
       setReverseId(null);
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'فشل عكس الدفعة');
+      const message = e instanceof Error ? e.message : 'فشل عكس الدفعة';
+      setFormError(message);
+      toast({ type: 'error', title: 'خطأ', description: message });
       setReverseId(null);
     }
-  }, [reverseId, reverseDate, reverseMutation]);
+  };
 
   const handleApplyAdvance = async () => {
     if (!advancePaymentId || !advanceInvoiceId || !(advanceAmount > 0)) return;
@@ -296,7 +323,7 @@ export default function PaymentsPage() {
             <>
               <button onClick={() => openEdit(p)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">تعديل</button>
               {canPost && (
-                <button onClick={() => handlePost(p.id)} disabled={postMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-green-600 hover:bg-green-50">ترحيل</button>
+                <PostPaymentButton payment={p} />
               )}
               <button onClick={() => handleCancel(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">حذف</button>
             </>
@@ -317,7 +344,7 @@ export default function PaymentsPage() {
         </div>
       </div>
     ));
-  }, [payments, statusFilter, canManage, canPost, openEdit, handlePost, handleCancel, handleReverse, postMutation.isPending, markClearedMutation.isPending]);
+  }, [payments, statusFilter, canManage, canPost, openEdit, handleCancel, handleReverse, postMutation.isPending, markClearedMutation.isPending]);
 
   const detailsPayment = detailsId ? payments?.find(p => p.id === detailsId) : undefined;
   const detailsFields: DetailField[] = detailsPayment ? [

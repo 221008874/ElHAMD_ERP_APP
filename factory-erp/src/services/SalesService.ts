@@ -659,7 +659,9 @@ export class SalesService {
             if (!data) throw new Error(`Stock level not found for product ${item.productId}`);
             if ((data.quantity ?? 0) < item.quantity) {
               throw new Error(
-                `Insufficient stock for ${item.productName}: have ${data.quantity}, need ${item.quantity}`,
+                `Insufficient stock for ${item.productName} in warehouse ${deliveryData.warehouseId ?? '?'}: ` +
+                `have ${data.quantity}, need ${item.quantity} (short ${item.quantity - (data.quantity ?? 0)}). ` +
+                `Receive stock, reduce the delivery, or enable negative-stock for this warehouse in Settings → Warehouses.`,
               );
             }
             return { item, ref, data };

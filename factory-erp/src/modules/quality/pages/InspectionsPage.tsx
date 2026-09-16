@@ -15,6 +15,7 @@ import { useProductionOrderList } from '../../production/hooks/useProduction';
 import { useGoodsReceiptList } from '../../procurement/hooks/useProcurement';
 import { productOption, lotOption, serialOption, productionOrderOption, goodsReceiptOption } from '../../../lib/selectLabels';
 import type { QualityInspection, InspectionResult } from '../../../types/firebase';
+import { useToast } from '../../../components/feedback/toast/Toast';
 
 const inspectionTypeOptions = [
   { value: 'incoming', label: 'وارد' },
@@ -43,6 +44,7 @@ const statusFilters = [
 export default function InspectionsPage() {
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('quality:write');
+  const { toast } = useToast();
   const [statusFilter, setStatusFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [formOpen, setFormOpen] = useState(false);
@@ -152,14 +154,18 @@ export default function InspectionsPage() {
     const passedQty = result === 'pass' ? inspection.inspectedQuantity : 0;
     const failedQty = result === 'fail' ? inspection.inspectedQuantity : 0;
     const holdQty = result === 'conditional' ? inspection.inspectedQuantity : 0;
-    await completeMutation.mutateAsync({
-      id: inspection.id,
-      result,
-      checks: inspection.checks.map((c) => ({ ...c })),
-      passedQuantity: passedQty,
-      failedQuantity: failedQty,
-      holdQuantity: holdQty,
-    });
+    try {
+      await completeMutation.mutateAsync({
+        id: inspection.id,
+        result,
+        checks: inspection.checks.map((c) => ({ ...c })),
+        passedQuantity: passedQty,
+        failedQuantity: failedQty,
+        holdQuantity: holdQty,
+      });
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إتمام الفحص.' });
+    }
   };
 
   return (

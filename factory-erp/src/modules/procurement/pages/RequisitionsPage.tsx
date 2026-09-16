@@ -60,20 +60,32 @@ export default function RequisitionsPage() {
 
   const handleCreate = async (data: RequisitionFormData) => {
     if (!user) return;
-    await createMutation.mutateAsync({ data, userId: user.id, userEmail: user.email });
-    setFormOpen(false);
+    try {
+      await createMutation.mutateAsync({ data, userId: user.id, userEmail: user.email });
+      setFormOpen(false);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء طلب الشراء.' });
+    }
   };
 
   const handleSubmit = async () => {
     if (!user || !submitId) return;
-    await submitMutation.mutateAsync({ id: submitId, userId: user.id, userEmail: user.email });
-    setSubmitId(null);
+    try {
+      await submitMutation.mutateAsync({ id: submitId, userId: user.id, userEmail: user.email });
+      setSubmitId(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إرسال طلب الشراء.' });
+    }
   };
 
   const handleApprove = async () => {
     if (!user || !approveId) return;
-    await approveMutation.mutateAsync({ id: approveId, userId: user.id, userEmail: user.email });
-    setApproveId(null);
+    try {
+      await approveMutation.mutateAsync({ id: approveId, userId: user.id, userEmail: user.email });
+      setApproveId(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الموافقة على طلب الشراء.' });
+    }
   };
 
   const [rejectId, setRejectId] = useState<string | null>(null);
@@ -81,15 +93,23 @@ export default function RequisitionsPage() {
 
   const handleReject = async () => {
     if (!user || !rejectId) return;
-    await rejectMutation.mutateAsync({ id: rejectId, userId: user.id, userEmail: user.email, reason: rejectReason || 'Rejected' });
-    setRejectId(null);
-    setRejectReason('');
+    try {
+      await rejectMutation.mutateAsync({ id: rejectId, userId: user.id, userEmail: user.email, reason: rejectReason || 'Rejected' });
+      setRejectId(null);
+      setRejectReason('');
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل رفض طلب الشراء.' });
+    }
   };
 
   const handleCancel = async () => {
     if (!user || !cancelId) return;
-    await cancelMutation.mutateAsync({ id: cancelId, userId: user.id, userEmail: user.email });
-    setCancelId(null);
+    try {
+      await cancelMutation.mutateAsync({ id: cancelId, userId: user.id, userEmail: user.email });
+      setCancelId(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إلغاء طلب الشراء.' });
+    }
   };
 
   const supplierOptions = useMemo(

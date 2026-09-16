@@ -18,6 +18,8 @@ export interface ConfirmActionConfig {
   onConfirm: () => void;
   onClose: () => void;
   isLoading?: boolean;
+  /** Extra confirm-disable reason (e.g. failed pre-submit gate). */
+  confirmDisabled?: boolean;
   children?: ReactNode;
 }
 
@@ -196,7 +198,10 @@ export function PageTemplate<TData>({
           variant={c.variant}
           onConfirm={c.onConfirm}
           isLoading={c.isLoading}
-        />
+          confirmDisabled={c.confirmDisabled}
+        >
+          {c.children}
+        </ConfirmDialog>
       ))}
 
       {extra}

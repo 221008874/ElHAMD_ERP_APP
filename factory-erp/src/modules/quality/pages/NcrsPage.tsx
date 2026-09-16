@@ -17,6 +17,7 @@ import { useGoodsReceiptList, usePurchaseReturnsForNcr } from '../../procurement
 import { productOption, productionOrderOption, goodsReceiptOption } from '../../../lib/selectLabels';
 import { useSalesReturnsForNcr } from '../../sales/hooks/useSales';
 import type { Ncr, NcrSeverity, NcrSource } from '../../../types/firebase';
+import { useToast } from '../../../components/feedback/toast/Toast';
 
 function NcrReturnsCell({ ncrId }: { ncrId: string }) {
   const { data: purchaseReturns, isLoading: loadingPr } = usePurchaseReturnsForNcr(ncrId);
@@ -77,6 +78,7 @@ export default function NcrsPage() {
   const navigate = useNavigate();
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('quality:write');
+  const { toast } = useToast();
   const [statusFilter, setStatusFilter] = useState('');
   const [severityFilter, setSeverityFilter] = useState('');
   const [formOpen, setFormOpen] = useState(false);
@@ -177,25 +179,33 @@ export default function NcrsPage() {
 
   const handleInvestigate = async () => {
     if (!investigateTarget || !investigateForm.rootCause) return;
-    await investigateMutation.mutateAsync({
-      id: investigateTarget.id,
-      rootCause: investigateForm.rootCause,
-      rootCauseCategory: investigateForm.rootCauseCategory as Ncr['rootCauseCategory'],
-    });
-    setInvestigateTarget(null);
-    setInvestigateForm({ rootCause: '', rootCauseCategory: 'process' });
+    try {
+      await investigateMutation.mutateAsync({
+        id: investigateTarget.id,
+        rootCause: investigateForm.rootCause,
+        rootCauseCategory: investigateForm.rootCauseCategory as Ncr['rootCauseCategory'],
+      });
+      setInvestigateTarget(null);
+      setInvestigateForm({ rootCause: '', rootCauseCategory: 'process' });
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل تسجيل التحقيق.' });
+    }
   };
 
   const handleDisposition = async () => {
     if (!dispositionTarget) return;
-    await dispositionMutation.mutateAsync({
-      id: dispositionTarget.id,
-      disposition: dispositionForm.disposition as Ncr['disposition'],
-      dispositionBy: 'المستخدم الحالي',
-      dispositionNotes: dispositionForm.dispositionNotes || undefined,
-    });
-    setDispositionTarget(null);
-    setDispositionForm({ disposition: 'use_as_is', dispositionNotes: '' });
+    try {
+      await dispositionMutation.mutateAsync({
+        id: dispositionTarget.id,
+        disposition: dispositionForm.disposition as Ncr['disposition'],
+        dispositionBy: 'المستخدم الحالي',
+        dispositionNotes: dispositionForm.dispositionNotes || undefined,
+      });
+      setDispositionTarget(null);
+      setDispositionForm({ disposition: 'use_as_is', dispositionNotes: '' });
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل تسجيل التصرف.' });
+    }
   };
 
   return (

@@ -42,8 +42,11 @@ vi.mock('firebase/firestore', () => {
         if (!arr.includes(docVal[c.field])) return false;
       } else if (c.op === '>=') {
         if (typeof docVal[c.field] === 'number' && (docVal[c.field] as number) < (c.value as number)) return false;
+        // WI-4: string prefix ranges (lexicographic, like Firestore).
+        if (typeof docVal[c.field] === 'string' && typeof c.value === 'string' && (docVal[c.field] as string) < c.value) return false;
       } else if (c.op === '<=') {
         if (typeof docVal[c.field] === 'number' && (docVal[c.field] as number) > (c.value as number)) return false;
+        if (typeof docVal[c.field] === 'string' && typeof c.value === 'string' && (docVal[c.field] as string) > c.value) return false;
       }
     }
     return true;
@@ -544,7 +547,7 @@ describe('InventoryService', () => {
   });
 
   describe('List Stock Movements (search)', () => {
-    it('should filter movements by search term across reference id and notes', async () => {
+    it('should filter movements by referenceId prefix (WI-4 server search)', async () => {
       seedMovement({ productId: 'prod-a', warehouseId: 'wh-1', movementType: 'in', quantity: 5, referenceType: 'purchase_order', referenceId: 'PO-001', notes: 'Received goods' });
       seedMovement({ productId: 'prod-b', warehouseId: 'wh-2', movementType: 'out', quantity: -2, referenceType: 'sales_order', referenceId: 'SO-001', notes: 'Shipped to customer' });
       seedMovement({ productId: 'prod-c', warehouseId: 'wh-3', movementType: 'in', quantity: 3, referenceType: 'adjustment', referenceId: 'ADJ-001', notes: 'Manual count correction' });
@@ -559,35 +562,37 @@ describe('InventoryService', () => {
       seedMovement({ productId: 'prod-a', warehouseId: 'wh-1', movementType: 'in', quantity: 5, referenceType: 'purchase_order', referenceId: 'PO-001' });
       seedMovement({ productId: 'prod-b', warehouseId: 'wh-1', movementType: 'out', quantity: -2, referenceType: 'purchase_order', referenceId: 'PO-002' });
 
-      const res = await service.listMovements({ search: 'wh-1', movementType: 'out' });
+      const res = await service.listMovements({ search: 'PO-00', movementType: 'out' });
       expect(res.data).toHaveLength(1);
       expect(res.data[0]!.movementType).toBe('out');
     });
 
-    it('should be case-insensitive', async () => {
+    it('should match prefixes only, not infixes (WI-4 prefix semantics)', async () => {
       seedMovement({ productId: 'prod-a', warehouseId: 'wh-1', movementType: 'in', quantity: 5, referenceType: 'purchase_order', referenceId: 'PO-001', notes: 'Received Goods' });
 
-      const res = await service.listMovements({ search: 'goods' });
-      expect(res.data).toHaveLength(1);
+      const prefix = await service.listMovements({ search: 'PO-0' });
+      expect(prefix.data).toHaveLength(1);
+      const infix = await service.listMovements({ search: 'O-00' });
+      expect(infix.data).toHaveLength(0);
     });
   });
 
   describe('List Transfers (search)', () => {
-    it('should filter transfers by search term across items and createdBy', async () => {
-      seedTransfer({ sourceWarehouseId: 'wh-src', destinationWarehouseId: 'wh-dst', items: [{ productId: 'prod-a', productName: 'Widget', quantity: 5 }], status: 'draft', createdBy: 'user-1' });
-      seedTransfer({ sourceWarehouseId: 'wh-src', destinationWarehouseId: 'wh-dst', items: [{ productId: 'prod-b', productName: 'Gadget', quantity: 3 }], status: 'approved', createdBy: 'user-2' });
+    it('should filter transfers by notes prefix (WI-4 server search)', async () => {
+      seedTransfer({ sourceWarehouseId: 'wh-src', destinationWarehouseId: 'wh-dst', items: [{ productId: 'prod-a', productName: 'Widget', quantity: 5 }], status: 'draft', notes: 'Widget restock', createdBy: 'user-1' });
+      seedTransfer({ sourceWarehouseId: 'wh-src', destinationWarehouseId: 'wh-dst', items: [{ productId: 'prod-b', productName: 'Gadget', quantity: 3 }], status: 'approved', notes: 'Gadget restock', createdBy: 'user-2' });
 
       const res = await service.listTransfers({ search: 'Gadget' });
       expect(res.data).toHaveLength(1);
-      expect(res.data[0]!.items[0]!.productName).toBe('Gadget');
+      expect(res.data[0]!.notes).toBe('Gadget restock');
       expect(res.hasMore).toBe(false);
     });
 
     it('should combine transfer search with the status filter', async () => {
-      seedTransfer({ sourceWarehouseId: 'wh-src', destinationWarehouseId: 'wh-dst', items: [{ productId: 'prod-a', productName: 'Widget', quantity: 5 }], status: 'draft', createdBy: 'user-1' });
-      seedTransfer({ sourceWarehouseId: 'wh-src', destinationWarehouseId: 'wh-dst', items: [{ productId: 'prod-a', productName: 'Widget', quantity: 5 }], status: 'approved', createdBy: 'user-1' });
+      seedTransfer({ sourceWarehouseId: 'wh-src', destinationWarehouseId: 'wh-dst', items: [{ productId: 'prod-a', productName: 'Widget', quantity: 5 }], status: 'draft', notes: 'Restock A', createdBy: 'user-1' });
+      seedTransfer({ sourceWarehouseId: 'wh-src', destinationWarehouseId: 'wh-dst', items: [{ productId: 'prod-a', productName: 'Widget', quantity: 5 }], status: 'approved', notes: 'Restock B', createdBy: 'user-1' });
 
-      const res = await service.listTransfers({ search: 'user-1', status: 'approved' });
+      const res = await service.listTransfers({ search: 'Restock', status: 'approved' });
       expect(res.data).toHaveLength(1);
       expect(res.data[0]!.status).toBe('approved');
     });

@@ -14,8 +14,10 @@ import type {
   AccountingSettings,
   AccountingSettingsUpdate,
   CashFlowCategory,
+  Asset,
 } from '../types/firebase';
 import { Permissions } from '../constants/permissions';
+import { ACCOUNT_FIELD_LABELS, ACCOUNT_SETTING_FIELDS } from '../lib/postingGates';
 
 interface SeedAccountDef {
   code: string;
@@ -244,6 +246,33 @@ export class AccountingService extends BaseEntityService<Account> {
     await this.updateWithAudit(id, payload, userId, userEmail);
   }
 
+  /**
+   * Where an account is wired as posting infrastructure (WI-3).
+   *
+   * Returns Arabic setting labels whose default account id equals `id`,
+   * plus asset tags whose linked account equals `id`. Deleting a wired
+   * account breaks all future automatic posting, so deletion is
+   * hard-blocked while any usage remains (no override — recovery from a
+   * deleted posting account is worse than refusing the delete).
+   */
+  async findAccountUsages(id: string): Promise<{ settings: string[]; assets: string[] }> {
+    const settings = await accountingSettingsService.getSettings();
+    const usedSettings: string[] = [];
+    if (settings) {
+      const raw = settings as unknown as Record<string, unknown>;
+      for (const field of ACCOUNT_SETTING_FIELDS) {
+        if (raw[field] === id) usedSettings.push(ACCOUNT_FIELD_LABELS[field] ?? field);
+      }
+    }
+    // Local reader (not assetService) to avoid a service import cycle:
+    // AssetService -> AccountingEventHandler -> AccountingService.
+    const assetReader = new BaseService<Asset>(COLLECTIONS.ASSETS);
+    const linked = await assetReader.query({
+      constraints: [where('linkedAccountId', '==', id)],
+    });
+    return { settings: usedSettings, assets: linked.map((a) => a.assetTag || a.name || a.id) };
+  }
+
   async deleteAccount(id: string, userId: string, userEmail: string): Promise<void> {
     await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
 
@@ -252,6 +281,14 @@ export class AccountingService extends BaseEntityService<Account> {
     const chart = await this.getChart();
     if (chart.some((a) => a.parentId === id)) {
       throw new Error('لا يمكن حذف حساب له فروع');
+    }
+
+    const usages = await this.findAccountUsages(id);
+    const refs = [...usages.settings, ...usages.assets.map((t) => `الأصل ${t}`)];
+    if (refs.length > 0) {
+      throw new Error(
+        `لا يمكن حذف الحساب "${existing.code} - ${existing.name}" لأنه مضبوط ضمن بنية الترحيل التلقائي (${refs.join('، ')}). غيّر الإعدادات أولاً.`
+      );
     }
 
     // Cannot delete account that has journal entries referencing it

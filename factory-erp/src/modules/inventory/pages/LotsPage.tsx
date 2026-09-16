@@ -29,6 +29,8 @@ function toDateValue(value: Date | { toDate?: () => Date } | string | number | n
   }
 }
 
+import { useToast } from '../../../components/feedback/toast/Toast';
+
 export default function LotsPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -77,13 +79,15 @@ export default function LotsPage() {
     setPageCursors({});
   }, []);
 
-  const handleQuarantine = useCallback(async (lotId: string) => {
+  const { toast } = useToast();
+
+    const handleQuarantine = useCallback(async (lotId: string) => {
     try {
       await updateLotMutation.mutateAsync({ id: lotId, data: { status: 'quarantine', qualityStatus: 'failed' } });
-    } catch {
-      console.error('Failed to quarantine lot');
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حجز الدفعة.' });
     }
-  }, [updateLotMutation]);
+  }, [updateLotMutation, toast]);
 
   const handleCreate = async () => {
     if (!form.lotNumber || !form.productId || !form.warehouseId) {

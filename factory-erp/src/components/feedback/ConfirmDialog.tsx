@@ -12,6 +12,8 @@ interface ConfirmDialogProps {
   cancelLabel?: string;
   variant?: 'default' | 'destructive';
   isLoading?: boolean;
+  /** Extra disable reason (e.g. a failed pre-submit gate); OR-ed with isLoading. */
+  confirmDisabled?: boolean;
   children?: ReactNode;
 }
 
@@ -25,6 +27,7 @@ export function ConfirmDialog({
   cancelLabel = 'إلغاء',
   variant = 'default',
   isLoading,
+  confirmDisabled,
   children,
 }: ConfirmDialogProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -75,7 +78,7 @@ export function ConfirmDialog({
           </button>
           <button
             onClick={onConfirm}
-            disabled={isLoading}
+            disabled={isLoading || confirmDisabled}
             className={cn(
               'inline-flex h-9 items-center justify-center rounded-md px-4 py-2 text-sm font-semibold ring-offset-background transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
               variant === 'destructive'

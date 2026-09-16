@@ -13,10 +13,18 @@ class BankReconciliationService {
   private statements = new BaseEntityService<BankStatement>(COLLECTIONS.BANK_STATEMENTS);
   private transactions = new BaseService<BankTransaction>(COLLECTIONS.BANK_TRANSACTIONS);
 
+  /** Firestore transactions cap at 500 writes: 1 statement + N lines + audit. */
+  static readonly MAX_IMPORT_LINES = 400;
+
   async importStatement(data: BankStatementCreate, importedBy: string): Promise<BankStatement> {
     await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
     if (!data.bankAccountId) throw new Error('Bank account is required');
     if (!data.transactions || data.transactions.length === 0) throw new Error('At least one transaction is required');
+    if (data.transactions.length > BankReconciliationService.MAX_IMPORT_LINES) {
+      throw new Error(
+        `Statement has ${data.transactions.length} lines (limit ${BankReconciliationService.MAX_IMPORT_LINES} per import) — split the file and import in parts.`,
+      );
+    }
 
     // dedup: externalId must be unique per bank account
     const externalIds = data.transactions.map((t) => t.externalId);
@@ -25,13 +33,21 @@ class BankReconciliationService {
       if (dupInBatch.has(id)) throw new Error(`Duplicate externalId in import: ${id}`);
       dupInBatch.add(id);
     }
-    // check existing in DB
-    for (const extId of externalIds) {
+    // WI-7 (Spark/timeout): one batched lookup per 10 ids instead of one
+    // query per row. Uses the (bankAccountId, externalId) composite index.
+    const alreadyImported = new Set<string>();
+    for (let i = 0; i < externalIds.length; i += 10) {
+      const chunk = externalIds.slice(i, i + 10);
       const existing = await this.transactions.query({
-        constraints: [where('bankAccountId', '==', data.bankAccountId), where('externalId', '==', extId)],
-        limitCount: 1,
+        constraints: [where('bankAccountId', '==', data.bankAccountId), where('externalId', 'in', chunk)],
+        limitCount: 10,
       });
-      if (existing.length > 0) throw new Error(`Duplicate bank transaction: externalId ${extId} already imported`);
+      for (const row of existing) alreadyImported.add(row.externalId);
+    }
+    if (alreadyImported.size > 0) {
+      const shown = [...alreadyImported].slice(0, 10).join(', ');
+      const more = alreadyImported.size > 10 ? ` (+${alreadyImported.size - 10} more)` : '';
+      throw new Error(`Duplicate bank transaction: externalId ${shown}${more} already imported`);
     }
 
     const totalAmount = data.transactions.reduce((s, t) => s + t.amount, 0);

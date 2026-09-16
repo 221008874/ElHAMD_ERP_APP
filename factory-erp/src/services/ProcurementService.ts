@@ -154,20 +154,22 @@ export class ProcurementService {
 
   async listGoodsReceipts(params: ListParams & { search?: string } = {}): Promise<PaginatedResult<GoodsReceipt>> {
     if (params.search?.trim()) {
-      const term = params.search.trim().toLowerCase();
-      const all = await this.goodsReceipts.getAll();
-      const filtered = all.filter((g) => {
-        if (params.status && g.status !== params.status) return false;
-        const hay = `${g.grNumber ?? ''} ${g.purchaseOrderId ?? ''}`.toLowerCase();
-        return hay.includes(term);
+      // WI-4 (Spark): prefix search on the server — no full-collection read.
+      const term = params.search.trim();
+      const searchConstraints: import('firebase/firestore').QueryConstraint[] = [
+        where('grNumber', '>=', term),
+        where('grNumber', '<=', term + '\uf8ff'),
+      ];
+      if (params.status) {
+        searchConstraints.push(where('status', '==', params.status));
+      }
+      return this.goodsReceipts.queryPaginated({
+        constraints: searchConstraints,
+        orderByField: 'grNumber',
+        orderDirection: 'asc',
+        limitCount: params.pageSize ?? 20,
+        cursor: params.cursor,
       });
-      filtered.sort((a, b) => {
-        const ta = (a.createdAt as unknown as { seconds: number })?.seconds ?? 0;
-        const tb = (b.createdAt as unknown as { seconds: number })?.seconds ?? 0;
-        return tb - ta;
-      });
-      const pageSize = params.pageSize ?? 20;
-      return { data: filtered.slice(0, pageSize), hasMore: filtered.length > pageSize };
     }
     const constraints: import('firebase/firestore').QueryConstraint[] = [];
     if (params.status) {

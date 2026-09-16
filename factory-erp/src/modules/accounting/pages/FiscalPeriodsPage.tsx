@@ -5,6 +5,7 @@ import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import type { FiscalPeriodStatus, FiscalPeriodCreate } from '../../../types/firebase/fiscal_periods';
+import { useToast } from '../../../components/feedback/toast/Toast';
 
 const STATUS_LABELS: Record<FiscalPeriodStatus | 'all', string> = {
   all: 'جميع الحالات',
@@ -38,6 +39,7 @@ export default function FiscalPeriodsPage() {
   const createMutation = useCreateFiscalPeriod();
   const closeMutation = useCloseFiscalPeriod();
   const lockMutation = useLockFiscalPeriod();
+  const { toast } = useToast();
 
   const filtered = periods?.filter(
     (p) => statusFilter === 'all' || p.status === statusFilter,
@@ -212,9 +214,12 @@ export default function FiscalPeriodsPage() {
         confirmLabel="إغلاق"
         variant="destructive"
         onConfirm={async () => {
-          if (closeId) {
+          if (!closeId) return;
+          try {
             await closeMutation.mutateAsync(closeId);
             setCloseId(null);
+          } catch (e) {
+            toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إغلاق الفترة.' });
           }
         }}
         isLoading={closeMutation.isPending}
@@ -229,9 +234,12 @@ export default function FiscalPeriodsPage() {
         confirmLabel="قفل"
         variant="destructive"
         onConfirm={async () => {
-          if (lockId) {
+          if (!lockId) return;
+          try {
             await lockMutation.mutateAsync(lockId);
             setLockId(null);
+          } catch (e) {
+            toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل قفل الفترة.' });
           }
         }}
         isLoading={lockMutation.isPending}

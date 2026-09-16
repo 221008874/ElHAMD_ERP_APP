@@ -23,6 +23,8 @@ import { paymentTermsOptions } from '../../../components/forms/unitOptions';
 import { nextCode } from '../../../lib/codeGenerator';
 import type { Supplier } from '../../../types/firebase/suppliers';
 
+import { useToast } from '../../../components/feedback/toast/Toast';
+
 export default function SuppliersPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -104,6 +106,8 @@ export default function SuppliersPage() {
     setFormOpen(true);
   }, [form]);
 
+  const { toast } = useToast();
+
   const handleSave = useCallback(async () => {
     const valid = await form.trigger();
     if (!valid) return;
@@ -111,19 +115,33 @@ export default function SuppliersPage() {
     const userId = user?.id ?? '';
     const userEmail = user?.email ?? '';
     if (editingId) {
-      await updateMutation.mutateAsync({ id: editingId, values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
+      try {
+        await updateMutation.mutateAsync({ id: editingId, values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
+      } catch (e) {
+        toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ المورد.' });
+        return;
+      }
     } else {
-      await createMutation.mutateAsync({ values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
+      try {
+        await createMutation.mutateAsync({ values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
+      } catch (e) {
+        toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ المورد.' });
+        return;
+      }
     }
     setFormOpen(false);
     setEditingId(null);
-  }, [form, editingId, user, createMutation, updateMutation]);
+  }, [form, editingId, user, createMutation, updateMutation, toast]);
 
   const handleDelete = useCallback(async () => {
     if (!deleteId) return;
-    await deleteMutation.mutateAsync({ id: deleteId, userId: user?.id ?? '', userEmail: user?.email ?? '' });
-    setDeleteId(null);
-  }, [deleteId, user, deleteMutation]);
+    try {
+      await deleteMutation.mutateAsync({ id: deleteId, userId: user?.id ?? '', userEmail: user?.email ?? '' });
+      setDeleteId(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حذف المورد.' });
+    }
+  }, [deleteId, user, deleteMutation, toast]);
 
   const columns = useMemo<ColumnDef<Supplier>[]>(() => [
     { accessorKey: 'code', header: 'الكود', enableSorting: true },

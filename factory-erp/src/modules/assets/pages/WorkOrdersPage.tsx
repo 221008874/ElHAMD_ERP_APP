@@ -14,6 +14,7 @@ import { useAuthStore } from '../../../stores/authStore';
 import { assetOption, productOption } from '../../../lib/selectLabels';
 import { ScanButton } from '../../../components/ux/ScanButton';
 import type { MaintenanceWorkOrder, MaintenanceStatus, MaintenanceType, MaintenancePriority, SparePart } from '../../../types/firebase';
+import { useToast } from '../../../components/feedback/toast/Toast';
 
 interface PartLine {
   sparePart: SparePart;
@@ -45,6 +46,7 @@ const priorityOptions = [
 export default function WorkOrdersPage() {
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('assets:write');
+  const { toast } = useToast();
   const [statusFilter, setStatusFilter] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState({
@@ -119,7 +121,7 @@ export default function WorkOrdersPage() {
 
   const handleComplete = async () => {
     if (!completeTarget) return;
-
+    try {
     // NOTE: spare-part stock deduction + usage records happen atomically
     // inside completeWorkOrder (single transaction). Do NOT call
     // recordSparePartUsage here too — that double-decrements stock and
@@ -144,6 +146,9 @@ export default function WorkOrdersPage() {
     setPartsLines([]);
     setSelectedPartId('');
     setSelectedPartQty('1');
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إتمام أمر العمل.' });
+    }
   };
 
   return (

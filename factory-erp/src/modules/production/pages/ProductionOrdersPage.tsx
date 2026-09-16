@@ -79,20 +79,24 @@ export default function ProductionOrdersPage() {
 
   const handleCreate = async (data: ProductionOrderFormData) => {
     if (!user) return;
-    await createMutation.mutateAsync({
-      data: {
-        productId: data.productId,
-        bomId: data.bomId,
-        costCenterId: data.costCenterId || undefined,
-        quantity: data.quantity,
-        startDate: data.startDate ? new Date(data.startDate) : undefined,
-        assignedTo: data.assignedTo || undefined,
-        notes: data.notes,
-      },
-      userId: user.id,
-      userEmail: user.email,
-    });
-    setFormOpen(false);
+    try {
+      await createMutation.mutateAsync({
+        data: {
+          productId: data.productId,
+          bomId: data.bomId,
+          costCenterId: data.costCenterId || undefined,
+          quantity: data.quantity,
+          startDate: data.startDate ? new Date(data.startDate) : undefined,
+          assignedTo: data.assignedTo || undefined,
+          notes: data.notes,
+        },
+        userId: user.id,
+        userEmail: user.email,
+      });
+      setFormOpen(false);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء أمر الإنتاج.' });
+    }
   };
 
   const handleApprove = async () => {

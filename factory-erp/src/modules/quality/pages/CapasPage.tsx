@@ -12,6 +12,7 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useAuthStore } from '../../../stores/authStore';
 import type { Capa, CapaType } from '../../../types/firebase';
+import { useToast } from '../../../components/feedback/toast/Toast';
 
 const capaTypeOptions = [
   { value: 'corrective', label: 'تصحيحي' },
@@ -45,6 +46,7 @@ const verificationOptions = [
 export default function CapasPage() {
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('quality:write');
+  const { toast } = useToast();
   const [searchParams] = useSearchParams();
   const [statusFilter, setStatusFilter] = useState('');
   const [formOpen, setFormOpen] = useState('');
@@ -131,17 +133,25 @@ export default function CapasPage() {
   };
 
   const handleCompleteAction = async (capaId: string, actionId: string) => {
-    await completeActionMutation.mutateAsync({ capaId, actionId, completedNotes: 'مكتمل' });
+    try {
+      await completeActionMutation.mutateAsync({ capaId, actionId, completedNotes: 'مكتمل' });
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إكمال الإجراء.' });
+    }
   };
 
   const handleVerify = async () => {
     if (!verifyTarget) return;
-    await verifyMutation.mutateAsync({
-      id: verifyTarget.id,
-      verificationResult: verifyResult as Capa['verificationResult'],
-      verifiedBy: 'المستخدم الحالي',
-    });
-    setVerifyTarget(null);
+    try {
+      await verifyMutation.mutateAsync({
+        id: verifyTarget.id,
+        verificationResult: verifyResult as Capa['verificationResult'],
+        verifiedBy: 'المستخدم الحالي',
+      });
+      setVerifyTarget(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل التحقق.' });
+    }
   };
 
   const isOverdue = (capa: Capa) => {

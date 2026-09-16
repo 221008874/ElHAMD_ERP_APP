@@ -39,6 +39,15 @@ vi.mock('firebase/firestore', () => {
       } else if (c.op === 'in') {
         const arr = c.value as unknown[];
         if (!arr.includes(docVal[c.field])) return false;
+      } else if (c.op === '>=') {
+        const dv = docVal[c.field];
+        if (typeof dv === 'number' && typeof c.value === 'number' && dv < c.value) return false;
+        // WI-4: string prefix ranges (lexicographic, like Firestore).
+        if (typeof dv === 'string' && typeof c.value === 'string' && dv < c.value) return false;
+      } else if (c.op === '<=') {
+        const dv = docVal[c.field];
+        if (typeof dv === 'number' && typeof c.value === 'number' && dv > c.value) return false;
+        if (typeof dv === 'string' && typeof c.value === 'string' && dv > c.value) return false;
       }
     }
     return true;
@@ -723,6 +732,38 @@ describe('ProductionService', () => {
       const stages = await productionStageService.getStagesByOrder(order.id);
       expect(stages).toHaveLength(2);
       expect(stages.every((s) => s.status === 'skipped')).toBe(true);
+    });
+  });
+
+  describe('WI-4 prefix server search', () => {
+    it('listBoms matches name prefixes (not infixes) without full reads', async () => {
+      mockStore.data[COLLECTIONS.BOMS] = {
+        b1: { id: 'b1', name: 'Chair BOM', status: 'active' },
+        b2: { id: 'b2', name: 'Table BOM', status: 'active' },
+      };
+      const res = await service.listBoms({ search: 'Chair' });
+      expect(res.data.map((b: { id: string }) => b.id)).toEqual(['b1']);
+      expect(await service.listBoms({ search: 'hair' })).toMatchObject({ data: [] });
+    });
+
+    it('listBoms combines prefix with the status filter', async () => {
+      mockStore.data[COLLECTIONS.BOMS] = {
+        b1: { id: 'b1', name: 'Chair BOM', status: 'draft' },
+        b2: { id: 'b2', name: 'Chair Special', status: 'active' },
+      };
+      const res = await service.listBoms({ search: 'Chair', status: 'active' });
+      expect(res.data.map((b: { id: string }) => b.id)).toEqual(['b2']);
+    });
+
+    it('listProductionOrders matches orderNumber prefixes', async () => {
+      mockStore.data[COLLECTIONS.PRODUCTION_ORDERS] = {
+        o1: { id: 'o1', orderNumber: 'PO-0001', status: 'pending' },
+        o2: { id: 'o2', orderNumber: 'PO-0002', status: 'pending' },
+      };
+      const res = await service.listProductionOrders({ search: 'PO-000' });
+      expect(res.data).toHaveLength(2);
+      const one = await service.listProductionOrders({ search: 'PO-0001' });
+      expect(one.data.map((o: { id: string }) => o.id)).toEqual(['o1']);
     });
   });
 });

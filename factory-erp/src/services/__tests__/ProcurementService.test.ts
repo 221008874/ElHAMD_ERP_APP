@@ -41,6 +41,15 @@ vi.mock('firebase/firestore', () => {
       } else if (c.op === 'in') {
         const arr = c.value as unknown[];
         if (!arr.includes(docVal[c.field])) return false;
+      } else if (c.op === '>=') {
+        const dv = docVal[c.field];
+        if (typeof dv === 'number' && typeof c.value === 'number' && dv < c.value) return false;
+        // WI-4: string prefix ranges (lexicographic, like Firestore).
+        if (typeof dv === 'string' && typeof c.value === 'string' && dv < c.value) return false;
+      } else if (c.op === '<=') {
+        const dv = docVal[c.field];
+        if (typeof dv === 'number' && typeof c.value === 'number' && dv > c.value) return false;
+        if (typeof dv === 'string' && typeof c.value === 'string' && dv > c.value) return false;
       }
     }
     return true;
@@ -795,6 +804,30 @@ describe('ProcurementService', () => {
 
       // Second post: should throw because the GR is no longer in draft
       await expect(service.postGoodsReceipt(gr.id)).rejects.toThrow('Only draft goods receipts can be posted');
+    });
+  });
+
+  describe('WI-4 prefix server search', () => {
+    it('listGoodsReceipts matches grNumber prefixes (not infixes)', async () => {
+      mockStore.data[COLLECTIONS.GOODS_RECEIPTS] = {
+        g1: { id: 'g1', grNumber: 'GR-001', status: 'posted' },
+        g2: { id: 'g2', grNumber: 'GR-002', status: 'posted' },
+      };
+      const res = await service.listGoodsReceipts({ search: 'GR-00' });
+      expect(res.data).toHaveLength(2);
+      const one = await service.listGoodsReceipts({ search: 'GR-001' });
+      expect(one.data.map((g: { id: string }) => g.id)).toEqual(['g1']);
+      const infix = await service.listGoodsReceipts({ search: 'R-00' });
+      expect(infix.data).toHaveLength(0);
+    });
+
+    it('listGoodsReceipts combines prefix with the status filter', async () => {
+      mockStore.data[COLLECTIONS.GOODS_RECEIPTS] = {
+        g1: { id: 'g1', grNumber: 'GR-001', status: 'draft' },
+        g2: { id: 'g2', grNumber: 'GR-002', status: 'posted' },
+      };
+      const res = await service.listGoodsReceipts({ search: 'GR-00', status: 'posted' });
+      expect(res.data.map((g: { id: string }) => g.id)).toEqual(['g2']);
     });
   });
 });

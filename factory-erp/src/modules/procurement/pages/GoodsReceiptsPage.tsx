@@ -17,6 +17,8 @@ import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowMode
 import type { GoodsReceipt } from '../../../types/firebase/goods_receipts';
 import type { GoodsReceiptFormData } from '../../../schemas/goodsReceiptSchema';
 import { purchaseOrderOption, warehouseOption, productOption } from '../../../lib/selectLabels';
+import { usePostingGate } from '../../../hooks/usePostingGate';
+import { PostingGateAlert } from '../../../components/forms/PostingGateAlert';
 
 const columnHelper = createColumnHelper<GoodsReceipt>();
 
@@ -67,6 +69,10 @@ export default function GoodsReceiptsPage() {
   const [putAwayBinId, setPutAwayBinId] = useState('');
 
   const cursor = page > 0 ? pageCursors[page - 1] : undefined;
+  const today = useMemo(() => new Date(), []);
+  // WI-2: server posts with entryDate = now — pre-check the same gates.
+  const postGate = usePostingGate('goodsReceipt', { entryDate: today });
+  const returnGate = usePostingGate('purchaseReturn', { entryDate: today });
   const { data: listData, isLoading, error, refetch } = useGoodsReceiptList({ cursor, pageSize: 20, status: statusFilter || undefined, search: search || undefined });
   const { data: poData } = usePurchaseOrderList({ pageSize: 200 });
   const { data: warehousesData } = useWarehouseList({ pageSize: 200 });
@@ -175,19 +181,23 @@ export default function GoodsReceiptsPage() {
 
   const handleCreate = async (data: GoodsReceiptFormData) => {
     if (!user) return;
-    await createMutation.mutateAsync({
-      data: {
-        purchaseOrderId: data.purchaseOrderId,
-        warehouseId: data.warehouseId,
-        costCenterId: data.costCenterId || undefined,
-        receivedBy: user.id,
-        items: data.items,
-        notes: data.notes,
-      },
-      userId: user.id,
-      userEmail: user.email,
-    });
-    setFormOpen(false);
+    try {
+      await createMutation.mutateAsync({
+        data: {
+          purchaseOrderId: data.purchaseOrderId,
+          warehouseId: data.warehouseId,
+          costCenterId: data.costCenterId || undefined,
+          receivedBy: user.id,
+          items: data.items,
+          notes: data.notes,
+        },
+        userId: user.id,
+        userEmail: user.email,
+      });
+      setFormOpen(false);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء الاستلام.' });
+    }
   };
 
   const handlePost = async () => {
@@ -390,6 +400,8 @@ export default function GoodsReceiptsPage() {
           onConfirm: handlePost,
           onClose: () => setPostId(null),
           isLoading: postMutation.isPending,
+          confirmDisabled: postGate.loading || postGate.blocked,
+          children: <PostingGateAlert issues={postGate.issues} loading={postGate.loading} />,
         },
         {
           open: !!cancelId,
@@ -566,10 +578,11 @@ export default function GoodsReceiptsPage() {
                     <label className="block text-xs font-medium mb-1">سبب الإرجاع *</label>
                     <textarea value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="سبب الإرجاع..." rows={2} className="w-full rounded-md border bg-background px-3 py-1.5 text-sm" />
                   </div>
+                  <PostingGateAlert issues={returnGate.issues} loading={returnGate.loading} />
                 </div>
                 <div className="mt-4 flex justify-end gap-2">
                   <button onClick={() => setReturnTarget(null)} className="rounded-md border px-4 py-2 text-sm">إلغاء</button>
-                  <button onClick={handleCreateReturn} disabled={createReturnMutation.isPending || postReturnMutation.isPending} className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">إنشاء وترحيل الإرجاع</button>
+                  <button onClick={handleCreateReturn} disabled={createReturnMutation.isPending || postReturnMutation.isPending || returnGate.loading || returnGate.blocked} title={returnGate.issues[0]?.message} className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">إنشاء وترحيل الإرجاع</button>
                 </div>
               </div>
             </div>

@@ -531,7 +531,7 @@ describe('AccountingReportService — comprehensive invariants', () => {
         { accountId: 'l-ap', accountCode: 'PAY', accountName: 'Payables', debit: 0, credit: 100 },
       ]);
 
-      const rows = await accountingReportService.getGeneralLedger(D('2026-01-01'), D('2026-12-31'));
+      const { rows } = await accountingReportService.getGeneralLedger(D('2026-01-01'), D('2026-12-31'));
       const cashRows = rows.filter((r) => r.accountCode === 'CA-1');
       expect(cashRows[1].balance).toBe(400); // 300 + 100 cumulative
       // Ledger is balanced across the whole set

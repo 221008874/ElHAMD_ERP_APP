@@ -143,4 +143,37 @@ describe('DocumentNumberService', () => {
       mockStore.data[COLLECTIONS.DOCUMENT_COUNTERS]?.['PR']?.value,
     ).toBe(2);
   });
+
+  describe('WI-6 contention retries', () => {
+    it('retries aborted transactions and then succeeds', async () => {
+      const { runTransaction } = await import('firebase/firestore');
+      const rt = vi.mocked(runTransaction);
+      rt.mockRejectedValueOnce(new Error('Firestore ABORTED: contention on document_counters/PR'));
+      rt.mockRejectedValueOnce(new Error('Firestore ABORTED: contention on document_counters/PR'));
+      const service = new DocumentNumberService();
+      await expect(service.next('PR')).resolves.toBe('PR-000001');
+      expect(rt.mock.calls.length).toBeGreaterThanOrEqual(3);
+    }, 10000);
+
+    it('does not retry non-contention errors', async () => {
+      const { runTransaction } = await import('firebase/firestore');
+      const rt = vi.mocked(runTransaction);
+      const callsBefore = rt.mock.calls.length;
+      rt.mockRejectedValueOnce(new Error('Missing or insufficient permissions'));
+      const service = new DocumentNumberService();
+      await expect(service.next('PR')).rejects.toThrow(/permissions/);
+      expect(rt.mock.calls.length).toBe(callsBefore + 1);
+    });
+
+    it('gives up after exhausting retries', async () => {
+      const { runTransaction } = await import('firebase/firestore');
+      const rt = vi.mocked(runTransaction);
+      const callsBefore = rt.mock.calls.length;
+      rt.mockRejectedValueOnce(new Error('ABORTED'));
+      rt.mockRejectedValueOnce(new Error('ABORTED'));
+      const service = new DocumentNumberService();
+      await expect(service.next('PR', undefined, 1)).rejects.toThrow(/ABORTED/);
+      expect(rt.mock.calls.length).toBe(callsBefore + 2);
+    });
+  });
 });

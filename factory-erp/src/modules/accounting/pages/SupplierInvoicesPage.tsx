@@ -33,6 +33,36 @@ import type { SupplierInvoice, SupplierInvoiceStatus } from '../../../types/fire
 import { useCostCenterList } from '../../../hooks/useCostCenters';
 import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
 import { supplierOption, costCenterOption, purchaseOrderOption, goodsReceiptOption, productOption } from '../../../lib/selectLabels';
+import { useToast } from '../../../components/feedback/toast/Toast';
+import { usePostingGate } from '../../../hooks/usePostingGate';
+
+/** Row-level post button with WI-2 pre-checks (server posts on invoiceDate). */
+function PostSupplierInvoiceButton({ inv }: { inv: SupplierInvoice }) {
+  const postMutation = usePostInvoice();
+  const { toast } = useToast();
+  const gate = usePostingGate('supplierInvoice', {
+    entryDate: inv.invoiceDate?.toDate?.() ?? null,
+    hasTax: (inv.lines ?? []).some((l) => (l.taxAmount ?? 0) > 0.005),
+  });
+  const handlePost = async () => {
+    try {
+      await postMutation.mutateAsync(inv.id);
+      toast({ type: 'success', title: 'تم الترحيل', description: 'تم ترحيل الفاتورة وإنشاء القيد.' });
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل ترحيل الفاتورة' });
+    }
+  };
+  return (
+    <button
+      onClick={handlePost}
+      disabled={postMutation.isPending || gate.loading || gate.blocked}
+      title={gate.issues[0]?.message}
+      className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-green-600 hover:bg-green-50 disabled:pointer-events-none disabled:opacity-50"
+    >
+      ترحيل
+    </button>
+  );
+}
 
 interface InvoiceLineRowProps {
   line: SupplierInvoiceFormData['lines'][0];
@@ -90,6 +120,7 @@ export default function SupplierInvoicesPage() {
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('procurement:write');
   const canPost = hasPermission('accounting:write');
+  const { toast } = useToast();
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<SupplierInvoiceStatus | ''>('');
@@ -110,7 +141,6 @@ export default function SupplierInvoicesPage() {
   const [inheritedCcFrom, setInheritedCcFrom] = useState<string | null>(null);
   const createMutation = useCreateInvoice();
   const matchMutation = useMatchInvoice();
-  const postMutation = usePostInvoice();
   const cancelMutation = useCancelInvoice();
 
   const form = useForm<SupplierInvoiceFormInput, unknown, SupplierInvoiceFormData>({
@@ -237,41 +267,36 @@ export default function SupplierInvoicesPage() {
     }
   }, [form, editingId, createMutation]);
 
-  const handleMatch = useCallback(async (id: string) => {
-    try {
-      const result = await matchMutation.mutateAsync(id);
-      setMatchResult(result);
-      setMatchId(id);
-    } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'فشل المطابقة');
-    }
-  }, [matchMutation]);
-
-  const handlePost = useCallback(async (id: string) => {
-    try {
-      await postMutation.mutateAsync(id);
-    } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'فشل ترحيل الفاتورة');
-    }
-  }, [postMutation]);
-
   const handleCancel = useCallback(async (id: string) => {
     setDeleteId(id);
   }, []);
 
-  const handleConfirmCancel = useCallback(async () => {
+  const handleConfirmCancel = async () => {
     if (!deleteId) return;
     try {
       await cancelMutation.mutateAsync(deleteId);
       setDeleteId(null);
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'فشل إلغاء الفاتورة');
+      const message = e instanceof Error ? e.message : 'فشل إلغاء الفاتورة';
+      setFormError(message);
+      toast({ type: 'error', title: 'خطأ', description: message });
       setDeleteId(null);
     }
-  }, [deleteId, cancelMutation]);
+  };
 
   const rows = useMemo(() => {
     if (!invoices) return [];
+    const handleMatch = async (id: string) => {
+      try {
+        const result = await matchMutation.mutateAsync(id);
+        setMatchResult(result);
+        setMatchId(id);
+      } catch (e) {
+        const message = e instanceof Error ? e.message : 'فشل المطابقة';
+        setFormError(message);
+        toast({ type: 'error', title: 'خطأ', description: message });
+      }
+    };
     let filtered = invoices;
     if (statusFilter) filtered = filtered.filter(i => i.status === statusFilter);
     return filtered.map(inv => (
@@ -297,12 +322,12 @@ export default function SupplierInvoicesPage() {
             </>
           )}
           {(inv.status === 'draft' || inv.status === 'matched') && canPost && (
-            <button onClick={() => handlePost(inv.id)} disabled={postMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-green-600 hover:bg-green-50">ترحيل</button>
+            <PostSupplierInvoiceButton inv={inv} />
           )}
         </div>
       </div>
     ));
-  }, [invoices, statusFilter, canWrite, canPost, openEdit, handleMatch, handlePost, handleCancel, matchMutation.isPending, postMutation.isPending]);
+  }, [invoices, statusFilter, canWrite, canPost, openEdit, handleCancel, matchMutation, toast]);
 
   const detailsInvoice = detailsId ? invoices?.find(i => i.id === detailsId) : undefined;
   const detailsFields: DetailField[] = detailsInvoice ? [

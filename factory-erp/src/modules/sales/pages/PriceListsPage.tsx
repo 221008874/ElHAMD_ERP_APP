@@ -148,7 +148,15 @@ export default function PriceListsPage() {
         description="سيتم إيقاف هذا السعر ولن يُستخدم في التسعير الجديد."
         confirmLabel="إيقاف"
         variant="destructive"
-        onConfirm={async () => { if (deactivateId) await setActiveMutation.mutateAsync({ id: deactivateId, isActive: false }); setDeactivateId(null); }}
+        onConfirm={async () => {
+          if (!deactivateId) return;
+          try {
+            await setActiveMutation.mutateAsync({ id: deactivateId, isActive: false });
+            setDeactivateId(null);
+          } catch (e) {
+            toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إيقاف السعر.' });
+          }
+        }}
         isLoading={setActiveMutation.isPending}
       />
     </EntityPageLayout>

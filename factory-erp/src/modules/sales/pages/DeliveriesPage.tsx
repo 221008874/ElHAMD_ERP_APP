@@ -12,6 +12,8 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 import { useAuthStore } from '../../../stores/authStore';
 import { exportToCsv } from '../../../lib/exportCsv';
 import type { Delivery } from '../../../types/firebase/deliveries';
+import { usePostingGate } from '../../../hooks/usePostingGate';
+import { PostingGateAlert } from '../../../components/forms/PostingGateAlert';
 
 export default function DeliveriesPage() {
   const { hasPermission } = useAuthStore();
@@ -37,6 +39,10 @@ export default function DeliveriesPage() {
   const [returnQuantities, setReturnQuantities] = useState<Record<string, number>>({});
   const [returnNcrId, setReturnNcrId] = useState('');
   const { data: returnNcrs } = useOpenNcrsForProducts(returnTarget ? returnTarget.items.map((i) => i.productId) : []);
+  const today = useMemo(() => new Date(), []);
+  // WI-2: server completes/posts with entryDate = now — pre-check the same gates.
+  const completeGate = usePostingGate('salesDelivery', { entryDate: today });
+  const returnGate = usePostingGate('salesReturn', { entryDate: today });
 
   const handleSearch = useCallback((value: string) => setSearch(value), []);
 
@@ -254,7 +260,10 @@ export default function DeliveriesPage() {
         confirmLabel="إتمام"
         onConfirm={handleComplete}
         isLoading={completeDelivery.isPending}
-      />
+        confirmDisabled={completeGate.loading || completeGate.blocked}
+      >
+        <PostingGateAlert issues={completeGate.issues} loading={completeGate.loading} />
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={!!shipTarget}
@@ -285,7 +294,9 @@ export default function DeliveriesPage() {
         confirmLabel="إنشاء وترحيل الإرجاع"
         onConfirm={handleCreateReturn}
         isLoading={createReturn.isPending || postReturn.isPending}
+        confirmDisabled={returnGate.loading || returnGate.blocked}
       >
+        <PostingGateAlert issues={returnGate.issues} loading={returnGate.loading} />
         <div className="space-y-3 mt-2 max-h-[50vh] overflow-y-auto">
           {returnTarget && (
             <div className="space-y-2 rounded border p-2">

@@ -3,7 +3,10 @@ import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '../../../stores/authStore';
+import { customerInvoiceService } from '../../../services/CustomerInvoiceService';
+import { useToast } from '../../../components/feedback/toast/Toast';
 import {
   useCustomerInvoices,
   useCreateCustomerInvoice,
@@ -25,6 +28,41 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { registerNumber, toInputDate } from '../../../lib/formNumber';
 import { customerOption, productOption, deliveryOption } from '../../../lib/selectLabels';
 import type { CustomerInvoiceStatus, CustomerInvoiceLine, CustomerInvoice } from '../../../types/firebase/customer_invoices';
+
+/**
+ * Row-level post button with WI-2 pre-checks. Server-side customer posting
+ * only flips status (reusing the delivery JE), and its meaningful gate is
+ * the credit limit — checked here via the same assertion the server runs.
+ */
+function PostCustomerInvoiceButton({ inv }: { inv: CustomerInvoice }) {
+  const postMutation = usePostCustomerInvoice();
+  const { toast } = useToast();
+  const credit = useQuery({
+    queryKey: ['credit-gate', inv.customerId, inv.balance],
+    queryFn: () => customerInvoiceService.assertWithinCreditLimit(inv.customerId, inv.balance),
+    staleTime: 60 * 1000,
+  });
+  const blocked = credit.isError;
+  const message = credit.error instanceof Error ? credit.error.message : undefined;
+  const handlePost = async () => {
+    try {
+      await postMutation.mutateAsync(inv.id);
+      toast({ type: 'success', title: 'تم الترحيل', description: 'تم ترحيل الفاتورة.' });
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل ترحيل الفاتورة' });
+    }
+  };
+  return (
+    <button
+      onClick={handlePost}
+      disabled={postMutation.isPending || credit.isPending || blocked}
+      title={message}
+      className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-green-600 hover:bg-green-50 disabled:pointer-events-none disabled:opacity-50"
+    >
+      ترحيل
+    </button>
+  );
+}
 
 const dateString = z
   .string()
@@ -82,6 +120,7 @@ export default function CustomerInvoicesPage() {
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('sales:write');
   const canPost = hasPermission('accounting:write');
+  const { toast } = useToast();
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<CustomerInvoiceStatus | ''>('');
@@ -228,24 +267,18 @@ export default function CustomerInvoicesPage() {
     }
   }, [form, editingId, createMutation]);
 
-  const handlePost = useCallback(async (id: string) => {
-    try {
-      await postMutation.mutateAsync(id);
-    } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'فشل ترحيل الفاتورة');
-    }
-  }, [postMutation]);
-
-  const handleConfirmCancel = useCallback(async () => {
+  const handleConfirmCancel = async () => {
     if (!cancelId) return;
     try {
       await cancelMutation.mutateAsync(cancelId);
       setCancelId(null);
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'فشل إلغاء الفاتورة');
+      const message = e instanceof Error ? e.message : 'فشل إلغاء الفاتورة';
+      setFormError(message);
+      toast({ type: 'error', title: 'خطأ', description: message });
       setCancelId(null);
     }
-  }, [cancelId, cancelMutation]);
+  };
 
   const rows = useMemo(() => {
     if (!invoices) return [];
@@ -269,14 +302,14 @@ export default function CustomerInvoicesPage() {
                 </>
               )}
               {canPost && (
-                <button onClick={() => handlePost(inv.id)} disabled={postMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-green-600 hover:bg-green-50">ترحيل</button>
+                <PostCustomerInvoiceButton inv={inv} />
               )}
             </>
           )}
         </div>
       </div>
     ));
-  }, [invoices, canWrite, canPost, openEdit, handlePost, postMutation.isPending]);
+  }, [invoices, canWrite, canPost, openEdit]);
 
   const detailsInv = detailsId ? invoices?.find(i => i.id === detailsId) : undefined;
   const detailsFields: DetailField[] = detailsInv ? [

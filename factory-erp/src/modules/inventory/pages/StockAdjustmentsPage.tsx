@@ -37,6 +37,8 @@ const reasonOptions = [
   { value: 'OTHER', label: 'أخرى' },
 ];
 
+import { useToast } from '../../../components/feedback/toast/Toast';
+
 export default function StockAdjustmentsPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -76,7 +78,9 @@ export default function StockAdjustmentsPage() {
     defaultValues: { productId: '', warehouseId: '', newQuantity: 0, reason: 'COUNT_CORRECTION', notes: '' },
   });
 
-  const handleSave = useCallback(async () => {
+  const { toast } = useToast();
+
+    const handleSave = useCallback(async () => {
     const valid = await form.trigger();
     if (!valid) return;
     try {
@@ -95,10 +99,10 @@ export default function StockAdjustmentsPage() {
       });
       setFormOpen(false);
       form.reset();
-    } catch (err) {
-      console.error('Failed to create adjustment:', err);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء التسوية.' });
     }
-  }, [form, user, adjustMutation, productsData]);
+  }, [form, user, adjustMutation, productsData, toast]);
 
   const productOptions = useMemo(() => (productsData?.data ?? []).map((p) => productOption(p)), [productsData]);
 

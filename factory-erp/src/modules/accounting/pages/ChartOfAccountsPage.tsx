@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '../../../stores/authStore';
+import { accountingService } from '../../../services/AccountingService';
 import {
   useChartOfAccounts,
   useCreateAccount,
@@ -81,6 +83,19 @@ export default function ChartOfAccountsPage() {
   const updateMutation = useUpdateAccount();
   const deleteMutation = useDeleteAccount();
   const seedMutation = useSeedDefaultChart();
+
+  // WI-3: wired-infrastructure pre-check — a default/asset-linked account
+  // cannot be deleted (server hard-blocks too); explain + disable instead.
+  const { data: deleteUsages } = useQuery({
+    queryKey: ['account-usages', deleteId],
+    queryFn: () => accountingService.findAccountUsages(deleteId!),
+    enabled: deleteId !== null,
+    staleTime: 30 * 1000,
+  });
+  const deleteRefs = useMemo(() => {
+    if (!deleteUsages) return [];
+    return [...deleteUsages.settings, ...deleteUsages.assets.map((t) => `الأصل ${t}`)];
+  }, [deleteUsages]);
 
   const form = useForm<AccountFormData>({
     resolver: zodResolver(accountFormSchema),
@@ -523,7 +538,14 @@ export default function ChartOfAccountsPage() {
         variant="destructive"
         onConfirm={handleDelete}
         isLoading={deleteMutation.isPending}
-      />
+        confirmDisabled={deleteRefs.length > 0}
+      >
+        {deleteRefs.length > 0 && (
+          <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+            لا يمكن حذف هذا الحساب لأنه مضبوط ضمن بنية الترحيل التلقائي ({deleteRefs.join('، ')}). غيّر الإعدادات أولاً.
+          </div>
+        )}
+      </ConfirmDialog>
 
       <DetailsDrawer
         open={!!detailsId}

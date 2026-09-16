@@ -320,4 +320,25 @@ describe('AccountingReportService — metadata-driven classification (non-standa
     const report = await accountingReportService.getBalanceSheet(D('2026-06-30'));
     expect(report.nonCurrentAssets.map((l) => l.accountCode)).toContain('M/C-7');
   });
+
+  it('General Ledger caps rows with a truncated flag on huge ranges (WI-5)', async () => {
+    for (let i = 0; i < 2001; i++) {
+      seedEntry([
+        { accountId: 'acc-cash', accountCode: 'CA-1', accountName: 'Cash', debit: 1, credit: 0 },
+      ]);
+    }
+    const { rows, truncated } = await accountingReportService.getGeneralLedger(D('2026-01-01'), D('2026-12-31'));
+    expect(truncated).toBe(true);
+    expect(rows).toHaveLength(2000);
+  });
+
+  it('General Ledger is not truncated for small ranges (WI-5)', async () => {
+    seedEntry([
+      { accountId: 'acc-cash', accountCode: 'CA-1', accountName: 'Cash', debit: 100, credit: 0 },
+      { accountId: 'acc-ap', accountCode: 'PAY', accountName: 'Payables', debit: 0, credit: 100 },
+    ]);
+    const { rows, truncated } = await accountingReportService.getGeneralLedger(D('2026-01-01'), D('2026-12-31'));
+    expect(truncated).toBe(false);
+    expect(rows).toHaveLength(2);
+  });
 });

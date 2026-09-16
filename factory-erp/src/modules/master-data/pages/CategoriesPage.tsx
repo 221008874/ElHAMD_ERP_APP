@@ -20,6 +20,8 @@ import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import type { Category } from '../../../types/firebase/categories';
 
+import { useToast } from '../../../components/feedback/toast/Toast';
+
 export default function CategoriesPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -75,6 +77,8 @@ export default function CategoriesPage() {
     setFormOpen(true);
   }, [form]);
 
+  const { toast } = useToast();
+
   const handleSave = useCallback(async () => {
     const valid = await form.trigger();
     if (!valid) return;
@@ -83,19 +87,33 @@ export default function CategoriesPage() {
     const userEmail = user?.email ?? '';
 
     if (editingId) {
-      await updateMutation.mutateAsync({ id: editingId, values: values as unknown as Record<string, unknown>, userId, userEmail });
+      try {
+        await updateMutation.mutateAsync({ id: editingId, values: values as unknown as Record<string, unknown>, userId, userEmail });
+      } catch (e) {
+        toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ الفئة.' });
+        return;
+      }
     } else {
-      await createMutation.mutateAsync({ values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
+      try {
+        await createMutation.mutateAsync({ values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
+      } catch (e) {
+        toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ الفئة.' });
+        return;
+      }
     }
     setFormOpen(false);
     setEditingId(null);
-  }, [form, editingId, user, createMutation, updateMutation]);
+  }, [form, editingId, user, createMutation, updateMutation, toast]);
 
   const handleDelete = useCallback(async () => {
     if (!deleteId) return;
-    await deleteMutation.mutateAsync({ id: deleteId, userId: user?.id ?? '', userEmail: user?.email ?? '' });
-    setDeleteId(null);
-  }, [deleteId, user, deleteMutation]);
+    try {
+      await deleteMutation.mutateAsync({ id: deleteId, userId: user?.id ?? '', userEmail: user?.email ?? '' });
+      setDeleteId(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حذف الفئة.' });
+    }
+  }, [deleteId, user, deleteMutation, toast]);
 
   const columns = useMemo<ColumnDef<Category>[]>(() => [
     { accessorKey: 'name', header: 'الاسم', enableSorting: true },

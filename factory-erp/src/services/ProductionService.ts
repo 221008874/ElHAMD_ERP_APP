@@ -751,20 +751,23 @@ export class ProductionService {
 
   async listBoms(params: ListParams & { search?: string } = {}): Promise<PaginatedResult<Bom>> {
     if (params.search?.trim()) {
-      const term = params.search.trim().toLowerCase();
-      const all = await this.boms.getAll();
-      const filtered = all.filter((b) => {
-        if (params.status && b.status !== params.status) return false;
-        const hay = `${b.name ?? ''} ${b.productId ?? ''}`.toLowerCase();
-        return hay.includes(term);
+      // WI-4 (Spark): prefix search on the server — no full-collection read.
+      // Case-sensitive by Firestore semantics; matches from the name start.
+      const term = params.search.trim();
+      const constraints: QueryConstraint[] = [
+        where('name', '>=', term),
+        where('name', '<=', term + '\uf8ff'),
+      ];
+      if (params.status) {
+        constraints.push(where('status', '==', params.status));
+      }
+      return this.boms.queryPaginated({
+        constraints,
+        orderByField: 'name',
+        orderDirection: 'asc',
+        limitCount: params.pageSize ?? 20,
+        cursor: params.cursor,
       });
-      filtered.sort((a, b) => {
-        const ta = (a.createdAt as unknown as { seconds: number })?.seconds ?? 0;
-        const tb = (b.createdAt as unknown as { seconds: number })?.seconds ?? 0;
-        return tb - ta;
-      });
-      const pageSize = params.pageSize ?? 20;
-      return { data: filtered.slice(0, pageSize), hasMore: filtered.length > pageSize };
     }
     const constraints: QueryConstraint[] = [];
     if (params.status) {
@@ -781,20 +784,22 @@ export class ProductionService {
 
   async listProductionOrders(params: ListParams & { search?: string } = {}): Promise<PaginatedResult<ProductionOrder>> {
     if (params.search?.trim()) {
-      const term = params.search.trim().toLowerCase();
-      const all = await this.productionOrders.getAll();
-      const filtered = all.filter((o) => {
-        if (params.status && o.status !== params.status) return false;
-        const hay = `${o.orderNumber ?? ''} ${o.productId ?? ''}`.toLowerCase();
-        return hay.includes(term);
+      // WI-4 (Spark): prefix search on the server — no full-collection read.
+      const term = params.search.trim();
+      const constraints: QueryConstraint[] = [
+        where('orderNumber', '>=', term),
+        where('orderNumber', '<=', term + '\uf8ff'),
+      ];
+      if (params.status) {
+        constraints.push(where('status', '==', params.status));
+      }
+      return this.productionOrders.queryPaginated({
+        constraints,
+        orderByField: 'orderNumber',
+        orderDirection: 'asc',
+        limitCount: params.pageSize ?? 20,
+        cursor: params.cursor,
       });
-      filtered.sort((a, b) => {
-        const ta = (a.createdAt as unknown as { seconds: number })?.seconds ?? 0;
-        const tb = (b.createdAt as unknown as { seconds: number })?.seconds ?? 0;
-        return tb - ta;
-      });
-      const pageSize = params.pageSize ?? 20;
-      return { data: filtered.slice(0, pageSize), hasMore: filtered.length > pageSize };
     }
     const constraints: QueryConstraint[] = [];
     if (params.status) {

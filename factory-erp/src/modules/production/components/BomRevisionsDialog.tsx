@@ -9,6 +9,7 @@ import {
   useSupersedeBomRevision,
 } from '../hooks/useProduction';
 import type { Bom } from '../../../types/firebase/boms';
+import { useToast } from '../../../components/feedback/toast/Toast';
 
 interface BomRevisionsDialogProps {
   bom: Bom | null;
@@ -24,6 +25,7 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
   const [reason, setReason] = useState('');
   const [approveId, setApproveId] = useState<string | null>(null);
   const [supersedeId, setSupersedeId] = useState<string | null>(null);
+  const { toast } = useToast();
 
   // Suggest the next minor version from the BOM's current version (1.0 → 1.1),
   // resetting whenever a different BOM is opened (render-time adjustment,
@@ -180,8 +182,13 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
         title="اعتماد المراجعة"
         description="هل أنت متأكد من اعتماد هذه المراجعة؟ ستكون معتمدة رسمياً."
         onConfirm={async () => {
-          if (approveId) await approveMutation.mutateAsync(approveId);
-          setApproveId(null);
+          if (!approveId) return;
+          try {
+            await approveMutation.mutateAsync(approveId);
+            setApproveId(null);
+          } catch (e) {
+            toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل اعتماد المراجعة.' });
+          }
         }}
         onOpenChange={(next) => {
           if (!next) setApproveId(null);
@@ -194,8 +201,13 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
         description="هل أنت متأكد من إلغاء هذه المراجعة؟"
         variant="destructive"
         onConfirm={async () => {
-          if (supersedeId) await supersedeMutation.mutateAsync(supersedeId);
-          setSupersedeId(null);
+          if (!supersedeId) return;
+          try {
+            await supersedeMutation.mutateAsync(supersedeId);
+            setSupersedeId(null);
+          } catch (e) {
+            toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إلغاء المراجعة.' });
+          }
         }}
         onOpenChange={(next) => {
           if (!next) setSupersedeId(null);

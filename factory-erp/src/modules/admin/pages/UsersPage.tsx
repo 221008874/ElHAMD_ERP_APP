@@ -18,6 +18,7 @@ import { SelectField, type SelectOption } from '../../../components/forms/Select
 import { auth } from '../../../lib/firebase';
 import type { User } from '../../../types/firebase/users';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
+import { useToast } from '../../../components/feedback/toast/Toast';
 
 export default function UsersPage() {
   const [search, setSearch] = useState('');
@@ -184,6 +185,8 @@ export default function UsersPage() {
     }
   }, [form, editingId, editingUid, editingRoleId, currentUser, updateMutation, queryClient]);
 
+  const { toast } = useToast();
+
   const handleToggleActive = useCallback(async () => {
     if (!toggleId) return;
     setIsTogglingActive(true);
@@ -197,17 +200,23 @@ export default function UsersPage() {
           userEmail: currentUser?.email ?? '',
         });
       }
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل تحديث حالة المستخدم.' });
     } finally {
       setToggleId(null);
       setIsTogglingActive(false);
     }
-  }, [toggleId, listData, updateMutation, currentUser]);
+  }, [toggleId, listData, updateMutation, currentUser, toast]);
 
   const handleDelete = useCallback(async () => {
     if (!deleteId) return;
-    await deleteMutation.mutateAsync({ id: deleteId, userId: currentUser?.id ?? '', userEmail: currentUser?.email ?? '' });
-    setDeleteId(null);
-  }, [deleteId, currentUser, deleteMutation]);
+    try {
+      await deleteMutation.mutateAsync({ id: deleteId, userId: currentUser?.id ?? '', userEmail: currentUser?.email ?? '' });
+      setDeleteId(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حذف المستخدم.' });
+    }
+  }, [deleteId, currentUser, deleteMutation, toast]);
 
   const mutationLoading = updateMutation.isPending;
 

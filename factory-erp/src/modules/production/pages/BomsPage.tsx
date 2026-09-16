@@ -12,6 +12,7 @@ import { useReactTable, getCoreRowModel, getSortedRowModel, createColumnHelper, 
 import type { Bom } from '../../../types/firebase/boms';
 import type { BomFormData } from '../../../schemas/bomSchema';
 import { productOption, warehouseOption } from '../../../lib/selectLabels';
+import { useToast } from '../../../components/feedback/toast/Toast';
 
 const columnHelper = createColumnHelper<Bom>();
 
@@ -19,6 +20,7 @@ export default function BomsPage() {
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('production:write');
   const fmtCurrency = useFormatCurrency();
+  const { toast } = useToast();
 
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -58,42 +60,54 @@ export default function BomsPage() {
     if (!user) return;
     const totalCost = data.items.reduce((s, i) => s + (i.unitCost * i.quantity), 0);
     const prodById = new Map((productsData?.data ?? []).map((p) => [p.id, p]));
-    await createMutation.mutateAsync({
-      data: {
-        productId: data.productId,
-        name: data.name,
-        version: data.version,
-        items: data.items.map((i) => ({
-          productId: i.productId,
-          productCode: i.productCode || prodById.get(i.productId)?.code || '',
-          productName: i.productName || prodById.get(i.productId)?.name || '',
-          quantity: i.quantity,
-          unit: i.unit,
-          unitCost: i.unitCost,
-          wastePercentage: i.wastePercentage,
-        })),
-        totalCost,
-        notes: data.notes,
-        plantId: data.plantId || undefined,
-        effectiveFrom: data.effectiveFrom ? new Date(data.effectiveFrom) : undefined,
-        effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : undefined,
-      },
-      userId: user.id,
-      userEmail: user.email,
-    });
-    setFormOpen(false);
+    try {
+      await createMutation.mutateAsync({
+        data: {
+          productId: data.productId,
+          name: data.name,
+          version: data.version,
+          items: data.items.map((i) => ({
+            productId: i.productId,
+            productCode: i.productCode || prodById.get(i.productId)?.code || '',
+            productName: i.productName || prodById.get(i.productId)?.name || '',
+            quantity: i.quantity,
+            unit: i.unit,
+            unitCost: i.unitCost,
+            wastePercentage: i.wastePercentage,
+          })),
+          totalCost,
+          notes: data.notes,
+          plantId: data.plantId || undefined,
+          effectiveFrom: data.effectiveFrom ? new Date(data.effectiveFrom) : undefined,
+          effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : undefined,
+        },
+        userId: user.id,
+        userEmail: user.email,
+      });
+      setFormOpen(false);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء قائمة المواد.' });
+    }
   };
 
   const handleActivate = async () => {
     if (!user || !activateId) return;
-    await activateMutation.mutateAsync({ id: activateId, userId: user.id, userEmail: user.email });
-    setActivateId(null);
+    try {
+      await activateMutation.mutateAsync({ id: activateId, userId: user.id, userEmail: user.email });
+      setActivateId(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل تفعيل قائمة المواد.' });
+    }
   };
 
   const handleArchive = async () => {
     if (!user || !archiveId) return;
-    await archiveMutation.mutateAsync({ id: archiveId, userId: user.id, userEmail: user.email });
-    setArchiveId(null);
+    try {
+      await archiveMutation.mutateAsync({ id: archiveId, userId: user.id, userEmail: user.email });
+      setArchiveId(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل أرشفة قائمة المواد.' });
+    }
   };
 
   const isMutationLoading = createMutation.isPending || activateMutation.isPending || archiveMutation.isPending;

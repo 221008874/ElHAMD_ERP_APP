@@ -48,6 +48,8 @@ const typeOptions = [
   { value: 'transfer_out', label: 'تحويل صادر' },
 ];
 
+import { useToast } from '../../../components/feedback/toast/Toast';
+
 export default function StockMovementsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const referenceIdFilter = searchParams.get('referenceId') ?? '';
@@ -91,26 +93,32 @@ export default function StockMovementsPage() {
     },
   });
 
-  const handleSave = useCallback(async () => {
+  const { toast } = useToast();
+
+    const handleSave = useCallback(async () => {
     const values = form.getValues();
-    await createMutation.mutateAsync({
-      data: {
-        productId: values.productId,
-        warehouseId: values.warehouseId,
-        movementType: values.movementType,
-        quantity: values.movementType === 'out' || values.movementType === 'transfer_out'
-          ? -Math.abs(values.quantity)
-          : Math.abs(values.quantity),
-        referenceType: values.referenceType,
-        referenceId: values.referenceId,
-        notes: values.notes,
-      },
-      userId: user?.id ?? '',
-      userEmail: user?.email ?? '',
-    });
-    setFormOpen(false);
-    form.reset();
-  }, [form, user, createMutation]);
+    try {
+      await createMutation.mutateAsync({
+        data: {
+          productId: values.productId,
+          warehouseId: values.warehouseId,
+          movementType: values.movementType,
+          quantity: values.movementType === 'out' || values.movementType === 'transfer_out'
+            ? -Math.abs(values.quantity)
+            : Math.abs(values.quantity),
+          referenceType: values.referenceType,
+          referenceId: values.referenceId,
+          notes: values.notes,
+        },
+        userId: user?.id ?? '',
+        userEmail: user?.email ?? '',
+      });
+      setFormOpen(false);
+      form.reset();
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل تسجيل الحركة.' });
+    }
+  }, [form, user, createMutation, toast]);
 
   const columns = useMemo<ColumnDef<StockMovement>[]>(() => {
     const typeLabels: Record<string, string> = { adjustment: 'تعديل', transfer_in: 'وارد تحويل', transfer_out: 'صادر تحويل', receipt: 'استلام', issue: 'صرف', initial: 'افتتاحي' };

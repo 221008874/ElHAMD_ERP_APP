@@ -137,7 +137,9 @@ export function GeneralLedgerTab({ canExport }: { canExport: boolean }) {
   const [from, setFrom] = useState(startOfYear);
   const [to, setTo] = useState(today);
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
-  const { data: gl, isLoading } = useGeneralLedger(from, to);
+  const { data: glData, isLoading } = useGeneralLedger(from, to);
+  const gl = useMemo(() => glData?.rows ?? [], [glData]);
+  const truncated = glData?.truncated ?? false;
   const { data: accounts } = useQuery({ queryKey: ['chart-of-accounts'], queryFn: async () => { const { accountingService } = await import('../../../services/AccountingService'); return accountingService.getChart(); } });
 
   const accountOptions = useMemo(
@@ -158,6 +160,11 @@ export function GeneralLedgerTab({ canExport }: { canExport: boolean }) {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h2 className="font-semibold">دفتر الأستاذ العام ({filtered.length} قيد)</h2>
         <div className="flex flex-wrap items-center gap-3">
+          {truncated && (
+            <span className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-700 dark:text-amber-400">
+              النطاق كبير — ضيّق الفترة لعرض وتصدير كل القيود
+            </span>
+          )}
           <SelectField
             value={selectedAccountId}
             onChange={(e) => setSelectedAccountId(e.target.value)}
@@ -166,7 +173,7 @@ export function GeneralLedgerTab({ canExport }: { canExport: boolean }) {
             className="w-64"
           />
           <DateRangePicker from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} />
-          <ExportCsvButton canExport={canExport} onExport={() => exportToCsv(
+          <ExportCsvButton canExport={canExport && !truncated} onExport={() => exportToCsv(
             filtered.map((r) => ({ accountCode: r.accountCode, accountName: r.accountName, entryNumber: r.entryNumber, entryDate: r.entryDate.toISOString().slice(0, 10), description: r.description, sourceModule: r.sourceModule, sourceDocumentType: r.sourceDocumentType, debit: r.debit, credit: r.credit, balance: r.balance })),
             [{ key: 'accountCode', label: 'رقم الحساب' }, { key: 'accountName', label: 'الحساب' }, { key: 'entryNumber', label: 'رقم القيد' }, { key: 'entryDate', label: 'التاريخ' }, { key: 'description', label: 'البيان' }, { key: 'sourceModule', label: 'المصدر' }, { key: 'sourceDocumentType', label: 'نوع المستند' }, { key: 'debit', label: 'مدين' }, { key: 'credit', label: 'دائن' }, { key: 'balance', label: 'الرصيد' }],
             'general-ledger',

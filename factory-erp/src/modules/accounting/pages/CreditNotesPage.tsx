@@ -12,11 +12,39 @@ import { supplierOption, customerOption } from '../../../lib/selectLabels';
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { usePostingGate } from '../../../hooks/usePostingGate';
+
+/** Row-level post button with WI-2 pre-checks (server posts with entryDate = now). */
+function PostCreditNoteButton({ note }: { note: { id: string; direction: 'ap' | 'ar'; taxAmount?: number } }) {
+  const postMutation = usePostCreditNote();
+  const { toast } = useToast();
+  const gate = usePostingGate(note.direction === 'ap' ? 'creditNoteAp' : 'creditNoteAr', {
+    entryDate: new Date(),
+    hasTax: (note.taxAmount ?? 0) > 0.005,
+  });
+  const handlePost = async () => {
+    try {
+      await postMutation.mutateAsync(note.id);
+      toast({ type: 'success', title: 'تم الترحيل', description: 'تم ترحيل الإشعار وإنشاء القيد.' });
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الترحيل' });
+    }
+  };
+  return (
+    <button
+      onClick={handlePost}
+      disabled={postMutation.isPending || gate.loading || gate.blocked}
+      title={gate.issues[0]?.message}
+      className="text-xs text-green-600 hover:underline disabled:pointer-events-none disabled:opacity-50"
+    >
+      ترحيل
+    </button>
+  );
+}
 
 export default function CreditNotesPage() {
   const { data: notes, isLoading } = useCreditNotes();
   const createMutation = useCreateCreditNote();
-  const postMutation = usePostCreditNote();
   const cancelMutation = useCancelCreditNote();
   const { data: suppliers } = useSuppliers();
   const { data: customers } = useCustomers();
@@ -55,15 +83,6 @@ export default function CreditNotesPage() {
       setCounterpartyId(''); setAmount(0); setTaxAmount(0); setReason(''); setNotesText('');
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الإنشاء' });
-    }
-  };
-
-  const handlePost = async (id: string) => {
-    try {
-      await postMutation.mutateAsync(id);
-      toast({ type: 'success', title: 'تم الترحيل', description: 'تم ترحيل الإشعار وإنشاء القيد.' });
-    } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الترحيل' });
     }
   };
 
@@ -121,7 +140,7 @@ export default function CreditNotesPage() {
                     <div className="flex gap-2">
                       {n.status === 'draft' && (
                         <>
-                          <button onClick={() => handlePost(n.id)} disabled={postMutation.isPending} className="text-xs text-green-600 hover:underline">ترحيل</button>
+                          <PostCreditNoteButton note={n} />
                           <button onClick={() => setCancelId(n.id)} className="text-xs text-red-600 hover:underline">إلغاء</button>
                         </>
                       )}

@@ -22,6 +22,8 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { nextCode } from '../../../lib/codeGenerator';
 import type { Warehouse } from '../../../types/firebase/warehouses';
 
+import { useToast } from '../../../components/feedback/toast/Toast';
+
 export default function WarehousesPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -106,6 +108,8 @@ export default function WarehousesPage() {
     setFormOpen(true);
   }, [form]);
 
+  const { toast } = useToast();
+
   const handleSave = useCallback(async () => {
     const valid = await form.trigger();
     if (!valid) return;
@@ -113,20 +117,28 @@ export default function WarehousesPage() {
     const userId = user?.id ?? '';
     const userEmail = user?.email ?? '';
     const payload = { ...values, allowNegativeStock: policyToPayload(values.negativeStockPolicy), isActive: true } as unknown as Record<string, unknown>;
-    if (editingId) {
-      await updateMutation.mutateAsync({ id: editingId, values: payload, userId, userEmail });
-    } else {
-      await createMutation.mutateAsync({ values: payload, userId, userEmail });
+    try {
+      if (editingId) {
+        await updateMutation.mutateAsync({ id: editingId, values: payload, userId, userEmail });
+      } else {
+        await createMutation.mutateAsync({ values: payload, userId, userEmail });
+      }
+      setFormOpen(false);
+      setEditingId(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ المخزن.' });
     }
-    setFormOpen(false);
-    setEditingId(null);
-  }, [form, editingId, user, createMutation, updateMutation]);
+  }, [form, editingId, user, createMutation, updateMutation, toast]);
 
   const handleDelete = useCallback(async () => {
     if (!deleteId) return;
-    await deleteMutation.mutateAsync({ id: deleteId, userId: user?.id ?? '', userEmail: user?.email ?? '' });
-    setDeleteId(null);
-  }, [deleteId, user, deleteMutation]);
+    try {
+      await deleteMutation.mutateAsync({ id: deleteId, userId: user?.id ?? '', userEmail: user?.email ?? '' });
+      setDeleteId(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حذف المخزن.' });
+    }
+  }, [deleteId, user, deleteMutation, toast]);
 
   const columns = useMemo<ColumnDef<Warehouse>[]>(() => [
     { accessorKey: 'code', header: 'الكود', enableSorting: true },

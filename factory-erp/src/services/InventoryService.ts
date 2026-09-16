@@ -56,16 +56,6 @@ export interface CycleCountDue {
   overdue: boolean;
 }
 
-function tsMillis(value: unknown): number {
-  if (value && typeof value === 'object') {
-    const o = value as { toMillis?: () => number; getTime?: () => number; seconds?: number };
-    if (typeof o.toMillis === 'function') return o.toMillis();
-    if (typeof o.getTime === 'function') return o.getTime();
-    if (typeof o.seconds === 'number') return o.seconds * 1000;
-  }
-  return 0;
-}
-
 export class InventoryService {
   readonly stockLevels: BaseService<StockLevel>;
   readonly stockMovements: BaseService<StockMovement>;
@@ -273,21 +263,24 @@ export class InventoryService {
     }
 
     if (filters.search?.trim()) {
-      const term = filters.search.trim().toLowerCase();
-      const all = await this.stockMovements.getAll();
-      const matched = all.filter((m) => {
-        if (filters.productId && m.productId !== filters.productId) return false;
-        if (filters.warehouseId && m.warehouseId !== filters.warehouseId) return false;
-        if (filters.movementType && m.movementType !== filters.movementType) return false;
-        if (filters.referenceId && m.referenceId !== filters.referenceId) return false;
-        if (filters.referenceType && m.referenceType !== filters.referenceType) return false;
-        const haystack = [m.referenceId, m.referenceType, m.productId, m.warehouseId, m.notes, m.createdBy]
-          .join(' ')
-          .toLowerCase();
-        return haystack.includes(term);
+      // WI-4 (Spark): prefix search on referenceId — no full-collection read.
+      // Other text matches (notes/product) are intentionally out of scope:
+      // substring search cannot be served by an index.
+      const term = filters.search.trim();
+      const searchConstraints: QueryConstraint[] = [
+        where('referenceId', '>=', term),
+        where('referenceId', '<=', term + '\uf8ff'),
+      ];
+      if (filters.movementType) {
+        searchConstraints.push(where('movementType', '==', filters.movementType));
+      }
+      return this.stockMovements.queryPaginated({
+        constraints: searchConstraints,
+        orderByField: 'referenceId',
+        orderDirection: 'asc',
+        limitCount: filters.pageSize ?? 20,
+        cursor: filters.cursor,
       });
-      matched.sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt));
-      return { data: matched.slice(0, filters.pageSize ?? 20), hasMore: false };
     }
 
     return this.stockMovements.queryPaginated({
@@ -522,20 +515,22 @@ export class InventoryService {
     }
 
     if (options?.search?.trim()) {
-      const term = options.search.trim().toLowerCase();
-      const all = await this.stockTransfers.getAll();
-      const matched = all.filter((t) => {
-        if (options?.status && t.status !== options.status) return false;
-        const itemsText = (t.items ?? [])
-          .map((i) => `${i.productName ?? ''} ${i.productId ?? ''}`)
-          .join(' ');
-        const haystack = [t.createdBy, t.notes, t.sourceWarehouseId, t.destinationWarehouseId, t.status, itemsText]
-          .join(' ')
-          .toLowerCase();
-        return haystack.includes(term);
+      // WI-4 (Spark): prefix search on notes — no full-collection read.
+      const term = options.search.trim();
+      const searchConstraints: QueryConstraint[] = [
+        where('notes', '>=', term),
+        where('notes', '<=', term + '\uf8ff'),
+      ];
+      if (options?.status) {
+        searchConstraints.push(where('status', '==', options.status));
+      }
+      return this.stockTransfers.queryPaginated({
+        constraints: searchConstraints,
+        orderByField: 'notes',
+        orderDirection: 'asc',
+        limitCount: options?.pageSize ?? 20,
+        cursor: options?.cursor,
       });
-      matched.sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt));
-      return { data: matched.slice(0, options?.pageSize ?? 20), hasMore: false };
     }
 
     return this.stockTransfers.queryPaginated({

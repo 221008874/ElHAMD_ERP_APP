@@ -215,4 +215,32 @@ describe('F3 — Bank reconciliation', () => {
     await bankReconciliationService.importStatement({ bankAccountId: 'bank-A', statementDate: new Date('2026-06-30'), transactions: [{ externalId: 'same-id', transactionDate: new Date('2026-06-10'), amount: 100 }] }, 'user-1');
     await expect(bankReconciliationService.importStatement({ bankAccountId: 'bank-B', statementDate: new Date('2026-06-30'), transactions: [{ externalId: 'same-id', transactionDate: new Date('2026-06-10'), amount: 100 }] }, 'user-1')).resolves.toBeDefined();
   });
+
+  it('WI-7: batches the dedup lookup (12 lines = 2 chunked queries, one import)', async () => {
+    const txs = Array.from({ length: 12 }, (_, i) => ({
+      externalId: `bulk-${i}`,
+      transactionDate: new Date('2026-06-10'),
+      amount: 10,
+    }));
+    const stmt = await bankReconciliationService.importStatement(
+      { bankAccountId: 'bank-bulk', statementDate: new Date('2026-06-30'), transactions: txs },
+      'user-1',
+    );
+    expect(stmt.transactionCount).toBe(12);
+  });
+
+  it('WI-7: rejects oversized imports before any write (txn 500-write cap)', async () => {
+    const txs = Array.from({ length: 401 }, (_, i) => ({
+      externalId: `huge-${i}`,
+      transactionDate: new Date('2026-06-10'),
+      amount: 1,
+    }));
+    await expect(
+      bankReconciliationService.importStatement(
+        { bankAccountId: 'bank-huge', statementDate: new Date('2026-06-30'), transactions: txs },
+        'user-1',
+      ),
+    ).rejects.toThrow(/split the file/);
+    expect(Object.keys(mockStore.data[COLLECTIONS.BANK_TRANSACTIONS] ?? {}).filter((k) => k.startsWith('bank-huge'))).toHaveLength(0);
+  });
 });

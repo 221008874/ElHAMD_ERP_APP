@@ -6,6 +6,7 @@ import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { useAuthStore } from '../../../stores/authStore';
 import type { MrpRun, MrpResult, MrpPlannedOrder } from '../../../types/firebase';
+import { useToast } from '../../../components/feedback/toast/Toast';
 
 export default function MrpDashboardPage() {
   const { hasPermission } = useAuthStore();
@@ -23,12 +24,14 @@ export default function MrpDashboardPage() {
   const approveMutation = useApprovePlannedOrder();
   const cancelMutation = useCancelPlannedOrder();
   const convertMutation = useConvertToRequisition();
+  const { toast } = useToast();
 
   const handleRunMrp = async () => {
     try {
       await runMrpMutation.mutateAsync();
+      toast({ type: 'success', title: 'اكتمل التشغيل', description: 'تم حساب خطة المتطلبات.' });
     } catch (err) {
-      console.error('MRP run failed:', err);
+      toast({ type: 'error', title: 'خطأ', description: err instanceof Error ? err.message : 'فشل تشغيل MRP.' });
     }
   };
 

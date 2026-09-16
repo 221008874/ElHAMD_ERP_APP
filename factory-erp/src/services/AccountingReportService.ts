@@ -3,6 +3,7 @@ import { accountingService, accountingSettingsService } from './AccountingServic
 import { invoiceService } from './InvoiceService';
 import { customerInvoiceService } from './CustomerInvoiceService';
 import { fxRateService } from './FxRateService';
+import { where, Timestamp } from 'firebase/firestore';
 import type { Account, AccountCategory } from '../types/firebase/accounts';
 import type {
   GeneralLedgerRow,
@@ -51,7 +52,10 @@ class AccountingReportService {
   }
 
   // ────────── General Ledger ──────────
-  async getGeneralLedger(from: Date, to: Date, costCenterId?: string): Promise<GeneralLedgerRow[]> {
+  /** Row cap keeps huge ranges from blowing the Vercel timeout / Spark quota. */
+  static readonly GL_ROW_LIMIT = 2000;
+
+  async getGeneralLedger(from: Date, to: Date, costCenterId?: string): Promise<{ rows: GeneralLedgerRow[]; truncated: boolean }> {
     const entries = await journalService.getPostedEntriesByDateRange(from, to);
     const accounts = await accountingService.getChart();
     const accountMap = new Map<string, Account>();
@@ -89,7 +93,8 @@ class AccountingReportService {
       row.balance = Math.round(next * 100) / 100;
       runningBalances.set(row.accountId, next);
     }
-    return rows;
+    const truncated = rows.length > AccountingReportService.GL_ROW_LIMIT;
+    return { rows: truncated ? rows.slice(0, AccountingReportService.GL_ROW_LIMIT) : rows, truncated };
   }
 
   // ────────── Trial Balance ──────────
@@ -194,8 +199,9 @@ class AccountingReportService {
 
   // ────────── Balance Sheet ──────────
   async getBalanceSheet(asOfDate: Date): Promise<BalanceSheetData> {
-    const allPosted = await journalService.getPostedEntries();
-    const entries = allPosted.filter((e) => e.entryDate.toDate() <= asOfDate);
+    // WI-5 (Spark): bound the read server-side — identical to the old
+    // getPostedEntries() + client-side <= asOfDate filter.
+    const entries = await journalService.getPostedEntriesByDateRange(new Date(0), asOfDate);
     const accounts = await accountingService.getChart();
 
     const debitMap = new Map<string, number>();
@@ -366,9 +372,22 @@ class AccountingReportService {
   }
 
   async getVatSummary(from: Date, to: Date): Promise<{ outputVat: number; inputVat: number; netVat: number; outputInvoices: number; inputInvoices: number }> {
+    // WI-5 (Spark): scope reads server-side (open-ish statuses + period
+    // start) instead of full-table scans; the <= to bound + status skips
+    // stay client-side exactly as before.
     const [allCustomerInvoices, allSupplierInvoices] = await Promise.all([
-      customerInvoiceService.query({ constraints: [] }),
-      invoiceService.query({ constraints: [] }),
+      customerInvoiceService.query({
+        constraints: [
+          where('status', 'in', ['posted', 'partially_paid', 'paid']),
+          where('invoiceDate', '>=', Timestamp.fromDate(from)),
+        ],
+      }),
+      invoiceService.query({
+        constraints: [
+          where('status', 'in', ['matched', 'posted', 'partially_paid', 'paid']),
+          where('invoiceDate', '>=', Timestamp.fromDate(from)),
+        ],
+      }),
     ]);
     const inRange = (d: unknown): boolean => {
       const date = (d as { toDate?: () => Date })?.toDate?.() ?? (d as Date);
@@ -399,9 +418,14 @@ class AccountingReportService {
   // ────────── FX Exposure (report-only; no revaluation postings) ──────────
   async getFxExposure(asOfDate: Date = new Date()): Promise<FxExposureRow[]> {
     const base = (await accountingSettingsService.getSettings())?.currency ?? 'SAR';
+    // WI-5 (Spark): read open-ish statuses only instead of full tables.
     const [customerInvoices, supplierInvoices] = await Promise.all([
-      customerInvoiceService.query({ constraints: [] }),
-      invoiceService.query({ constraints: [] }),
+      customerInvoiceService.query({
+        constraints: [where('status', 'in', ['posted', 'partially_paid', 'paid'])],
+      }),
+      invoiceService.query({
+        constraints: [where('status', 'in', ['matched', 'posted', 'partially_paid', 'paid'])],
+      }),
     ]);
     const rateCache = new Map<string, number | null>();
     const currentBasePerForeign = async (foreign: string): Promise<number | null> => {
@@ -460,7 +484,9 @@ class AccountingReportService {
     const accounts = await accountingService.getChart();
     const inventoryAccounts = accounts.filter((a) => a.allowPosting && a.isInventory === true);
 
-    const entries = await journalService.getPostedEntries();
+    // WI-5 (Spark): valuation is as-of-now — bound the read server-side.
+    // (Excludes pathological future-dated entries the old full scan kept.)
+    const entries = await journalService.getPostedEntriesByDateRange(new Date(0), new Date());
     const debitMap = new Map<string, number>();
     const creditMap = new Map<string, number>();
     for (const entry of entries) {
