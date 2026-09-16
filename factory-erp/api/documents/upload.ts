@@ -10,7 +10,10 @@ interface UploadBody {
   referenceId: string;
 }
 
-const MAX_FILE_SIZE_MB = 10;
+// Vercel Hobby caps request bodies at ~4.5 MB. Base64 inflates payloads by
+// ~37%, so a 3 MB file arrives as ~4.1 MB — just under the platform ceiling.
+// (On Pro, raise this back toward 10.)
+const MAX_FILE_SIZE_MB = 3;
 const MAX_BASE64_LENGTH = MAX_FILE_SIZE_MB * 1024 * 1024 * 1.37;
 
 const ALLOWED_MIME_TYPES = new Set([
@@ -23,8 +26,8 @@ const ALLOWED_MIME_TYPES = new Set([
 ]);
 
 const SAFE_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
-const SAFE_MODULE_REGEX = /^[a-z_]{1,50}$/;
-const SAFE_REF_TYPE_REGEX = /^[a-z_]{1,50}$/;
+const SAFE_MODULE_REGEX = /^[a-z_-]{1,50}$/;
+const SAFE_REF_TYPE_REGEX = /^[a-z_-]{1,50}$/;
 
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -124,7 +127,13 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   });
 
   if (!githubResponse.ok) {
-    respond(res, 502, { error: 'File upload failed' });
+    // Pass through the upstream status + request id so rate-limit (403/429)
+    // vs auth (401) vs repo problems (404/422) are distinguishable in logs.
+    console.error('GitHub upload failed', {
+      status: githubResponse.status,
+      requestId: githubResponse.headers.get('x-github-request-id'),
+    });
+    respond(res, 502, { error: 'File upload failed', upstreamStatus: githubResponse.status });
     return;
   }
 

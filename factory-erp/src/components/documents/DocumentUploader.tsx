@@ -10,7 +10,8 @@ const ALLOWED_TYPES = [
 ];
 
 const ALLOWED_EXTENSIONS = '.pdf,.docx,.xlsx,.png,.jpg,.jpeg';
-const MAX_SIZE = 10 * 1024 * 1024;
+// Must stay under the server cap (api/documents/upload.ts, 3 MB on Vercel Hobby).
+const MAX_SIZE = 3 * 1024 * 1024;
 
 interface DocumentUploaderProps {
   onUpload: (file: File) => Promise<void>;
@@ -28,7 +29,7 @@ export function DocumentUploader({ onUpload, isLoading, error }: DocumentUploade
       return `نوع الملف غير مدعوم. المسموح: ${ALLOWED_EXTENSIONS}`;
     }
     if (file.size > MAX_SIZE) {
-      return `الملف كبير جداً. الحد الأقصى 10 ميجابايت.`;
+      return `الملف كبير جداً. الحد الأقصى 3 ميجابايت.`;
     }
     return null;
   }, []);

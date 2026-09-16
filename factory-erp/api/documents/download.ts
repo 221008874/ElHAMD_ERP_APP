@@ -70,7 +70,11 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   });
 
   if (!response.ok) {
-    respond(res, 502, { error: 'Failed to fetch document' });
+    console.error('GitHub download failed', {
+      status: response.status,
+      requestId: response.headers.get('x-github-request-id'),
+    });
+    respond(res, 502, { error: 'Failed to fetch document', upstreamStatus: response.status });
     return;
   }
 

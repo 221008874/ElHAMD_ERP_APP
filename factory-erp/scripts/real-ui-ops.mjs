@@ -32,6 +32,21 @@ let TAG = 'UT' + (Date.now() % 10000).toString().padStart(4, '0');
 const argModules = (process.argv.find((a) => a.startsWith('--modules=')) || '').split('=')[1] || '';
 const tagArg = (process.argv.find((a) => a.startsWith('--tag=')) || '').split('=')[1];
 if (tagArg) TAG = tagArg;
+const argRole = (process.argv.find((a) => a.startsWith('--role=')) || '').split('=')[1] || '';
+
+// Stable per-environment namespace for run-scoped fixtures (the run-scoped
+// cost center is idempotent by name, so it must not rotate with TAG). Override
+// per environment with ERP_SERVER_ID; sanitized to [A-Za-z0-9].
+const SERVER_ID = String(process.env.ERP_SERVER_ID || 'DEV').replace(/[^A-Za-z0-9]/g, '');
+
+// UX-sweep execution policy (locked): default per-op timeout 90s, heartbeat
+// every 30s, known long-running ops (MRP) may pass timeoutMs: 120000.
+// Every wait loop in this file is deadline-bounded; the per-op race below
+// is the backstop so no single op can stall a sweep.
+const OP_TIMEOUT_DEFAULT_MS = 90000;
+const OP_HEARTBEAT_MS = 30000;
+// Role execution priority for --modules=ux.
+const UX_ROLE_ORDER = ['purchasing', 'warehouse', 'production', 'sales', 'quality', 'maintenance', 'finance'];
 
 const results = [];
 const print = (s) =>
@@ -53,6 +68,12 @@ globalThis.fetch = async (url, init) => {
   if (typeof url === 'string' && url.includes('firestore.googleapis.com')) {
     const ms = Date.now() - t0;
     if (!res.ok) {
+      // Per-op failing-request capture for root-cause classification.
+      // res.clone() keeps the caller's body readable.
+      try {
+        const body = (await res.clone().text()).slice(0, 300).replace(/\s+/g, ' ');
+        netFail = `${init?.method || 'GET'} ${String(url).split('databases/(default)/')[1]} HTTP ${res.status} :: ${body}`;
+      } catch { /* ignore */ }
       const line = JSON.stringify({ module: '_net', op: 'rest-error', status: 'FAIL', detail: `HTTP ${res.status} ${String(url).split('databases/(default)/')[1]} ${ms}ms` });
       try { fs.appendFileSync(RESULTS_FILE, line + '\n'); } catch { /* ignore */ }
       console.log(`[REST-ERROR] HTTP ${res.status} ${String(url).split('databases/(default)/')[1]}`);
@@ -69,6 +90,7 @@ globalThis.fetch = async (url, init) => {
 let page;
 let pageErrors = '';
 let apiLog = '';
+let netFail = '';
 
 // ---- Second-actor (approver) support --------------------------------------
 // The backend rejects self-approval (createdBy/orderedBy == actor) on stock
@@ -197,6 +219,50 @@ async function firestoreNewest(collectionId) {
   const arr = await res.json();
   const doc = (Array.isArray(arr) ? arr : []).find((r) => r.document)?.document;
   if (!doc) return null;
+  return flatDoc(doc);
+}
+
+function toFirestoreFields(obj) {
+  const fields = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v === null || v === undefined) continue;
+    if (typeof v === 'string') fields[k] = { stringValue: v };
+    else if (typeof v === 'number') fields[k] = Number.isInteger(v) ? { integerValue: v.toString() } : { doubleValue: v };
+    else if (typeof v === 'boolean') fields[k] = { booleanValue: v };
+    else if (v instanceof Date) fields[k] = { timestampValue: v.toISOString() };
+    else if (Array.isArray(v)) fields[k] = { arrayValue: { values: v.map(toFirestoreValue) } };
+    else if (typeof v === 'object') fields[k] = { mapValue: { fields: toFirestoreFields(v) } };
+  }
+  return fields;
+}
+
+function toFirestoreValue(v) {
+  if (v === null || v === undefined) return { nullValue: null };
+  if (typeof v === 'string') return { stringValue: v };
+  if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: v.toString() } : { doubleValue: v };
+  if (typeof v === 'boolean') return { booleanValue: v };
+  if (v instanceof Date) return { timestampValue: v.toISOString() };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(toFirestoreValue) } };
+  if (typeof v === 'object') return { mapValue: { fields: toFirestoreFields(v) } };
+  return { nullValue: null };
+}
+
+async function firestoreCreateDoc(collectionId, data) {
+  const sa = JSON.parse(fs.readFileSync(path.join(__dirname, 'service-account.json'), 'utf8'));
+  const token = await firestoreToken();
+  const res = await fetch(
+    `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents/${collectionId}`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: toFirestoreFields(data) }),
+    }
+  );
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    throw new Error(`firestoreCreateDoc failed: ${res.status} ${body}`);
+  }
+  const doc = await res.json();
   return flatDoc(doc);
 }
 
@@ -408,20 +474,123 @@ async function listFiscalPeriods() {
   return out;
 }
 
-async function op(module, name, fn) {
+// Root-cause buckets (locked): selector-missing, permission-denied,
+// validation-reject, guard-block, backend-4xx, backend-5xx, timeout,
+// data-missing, auth-lost, unexpected.
+function classifyRootCause(c) {
+  const err = String(c.error?.message || c.error || '');
+  const hay = [c.toast || '', c.dialog || '', c.pageErrors || '', err].join('\n');
+  const onLogin = /\/auth\/login\/?$/.test(c.screen || '');
+  if (c.authLost || (onLogin && /sign|auth|session|login/i.test(hay))) return 'auth-lost';
+  if (/OP_TIMEOUT after/.test(err)) return 'timeout';
+  const m5 = /HTTP (5\d\d)/.exec(c.netFail || '');
+  if (m5) return 'backend-5xx';
+  const m4 = /HTTP (4\d\d)/.exec(c.netFail || '');
+  if (m4) {
+    if (/permission|denied|forbidden|PERMISSION_DENIED|insufficient/i.test((c.netFail || '') + '\n' + hay)) return 'permission-denied';
+    return 'backend-4xx';
+  }
+  if (/PERMISSION_DENIED|Missing or insufficient permissions|self-approv|cannot approve your own|no .* permission/i.test(hay)) return 'permission-denied';
+  if (/cannot |blocked|guard|tolerance|closed period|credit limit|already |NCR|quarantin|fully put away|exceeds remaining|capacity exceeded/i.test(hay)) return 'guard-block';
+  if (/dialog (not closed|still open)|validation|required|invalid|must be|ERRORS:/i.test(hay)) return 'validation-reject';
+  if (/not created server-side|vanished|row missing|not offered|doc missing|missing server-side/i.test(hay)) return 'data-missing';
+  if (/Timeout \d+ms|waiting for|locator|not picked|absent|no .* found/i.test(hay)) return 'selector-missing';
+  return 'unexpected';
+}
+
+function currentScreen() {
+  try { return new URL(page.url()).pathname; } catch { return ''; }
+}
+
+async function shoot(name) {
+  const p = path.join(SHOTS, `${name}.png`);
+  try { await page.screenshot({ path: p, fullPage: true }); return p; } catch { return ''; }
+}
+
+// Deep failure bundle: screenshot + console/page errors + failing network
+// request + toast + dialog text + auth state. Never throws.
+async function captureDiagnostics() {
+  const out = { toast: '', dialog: '', pageErrors: pageErrors || '', netFail: netFail || '', authLost: false };
+  try { out.toast = await toastText(); } catch { /* ignore */ }
+  try { out.dialog = (await openDialogText()) || ''; } catch { /* ignore */ }
+  try { out.authLost = /\/auth\/login\/?$/.test(currentScreen()); } catch { /* ignore */ }
+  return out;
+}
+
+// Safe recovery before the single retry: dismiss dialogs, re-establish the
+// screen; only re-runs sign-in when auth was actually lost (ensureSignedIn
+// can otherwise block on manual sign-in).
+async function recover(authLost) {
+  try { await page.keyboard.press('Escape'); } catch {}
+  if (authLost) {
+    try { await ensureSignedIn(); } catch { /* record, don't hang */ }
+  } else {
+    try { await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {}); } catch {}
+    await sleep(1200);
+  }
+  await sleep(400);
+}
+
+async function op(module, name, fn, opts = {}) {
+  const timeoutMs = opts.timeoutMs || OP_TIMEOUT_DEFAULT_MS;
+  const role = opts.role || argRole || '';
+  const screen0 = currentScreen();
   pageErrors = ''; // per-op isolation: errors belong to this op only
   apiLog = '';
-  const s = { module, op: name, status: 'RUNNING', detail: '' };
-  try {
-    const d = await fn();
-    s.status = d?.status || 'PASS';
-    s.detail = d?.detail || '';
-  } catch (e) {
+  netFail = '';
+  const s = { ts: new Date().toISOString(), tag: TAG, role, screen: screen0, module, op: name, status: 'RUNNING', detail: '', rootCause: '', screenshot: '', retry: false };
+  const t0 = Date.now();
+  const beat = setInterval(() => {
+    console.log(`[HEARTBEAT] ${module}.${name} ${Math.round((Date.now() - t0) / 1000)}s`);
+  }, OP_HEARTBEAT_MS);
+  const runOnce = () => Promise.race([
+    fn(),
+    new Promise((_, rej) => setTimeout(() => rej(new Error(`OP_TIMEOUT after ${timeoutMs}ms`)), timeoutMs)),
+  ]);
+  const settle = (d) => { s.status = d?.status || 'PASS'; s.detail = d?.detail || ''; };
+  const failWith = async (e, retried) => {
+    const diag = await captureDiagnostics().catch(() => ({ toast: '', dialog: '', pageErrors, netFail, authLost: false }));
+    s.rootCause = classifyRootCause({ error: e, ...diag });
+    s.screenshot = await shoot(`${module}__${name}${retried ? '__retry' : ''}`);
     s.status = 'FAIL';
     s.detail = String(e?.message || e).slice(0, 400);
+    const suffix = (diag.pageErrors ? ' | PAGEERRORS: ' + String(diag.pageErrors).slice(-600) : '') +
+      (apiLog ? ' | API: ' + apiLog.slice(-600) : '') +
+      (diag.netFail ? ' | NET: ' + String(diag.netFail).slice(-400) : '') +
+      (diag.toast ? ' | TOAST: ' + String(diag.toast).slice(-200) : '') +
+      ` | ROOTCAUSE: ${s.rootCause}`;
+    s.detail = (s.detail + suffix).slice(0, 1400);
+    return s.rootCause;
+  };
+  try {
+    await settle(await runOnce());
+    if (s.status !== 'PASS' && s.status !== 'SKIP') {
+      // Single retry after safe recovery, then continue regardless.
+      await recover(false);
+      s.retry = true;
+      try {
+        await settle(await runOnce());
+        if (s.status !== 'PASS' && s.status !== 'SKIP') {
+          await failWith(new Error('retry: ' + s.detail), true);
+        } else if (s.status === 'PASS') {
+          s.rootCause = 'recovered';
+        }
+      } catch (e2) { await failWith(e2, true); }
+    }
+  } catch (e) {
+    const rc = await failWith(e, false);
+    await recover(rc === 'auth-lost');
+    s.retry = true;
     try {
-      await page.screenshot({ path: path.join(SHOTS, `${module}__${name}.png`), fullPage: true });
-    } catch {}
+      await settle(await runOnce());
+      if (s.status !== 'PASS' && s.status !== 'SKIP') {
+        await failWith(new Error('retry: ' + s.detail), true);
+      } else if (s.status === 'PASS') {
+        s.rootCause = rc + '/recovered';
+      }
+    } catch (e2) { await failWith(e2, true); }
+  } finally {
+    clearInterval(beat);
   }
   // Surface page/console errors even on PASS ops so hidden runtime
   // problems (e.g. missing Firestore composite indexes, render crashes)
@@ -431,12 +600,13 @@ async function op(module, name, fn) {
   );
   const suffix = (pageErrors ? ' | PAGEERRORS: ' + pageErrors.slice(-600) : '') +
     (apiLog ? ' | API: ' + apiLog.slice(-600) : '');
-  if (pageErrors && hard) {
+  if (s.status === 'PASS' && pageErrors && hard) {
     s.status = 'WARN';
     s.detail = (s.detail || '') + suffix;
-  } else {
+  } else if (s.status === 'PASS' && suffix) {
     s.detail = (s.detail || '') + suffix;
   }
+  s.screen = currentScreen() || screen0;
   log(s);
   if (page) {
     try {
@@ -446,6 +616,18 @@ async function op(module, name, fn) {
   }
   await sleep(400);
   return s;
+}
+
+// Negative-guard op: perform an intentionally blocked action; PASS iff the
+// expected guard fires (recorded with the guard text). Expected negatives
+// count as PASS, never as FAIL.
+async function opExpected(module, name, expectRe, actionFn, opts = {}) {
+  return op(module, name, async () => {
+    const observed = String(await actionFn() || '');
+    return expectRe.test(observed)
+      ? status('PASS', 'expected guard held: ' + observed.slice(0, 200))
+      : status('FAIL', 'guard missing, observed: ' + observed.slice(0, 200));
+  }, opts);
 }
 
 const status = (st, detail) => ({ status: st, detail: detail || '' });
@@ -4226,10 +4408,645 @@ async function m_negative() {
   return status('PASS');
 }
 
+// ===========================================================================
+// m_ux — Role-based UX sweeps.
+// Exercises the cost-center flow (buy → receive → invoice → post), guided
+// Put Away, the GR NCR badge, the Work Order Scan buttons, and the accounting
+// reports, with UI + Firestore double verification. Cost-center JEs are
+// validated on the journal LINES (dimensions.costCenterId) via raw REST —
+// flatDoc would discard those mapValue fields. Roles share the run's cost
+// center + handoff state, mirroring flow module conventions.
+// ---------------------------------------------------------------------------
+const UX_ROLES = ['purchasing', 'warehouse', 'production', 'sales', 'quality', 'maintenance', 'finance'];
+
+// Poll firestoreDocByField until the doc exists AND the target field is set.
+async function uxPollField(collectionId, field, value, targetField = 'id', timeout = 15000) {
+  const deadline = Date.now() + timeout;
+  let doc = null;
+  while (Date.now() < deadline) {
+    doc = await firestoreDocByField(collectionId, field, value).catch(() => null);
+    if (doc && doc.id && (!targetField || doc[targetField])) break;
+    await sleep(500);
+  }
+  return doc;
+}
+
+// Raw REST read of one document by id (keeps mapValue/array fields intact).
+async function uxRawById(coll, id) {
+  const sa = JSON.parse(fs.readFileSync(path.join(__dirname, 'service-account.json'), 'utf8'));
+  const token = await firestoreToken();
+  const res = await fetch(
+    `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents/${coll}/${id}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  if (res.status !== 200) return null;
+  const doc = await res.json();
+  return doc && doc.fields ? { id: doc.name.split('/').pop(), fields: doc.fields } : doc;
+}
+
+// Decode a Firestore Value into a flat JS value (scalars + nested maps).
+function uxDecodeValue(v) {
+  if (!v) return null;
+  for (const k of ['stringValue', 'integerValue', 'doubleValue', 'booleanValue']) {
+    if (v[k] !== undefined) return v[k];
+  }
+  if (v.arrayValue) return (v.arrayValue.values || []).map(uxDecodeValue);
+  if (v.mapValue && v.mapValue.fields) {
+    const out = {};
+    for (const [k2, v2] of Object.entries(v.mapValue.fields)) out[k2] = uxDecodeValue(v2);
+    return out;
+  }
+  return null;
+}
+
+// All costCenterId dimension values across the most recent journal entries
+// for a source document. The dimension lives on each LINE, not on the JE doc.
+async function uxJeLineCostCenters(sourceDocumentId, sourceDocumentType) {
+  const sa = JSON.parse(fs.readFileSync(path.join(__dirname, 'service-account.json'), 'utf8'));
+  const token = await firestoreToken();
+  const res = await fetch(
+    `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)/documents:runQuery`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'journal_entries' }],
+          where: {
+            compositeFilter: {
+              op: 'AND',
+              filters: [
+                { fieldFilter: { field: { fieldPath: 'sourceDocumentId' }, op: 'EQUAL', value: { stringValue: sourceDocumentId } } },
+                { fieldFilter: { field: { fieldPath: 'sourceDocumentType' }, op: 'EQUAL', value: { stringValue: sourceDocumentType } } },
+              ],
+            },
+          },
+          orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'DESCENDING' }],
+          limit: 5,
+        },
+      }),
+    },
+  );
+  const body = await res.json();
+  const docs = (Array.isArray(body) ? body : []).filter((r) => r.document).map((r) => r.document);
+  const ccs = new Set();
+  for (const doc of docs) {
+    const lines = uxDecodeValue(doc.fields ? doc.fields.lines : null) || [];
+    for (const l of lines) {
+      const cc = l && l.dimensions ? String(l.dimensions.costCenterId ?? '') : '';
+      if (cc) ccs.add(cc);
+    }
+  }
+  return ccs;
+}
+
+// Poll the journal-line cost centers until the expected one shows up.
+async function uxPollJeLineCcs(sourceDocumentId, sourceDocumentType, expectedCc, timeout = 20000) {
+  const deadline = Date.now() + timeout;
+  let ccs = new Set();
+  while (Date.now() < deadline) {
+    ccs = await uxJeLineCostCenters(sourceDocumentId, sourceDocumentType).catch(() => new Set());
+    if (ccs.has(expectedCc)) break;
+    await sleep(800);
+  }
+  return ccs;
+}
+
+// The UX sweep depends on master fixtures (supplier/product/customer/warehouse).
+// When run without --modules=master, scaffold them first. Idempotent.
+async function uxEnsureRunScaffold() {
+  if (!supN) await m_master(page);
+}
+
+async function m_ux() {
+  await uxEnsureRunScaffold();
+  await clickIfExists('جاري المعالجة').catch(() => null);
+
+  // Shared run-scoped state (set by downstream ops, reused across roles).
+  let uxCcId = '';
+  const uxCcName = `${SERVER_ID}-UXCC`;
+  const uxCcCode = `${SERVER_ID}UXC`;
+  const uxPoTag = `${TAG}-UXPO`;
+  let uxPoId = '';
+  let uxPoNumber = '';
+  let uxPoQty = '1';
+  let uxGrId = '';
+  let uxGrNumber = '';
+  let uxSiId = '';
+  let uxSiServerNo = '';
+  let uxSiJeNumber = '';
+  let uxPrOrderNumber = '';
+
+  // -------------------------------------------------------------------------
+  // SETUP — run-scoped cost center (idempotent per name).
+  // -------------------------------------------------------------------------
+  const uxSetupCostCenter = async () => {
+    const existing = await firestoreDocByField('cost_centers', 'name', uxCcName).catch(() => null);
+    if (existing && existing.id) { uxCcId = existing.id; return status('PASS', `reused ${uxCcId.slice(0, 8)}`); }
+    await goto('/accounting/masters');
+    await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+    await sleep(1000);
+    const tab = page.getByRole('button', { name: 'مراكز التكلفة', exact: true });
+    const tabCount = await tab.count().catch(() => 0);
+    if (tabCount === 0) {
+      const allBtns = await page.getByRole('button').all();
+      const btnTexts = [];
+      for (const b of allBtns.slice(0, 20)) {
+        const t = await b.textContent().catch(() => '');
+        if (t) btnTexts.push(t.trim());
+      }
+      return status('FAIL', `Tab not found. Available buttons: ${btnTexts.join(', ')}`);
+    }
+    await tab.first().click();
+    await sleep(1000);
+    await page.locator('table').filter({ hasText: 'الكود' }).filter({ hasText: 'الحالة' }).first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+    await sleep(500);
+    if (!(await clickIfExists('إضافة'))) return status('FAIL', 'إضافة button missing (permission?)');
+    const d = await dialogOpen('إضافة مركز تكلفة');
+    if (!(await fillField(d, 'الكود *', uxCcCode))) return status('FAIL', 'code not filled');
+    if (!(await fillField(d, 'الاسم *', uxCcName))) return status('FAIL', 'name not filled');
+    await fillField(d, 'الوصف', 'UX sweep cost center');
+    await dialogButton('حفظ');
+    await sleep(1500);
+    const saveToast = await toastText();
+    if (saveToast && /خطأ|Error|فشل|مكرر|موجود/.test(saveToast)) return status('FAIL', `save toast: ${saveToast}`);
+    if (!(await waitForClosed('role=dialog', 10000).catch(() => false))) return status('FAIL', 'dialog stuck');
+    const cc = await uxPollField('cost_centers', 'name', uxCcName, 'id', 15000);
+    uxCcId = cc?.id ?? '';
+    return uxCcId ? status('PASS', `cc=${uxCcId.slice(0, 8)}`) : status('FAIL', 'cost center not created');
+  };
+
+  // -------------------------------------------------------------------------
+  // PURCHASING — PO created WITH cost center; approved, sent, received (GR
+  // inherits the PO cost center), posted, then a supplier invoice linked to the
+  // GR inherits it too, and posting writes COST-CENTERED journal lines.
+  // -------------------------------------------------------------------------
+  const uxPurchasing = async () => {
+    await op('ux', 'purchasing.po.createCostCenter', async () => {
+      const search = page.locator('input[placeholder="بحث..."]').first();
+      if (await search.count()) { await search.fill(''); await sleep(300); }
+      await goto('/procurement/purchase-orders');
+      if (!(await clickIfExists('أمر شراء جديد'))) return status('SKIP', 'no create permission');
+      const d = await dialogOpen('أمر شراء جديد');
+      if (!(await pickSelect(d, 'المورد', supN))) return status('FAIL', 'supplier not picked');
+      if (!(await pickSelect(d, 'Cost Center', uxCcCode))) return status('FAIL', 'cost center not picked');
+      await clickIfExists('+ إضافة عنصر', { root: d });
+      await sleep(500);
+      if (!(await pickSelect(d, 'المنتج', prodN))) return status('FAIL', 'product not picked');
+      await fillField(d, 'الكمية', uxPoQty);
+      await pickSelect(d, 'الوحدة', 'قطعة').catch(() => {});
+      await fillField(d, 'سعر الوحدة', '5');
+      // Tag the PO so the Firestore verification below can find it (notes live
+      // inside the collapsed "More details" disclosure — expand first).
+      await clickIfExists('More details', { root: d });
+      if (!(await fillField(d, 'ملاحظات', uxPoTag))) return status('FAIL', 'notes tag not filled');
+      await dialogButton('حفظ');
+      if (!(await waitForClosed('role=dialog', 15000).catch(() => false))) return status('FAIL', 'dialog stuck');
+      const po = await uxPollField('purchase_orders', 'notes', uxPoTag, 'poNumber', 20000);
+      if (!po?.id) return status('FAIL', 'PO not persisted (notes tag?)');
+      if (po.costCenterId !== uxCcId) return status('FAIL', `PO lost cost center (${String(po.costCenterId).slice(0, 8)} vs ${uxCcId.slice(0, 8)})`);
+      uxPoId = po.id;
+      uxPoNumber = po.poNumber || '';
+      if (!uxPoNumber) return status('FAIL', 'PO poNumber missing');
+      return (await waitForRowByName(uxPoNumber)) ? status('PASS', `po=${uxPoNumber} cc`) : status('FAIL', 'PO row not visible');
+    });
+
+    await op('ux', 'purchasing.po.approve', async () => {
+      // Self-approval is rejected backend-side; run in the approver context.
+      return await asApprover(async () => {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          await goto('/procurement/purchase-orders');
+          const row = await waitForRowByName(uxPoNumber || prodN || TAG);
+          if (!(await row.count())) return status('FAIL', 'PO not found');
+          if (await waitForRowAction(row, 'موافقة')) break;
+          const kebabs = await row.locator(KEBAB).count().catch(() => 0);
+          const txt = ((await row.textContent().catch(() => '')) || '').replace(/\s+/g, ' ').slice(0, 200);
+          if (attempt === 0) { await sleep(1500); continue; }
+          return status('SKIP', `approve absent (kebabs=${kebabs} row: ${txt.slice(0, 120)})`);
+        }
+        const row = await waitForRowByName(uxPoNumber || prodN || TAG);
+        if (!(await row.count())) return status('FAIL', 'PO not found');
+        // NOTE: waitForRowAction above already clicked موافقة (it clicks on
+        // match) and opened the confirm dialog — do NOT click again; the modal
+        // overlay would hang a second click until timeout.
+        await sleep(300);
+        await dialogButton('تأكيد');
+        const closed = await waitForClosed('role=dialog', 12000).catch(() => false);
+        if (!closed) return status('FAIL', 'approve dialog not closed');
+        await goto('/procurement/purchase-orders');
+        await sleep(1500);
+        const row2 = await waitForRowByName(uxPoNumber || prodN || TAG);
+        if (!(await row2.count())) return status('FAIL', 'PO lost after approve');
+        if (await rowActionPresent(row2, 'إرسال')) return status('PASS', 'approved (send offered)');
+        return status('FAIL', 'still draft after approve');
+      });
+    });
+
+    await op('ux', 'purchasing.po.send', async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await goto('/procurement/purchase-orders');
+        await sleep(1200);
+        const row = await waitForRowByName(uxPoNumber || prodN || TAG);
+        if (!(await row.count())) return status('FAIL', 'PO not found');
+        if (await waitForRowAction(row, 'إرسال')) break;
+        if (attempt === 0) { await sleep(1500); continue; }
+        return status('SKIP', 'send absent');
+      }
+      const row = await waitForRowByName(uxPoNumber || prodN || TAG);
+      if (!(await row.count())) return status('FAIL', 'PO not found');
+      // NOTE: waitForRowAction above already clicked إرسال (it clicks on
+      // match) and opened the confirm dialog — do NOT click again.
+      await sleep(300);
+      await dialogButton('تأكيد');
+      await sleep(1200);
+      const t = await toastText();
+      if (/Cannot approve your own|Only approved purchase orders|لا يمكن/.test(t)) return status('BLOCKED', `business rule: ${t.slice(0, 90)}`);
+      const sent = await uxPollField('purchase_orders', 'id', uxPoId, 'status', 15000);
+      return sent && sent.status === 'sent' ? status('PASS') : status('FAIL', `PO status=${sent?.status ?? 'missing'}`);
+    });
+
+    await op('ux', 'purchasing.po.receive', async () => {
+      await goto('/procurement/purchase-orders');
+      await sleep(1200);
+      const row = await waitForRowByName(uxPoNumber || prodN || TAG);
+      if (!(await row.count())) return status('FAIL', 'PO not found');
+      if (!(await waitForRowAction(row, 'إنشاء استلام'))) return status('SKIP', 'receive absent');
+      // NOTE: waitForRowAction already clicked إنشاء استلام (it clicks on
+      // match) — the GR dialog is opening; just wait for it.
+      await dialogOpen('استلام جديد');
+      const d = dlg();
+      // The inherited-Cost-Center value displays only after the option query
+      // resolves (the badge itself is props-rendered at mount, so it is NOT
+      // a sufficient wait) — poll the field value, then assert (bounded).
+      const inheritBadge = d.getByText('Inherited from PO', { exact: false });
+      await inheritBadge.first().waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+      let gotCc = '';
+      {
+        const deadline = Date.now() + 15000;
+        while (Date.now() < deadline) {
+          gotCc = await readField(d, 'Cost Center');
+          if (gotCc) break;
+          await sleep(500);
+        }
+      }
+      if (gotCc !== uxCcId) return status('FAIL', `GR cost center NOT inherited (${gotCc.slice(0, 8)} vs ${uxCcId.slice(0, 8)})`);
+      if (!(await inheritBadge.count())) return status('FAIL', 'Inherited-from-PO indicator missing');
+      await pickSelect(d, 'المستودع', whN);
+      await clickIfExists('+ إضافة عنصر', { root: d });
+      await pickSelect(d, 'المنتج', prodN).catch(() => {});
+      await fillField(d, 'الكمية', uxPoQty);
+      await fillField(d, 'سعر الوحدة', '5').catch(() => {});
+      await dialogButton('حفظ');
+      if (!(await waitForClosed('role=dialog', 12000).catch(() => false))) return status('FAIL', 'GR dialog stuck');
+      const gr = await uxPollField('goods_receipts', 'purchaseOrderId', uxPoId, 'grNumber', 20000);
+      if (!gr?.id) return status('FAIL', 'GR not persisted');
+      if (gr.costCenterId !== uxCcId) return status('FAIL', `GR lost inherited cost center (${String(gr.costCenterId).slice(0, 8)})`);
+      uxGrId = gr.id;
+      uxGrNumber = gr.grNumber || '';
+      if (!uxGrNumber) return status('FAIL', 'GR number missing');
+      await goto('/procurement/goods-receipts');
+      const grRow = await waitForRowByName(uxPoNumber || TAG);
+      return (await grRow.count()) ? status('PASS', `gr=${uxGrNumber}`) : status('FAIL', 'GR row not found');
+    });
+
+    await op('ux', 'purchasing.gr.post', async () => {
+      await goto('/procurement/goods-receipts');
+      const row = await waitForRowByName(uxPoNumber || TAG);
+      if (!(await row.count())) return status('SKIP', 'GR row not found — depends on PO chain');
+      const btns = row.getByRole('button', { name: 'ترحيل', exact: true });
+      if (!(await btns.count())) return status('SKIP', 'post absent');
+      await rowButton(row, 'ترحيل');
+      // ترحيل opens a confirm dialog (same as procurement.goodsReceipts.post)
+      // — confirm it, otherwise nothing posts.
+      await sleep(300);
+      await dialogButton('تأكيد');
+      await sleep(1500);
+      const t = await toastText();
+      if (/Auto-posting is disabled|الترحيل التلقائي|معطل/.test(t)) return status('BLOCKED', `business rule: ${t.slice(0, 90)}`);
+      if (/خطأ|Error|فشل/.test(t)) return status('FAIL', `post rejected: ${t.slice(0, 90)}`);
+      const posted = await uxPollField('goods_receipts', 'id', uxGrId, 'status', 15000);
+      if (!posted || posted.status !== 'posted') return status('FAIL', `not posted (${posted?.status ?? 'missing'})`);
+      const ccs = await uxPollJeLineCcs(uxGrId, 'purchase_receipt', uxCcId);
+      if (!ccs.has(uxCcId)) return status('FAIL', `JE lines of GR lack cost center (${[...ccs].length} set)`);
+      return status('PASS', t.slice(0, 60) || 'posted + JE cc');
+    });
+
+    await op('ux', 'purchasing.si.createWithInheritedGR', async () => {
+      await goto('/accounting/supplier-invoices');
+      if (!(await clickIfExists('إضافة فاتورة'))) return status('SKIP', 'no create permission');
+      await sleep(600);
+      const d = await dialogOpen('إضافة فاتورة');
+      if (!(await pickSelect(d, 'المورد', supN))) return status('FAIL', 'supplier not picked');
+      if (!(await fillField(d, 'رقم فاتورة المورد', `${TAG}-UXSINV`))) return status('FAIL', 'number not filled');
+      await pickSelect(d, 'أمر الشراء', uxPoNumber).catch(() => {});
+      await sleep(500);
+      // Link the run's GR via its checkbox (label carries the GR number).
+      // Fail fast when the PO chain produced no GR: an empty filter would
+      // match EVERY label and hang 30s on the wrong checkbox.
+      if (!uxGrNumber) return status('FAIL', 'no GR from PO chain (receive/post did not complete)');
+      let grLabel = d.locator('label').filter({ hasText: uxGrNumber }).first();
+      if (!(await grLabel.count())) grLabel = d.locator('label').filter({ hasText: uxPoNumber }).first();
+      if (!(await grLabel.count())) return status('FAIL', 'GR link option not offered (labels?)');
+      await grLabel.locator('input[type=checkbox]').first().check();
+      // The inheritance effect populates the Cost Center after the checkbox —
+      // the badge is state-rendered at once, but the select displays the value
+      // only after its option query resolves, so poll the field value first.
+      const inheritBadge = d.getByText('Inherited from GR', { exact: false });
+      await inheritBadge.first().waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+      let gotCc = '';
+      {
+        const deadline = Date.now() + 15000;
+        while (Date.now() < deadline) {
+          gotCc = await readField(d, 'Cost Center');
+          if (gotCc) break;
+          await sleep(500);
+        }
+      }
+      if (gotCc !== uxCcId) return status('FAIL', `SI cost center NOT inherited (${gotCc.slice(0, 8)} vs ${uxCcId.slice(0, 8)})`);
+      if (!(await inheritBadge.count())) return status('FAIL', 'Inherited-from-GR indicator missing');
+      await clickIfExists('إضافة بند', { root: d });
+      await sleep(700);
+      const rowEl = d.locator('div.flex.flex-col.gap-2.p-3.border.rounded-lg').last();
+      if (await rowEl.count()) {
+        const sel = rowEl.locator('select').first();
+        if (!(await pickOptionPoll(sel, prodN))) return status('FAIL', 'product not picked');
+        await fillField(rowEl, 'الكمية', uxPoQty);
+        await fillField(rowEl, 'سعر الوحدة', '5');
+      }
+      await dialogButton('حفظ');
+      if (!(await waitForClosed('role=dialog', 10000).catch(() => false))) return status('FAIL', 'dialog not closed');
+      const created = await uxPollField('supplier_invoices', 'supplierInvoiceNumber', `${TAG}-UXSINV`, 'invoiceNumber', 20000);
+      if (!created?.id) return status('FAIL', 'SI not persisted');
+      if (created.costCenterId !== uxCcId) return status('FAIL', 'SI doc lost cost center');
+      if (!(created.goodsReceiptIds || []).includes(uxGrId)) return status('FAIL', 'GR not linked on SI');
+      uxSiId = created.id;
+      uxSiServerNo = created.invoiceNumber || '';
+      if (!uxSiServerNo) return status('FAIL', 'SI invoiceNumber missing');
+      await searchByName('بحث برقم الفاتورة أو المورد...', uxSiServerNo);
+      const drow = await divRowByName(uxSiServerNo);
+      return (await drow.count()) ? status('PASS', `si=${uxSiServerNo} cc`) : status('FAIL', 'SI row not found');
+    });
+
+    await op('ux', 'purchasing.si.post', async () => {
+      await goto('/accounting/supplier-invoices');
+      await sleep(800);
+      await searchByName('بحث برقم الفاتورة أو المورد...', uxSiServerNo || `${TAG}-UXSINV`);
+      const row = await divRowByName(uxSiServerNo || `${TAG}-UXSINV`);
+      if (!(await row.count())) return status('FAIL', 'SI missing');
+      const btns = row.getByRole('button', { name: 'ترحيل', exact: true });
+      if (!(await btns.count())) return status('SKIP', 'post absent');
+      await rowButton(row, 'ترحيل');
+      await sleep(1800);
+      const t = await toastText();
+      if (/معطل|disabled|Auto-posting|لا توجد فترة/.test(t)) return status('BLOCKED', t.slice(0, 90));
+      if (/خطأ|Error|فشل/.test(t)) return status('FAIL', `post rejected: ${t.slice(0, 90)}`);
+      const posted = await uxPollField('supplier_invoices', 'id', uxSiId, 'status', 15000);
+      if (!posted || posted.status !== 'posted') return status('FAIL', `not posted (${posted?.status ?? 'missing'})`);
+      const ccs = await uxPollJeLineCcs(uxSiId, 'supplier_invoice', uxCcId);
+      if (!ccs.has(uxCcId)) return status('FAIL', `JE lines of SI lack cost center (${[...ccs].length} set)`);
+      const jeList = await journalBySource(uxSiId, 'supplier_invoice', 'posted');
+      uxSiJeNumber = (jeList[0] && jeList[0].entryNumber) || '';
+      return status('PASS', t.slice(0, 60) || 'si posted + JE cc');
+    });
+  };
+
+  // -------------------------------------------------------------------------
+  // WAREHOUSE — guided Put Away on the run's posted GR.
+  // -------------------------------------------------------------------------
+  const uxWarehouse = async () => {
+    await op('ux', 'warehouse.putAway', async () => {
+      if (!uxGrId || !uxGrNumber) return status('FAIL', 'putAway depends on purchasing.gr.post');
+      const grRow = await waitForRowByName(uxPoNumber || TAG);
+      if (!(await grRow.count())) return status('SKIP', 'GR row missing');
+      const putBtn = grRow.getByRole('button', { name: 'Put Away', exact: true });
+      if (!(await putBtn.count())) return status('SKIP', 'Put Away absent (no receiving bins configured or already put away)');
+      await rowButton(grRow, 'Put Away');
+      const overlay = page.locator('div.fixed.inset-0.z-50').first();
+      await overlay.waitFor({ state: 'visible', timeout: 6000 }).catch(() => {});
+      if (!(await overlay.count())) return status('FAIL', 'put-away overlay not rendered');
+      const binSel = overlay.locator('select').first();
+      if (!(await binSel.count())) return status('BLOCKED', 'put-away overlay has no bin select');
+      if (!(await pickOptionPoll(binSel, ''))) return status('BLOCKED', 'no receiving bins — create warehouse bins with isReceiving first');
+      const binId = (await binSel.evaluate((el) => el.value)) || '';
+      if (!binId) return status('FAIL', 'bin select value empty');
+      if (!(await fillField(overlay, 'Quantity', uxPoQty))) return status('FAIL', 'quantity not filled');
+      const confirm = overlay.getByRole('button', { name: 'Confirm Put Away', exact: true });
+      if (!(await confirm.count())) return status('FAIL', 'Confirm Put Away missing');
+      await confirm.click();
+      await sleep(1500);
+      const t = await toastText();
+      if (/خطأ|Error|فشل/.test(t)) return status('FAIL', `put away rejected: ${t.slice(0, 90)}`);
+      const raw = await uxRawById('goods_receipts', uxGrId);
+      if (!raw) return status('FAIL', 'GR raw read failed');
+      const putAway = raw.fields && raw.fields.putAway ? uxDecodeValue(raw.fields.putAway) : null;
+      const moved = putAway ? Number(putAway[binId] ?? 0) : 0;
+      if (moved !== Number(uxPoQty)) return status('FAIL', `putAway map ${JSON.stringify(putAway)} (bin=${binId})`);
+      const binRaw = await uxRawById('warehouse_bins', binId);
+      const occupancy = binRaw ? Number(binRaw.fields.currentOccupancy ? (binRaw.fields.currentOccupancy.integerValue ?? binRaw.fields.currentOccupancy.doubleValue ?? 0) : 0) : 0;
+      // Whole receipt arrived, so remaining quantity is 0 → the Put Away action
+      // must disappear from the row after refresh.
+      await goto('/procurement/goods-receipts');
+      await sleep(1200);
+      const row2 = await waitForRowByName(uxPoNumber || TAG);
+      if (!(await row2.count())) return status('FAIL', 'GR row lost');
+      if (await row2.getByRole('button', { name: 'Put Away', exact: true }).count()) return status('FAIL', 'Put Away still offered after full put away');
+      return status('PASS', `bin occupancy=${occupancy}`);
+    });
+  };
+
+  // -------------------------------------------------------------------------
+  // PRODUCTION — cost center on a production order (self-scaffolds the BOM).
+  // -------------------------------------------------------------------------
+  const uxProduction = async () => {
+    await op('ux', 'production.setup.bom', async () => {
+      const bomExists = await firestoreDocByField('boms', 'name', `${TAG} BOM`).catch(() => null);
+      if (bomExists?.id) return status('SKIP', 'BOM already present (created by production module)');
+      await goto('/production/boms');
+      if (!(await clickIfExists('قائمة مواد جديدة'))) return status('SKIP', 'no create permission');
+      const d = await dialogOpen('قائمة مواد جديدة');
+      if (!(await pickSelect(d, 'المنتج', prodN))) return status('FAIL', 'BOM product not picked');
+      await fillField(d, 'اسم القائمة', `${TAG} BOM`);
+      await fillField(d, 'الإصدار', '1.0');
+      await clickIfExists('+ إضافة عنصر', { root: d });
+      if (!(await pickSelect(d, 'منتج البند', prodN))) return status('FAIL', `BOM line product not picked (${prodN})`);
+      await fillField(d, 'الكمية', '1');
+      await pickSelect(d, 'الوحدة', 'قطعة').catch(() => {});
+      await fillField(d, 'تكلفة الوحدة', '3');
+      await dialogButton('حفظ');
+      if (!(await waitForClosed('role=dialog', 10000).catch(() => false))) return status('FAIL', 'BOM dialog stuck');
+      const bom = await uxPollField('boms', 'name', `${TAG} BOM`, 'id', 20000);
+      if (!bom?.id) return status('FAIL', 'BOM not persisted');
+      // Activate so the production order can pick it.
+      await goto('/production/boms');
+      const row = await searchByName('بحث في قوائم المواد...', `${TAG} BOM`);
+      if (!(await row.count())) return status('FAIL', 'BOM row not found');
+      const actBtn = row.getByRole('button', { name: 'تفعيل', exact: true });
+      if (!(await actBtn.count())) return status('FAIL', 'activate absent');
+      await rowButton(row, 'تفعيل');
+      await sleep(400);
+      await dialogButton('تأكيد');
+      await sleep(1200);
+      const active = await uxPollField('boms', 'name', `${TAG} BOM`, 'status', 15000);
+      return active && active.status === 'active' ? status('PASS', 'BOM ready') : status('FAIL', `BOM status=${active?.status ?? 'missing'}`);
+    });
+
+    await op('ux', 'production.order.costCenter', async () => {
+      await goto('/production/orders');
+      if (!(await clickIfExists('أمر إنتاج جديد'))) return status('SKIP', 'no create permission');
+      const d = await dialogOpen('إنشاء أمر إنتاج');
+      if (!(await pickSelect(d, 'المنتج', prodN))) return status('FAIL', 'product not picked');
+      if (!(await pickSelect(d, 'قائمة المواد', `${TAG} BOM`))) return status('FAIL', 'BOM not picked');
+      if (!(await pickSelect(d, 'Cost Center', uxCcCode))) return status('FAIL', 'cost center not picked');
+      await fillField(d, 'الكمية', '1');
+      await dialogButton('حفظ');
+      if (!(await waitForClosed('role=dialog', 10000).catch(() => false))) return status('FAIL', 'order dialog stuck');
+      const deadline = Date.now() + 15000;
+      let order = null;
+      while (Date.now() < deadline) {
+        order = await firestoreNewest('production_orders');
+        if (order && order.costCenterId === uxCcId) break;
+        await sleep(700);
+      }
+      if (!order) return status('FAIL', 'order not persisted');
+      if (order.costCenterId !== uxCcId) return status('FAIL', 'order lost cost center');
+      uxPrOrderNumber = order.orderNumber || '';
+      if (!uxPrOrderNumber) return status('FAIL', 'order number missing');
+      await goto('/production/orders');
+      await sleep(1200);
+      const firstRow = page.locator('table tbody tr').first();
+      const cell0 = (await firstRow.count()) ? await readCell(firstRow, 0) : '';
+      return String(cell0).includes(uxPrOrderNumber) ? status('PASS', `order=${uxPrOrderNumber} cc`) : status('FAIL', `order row first=${cell0} (expect ${uxPrOrderNumber})`);
+    });
+  };
+
+  // -------------------------------------------------------------------------
+  // SALES — quote → order conversion carries the cost center.
+  // -------------------------------------------------------------------------
+  const uxSales = async () => {
+    await op('ux', 'sales.quote.convertCostCenter', async () => {
+      await goto('/sales/quotations');
+      if (!(await clickIfExists('عرض سعر جديد'))) return status('SKIP', 'no create permission');
+      const d = await dialogOpen('عرض سعر جديد');
+      await pickSelect(d, 'العميل', cusN);
+      if (!(await pickSelect(d, 'المنتج', prodN))) return status('FAIL', 'product not picked');
+      await fillField(d, 'الكمية', '2');
+      await fillField(d, 'سعر الوحدة', '10');
+      await fillField(d, 'ملاحظات', `${TAG}-UXQ`);
+      await dialogButton('إنشاء العرض');
+      await sleep(1100);
+      const box = page.getByPlaceholder('بحث في عروض الأسعار...');
+      if (await box.count()) await box.first().fill('');
+      const row = await rowByName(cusN);
+      if (!(await row.count())) return status('FAIL', 'quote row not found');
+      const conv = row.getByRole('button', { name: 'تحويل لأمر', exact: true });
+      if (!(await conv.count())) return status('SKIP', 'convert absent');
+      await rowButton(row, 'تحويل لأمر');
+      await dialogOpen('تحويل العرض إلى أمر بيع');
+      const cd = dlg();
+      if (whN) await pickSelect(cd, 'المستودع', whN, { timeout: 4000 });
+      if (!(await pickSelect(cd, 'Cost Center', uxCcCode).catch(() => false))) return status('FAIL', 'cost center not picked on convert dialog');
+      await dialogButton('تحويل');
+      await page.waitForURL('**/sales/orders', { timeout: 8000 }).catch(() => {});
+      await sleep(1200);
+      const t = await toastText();
+      const soNumber = (t.match(/رقم الأمر:?\s*([^\s.]*)/) || [])[1] || '';
+      if (!soNumber) return status('FAIL', `toast=${t.slice(0, 60)}`);
+      const so = await uxPollField('sales_orders', 'orderNumber', soNumber, 'costCenterId', 15000);
+      if (!so?.id) return status('FAIL', 'SO not persisted');
+      if (so.costCenterId !== uxCcId) return status('FAIL', `SO lost cost center (${String(so.costCenterId).slice(0, 8)})`);
+      return status('PASS', `so=${soNumber} cc`);
+    });
+  };
+
+  // -------------------------------------------------------------------------
+  // QUALITY — expected-negative: a fresh posted GR shows "—" (no NCR chip).
+  // -------------------------------------------------------------------------
+  const uxQuality = async () => {
+    await op('ux', 'quality.grNcrBadge', async () => {
+      if (!uxGrNumber) return status('FAIL', 'depends on purchasing.gr.post');
+      await goto('/procurement/goods-receipts');
+      await sleep(1200);
+      const row = await waitForRowByName(uxGrNumber || uxPoNumber || TAG);
+      if (!(await row.count())) return status('FAIL', 'GR row missing');
+      // The NCR cell renders "—" for zero NCR, or a clickable "{n} NCR" chip.
+      const cellTxt = (await row.textContent().catch(() => '')) || '';
+      const chip = row.getByText(/\d+\s*NCR/i).first();
+      if (await chip.count()) return status('FAIL', 'NCR chip present on fresh GR');
+      return /—/.test(cellTxt) ? status('PASS', 'NCR column is — (expected negative held)') : status('WARN', `NCR column renders '${cellTxt.slice(0, 40).trim()}'`);
+    });
+  };
+
+  // -------------------------------------------------------------------------
+  // MAINTENANCE — Work Order dialog exposes Scan buttons (asset + spare part).
+  // -------------------------------------------------------------------------
+  const uxMaintenance = async () => {
+    await op('ux', 'maintenance.workOrder.scan', async () => {
+      await goto('/assets/work-orders');
+      if (!(await clickIfExists('أمر عمل جديد'))) return status('SKIP', 'no create permission');
+      const d = await dialogOpen('أمر عمل جديد');
+      const scans = d.getByText('Scan', { exact: true });
+      await scans.first().waitFor({ state: 'visible', timeout: 4000 }).catch(() => {});
+      const n = await scans.count();
+      return n >= 2 ? status('PASS', `scan buttons=${n}`) : status('FAIL', `scan buttons=${n} (expected >= 2)`);
+    });
+  };
+
+  // -------------------------------------------------------------------------
+  // FINANCE — accounting reports render the run's posted cost-centered JE.
+  // -------------------------------------------------------------------------
+  const uxFinance = async () => {
+    await op('ux', 'finance.reports.render', async () => {
+      if (!uxSiId) return status('FAIL', 'depends on purchasing.si.post');
+      let jeNo = uxSiJeNumber;
+      if (!jeNo) {
+        const jeList = await journalBySource(uxSiId, 'supplier_invoice', 'posted');
+        jeNo = (jeList[0] && jeList[0].entryNumber) || '';
+      }
+      if (!jeNo) return status('FAIL', 'no posted SI JE to assert');
+      await goto('/accounting/reports');
+      await page.getByRole('heading', { name: 'التقارير المحاسبية' }).first().waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+      const h1 = await page.getByRole('heading', { name: 'التقارير المحاسبية' }).count();
+      if (!h1) return status('FAIL', 'reports page not rendered');
+      // GL is the default subtab; wait for the entry-number row to appear.
+      const deadline = Date.now() + 15000;
+      let found = 0;
+      while (Date.now() < deadline) {
+        await sleep(800);
+        const rows = page.locator('tbody tr');
+        if (!(await rows.count())) continue;
+        const matches = rows.filter({ hasText: jeNo });
+        found = await matches.count();
+        if (found) break;
+      }
+      return found ? status('PASS', `JE ${jeNo} visible in general ledger`) : status('FAIL', `JE ${jeNo} not found in GL`);
+    });
+  };
+
+  const roles = argRole ? [argRole] : UX_ROLES;
+  await op('ux', 'setup.costCenter', uxSetupCostCenter);
+  for (const role of roles) {
+    if (!UX_ROLES.includes(role)) {
+      console.log(`[WARN] unknown ux role ${role}`);
+      continue;
+    }
+    await clickIfExists('جاري المعالجة').catch(() => null);
+    if (role === 'purchasing') await uxPurchasing();
+    else if (role === 'warehouse') await uxWarehouse();
+    else if (role === 'production') await uxProduction();
+    else if (role === 'sales') await uxSales();
+    else if (role === 'quality') await uxQuality();
+    else if (role === 'maintenance') await uxMaintenance();
+    else if (role === 'finance') await uxFinance();
+  }
+
+  return status('PASS');
+}
+
 // ---------------------------------------------------------------------------
 const MODULES = {
   master: m_master,
   inventory: m_inventory,
+  ux: m_ux,
   procurement: m_procurement,
   production: m_production,
   sales: m_sales,

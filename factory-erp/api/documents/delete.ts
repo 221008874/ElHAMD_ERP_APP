@@ -79,7 +79,11 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       respond(res, 200, { success: true });
       return;
     }
-    respond(res, 502, { error: 'Failed to delete document' });
+    console.error('GitHub delete lookup failed', {
+      status: getResponse.status,
+      requestId: getResponse.headers.get('x-github-request-id'),
+    });
+    respond(res, 502, { error: 'Failed to delete document', upstreamStatus: getResponse.status });
     return;
   }
 
@@ -100,7 +104,11 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   });
 
   if (!deleteResponse.ok) {
-    respond(res, 502, { error: 'Failed to delete document' });
+    console.error('GitHub delete failed', {
+      status: deleteResponse.status,
+      requestId: deleteResponse.headers.get('x-github-request-id'),
+    });
+    respond(res, 502, { error: 'Failed to delete document', upstreamStatus: deleteResponse.status });
     return;
   }
 

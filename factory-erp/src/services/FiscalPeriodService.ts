@@ -14,6 +14,26 @@ import type {
 } from '../types/firebase/fiscal_periods';
 import type { JournalLine } from '../types/firebase/journal_entries';
 
+/**
+ * Millis for a Firestore Timestamp, a JS Date, or the Timestamp-like fakes
+ * used in unit tests ({ toDate, valueOf } / { seconds, nanoseconds }).
+ */
+function tsMillis(v: unknown): number {
+  if (v instanceof Date) return v.getTime();
+  if (v && typeof (v as { toDate?: unknown }).toDate === 'function') {
+    return (v as { toDate(): Date }).toDate().getTime();
+  }
+  if (v && typeof (v as { toMillis?: unknown }).toMillis === 'function') {
+    return (v as { toMillis(): number }).toMillis();
+  }
+  const secs = (v as { seconds?: unknown }).seconds;
+  if (typeof secs === 'number') {
+    const nanos = (v as { nanoseconds?: unknown }).nanoseconds;
+    return secs * 1000 + (typeof nanos === 'number' ? Math.floor(nanos / 1e6) : 0);
+  }
+  return new Date(v as string).getTime();
+}
+
 export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
   private static instance: FiscalPeriodService;
 
@@ -36,29 +56,47 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
     });
   }
 
-  /** Find the open period that contains the given date. */
+  /**
+   * Find the open period that contains the given date.
+   * Firestore allows a range filter on only ONE field per query, so we query
+   * `status == 'open' + startDate <= ts` (covered by the
+   * `fiscal_periods (status, startDate DESC)` composite index) and apply the
+   * `endDate >= ts` bound client-side.
+   */
   async getOpenPeriodForDate(date: Date): Promise<FiscalPeriod | null> {
     const ts = Timestamp.fromDate(date);
     const periods = await this.query({
       constraints: [
         where('status', '==', 'open'),
         where('startDate', '<=', ts),
-        where('endDate', '>=', ts),
       ],
+      orderByField: 'startDate',
+      orderDirection: 'desc',
     });
-    return periods[0] ?? null;
+    const target = date.getTime();
+    for (const p of periods) {
+      if (tsMillis(p.endDate) >= target) return p;
+    }
+    return null;
   }
 
-  /** Find the period that contains the given date (any status). */
+  /**
+   * Find the period that contains the given date (any status).
+   * Same single-range pattern: `startDate <= ts` ordered by `startDate desc`,
+   * `endDate >= ts` filtered client-side.
+   */
   async getPeriodForDate(date: Date): Promise<FiscalPeriod | null> {
     const ts = Timestamp.fromDate(date);
     const periods = await this.query({
-      constraints: [
-        where('startDate', '<=', ts),
-        where('endDate', '>=', ts),
-      ],
+      constraints: [where('startDate', '<=', ts)],
+      orderByField: 'startDate',
+      orderDirection: 'desc',
     });
-    return periods[0] ?? null;
+    const target = date.getTime();
+    for (const p of periods) {
+      if (tsMillis(p.endDate) >= target) return p;
+    }
+    return null;
   }
 
   /** Create a new fiscal period. Validates no overlapping periods exist. */

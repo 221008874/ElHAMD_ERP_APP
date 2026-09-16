@@ -4,10 +4,11 @@
 
 | Item | Status | Details |
 |------|--------|---------|
-| `vercel.json` | ✅ Exists | SPA config with `/api/*` rewrite, Vite framework, `dist/` output |
-| Build command | `npm run build` | Calls `tsc -b && vite build` |
+| `vercel.json` | ✅ Exists | SPA fallback `/((?!api/).*)` → `/index.html` (excludes `/api/*` so functions always win), Vite framework, `dist/` output |
+| Build command | `npm run build` | Calls `tsc -b && tsc -p api/tsconfig.json && vite build` (app + functions typechecked) |
 | Install command | `npm install` | Default |
-| SPA fallback | ✅ `/.*` → `/index.html` | Required for React Router |
+| SPA fallback | ✅ `/((?!api/).*)` → `/index.html` | Required for React Router; `/api/*` excluded by negative lookahead |
+| Local `/api` | `npm run dev:vercel` | `vercel dev` — plain `vite` proxies `/api` → `:3000` with nothing listening |
 
 ## Environment Variables
 
@@ -17,6 +18,7 @@
 | `VITE_FIREBASE_AUTH_DOMAIN` | ✅ Set | ✅ Listed | `src/lib/firebase.ts` |
 | `VITE_FIREBASE_PROJECT_ID` | ✅ Set | ✅ Listed | `src/lib/firebase.ts` |
 | `VITE_FIREBASE_STORAGE_BUCKET` | ✅ Set | ✅ Listed | `src/lib/firebase.ts` |
+| `FIREBASE_SERVICE_ACCOUNT` (server-only) | ❓ Check Vercel | ✅ Listed | `api/lib/auth.ts`, `api/users/*.ts` — absent ⇒ 500 on user APIs |
 | `VITE_FIREBASE_MESSAGING_SENDER_ID` | ✅ Set | ✅ Listed | `src/lib/firebase.ts` |
 | `VITE_FIREBASE_APP_ID` | ✅ Set | ✅ Listed | `src/lib/firebase.ts` |
 | `VITE_USE_EMULATORS` | ✅ `false` | ✅ Listed | `src/lib/firebase.ts` (dev only) |
@@ -88,6 +90,9 @@ Additionally, the following behavioral bugs were fixed:
 ### 🟡 High (fix soon after launch)
 
 5. **GITHUB_* env vars not set** — Document upload/download/delete features will fail at runtime because `GITHUB_TOKEN`, `GITHUB_OWNER`, `GITHUB_REPO` are not configured. If document storage is not needed at launch, the API routes should be disabled or protected.
+    - Token needs `contents:read+write` on exactly `{OWNER}/{REPO}`; broader/SSO-missing tokens fail opaquely as 502.
+    - Storage branch is hardcoded to `main` in `api/documents/upload.ts` + `delete.ts` (no `GITHUB_BRANCH` override by design).
+    - Upload cap is 3 MB client + server (Vercel Hobby ~4.5 MB body ceiling; base64 inflates ~37%). On Pro, raise both caps together.
 
 6. **No seed execution mechanism** — Roles must be manually seeded via Firebase Console or a one-time script. No automated way to bootstrap the system.
 

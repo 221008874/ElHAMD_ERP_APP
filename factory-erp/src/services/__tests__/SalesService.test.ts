@@ -199,12 +199,14 @@ function getAuditLogs(): Record<string, unknown>[] {
 
 function seedFiscalPeriod() {
   if (!mockStore.data[COLLECTIONS.FISCAL_PERIODS]) mockStore.data[COLLECTIONS.FISCAL_PERIODS] = {};
+  const s = new Date('2026-01-01');
+  const e = new Date('2026-12-31');
   mockStore.data[COLLECTIONS.FISCAL_PERIODS]['fp-1'] = {
     id: 'fp-1',
     periodNumber: 'FP-001',
     name: 'FY 2026',
-    startDate: new Date('2026-01-01'),
-    endDate: new Date('2026-12-31'),
+    startDate: { toDate: () => s, valueOf: () => s.getTime() },
+    endDate: { toDate: () => e, valueOf: () => e.getTime() },
     granularity: 'yearly',
     status: 'open',
     createdAt: mockTimestamp,
