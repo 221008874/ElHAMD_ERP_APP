@@ -203,7 +203,6 @@ Priority given to composite indexes that enable the most frequent queries:
 ## Deployment
 
 Add these indexes via Firebase Console or `firebase.json`:
-
 ```json
 {
   "firestore": {
@@ -219,3 +218,42 @@ Add these indexes via Firebase Console or `firebase.json`:
   }
 }
 ```
+
+## Query → Index Regression Rule (2026-09-16 hardening batch)
+
+Any service query that combines **2+ `where(==)` filters with an
+`orderBy`**, or a **range `where(>=/<=)` with an `orderBy` on a different
+field**, throws `FAILED_PRECONDITION` at runtime unless a matching composite
+index exists in `firestore.indexes.json`. Single-`==` queries and
+`getAll()` need no composite index.
+
+Rules for new indexes (Firestore field-order requirement):
+
+- Equality fields first (any relative order), then the orderBy field last.
+- Prefix-search pairs (`field >= term && field <= term\uf8ff` + orderBy
+  another field) MUST list the range field first, e.g.
+  `(invoiceNumber ASC, invoiceDate DESC)` — never orderBy-first.
+- The orderBy direction must match the code (`DESC` vs `ASC`); e.g.
+  `getLatestBalance` orders `periodId desc`, so
+  `(accountId ASC, periodId DESC)` is a separate index from
+  `(accountId ASC, periodId ASC)`.
+- Only ONE range field per query is allowed — `getOpenPeriodForDate`
+  queries `status == + startDate <=` and filters `endDate >=` client-side
+  (see `FiscalPeriodService`); no index can cover two ranges.
+
+2026-09-16 batch (+47 indexes, 60 → 107): covered previously unindexed
+collections (`production_routings`, `quality_inspections`,
+`maintenance_work_orders`, `supplier_prices`, `demand_forecasts`,
+`stock_bin_balances`, `fx_rates`, `pick_lists`, `sales_returns`,
+`dunning_notices`, `purchase_requisitions`, `bank_transactions`,
+`depreciation_runs`, `assets`), 3-field combos
+(`customerId+status+invoiceDate`, `supplierId+status+invoiceDate`,
+`direction+status+paymentDate`, `productId+status+createdAt`),
+AR/AP aging (`status+dueDate`), prefix-search pairs
+(`invoiceNumber` ×2, `paymentNumber`, `requestedBy`), and the
+`account_balances (accountId,periodId DESC)` direction fix.
+Existing `purchase_orders (poNumber,createdAt DESC)` was already
+range-field-first — no flip needed. Deployed with
+`firebase deploy --only firestore:indexes --project elhamd-erp-b755a`;
+verify READY state in the Firebase console (Indexes tab) before relying on
+the new filter combos in the UI.

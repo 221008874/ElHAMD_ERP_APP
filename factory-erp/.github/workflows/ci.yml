@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Typecheck app
+        run: npx tsc -b
+      - name: Typecheck Vercel functions
+        run: npx tsc -p api/tsconfig.json
+      - name: Validate firestore.indexes.json (parse + no duplicates)
+        run: node -e "const f=require('./firestore.indexes.json');const s=new Set();for(const i of f.indexes){const k=i.collectionGroup+':'+i.fields.map(x=>x.fieldPath+':'+x.order).join(',');if(s.has(k)){console.error('DUPLICATE INDEX: '+k);process.exit(1)}s.add(k)}console.log('indexes OK: '+f.indexes.length)"
+      - name: Unit tests
+        run: npx vitest run
+      - name: Build
+        run: npm run build

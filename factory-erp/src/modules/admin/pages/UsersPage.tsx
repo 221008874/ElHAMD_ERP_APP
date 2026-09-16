@@ -133,7 +133,7 @@ export default function UsersPage() {
             body: JSON.stringify({ uid: editingUid, roleId: values.roleId }),
           });
           if (!res.ok) {
-            const err = await res.json();
+            const err = await res.json().catch(() => ({ error: `فشل تحديث الدور (${res.status})` }));
             setFormError(err.error ?? 'فشل تحديث الدور');
             return;
           }
@@ -171,7 +171,7 @@ export default function UsersPage() {
           }),
         });
         if (!res.ok) {
-          const err = await res.json();
+          const err = await res.json().catch(() => ({ error: `فشل إنشاء المستخدم (${res.status})` }));
           setFormError(err.error ?? 'فشل إنشاء المستخدم');
           return;
         }
