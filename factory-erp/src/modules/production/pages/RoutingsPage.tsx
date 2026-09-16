@@ -12,6 +12,7 @@ import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { useAuthStore } from '../../../stores/authStore';
+import { productOption, workCenterOption, warehouseOption } from '../../../lib/selectLabels';
 import type { ProductionRouting, RoutingStep } from '../../../types/firebase';
 
 export default function RoutingsPage() {
@@ -50,13 +51,9 @@ export default function RoutingsPage() {
     setPageCursors({});
   }, []);
 
-  const productOptions = useMemo(() => (productsData?.data ?? []).map((p) => ({
-    value: p.id, label: `${p.code} - ${p.name}`,
-  })), [productsData]);
+  const productOptions = useMemo(() => (productsData?.data ?? []).map((p) => productOption(p)), [productsData]);
 
-  const workCenterOptions = useMemo(() => (workCentersData ?? []).map((wc) => ({
-    value: wc.id, label: `${wc.code} - ${wc.name}`,
-  })), [workCentersData]);
+  const workCenterOptions = useMemo(() => (workCentersData ?? []).map((wc) => workCenterOption(wc)), [workCentersData]);
 
   const handleCreateBasic = () => {
     if (!form.productId || !form.name || !form.version) {
@@ -134,7 +131,7 @@ export default function RoutingsPage() {
       id: 'plant' as const, header: 'المصنع',
       cell: ({ row }) => {
         const pid = (row.original as { plantId?: string }).plantId;
-        return pid ? (warehousesMap.get(pid) ?? pid) : 'عام';
+        return pid ? (warehousesMap.get(pid)?.name ?? pid) : 'عام';
       },
     },
     {
@@ -198,7 +195,7 @@ export default function RoutingsPage() {
         <SelectField label="المنتج" options={productOptions} value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })} placeholder="اختر المنتج" />
         <TextField label="اسم المسار" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="مثال: عملية التجميع" />
         <TextField label="الإصدار" value={form.version} onChange={(e) => setForm({ ...form, version: e.target.value })} placeholder="مثال: 1.0" />
-        <SelectField label="المصنع (اختياري)" options={[{ value: '', label: 'عام — كل المصانع' }, ...[...warehousesMap.entries()].map(([id, name]) => ({ value: id, label: name }))]} value={form.plantId} onChange={(e) => setForm({ ...form, plantId: e.target.value })} />
+        <SelectField label="المصنع (اختياري)" options={[{ value: '', label: 'عام — كل المصانع' }, ...[...warehousesMap.entries()].map(([id, w]) => warehouseOption({ id, code: w.code, name: w.name }))]} value={form.plantId} onChange={(e) => setForm({ ...form, plantId: e.target.value })} />
         <div className="grid grid-cols-2 gap-4">
           <TextField label="ساري من" type="date" value={form.effectiveFrom} onChange={(e) => setForm({ ...form, effectiveFrom: e.target.value })} />
           <TextField label="ساري حتى" type="date" value={form.effectiveTo} onChange={(e) => setForm({ ...form, effectiveTo: e.target.value })} />

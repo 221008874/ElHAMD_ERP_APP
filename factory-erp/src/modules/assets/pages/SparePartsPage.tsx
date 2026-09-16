@@ -10,6 +10,7 @@ import { unitOptions } from '../../../components/forms/unitOptions';
 import { nextCode } from '../../../lib/codeGenerator';
 import { useAuthStore } from '../../../stores/authStore';
 import { useSupplierList } from '../../../hooks/useSuppliers';
+import { supplierOption } from '../../../lib/selectLabels';
 import type { SparePart } from '../../../types/firebase';
 
 const categoryOptions = [
@@ -39,7 +40,7 @@ export default function SparePartsPage() {
 
   const supplierOptions = useMemo(() => {
     const rows = supplierList?.data ?? [];
-    return [{ value: '', label: 'اختياري' }, ...rows.map((s) => ({ value: s.id, label: `${s.code} — ${s.name}` }))];
+    return [{ value: '', label: 'اختياري' }, ...rows.map((s) => supplierOption(s))];
   }, [supplierList]);
 
   const handleSupplierPick = (supplierId: string) => {

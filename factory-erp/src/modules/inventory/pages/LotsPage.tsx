@@ -13,6 +13,7 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { nextCode } from '../../../lib/codeGenerator';
 import { useAuthStore } from '../../../stores/authStore';
+import { productOption, warehouseOption } from '../../../lib/selectLabels';
 import type { StockLot } from '../../../types/firebase';
 import { format, isValid } from 'date-fns';
 
@@ -115,13 +116,9 @@ export default function LotsPage() {
     setFormOpen(true);
   };
 
-  const productOptions = useMemo(() => (productsData?.data ?? []).map((p) => ({
-    value: p.id, label: `${p.code} - ${p.name}`,
-  })), [productsData]);
+  const productOptions = useMemo(() => (productsData?.data ?? []).map((p) => productOption(p)), [productsData]);
 
-  const warehouseOptions = useMemo(() => (warehousesData?.data ?? []).map((w) => ({
-    value: w.id, label: w.name,
-  })), [warehousesData]);
+  const warehouseOptions = useMemo(() => (warehousesData?.data ?? []).map((w) => warehouseOption({ id: w.id, code: w.code, name: w.name, city: w.address?.city })), [warehousesData]);
 
   const columns = useMemo<ColumnDef<StockLot>[]>(() => [
     { accessorKey: 'lotNumber', header: 'رقم الدفعة' },

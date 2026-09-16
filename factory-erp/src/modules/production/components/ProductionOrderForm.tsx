@@ -5,6 +5,7 @@ import { registerNumber } from '../../../lib/formNumber';
 import { productionOrderFormSchema, type ProductionOrderFormData } from '../../../schemas/productionOrderSchema';
 import { useUserList } from '../../../hooks/useUsers';
 import { useCostCenterList } from '../../../hooks/useCostCenters';
+import { costCenterOption } from '../../../lib/selectLabels';
 import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
 
 interface ProductionOrderFormProps {
@@ -33,7 +34,7 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
   const { data: userList } = useUserList({ pageSize: 500 });
   const userOptions = [{ value: '', label: 'اختياري' }, ...((userList?.data ?? []).map((u) => ({ value: u.displayName, label: u.displayName })))]
   const { data: costCenters } = useCostCenterList({ pageSize: 200 });
-  const costCenterOptions = (costCenters?.data ?? []).filter((c) => c.isActive).map((c) => ({ value: c.id, label: `${c.code} — ${c.name}` }));
+  const costCenterOptions = (costCenters?.data ?? []).filter((c) => c.isActive).map((c) => costCenterOption(c));
 
   return (
     <form onSubmit={handleSubmit(onSave)} className="space-y-4">

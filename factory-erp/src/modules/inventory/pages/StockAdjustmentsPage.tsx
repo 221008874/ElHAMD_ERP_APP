@@ -15,6 +15,7 @@ import { FormDialog } from '../../../components/feedback/FormDialog';
 import { TextField } from '../../../components/forms/TextField';
 import { registerNumber } from '../../../lib/formNumber';
 import { SelectField } from '../../../components/forms/SelectField';
+import { productOption, warehouseOption } from '../../../lib/selectLabels';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import type { StockMovement } from '../../../types/firebase/stock_movements';
 
@@ -99,13 +100,9 @@ export default function StockAdjustmentsPage() {
     }
   }, [form, user, adjustMutation, productsData]);
 
-  const productOptions = useMemo(() => (productsData?.data ?? []).map((p) => ({
-    value: p.id, label: `${p.code} - ${p.name}`,
-  })), [productsData]);
+  const productOptions = useMemo(() => (productsData?.data ?? []).map((p) => productOption(p)), [productsData]);
 
-  const warehouseOptions = useMemo(() => (warehousesData?.data ?? []).map((w) => ({
-    value: w.id, label: w.name,
-  })), [warehousesData]);
+  const warehouseOptions = useMemo(() => (warehousesData?.data ?? []).map((w) => warehouseOption({ id: w.id, code: w.code, name: w.name, city: w.address?.city })), [warehousesData]);
 
   const columns = useMemo<ColumnDef<StockMovement>[]>(() => [
     {

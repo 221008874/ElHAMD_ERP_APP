@@ -6,6 +6,7 @@ import { registerNumber } from '../../../lib/formNumber';
 import { purchaseOrderFormSchema, type PurchaseOrderFormData } from '../../../schemas/purchaseOrderSchema';
 import type { Product } from '../../../types/firebase/products';
 import { useCostCenterList } from '../../../hooks/useCostCenters';
+import { costCenterOption } from '../../../lib/selectLabels';
 import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
 
 interface PurchaseOrderFormProps {
@@ -32,7 +33,7 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
   });
 
   const { data: costCenters } = useCostCenterList({ pageSize: 200 });
-  const costCenterOptions = (costCenters?.data ?? []).filter(c => c.isActive).map(c => ({ value: c.id, label: `${c.code} — ${c.name}` }));
+  const costCenterOptions = (costCenters?.data ?? []).filter(c => c.isActive).map((c) => costCenterOption(c));
 
   const { fields, append, remove } = useFieldArray({ control, name: 'items' });
   const items = watch('items');

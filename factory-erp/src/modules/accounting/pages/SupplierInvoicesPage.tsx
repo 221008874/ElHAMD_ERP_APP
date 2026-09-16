@@ -32,6 +32,7 @@ import { registerNumber, toInputDate } from '../../../lib/formNumber';
 import type { SupplierInvoice, SupplierInvoiceStatus } from '../../../types/firebase';
 import { useCostCenterList } from '../../../hooks/useCostCenters';
 import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
+import { supplierOption, costCenterOption, purchaseOrderOption, goodsReceiptOption, productOption } from '../../../lib/selectLabels';
 
 interface InvoiceLineRowProps {
   line: SupplierInvoiceFormData['lines'][0];
@@ -48,7 +49,7 @@ function InvoiceLineRow({ line, index, onRemove, onUpdate, products }: InvoiceLi
         <span className="font-mono text-xs text-muted-foreground w-8">{index + 1}</span>
         <SelectField
           label=""
-          options={products.map(p => ({ value: p.id ?? '', label: `${p.code ?? ''} — ${p.name ?? ''}` }))}
+          options={products.map(p => productOption({ id: p.id ?? '', code: p.code ?? '', name: p.name ?? '' }))}
           value={line.productId}
           onChange={(e) => onUpdate(index, { productId: e.target.value, productCode: products.find(p => p.id === e.target.value)?.code ?? '', productName: products.find(p => p.id === e.target.value)?.name ?? '' })}
           placeholder="منتج"
@@ -117,8 +118,18 @@ export default function SupplierInvoicesPage() {
     defaultValues: emptyDefaults(),
   });
 
-  const supplierOptions = useMemo(() => suppliers?.map(s => ({ value: s.id, label: `${s.code} — ${s.name}` })) ?? [], [suppliers]);
-  const costCenterOptions = useMemo(() => (costCenterList?.data ?? []).filter((c) => c.isActive).map((c) => ({ value: c.id, label: `${c.code} — ${c.name}` })), [costCenterList]);
+  const supplierOptions = useMemo(() => suppliers?.map((s) => supplierOption(s)) ?? [], [suppliers]);
+  const costCenterOptions = useMemo(() => (costCenterList?.data ?? []).filter((c) => c.isActive).map((c) => costCenterOption(c)), [costCenterList]);
+  const supplierNameById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const s of suppliers ?? []) m.set(s.id, s.name);
+    return m;
+  }, [suppliers]);
+  const poNumberById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const p of purchaseOrders ?? []) m.set(p.id, p.poNumber);
+    return m;
+  }, [purchaseOrders]);
   const watchedPO = form.watch('purchaseOrderId');
   const watchedGRs = form.watch('goodsReceiptIds');
   const watchedCC = form.watch('costCenterId');
@@ -144,14 +155,14 @@ export default function SupplierInvoicesPage() {
     setInheritedCcFrom(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watchedPO, watchedGRs, watchedCC, purchaseOrders, goodsReceipts]);
-  const poOptions = useMemo(() => purchaseOrders?.filter(p => p.status === 'sent' || p.status === 'partially_received').map(p => ({ value: p.id, label: `${p.poNumber} — ${p.supplierId ? 'مورد' : ''}` })) ?? [], [purchaseOrders]);
-  const grOptions = useMemo(() => goodsReceipts?.filter(g => g.status === 'posted').map(g => ({ value: g.id, label: `${g.grNumber} — ${g.purchaseOrderId ? 'PO' : ''}` })) ?? [], [goodsReceipts]);
+  const poOptions = useMemo(() => purchaseOrders?.filter(p => p.status === 'sent' || p.status === 'partially_received').map(p => purchaseOrderOption({ id: p.id, poNumber: p.poNumber, total: p.total, itemsCount: p.items?.length }, supplierNameById.get(p.supplierId))) ?? [], [purchaseOrders, supplierNameById]);
+  const grOptions = useMemo(() => goodsReceipts?.filter(g => g.status === 'posted').map(g => goodsReceiptOption({ id: g.id, grNumber: g.grNumber, itemsCount: g.items?.length }, poNumberById.get(g.purchaseOrderId))) ?? [], [goodsReceipts, poNumberById]);
   const productOptions = useMemo(() => {
-    const fromPO = purchaseOrders?.flatMap(p => p.items.map(i => ({ value: i.productId, id: i.productId, code: i.productCode, name: i.productName, label: `${i.productCode} — ${i.productName}` }))) ?? [];
-    const fromAll = allProducts?.data?.map(p => ({ value: p.id, id: p.id, code: p.code, name: p.name, label: `${p.code} — ${p.name}` })) ?? [];
-    const merged = new Map<string, { value: string; id: string; code: string; name: string; label: string }>();
+    const fromPO = purchaseOrders?.flatMap(p => p.items.map(i => ({ value: i.productId, id: i.productId, code: i.productCode, name: i.productName, unit: i.unit }))) ?? [];
+    const fromAll = allProducts?.data?.map(p => ({ value: p.id, id: p.id, code: p.code, name: p.name, unit: p.unit })) ?? [];
+    const merged = new Map<string, { value: string; id: string; code: string; name: string; unit?: string }>();
     [...fromPO, ...fromAll].forEach(p => { if (p.id) merged.set(p.id, p); });
-    return [{ value: '', label: 'اختر منتج' }, ...Array.from(merged.values())];
+    return [{ value: '', label: 'اختر منتج', id: '', code: '', name: '', unit: '' }, ...Array.from(merged.values()).map((p) => ({ ...productOption({ id: p.id, code: p.code, name: p.name, unit: p.unit }), id: p.id, code: p.code, name: p.name, unit: p.unit ?? '' }))];
   }, [purchaseOrders, allProducts]);
 
   const openCreate = useCallback(() => {
@@ -398,9 +409,10 @@ export default function SupplierInvoicesPage() {
           <label className="text-sm font-medium">استلام البضائع المرتبطة</label>
           <div className="flex flex-wrap gap-2">
             {grOptions.map(g => (
-              <label key={g.value} className="inline-flex items-center gap-1.5 rounded border px-2 py-1 text-xs hover:bg-accent cursor-pointer">
+              <label key={g.value} className="inline-flex items-center gap-1.5 rounded border px-2 py-1 text-xs hover:bg-accent cursor-pointer" title={[g.label, g.secondary ?? ''].filter(Boolean).join(' · ')}>
                 <input type="checkbox" value={g.value} {...form.register('goodsReceiptIds')} />
-                {g.label}
+                <span className="font-medium">{g.label}</span>
+                {g.secondary && <span className="text-muted-foreground">{g.secondary}</span>}
               </label>
             ))}
           </div>

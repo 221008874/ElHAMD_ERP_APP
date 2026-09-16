@@ -30,13 +30,27 @@ export function useSuppliersMap(): Map<string, string> {
   return data ? buildNameMap(data) : new Map();
 }
 
-export function useWarehousesMap(): Map<string, string> {
+export interface WarehouseRef {
+  name: string;
+  code: string;
+}
+
+/**
+ * ID-keyed warehouse references (name + code, no other fields).
+ * The internal ID stays the map key / option value and is never rendered;
+ * selectors show the human-readable name disambiguated by code.
+ */
+export function useWarehousesMap(): Map<string, WarehouseRef> {
   const { data } = useQuery({
     queryKey: ['warehouses', 'all', 'map'],
     queryFn: () => warehousesService.getAllActive(),
     staleTime: 5 * 60 * 1000,
   });
-  return data ? buildNameMap(data) : new Map();
+  const map = new Map<string, WarehouseRef>();
+  for (const w of data ?? []) {
+    map.set(w.id, { name: w.name, code: w.code });
+  }
+  return map;
 }
 
 export function useProductsMap(): Map<string, string> {
@@ -61,7 +75,7 @@ export function useReferenceData() {
     productsMap,
     customerName: (id: string) => customersMap.get(id) ?? id,
     supplierName: (id: string) => suppliersMap.get(id) ?? id,
-    warehouseName: (id: string) => warehousesMap.get(id) ?? id,
+    warehouseName: (id: string) => warehousesMap.get(id)?.name ?? id,
     productName: (id: string) => productsMap.get(id) ?? id,
   };
 }

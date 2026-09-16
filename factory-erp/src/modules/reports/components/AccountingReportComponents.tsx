@@ -5,6 +5,8 @@ import { exportToCsv } from '../../../lib/exportCsv';
 import { resolveSourceDocument, sourceModuleLabel, sourceDocumentTypeLabel } from '../../../lib/sourceDocumentResolver';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import type { JournalSourceModule } from '../../../types/firebase/journal_entries';
+import { accountOption } from '../../../lib/selectLabels';
+import { SelectField } from '../../../components/forms/SelectField';
 import { useGeneralLedger, useTrialBalance, useIncomeStatement, useBalanceSheet, useCashFlow, useArAging, useApAging, useInventoryValuation, useVatSummary, useDunning, useFxExposure, useRecordDunningNotice, useFxRevaluation } from '../hooks/useAccountingReports';
 import type { DunningChannel } from '../../../types/firebase/dunning_notices';
 import { ACCOUNTING_SUB_TABS, today, startOfYear, toInputDate } from './accountingReportConstants';
@@ -138,6 +140,11 @@ export function GeneralLedgerTab({ canExport }: { canExport: boolean }) {
   const { data: gl, isLoading } = useGeneralLedger(from, to);
   const { data: accounts } = useQuery({ queryKey: ['chart-of-accounts'], queryFn: async () => { const { accountingService } = await import('../../../services/AccountingService'); return accountingService.getChart(); } });
 
+  const accountOptions = useMemo(
+    () => (accounts ?? []).filter((a) => a.allowPosting).map((a) => accountOption(a)),
+    [accounts]
+  );
+
   const filtered = useMemo(() => {
     if (!gl) return [];
     if (!selectedAccountId) return gl;
@@ -151,13 +158,13 @@ export function GeneralLedgerTab({ canExport }: { canExport: boolean }) {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h2 className="font-semibold">دفتر الأستاذ العام ({filtered.length} قيد)</h2>
         <div className="flex flex-wrap items-center gap-3">
-          <select value={selectedAccountId} onChange={(e) => setSelectedAccountId(e.target.value)}
-            className="rounded-md border bg-background px-2 py-1 text-sm">
-            <option value="">جميع الحسابات</option>
-            {accounts?.filter((a) => a.allowPosting).map((a) => (
-              <option key={a.id} value={a.id}>{a.code} - {a.name}</option>
-            ))}
-          </select>
+          <SelectField
+            value={selectedAccountId}
+            onChange={(e) => setSelectedAccountId(e.target.value)}
+            options={accountOptions}
+            placeholder="جميع الحسابات"
+            className="w-64"
+          />
           <DateRangePicker from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} />
           <ExportCsvButton canExport={canExport} onExport={() => exportToCsv(
             filtered.map((r) => ({ accountCode: r.accountCode, accountName: r.accountName, entryNumber: r.entryNumber, entryDate: r.entryDate.toISOString().slice(0, 10), description: r.description, sourceModule: r.sourceModule, sourceDocumentType: r.sourceDocumentType, debit: r.debit, credit: r.credit, balance: r.balance })),

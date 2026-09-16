@@ -23,6 +23,7 @@ import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { registerNumber, toInputDate } from '../../../lib/formNumber';
+import { customerOption, productOption, deliveryOption } from '../../../lib/selectLabels';
 import type { CustomerInvoiceStatus, CustomerInvoiceLine, CustomerInvoice } from '../../../types/firebase/customer_invoices';
 
 const dateString = z
@@ -107,12 +108,12 @@ export default function CustomerInvoicesPage() {
   });
 
   const customerOptions = useMemo(() =>
-    customers?.map(c => ({ value: c.id, label: `${c.code} — ${c.name}` })) ?? [],
+    customers?.map((c) => customerOption(c)) ?? [],
   [customers]);
 
   const productOptions = useMemo(() => {
     const rows = productList?.data ?? [];
-    return [{ value: '', label: 'اختر المنتج' }, ...rows.map(p => ({ value: p.id, code: p.code, name: p.name, label: `${p.code} — ${p.name}` }))];
+    return [{ value: '', label: 'اختر المنتج' }, ...rows.map(p => ({ ...productOption({ id: p.id, code: p.code, name: p.name, unit: p.unit }), code: p.code, name: p.name }))];
   }, [productList]);
 
   const handleLineProductPick = (idx: number, productId: string) => {
@@ -128,11 +129,12 @@ export default function CustomerInvoicesPage() {
     const mine = (deliveries ?? []).filter(d =>
       d.status === 'completed' && (!watchedCustomerId || d.customerId === watchedCustomerId),
     );
+    const customerNameById = new Map((customers ?? []).map((c) => [c.id, c.name] as const));
     return [
       { value: '', label: 'بدون توصيلة' },
-      ...mine.map(d => ({ value: d.id, label: `${d.deliveryNumber}` })),
+      ...mine.map(d => deliveryOption({ id: d.id, deliveryNumber: d.deliveryNumber }, customerNameById.get(d.customerId))),
     ];
-  }, [deliveries, watchedCustomerId]);
+  }, [deliveries, watchedCustomerId, customers]);
 
   // Picking a delivery links it (deliveryId/salesOrderId for the
   // duplicate-invoice guard + postedEntryId lookup) and copies its lines so

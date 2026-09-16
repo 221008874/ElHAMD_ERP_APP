@@ -16,6 +16,7 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import type { GoodsReceipt } from '../../../types/firebase/goods_receipts';
 import type { GoodsReceiptFormData } from '../../../schemas/goodsReceiptSchema';
+import { purchaseOrderOption, warehouseOption, productOption } from '../../../lib/selectLabels';
 
 const columnHelper = createColumnHelper<GoodsReceipt>();
 
@@ -76,10 +77,7 @@ export default function GoodsReceiptsPage() {
 
   const purchaseOrderOptions = (poData?.data ?? [])
     .filter((po) => canCreateAgainst(po.status))
-    .map((po) => ({
-      value: po.id,
-      label: po.poNumber,
-    }));
+    .map((po) => purchaseOrderOption({ id: po.id, poNumber: po.poNumber, total: po.total, itemsCount: po.items?.length }));
 
   // Only auto-open/prefill when the preselected PO exists AND is GR-eligible. Otherwise the
   // form would submit a PO that `createGoodsReceipt` rejects ("sent purchase order" guard).
@@ -94,15 +92,9 @@ export default function GoodsReceiptsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [poData, preselectedPOId]);
 
-  const warehouseOptions = (warehousesData?.data ?? []).map((w) => ({
-    value: w.id,
-    label: w.name,
-  }));
+  const warehouseOptions = (warehousesData?.data ?? []).map((w) => warehouseOption({ id: w.id, code: w.code, name: w.name, city: w.address?.city }));
 
-  const productOptions = (productsData?.data ?? []).map((p) => ({
-    value: p.id,
-    label: `${p.name} (${p.code})`,
-  }));
+  const productOptions = (productsData?.data ?? []).map((p) => productOption(p));
 
   const poNumberMap = useMemo(() => {
     const m = new Map<string, string>();

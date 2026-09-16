@@ -5,6 +5,8 @@ import { useWarehouseList } from '../../../hooks/useWarehouses';
 import { useGeneralSettings, useUpdateGeneralSettings } from '../hooks/useSettings';
 import { generalSettingsSchema, type GeneralSettingsFormData } from '../schemas';
 import { registerNumber } from '../../../lib/formNumber';
+import { SelectField } from '../../../components/forms/SelectField';
+import { warehouseOption } from '../../../lib/selectLabels';
 
 const inputCls =
   'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
@@ -35,6 +37,11 @@ export default function GeneralSettingsPage() {
   const { data: settings, isLoading, isError, error } = useGeneralSettings();
   const updateSettings = useUpdateGeneralSettings();
   const { data: warehouses } = useWarehouseList();
+
+  const warehouseOptions = useMemo(
+    () => (warehouses?.data ?? []).map((w) => warehouseOption({ id: w.id, code: w.code, name: w.name, city: w.address?.city })),
+    [warehouses]
+  );
 
   const defaults = useMemo<GeneralSettingsFormData>(
     () => ({
@@ -176,14 +183,13 @@ export default function GeneralSettingsPage() {
                 label="المخزن الافتراضي"
                 error={errors.defaultWarehouseId?.message}
               >
-                <select id="defaultWarehouseId" className={inputCls} {...register('defaultWarehouseId')}>
-                  <option value="">بدون مخزن افتراضي</option>
-                  {(warehouses?.data ?? []).map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name}
-                    </option>
-                  ))}
-                </select>
+                <SelectField
+                  id="defaultWarehouseId"
+                  className={inputCls}
+                  options={warehouseOptions}
+                  placeholder="بدون مخزن افتراضي"
+                  {...register('defaultWarehouseId')}
+                />
               </Field>
               <Field
                 id="expiryAlertDays"

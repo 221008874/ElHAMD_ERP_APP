@@ -11,6 +11,7 @@ import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useAuthStore } from '../../../stores/authStore';
+import { assetOption, productOption } from '../../../lib/selectLabels';
 import { ScanButton } from '../../../components/ux/ScanButton';
 import type { MaintenanceWorkOrder, MaintenanceStatus, MaintenanceType, MaintenancePriority, SparePart } from '../../../types/firebase';
 
@@ -71,7 +72,7 @@ export default function WorkOrdersPage() {
 
   const assetOptions = useMemo(() => {
     const rows = assets ?? [];
-    return [{ value: '', label: 'اختر الأصل' }, ...rows.map((a) => ({ value: a.id, label: `${a.assetTag} — ${a.name}` }))];
+    return [{ value: '', label: 'اختر الأصل' }, ...rows.map((a) => assetOption({ id: a.id, assetTag: a.assetTag, name: a.name, location: a.location ?? a.warehouseName, status: a.status }))];
   }, [assets]);
 
   const handleAssetPick = (assetId: string) => {
@@ -262,10 +263,7 @@ export default function WorkOrdersPage() {
                 onChange={(e) => setSelectedPartId(e.target.value)}
                 options={(spareParts ?? [])
                   .filter((p) => p.stockQuantity > 0)
-                  .map((p) => ({
-                    value: p.id,
-                    label: `${p.name} (${p.code}) — متوفر: ${p.stockQuantity}`,
-                  }))}
+                  .map((p) => productOption({ id: p.id, code: p.code, name: p.name }, { availableQty: p.stockQuantity }))}
                 placeholder="اختر قطعة"
               />
             </div>

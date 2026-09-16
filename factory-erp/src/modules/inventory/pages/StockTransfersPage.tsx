@@ -14,6 +14,7 @@ import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
+import { productOption, warehouseOption } from '../../../lib/selectLabels';
 import { TransferStatusBadge } from '../components/TransferStatusBadge';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import type { StockTransfer } from '../../../types/firebase/stock_transfers';
@@ -119,13 +120,9 @@ export default function StockTransfersPage() {
     setActionType(type);
   }, []);
 
-  const productOptions = useMemo(() => (productsData?.data ?? []).map((p) => ({
-    value: p.id, label: `${p.code} - ${p.name}`,
-  })), [productsData]);
+  const productOptions = useMemo(() => (productsData?.data ?? []).map((p) => productOption(p)), [productsData]);
 
-  const warehouseOptions = useMemo(() => (warehousesData?.data ?? []).map((w) => ({
-    value: w.id, label: w.name,
-  })), [warehousesData]);
+  const warehouseOptions = useMemo(() => (warehousesData?.data ?? []).map((w) => warehouseOption({ id: w.id, code: w.code, name: w.name, city: w.address?.city })), [warehousesData]);
 
   const actionDialogTitle = actionType === 'approve' ? 'موافقة على التحويل'
     : actionType === 'complete' ? 'إكمال التحويل'

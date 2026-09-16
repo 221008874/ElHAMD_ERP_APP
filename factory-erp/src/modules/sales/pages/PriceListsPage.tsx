@@ -11,6 +11,7 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { TextField } from '../../../components/forms/TextField';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { customerOption, productOption } from '../../../lib/selectLabels';
 import { useAuthStore } from '../../../stores/authStore';
 
 export default function PriceListsPage() {
@@ -35,11 +36,9 @@ export default function PriceListsPage() {
 
   const customerOptions = useMemo(() => [
     { value: '*', label: 'سعر افتراضي — كل العملاء' },
-    ...((customers ?? []).map((c) => ({ value: c.id, label: `${c.code} — ${c.name}` }))),
+    ...((customers ?? []).map((c) => customerOption({ id: c.id, code: c.code, name: c.name }))),
   ], [customers]);
-  const productOptions = useMemo(() => (productsData?.data ?? []).map((p) => ({
-    value: p.id, label: `${p.code} — ${p.name}`,
-  })), [productsData]);
+  const productOptions = useMemo(() => (productsData?.data ?? []).map((p) => productOption(p)), [productsData]);
   const nameOf = useMemo(() => {
     const cm = new Map((customers ?? []).map((c) => [c.id, c.name]));
     const pm = new Map((productsData?.data ?? []).map((p) => [p.id, p.name]));

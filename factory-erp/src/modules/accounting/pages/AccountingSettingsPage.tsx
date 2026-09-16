@@ -7,6 +7,8 @@ import {
   usePostingAccounts,
   useSaveAccountingSettings,
 } from '../hooks/useAccounts';
+import { accountOption } from '../../../lib/selectLabels';
+import { SelectField } from '../../../components/forms/SelectField';
 import {
   accountingSettingsSchema,
   monthsAr,
@@ -49,10 +51,7 @@ export default function AccountingSettingsPage() {
 
   const accountOptions = useMemo(
     () =>
-      (postingAccounts ?? []).map((a: Account) => ({
-        value: a.id,
-        label: `${a.code} — ${a.name}`,
-      })),
+      (postingAccounts ?? []).map((a: Account) => accountOption(a)),
     [postingAccounts],
   );
 
@@ -215,104 +214,94 @@ export default function AccountingSettingsPage() {
             </p>
             <div className="mt-6 grid gap-4 sm:grid-cols-2">
               <Field id="defaultCashAccountId" label="حساب النقدية">
-                <select id="defaultCashAccountId" className={inputCls} {...register('defaultCashAccountId')}>
-                  <option value="">غير محدد</option>
-                  {accountOptions.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                <SelectField
+                  id="defaultCashAccountId"
+                  className={inputCls}
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  {...register('defaultCashAccountId')}
+                />
               </Field>
               <Field id="defaultBankAccountId" label="حساب البنك">
-                <select id="defaultBankAccountId" className={inputCls} {...register('defaultBankAccountId')}>
-                  <option value="">غير محدد</option>
-                  {accountOptions.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                <SelectField
+                  id="defaultBankAccountId"
+                  className={inputCls}
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  {...register('defaultBankAccountId')}
+                />
               </Field>
               <Field id="defaultReceivablesAccountId" label="حساب العملاء (قبض)">
-                <select id="defaultReceivablesAccountId" className={inputCls} {...register('defaultReceivablesAccountId')}>
-                  <option value="">غير محدد</option>
-                  {accountOptions.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                <SelectField
+                  id="defaultReceivablesAccountId"
+                  className={inputCls}
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  {...register('defaultReceivablesAccountId')}
+                />
               </Field>
               <Field id="defaultPayablesAccountId" label="حساب الموردين (دفع)">
-                <select id="defaultPayablesAccountId" className={inputCls} {...register('defaultPayablesAccountId')}>
-                  <option value="">غير محدد</option>
-                  {accountOptions.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                <SelectField
+                  id="defaultPayablesAccountId"
+                  className={inputCls}
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  {...register('defaultPayablesAccountId')}
+                />
               </Field>
               <Field id="defaultVatReceivableAccountId" label="حساب ضريبة المدخلات (مستردة)">
-                <select id="defaultVatReceivableAccountId" className={inputCls} {...register('defaultVatReceivableAccountId')}>
-                  <option value="">غير محدد</option>
-                  {accountOptions.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                <SelectField
+                  id="defaultVatReceivableAccountId"
+                  className={inputCls}
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  {...register('defaultVatReceivableAccountId')}
+                />
               </Field>
               <Field id="defaultVatPayableAccountId" label="حساب ضريبة المخرجات (مستحقة)">
-                <select id="defaultVatPayableAccountId" className={inputCls} {...register('defaultVatPayableAccountId')}>
-                  <option value="">غير محدد</option>
-                  {accountOptions.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                <SelectField
+                  id="defaultVatPayableAccountId"
+                  className={inputCls}
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  {...register('defaultVatPayableAccountId')}
+                />
               </Field>
               <Field id="defaultInventoryAccountId" label="حساب المخزون">
-                <select id="defaultInventoryAccountId" className={inputCls} {...register('defaultInventoryAccountId')}>
-                  <option value="">غير محدد</option>
-                  {accountOptions.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                <SelectField
+                  id="defaultInventoryAccountId"
+                  className={inputCls}
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  {...register('defaultInventoryAccountId')}
+                />
               </Field>
               <Field id="defaultRetainedEarningsAccountId" label="حساب الأرباح المحتجزة">
-                <select id="defaultRetainedEarningsAccountId" className={inputCls} {...register('defaultRetainedEarningsAccountId')}>
-                  <option value="">غير محدد</option>
-                  {accountOptions.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                <SelectField
+                  id="defaultRetainedEarningsAccountId"
+                  className={inputCls}
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  {...register('defaultRetainedEarningsAccountId')}
+                />
               </Field>
               <Field id="defaultRevenueAccountId" label="حساب الإيرادات (المبيعات)">
-                <select id="defaultRevenueAccountId" className={inputCls} {...register('defaultRevenueAccountId')}>
-                  <option value="">غير محدد</option>
-                  {accountOptions.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                <SelectField
+                  id="defaultRevenueAccountId"
+                  className={inputCls}
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  {...register('defaultRevenueAccountId')}
+                />
               </Field>
               <Field id="defaultCostOfGoodsSoldAccountId" label="حساب تكلفة البضاعة المباعة">
-                <select id="defaultCostOfGoodsSoldAccountId" className={inputCls} {...register('defaultCostOfGoodsSoldAccountId')}>
-                  <option value="">غير محدد</option>
-                  {accountOptions.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                <SelectField
+                  id="defaultCostOfGoodsSoldAccountId"
+                  className={inputCls}
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  {...register('defaultCostOfGoodsSoldAccountId')}
+                />
               </Field>
             </div>
           </div>
@@ -326,52 +315,58 @@ export default function AccountingSettingsPage() {
             </p>
             <div className="mt-6 grid gap-4 sm:grid-cols-2">
               <Field id="defaultWorkInProgressAccountId" label="حساب المخزون تحت التشغيل (WIP)">
-                <select id="defaultWorkInProgressAccountId" className={inputCls} {...register('defaultWorkInProgressAccountId')}>
-                  <option value="">غير محدد</option>
-                  {accountOptions.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </select>
+                <SelectField
+                  id="defaultWorkInProgressAccountId"
+                  className={inputCls}
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  {...register('defaultWorkInProgressAccountId')}
+                />
               </Field>
               <Field id="defaultFinishedGoodsAccountId" label="حساب البضائع التامة الصنع">
-                <select id="defaultFinishedGoodsAccountId" className={inputCls} {...register('defaultFinishedGoodsAccountId')}>
-                  <option value="">غير محدد</option>
-                  {accountOptions.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </select>
+                <SelectField
+                  id="defaultFinishedGoodsAccountId"
+                  className={inputCls}
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  {...register('defaultFinishedGoodsAccountId')}
+                />
               </Field>
               <Field id="defaultManufacturingOverheadAccountId" label="حساب مصروفات التصنيع">
-                <select id="defaultManufacturingOverheadAccountId" className={inputCls} {...register('defaultManufacturingOverheadAccountId')}>
-                  <option value="">غير محدد</option>
-                  {accountOptions.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </select>
+                <SelectField
+                  id="defaultManufacturingOverheadAccountId"
+                  className={inputCls}
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  {...register('defaultManufacturingOverheadAccountId')}
+                />
               </Field>
               <Field id="defaultLaborClearingAccountId" label="حساب تسوية أجور التحويلات">
-                <select id="defaultLaborClearingAccountId" className={inputCls} {...register('defaultLaborClearingAccountId')}>
-                  <option value="">غير محدد</option>
-                  {accountOptions.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </select>
+                <SelectField
+                  id="defaultLaborClearingAccountId"
+                  className={inputCls}
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  {...register('defaultLaborClearingAccountId')}
+                />
               </Field>
               <Field id="defaultScrapAccountId" label="حساب البواقي الإنتاجية">
-                <select id="defaultScrapAccountId" className={inputCls} {...register('defaultScrapAccountId')}>
-                  <option value="">غير محدد</option>
-                  {accountOptions.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </select>
+                <SelectField
+                  id="defaultScrapAccountId"
+                  className={inputCls}
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  {...register('defaultScrapAccountId')}
+                />
               </Field>
               <Field id="defaultProductionVarianceAccountId" label="حساب فروقات التكلفة الإنتاجية">
-                <select id="defaultProductionVarianceAccountId" className={inputCls} {...register('defaultProductionVarianceAccountId')}>
-                  <option value="">غير محدد</option>
-                  {accountOptions.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </select>
+                <SelectField
+                  id="defaultProductionVarianceAccountId"
+                  className={inputCls}
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  {...register('defaultProductionVarianceAccountId')}
+                />
               </Field>
             </div>
           </div>
@@ -385,28 +380,31 @@ export default function AccountingSettingsPage() {
             </p>
             <div className="mt-6 grid gap-4 sm:grid-cols-2">
               <Field id="defaultAccumulatedDepreciationAccountId" label="حساب الإهلاك التراكمي">
-                <select id="defaultAccumulatedDepreciationAccountId" className={inputCls} {...register('defaultAccumulatedDepreciationAccountId')}>
-                  <option value="">غير محدد</option>
-                  {accountOptions.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </select>
+                <SelectField
+                  id="defaultAccumulatedDepreciationAccountId"
+                  className={inputCls}
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  {...register('defaultAccumulatedDepreciationAccountId')}
+                />
               </Field>
               <Field id="defaultDepreciationExpenseAccountId" label="حساب مصروف الإهلاك">
-                <select id="defaultDepreciationExpenseAccountId" className={inputCls} {...register('defaultDepreciationExpenseAccountId')}>
-                  <option value="">غير محدد</option>
-                  {accountOptions.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </select>
+                <SelectField
+                  id="defaultDepreciationExpenseAccountId"
+                  className={inputCls}
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  {...register('defaultDepreciationExpenseAccountId')}
+                />
               </Field>
               <Field id="defaultDisposalGainLossAccountId" label="حساب ربح/خسارة التخلص">
-                <select id="defaultDisposalGainLossAccountId" className={inputCls} {...register('defaultDisposalGainLossAccountId')}>
-                  <option value="">غير محدد</option>
-                  {accountOptions.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
-                  ))}
-                </select>
+                <SelectField
+                  id="defaultDisposalGainLossAccountId"
+                  className={inputCls}
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  {...register('defaultDisposalGainLossAccountId')}
+                />
               </Field>
             </div>
           </div>

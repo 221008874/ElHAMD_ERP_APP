@@ -8,6 +8,7 @@ import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { SelectField } from '../../../components/forms/SelectField';
+import { supplierOption, customerOption } from '../../../lib/selectLabels';
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useToast } from '../../../components/feedback/toast/Toast';
@@ -31,8 +32,8 @@ export default function CreditNotesPage() {
   const [cancelId, setCancelId] = useState<string|null>(null);
 
   const counterpartyOptions = useMemo(() => {
-    if (direction === 'ar') return customers?.map((c: { id: string; code: string; name: string }) => ({ value: c.id, label: `${c.code} — ${c.name}` })) ?? [];
-    return suppliers?.map((s: { id: string; code: string; name: string }) => ({ value: s.id, label: `${s.code} — ${s.name}` })) ?? [];
+    if (direction === 'ar') return customers?.map((c: { id: string; code: string; name: string }) => customerOption({ id: c.id, code: c.code, name: c.name })) ?? [];
+    return suppliers?.map((s: { id: string; code: string; name: string }) => supplierOption({ id: s.id, code: s.code, name: s.name })) ?? [];
   }, [direction, customers, suppliers]);
 
   const handleCreate = async () => {

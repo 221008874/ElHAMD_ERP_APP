@@ -17,6 +17,7 @@ import type { DetailField } from '../../../components/master-data/DetailsDrawer'
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { DocumentUploader } from '../../../components/documents/DocumentUploader';
 import { useDocumentStore } from '../stores/documentStore';
+import { productOption, customerOption, supplierOption, productionOrderOption, salesOrderOption } from '../../../lib/selectLabels';
 import type { DocumentRecord } from '../../../types/firebase/documents';
 import { documentService } from '../../../services/DocumentService';
 
@@ -75,17 +76,26 @@ export default function DocumentsPage() {
   const referenceOptions = useMemo(() => {
     switch (uploadRefType) {
       case 'product':
-        return [{ value: '', label: 'اختياري' }, ...(productList?.data ?? []).map((p) => ({ value: p.id, label: `${p.code} — ${p.name}` }))];
+        return [{ value: '', label: 'اختياري' }, ...(productList?.data ?? []).map((p) => productOption(p))];
       case 'customer':
-        return [{ value: '', label: 'اختياري' }, ...(customerList?.data ?? []).map((c) => ({ value: c.id, label: `${c.code} — ${c.name}` }))];
+        return [{ value: '', label: 'اختياري' }, ...(customerList?.data ?? []).map((c) => customerOption({ id: c.id, code: c.code, name: c.name }))];
       case 'supplier':
-        return [{ value: '', label: 'اختياري' }, ...(supplierList?.data ?? []).map((s) => ({ value: s.id, label: `${s.code} — ${s.name}` }))];
-      case 'order':
+        return [{ value: '', label: 'اختياري' }, ...(supplierList?.data ?? []).map((s) => supplierOption(s))];
+      case 'order': {
+        const productNameOf = (id: string) => (productList?.data ?? []).find((p) => p.id === id)?.name ?? '';
+        const customerNameOf = (id: string) => (customerList?.data ?? []).find((c) => c.id === id)?.name ?? '';
         return [
           { value: '', label: 'اختياري' },
-          ...(productionOrders?.data ?? []).map((o) => ({ value: o.id, label: `إنتاج: ${o.orderNumber}` })),
-          ...(salesOrders ?? []).map((o) => ({ value: o.id, label: `بيع: ${o.soNumber}` })),
+          ...(productionOrders?.data ?? []).map((o) => {
+            const base = productionOrderOption({ id: o.id, orderNumber: o.orderNumber, quantity: o.quantity, status: o.status }, productNameOf(o.productId));
+            return { ...base, label: `إنتاج: ${base.label}` };
+          }),
+          ...(salesOrders ?? []).map((o) => {
+            const base = salesOrderOption({ id: o.id, soNumber: o.soNumber, total: o.total, itemsCount: o.items?.length }, customerNameOf(o.customerId));
+            return { ...base, label: `بيع: ${base.label}` };
+          }),
         ];
+      }
       default:
         return [];
     }

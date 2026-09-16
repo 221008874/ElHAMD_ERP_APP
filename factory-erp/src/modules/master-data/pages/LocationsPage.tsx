@@ -21,6 +21,7 @@ import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { nextCode } from '../../../lib/codeGenerator';
+import { warehouseOption } from '../../../lib/selectLabels';
 import type { Location } from '../../../types/firebase/locations';
 
 export default function LocationsPage() {
@@ -62,10 +63,7 @@ export default function LocationsPage() {
     setPageCursors({});
   }, []);
 
-  const warehouseOptions = useMemo(() => (warehousesData?.data ?? []).map((w) => ({
-    value: w.id,
-    label: `${w.code} - ${w.name}`,
-  })), [warehousesData]);
+  const warehouseOptions = useMemo(() => (warehousesData?.data ?? []).map((w) => warehouseOption({ id: w.id, code: w.code, name: w.name, city: w.address?.city })), [warehousesData]);
 
   const form = useForm<LocationFormData>({
     resolver: zodResolver(locationFormSchema),

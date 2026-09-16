@@ -13,6 +13,7 @@ import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import type { PurchaseOrder } from '../../../types/firebase/purchase_orders';
 import type { PurchaseOrderFormData } from '../../../schemas/purchaseOrderSchema';
+import { supplierOption, productOption } from '../../../lib/selectLabels';
 
 const columnHelper = createColumnHelper<PurchaseOrder>();
 
@@ -40,19 +41,16 @@ export default function PurchaseOrdersPage() {
   const { data: productsData } = useProductList({ pageSize: 500 });
   const { data: grData } = useGoodsReceiptList({ pageSize: 200 });
 
-  const supplierOptions = (suppliersData?.data ?? []).map((s) => ({
-    value: s.id,
-    label: `${s.name} (${s.code})`,
-  }));
+  const supplierOptions = (suppliersData?.data ?? []).map((s) => supplierOption(s));
 
-  const productOptions = (productsData?.data ?? []).map((p) => ({
-    value: p.id,
-    label: `${p.name} (${p.code})`,
-  }));
+  const productOptions = (productsData?.data ?? []).map((p) => productOption(p));
 
   const supplierMap = useMemo(() => {
     const m = new Map<string, string>();
-    for (const s of suppliersData?.data ?? []) m.set(s.id, `${s.name} (${s.code})`);
+    for (const s of suppliersData?.data ?? []) {
+      const o = supplierOption(s);
+      m.set(s.id, o.code ? `${o.label} · ${o.code}` : o.label);
+    }
     return m;
   }, [suppliersData?.data]);
 

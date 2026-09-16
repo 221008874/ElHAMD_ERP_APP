@@ -6,6 +6,7 @@ import { registerNumber } from '../../../lib/formNumber';
 import { goodsReceiptFormSchema, type GoodsReceiptFormData } from '../../../schemas/goodsReceiptSchema';
 import type { Product } from '../../../types/firebase/products';
 import { useCostCenterList } from '../../../hooks/useCostCenters';
+import { costCenterOption } from '../../../lib/selectLabels';
 import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
 
 interface GoodsReceiptFormProps {
@@ -33,7 +34,7 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
   });
 
   const { data: costCenters } = useCostCenterList({ pageSize: 200 });
-  const costCenterOptions = (costCenters?.data ?? []).filter(c => c.isActive).map(c => ({ value: c.id, label: `${c.code} — ${c.name}` }));
+  const costCenterOptions = (costCenters?.data ?? []).filter(c => c.isActive).map((c) => costCenterOption(c));
 
   const { fields, append, remove } = useFieldArray({ control, name: 'items' });
   const items = watch('items');
@@ -82,7 +83,8 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
         options={costCenterOptions}
         placeholder="اختر مركز التكلفة (اختياري)"
         error={errors.costCenterId?.message}
-        {...register('costCenterId')}
+        value={watch('costCenterId') ?? ''}
+        onChange={(e) => setValue('costCenterId', e.target.value)}
       />
       {inheritedCostCenterFrom && defaultValues?.costCenterId ? (
         <p className="text-xs text-muted-foreground">Inherited from {inheritedCostCenterFrom}</p>

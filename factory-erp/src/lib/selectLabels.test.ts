@@ -1,0 +1,156 @@
+import { describe, test, expect } from 'vitest';
+import {
+  supplierOption,
+  customerOption,
+  productOption,
+  warehouseOption,
+  zoneOption,
+  binOption,
+  lotOption,
+  serialOption,
+  assetOption,
+  workCenterOption,
+  bomOption,
+  routingOption,
+  productionOrderOption,
+  purchaseOrderOption,
+  salesOrderOption,
+  goodsReceiptOption,
+  supplierInvoiceOption,
+  customerInvoiceOption,
+  deliveryOption,
+  costCenterOption,
+  accountOption,
+  invoiceAllocationOption,
+  matchesOptionQuery,
+  optionHaystack,
+} from './selectLabels';
+
+describe('selectLabels: rich human-first options', () => {
+  test('supplier leads with name, code secondary + searchable', () => {
+    const o = supplierOption({ id: '1', code: 'SUP-001', name: 'النور للتوريدات', phone: '0123' });
+    expect(o.value).toBe('1');
+    expect(o.label).toBe('النور للتوريدات');
+    expect(o.code).toBe('SUP-001');
+    expect(o.secondary).toContain('0123');
+    expect(matchesOptionQuery(optionHaystack(o), 'النور')).toBe(true);
+    expect(matchesOptionQuery(optionHaystack(o), 'SUP-001')).toBe(true);
+  });
+
+  test('customer carries credit context, no internal id', () => {
+    const o = customerOption({ id: '1', code: 'CUS-7', name: 'Acme', creditLimit: 50000 });
+    expect(o.label).toBe('Acme');
+    expect(o.code).toBe('CUS-7');
+    expect(o.secondary).toContain('50,000');
+    expect(o.label).not.toContain('firestore');
+  });
+
+  test('product shows name primary, SKU secondary, unit + qty context', () => {
+    const o = productOption({ id: '1', code: 'SKU-1', name: 'Bolt M8', unit: 'pcs' }, { availableQty: 120 });
+    expect(o.label).toBe('Bolt M8');
+    expect(o.code).toBe('SKU-1');
+    expect(o.secondary).toContain('pcs');
+    expect(o.secondary).toContain('120');
+  });
+
+  test('warehouse name first with code + city', () => {
+    const o = warehouseOption({ id: '1', code: 'WH-1', name: 'Main', city: 'Cairo' });
+    expect(o).toMatchObject({ label: 'Main', code: 'WH-1', secondary: 'Cairo' });
+  });
+
+  test('cost center name first', () => {
+    const o = costCenterOption({ id: '1', code: 'DEVUXC', name: 'Development UX', description: 'Product' });
+    expect(o).toMatchObject({ label: 'Development UX', code: 'DEVUXC', secondary: 'Product' });
+  });
+
+  test('bin avoids duplicate name/code and adds location', () => {
+    const same = binOption({ id: '1', code: 'A-01', name: 'A-01', aisle: 'A', rack: 'R1' });
+    expect(same.label).toBe('A-01');
+    expect(same.code).toBeUndefined();
+    expect(same.secondary).toContain('A');
+    const named = binOption({ id: '2', code: 'A-01', name: 'Pick Face', zoneCode: 'Z1' });
+    expect(named).toMatchObject({ label: 'Pick Face', code: 'A-01', secondary: 'Z1' });
+  });
+
+  test('zone name, code, type', () => {
+    expect(zoneOption({ id: '1', code: 'Z-PICK', name: 'Picking', type: 'picking' })).toMatchObject({
+      label: 'Picking', code: 'Z-PICK', secondary: 'picking',
+    });
+  });
+
+  test('lot number-led with product + qty + expiry context', () => {
+    const o = lotOption(
+      { lotNumber: 'LOT-9', availableQuantity: 40, unitOfMeasure: 'kg', expiryDate: '2026-12-31' },
+      'Flour',
+      'LOT-9',
+    );
+    expect(o.value).toBe('LOT-9');
+    expect(o.label).toBe('LOT-9');
+    expect(o.secondary).toContain('Flour');
+    expect(o.secondary).toContain('40');
+    expect(matchesOptionQuery(optionHaystack(o), 'flour')).toBe(true);
+    expect(matchesOptionQuery(optionHaystack(o), 'LOT-9')).toBe(true);
+  });
+
+  test('serial number-led with product', () => {
+    expect(serialOption({ id: '1', serialNumber: 'SN-123', status: 'in_stock' }, 'Motor')).toMatchObject({
+      label: 'SN-123',
+    });
+  });
+
+  test('asset name first, tag secondary', () => {
+    const o = assetOption({ id: '1', assetTag: 'ASSET-001', name: 'Compressor', location: 'Plant A', status: 'active' });
+    expect(o.label).toBe('Compressor');
+    expect(o.code).toBe('ASSET-001');
+    expect(o.secondary).toContain('Plant A');
+  });
+
+  test('work center name first', () => {
+    expect(workCenterOption({ id: '1', code: 'WC-1', name: 'Assembly' })).toMatchObject({ label: 'Assembly', code: 'WC-1' });
+  });
+
+  test('bom / routing / production order carry product context', () => {
+    expect(bomOption({ id: '1', name: 'Chair BOM', version: '3' }, 'Chair')).toMatchObject({
+      label: 'Chair BOM v3', secondary: 'Chair',
+    });
+    expect(routingOption({ id: '1', name: 'Chair Route', version: '2', stepsCount: 5 }, 'Chair').secondary).toContain('5 خطوات');
+    expect(productionOrderOption({ id: '1', orderNumber: 'PO-5', quantity: 100, status: 'approved' }, 'Chair').secondary).toContain('Chair');
+  });
+
+  test('PO/SO/GR/invoice options pair numbers with human names', () => {
+    expect(purchaseOrderOption({ id: '1', poNumber: 'PO-000012', total: 12500, itemsCount: 4 }, 'النور').secondary).toContain('النور');
+    expect(salesOrderOption({ id: '1', soNumber: 'SO-1', total: 900, itemsCount: 2 }, 'Acme').secondary).toContain('Acme');
+    expect(goodsReceiptOption({ id: '1', grNumber: 'GR-3', itemsCount: 4 }, 'PO-000012').secondary).toContain('PO-000012');
+    expect(supplierInvoiceOption({ id: '1', invoiceNumber: 'SI-1', total: 1000, balance: 400, currency: 'EGP' }, 'النور').secondary).toContain('متبقي');
+    expect(customerInvoiceOption({ id: '1', invoiceNumber: 'CIN-1', total: 2000, balance: 2000, currency: 'EGP' }, 'Acme').secondary).toContain('Acme');
+    expect(deliveryOption({ id: '1', deliveryNumber: 'DN-1' }, 'Acme')).toMatchObject({ label: 'DN-1', secondary: 'Acme' });
+  });
+
+  test('account name, code, type', () => {
+    expect(accountOption({ id: '1', code: '1110', name: 'Cash', accountType: 'asset' })).toMatchObject({
+      label: 'Cash', code: '1110', secondary: 'asset',
+    });
+  });
+
+  test('invoice allocation keeps number + remaining', () => {
+    const o = invoiceAllocationOption({ id: '1', invoiceNumber: 'SI-1', balance: 400, currency: 'EGP' });
+    expect(o.label).toBe('SI-1');
+    expect(o.secondary).toContain('متبقي 400');
+  });
+
+  test('similar names stay distinguishable via code', () => {
+    const a = supplierOption({ id: '1', code: 'SUP-001', name: 'النور' });
+    const b = supplierOption({ id: '2', code: 'SUP-002', name: 'النور' });
+    expect(a.label).toBe(b.label);
+    expect(a.code).not.toBe(b.code);
+  });
+
+  test('matchesOptionQuery matches name + code tokens', () => {
+    const o = productOption({ id: '1', code: 'SKU-42', name: 'Steel Sheet', unit: 'pcs' });
+    const hay = optionHaystack(o);
+    expect(matchesOptionQuery(hay, 'steel')).toBe(true);
+    expect(matchesOptionQuery(hay, 'SKU-42')).toBe(true);
+    expect(matchesOptionQuery(hay, 'steel SKU-42')).toBe(true);
+    expect(matchesOptionQuery(hay, 'nope')).toBe(false);
+  });
+});

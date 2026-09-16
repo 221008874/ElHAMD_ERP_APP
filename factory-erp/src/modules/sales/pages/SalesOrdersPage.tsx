@@ -7,6 +7,8 @@ import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
+import { SelectField } from '../../../components/forms/SelectField';
+import { warehouseOption } from '../../../lib/selectLabels';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { useAuthStore } from '../../../stores/authStore';
@@ -333,17 +335,13 @@ export default function SalesOrdersPage() {
             </div>
           )}
           <div>
-            <label className="block text-xs font-medium mb-1">المستودع</label>
-            <select
+            <SelectField
+              label="المستودع"
               value={deliveryWarehouseId}
               onChange={(e) => setDeliveryWarehouseId(e.target.value)}
-              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm"
-            >
-              <option value="">اختر المستودع...</option>
-              {[...warehousesMap.entries()].map(([id, name]) => (
-                <option key={id} value={id}>{name}</option>
-              ))}
-            </select>
+              options={[...warehousesMap.entries()].map(([id, w]) => warehouseOption({ id, code: w.code, name: w.name }))}
+              placeholder="اختر المستودع..."
+            />
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">المستلم</label>

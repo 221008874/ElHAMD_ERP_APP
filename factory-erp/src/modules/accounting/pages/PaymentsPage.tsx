@@ -30,6 +30,7 @@ import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { registerNumber, toInputDate } from '../../../lib/formNumber';
 import { useAccountingSettings } from '../hooks/useAccounts';
+import { supplierOption, customerOption, accountOption, invoiceAllocationOption } from '../../../lib/selectLabels';
 import type { Payment, PaymentStatus, PaymentDirection, PaymentMethod } from '../../../types/firebase';
 import { useToast } from '../../../components/feedback/toast/Toast';
 
@@ -101,13 +102,13 @@ export default function PaymentsPage() {
 
   const counterpartyOptions = useMemo(() => {
     if (directionFilter === 'receivable') {
-      return customers?.map(c => ({ value: c.id, label: `${c.code} — ${c.name}` })) ?? [];
+      return customers?.map((c) => customerOption(c)) ?? [];
     }
-    return suppliers?.map(s => ({ value: s.id, label: `${s.code} — ${s.name}` })) ?? [];
+    return suppliers?.map((s) => supplierOption(s)) ?? [];
   }, [suppliers, customers, directionFilter]);
 
   const accountOptions = useMemo(() =>
-    postingAccounts?.map(a => ({ value: a.id, label: `${a.code} — ${a.name}` })) ?? [],
+    postingAccounts?.map((a) => accountOption(a)) ?? [],
   [postingAccounts]);
 
   const payDirection = (form.watch('direction') ?? directionFilter ?? 'payable') as PaymentDirection;
@@ -115,10 +116,7 @@ export default function PaymentsPage() {
   const pickedCounterpartyId = form.watch('counterpartyId') ?? '';
   const invoiceOptions = useMemo(() => {
     const list = (outstandingInvoices ?? []).filter(o => !pickedCounterpartyId || o.counterpartyId === pickedCounterpartyId);
-    return list.map(o => ({
-      value: o.id,
-      label: `${o.invoiceNumber}${o.refNumber !== o.invoiceNumber ? ` / ${o.refNumber}` : ''} — المتبقي ${o.balance.toLocaleString()} ${o.currency}`,
-    }));
+    return list.map(o => invoiceAllocationOption({ id: o.id, invoiceNumber: o.invoiceNumber, refNumber: o.refNumber, balance: o.balance, currency: o.currency }));
   }, [outstandingInvoices, pickedCounterpartyId]);
 
   const advancePayment = advancePaymentId ? payments?.find(p => p.id === advancePaymentId) : undefined;
@@ -126,10 +124,7 @@ export default function PaymentsPage() {
     if (!advancePayment) return [];
     const list = (outstandingInvoices ?? []).filter(o => o.counterpartyId === advancePayment.counterpartyId);
     // Outstanding list follows the form direction filter; counterparty match keeps it scoped.
-    return list.map(o => ({
-      value: o.id,
-      label: `${o.invoiceNumber} — المتبقي ${o.balance.toLocaleString()} ${o.currency}`,
-    }));
+    return list.map(o => invoiceAllocationOption({ id: o.id, invoiceNumber: o.invoiceNumber, refNumber: o.refNumber, balance: o.balance, currency: o.currency }));
   }, [outstandingInvoices, advancePayment]);
 
   const handlePickInvoice = useCallback((idx: number, invoiceId: string) => {

@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '../../../stores/authStore';
 import { AuditService } from '../../../services/AuditService';
@@ -6,6 +6,10 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { useTranslation } from '../../../i18n';
 import type { AuditLog } from '../../../types/firebase/audit_logs';
+import { SelectField } from '../../../components/forms/SelectField';
+import { userOption } from '../../../lib/selectLabels';
+import { matchAuditUserFilter } from '../../../lib/auditUserFilter';
+import { useUserList } from '../../../hooks/useUsers';
 
 const ACTION_COLORS: Record<string, string> = {
   create: 'bg-blue-500',
@@ -27,15 +31,29 @@ export default function AuditLogsPage() {
   const [resourceFilter, setResourceFilter] = useState('');
 
   const canRead = hasPermission('audit:read');
+  const { data: userList } = useUserList({ pageSize: 200 });
+
+  const userOptions = useMemo(
+    () => (userList?.data ?? []).map((u) => userOption(u)),
+    [userList]
+  );
+
+  // The user dropdown stores the user id (userOption value), while audit
+  // logs carry the actor's email. Resolve the selected id back to its email
+  // so the filter keeps matching the same rows as before the migration.
+  const selectedUserEmail = useMemo(
+    () => (userList?.data ?? []).find((u) => u.id === userFilter)?.email,
+    [userList, userFilter],
+  );
 
   const { data, isLoading, refetch } = useQuery<AuditLog[]>({
-    queryKey: ['audit-logs', actionFilter, userFilter, resourceFilter],
+    queryKey: ['audit-logs', actionFilter, userFilter, resourceFilter, selectedUserEmail],
     queryFn: async () => {
       if (!canRead) return [];
       const logs = await AuditService.getRecent(200);
       return logs.filter((log: AuditLog) => {
         if (actionFilter && log.action !== actionFilter) return false;
-        if (userFilter && !log.userEmail.toLowerCase().includes(userFilter.toLowerCase())) return false;
+        if (!matchAuditUserFilter(log, userFilter, userList?.data ?? [])) return false;
         if (resourceFilter && !log.resource.toLowerCase().includes(resourceFilter.toLowerCase())) return false;
         return true;
       });
@@ -62,12 +80,12 @@ export default function AuditLogsPage() {
   return (
     <EntityPageLayout title={t('settings.auditLogs.title')} description={t('settings.auditLogs.description')}>
       <div className="flex flex-wrap items-center gap-3 mb-6">
-        <input
-          type="text"
-          placeholder={t('settings.auditLogs.filterByUser')}
+        <SelectField
           value={userFilter}
           onChange={(e) => setUserFilter(e.target.value)}
-          className="rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          options={userOptions}
+          placeholder={t('settings.auditLogs.filterByUser')}
+          className="w-64"
         />
         <input
           type="text"

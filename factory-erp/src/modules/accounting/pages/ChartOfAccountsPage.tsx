@@ -25,6 +25,7 @@ import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { CheckboxField } from '../../../components/forms/CheckboxField';
+import { accountOption } from '../../../lib/selectLabels';
 import type { Account, AccountType } from '../../../types/firebase';
 
 interface AccountTreeNode {
@@ -105,7 +106,7 @@ export default function ChartOfAccountsPage() {
   const parentOptions = useMemo(() => {
     return (accounts ?? [])
       .filter((a) => a.id !== editingId)
-      .map((a) => ({ value: a.id, label: `${a.code} — ${a.name}` }));
+      .map((a) => accountOption(a));
   }, [accounts, editingId]);
 
   const openCreate = useCallback(() => {

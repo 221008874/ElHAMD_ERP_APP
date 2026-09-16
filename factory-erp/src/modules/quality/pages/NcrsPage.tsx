@@ -14,6 +14,7 @@ import { useProductList } from '../../../hooks/useProducts';
 import { useUserList } from '../../../hooks/useUsers';
 import { useProductionOrderList } from '../../production/hooks/useProduction';
 import { useGoodsReceiptList, usePurchaseReturnsForNcr } from '../../procurement/hooks/useProcurement';
+import { productOption, productionOrderOption, goodsReceiptOption } from '../../../lib/selectLabels';
 import { useSalesReturnsForNcr } from '../../sales/hooks/useSales';
 import type { Ncr, NcrSeverity, NcrSource } from '../../../types/firebase';
 
@@ -116,17 +117,22 @@ export default function NcrsPage() {
   const { data: orderList } = useProductionOrderList({ pageSize: 500 });
   const { data: grList } = useGoodsReceiptList({ pageSize: 500 });
 
+  const productNameById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const p of productList?.data ?? []) m.set(p.id, p.name);
+    return m;
+  }, [productList]);
   const productOptions = useMemo(() => {
     const rows = productList?.data ?? [];
-    return [{ value: '', label: 'اختر المنتج' }, ...rows.map((p) => ({ value: p.id, label: `${p.code} — ${p.name}` }))];
+    return [{ value: '', label: 'اختر المنتج' }, ...rows.map((p) => productOption(p))];
   }, [productList]);
   const orderOptions = useMemo(() => {
     const rows = orderList?.data ?? [];
-    return [{ value: '', label: 'اختياري' }, ...rows.map((o) => ({ value: o.id, label: `${o.orderNumber} — ${o.productId ?? ''}` }))];
-  }, [orderList]);
+    return [{ value: '', label: 'اختياري' }, ...rows.map((o) => productionOrderOption({ id: o.id, orderNumber: o.orderNumber, quantity: o.quantity, status: o.status }, productNameById.get(o.productId)))];
+  }, [orderList, productNameById]);
   const grOptions = useMemo(() => {
     const rows = grList?.data ?? [];
-    return [{ value: '', label: 'اختياري' }, ...rows.map((g) => ({ value: g.id, label: `${g.grNumber} — ${g.purchaseOrderId ?? ''}` }))];
+    return [{ value: '', label: 'اختياري' }, ...rows.map((g) => goodsReceiptOption({ id: g.id, grNumber: g.grNumber, itemsCount: g.items?.length }))];
   }, [grList]);
 
   const handleProductPick = (productId: string) => {

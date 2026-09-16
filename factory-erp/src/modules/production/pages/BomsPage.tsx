@@ -11,6 +11,7 @@ import { BomRevisionsDialog } from '../components/BomRevisionsDialog';
 import { useReactTable, getCoreRowModel, getSortedRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import type { Bom } from '../../../types/firebase/boms';
 import type { BomFormData } from '../../../schemas/bomSchema';
+import { productOption, warehouseOption } from '../../../lib/selectLabels';
 
 const columnHelper = createColumnHelper<Bom>();
 
@@ -34,12 +35,9 @@ export default function BomsPage() {
   const { data: listData, isLoading, error, refetch } = useBomList({ cursor, pageSize, status: statusFilter || undefined, search: search || undefined });
   const { data: productsData } = useProductList({ pageSize: 200 });
 
-  const productOptions = (productsData?.data ?? []).map((p) => ({
-    value: p.id,
-    label: `${p.name} (${p.code})`,
-  }));
+  const productOptions = (productsData?.data ?? []).map((p) => productOption(p));
   const { warehousesMap } = useReferenceData();
-  const warehouseOptions = [...warehousesMap.entries()].map(([id, name]) => ({ value: id, label: name }));
+  const warehouseOptions = [...warehousesMap.entries()].map(([id, w]) => warehouseOption({ id, code: w.code, name: w.name }));
 
   const createMutation = useCreateBom();
   const activateMutation = useActivateBom();
@@ -107,7 +105,7 @@ export default function BomsPage() {
       header: 'المصنع',
       cell: (info) => {
         const pid = info.getValue();
-        return pid ? (warehousesMap.get(pid) ?? pid) : 'عام';
+        return pid ? (warehousesMap.get(pid)?.name ?? pid) : 'عام';
       },
     }),
     columnHelper.display({

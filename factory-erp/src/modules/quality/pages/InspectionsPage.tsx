@@ -13,6 +13,7 @@ import { useUserList } from '../../../hooks/useUsers';
 import { useLotList, useSerialNumberList } from '../../inventory/hooks/useInventory';
 import { useProductionOrderList } from '../../production/hooks/useProduction';
 import { useGoodsReceiptList } from '../../procurement/hooks/useProcurement';
+import { productOption, lotOption, serialOption, productionOrderOption, goodsReceiptOption } from '../../../lib/selectLabels';
 import type { QualityInspection, InspectionResult } from '../../../types/firebase';
 
 const inspectionTypeOptions = [
@@ -81,7 +82,7 @@ export default function InspectionsPage() {
 
   const productOptions = useMemo(() => {
     const rows = productList?.data ?? [];
-    return [{ value: '', label: 'اختر المنتج' }, ...rows.map((p) => ({ value: p.id, label: `${p.code} — ${p.name}` }))];
+    return [{ value: '', label: 'اختر المنتج' }, ...rows.map((p) => productOption(p))];
   }, [productList]);
 
   // Reference picker options follow the chosen reference type; the stored
@@ -90,17 +91,17 @@ export default function InspectionsPage() {
     const productNameOf = (id: string) => (productList?.data ?? []).find((p) => p.id === id)?.name ?? '';
     switch (form.referenceType) {
       case 'stock_lot':
-        return [{ value: '', label: 'اختر الدفعة' }, ...(lotList?.data ?? []).map((l) => ({ value: l.id, label: `${l.lotNumber} — ${productNameOf(l.productId)}` }))];
+        return [{ value: '', label: 'اختر الدفعة' }, ...(lotList?.data ?? []).map((l) => lotOption({ lotNumber: l.lotNumber, availableQuantity: l.availableQuantity, unitOfMeasure: l.unitOfMeasure }, productNameOf(l.productId), l.id))];
       case 'serial_number':
-        return [{ value: '', label: 'اختر الرقم التسلسلي' }, ...(serialList?.data ?? []).map((s) => ({ value: s.id, label: s.serialNumber }))];
+        return [{ value: '', label: 'اختر الرقم التسلسلي' }, ...(serialList?.data ?? []).map((s) => serialOption({ id: s.id, serialNumber: s.serialNumber, status: s.status }, s.productName ?? productNameOf(s.productId)))];
       case 'production_order':
-        return [{ value: '', label: 'اختر أمر الإنتاج' }, ...(orderList?.data ?? []).map((o) => ({ value: o.id, label: `${o.orderNumber} — ${o.productId ?? ''}` }))];
+        return [{ value: '', label: 'اختر أمر الإنتاج' }, ...(orderList?.data ?? []).map((o) => productionOrderOption({ id: o.id, orderNumber: o.orderNumber, quantity: o.quantity, status: o.status }, productNameOf(o.productId)))];
       case 'purchase_receipt':
-        return [{ value: '', label: 'اختر الاستلام' }, ...(grList?.data ?? []).map((g) => ({ value: g.id, label: `${g.grNumber} — ${g.purchaseOrderId ?? ''}` }))];
+        return [{ value: '', label: 'اختر الاستلام' }, ...(grList?.data ?? []).map((g) => goodsReceiptOption({ id: g.id, grNumber: g.grNumber, itemsCount: g.items?.length }))];
       default:
         return [];
     }
-  }, [form.referenceType, lotList, serialList, orderList, grList]);
+  }, [form.referenceType, lotList, serialList, orderList, grList, productList]);
 
   const handleProductPick = (productId: string) => {
     const p = (productList?.data ?? []).find((x) => x.id === productId);

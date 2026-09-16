@@ -15,6 +15,7 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { useAuthStore } from '../../../stores/authStore';
 import { useCostCenterList } from '../../../hooks/useCostCenters';
+import { customerOption, productOption, costCenterOption, warehouseOption } from '../../../lib/selectLabels';
 import { useFormatCurrency, useCurrencySymbol } from '../../../hooks/useCurrencySymbol';
 import type { Quotation } from '../../../types/firebase/quotations';
 
@@ -39,7 +40,7 @@ export default function QuotationsPage() {
   const [convertWarehouseId, setConvertWarehouseId] = useState('');
   const [convertCostCenterId, setConvertCostCenterId] = useState('');
   const { data: costCenterList } = useCostCenterList({ pageSize: 200 });
-  const costCenterOptions = (costCenterList?.data ?? []).filter((c) => c.isActive).map((c) => ({ value: c.id, label: `${c.code} — ${c.name}` }));
+  const costCenterOptions = (costCenterList?.data ?? []).filter((c) => c.isActive).map((c) => costCenterOption(c));
   const createQuotation = useCreateQuotation();
   const convertToOrder = useConvertToOrder();
 
@@ -72,7 +73,7 @@ export default function QuotationsPage() {
     () =>
       (productsData?.data ?? [])
         .filter((p) => p.isActive)
-        .map((p) => ({ value: p.id, label: `${p.code} - ${p.name}` })),
+        .map((p) => productOption(p)),
     [productsData],
   );
 
@@ -255,7 +256,7 @@ export default function QuotationsPage() {
       >
         <SelectField
           label="العميل"
-          options={(customers ?? []).filter((c) => c.isActive).map((c) => ({ value: c.id, label: c.name }))}
+          options={(customers ?? []).filter((c) => c.isActive).map((c) => customerOption({ id: c.id, code: c.code, name: c.name }))}
           value={form.customerId}
           onChange={(e) => setForm({ ...form, customerId: e.target.value })}
           placeholder="اختر العميل"
@@ -321,7 +322,7 @@ export default function QuotationsPage() {
           label="المستودع"
           value={convertWarehouseId}
           onChange={(e) => setConvertWarehouseId(e.target.value)}
-          options={Array.from(warehousesMap, ([id, name]) => ({ value: id, label: name }))}
+          options={Array.from(warehousesMap, ([id, w]) => warehouseOption({ id, code: w.code, name: w.name }))}
           placeholder="اختر المستودع"
         />
         <SelectField

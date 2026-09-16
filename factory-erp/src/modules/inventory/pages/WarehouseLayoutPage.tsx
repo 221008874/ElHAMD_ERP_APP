@@ -12,6 +12,7 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { nextCode } from '../../../lib/codeGenerator';
 import { useAuthStore } from '../../../stores/authStore';
+import { warehouseOption, zoneOption } from '../../../lib/selectLabels';
 import type { WarehouseZone, WarehouseBin, ZoneType } from '../../../types/firebase';
 
 const zoneTypeOptions = [
@@ -115,13 +116,9 @@ export default function WarehouseLayoutPage() {
     }
   };
 
-  const warehouseOptions = useMemo(() => (warehousesData?.data ?? []).map((w) => ({
-    value: w.id, label: w.name,
-  })), [warehousesData]);
+  const warehouseOptions = useMemo(() => (warehousesData?.data ?? []).map((w) => warehouseOption({ id: w.id, code: w.code, name: w.name, city: w.address?.city })), [warehousesData]);
 
-  const zoneOptions = useMemo(() => (zonesData?.data ?? []).map((z) => ({
-    value: z.id, label: `${z.code} - ${z.name}`,
-  })), [zonesData]);
+  const zoneOptions = useMemo(() => (zonesData?.data ?? []).map((z) => zoneOption(z)), [zonesData]);
 
   const zoneColumns = useMemo<ColumnDef<WarehouseZone>[]>(() => [
     { accessorKey: 'code', header: 'الكود' },

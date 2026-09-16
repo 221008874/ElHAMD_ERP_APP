@@ -10,6 +10,7 @@ import {
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { useProductList } from '../../../hooks/useProducts';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
+import { productOption, bomOption, warehouseOption } from '../../../lib/selectLabels';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { DataTable } from '../../../components/data-table/DataTable';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
@@ -52,20 +53,12 @@ export default function ProductionOrdersPage() {
   const { data: activeBoms } = useActiveBoms();
   const { data: warehousesData } = useWarehouseList({ pageSize: 200 });
 
-  const productOptions = (productsData?.data ?? []).map((p) => ({
-    value: p.id,
-    label: `${p.name} (${p.code})`,
-  }));
+  const productNameById = new Map((productsData?.data ?? []).map((p) => [p.id, p.name] as const));
+  const productOptions = (productsData?.data ?? []).map((p) => productOption(p));
 
-  const bomOptions = (activeBoms ?? []).map((b) => ({
-    value: b.id,
-    label: `${b.name} v${b.version}`,
-  }));
+  const bomOptions = (activeBoms ?? []).map((b) => bomOption({ id: b.id, name: b.name, version: b.version }, productNameById.get(b.productId)));
 
-  const warehouseOptions = (warehousesData?.data ?? []).map((w) => ({
-    value: w.id,
-    label: w.name,
-  }));
+  const warehouseOptions = (warehousesData?.data ?? []).map((w) => warehouseOption({ id: w.id, code: w.code, name: w.name, city: w.address?.city }));
 
   const createMutation = useCreateProductionOrder();
   const approveMutation = useApproveProductionOrder();

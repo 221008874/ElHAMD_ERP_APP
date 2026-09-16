@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
 import { useRequisitionList, useCreateRequisition, useSubmitRequisition, useApproveRequisition, useRejectRequisition, useCancelRequisition, useCreatePurchaseOrderFromRequisition } from '../hooks/useProcurement';
@@ -11,6 +11,8 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import type { PurchaseRequisition } from '../../../types/firebase/purchase_requisitions';
 import type { RequisitionFormData } from '../../../schemas/requisitionSchema';
+import { productOption, supplierOption } from '../../../lib/selectLabels';
+import { SelectField } from '../../../components/forms/SelectField';
 
 const columnHelper = createColumnHelper<PurchaseRequisition>();
 
@@ -90,6 +92,11 @@ export default function RequisitionsPage() {
     setCancelId(null);
   };
 
+  const supplierOptions = useMemo(
+    () => (suppliersData?.data ?? []).map((s) => supplierOption(s)),
+    [suppliersData]
+  );
+
   const handleCreatePO = async () => {
     if (!user || !createPORequisitionId || !supplierId) return;
     try {
@@ -110,10 +117,7 @@ export default function RequisitionsPage() {
 
   const isMutationLoading = createMutation.isPending || submitMutation.isPending || approveMutation.isPending || rejectMutation.isPending || cancelMutation.isPending || createPOMutation.isPending;
 
-  const productOptions = (productsData?.data ?? []).map((p) => ({
-    value: p.id,
-    label: `${p.code} - ${p.name}`,
-  }));
+  const productOptions = (productsData?.data ?? []).map((p) => productOption(p));
 
   const columns = [
     columnHelper.accessor('prNumber', { header: 'رقم الطلب', enableSorting: true }),
@@ -259,16 +263,13 @@ export default function RequisitionsPage() {
               </p>
               <div className="mb-4">
                 <label className="text-sm font-medium">المورد</label>
-                <select
+                <SelectField
                   value={supplierId}
                   onChange={(e) => setSupplierId(e.target.value)}
-                  className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
-                >
-                  <option value="">اختر المورد...</option>
-                  {(suppliersData?.data ?? []).map((s) => (
-                    <option key={s.id} value={s.id}>{s.name} ({s.code})</option>
-                  ))}
-                </select>
+                  options={supplierOptions}
+                  placeholder="اختر المورد..."
+                  className="mt-1 w-full"
+                />
               </div>
               <div className="flex justify-end gap-2">
                 <button

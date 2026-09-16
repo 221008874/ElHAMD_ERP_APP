@@ -14,12 +14,10 @@ import { PageTemplate } from '../../../components/page/PageTemplate';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TextField } from '../../../components/forms/TextField';
-import { SelectField } from '../../../components/forms/SelectField';
+import { SelectField, type SelectOption } from '../../../components/forms/SelectField';
 import { auth } from '../../../lib/firebase';
 import type { User } from '../../../types/firebase/users';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
-
-interface SelectOption { value: string; label: string; }
 
 export default function UsersPage() {
   const [search, setSearch] = useState('');
