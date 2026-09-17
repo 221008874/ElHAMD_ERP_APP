@@ -177,6 +177,16 @@ export default function CustomersPage() {
     { accessorKey: 'email', header: 'البريد الإلكتروني' },
     { accessorKey: 'phone', header: 'الهاتف' },
     {
+      id: 'creditLimit',
+      header: 'حد الائتمان',
+      cell: ({ row }) => (row.original.creditLimit != null ? fmtCurrency(row.original.creditLimit) : '-'),
+    },
+    {
+      id: 'paymentTerms',
+      header: 'شروط الدفع',
+      cell: ({ row }) => row.original.paymentTerms ?? '-',
+    },
+    {
       id: 'status',
       header: 'الحالة',
       cell: ({ row }) => <StatusBadge status={row.original.isActive ? 'active' : 'inactive'} />,
@@ -196,7 +206,7 @@ export default function CustomersPage() {
         </div>
       ),
     },
-  ], [canWrite, openEdit]);
+  ], [canWrite, openEdit, fmtCurrency]);
 
   const table = useReactTable({
     data: listData?.data ?? [],
@@ -227,9 +237,10 @@ export default function CustomersPage() {
       label: 'التعرض الائتماني',
       value: exposure
         ? `${fmtCurrency(exposure.total)} (ذمم ${fmtCurrency(exposure.arOpen)} + طلبات ${fmtCurrency(exposure.ordersOpen)})${exposure.limit != null && exposure.total > exposure.limit ? ' — متجاوز للحد!' : ''}`
-        : '...',
+        : 'جارٍ تحميل التعرض الائتماني…',
     },
     { label: 'شروط الدفع', value: detailsCustomer.paymentTerms ?? '-' },
+    { label: 'ملاحظات', value: detailsCustomer.notes ?? '-' },
     { label: 'الحالة', value: <StatusBadge status={detailsCustomer.isActive ? 'active' : 'inactive'} /> },
   ] : [];
 

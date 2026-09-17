@@ -299,6 +299,40 @@ export function productionOrderOption(
   return opt(o.id, o.orderNumber, secondary, undefined, [o.orderNumber, productName ?? '']);
 }
 
+// ── Currencies ───────────────────────────────────────────────────────────────
+
+export function currencyOption(c: { id: string; code: string; name: string }): SelectOption {
+  return opt(c.id, `${c.name} (${c.code})`, undefined, c.code, [c.code]);
+}
+
+/**
+ * Returns a static list of common currency options for select dropdowns.
+ * The first entry that matches the stored code is pre-selected.
+ */
+/**
+ * Returns a static list of common currency options for select dropdowns.
+ * The first entry that matches the stored code is pre-selected.
+ */
+export function currencyOptions(storedCode?: string): SelectOption[] {
+  const all = [
+    { value: 'SAR', label: 'SAR', code: 'SAR', keywords: ['SAR'] },
+    { value: 'USD', label: 'USD', code: 'USD', keywords: ['USD'] },
+    { value: 'EUR', label: 'EUR', code: 'EUR', keywords: ['EUR'] },
+    { value: 'GBP', label: 'GBP', code: 'GBP', keywords: ['GBP'] },
+    { value: 'EGP', label: 'EGP', code: 'EGP', keywords: ['EGP'] },
+    { value: 'AED', label: 'AED', code: 'AED', keywords: ['AED'] },
+    { value: 'KWD', label: 'KWD', code: 'KWD', keywords: ['KWD'] },
+    { value: 'BHD', label: 'BHD', code: 'BHD', keywords: ['BHD'] },
+    { value: 'QAR', label: 'QAR', code: 'QAR', keywords: ['QAR'] },
+    { value: 'OMR', label: 'OMR', code: 'OMR', keywords: ['OMR'] },
+    { value: 'JOD', label: 'JOD', code: 'JOD', keywords: ['JOD'] },
+  ];
+  if (!storedCode) return all;
+  // bring match to front
+  const sorted = all.sort((a, b) => (a.value === storedCode ? -1 : 1));
+  return sorted;
+}
+
 // ── Admin / Users ─────────────────────────────────────────────────────────────
 
 export function userOption(u: { id: string; displayName: string; email: string; roleId?: string; isActive?: boolean }): SelectOption {

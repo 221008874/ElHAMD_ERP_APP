@@ -151,6 +151,14 @@ export default function SuppliersPage() {
       cell: (info) => <span className="hidden lg:inline truncate max-w-[160px]" title={info.getValue() as string}>{info.getValue() as string}</span> },
     { accessorKey: 'phone', header: 'الهاتف', meta: { className: 'hidden md:table-cell' } as unknown as Record<string, unknown> },
     {
+      id: 'paymentTerms',
+      header: 'شروط الدفع',
+      cell: ({ row }) => {
+        const pt = row.original.paymentTerms;
+        return typeof pt === 'string' ? (pt || '-') : (row.original.paymentTermsText ?? (pt ? `${pt.days} يوم` : '-'));
+      },
+    },
+    {
       id: 'status',
       header: 'الحالة',
       cell: ({ row }) => <StatusBadge status={row.original.isActive ? 'active' : 'inactive'} />,
@@ -197,6 +205,7 @@ export default function SuppliersPage() {
     { label: 'العنوان', value: formatAddress(detailsSupplier.address) },
     { label: 'الرقم الضريبي', value: detailsSupplier.taxId ?? '-' },
     { label: 'شروط الدفع', value: detailsSupplier.paymentTerms ? (typeof detailsSupplier.paymentTerms === 'string' ? detailsSupplier.paymentTerms : detailsSupplier.paymentTermsText ?? `${detailsSupplier.paymentTerms.days} يوم`) : '-' },
+    { label: 'ملاحظات', value: detailsSupplier.notes ?? '-' },
     { label: 'الحالة', value: <StatusBadge status={detailsSupplier.isActive ? 'active' : 'inactive'} /> },
   ] : [];
 

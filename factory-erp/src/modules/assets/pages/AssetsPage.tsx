@@ -5,7 +5,9 @@ import { useWorkOrderList } from '../hooks/useMaintenance';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { FormDialog } from '../../../components/feedback/FormDialog';
+import { useToast } from '../../../components/feedback/toast/Toast';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { nextCode } from '../../../lib/codeGenerator';
@@ -60,6 +62,7 @@ function AssetWorkOrdersCell({ assetId, assetTag }: { assetId: string; assetTag:
 
 export default function AssetsPage() {
   const { hasPermission } = useAuthStore();
+  const { toast } = useToast();
   const canWrite = hasPermission('assets:write');
   const [searchParams] = useSearchParams();
   // URL-search-param support (navigation/display only): `?search=` seeds the

@@ -89,6 +89,7 @@ export default function CategoriesPage() {
     if (editingId) {
       try {
         await updateMutation.mutateAsync({ id: editingId, values: values as unknown as Record<string, unknown>, userId, userEmail });
+        toast({ type: 'success', title: 'تم الحفظ', description: `تم تحديث الفئة "${values.name}" بنجاح.` });
       } catch (e) {
         toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ الفئة.' });
         return;
@@ -96,6 +97,7 @@ export default function CategoriesPage() {
     } else {
       try {
         await createMutation.mutateAsync({ values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
+        toast({ type: 'success', title: 'تم الحفظ', description: `تمت إضافة الفئة "${values.name}" بنجاح.` });
       } catch (e) {
         toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ الفئة.' });
         return;
@@ -107,13 +109,15 @@ export default function CategoriesPage() {
 
   const handleDelete = useCallback(async () => {
     if (!deleteId) return;
+    const name = (listData?.data ?? []).find((c) => c.id === deleteId)?.name ?? '';
     try {
       await deleteMutation.mutateAsync({ id: deleteId, userId: user?.id ?? '', userEmail: user?.email ?? '' });
+      toast({ type: 'success', title: 'تم الحذف', description: name ? `تم حذف الفئة "${name}" بنجاح.` : 'تم حذف الفئة بنجاح.' });
       setDeleteId(null);
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حذف الفئة.' });
     }
-  }, [deleteId, user, deleteMutation, toast]);
+  }, [deleteId, user, deleteMutation, toast, listData]);
 
   const columns = useMemo<ColumnDef<Category>[]>(() => [
     { accessorKey: 'name', header: 'الاسم', enableSorting: true },

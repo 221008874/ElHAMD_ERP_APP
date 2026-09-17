@@ -6,7 +6,7 @@ import { useGeneralSettings, useUpdateGeneralSettings } from '../hooks/useSettin
 import { generalSettingsSchema, type GeneralSettingsFormData } from '../schemas';
 import { registerNumber } from '../../../lib/formNumber';
 import { SelectField } from '../../../components/forms/SelectField';
-import { warehouseOption } from '../../../lib/selectLabels';
+import { warehouseOption, currencyOptions } from '../../../lib/selectLabels';
 
 const inputCls =
   'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
@@ -59,6 +59,8 @@ export default function GeneralSettingsPage() {
     }),
     [settings],
   );
+
+  const currencyOptionsList = useMemo(() => currencyOptions(defaults.currency), [defaults.currency]);
 
   const {
     register,
@@ -175,8 +177,18 @@ export default function GeneralSettingsPage() {
               القيم الافتراضية للمعاملات والتنبيهات
             </p>
             <div className="mt-6 grid gap-4 sm:grid-cols-2">
-              <Field id="currency" label="رمز العملة" error={errors.currency?.message}>
-                <input id="currency" className={inputCls} placeholder="SAR" {...register('currency')} />
+              <Field
+                id="currency"
+                label="رمز العملة"
+                error={errors.currency?.message}
+              >
+                <SelectField
+                  id="currency"
+                  className={inputCls}
+                  options={currencyOptionsList}
+                  placeholder="اختر رمز العملة"
+                  {...register('currency')}
+                />
               </Field>
               <Field
                 id="defaultWarehouseId"

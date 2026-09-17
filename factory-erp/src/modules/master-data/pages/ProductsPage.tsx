@@ -196,6 +196,7 @@ export default function ProductsPage() {
     { label: 'الوحدة', value: detailsProduct.unit },
     { label: 'فئة ABC', value: detailsProduct.abcClass ?? 'C (افتراضي)' },
     { label: 'الوصف', value: detailsProduct.description ?? '-' },
+    { label: 'ملاحظات', value: detailsProduct.notes ?? '-' },
     { label: 'الباركود', value: detailsProduct.barcode ?? '-' },
     { label: 'حجم العبوة', value: detailsProduct.packageSize != null ? `${detailsProduct.packageSize} ${detailsProduct.unit}${detailsProduct.packageUnit ? ` (${detailsProduct.packageUnit})` : ''}` : '-' },
     { label: 'الحالة', value: <StatusBadge status={detailsProduct.isActive ? 'active' : 'inactive'} /> },

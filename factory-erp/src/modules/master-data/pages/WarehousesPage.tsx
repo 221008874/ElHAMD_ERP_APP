@@ -261,6 +261,7 @@ export default function WarehousesPage() {
             value={form.watch('negativeStockPolicy') ?? 'inherit'}
             onChange={(e) => form.setValue('negativeStockPolicy', e.target.value as 'inherit' | 'allow' | 'forbid')}
           />
+          <p className="text-xs text-muted-foreground">وراثة الإعداد العام تعني تطبيق سياسة السماح بالسالب من الإعدادات العامة على هذا المستودع؛ السماح يبيح الترحيل برصيد سالب هنا، والمنع يرفضه هنا مهما كان الإعداد العام.</p>
         </>
       }
       confirmOpen={!!deleteId}
