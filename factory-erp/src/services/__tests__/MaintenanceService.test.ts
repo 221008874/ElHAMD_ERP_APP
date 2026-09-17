@@ -277,6 +277,15 @@ function seedSparePart(id: string, overrides: Record<string, unknown> = {}) {
   };
 }
 
+function seedAccountingSettings(overrides: Record<string, unknown> = {}) {
+  const col = COLLECTIONS.ACCOUNTING_SETTINGS;
+  if (!mockStore.data[col]) mockStore.data[col] = {};
+  mockStore.data[col]['default'] = {
+    id: 'default',
+    ...overrides,
+  };
+}
+
 function seedSettings(overrides: Record<string, unknown> = {}) {
   const col = COLLECTIONS.SETTINGS;
   if (!mockStore.data[col]) mockStore.data[col] = {};
@@ -780,6 +789,108 @@ describe('MaintenanceService', () => {
       expect(metrics.assetsInMaintenance).toBe(0);
       expect(metrics.assetsDown).toBe(0);
       expect(metrics.openWorkOrders).toBe(1);
+    });
+
+    it('should expose which assets are down (id, tag, name)', async () => {
+      seedAsset('asset-down-1', { status: 'breakdown', assetTag: 'AST-DOWN-1', name: 'Compressor 1' });
+      seedAsset('asset-down-2', { status: 'breakdown', assetTag: 'AST-DOWN-2', name: 'Pump 2' });
+      seedAsset('asset-ok', { status: 'active', assetTag: 'AST-OK-1', name: 'Lathe 1' });
+      seedAsset('asset-maint', { status: 'maintenance', assetTag: 'AST-M-1', name: 'Mill 1' });
+
+      const metrics = await service.getMetrics();
+
+      expect(metrics.assetsDown).toBe(2);
+      expect(metrics.downAssets).toEqual([
+        { id: 'asset-down-1', assetTag: 'AST-DOWN-1', name: 'Compressor 1' },
+        { id: 'asset-down-2', assetTag: 'AST-DOWN-2', name: 'Pump 2' },
+      ]);
+    });
+
+    it('should return an empty down-asset list when nothing is down', async () => {
+      seedAsset('asset-1', { status: 'active' });
+
+      const metrics = await service.getMetrics();
+
+      expect(metrics.assetsDown).toBe(0);
+      expect(metrics.downAssets).toEqual([]);
+    });
+
+    it('should expose which work orders are open and which are overdue', async () => {
+      seedWorkOrder('wo-open-1', {
+        status: 'scheduled',
+        workOrderNumber: 'WO-OPEN-1',
+        title: 'Fix pump',
+        assetTag: 'AST-P1',
+        assetName: 'Pump 1',
+        scheduledDate: new Date('2026-12-01T00:00:00Z'),
+      });
+      seedWorkOrder('wo-over-1', {
+        status: 'scheduled',
+        workOrderNumber: 'WO-OVER-1',
+        title: 'Fix valve',
+        assetTag: 'AST-V1',
+        assetName: 'Valve 1',
+        scheduledDate: new Date('2026-01-05T00:00:00Z'),
+      });
+      seedWorkOrder('wo-prog-1', {
+        status: 'in_progress',
+        workOrderNumber: 'WO-PROG-1',
+        title: 'Overhaul motor',
+        assetTag: 'AST-M9',
+        assetName: 'Motor 9',
+      });
+      seedWorkOrder('wo-done-1', { status: 'completed', workOrderNumber: 'WO-DONE-1' });
+      seedAsset('asset-1', { status: 'active' });
+
+      const metrics = await service.getMetrics();
+
+      expect(metrics.openWorkOrders).toBe(3);
+      expect(metrics.overdueWorkOrders).toBe(1);
+      expect(metrics.openWorkOrderItems.map((w) => w.workOrderNumber).sort()).toEqual(
+        ['WO-OPEN-1', 'WO-OVER-1', 'WO-PROG-1'].sort(),
+      );
+      expect(metrics.overdueWorkOrderItems).toHaveLength(1);
+      expect(metrics.overdueWorkOrderItems[0]).toMatchObject({
+        id: 'wo-over-1',
+        workOrderNumber: 'WO-OVER-1',
+        title: 'Fix valve',
+        assetTag: 'AST-V1',
+        assetName: 'Valve 1',
+        status: 'scheduled',
+      });
+      // Completed orders are not listed as open
+      expect(metrics.openWorkOrderItems.some((w) => w.workOrderNumber === 'WO-DONE-1')).toBe(false);
+    });
+
+    it('should default costCurrency to SAR with a YYYY-MM costPeriod when no settings exist', async () => {
+      seedAsset('asset-1', { status: 'active' });
+
+      const metrics = await service.getMetrics();
+
+      expect(metrics.costCurrency).toBe('SAR');
+      expect(metrics.costPeriod).toMatch(/^\d{4}-\d{2}$/);
+      const now = new Date();
+      expect(metrics.costPeriod).toBe(
+        `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`,
+      );
+    });
+
+    it('should read costCurrency from accounting settings when configured', async () => {
+      seedAsset('asset-1', { status: 'active' });
+      seedAccountingSettings({ currency: 'EGP' });
+
+      const metrics = await service.getMetrics();
+
+      expect(metrics.costCurrency).toBe('EGP');
+    });
+
+    it('should fall back to SAR when accounting settings carry no currency', async () => {
+      seedAsset('asset-1', { status: 'active' });
+      seedAccountingSettings({ autoPostEnabled: true });
+
+      const metrics = await service.getMetrics();
+
+      expect(metrics.costCurrency).toBe('SAR');
     });
   });
 });

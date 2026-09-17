@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMrpDashboard, useMrpRuns, useMrpResults, useMrpPlannedOrders, useRunMrp, useApprovePlannedOrder, useCancelPlannedOrder, useConvertToRequisition } from '../hooks/useMrp';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
@@ -8,7 +8,72 @@ import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { useAuthStore } from '../../../stores/authStore';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import type { MrpRun, MrpResult, MrpPlannedOrder } from '../../../types/firebase';
+import { getMrpWarehouseLabel } from '../../../types/firebase/mrp';
+import { useWarehousesMap } from '../../../hooks/useReferenceData';
+import { warehouseOption } from '../../../lib/selectLabels';
 import { useToast } from '../../../components/feedback/toast/Toast';
+
+/**
+ * Run-scope dialog. Mounted ONLY while open so its warehouse query never
+ * runs on page load (and never affects the read-only dashboard queries).
+ */
+function MrpRunDialog({
+  onClose,
+  onRun,
+  isRunning,
+}: {
+  onClose: () => void;
+  onRun: (scope?: { warehouseId: string; warehouseName: string }) => void;
+  isRunning: boolean;
+}) {
+  const warehousesMap = useWarehousesMap();
+  const [warehouseId, setWarehouseId] = useState('');
+  const options = useMemo(
+    () => [...warehousesMap.entries()].map(([id, w]) => warehouseOption({ id, code: w.code, name: w.name })),
+    [warehousesMap],
+  );
+  const selected = options.find((o) => o.value === warehouseId);
+
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(open) => { if (!open) onClose(); }}
+      title="تشغيل MRP"
+      description="حساب خطة المتطلبات من أوامر الإنتاج المفتوحة ومصادر الطلب الأخرى."
+      confirmLabel="تشغيل"
+      isLoading={isRunning}
+      confirmDisabled={warehouseId !== '' && !selected}
+      onConfirm={() => {
+        if (!selected) {
+          onRun(undefined);
+        } else {
+          onRun({ warehouseId: selected.value, warehouseName: selected.label });
+        }
+      }}
+    >
+      <label htmlFor="mrp-scope-warehouse" className="mb-1 block text-sm font-medium">
+        نطاق المستودع (اختياري)
+      </label>
+      <select
+        id="mrp-scope-warehouse"
+        value={warehouseId}
+        onChange={(e) => setWarehouseId(e.target.value)}
+        disabled={isRunning}
+        className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+      >
+        <option value="">كل المستودعات</option>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.code ? `${o.label} · ${o.code}` : o.label}
+          </option>
+        ))}
+      </select>
+      <p className="mt-2 text-xs text-muted-foreground">
+        عند اختيار مستودع تُحسب الكميات المتوفرة والصافية مقابل رصيد ذلك المستودع فقط، ويُعرض النطاق على كل صف مخطط. اتركه فارغًا لحساب الإجمالي عبر كل المستودعات كما قبل.
+      </p>
+    </ConfirmDialog>
+  );
+}
 
 export default function MrpDashboardPage() {
   const { hasPermission } = useAuthStore();
@@ -29,9 +94,10 @@ export default function MrpDashboardPage() {
   const { toast } = useToast();
   const fmtCurrency = useFormatCurrency();
   const [confirm, setConfirm] = useState<{ kind: 'approve' | 'convert' | 'cancel'; order: MrpPlannedOrder } | null>(null);
+  const [runDialogOpen, setRunDialogOpen] = useState(false);
 
   const formatPlannedTarget = (po: MrpPlannedOrder) =>
-    `${po.orderNumber} — ${po.productName} (${po.productCode}) — الكمية ${po.quantity} ${po.unit} — التكلفة الإجمالية ${fmtCurrency(po.totalCost)} — مدة التسليم ${po.leadTimeDays} يوم — مطلوب بحلول ${new Date(po.requiredByDate.seconds * 1000).toLocaleDateString()}`;
+    `${po.orderNumber} — ${po.productName} (${po.productCode}) — الكمية ${po.quantity} ${po.unit} — التكلفة الإجمالية ${fmtCurrency(po.totalCost)} — مدة التسليم ${po.leadTimeDays} يوم — مطلوب بحلول ${new Date(po.requiredByDate.seconds * 1000).toLocaleDateString()}${getMrpWarehouseLabel(po) ? ` — المستودع ${getMrpWarehouseLabel(po)}` : ''}`;
 
   const confirmCopy = confirm
     ? confirm.kind === 'approve'
@@ -63,9 +129,10 @@ export default function MrpDashboardPage() {
     ignored: 'مُتجاهَل',
   };
 
-  const handleRunMrp = async () => {
+  const handleRunMrp = async (scope?: { warehouseId: string; warehouseName: string }) => {
     try {
-      await runMrpMutation.mutateAsync();
+      await runMrpMutation.mutateAsync(scope ? { warehouseId: scope.warehouseId, warehouseName: scope.warehouseName } : undefined);
+      setRunDialogOpen(false);
       toast({ type: 'success', title: 'اكتمل التشغيل', description: 'تم حساب خطة المتطلبات.' });
     } catch (err) {
       toast({ type: 'error', title: 'خطأ', description: err instanceof Error ? err.message : 'فشل تشغيل MRP.' });
@@ -79,7 +146,7 @@ export default function MrpDashboardPage() {
       actions={
         canWrite && (
           <button
-            onClick={handleRunMrp}
+            onClick={() => setRunDialogOpen(true)}
             disabled={runMrpMutation.isPending}
             className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
@@ -88,6 +155,13 @@ export default function MrpDashboardPage() {
         )
       }
     >
+      {runDialogOpen && (
+        <MrpRunDialog
+          onClose={() => setRunDialogOpen(false)}
+          onRun={handleRunMrp}
+          isRunning={runMrpMutation.isPending}
+        />
+      )}
       <div className="space-y-6">
         {/* Summary Cards */}
         {summaryLoading ? (
@@ -135,6 +209,7 @@ export default function MrpDashboardPage() {
                   <tr className="border-b">
                     <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم التشغيل</th>
                     <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
+                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">النطاق</th>
                     <th className="px-4 py-2 text-start font-medium text-muted-foreground">الأوامر</th>
                     <th className="px-4 py-2 text-start font-medium text-muted-foreground">المكونات</th>
                     <th className="px-4 py-2 text-start font-medium text-muted-foreground">النقص</th>
@@ -153,6 +228,7 @@ export default function MrpDashboardPage() {
                       <td className="px-4 py-2">
                         <StatusBadge status={run.status} />
                       </td>
+                      <td className="px-4 py-2">{getMrpWarehouseLabel(run) ?? 'كل المستودعات'}</td>
                       <td className="px-4 py-2">{run.productionOrdersProcessed}</td>
                       <td className="px-4 py-2">{run.componentsAnalyzed}</td>
                       <td className="px-4 py-2">
@@ -182,6 +258,15 @@ export default function MrpDashboardPage() {
         {/* Selected Run Details */}
         {selectedRunId && (
           <div className="space-y-6">
+            {(() => {
+              const selectedRun = runs?.find((r: MrpRun) => r.id === selectedRunId);
+              const scopeLabel = selectedRun ? getMrpWarehouseLabel(selectedRun) : null;
+              return scopeLabel ? (
+                <p className="rounded-md border bg-muted/40 px-4 py-2 text-sm text-muted-foreground">
+                  نطاق التشغيل: {scopeLabel} — حُسبت الكميات المتوفرة والصافية مقابل رصيد هذا المستودع فقط.
+                </p>
+              ) : null;
+            })()}
             {/* Results (Component Requirements) */}
             <div>
               <h3 className="mb-3 text-lg font-semibold">متطلبات المكونات</h3>
@@ -269,6 +354,7 @@ export default function MrpDashboardPage() {
                         <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم الأمر</th>
                         <th className="px-4 py-2 text-start font-medium text-muted-foreground">المنتج</th>
                         <th className="px-4 py-2 text-start font-medium text-muted-foreground">المورد</th>
+                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">المستودع</th>
                         <th className="px-4 py-2 text-start font-medium text-muted-foreground">الكمية</th>
                         <th className="px-4 py-2 text-start font-medium text-muted-foreground">تكلفة الوحدة</th>
                         <th className="px-4 py-2 text-start font-medium text-muted-foreground">التكلفة الإجمالية</th>
@@ -303,6 +389,7 @@ export default function MrpDashboardPage() {
                             </div>
                           </td>
                           <td className="px-4 py-2" title={po.supplierId ?? ''}>{po.supplierName ?? '—'}</td>
+                          <td className="px-4 py-2">{getMrpWarehouseLabel(po) ?? '—'}</td>
                           <td className="px-4 py-2 text-start">{po.quantity} {po.unit}</td>
                           <td className="px-4 py-2 text-start">{fmtCurrency(po.unitCost)}</td>
                           <td className="px-4 py-2 text-start font-medium">
@@ -317,7 +404,7 @@ export default function MrpDashboardPage() {
                           </td>
                           <td className="px-4 py-2">
                             {po.prNumber && po.purchaseRequisitionId ? (
-                              <Link to="/procurement/requisitions" className="text-primary hover:underline text-xs">{po.prNumber}</Link>
+                              <Link to={`/procurement/requisitions?search=${encodeURIComponent(po.prNumber)}`} className="text-primary hover:underline text-xs">{po.prNumber}</Link>
                             ) : (
                               <span className="text-muted-foreground text-xs">-</span>
                             )}

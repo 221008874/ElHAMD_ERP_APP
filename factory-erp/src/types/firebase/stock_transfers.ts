@@ -8,6 +8,8 @@ export interface TransferItem {
 
 export interface StockTransfer extends Timestamps {
   id: string;
+  /** Sequential human number issued at create via DocumentNumberService (e.g. `TRF-000001`). Optional: legacy docs predate it. */
+  transferNumber?: string;
   sourceWarehouseId: string;
   destinationWarehouseId: string;
   items: TransferItem[];

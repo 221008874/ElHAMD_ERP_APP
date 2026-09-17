@@ -25,6 +25,11 @@ export interface ProductionOrder extends Timestamps {
   notes?: string;
   createdBy: string;
   costCenterId?: string;
+  /**
+   * Optional receiving/output warehouse chosen at creation (display-only
+   * intent — completion keeps asking for its own warehouse input).
+   */
+  warehouseId?: string;
   /** Total material cost consumed (sum of component costs × quantities). Populated on completion. */
   totalMaterialCost?: number;
   /** Total labor/machine cost absorbed (sum of stage times × work center rates). Populated on completion. */
@@ -66,6 +71,8 @@ export interface ProductionOrderCreate {
   assignedTo?: string;
   notes?: string;
   costCenterId?: string;
+  /** Optional receiving/output warehouse (persisted as-is, never required). */
+  warehouseId?: string;
 }
 
 export interface ProductionOrderUpdate {
@@ -77,6 +84,7 @@ export interface ProductionOrderUpdate {
   assignedTo?: string;
   notes?: string;
   costCenterId?: string;
+  warehouseId?: string;
   totalMaterialCost?: number;
   totalLaborCost?: number;
   totalOverheadCost?: number;

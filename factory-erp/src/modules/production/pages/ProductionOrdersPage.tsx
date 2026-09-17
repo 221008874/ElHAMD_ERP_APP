@@ -63,6 +63,7 @@ export default function ProductionOrdersPage() {
   const bomById = new Map((activeBoms ?? []).map((b) => [b.id, b] as const));
   const routingNameById = new Map((routingsData?.data ?? []).map((r) => [r.id, r.name] as const));
   const costCenterNameById = new Map((costCentersData?.data ?? []).map((c) => [c.id, c.name] as const));
+  const warehouseNameById = new Map((warehousesData?.data ?? []).map((w) => [w.id, w.name] as const));
   const productOptions = (productsData?.data ?? []).map((p) => productOption(p));
 
   const bomOptions = (activeBoms ?? []).map((b) => bomOption({ id: b.id, name: b.name, version: b.version }, productNameById.get(b.productId)));
@@ -94,6 +95,7 @@ export default function ProductionOrdersPage() {
           productId: data.productId,
           bomId: data.bomId,
           costCenterId: data.costCenterId || undefined,
+          warehouseId: data.warehouseId || undefined,
           quantity: data.quantity,
           startDate: data.startDate ? new Date(data.startDate) : undefined,
           assignedTo: data.assignedTo || undefined,
@@ -261,6 +263,14 @@ export default function ProductionOrdersPage() {
         return <span title={id}>{costCenterNameById.get(id) ?? '—'}</span>;
       },
     }),
+    columnHelper.accessor('warehouseId', {
+      header: 'المستودع',
+      cell: (info) => {
+        const id = info.getValue();
+        if (!id) return '—';
+        return <span title={id}>{warehouseNameById.get(id) ?? '—'}</span>;
+      },
+    }),
     columnHelper.accessor('assignedTo', {
       header: 'المسؤول',
       cell: (info) => info.getValue() ?? '—',
@@ -395,6 +405,7 @@ export default function ProductionOrdersPage() {
           productOptions={productOptions}
           bomOptions={bomOptions}
           boms={activeBoms ?? []}
+          warehouseOptions={warehouseOptions}
         />
       </FormDialog>
 

@@ -1,12 +1,19 @@
 import { useMemo, useState } from 'react';
 import { useAuthStore } from '../../../stores/authStore';
-import { useProcurementDashboard, usePurchaseOrderList } from '../hooks/useProcurement';
+import { useProcurementDashboard, usePurchaseOrderList, useGoodsReceiptList } from '../hooks/useProcurement';
+import { useNcrList, useInspectionList } from '../../quality/hooks/useQuality';
+import {
+  OPEN_PO_STATUSES,
+  findNcrBlockedGrs,
+  findQualityHolds,
+  findPutAwayShortfalls,
+  findOverduePOs,
+  totalPutAwayRemaining,
+} from '../lib/dashboardAlerts';
 import { ProcurementSummaryCards } from '../components/ProcurementSummaryCards';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { useNavigate } from 'react-router-dom';
-
-const OPEN_PO_STATUSES = ['approved', 'sent', 'partially_received'];
 
 export default function ProcurementDashboardPage() {
   const { hasPermission } = useAuthStore();
@@ -15,6 +22,12 @@ export default function ProcurementDashboardPage() {
   const { data: summary, isLoading } = useProcurementDashboard();
   // DISPLAY ONLY: read-only sums over loaded POs (no service/logic change).
   const { data: poData, isLoading: poLoading } = usePurchaseOrderList({ pageSize: 200 });
+  // DISPLAY ONLY: alert reads (list queries only — no mutation/service change).
+  // GRs back both the NCR-blocked and the put-away cards (one shared read);
+  // NCRs/inspections come from the existing quality list reads.
+  const { data: grData, isLoading: grLoading } = useGoodsReceiptList({ pageSize: 200 });
+  const { data: ncrData, isLoading: ncrLoading } = useNcrList({ limit: 200 });
+  const { data: inspectionData, isLoading: inspectionLoading } = useInspectionList({ limit: 200 });
   const canWrite = hasPermission('procurement:write');
   const canApprove = hasPermission('procurement:approve');
 
@@ -22,10 +35,25 @@ export default function ProcurementDashboardPage() {
   const amounts = useMemo(() => {
     const open = (poData?.data ?? []).filter((po) => OPEN_PO_STATUSES.includes(po.status));
     const openValue = open.reduce((s, po) => s + (po.total ?? 0), 0);
-    const overdue = open.filter((po) => (po.expectedDelivery?.toDate?.()?.getTime() ?? Infinity) < now);
+    // Same rule as before (open + past expectedDelivery), via the shared helper.
+    const overdue = findOverduePOs(open, now);
     const overdueValue = overdue.reduce((s, po) => s + (po.total ?? 0), 0);
     return { openValue, overdueCount: overdue.length, overdueValue };
   }, [poData?.data, now]);
+
+  // DISPLAY ONLY: quality/put-away alerts over the loaded windows (same
+  // 200-row convention as the PO sums above — counts reflect loaded rows).
+  const alerts = useMemo(() => {
+    const blocked = findNcrBlockedGrs(grData?.data ?? [], ncrData ?? []);
+    const holds = findQualityHolds(inspectionData ?? []);
+    const shortfalls = findPutAwayShortfalls(grData?.data ?? []);
+    return {
+      blocked,
+      holds,
+      shortfalls,
+      shortfallUnits: totalPutAwayRemaining(shortfalls),
+    };
+  }, [grData?.data, ncrData, inspectionData]);
 
   return (
     <EntityPageLayout
@@ -88,6 +116,53 @@ export default function ProcurementDashboardPage() {
               {poLoading ? '…' : fmtCurrency(amounts.overdueValue)}
             </p>
           </button>
+        </div>
+        <div className="space-y-3">
+          <h3 className="text-sm font-semibold">تنبيهات الجودة والتسكين</h3>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+            <button
+              type="button"
+              onClick={() => navigate('/procurement/goods-receipts')}
+              title="استلامات مرحّلة عليها NCRs مفتوحة — تحتاج تصرفاً (إرجاع للمورد / معالجة). القائمة تعرض شارة NCR لكل استلام."
+              className="rounded-lg border bg-card p-4 text-right text-card-foreground shadow-sm transition-colors hover:bg-accent"
+            >
+              <p className="text-sm text-muted-foreground">استلامات محجوبة NCR</p>
+              <p className="mt-1 text-2xl font-bold text-red-600 dark:text-red-400">
+                {grLoading || ncrLoading ? '…' : alerts.blocked.length}
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/quality/inspections')}
+              title="فحوصات مكتملة بنتيجة رفض أو مشروط، أو بكمية محتجزة."
+              className="rounded-lg border bg-card p-4 text-right text-card-foreground shadow-sm transition-colors hover:bg-accent"
+            >
+              <p className="text-sm text-muted-foreground">فحوصات محتجزة</p>
+              <p className="mt-1 text-2xl font-bold text-amber-700 dark:text-amber-400">
+                {inspectionLoading ? '…' : alerts.holds.length}
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/procurement/goods-receipts')}
+              title="استلامات مرحّلة لم يُستكمل تسكين أصنافها في البنات (الكمية المستلمة ناقص المُسكّن)."
+              className="rounded-lg border bg-card p-4 text-right text-card-foreground shadow-sm transition-colors hover:bg-accent"
+            >
+              <p className="text-sm text-muted-foreground">باقي التسكين</p>
+              <p className="mt-1 text-2xl font-bold text-blue-700 dark:text-blue-400">
+                {grLoading ? '…' : alerts.shortfalls.length}
+              </p>
+              {!grLoading && alerts.shortfalls.length > 0 && (
+                <p className="mt-1 text-xs text-muted-foreground">وحدات متبقية: {alerts.shortfallUnits}</p>
+              )}
+            </button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            بطاقة التأخير الرابعة (أوامر متأخرة التسليم) معروضة أعلاه ضمن بطاقات القيم.
+          </p>
+          <p className="text-xs text-muted-foreground">
+            الأعداد والقيم محسوبة من أحدث 200 سجل محمّل — افتح القوائم للأرقام الكاملة.
+          </p>
         </div>
       </div>
     </EntityPageLayout>

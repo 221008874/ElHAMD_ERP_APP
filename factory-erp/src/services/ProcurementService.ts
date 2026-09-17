@@ -374,6 +374,7 @@ export class ProcurementService {
     supplierId: string,
     expectedDelivery?: Date,
     notes?: string,
+    warehouseId?: string,
   ): Promise<PurchaseOrder> {
     const req = await this.requisitions.getById(requisitionId);
     if (!req) throw new Error('Requisition not found');
@@ -419,6 +420,7 @@ export class ProcurementService {
           orderedBy: ctx.userId,
           expectedDelivery: expectedDelivery ? Timestamp.fromDate(expectedDelivery) : undefined,
           notes,
+          warehouseId,
           createdAt: Timestamp.now(),
           updatedAt: Timestamp.now(),
         };

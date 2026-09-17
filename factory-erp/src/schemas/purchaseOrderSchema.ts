@@ -15,6 +15,7 @@ export const purchaseOrderFormSchema = z.object({
   supplierId: z.string().min(1, 'المورد مطلوب'),
   costCenterId: z.string().optional(),
   requisitionId: z.string().optional(),
+  warehouseId: z.string().optional(),
   expectedDelivery: z.string().optional(),
   notes: z.string().optional(),
   items: z.array(lineItemSchema).min(1, 'يجب إضافة عنصر واحد على الأقل'),

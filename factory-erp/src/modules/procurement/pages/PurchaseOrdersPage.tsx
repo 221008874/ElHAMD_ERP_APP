@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
-import { useRequisitionList, usePurchaseOrderList, useCreatePurchaseOrder, useApprovePurchaseOrder, useSendPurchaseOrder, useCancelPurchaseOrder, useGoodsReceiptList } from '../hooks/useProcurement';
+import { useRequisitionList, usePurchaseOrderList, usePurchaseOrderById, useCreatePurchaseOrder, useApprovePurchaseOrder, useSendPurchaseOrder, useCancelPurchaseOrder, useGoodsReceiptList } from '../hooks/useProcurement';
 import { useSupplierList } from '../../../hooks/useSuppliers';
 import { useProductList } from '../../../hooks/useProducts';
 import { useWarehousesMap } from '../../../hooks/useReferenceData';
@@ -15,9 +15,10 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import type { PurchaseOrder } from '../../../types/firebase/purchase_orders';
+import { getPurchaseOrderWarehouseNames } from '../../../types/firebase/purchase_orders';
 import type { GoodsReceipt } from '../../../types/firebase/goods_receipts';
 import type { PurchaseOrderFormData } from '../../../schemas/purchaseOrderSchema';
-import { supplierOption, productOption } from '../../../lib/selectLabels';
+import { supplierOption, productOption, warehouseOption } from '../../../lib/selectLabels';
 
 const columnHelper = createColumnHelper<PurchaseOrder>();
 
@@ -28,6 +29,7 @@ export default function PurchaseOrdersPage() {
   const { toast } = useToast();
   const fmtCurrency = useFormatCurrency();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -41,6 +43,19 @@ export default function PurchaseOrdersPage() {
 
   const cursor = page > 0 ? pageCursors[page - 1] : undefined;
   const { data: listData, isLoading, error, refetch } = usePurchaseOrderList({ cursor, pageSize: 20, status: statusFilter || undefined, search: search || undefined });
+  // Display-only deep-link isolation: movement ?search= links carry a Firestore
+  // doc id, but the server list prefix-matches poNumber — so an exact by-id
+  // lookup merges the single hit first. Gated on ?search= presence (null id
+  // keeps the hook disabled, so no extra read otherwise).
+  const deepLinkTerm = (searchParams.get('search') ?? '').trim();
+  const { data: deepLinkedPO } = usePurchaseOrderById(deepLinkTerm || null);
+  const tableRows = useMemo(() => {
+    const rows = listData?.data ?? [];
+    if (deepLinkTerm && deepLinkedPO && !rows.some((r) => r.id === deepLinkedPO.id)) {
+      return [deepLinkedPO, ...rows];
+    }
+    return rows;
+  }, [listData, deepLinkedPO, deepLinkTerm]);
   const { data: suppliersData } = useSupplierList({ pageSize: 200 });
   const { data: productsData } = useProductList({ pageSize: 500 });
   const { data: grData } = useGoodsReceiptList({ pageSize: 200 });
@@ -52,6 +67,12 @@ export default function PurchaseOrdersPage() {
   const supplierOptions = (suppliersData?.data ?? []).map((s) => supplierOption(s));
 
   const productOptions = (productsData?.data ?? []).map((p) => productOption(p));
+
+  // DISPLAY ONLY: active-warehouse options for the optional PO receiving-warehouse field.
+  const warehouseOptions = useMemo(
+    () => [...warehousesMap.entries()].map(([id, w]) => warehouseOption({ id, code: w.code, name: w.name })),
+    [warehousesMap],
+  );
 
   const supplierMap = useMemo(() => {
     const m = new Map<string, string>();
@@ -109,7 +130,8 @@ export default function PurchaseOrdersPage() {
     return w.code ? `${w.name} · ${w.code}` : w.name;
   };
 
-  // DISPLAY ONLY: warehouses derived from linked receipts (PO carries no warehouse field).
+  // DISPLAY ONLY: warehouses derived from linked receipts (fallback for POs
+  // without their own optional warehouseId).
   const warehousesByPO = useMemo(() => {
     const m = new Map<string, string[]>();
     for (const [poId, grs] of grsByPO) {
@@ -141,7 +163,7 @@ export default function PurchaseOrdersPage() {
   }, [invoicesData]);
 
   const findPO = (id: string | null) =>
-    (listData?.data ?? []).find((po) => po.id === id) ?? null;
+    tableRows.find((po) => po.id === id) ?? null;
   const approvePO = findPO(approveId);
   const sendPO = findPO(sendId);
   const cancelPO = findPO(cancelId);
@@ -157,6 +179,9 @@ export default function PurchaseOrdersPage() {
         ) : null}
         {po.costCenterId ? (
           <div><span className="text-muted-foreground">مركز التكلفة: </span>{costCenterMap.get(po.costCenterId) ?? '—'}</div>
+        ) : null}
+        {po.warehouseId ? (
+          <div><span className="text-muted-foreground">المستودع: </span>{warehouseLabel(po.warehouseId) ?? '—'}</div>
         ) : null}
         <div><span className="text-muted-foreground">البنود: </span>{po.items?.length ?? 0}<span className="text-muted-foreground"> · الفرعي: </span>{fmtCurrency(po.subtotal)}<span className="text-muted-foreground"> · الضريبة: </span>{fmtCurrency(po.tax)}<span className="text-muted-foreground"> · الإجمالي: </span>{fmtCurrency(po.total)}</div>
         {(po.items?.length ?? 0) > 0 ? (
@@ -188,6 +213,17 @@ export default function PurchaseOrdersPage() {
   };
 
   useEffect(() => {
+    // Deep-link support (display only): prefill the existing local search from
+    // ?search=. Absent/empty param preserves current behavior (empty search).
+    // A doc-id term additionally isolates via the deepLinkedPO merge above.
+    const q = searchParams.get('search') ?? '';
+    if (q) {
+      setSearch(q);
+      setPage(0);
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
     if (listData?.lastCursor && !isLoading) {
       setPageCursors((prev) => ({ ...prev, [page]: listData.lastCursor }));
     }
@@ -202,6 +238,7 @@ export default function PurchaseOrdersPage() {
           supplierId: data.supplierId,
           costCenterId: data.costCenterId || undefined,
           requisitionId: data.requisitionId || undefined,
+          warehouseId: data.warehouseId || undefined,
           items: data.items,
           subtotal,
           tax: 0,
@@ -352,7 +389,12 @@ export default function PurchaseOrdersPage() {
       id: 'warehouse',
       header: 'المستودع',
       cell: (info) => {
-        const names = warehousesByPO.get(info.row.original.id) ?? [];
+        const po = info.row.original;
+        const names = getPurchaseOrderWarehouseNames(
+          po,
+          (id) => warehouseLabel(id) ?? undefined,
+          warehousesByPO.get(po.id) ?? [],
+        );
         if (names.length === 0) return <span className="text-xs text-muted-foreground" title="لم يرد استلام بعد">—</span>;
         return <span className="text-xs" title={names.join('، ')}>{names.slice(0, 2).join('، ')}{names.length > 2 ? '…' : ''}</span>;
       },
@@ -416,7 +458,7 @@ export default function PurchaseOrdersPage() {
   ];
 
   const table = useReactTable({
-    data: listData?.data ?? [],
+    data: tableRows,
     columns,
     state: { sorting },
     onSortingChange: setSorting,
@@ -452,6 +494,7 @@ export default function PurchaseOrdersPage() {
               value: pr.id,
               label: `${pr.prNumber} · ${(pr.items ?? []).length} بنود`,
             }))}
+          warehouseOptions={warehouseOptions}
         />
       }
       confirmations={[

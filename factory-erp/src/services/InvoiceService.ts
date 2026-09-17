@@ -102,6 +102,19 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
     });
   }
 
+  /**
+   * Get invoices linked to a goods receipt (read-only reverse finder for the
+   * GR details drawer). Matches invoices whose `goodsReceiptIds` array
+   * contains the GR id — the inverse of the invoice → GR reference.
+   */
+  async getInvoicesByGoodsReceipt(goodsReceiptId: string): Promise<SupplierInvoice[]> {
+    return this.query({
+      constraints: [where('goodsReceiptIds', 'array-contains', goodsReceiptId)],
+      orderByField: 'invoiceDate',
+      orderDirection: 'desc',
+    });
+  }
+
   /** Create a draft supplier invoice. */
   async createInvoice(
     data: SupplierInvoiceCreate,

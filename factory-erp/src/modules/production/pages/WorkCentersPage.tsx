@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useReactTable, getCoreRowModel, type ColumnDef } from '@tanstack/react-table';
 import { useWorkCenterList, useCreateWorkCenter } from '../hooks/useProduction';
 import { DataTable } from '../../../components/data-table/DataTable';
@@ -23,7 +24,12 @@ const capacityUnitOptions = [
 ];
 
 export default function WorkCentersPage() {
-  const [search, setSearch] = useState('');
+  const [searchParams] = useSearchParams();
+  // Backwards-compatible deep-link reader: seed the existing search state
+  // from ?search= only (same pattern as BomsPage); absent param keeps default.
+  // NOTE: the service matches prefix-on-code only, so a ?search= seeded with a
+  // display name is prefill-only (lands on the list, does not isolate the row).
+  const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
   const [page, setPage] = useState(0);
   const [, setPageCursors] = useState<Record<number, unknown>>({});
   const [formOpen, setFormOpen] = useState(false);

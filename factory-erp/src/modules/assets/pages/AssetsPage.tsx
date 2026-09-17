@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAssetList, useCreateAsset, useUpdateAssetStatus } from '../hooks/useAsset';
 import { useWorkOrderList } from '../hooks/useMaintenance';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
@@ -40,8 +40,8 @@ const criticalityOptions = [
 
 // Display-only linkage: work-order counts for one asset via the existing
 // useWorkOrderList assetId filter. No new params, no payload changes.
-// The link opens the general list (that page has no URL asset filter).
-function AssetWorkOrdersCell({ assetId }: { assetId: string }) {
+// The link opens the pre-filtered work-order list (?search=assetTag).
+function AssetWorkOrdersCell({ assetId, assetTag }: { assetId: string; assetTag: string }) {
   const { data, isLoading } = useWorkOrderList({ assetId, limit: 500 });
   if (isLoading) return <span className="text-xs text-muted-foreground">...</span>;
   const total = data?.length ?? 0;
@@ -49,7 +49,7 @@ function AssetWorkOrdersCell({ assetId }: { assetId: string }) {
   const open = (data ?? []).filter((w) => w.status === 'scheduled' || w.status === 'in_progress').length;
   return (
     <Link
-      to="/assets/work-orders"
+      to={`/assets/work-orders?search=${encodeURIComponent(assetTag)}`}
       className="text-xs text-primary hover:underline"
       title={`${open} مفتوحة من ${total}`}
     >
@@ -61,6 +61,11 @@ function AssetWorkOrdersCell({ assetId }: { assetId: string }) {
 export default function AssetsPage() {
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('assets:write');
+  const [searchParams] = useSearchParams();
+  // URL-search-param support (navigation/display only): `?search=` seeds the
+  // local search box, e.g. from the maintenance dashboard identity links.
+  // Filtering is client-side over the loaded rows; no payload changes.
+  const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
   const [statusFilter, setStatusFilter] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState({
@@ -73,6 +78,17 @@ export default function AssetsPage() {
   const { data: assets, isLoading } = useAssetList({ status: (statusFilter || undefined) as AssetStatus | undefined });
   const createMutation = useCreateAsset();
   const updateStatusMutation = useUpdateAssetStatus();
+
+  // Client-side search over the loaded rows (space-separated tokens, OR-matched
+  // so dashboard links can pre-filter several identities at once).
+  const visibleAssets = useMemo(() => {
+    const tokens = search.trim().split(/\s+/).filter(Boolean).map((t) => t.toLowerCase());
+    if (tokens.length === 0) return assets;
+    return (assets ?? []).filter((a) => {
+      const hay = `${a.assetTag} ${a.name} ${a.manufacturer ?? ''} ${a.location ?? ''} ${a.serialNumber ?? ''}`.toLowerCase();
+      return tokens.some((t) => hay.includes(t));
+    });
+  }, [assets, search]);
 
   const openCreate = () => {
     // Tag from the loaded list only (see LotsPage.openCreate).
@@ -117,9 +133,12 @@ export default function AssetsPage() {
       )}
     >
       <div className="space-y-4">
-        <SelectField value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} options={statusFilters} className="w-44" />
+        <div className="flex flex-wrap gap-2">
+          <SelectField value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} options={statusFilters} className="w-44" />
+          <TextField value={search} onChange={(e) => setSearch(e.target.value)} placeholder="بحث بالرمز أو الاسم…" className="w-64" aria-label="بحث في الأصول" />
+        </div>
 
-        {isLoading ? <LoadingState /> : assets && assets.length > 0 ? (
+        {isLoading ? <LoadingState /> : visibleAssets && visibleAssets.length > 0 ? (
           <div className="rounded-lg border overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -140,7 +159,7 @@ export default function AssetsPage() {
                 </tr>
               </thead>
               <tbody>
-                {assets.map((a: Asset) => (
+                {visibleAssets.map((a: Asset) => (
                   <tr key={a.id} className="border-b hover:bg-muted/50">
                     <td className="px-4 py-2 font-medium">{a.assetTag}</td>
                     <td className="px-4 py-2">{a.name}</td>
@@ -156,7 +175,7 @@ export default function AssetsPage() {
                     <td className="px-4 py-2">{fmtMoney(a.purchaseCost)}</td>
                     <td className="px-4 py-2">{fmtMoney(a.currentValue)}</td>
                     <td className="px-4 py-2">{fmtMoney(a.accumulatedDepreciation)}</td>
-                    <td className="px-4 py-2"><AssetWorkOrdersCell assetId={a.id} /></td>
+                    <td className="px-4 py-2"><AssetWorkOrdersCell assetId={a.id} assetTag={a.assetTag} /></td>
                     <td className="px-4 py-2"><StatusBadge status={a.status} /></td>
                     <td className="px-4 py-2">
                       {canWrite && a.status !== 'retired' && (

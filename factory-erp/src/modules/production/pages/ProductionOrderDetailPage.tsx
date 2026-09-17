@@ -108,6 +108,11 @@ export default function ProductionOrderDetailPage() {
   const withUnit = (q: number) => (unit ? `${q} ${unit}` : `${q}`);
   const bom = (activeBoms ?? []).find((b) => b.id === order.bomId) ?? null;
   const bomLabel = bom ? `${bom.name} (إصدار ${bom.version})` : '—';
+  // Distinct stage work-center names for prefill-only list links (the service
+  // matches prefix-on-code only, so these seed the search box — see WorkCentersPage).
+  const distinctWorkCenterNames = Array.from(
+    new Set((stages ?? []).map((s) => s.workCenterName).filter((n): n is string => !!n)),
+  );
   const routingLabel = order.routingId ? (routing?.name ?? '—') : '—';
   const costCenterName = order.costCenterId
     ? ((costCentersData?.data ?? []).find((c) => c.id === order.costCenterId)?.name ?? '—')
@@ -487,14 +492,35 @@ export default function ProductionOrderDetailPage() {
         <div className="rounded-lg border bg-card p-4">
           <h3 className="mb-3 text-sm font-semibold text-muted-foreground">روابط مرتبطة</h3>
           <div className="flex flex-wrap gap-2 text-sm">
-            <Link to="/production/boms" className="rounded-md border px-3 py-1.5 text-primary hover:bg-accent">
+            <Link to={bom ? `/production/boms?search=${encodeURIComponent(bom.name)}` : '/production/boms'} className="rounded-md border px-3 py-1.5 text-primary hover:bg-accent">
               قائمة المواد: {bomLabel} — عرض في قوائم المواد
             </Link>
             {order.routingId && (
-              <Link to="/production/routings" className="rounded-md border px-3 py-1.5 text-primary hover:bg-accent">
+              <Link to={routing?.name ? `/production/routings?search=${encodeURIComponent(routing.name)}` : '/production/routings'} className="rounded-md border px-3 py-1.5 text-primary hover:bg-accent">
                 المسار: {routingLabel} — عرض في المسارات
               </Link>
             )}
+            <Link
+              to={product ? `/inventory/stock-levels?productId=${order.productId}&search=${encodeURIComponent(product.name)}` : `/inventory/stock-levels?productId=${order.productId}`}
+              className="rounded-md border px-3 py-1.5 text-primary hover:bg-accent"
+            >
+              المخزون: {productName} — عرض مستويات المخزون
+            </Link>
+            <Link
+              to={`/quality/ncrs?productionOrderId=${order.id}`}
+              className="rounded-md border px-3 py-1.5 text-primary hover:bg-accent"
+            >
+              تقارير عدم المطابقة — عرض المرتبطة بهذا الأمر
+            </Link>
+            {distinctWorkCenterNames.map((wcName) => (
+              <Link
+                key={wcName}
+                to={`/production/work-centers?search=${encodeURIComponent(wcName)}`}
+                className="rounded-md border px-3 py-1.5 text-primary hover:bg-accent"
+              >
+                مركز العمل: {wcName} — عرض في مراكز العمل
+              </Link>
+            ))}
           </div>
         </div>
 

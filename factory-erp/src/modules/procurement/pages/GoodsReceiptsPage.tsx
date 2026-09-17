@@ -17,6 +17,9 @@ import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { GoodsReceiptForm, type PoDisplayHint } from '../components/GoodsReceiptForm';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
+import { useQuery } from '@tanstack/react-query';
+import { invoiceService } from '../../../services/InvoiceService';
+import type { SupplierInvoice } from '../../../types/firebase/supplier_invoices';
 import type { GoodsReceipt } from '../../../types/firebase/goods_receipts';
 import type { GoodsReceiptFormData } from '../../../schemas/goodsReceiptSchema';
 import { purchaseOrderOption, warehouseOption, productOption, supplierOption } from '../../../lib/selectLabels';
@@ -72,6 +75,42 @@ function formatGrExpiry(value: unknown): string {
     return Number.isNaN(d.getTime()) ? value : d.toLocaleDateString();
   }
   return '—';
+}
+
+// Display-only summary of a supplier invoice linked to a GR (drawer mapping).
+export interface GrLinkedInvoiceSummary {
+  id: string;
+  invoiceNumber: string;
+  total: number;
+  balance: number;
+  status: string;
+}
+
+// Pure display mapping for the GR-details invoice list (defensive: the
+// drawer renders even when the finder returns partial docs).
+// Display-only mapping exported for unit tests; no state, hooks, or behavior.
+// eslint-disable-next-line react-refresh/only-export-components
+export function summarizeGrInvoices(
+  invoices: Pick<SupplierInvoice, 'id' | 'invoiceNumber' | 'total' | 'balance' | 'status'>[] | undefined | null,
+): GrLinkedInvoiceSummary[] {
+  if (!invoices) return [];
+  return invoices.map((inv) => ({
+    id: inv.id,
+    invoiceNumber: inv.invoiceNumber ?? '—',
+    total: inv.total ?? 0,
+    balance: inv.balance ?? 0,
+    status: inv.status ?? '—',
+  }));
+}
+
+// Read-only reverse lookup: supplier invoices whose goodsReceiptIds contain
+// this GR (list-level link target, same as the PO page — no new routes).
+function useGrInvoices(grId: string | null) {
+  return useQuery({
+    queryKey: ['supplierInvoices', 'byGr', grId],
+    queryFn: () => invoiceService.getInvoicesByGoodsReceipt(grId ?? ''),
+    enabled: !!grId,
+  });
 }
 
 // Display-only fallback for a PO outside the loaded page: the GR row stores
@@ -138,6 +177,19 @@ export default function GoodsReceiptsPage() {
   const postGate = usePostingGate('goodsReceipt', { entryDate: today });
   const returnGate = usePostingGate('purchaseReturn', { entryDate: today });
   const { data: listData, isLoading, error, refetch } = useGoodsReceiptList({ cursor, pageSize: 20, status: statusFilter || undefined, search: search || undefined });
+  // Display-only deep-link isolation: movement ?search= links carry a Firestore
+  // doc id, but the server list prefix-matches grNumber — so an exact by-id
+  // lookup merges the single hit first. Gated on ?search= presence (null id
+  // keeps the hook disabled, so no extra read otherwise).
+  const deepLinkTerm = (searchParams.get('search') ?? '').trim();
+  const { data: deepLinkedGR } = useGoodsReceiptById(deepLinkTerm || null);
+  const tableRows = useMemo(() => {
+    const rows = listData?.data ?? [];
+    if (deepLinkTerm && deepLinkedGR && !rows.some((r) => r.id === deepLinkedGR.id)) {
+      return [deepLinkedGR, ...rows];
+    }
+    return rows;
+  }, [listData, deepLinkedGR, deepLinkTerm]);
   const { data: poData } = usePurchaseOrderList({ pageSize: 200 });
   const { data: warehousesData } = useWarehouseList({ pageSize: 200 });
   const { data: productsData } = useProductList({ pageSize: 500 });
@@ -146,6 +198,7 @@ export default function GoodsReceiptsPage() {
   const { data: costCentersData } = useCostCenterList({ pageSize: 200 });
   const { data: detailsData } = useGoodsReceiptById(detailsId);
   const { data: detailsNcrs } = useOpenNcrsForGr(detailsId);
+  const { data: grInvoices, isLoading: grInvoicesLoading } = useGrInvoices(detailsId);
 
   const canCreateAgainst = (status: string | undefined) => status === 'sent' || status === 'partially_received';
 
@@ -267,7 +320,7 @@ export default function GoodsReceiptsPage() {
   // Server-side progress lives on the GR doc (`putAway`), so the dialog
   // derives from the fresh list row — shared across users/devices.
   const putAwayGr: GoodsReceipt | null = putAwayGrId
-    ? (listData?.data ?? []).find((g) => g.id === putAwayGrId) ?? null
+    ? tableRows.find((g) => g.id === putAwayGrId) ?? null
     : null;
   const { data: putAwayBins } = useWarehouseBinList(putAwayGr ? { warehouseId: putAwayGr.warehouseId } : {});
 
@@ -322,6 +375,18 @@ export default function GoodsReceiptsPage() {
   };
 
   useEffect(() => {
+    // Deep-link support (display only): prefill the existing local search from
+    // ?search=. Absent/empty param preserves current behavior (empty search).
+    // A doc-id term additionally isolates via the deepLinkedGR merge above.
+    // Independent from ?purchaseOrderId= (form preselect) — both may coexist.
+    const q = searchParams.get('search') ?? '';
+    if (q) {
+      setSearch(q);
+      setPage(0);
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
     if (listData?.lastCursor && !isLoading) {
       setPageCursors((prev) => ({ ...prev, [page]: listData.lastCursor }));
     }
@@ -362,7 +427,7 @@ export default function GoodsReceiptsPage() {
 
   const handlePost = async () => {
     if (!user || !postId) return;
-    const grNumber = (listData?.data ?? []).find((g) => g.id === postId)?.grNumber ?? postId;
+    const grNumber = tableRows.find((g) => g.id === postId)?.grNumber ?? postId;
     try {
       await postMutation.mutateAsync({ id: postId, userId: user.id, userEmail: user.email });
       setPostId(null);
@@ -375,7 +440,7 @@ export default function GoodsReceiptsPage() {
 
   const handleCancel = async () => {
     if (!user || !cancelId) return;
-    const grNumber = (listData?.data ?? []).find((g) => g.id === cancelId)?.grNumber ?? cancelId;
+    const grNumber = tableRows.find((g) => g.id === cancelId)?.grNumber ?? cancelId;
     try {
       await cancelMutation.mutateAsync({ id: cancelId, userId: user.id, userEmail: user.email });
       setCancelId(null);
@@ -524,7 +589,7 @@ export default function GoodsReceiptsPage() {
             )}
             {row.status === 'posted' && (
               <Link
-                to={`/inventory/movements?referenceId=${encodeURIComponent(row.grNumber)}`}
+                to={`/inventory/movements?referenceId=${encodeURIComponent(row.id)}`}
                 className="text-xs text-primary hover:underline"
               >
                 عرض تأثير المخزون
@@ -537,7 +602,7 @@ export default function GoodsReceiptsPage() {
   ];
 
   const table = useReactTable({
-    data: listData?.data ?? [],
+    data: tableRows,
     columns,
     state: { sorting },
     onSortingChange: setSorting,
@@ -562,6 +627,30 @@ export default function GoodsReceiptsPage() {
     { label: 'مركز التكلفة', value: (detailsData.costCenterId && costCenterMap.get(detailsData.costCenterId)) || '—' },
     { label: 'NCRs المفتوحة', value: `${detailsNcrs?.length ?? 0}` },
     {
+      label: 'الفواتير المرتبطة',
+      value: grInvoicesLoading ? '…' : (() => {
+        const linked = summarizeGrInvoices(grInvoices);
+        if (linked.length === 0) return '—';
+        return (
+          <div className="space-y-1">
+            {linked.map((inv) => (
+              <div key={inv.id} className="flex items-center gap-2 text-xs">
+                <Link
+                  to="/accounting/supplier-invoices"
+                  className="text-primary hover:underline"
+                  title={`${inv.invoiceNumber} · الإجمالي ${inv.total} · متبقي ${inv.balance}`}
+                >
+                  {inv.invoiceNumber}
+                </Link>
+                <span className="text-muted-foreground">متبقي {inv.balance} / {inv.total}</span>
+                <StatusBadge status={inv.status} />
+              </div>
+            ))}
+          </div>
+        );
+      })(),
+    },
+    {
       label: 'العناصر',
       value: (detailsData.items ?? []).length === 0 ? '—' : (
         <div className="space-y-1">
@@ -584,8 +673,8 @@ export default function GoodsReceiptsPage() {
     { label: 'ملاحظات', value: detailsData.notes || '—' },
   ] : [];
 
-  const postGr = postId ? (listData?.data ?? []).find((g) => g.id === postId) ?? null : null;
-  const cancelGr = cancelId ? (listData?.data ?? []).find((g) => g.id === cancelId) ?? null : null;
+  const postGr = postId ? tableRows.find((g) => g.id === postId) ?? null : null;
+  const cancelGr = cancelId ? tableRows.find((g) => g.id === cancelId) ?? null : null;
   const postSummary = grSummaryProps(postGr);
   const cancelSummary = grSummaryProps(cancelGr);
 

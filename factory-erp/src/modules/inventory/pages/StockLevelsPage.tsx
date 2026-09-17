@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useReactTable, getCoreRowModel, type ColumnDef } from '@tanstack/react-table';
 import { useStockLevelList, useUpdateStockMinimum } from '../hooks/useInventory';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
@@ -12,9 +12,16 @@ import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { useAuthStore } from '../../../stores/authStore';
 import type { StockLevel } from '../../../types/firebase/stock_levels';
+import { applyProductIdFilter } from '../lib/stockLevelFilters';
 
 export default function StockLevelsPage() {
-  const [search, setSearch] = useState('');
+  const [searchParams] = useSearchParams();
+  // Backwards-compatible deep-link readers (same pattern as BomsPage): seed the
+  // existing search state from ?search=, and isolate one product from
+  // ?productId= (exact client-side match — the server query only supports a
+  // productName prefix search, so it cannot isolate a product by id).
+  const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
+  const [productFilter, setProductFilter] = useState(() => searchParams.get('productId') ?? '');
   const [page, setPage] = useState(0);
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
   const [lowStockOnly, setLowStockOnly] = useState(false);
@@ -164,8 +171,15 @@ export default function StockLevelsPage() {
     } as ColumnDef<StockLevel>,
   ], [canWrite, sparePartByProductId, usageBySparePartId, warehouseMap]);
 
+  // ?productId= deep links land on the specific product: exact client-side
+  // match over the fetched page (server search is a productName prefix only).
+  const displayedRows = useMemo(
+    () => applyProductIdFilter(listData?.data ?? [], productFilter),
+    [listData?.data, productFilter],
+  );
+
   const table = useReactTable({
-    data: listData?.data ?? [],
+    data: displayedRows,
     columns,
     getCoreRowModel: getCoreRowModel(),
     pageCount: listData?.hasMore ? -1 : 1,
@@ -192,7 +206,15 @@ export default function StockLevelsPage() {
       description="كميات المخزون عبر المستودعات"
     >
       <TableToolbar searchValue={search} onSearchChange={handleSearch} searchPlaceholder="بحث في المنتجات..." />
-      <div className="mb-3 flex items-center gap-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        {productFilter && (
+          <span className="inline-flex items-center gap-2 rounded-md border border-primary/40 bg-primary/5 px-3 py-1.5 text-xs font-medium">
+            تصفية المنتج: {search || productFilter}
+            <button onClick={() => setProductFilter('')} className="text-primary hover:underline" title="إزالة تصفية المنتج">
+              ✕ مسح
+            </button>
+          </span>
+        )}
         <button
           onClick={handleLowStockToggle}
           className={`rounded-md border px-3 py-1.5 text-sm font-medium transition-colors ${

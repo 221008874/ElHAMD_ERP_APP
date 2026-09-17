@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -43,6 +43,7 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 
 export default function StockAdjustmentsPage() {
   const [search, setSearch] = useState('');
+  const [searchParams] = useSearchParams();
   const [page, setPage] = useState(0);
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
   const [formOpen, setFormOpen] = useState(false);
@@ -75,6 +76,16 @@ export default function StockAdjustmentsPage() {
     setPage(0);
     setPageCursors({});
   }, []);
+
+  useEffect(() => {
+    // Deep-link support (display only): prefill the existing local search from
+    // ?search=. Absent/empty param preserves current behavior (empty search).
+    const q = searchParams.get('search') ?? '';
+    if (q) {
+      setSearch(q);
+      setPage(0);
+    }
+  }, [searchParams]);
 
   const form = useForm<AdjustmentFormData>({
     resolver: zodResolver(adjustmentSchema),
@@ -152,6 +163,29 @@ export default function StockAdjustmentsPage() {
         return (
           <span className={q >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600'}>
             {q > 0 ? '+' : ''}{q}{unit ? ` ${unit}` : ''}
+          </span>
+        );
+      },
+    },
+    {
+      id: 'beforeAfter',
+      header: 'قبل ← بعد',
+      cell: ({ row }) => {
+        const { oldQuantity, newQuantity } = row.original;
+        if (typeof oldQuantity !== 'number' || !Number.isFinite(oldQuantity)
+          || typeof newQuantity !== 'number' || !Number.isFinite(newQuantity)) {
+          return <span className="text-muted-foreground">—</span>;
+        }
+        const unit = productsData?.data?.find((p) => p.id === row.original.productId)?.unit
+          || productsData?.data?.find((p) => p.id === row.original.productId)?.baseUnit
+          || '';
+        // Flex (not raw text): keeps old/arrow/new order deterministic under
+        // RTL bidi when the unit is an Arabic word mixed with digits.
+        return (
+          <span className="inline-flex items-center gap-1 text-xs tabular-nums">
+            <span>{oldQuantity}{unit ? ` ${unit}` : ''}</span>
+            <span aria-hidden="true">←</span>
+            <span>{newQuantity}{unit ? ` ${unit}` : ''}</span>
           </span>
         );
       },

@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
 import { useRequisitionList, usePurchaseOrderList, useCreateRequisition, useSubmitRequisition, useApproveRequisition, useRejectRequisition, useCancelRequisition, useCreatePurchaseOrderFromRequisition } from '../hooks/useProcurement';
 import { useSupplierList } from '../../../hooks/useSuppliers';
@@ -22,6 +22,7 @@ export default function RequisitionsPage() {
   const canApprove = hasPermission('procurement:approve');
   const navigate = useNavigate();
   const { toast } = useToast();
+  const [searchParams] = useSearchParams();
 
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -62,6 +63,16 @@ export default function RequisitionsPage() {
     setSearch(value);
     setPage(0);
   };
+
+  useEffect(() => {
+    // Deep-link support (display only): prefill the existing local search from
+    // ?search=. Absent/empty param preserves current behavior (empty search).
+    const q = searchParams.get('search') ?? '';
+    if (q) {
+      setSearch(q);
+      setPage(0);
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     if (listData?.lastCursor && !isLoading) {

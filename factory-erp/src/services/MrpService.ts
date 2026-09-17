@@ -39,6 +39,15 @@ export interface MrpRunOptions {
   /** Effective-date / plant context for BOM resolution (defaults: now, global). */
   asOfDate?: Date;
   plantId?: string;
+  /**
+   * Optional warehouse scope: when set, component availability is summed
+   * from that warehouse's stock levels only, and the scope is stamped on
+   * the run, its results, and its planned orders. Absent = global run
+   * across all warehouses (previous behavior, unchanged).
+   */
+  warehouseId?: string;
+  /** Display-name snapshot for the scope (stored as-is on run + rows). */
+  warehouseName?: string;
 }
 
 interface StockInfo {
@@ -69,6 +78,8 @@ export class MrpService {
     const runNumber = await documentNumberService.next('MRP');
     const asOfDate = opts.asOfDate ?? new Date();
     const plantId = opts.plantId;
+    const scopeWarehouseId = opts.warehouseId;
+    const scopeWarehouseName = opts.warehouseName;
 
     // 1. Create the run record (status: running)
     const runRef = doc(collection(db, COLLECTIONS.MRP_RUNS));
@@ -86,6 +97,10 @@ export class MrpService {
       plannedOrdersGenerated: 0,
       shortagesFound: 0,
       lowStockItems: 0,
+      // Scoped runs stamp the scope; unscoped runs omit the fields entirely
+      // (Firestore rejects undefined, old readers treat absent as global).
+      ...(scopeWarehouseId ? { warehouseId: scopeWarehouseId } : {}),
+      ...(scopeWarehouseId && scopeWarehouseName ? { warehouseName: scopeWarehouseName } : {}),
       summary: {
         totalGrossRequirements: 0,
         totalNetRequirements: 0,
@@ -212,8 +227,13 @@ export class MrpService {
         const pid = uniqueProductIds[i];
         if (!pid) continue;
         const levels = stockLevelArrays[i] ?? [];
-        const totalAvailable = levels.reduce((sum, l) => sum + l.availableQuantity, 0);
-        const totalReserved = levels.reduce((sum, l) => sum + l.reservedQuantity, 0);
+        // Scoped run: net against this warehouse's levels only. Unscoped:
+        // sum across all warehouses (previous behavior, unchanged).
+        const scopedLevels = scopeWarehouseId
+          ? levels.filter((l) => l.warehouseId === scopeWarehouseId)
+          : levels;
+        const totalAvailable = scopedLevels.reduce((sum, l) => sum + l.availableQuantity, 0);
+        const totalReserved = scopedLevels.reduce((sum, l) => sum + l.reservedQuantity, 0);
         stockMap.set(pid, {
           availableStock: totalAvailable,
           reservedStock: totalReserved,
@@ -269,6 +289,8 @@ export class MrpService {
           orderReleaseDate,
           disposition: netReq > 0 ? 'planned' : 'fulfilled',
           demandSources,
+          ...(scopeWarehouseId ? { warehouseId: scopeWarehouseId } : {}),
+          ...(scopeWarehouseId && scopeWarehouseName ? { warehouseName: scopeWarehouseName } : {}),
           createdAt: Timestamp.now(),
           updatedAt: Timestamp.now(),
           createdBy: '',
@@ -310,6 +332,8 @@ export class MrpService {
               status: 'pending',
               sourceOrderIds: demand.sourceOrders.map((s) => s.productionOrderId),
               demandSources: [...new Set(demand.sourceOrders.map((s) => s.demandSource))],
+              ...(scopeWarehouseId ? { warehouseId: scopeWarehouseId } : {}),
+              ...(scopeWarehouseId && scopeWarehouseName ? { warehouseName: scopeWarehouseName } : {}),
               createdAt: Timestamp.now(),
               updatedAt: Timestamp.now(),
               createdBy: '',
@@ -369,6 +393,7 @@ export class MrpService {
             componentsAnalyzed: componentDemandMap.size,
             plannedOrdersGenerated: plannedOrderMap.size,
             shortagesFound,
+            ...(scopeWarehouseId ? { warehouseId: scopeWarehouseId } : {}),
           },
         },
       });

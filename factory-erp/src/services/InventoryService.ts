@@ -295,6 +295,11 @@ export class InventoryService {
   async createTransfer(data: StockTransferCreate): Promise<StockTransfer> {
     await AuthorizationService.requirePermission(Permissions.INVENTORY_TRANSFER);
 
+    // Issued OUTSIDE the batch — same pattern as GR `grNumber` / PO `poNumber`:
+    // the counter runs in its own transaction (gaps on retry are acceptable,
+    // uniqueness is guaranteed). `ST` is taken by stocktakes, so transfers use `TRF`.
+    const transferNumber = await documentNumberService.next('TRF');
+
     return runBusinessBatch({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.STOCK_TRANSFERS));
@@ -304,6 +309,7 @@ export class InventoryService {
           items: data.items,
           status: 'draft' as const,
           notes: data.notes,
+          transferNumber,
           createdBy: ctx.userId,
         };
         ctx.set(ref, docData);
@@ -313,7 +319,7 @@ export class InventoryService {
         action: 'TRANSFER_CREATED',
         resource: COLLECTIONS.STOCK_TRANSFERS,
         resourceId: (r) => r.id,
-        metadata: { data },
+        metadata: { transferNumber, data },
       },
     });
   }
@@ -607,6 +613,8 @@ export class InventoryService {
           referenceType: 'stock_adjustment',
           referenceId: adjustmentRef,
           notes: `Adjustment reason: ${reason}${notes ? `. ${notes}` : ''}`,
+          oldQuantity,
+          newQuantity,
         });
 
         return { stockLevelId, oldQuantity };
@@ -1124,6 +1132,8 @@ export class InventoryService {
             referenceType: 'stocktake',
             referenceId: id,
             notes: `Stocktake ${data.takeNumber}: counted ${countedQty} vs frozen ${line.frozenQty}`,
+            oldQuantity: level ? (level.quantity as number) : line.frozenQty,
+            newQuantity: countedQty,
           });
         }
 

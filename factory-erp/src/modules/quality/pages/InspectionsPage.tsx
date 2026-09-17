@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useInspectionList, useCreateInspection, useStartInspection, useCompleteInspection, useCancelInspection } from '../hooks/useQuality';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
@@ -47,8 +47,17 @@ export default function InspectionsPage() {
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('quality:write');
   const { toast } = useToast();
-  const [statusFilter, setStatusFilter] = useState('');
-  const [typeFilter, setTypeFilter] = useState('');
+  const [searchParams] = useSearchParams();
+  // Backwards-compatible deep-link readers: seed existing filter state from
+  // the URL only (?status= / ?type=); absent or unknown values keep defaults.
+  const [statusFilter, setStatusFilter] = useState(() => {
+    const v = searchParams.get('status') ?? '';
+    return statusFilters.some((o) => o.value === v) ? v : '';
+  });
+  const [typeFilter, setTypeFilter] = useState(() => {
+    const v = searchParams.get('type') ?? '';
+    return inspectionTypeOptions.some((o) => o.value === v) ? v : '';
+  });
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState({
     inspectionType: 'incoming',

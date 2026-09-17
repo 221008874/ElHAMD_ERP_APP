@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useReactTable, getCoreRowModel, type ColumnDef } from '@tanstack/react-table';
 import { useRoutingList, useCreateRouting, useAvailableWorkCenters } from '../hooks/useProduction';
 import { useProductList } from '../../../hooks/useProducts';
@@ -17,7 +18,10 @@ import { productOption, workCenterOption, warehouseOption } from '../../../lib/s
 import type { ProductionRouting, RoutingStep } from '../../../types/firebase';
 
 export default function RoutingsPage() {
-  const [search, setSearch] = useState('');
+  const [searchParams] = useSearchParams();
+  // Backwards-compatible deep-link reader: seed the existing search state
+  // from ?search= only; absent param keeps the default.
+  const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
   const [page, setPage] = useState(0);
   const [, setPageCursors] = useState<Record<number, unknown>>({});
   const [formOpen, setFormOpen] = useState(false);

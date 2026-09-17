@@ -1,5 +1,5 @@
 import { useState, useCallback, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useSalesDeliveries, useSalesOrders, useCompleteDelivery, useShipDelivery, useCreateSalesReturn, usePostSalesReturn, useSalesReturns } from '../hooks/useSales';
 import { useReferenceData } from '../../../hooks/useReferenceData';
 import { useOpenNcrsForProducts } from '../../quality/hooks/useQuality';
@@ -16,6 +16,24 @@ import type { Timestamp } from 'firebase/firestore';
 import { useUserList } from '../../../hooks/useUsers';
 import { usePostingGate } from '../../../hooks/usePostingGate';
 import { PostingGateAlert } from '../../../components/forms/PostingGateAlert';
+
+/**
+ * Client-side search predicate (display only). Movement `?search=` deep-links
+ * carry a Firestore doc id, which never appears in the number/status text —
+ * so an exact doc-id term isolates its record while all other terms keep the
+ * existing substring behavior.
+ */
+// Display-only predicate exported for unit tests; no state, hooks, or behavior.
+// eslint-disable-next-line react-refresh/only-export-components
+export function deliveryMatchesSearch(d: Delivery, rawSearch: string): boolean {
+  const trimmed = rawSearch.trim();
+  if (!trimmed) return true;
+  if (d.id === trimmed) return true;
+  return [d.deliveryNumber, d.salesOrderId, d.customerId, d.status, d.warehouseId, d.carrier ?? '', d.trackingNumber ?? '']
+    .join(' ')
+    .toLowerCase()
+    .includes(trimmed.toLowerCase());
+}
 
 export default function DeliveriesPage() {
   const { hasPermission } = useAuthStore();
@@ -36,7 +54,11 @@ export default function DeliveriesPage() {
   }, [userList]);
   const { toast } = useToast();
 
-  const [search, setSearch] = useState('');
+  const [searchParams] = useSearchParams();
+  // Backwards-compatible deep-link reader: seed the existing search state
+  // from ?search= only; absent param keeps the default. A doc-id term
+  // isolates via the exact-id branch of deliveryMatchesSearch below.
+  const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
   const [completeTarget, setCompleteTarget] = useState<Delivery | null>(null);
   const [shipTarget, setShipTarget] = useState<Delivery | null>(null);
   const [carrier, setCarrier] = useState('');
@@ -101,14 +123,8 @@ export default function DeliveriesPage() {
 
   const filteredDeliveries = useMemo(() => {
     const list = deliveries ?? [];
-    const term = search.trim().toLowerCase();
-    if (!term) return list;
-    return list.filter((d) =>
-      [d.deliveryNumber, d.salesOrderId, d.customerId, d.status, d.warehouseId, d.carrier ?? '', d.trackingNumber ?? '']
-        .join(' ')
-        .toLowerCase()
-        .includes(term),
-    );
+    if (!search.trim()) return list;
+    return list.filter((d) => deliveryMatchesSearch(d, search));
   }, [deliveries, search]);
 
   const handleComplete = useCallback(async () => {

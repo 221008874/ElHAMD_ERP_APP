@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { addDays } from 'date-fns';
 import { useSalesQuotations, useSalesOrders, useSalesCustomers, useCreateQuotation, useConvertToOrder } from '../hooks/useSales';
 import { useProductList } from '../../../hooks/useProducts';
+import { useStockLevelList } from '../../inventory/hooks/useInventory';
+import { usePriceLists } from '../hooks/usePriceLists';
 import { useReferenceData, useWarehousesMap } from '../../../hooks/useReferenceData';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
@@ -121,6 +123,58 @@ export default function QuotationsPage() {
   const selectedCustomer = useMemo(
     () => (customers ?? []).find((c) => c.id === form.customerId),
     [customers, form.customerId],
+  );
+
+  // Display-only context hints while quoting (warnings only, never gates;
+  // conversion never blocked). Read-only list hooks; no payload/permission change.
+  const { data: stockListData } = useStockLevelList({ pageSize: 500 });
+  const { data: priceListEntries } = usePriceLists();
+
+  // Display-only on-hand per product from the loaded stock page.
+  const stockByProduct = useMemo(() => {
+    const m = new Map<string, { onHand: number; available: number }>();
+    for (const s of stockListData?.data ?? []) {
+      const prev = m.get(s.productId) ?? { onHand: 0, available: 0 };
+      prev.onHand += s.quantity ?? 0;
+      prev.available += s.availableQuantity ?? 0;
+      m.set(s.productId, prev);
+    }
+    return m;
+  }, [stockListData]);
+  const stockLoaded = stockListData != null;
+  const stockPartial = (stockListData as { hasMore?: boolean } | undefined)?.hasMore === true;
+
+  // Display-only applicable price-list hint (mirrors PriceListService
+  // getEffectivePrice: customer-specific first, then default '*', active only,
+  // effective window must contain now). Never auto-fills or blocks.
+  const priceHintOf = useCallback(
+    (customerId: string, productId: string): { price: number; currency?: string; source: 'خاص' | 'افتراضي' } | null => {
+      if (!customerId || !productId || !priceListEntries) return null;
+      const now = Date.now();
+      const toTime = (ts?: { toDate?: () => Date }): number | null => {
+        const d = ts?.toDate?.();
+        return d ? d.getTime() : null;
+      };
+      for (const cid of [customerId, '*'] as const) {
+        const candidates = priceListEntries.filter((e) => {
+          if (e.customerId !== cid || e.productId !== productId || e.isActive === false) return false;
+          const from = toTime(e.effectiveFrom) ?? Number.NEGATIVE_INFINITY;
+          const to = toTime(e.effectiveTo) ?? Number.POSITIVE_INFINITY;
+          return from <= now && now <= to;
+        });
+        if (candidates.length === 1) {
+          const c = candidates[0]!;
+          return { price: c.unitPrice, currency: c.currency, source: cid === '*' ? 'افتراضي' : 'خاص' };
+        }
+        if (candidates.length > 1) {
+          candidates.sort((a, b) => (toTime(b.effectiveFrom) ?? 0) - (toTime(a.effectiveFrom) ?? 0));
+          const c = candidates[0]!;
+          return { price: c.unitPrice, currency: c.currency, source: cid === '*' ? 'افتراضي' : 'خاص' };
+        }
+      }
+      return null;
+    },
+    [priceListEntries],
   );
 
   // Display-only SO lookup from loaded orders (quotationId match).
@@ -478,6 +532,43 @@ export default function QuotationsPage() {
                 placeholder="0"
               />
             </div>
+            {/* Display-only quoting context (warnings only, never gates). */}
+            {line.productId && (
+              <div className="space-y-0.5 text-[11px] text-muted-foreground">
+                {!stockLoaded ? (
+                  <p>تعذر عرض المخزون: بيانات الأرصدة غير محملة.</p>
+                ) : (() => {
+                  const s = stockByProduct.get(line.productId);
+                  if (!s) return <p>لا يوجد رصيد مخزني مسجل لهذا المنتج{stockPartial ? ' (حسب البيانات المحملة)' : ''} — تنبيه استرشادي فقط.</p>;
+                  const qty = Number(line.quantity) || 0;
+                  return (
+                    <p>
+                      المخزون: المتاح {s.available.toLocaleString()} / الإجمالي {s.onHand.toLocaleString()}{stockPartial ? ' (حسب البيانات المحملة)' : ''}
+                      {qty > s.available && (
+                        <span> — تنبيه: الكمية المطلوبة ({qty.toLocaleString()}) تتجاوز المتاح — استرشادي فقط ولا يمنع الحفظ.</span>
+                      )}
+                    </p>
+                  );
+                })()}
+                {!priceListEntries ? (
+                  <p>تعذر عرض سعر القائمة: بيانات قوائم الأسعار غير محملة.</p>
+                ) : !form.customerId ? (
+                  <p>اختر العميل لعرض سعر القائمة المطبق.</p>
+                ) : (() => {
+                  const hint = priceHintOf(form.customerId, line.productId);
+                  if (!hint) return <p>لا يوجد سعر خاص سارٍ — سيُستخدم سعر المنتج — استرشادي فقط.</p>;
+                  const entered = Number(line.unitPrice);
+                  return (
+                    <p>
+                      سعر القائمة ({hint.source}): {hint.price.toLocaleString()} {hint.currency ?? ''} — سارٍ الآن
+                      {Number.isFinite(entered) && Math.abs(entered - hint.price) > 0.005 && (
+                        <span> — تنبيه: السعر المدخل يختلف عن سعر القائمة — استرشادي فقط.</span>
+                      )}
+                    </p>
+                  );
+                })()}
+              </div>
+            )}
           </div>
         ))}
         <button

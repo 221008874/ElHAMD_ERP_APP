@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useReactTable, getCoreRowModel, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { useAuthStore } from '../../../stores/authStore';
-import { useTransferList, useCreateTransfer, useApproveTransfer, useCompleteTransfer, useCancelTransfer } from '../hooks/useInventory';
+import { useTransferList, useTransferById, useCreateTransfer, useApproveTransfer, useCompleteTransfer, useCancelTransfer } from '../hooks/useInventory';
 import { useProductList } from '../../../hooks/useProducts';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
 import { useUserList } from '../../../hooks/useUsers';
@@ -28,8 +29,22 @@ function formatTransferDate(ts: { toDate(): Date } | undefined | null): string {
   try { return ts.toDate().toLocaleDateString('ar-SA'); } catch { return '—'; }
 }
 
+/**
+ * Human transfer identity: the sequential `transferNumber` (TRF-000001…) when
+ * present, route fallback for legacy docs that predate numbering.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function transferDisplayLabel(
+  transferNumber: string | undefined | null,
+  routeFallback: string,
+): string {
+  const n = transferNumber?.trim();
+  return n ? n : routeFallback;
+}
+
 export default function StockTransfersPage() {
   const [search, setSearch] = useState('');
+  const [searchParams] = useSearchParams();
   const [page, setPage] = useState(0);
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -49,6 +64,19 @@ export default function StockTransfersPage() {
     pageSize,
     search: search || undefined,
   });
+  // Display-only deep-link isolation: movement ?search= links carry a Firestore
+  // doc id, but the server list prefix-matches notes — so an exact by-id
+  // lookup merges the single hit first. Gated on ?search= presence (null id
+  // keeps the hook disabled, so no extra read otherwise).
+  const deepLinkTerm = (searchParams.get('search') ?? '').trim();
+  const { data: deepLinkedTransfer } = useTransferById(deepLinkTerm || null);
+  const tableRows = useMemo(() => {
+    const rows = listData?.data ?? [];
+    if (deepLinkTerm && deepLinkedTransfer && !rows.some((r) => r.id === deepLinkedTransfer.id)) {
+      return [deepLinkedTransfer, ...rows];
+    }
+    return rows;
+  }, [listData, deepLinkedTransfer, deepLinkTerm]);
 
   const createMutation = useCreateTransfer();
   const approveMutation = useApproveTransfer();
@@ -79,6 +107,16 @@ export default function StockTransfersPage() {
   const warehouseName = useCallback(
     (id: string) => warehouseNameById.get(id) ?? '—',
     [warehouseNameById],
+  );
+
+  const routeOf = useCallback(
+    (t: StockTransfer) => `من ${warehouseName(t.sourceWarehouseId)} إلى ${warehouseName(t.destinationWarehouseId)}`,
+    [warehouseName],
+  );
+
+  const identityOf = useCallback(
+    (t: StockTransfer) => transferDisplayLabel(t.transferNumber, routeOf(t)),
+    [routeOf],
   );
 
   const resolveUserDisplay = useCallback(
@@ -120,6 +158,17 @@ export default function StockTransfersPage() {
     setPageCursors({});
   }, []);
 
+  useEffect(() => {
+    // Deep-link support (display only): prefill the existing local search from
+    // ?search=. Absent/empty param preserves current behavior (empty search).
+    // A doc-id term additionally isolates via the deepLinkedTransfer merge above.
+    const q = searchParams.get('search') ?? '';
+    if (q) {
+      setSearch(q);
+      setPage(0);
+    }
+  }, [searchParams]);
+
   const [formProductId, setFormProductId] = useState('');
   const [formSourceWarehouse, setFormSourceWarehouse] = useState('');
   const [formDestWarehouse, setFormDestWarehouse] = useState('');
@@ -138,7 +187,7 @@ export default function StockTransfersPage() {
   const handleCreate = useCallback(async () => {
     const product = productsData?.data?.find((p) => p.id === formProductId);
     try {
-      await createMutation.mutateAsync({
+      const created = await createMutation.mutateAsync({
         data: {
           sourceWarehouseId: formSourceWarehouse,
           destinationWarehouseId: formDestWarehouse,
@@ -152,7 +201,9 @@ export default function StockTransfersPage() {
         userId: user?.id ?? '',
         userEmail: user?.email ?? '',
       });
-      toast({ type: 'success', title: 'تم إنشاء التحويل', description: `تم إنشاء تحويل المخزون من ${warehouseName(formSourceWarehouse)} إلى ${warehouseName(formDestWarehouse)} بنجاح.` });
+      const route = `من ${warehouseName(formSourceWarehouse)} إلى ${warehouseName(formDestWarehouse)}`;
+      const num = created.transferNumber?.trim();
+      toast({ type: 'success', title: 'تم إنشاء التحويل', description: num ? `تم إنشاء التحويل ${num} (${route}) بنجاح.` : `تم إنشاء تحويل المخزون ${route} بنجاح.` });
       setFormOpen(false);
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء التحويل.' });
@@ -167,15 +218,16 @@ export default function StockTransfersPage() {
       if (actionType === 'approve') await approveMutation.mutateAsync({ id: actionId, userId, userEmail });
       else if (actionType === 'complete') await completeMutation.mutateAsync({ id: actionId, userId, userEmail });
       else if (actionType === 'cancel') await cancelMutation.mutateAsync({ id: actionId, userId, userEmail });
-      const target = (listData?.data ?? []).find((t) => t.id === actionId);
-      const route = target ? `من ${warehouseName(target.sourceWarehouseId)} إلى ${warehouseName(target.destinationWarehouseId)}` : '';
-      toast({ type: 'success', title: 'تمت العملية بنجاح', description: route || undefined });
+      const target = tableRows.find((t) => t.id === actionId);
+      const route = target ? routeOf(target) : '';
+      const num = target?.transferNumber?.trim();
+      toast({ type: 'success', title: 'تمت العملية بنجاح', description: target ? (num ? `${num} — ${route}` : route) : undefined });
       setActionId(null);
       setActionType(null);
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشلت العملية.' });
     }
-  }, [actionId, actionType, user, approveMutation, completeMutation, cancelMutation, toast, listData, warehouseName]);
+  }, [actionId, actionType, user, approveMutation, completeMutation, cancelMutation, toast, tableRows, routeOf]);
 
   const triggerAction = useCallback((id: string, type: 'approve' | 'complete' | 'cancel') => {
     setActionId(id);
@@ -186,17 +238,17 @@ export default function StockTransfersPage() {
 
   const warehouseOptions = useMemo(() => (warehousesData?.data ?? []).map((w) => warehouseOption({ id: w.id, code: w.code, name: w.name, city: w.address?.city })), [warehousesData]);
 
-  const actionDialogTitle = actionType === 'approve' ? 'موافقة على التحويل'
+  const actionDialogBase = actionType === 'approve' ? 'موافقة على التحويل'
     : actionType === 'complete' ? 'إكمال التحويل'
     : 'إلغاء التحويل';
 
   const actionTransfer = useMemo(
-    () => (listData?.data ?? []).find((t) => t.id === actionId) ?? null,
-    [listData, actionId],
+    () => tableRows.find((t) => t.id === actionId) ?? null,
+    [tableRows, actionId],
   );
-  const actionRoute = actionTransfer
-    ? `من ${warehouseName(actionTransfer.sourceWarehouseId)} إلى ${warehouseName(actionTransfer.destinationWarehouseId)}`
-    : '';
+  const actionIdentity = actionTransfer ? identityOf(actionTransfer) : '';
+  const actionDialogTitle = actionIdentity ? `${actionDialogBase} ${actionIdentity}` : actionDialogBase;
+  const actionRoute = actionTransfer ? routeOf(actionTransfer) : '';
   const actionItemsSummary = actionTransfer ? describeItems(actionTransfer.items ?? []) : '';
 
   const actionDialogDescription = actionType === 'approve'
@@ -206,11 +258,12 @@ export default function StockTransfersPage() {
       : 'هل تريد إلغاء تحويل المخزون هذا؟ الإلغاء نهائي ولا يمكن التراجع عنه.';
 
   const detailsTransfer = useMemo(
-    () => (listData?.data ?? []).find((t) => t.id === detailsId) ?? null,
-    [listData, detailsId],
+    () => tableRows.find((t) => t.id === detailsId) ?? null,
+    [tableRows, detailsId],
   );
   const detailsFields: DetailField[] = detailsTransfer ? [
-    { label: 'المسار', value: `من ${warehouseName(detailsTransfer.sourceWarehouseId)} إلى ${warehouseName(detailsTransfer.destinationWarehouseId)}` },
+    { label: 'رقم التحويل', value: identityOf(detailsTransfer) },
+    { label: 'المسار', value: routeOf(detailsTransfer) },
     { label: 'الحالة', value: <TransferStatusBadge status={detailsTransfer.status} /> },
     {
       label: 'الأصناف',
@@ -230,6 +283,7 @@ export default function StockTransfersPage() {
   ] : [];
 
   const columns = useMemo<ColumnDef<StockTransfer>[]>(() => [
+    { accessorKey: 'transferNumber', header: 'رقم التحويل', cell: ({ row }) => transferDisplayLabel(row.original.transferNumber, routeOf(row.original)) },
     { accessorKey: 'status', header: 'الحالة', cell: ({ row }) => <TransferStatusBadge status={row.original.status} />, enableSorting: true },
     { accessorKey: 'sourceWarehouseId', header: 'من', cell: ({ row }) => warehouseName(row.original.sourceWarehouseId) },
     { accessorKey: 'destinationWarehouseId', header: 'إلى', cell: ({ row }) => warehouseName(row.original.destinationWarehouseId) },
@@ -270,10 +324,10 @@ export default function StockTransfersPage() {
         return <ActionsMenu items={items} />;
       },
     },
-  ], [canWrite, triggerAction, warehouseName, itemLineLabel, resolveUserDisplay]);
+  ], [canWrite, triggerAction, warehouseName, routeOf, itemLineLabel, resolveUserDisplay]);
 
   const table = useReactTable({
-    data: listData?.data ?? [],
+    data: tableRows,
     columns,
     state: { sorting },
     onSortingChange: setSorting,
@@ -333,6 +387,7 @@ export default function StockTransfersPage() {
       >
         {actionTransfer && (
           <div className="space-y-1 text-sm">
+            <p><span className="text-muted-foreground">رقم التحويل: </span>{identityOf(actionTransfer)}</p>
             <p><span className="text-muted-foreground">المسار: </span>{actionRoute}</p>
             <p><span className="text-muted-foreground">الأصناف: </span>{actionItemsSummary}</p>
           </div>
@@ -342,7 +397,7 @@ export default function StockTransfersPage() {
       <DetailsDrawer
         open={!!detailsId}
         onOpenChange={() => setDetailsId(null)}
-        title={detailsTransfer ? `تحويل: من ${warehouseName(detailsTransfer.sourceWarehouseId)} إلى ${warehouseName(detailsTransfer.destinationWarehouseId)}` : 'تفاصيل التحويل'}
+        title={detailsTransfer ? `تحويل ${identityOf(detailsTransfer)}` : 'تفاصيل التحويل'}
         fields={detailsFields}
       />
     </EntityPageLayout>

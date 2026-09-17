@@ -12,15 +12,15 @@ export default function QualityDashboardPage() {
 
   const cards = summary
     ? [
-        { label: 'NCRs مفتوحة', value: summary.openNcrs, color: 'text-amber-700 dark:text-amber-400', bg: 'bg-amber-50 dark:bg-amber-950' },
-        { label: 'NCRs حرجة', value: summary.criticalNcrs, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950' },
-        { label: 'CAPAs مفتوحة', value: summary.openCapas, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950' },
-        { label: 'CAPAs متأخرة', value: summary.overdueCapas, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950' },
-        { label: 'فحوصات معلقة', value: summary.pendingInspections, color: 'text-purple-600 dark:text-purple-400', bg: 'bg-purple-50 dark:bg-purple-950' },
+        { label: 'NCRs مفتوحة', value: summary.openNcrs, color: 'text-amber-700 dark:text-amber-400', bg: 'bg-amber-50 dark:bg-amber-950', to: '/quality/ncrs' },
+        { label: 'NCRs حرجة', value: summary.criticalNcrs, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', to: '/quality/ncrs?severity=critical' },
+        { label: 'CAPAs مفتوحة', value: summary.openCapas, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950', to: '/quality/capas' },
+        { label: 'CAPAs متأخرة', value: summary.overdueCapas, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', to: '/quality/capas' },
+        { label: 'فحوصات معلقة', value: summary.pendingInspections, color: 'text-purple-600 dark:text-purple-400', bg: 'bg-purple-50 dark:bg-purple-950', to: '/quality/inspections?status=in_progress' },
         // Period per QualityDashboardSummary docs ("scheduled this week").
-        { label: 'مجدولة هذا الأسبوع', value: summary.scheduledThisWeek, color: 'text-emerald-700 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-950', hint: 'الأسبوع الحالي' },
-        // Period per QualityDashboardSummary docs ("current month"); denominator is not in the summary.
-        { label: 'نسبة المرور الأول', value: `${summary.currentYield}%`, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950', hint: 'الشهر الحالي' },
+        { label: 'مجدولة هذا الأسبوع', value: summary.scheduledThisWeek, color: 'text-emerald-700 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-950', hint: 'الأسبوع الحالي', to: '/quality/inspections?status=scheduled' },
+        // Period per QualityDashboardSummary docs ("current month"); denominator is the additive summary field.
+        { label: 'نسبة المرور الأول', value: `${summary.currentYield}%`, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950', hint: summary.yieldDenominator != null && summary.yieldDenominator > 0 ? `الشهر الحالي · من ${summary.yieldDenominator} فحص` : 'الشهر الحالي', to: '/quality/inspections?status=completed' },
       ]
     : [];
 
@@ -60,7 +60,12 @@ export default function QualityDashboardPage() {
         ) : (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
             {cards.map((card) => (
-              <div key={card.label} className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
+              <button
+                key={card.label}
+                type="button"
+                onClick={() => navigate(card.to)}
+                className="rounded-lg border bg-card p-4 text-start text-card-foreground shadow-sm transition-colors hover:border-primary/50"
+              >
                 <p className="text-sm text-muted-foreground">{card.label}</p>
                 <p className={`mt-1 text-2xl font-bold ${card.color}`}>
                   {card.value}
@@ -68,7 +73,7 @@ export default function QualityDashboardPage() {
                 {'hint' in card && card.hint && (
                   <p className="mt-0.5 text-xs text-muted-foreground">{card.hint}</p>
                 )}
-              </div>
+              </button>
             ))}
           </div>
         )}

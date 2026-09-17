@@ -31,6 +31,14 @@ export interface MrpRun extends Timestamps {
   lowStockItems: number;
   /** Error message if the run failed */
   errorMessage?: string;
+  /**
+   * Optional warehouse scope: when set, availability was netted against
+   * that warehouse's stock only. Absent = global run across all warehouses
+   * (all runs created before scoping existed).
+   */
+  warehouseId?: string;
+  /** Warehouse display-name snapshot for the scope (preserved history). */
+  warehouseName?: string;
   /** Summary snapshot at the time of the run */
   summary: MrpRunSummary;
 }
@@ -90,6 +98,13 @@ export interface MrpResult extends Timestamps {
   orderReleaseDate?: Timestamp;
   /** 'planned' | 'ordered' | 'fulfilled' | 'ignored' */
   disposition: 'planned' | 'ordered' | 'fulfilled' | 'ignored';
+  /**
+   * Warehouse scope copied from the run: availability on this row was netted
+   * against this warehouse only. Absent = global (all warehouses).
+   */
+  warehouseId?: string;
+  /** Warehouse display-name snapshot for the scope (preserved history). */
+  warehouseName?: string;
   /** Distinct demand sources behind this component (production_order | sales_order | forecast) */
   demandSources: Array<'production_order' | 'sales_order' | 'forecast'>;
   /** Notes or special instructions */
@@ -140,6 +155,14 @@ export interface MrpPlannedOrder extends Timestamps {
   sourceOrderIds: string[];
   /** Distinct demand sources behind this planned order */
   demandSources: Array<'production_order' | 'sales_order' | 'forecast'>;
+  /**
+   * Warehouse scope copied from the run: the shortage was computed against
+   * this warehouse's stock only. Absent = global run (old runs render '—';
+   * never backfilled — that would invent attribution).
+   */
+  warehouseId?: string;
+  /** Warehouse display-name snapshot for the scope (preserved history). */
+  warehouseName?: string;
   /** Notes */
   notes?: string;
 }
@@ -175,3 +198,22 @@ export interface DemandForecastCreate {
 export type MrpResultUpdate = Partial<Pick<MrpResult, 'disposition' | 'notes'>>;
 
 export type MrpPlannedOrderUpdate = Partial<Pick<MrpPlannedOrder, 'status' | 'supplierId' | 'supplierName' | 'purchaseRequisitionId' | 'prNumber' | 'notes'>>;
+
+/**
+ * Display label for an MRP row/run warehouse scope.
+ * Prefers the stored `warehouseName` snapshot (preserved history, immune to
+ * renames); falls back to a live `lookupWarehouse` for docs that carry an id
+ * without a snapshot; returns null when nothing is known — callers render
+ * their own fallback ('—' on rows, 'كل المستودعات' for run scope).
+ * Never returns raw ids.
+ */
+export function getMrpWarehouseLabel(
+  scope: Pick<MrpRun, 'warehouseId' | 'warehouseName'>,
+  lookupWarehouse?: (id: string) => string | undefined,
+): string | null {
+  if (scope.warehouseName) return scope.warehouseName;
+  if (scope.warehouseId && lookupWarehouse) {
+    return lookupWarehouse(scope.warehouseId) ?? null;
+  }
+  return null;
+}

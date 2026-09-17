@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useNcrList, useCreateNcr, useInvestigateNcr, useDispositionNcr, useCloseNcr } from '../hooks/useQuality';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
@@ -13,10 +13,11 @@ import { useAuthStore } from '../../../stores/authStore';
 import { unitOptions } from '../../../components/forms/unitOptions';
 import { useProductList } from '../../../hooks/useProducts';
 import { useUserList } from '../../../hooks/useUsers';
+import { useCustomerList } from '../../../hooks/useCustomers';
 import { useSupplierList } from '../../../hooks/useSuppliers';
 import { useProductionOrderList } from '../../production/hooks/useProduction';
 import { useGoodsReceiptList, usePurchaseOrderList, usePurchaseReturnsForNcr } from '../../procurement/hooks/useProcurement';
-import { productOption, productionOrderOption } from '../../../lib/selectLabels';
+import { customerOption, productOption, productionOrderOption, userOption } from '../../../lib/selectLabels';
 import { buildNcrReceiptOption } from '../lib/ncrReceiptOptions';
 import { useSalesReturnsForNcr } from '../../sales/hooks/useSales';
 import type { Ncr, NcrSeverity, NcrSource } from '../../../types/firebase';
@@ -82,8 +83,20 @@ export default function NcrsPage() {
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('quality:write');
   const { toast } = useToast();
-  const [statusFilter, setStatusFilter] = useState('');
-  const [severityFilter, setSeverityFilter] = useState('');
+  const [searchParams] = useSearchParams();
+  // Backwards-compatible deep-link readers: seed existing filter state from
+  // the URL only (?status= / ?severity=); absent or unknown values keep defaults.
+  const [statusFilter, setStatusFilter] = useState(() => {
+    const v = searchParams.get('status') ?? '';
+    return statusFilters.some((o) => o.value === v) ? v : '';
+  });
+  const [severityFilter, setSeverityFilter] = useState(() => {
+    const v = searchParams.get('severity') ?? '';
+    return severityOptions.some((o) => o.value === v) ? v : '';
+  });
+  // Deep-link reader for the production-order detail page (additive read-only):
+  // ?productionOrderId= filters the list to NCRs raised against that order.
+  const [orderFilter, setOrderFilter] = useState(() => searchParams.get('productionOrderId') ?? '');
   const [formOpen, setFormOpen] = useState(false);
   const [investigateTarget, setInvestigateTarget] = useState<Ncr | null>(null);
   const [dispositionTarget, setDispositionTarget] = useState<Ncr | null>(null);
@@ -99,9 +112,10 @@ export default function NcrsPage() {
     serialNumber: '',
     productionOrderId: '',
     goodsReceiptId: '',
+    customerId: '',
     affectedQuantity: '',
     unit: '',
-    reportedByName: '',
+    reportedBy: '',
   });
   const [investigateForm, setInvestigateForm] = useState({ rootCause: '', rootCauseCategory: 'process', assignee: '', targetDate: '' });
   const [dispositionForm, setDispositionForm] = useState({ disposition: 'use_as_is', dispositionNotes: '' });
@@ -111,14 +125,22 @@ export default function NcrsPage() {
   const { data: ncrs, isLoading } = useNcrList({
     status: statusFilter || undefined,
     severity: severityFilter || undefined,
+    productionOrderId: orderFilter || undefined,
   });
 
   const { data: productList } = useProductList({ pageSize: 500 });
   const { data: userList } = useUserList({ pageSize: 500 });
 
+  // Reporter stores the user id (value); the display name is resolved from the
+  // same list at submit/display time, so duplicate display names can't collide.
+  const reporterNameById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const u of userList?.data ?? []) m.set(u.id, u.displayName);
+    return m;
+  }, [userList]);
   const reporterOptions = useMemo(() => {
     const rows = userList?.data ?? [];
-    return [{ value: '', label: 'اختر المبلِّغ' }, ...rows.map((u) => ({ value: u.displayName, label: u.displayName }))];
+    return [{ value: '', label: 'اختر المبلِّغ' }, ...rows.map((u) => userOption({ id: u.id, displayName: u.displayName, email: u.email, roleId: u.roleId, isActive: u.isActive }))];
   }, [userList]);
   // G04: same display-name options pattern as the reporter picker; optional.
   const investigationAssigneeOptions = useMemo(() => {
@@ -131,7 +153,21 @@ export default function NcrsPage() {
   // Display-only (no payload/type changes); '—' fallback when unresolvable, never raw ids.
   const { data: poList } = usePurchaseOrderList({ pageSize: 500 });
   const { data: supplierList } = useSupplierList({ pageSize: 500 });
+  const { data: customerList } = useCustomerList({ pageSize: 500 });
 
+  // Customer picker for the create dialog (optional; same option pattern as
+  // PriceListsPage). Ncr/NcrCreate already carry customerId/customerName —
+  // no type change needed, the form just never sent them.
+
+  const customerNameById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const c of customerList?.data ?? []) m.set(c.id, c.name);
+    return m;
+  }, [customerList]);
+  const customerOptions = useMemo(() => {
+    const rows = customerList?.data ?? [];
+    return [{ value: '', label: 'اختياري' }, ...rows.map((c) => customerOption({ id: c.id, code: c.code, name: c.name, isActive: c.isActive, creditLimit: c.creditLimit, phone: c.phone }))];
+  }, [customerList]);
   const productNameById = useMemo(() => {
     const m = new Map<string, string>();
     for (const p of productList?.data ?? []) m.set(p.id, p.name);
@@ -227,7 +263,7 @@ export default function NcrsPage() {
   const closeMutation = useCloseNcr();
 
   const handleCreate = async () => {
-    if (!form.title || !form.description || !form.affectedQuantity || !form.reportedByName) {
+    if (!form.title || !form.description || !form.affectedQuantity || !form.reportedBy) {
       setFormError('العنوان والوصف والكمية والمبلِّغ مطلوبون');
       return;
     }
@@ -244,13 +280,15 @@ export default function NcrsPage() {
         serialNumber: form.serialNumber || undefined,
         productionOrderId: form.productionOrderId || undefined,
         goodsReceiptId: form.goodsReceiptId || undefined,
+        customerId: form.customerId || undefined,
+        customerName: customerNameById.get(form.customerId) ?? undefined,
         affectedQuantity: Number(form.affectedQuantity),
         unit: form.unit || undefined,
-        reportedBy: form.reportedByName,
-        reportedByName: form.reportedByName,
+        reportedBy: form.reportedBy,
+        reportedByName: reporterNameById.get(form.reportedBy) ?? form.reportedBy,
       });
       setFormOpen(false);
-      setForm({ title: '', description: '', severity: 'major', source: 'inspection', productCode: '', productName: '', productId: '', lotNumber: '', serialNumber: '', productionOrderId: '', goodsReceiptId: '', affectedQuantity: '', unit: '', reportedByName: '' });
+      setForm({ title: '', description: '', severity: 'major', source: 'inspection', productCode: '', productName: '', productId: '', lotNumber: '', serialNumber: '', productionOrderId: '', goodsReceiptId: '', customerId: '', affectedQuantity: '', unit: '', reportedBy: '' });
     } catch {
       setFormError('فشل في إنشاء تقرير عدم المطابقة');
     }
@@ -305,9 +343,17 @@ export default function NcrsPage() {
       }
     >
       <div className="space-y-4">
-        <div className="flex gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <SelectField value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} options={statusFilters} className="w-44" />
           <SelectField value={severityFilter} onChange={(e) => setSeverityFilter(e.target.value)} options={[{ value: '', label: 'جميع الخطورات' }, ...severityOptions]} className="w-40" />
+          {orderFilter && (
+            <span className="inline-flex items-center gap-2 rounded-md border border-primary/40 bg-primary/5 px-3 py-1.5 text-xs font-medium">
+              أمر الإنتاج: {orderNumberById.get(orderFilter) ?? orderFilter}
+              <button onClick={() => setOrderFilter('')} className="text-primary hover:underline" title="إزالة تصفية أمر الإنتاج">
+                ✕ مسح
+              </button>
+            </span>
+          )}
         </div>
 
         {isLoading ? (
@@ -392,7 +438,7 @@ export default function NcrsPage() {
                         <span className="text-muted-foreground text-xs">-</span>
                       )}
                     </td>
-                    <td className="px-4 py-2">{ncr.reportedByName}</td>
+                    <td className="px-4 py-2">{reporterNameById.get(ncr.reportedBy) ?? ncr.reportedByName}</td>
                     <td className="px-4 py-2">{ncr.assignee || <span className="text-muted-foreground text-xs">-</span>}</td>
                     <td className="px-4 py-2 text-xs">
                       {ncr.targetDate ? (
@@ -476,9 +522,10 @@ export default function NcrsPage() {
         <TextField label="الرقم التسلسلي" value={form.serialNumber} onChange={(e) => setForm((f) => ({ ...f, serialNumber: e.target.value }))} placeholder="اختياري" />
         <SelectField label="أمر الإنتاج" value={form.productionOrderId} onChange={(e) => setForm((f) => ({ ...f, productionOrderId: e.target.value }))} options={orderOptions} />
         <SelectField label="استلام الشراء" value={form.goodsReceiptId} onChange={(e) => setForm((f) => ({ ...f, goodsReceiptId: e.target.value }))} options={grOptions} />
+        <SelectField label="العميل" value={form.customerId} onChange={(e) => setForm((f) => ({ ...f, customerId: e.target.value }))} options={customerOptions} />
         <TextField label="الكمية المتأثرة" type="number" value={form.affectedQuantity} onChange={(e) => setForm((f) => ({ ...f, affectedQuantity: e.target.value }))} required />
         <SelectField label="الوحدة" value={form.unit} onChange={(e) => setForm((f) => ({ ...f, unit: e.target.value }))} options={unitOptions} placeholder="اختياري" />
-        <SelectField label="المبلِّغ" value={form.reportedByName} onChange={(e) => setForm((f) => ({ ...f, reportedByName: e.target.value }))} options={reporterOptions} required />
+        <SelectField label="المبلِّغ" value={form.reportedBy} onChange={(e) => setForm((f) => ({ ...f, reportedBy: e.target.value }))} options={reporterOptions} required />
       </FormDialog>
 
       {/* Investigate Dialog */}

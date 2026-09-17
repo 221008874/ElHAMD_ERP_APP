@@ -499,6 +499,49 @@ describe('QualityService', () => {
     });
   });
 
+  describe('listNcrs', () => {
+    async function seedNcr(productionOrderId: string | undefined, title: string) {
+      return service.createNcr({
+        title,
+        productId: 'prod-1',
+        productName: 'Widget',
+        productCode: 'WDG-001',
+        severity: 'major',
+        source: 'production',
+        description: 'Defect found on the line',
+        productionOrderId,
+        affectedQuantity: 5,
+        reportedBy: 'user-1',
+        reportedByName: 'Tester',
+      } as any);
+    }
+
+    it('should filter NCRs by productionOrderId', async () => {
+      await seedNcr('po-1', 'NCR for order 1');
+      await seedNcr('po-2', 'NCR for order 2');
+
+      const forOrder1 = await service.listNcrs({ productionOrderId: 'po-1' });
+      expect(forOrder1).toHaveLength(1);
+      expect(forOrder1[0].productionOrderId).toBe('po-1');
+      expect(forOrder1[0].title).toBe('NCR for order 1');
+    });
+
+    it('should return empty when the order has no NCRs', async () => {
+      await seedNcr('po-1', 'NCR for order 1');
+
+      const result = await service.listNcrs({ productionOrderId: 'po-9' });
+      expect(result).toHaveLength(0);
+    });
+
+    it('should return all NCRs when no productionOrderId is given', async () => {
+      await seedNcr('po-1', 'NCR for order 1');
+      await seedNcr(undefined, 'NCR without order');
+
+      const result = await service.listNcrs({});
+      expect(result).toHaveLength(2);
+    });
+  });
+
   describe('createNcr', () => {
     it('should create an NCR in open status', async () => {
       const ncr = await service.createNcr({
@@ -514,6 +557,68 @@ describe('QualityService', () => {
       expect(ncr.status).toBe('open');
       expect(ncr.ncrNumber).toMatch(/^NCR-/);
       expect(ncr.severity).toBe('major');
+    });
+
+    it('should persist customer link when provided', async () => {
+      const ncr = await service.createNcr({
+        title: 'Customer complaint',
+        productId: 'prod-1',
+        productName: 'Widget',
+        productCode: 'WDG-001',
+        severity: 'major',
+        source: 'customer',
+        description: 'Scratched surface',
+        customerId: 'cust-9',
+        customerName: 'Acme Corp',
+        affectedQuantity: 12,
+        reportedBy: 'user-2',
+        reportedByName: 'Laila',
+      });
+
+      expect(ncr.customerId).toBe('cust-9');
+      expect(ncr.customerName).toBe('Acme Corp');
+      const stored = await service.getNcrById(ncr.id);
+      expect(stored!.customerId).toBe('cust-9');
+      expect(stored!.customerName).toBe('Acme Corp');
+    });
+
+    it('should persist reporter identity as id + resolved name', async () => {
+      const ncr = await service.createNcr({
+        title: 'Reporter identity',
+        productId: 'prod-1',
+        productName: 'Widget',
+        productCode: 'WDG-001',
+        severity: 'minor',
+        source: 'inspection',
+        description: 'Dent found',
+        affectedQuantity: 3,
+        reportedBy: 'user-9',
+        reportedByName: 'Omar Khaled',
+      });
+
+      expect(ncr.reportedBy).toBe('user-9');
+      expect(ncr.reportedByName).toBe('Omar Khaled');
+      const stored = await service.getNcrById(ncr.id);
+      expect(stored!.reportedBy).toBe('user-9');
+      expect(stored!.reportedByName).toBe('Omar Khaled');
+    });
+
+    it('should leave customer fields absent for old create payloads', async () => {
+      const ncr = await service.createNcr({
+        productId: 'prod-1',
+        productName: 'Widget',
+        productCode: 'WDG-001',
+        severity: 'major',
+        source: 'incoming_inspection',
+        description: 'Dimension out of tolerance',
+        affectedQuantity: 50,
+      } as any);
+
+      expect('customerId' in ncr).toBe(false);
+      expect('customerName' in ncr).toBe(false);
+      const stored = await service.getNcrById(ncr.id);
+      expect('customerId' in stored!).toBe(false);
+      expect('customerName' in stored!).toBe(false);
     });
   });
 
@@ -752,6 +857,32 @@ describe('QualityService', () => {
       expect(summary.criticalNcrs).toBe(1);
       expect(summary.ncrTrend).toHaveLength(6);
       expect(summary.currentYield).toBe(0);
+      expect(summary.yieldNumerator).toBe(0);
+      expect(summary.yieldDenominator).toBe(0);
+    });
+
+    it('should report yield numerator/denominator from completed inspections', async () => {
+      const mkInspection = () => service.createInspection({
+        inspectionType: 'incoming',
+        productId: 'prod-1',
+        productName: 'Widget',
+        productCode: 'WDG-001',
+        scheduledDate: new Date('2026-06-25'),
+        inspectedQuantity: 10,
+        checks: [],
+      } as any);
+
+      const pass = await mkInspection();
+      const fail = await mkInspection();
+      await service.startInspection(pass.id);
+      await service.completeInspection(pass.id, 'pass', [], 10, 0, 0);
+      await service.startInspection(fail.id);
+      await service.completeInspection(fail.id, 'fail', [], 0, 10, 0);
+
+      const summary = await service.getDashboardSummary();
+      expect(summary.yieldDenominator).toBe(2);
+      expect(summary.yieldNumerator).toBe(1);
+      expect(summary.currentYield).toBe(50);
     });
   });
 

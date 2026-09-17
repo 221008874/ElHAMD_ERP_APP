@@ -22,8 +22,8 @@ function formatDate(timestamp: unknown): string {
 
 // Mirrors StockMovementsPage's REFERENCE_ROUTE_MAP (kept local: page files
 // must not export non-components per react-refresh). Only `production_order`
-// has a record-detail route; other types use their generic list route because
-// target lists use local-state search with no `?search=` URL support.
+// has a record-detail route; other types land on their list pre-filtered via
+// `?search=<referenceId>` (each target list seeds its search state from it).
 const REFERENCE_ROUTE_MAP: Record<string, { to: string; label: string }> = {
   purchase_order: { to: '/procurement/purchase-orders', label: 'أمر شراء' },
   goods_receipt: { to: '/procurement/goods-receipts', label: 'استلام بضائع' },
@@ -32,13 +32,16 @@ const REFERENCE_ROUTE_MAP: Record<string, { to: string; label: string }> = {
   delivery: { to: '/sales/deliveries', label: 'توصيل' },
   transfer: { to: '/inventory/transfers', label: 'تحويل' },
   adjustment: { to: '/inventory/adjustments', label: 'تعديل' },
+  // Aliases for the referenceType values actually written by the services.
+  stock_transfers: { to: '/inventory/transfers', label: 'تحويل' },
+  stock_adjustment: { to: '/inventory/adjustments', label: 'تعديل' },
 };
 
 function movementReferenceTo(referenceType: string, referenceId: string): string | null {
   const mapped = REFERENCE_ROUTE_MAP[referenceType];
   if (!mapped || !referenceId) return null;
   if (referenceType === 'production_order') return `/production/orders/${referenceId}`;
-  return mapped.to;
+  return `${mapped.to}?search=${encodeURIComponent(referenceId)}`;
 }
 
 export function MovementHistoryTable({ movements, isLoading }: MovementHistoryTableProps) {

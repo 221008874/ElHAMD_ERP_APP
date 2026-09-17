@@ -235,6 +235,8 @@ export class InventoryTransactionService {
       referenceType: string;
       referenceId: string;
       notes?: string;
+      oldQuantity?: number;
+      newQuantity?: number;
     },
   ) {
     const ref = doc(ctx.collectionRef(COLLECTIONS.STOCK_MOVEMENTS));
@@ -246,6 +248,10 @@ export class InventoryTransactionService {
       referenceType: data.referenceType,
       referenceId: data.referenceId,
       notes: data.notes ?? '',
+      // Optional adjustment snapshot; omitted (not undefined — Firestore
+      // rejects undefined values) when the caller has no before/after.
+      ...(typeof data.oldQuantity === 'number' ? { oldQuantity: data.oldQuantity } : {}),
+      ...(typeof data.newQuantity === 'number' ? { newQuantity: data.newQuantity } : {}),
       createdBy: ctx.userId,
       createdAt: serverTimestamp(),
     });

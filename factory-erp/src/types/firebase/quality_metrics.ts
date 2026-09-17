@@ -76,6 +76,10 @@ export interface QualityDashboardSummary {
   pendingInspections: number;
   /** First-pass yield (current month) */
   currentYield: number;
+  /** Passed completed inspections backing currentYield (numerator). Additive. */
+  yieldNumerator?: number;
+  /** Total completed inspections backing currentYield (denominator). Additive. */
+  yieldDenominator?: number;
   /** Critical NCRs count */
   criticalNcrs: number;
   /** NCRs trend (last 6 months) */

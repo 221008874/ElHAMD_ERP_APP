@@ -21,15 +21,18 @@ interface PurchaseOrderFormProps {
   suppliers?: Supplier[];
   /** DISPLAY ONLY: approved requisitions for the existing requisitionId field. */
   requisitionOptions?: { value: string; label: string }[];
+  /** DISPLAY ONLY: active warehouses for the optional receiving-warehouse field. */
+  warehouseOptions?: { value: string; label: string }[];
 }
 
-export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOptions, productOptions, products, suppliers, requisitionOptions }: PurchaseOrderFormProps) {
+export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOptions, productOptions, products, suppliers, requisitionOptions, warehouseOptions }: PurchaseOrderFormProps) {
   const { register, handleSubmit, control, watch, setValue, formState: { errors } } = useForm<PurchaseOrderFormData>({
     resolver: zodResolver(purchaseOrderFormSchema),
     defaultValues: {
       supplierId: '',
       costCenterId: '',
       requisitionId: '',
+      warehouseId: '',
       expectedDelivery: '',
       notes: '',
       items: [],
@@ -115,6 +118,15 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
         error={errors.costCenterId?.message}
         {...register('costCenterId')}
       />
+      {warehouseOptions !== undefined ? (
+        <SelectField
+          label="المستودع"
+          options={warehouseOptions}
+          placeholder="اختر المستودع (اختياري)"
+          error={errors.warehouseId?.message}
+          {...register('warehouseId')}
+        />
+      ) : null}
       <TextField
         label="التسليم المتوقع"
         type="date"

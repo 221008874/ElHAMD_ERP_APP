@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useWorkOrderList, useCreateWorkOrder, useStartWorkOrder, useCompleteWorkOrder, useCancelWorkOrder } from '../hooks/useMaintenance';
 import { useSparePartList, useAssetList } from '../hooks/useAsset';
 import { useUserList } from '../../../hooks/useUsers';
@@ -48,6 +48,11 @@ export default function WorkOrdersPage() {
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('assets:write');
   const { toast } = useToast();
+  const [searchParams] = useSearchParams();
+  // URL-search-param support (navigation/display only): `?search=` seeds the
+  // local search box, e.g. from the maintenance dashboard identity links.
+  // Filtering is client-side over the loaded rows; no payload changes.
+  const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
   const [statusFilter, setStatusFilter] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState({
@@ -86,6 +91,17 @@ export default function WorkOrdersPage() {
     for (const a of assets ?? []) m.set(a.id, a);
     return m;
   }, [assets]);
+
+  // Client-side search over the loaded rows (space-separated tokens, OR-matched
+  // so dashboard links can pre-filter several identities at once).
+  const visibleWorkOrders = useMemo(() => {
+    const tokens = search.trim().split(/\s+/).filter(Boolean).map((t) => t.toLowerCase());
+    if (tokens.length === 0) return workOrders;
+    return (workOrders ?? []).filter((wo) => {
+      const hay = `${wo.workOrderNumber} ${wo.title} ${wo.assetTag} ${wo.assetName} ${wo.assignedToName ?? ''}`.toLowerCase();
+      return tokens.some((t) => hay.includes(t));
+    });
+  }, [workOrders, search]);
 
   const priorityLabel = (p: MaintenanceWorkOrder['priority']) =>
     priorityOptions.find((o) => o.value === p)?.label ?? p;
@@ -175,9 +191,12 @@ export default function WorkOrdersPage() {
       )}
     >
       <div className="space-y-4">
-        <SelectField value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} options={statusFilters} className="w-44" />
+        <div className="flex flex-wrap gap-2">
+          <SelectField value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} options={statusFilters} className="w-44" />
+          <TextField value={search} onChange={(e) => setSearch(e.target.value)} placeholder="بحث برقم الأمر أو الأصل…" className="w-64" aria-label="بحث في أوامر العمل" />
+        </div>
 
-        {isLoading ? <LoadingState /> : workOrders && workOrders.length > 0 ? (
+        {isLoading ? <LoadingState /> : visibleWorkOrders && visibleWorkOrders.length > 0 ? (
           <div className="rounded-lg border overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -195,7 +214,7 @@ export default function WorkOrdersPage() {
                 </tr>
               </thead>
               <tbody>
-                {workOrders.map((wo: MaintenanceWorkOrder) => (
+                {visibleWorkOrders.map((wo: MaintenanceWorkOrder) => (
                   <tr key={wo.id} className="border-b hover:bg-muted/50">
                     <td className="px-4 py-2 font-medium">{wo.workOrderNumber}</td>
                     <td className="px-4 py-2 max-w-[200px] truncate" title={wo.title}>{wo.title}</td>

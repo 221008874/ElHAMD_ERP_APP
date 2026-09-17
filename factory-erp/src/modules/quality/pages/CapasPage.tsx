@@ -1,8 +1,20 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Timestamp } from 'firebase/firestore';
-import { useCapaList, useCreateCapa, useCompleteCapaAction, useVerifyCapa, useUpdateCapaStatus } from '../hooks/useQuality';
+import { useCapaList, useCreateCapa, useCompleteCapaAction, useVerifyCapa, useUpdateCapaStatus, useNcrList } from '../hooks/useQuality';
 import { useUserList } from '../../../hooks/useUsers';
+import { useProductList } from '../../../hooks/useProducts';
+import { productOption } from '../../../lib/selectLabels';
+import {
+  defaultCapaSource,
+  hasCompleteActionRow,
+  buildCapaActionPayload,
+  resolveUserDisplayName,
+  trimToUndefined,
+  findSourceNcr,
+  ncrSeverityLabel,
+  type CapaActionRow,
+} from '../lib/capaFormDefaults';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -12,7 +24,7 @@ import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useAuthStore } from '../../../stores/authStore';
-import type { Capa, CapaType } from '../../../types/firebase';
+import type { Capa, CapaType, Ncr } from '../../../types/firebase';
 import { useToast } from '../../../components/feedback/toast/Toast';
 
 const capaTypeOptions = [
@@ -49,7 +61,12 @@ export default function CapasPage() {
   const canWrite = hasPermission('quality:write');
   const { toast } = useToast();
   const [searchParams] = useSearchParams();
-  const [statusFilter, setStatusFilter] = useState('');
+  // Backwards-compatible deep-link reader: seed the existing status filter
+  // from ?status= only; absent or unknown values keep the default.
+  const [statusFilter, setStatusFilter] = useState(() => {
+    const v = searchParams.get('status') ?? '';
+    return statusFilters.some((o) => o.value === v) ? v : '';
+  });
   const [formOpen, setFormOpen] = useState('');
   const [form, setForm] = useState(() => {
     const now = Date.now();
@@ -59,10 +76,12 @@ export default function CapasPage() {
       title: ncrId ? `CAPA لـ ${ncrNumber}` : '',
       description: '',
       capaType: 'corrective' as CapaType,
-      source: (ncrId ? 'ncr' : 'ncr') as Capa['source'],
+      // Entry-point default: NCR-launched → 'ncr', manual → 'internal_review'.
+      source: defaultCapaSource(ncrId),
       ncrId,
       ncrNumber,
       productId: searchParams.get('productId') ?? '',
+      productCode: searchParams.get('productCode') ?? '',
       productName: searchParams.get('productName') ?? '',
       rootCause: searchParams.get('rootCause') ?? '',
       rootCauseCategory: searchParams.get('rootCauseCategory') ?? 'process',
@@ -71,9 +90,13 @@ export default function CapasPage() {
       targetDate: new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
       priority: 'medium' as Capa['priority'],
       verificationCriteria: '',
-      actionDescription: '',
-      actionResponsible: '',
-      actionDueDate: new Date(now + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+      actions: [
+        {
+          description: '',
+          responsible: '',
+          dueDate: new Date(now + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+        },
+      ] as CapaActionRow[],
     };
   });
   const [verifyTarget, setVerifyTarget] = useState<Capa | null>(null);
@@ -85,18 +108,47 @@ export default function CapasPage() {
 
   const { data: capas, isLoading } = useCapaList({ status: statusFilter || undefined });
   const { data: userList } = useUserList({ pageSize: 500 });
+  // Display-only NCR read for the card-header severity/title join (no payload changes).
+  const { data: ncrList } = useNcrList();
+  const { data: productList } = useProductList({ pageSize: 500 });
 
+  // Assignee identity: option value is the user id; the name resolves
+  // display-side and stays backward compatible with legacy display-name values.
+  const userNameById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const u of userList?.data ?? []) m.set(u.id, u.displayName);
+    return m;
+  }, [userList]);
   const userOptions = useMemo(() => {
     const rows = userList?.data ?? [];
-    return [{ value: '', label: 'اختر' }, ...rows.map((u) => ({ value: u.displayName, label: u.displayName }))];
+    return [{ value: '', label: 'اختر' }, ...rows.map((u) => ({ value: u.id, label: u.displayName }))];
   }, [userList]);
+  // Source-NCR lookup maps (prefer ncrId, fall back to ncrNumber).
+  const ncrById = useMemo(() => {
+    const m = new Map<string, Ncr>();
+    for (const n of ncrList ?? []) m.set(n.id, n);
+    return m;
+  }, [ncrList]);
+  const ncrByNumber = useMemo(() => {
+    const m = new Map<string, Ncr>();
+    for (const n of ncrList ?? []) m.set(n.ncrNumber, n);
+    return m;
+  }, [ncrList]);
+  const productOptions = useMemo(() => {
+    const rows = productList?.data ?? [];
+    return [{ value: '', label: 'اختر المنتج' }, ...rows.map((p) => productOption(p))];
+  }, [productList]);
+  const handleProductPick = (productId: string) => {
+    const p = (productList?.data ?? []).find((x) => x.id === productId);
+    setForm((f) => ({ ...f, productId, productCode: p?.code ?? '', productName: p?.name ?? '' }));
+  };
   const createMutation = useCreateCapa();
   const completeActionMutation = useCompleteCapaAction();
   const verifyMutation = useVerifyCapa();
   const updateStatusMutation = useUpdateCapaStatus();
 
   const handleCreate = async () => {
-    if (!form.title || !form.description || !form.assignedToName || !form.actionDescription || !form.actionResponsible) {
+    if (!form.title || !form.description || !form.assignedTo || !hasCompleteActionRow(form.actions)) {
       setFormError('العنوان والوصف والمسؤول وإجراء واحد على الأقل مطلوبون');
       return;
     }
@@ -106,30 +158,29 @@ export default function CapasPage() {
         description: form.description,
         capaType: form.capaType,
         source: form.source,
-        ncrId: form.ncrId || undefined,
-        ncrNumber: form.ncrNumber || undefined,
+        ncrId: trimToUndefined(form.ncrId),
+        ncrNumber: trimToUndefined(form.ncrNumber),
+        productId: trimToUndefined(form.productId),
+        productCode: trimToUndefined(form.productCode),
+        productName: trimToUndefined(form.productName),
         rootCause: form.rootCause || undefined,
         rootCauseCategory: form.rootCauseCategory as Capa['rootCauseCategory'],
-        actions: [
-          {
-            description: form.actionDescription,
-            responsiblePerson: form.actionResponsible,
-            responsiblePersonName: form.actionResponsible,
-            dueDate: Timestamp.fromDate(new Date(form.actionDueDate)),
-          },
-        ],
+        actions: buildCapaActionPayload(form.actions, userNameById).map((a) => ({
+          ...a,
+          dueDate: Timestamp.fromDate(a.dueDate),
+        })),
         verificationCriteria: form.verificationCriteria || undefined,
         targetDate: new Date(form.targetDate),
-        assignedTo: form.assignedTo || form.assignedToName,
-        assignedToName: form.assignedToName,
+        assignedTo: form.assignedTo,
+        assignedToName: form.assignedToName || userNameById.get(form.assignedTo) || form.assignedTo,
         priority: form.priority,
       });
       setFormOpen('');
       setForm({
-        title: '', description: '', capaType: 'corrective', source: 'ncr', ncrId: '', ncrNumber: '', productId: '', productName: '', rootCause: '', rootCauseCategory: 'process',
+        title: '', description: '', capaType: 'corrective', source: defaultCapaSource(''), ncrId: '', ncrNumber: '', productId: '', productCode: '', productName: '', rootCause: '', rootCauseCategory: 'process',
         assignedTo: '', assignedToName: '', targetDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-        priority: 'medium', verificationCriteria: '', actionDescription: '', actionResponsible: '',
-        actionDueDate: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+        priority: 'medium', verificationCriteria: '',
+        actions: [{ description: '', responsible: '', dueDate: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) }],
       });
     } catch {
       setFormError('فشل في إنشاء الإجراء التصحيحي الوقائي');
@@ -228,6 +279,15 @@ export default function CapasPage() {
                       {capa.ncrNumber && (
                         <Link to="/quality/ncrs" className="text-xs text-primary hover:underline">NCR: {capa.ncrNumber}</Link>
                       )}
+                      {(capa.ncrId || capa.ncrNumber) && (() => {
+                        // Display-only source-NCR join on the already-stored link; '—' fallback, never raw ids.
+                        const ncr = findSourceNcr(capa, ncrById, ncrByNumber);
+                        return (
+                          <span className="text-xs text-muted-foreground">
+                            خطورة المصدر: {ncrSeverityLabel(ncr?.severity)} · {ncr?.title ?? '—'}
+                          </span>
+                        );
+                      })()}
                       {isOverdue(capa) && (
                         <span className="rounded bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-900 dark:text-red-300">
                           متأخر منذ {daysOverdue(capa)} يوم · الموعد {new Date(capa.targetDate.seconds * 1000).toLocaleDateString()}
@@ -280,7 +340,7 @@ export default function CapasPage() {
                   </div>
 
                   <div className="flex flex-col items-end gap-1 text-xs text-muted-foreground shrink-0">
-                    <span>المسؤول: {capa.assignedToName}</span>
+                    <span>المسؤول: {resolveUserDisplayName(capa.assignedTo, capa.assignedToName, userNameById)}</span>
                     <span>تاريخ الإنشاء: {new Date(capa.createdAt.seconds * 1000).toLocaleDateString()}</span>
                     <span>الموعد النهائي: {new Date(capa.targetDate.seconds * 1000).toLocaleDateString()}</span>
                     {!isTerminal(capa) && daysRemaining(capa) > 0 && (
@@ -330,17 +390,43 @@ export default function CapasPage() {
             {form.rootCause && <p><span className="font-medium">السبب الجذري:</span> {form.rootCause}</p>}
           </div>
         )}
+        {!form.ncrId && (
+          <SelectField label="المنتج (اختياري)" value={form.productId} onChange={(e) => handleProductPick(e.target.value)} options={productOptions} />
+        )}
         <TextAreaField label="السبب الجذري" value={form.rootCause} onChange={(e) => setForm((f) => ({ ...f, rootCause: e.target.value }))} />
         <SelectField label="فئة السبب الجذري" value={form.rootCauseCategory} onChange={(e) => setForm((f) => ({ ...f, rootCauseCategory: e.target.value }))} options={[{ value: 'process', label: 'عملية' }, { value: 'material', label: 'مادة' }, { value: 'equipment', label: 'معدات' }, { value: 'human', label: 'بشري' }, { value: 'design', label: 'تصميم' }, { value: 'supplier', label: 'مورد' }, { value: 'other', label: 'أخرى' }]} />
-          <SelectField label="المسؤول" value={form.assignedToName} onChange={(e) => setForm((f) => ({ ...f, assignedToName: e.target.value }))} options={userOptions} required />
+          <SelectField label="المسؤول" value={form.assignedTo} onChange={(e) => setForm((f) => ({ ...f, assignedTo: e.target.value, assignedToName: userNameById.get(e.target.value) ?? '' }))} options={userOptions} required />
         <TextField label="التاريخ المستهدف" type="date" value={form.targetDate} onChange={(e) => setForm((f) => ({ ...f, targetDate: e.target.value }))} />
         <SelectField label="الأولوية" value={form.priority} onChange={(e) => setForm((f) => ({ ...f, priority: e.target.value as Capa['priority'] }))} options={priorityOptions} />
         <TextAreaField label="معايير التحقق" value={form.verificationCriteria} onChange={(e) => setForm((f) => ({ ...f, verificationCriteria: e.target.value }))} placeholder="كيف سيتم قياس الفعالية؟" />
         <hr className="my-2" />
-        <p className="text-sm font-medium">بند الإجراء</p>
-        <TextField label="وصف الإجراء" value={form.actionDescription} onChange={(e) => setForm((f) => ({ ...f, actionDescription: e.target.value }))} required />
-          <SelectField label="الشخص المسؤول" value={form.actionResponsible} onChange={(e) => setForm((f) => ({ ...f, actionResponsible: e.target.value }))} options={userOptions} required />
-        <TextField label="موعد الإجراء النهائي" type="date" value={form.actionDueDate} onChange={(e) => setForm((f) => ({ ...f, actionDueDate: e.target.value }))} />
+        <p className="text-sm font-medium">بنود الإجراءات</p>
+        {form.actions.map((row, idx) => (
+          <div key={idx} className="rounded border p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-muted-foreground">الإجراء {idx + 1}</span>
+              {form.actions.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setForm((f) => ({ ...f, actions: f.actions.filter((_, j) => j !== idx) }))}
+                  className="text-xs text-red-600 hover:underline"
+                >
+                  حذف
+                </button>
+              )}
+            </div>
+            <TextField label="وصف الإجراء" value={row.description} onChange={(e) => setForm((f) => ({ ...f, actions: f.actions.map((r, j) => (j === idx ? { ...r, description: e.target.value } : r)) }))} required />
+            <SelectField label="الشخص المسؤول" value={row.responsible} onChange={(e) => setForm((f) => ({ ...f, actions: f.actions.map((r, j) => (j === idx ? { ...r, responsible: e.target.value } : r)) }))} options={userOptions} required />
+            <TextField label="موعد الإجراء النهائي" type="date" value={row.dueDate} onChange={(e) => setForm((f) => ({ ...f, actions: f.actions.map((r, j) => (j === idx ? { ...r, dueDate: e.target.value } : r)) }))} />
+          </div>
+        ))}
+        <button
+          type="button"
+          onClick={() => setForm((f) => ({ ...f, actions: [...f.actions, { description: '', responsible: '', dueDate: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) }] }))}
+          className="text-xs text-primary hover:underline"
+        >
+          إضافة إجراء
+        </button>
       </FormDialog>
 
       {/* Verify Effectiveness Dialog */}

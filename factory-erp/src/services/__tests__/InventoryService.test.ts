@@ -488,6 +488,30 @@ describe('InventoryService', () => {
       expect(level!.availableQuantity).toBe(17);
       expect(Number.isFinite(level!.availableQuantity)).toBe(true);
     });
+
+    it('should persist oldQuantity/newQuantity on the adjustment movement', async () => {
+      seedStockLevel('prod-4', 'wh-1', 10);
+
+      await service.createAdjustment('prod-4', 'wh-1', 25, 'COUNT_CORRECTION', 'Before/after snapshot');
+
+      const movements = await service.stockMovements.getAll();
+      const adjustmentMovement = movements.find((m: any) => m.movementType === 'adjustment');
+      expect(adjustmentMovement).toBeDefined();
+      expect(adjustmentMovement!.quantity).toBe(15);
+      expect(adjustmentMovement!.oldQuantity).toBe(10);
+      expect(adjustmentMovement!.newQuantity).toBe(25);
+    });
+
+    it('should persist oldQuantity 0 when adjusting a product with no prior level', async () => {
+      await service.createAdjustment('prod-9', 'wh-1', 7, 'COUNT_CORRECTION', 'First count');
+
+      const movements = await service.stockMovements.getAll();
+      const adjustmentMovement = movements.find((m: any) => m.movementType === 'adjustment');
+      expect(adjustmentMovement).toBeDefined();
+      expect(adjustmentMovement!.quantity).toBe(7);
+      expect(adjustmentMovement!.oldQuantity).toBe(0);
+      expect(adjustmentMovement!.newQuantity).toBe(7);
+    });
   });
 
   describe('Set Minimum Stock Level', () => {

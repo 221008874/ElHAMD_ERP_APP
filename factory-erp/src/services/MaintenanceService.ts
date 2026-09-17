@@ -4,6 +4,7 @@ import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
+import { accountingSettingsService } from './AccountingService';
 import { COLLECTIONS } from '../constants/collections';
 import type {
   MaintenancePlan,
@@ -481,7 +482,6 @@ export class MaintenanceService {
       this.workOrders.query({ constraints: [where('status', '==', 'scheduled'), where('scheduledDate', '<', Timestamp.now())], limitCount: 100 }),
       this.workOrders.query({ constraints: [where('status', '==', 'completed')], limitCount: 100 }),
     ]);
-
     // Compute MTBF and MTTR from completed work orders
     const completed = completedThisMonth;
     const correctiveOrders = completed.filter((w) => w.maintenanceType === 'corrective' || w.maintenanceType === 'emergency');
@@ -507,7 +507,49 @@ export class MaintenanceService {
       availability,
       monthlyCost: completed.reduce((sum, w) => sum + (w.actualCost ?? 0), 0),
       preventiveRatio,
+      // Additive identity detail: read-only projections of the already-fetched
+      // rows above — no new queries, no count/behavior changes.
+      downAssets: allAssets
+        .filter((a) => a.status === 'breakdown')
+        .map((a) => ({ id: a.id, assetTag: a.assetTag, name: a.name })),
+      openWorkOrderItems: openWOs.map((w) => ({
+        id: w.id,
+        workOrderNumber: w.workOrderNumber,
+        title: w.title,
+        assetTag: w.assetTag,
+        assetName: w.assetName,
+        status: w.status,
+        scheduledDate: w.scheduledDate,
+      })),
+      overdueWorkOrderItems: overdueWOs.map((w) => ({
+        id: w.id,
+        workOrderNumber: w.workOrderNumber,
+        title: w.title,
+        assetTag: w.assetTag,
+        assetName: w.assetName,
+        status: w.status,
+        scheduledDate: w.scheduledDate,
+      })),
+      costCurrency: await this.resolveCostCurrency(),
+      costPeriod: MaintenanceService.currentPeriod(),
     };
+  }
+
+  /**
+   * Currency for monthlyCost — read-only lookup of accounting settings.
+   * Never throws: falls back to 'SAR' so metrics stay available.
+   */
+  private async resolveCostCurrency(): Promise<string> {
+    try {
+      return (await accountingSettingsService.getSettings())?.currency ?? 'SAR';
+    } catch {
+      return 'SAR';
+    }
+  }
+
+  private static currentPeriod(): string {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   }
 }
 

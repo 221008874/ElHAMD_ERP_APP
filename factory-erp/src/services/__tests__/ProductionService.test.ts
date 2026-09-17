@@ -278,6 +278,33 @@ describe('ProductionService', () => {
       expect(audits).toHaveLength(1);
       expect(audits[0]!.action).toBe('create');
     });
+
+    it('should persist the optional warehouseId when provided', async () => {
+      const order = await service.createProductionOrder({
+        productId: 'prod-finished',
+        bomId: 'bom-1',
+        quantity: 5,
+        warehouseId: 'wh-1',
+        createdBy: 'user-1',
+      });
+
+      expect(order.warehouseId).toBe('wh-1');
+      const stored = Object.values(mockStore.data[COLLECTIONS.PRODUCTION_ORDERS] ?? {});
+      const storedOrder = stored.find((d) => (d as Record<string, unknown>).warehouseId === 'wh-1');
+      expect(storedOrder).toBeDefined();
+      expect((storedOrder as Record<string, unknown>).status).toBe('pending');
+    });
+
+    it('should omit warehouseId when not provided (create flow unchanged)', async () => {
+      const order = await service.createProductionOrder({
+        productId: 'prod-finished',
+        bomId: 'bom-1',
+        quantity: 5,
+        createdBy: 'user-1',
+      });
+
+      expect(order.warehouseId).toBeUndefined();
+    });
   });
 
   describe('approveProductionOrder', () => {

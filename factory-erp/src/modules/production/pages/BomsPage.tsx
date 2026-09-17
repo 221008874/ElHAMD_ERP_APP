@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { useBomList, useCreateBom, useActivateBom, useArchiveBom, useActiveBoms, useOpenOrdersByBom } from '../hooks/useProduction';
@@ -23,7 +24,10 @@ export default function BomsPage() {
   const fmtCurrency = useFormatCurrency();
   const { toast } = useToast();
 
-  const [search, setSearch] = useState('');
+  const [searchParams] = useSearchParams();
+  // Backwards-compatible deep-link reader: seed the existing search state
+  // from ?search= only; absent param keeps the default.
+  const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(20);
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});

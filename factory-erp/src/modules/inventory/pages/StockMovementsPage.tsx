@@ -41,22 +41,29 @@ const REFERENCE_ROUTE_MAP: Record<string, { to: string; label: string }> = {
   delivery: { to: '/sales/deliveries', label: 'توصيل' },
   transfer: { to: '/inventory/transfers', label: 'تحويل' },
   adjustment: { to: '/inventory/adjustments', label: 'تعديل' },
+  // Aliases for the referenceType values actually written by the services
+  // (completeTransfer writes 'stock_transfers', createAdjustment writes
+  // 'stock_adjustment') — display only, same list targets as above.
+  stock_transfers: { to: '/inventory/transfers', label: 'تحويل' },
+  stock_adjustment: { to: '/inventory/adjustments', label: 'تعديل' },
 };
 
 const referenceTypeOptions = Object.entries(REFERENCE_ROUTE_MAP).map(([value, { label }]) => ({ value, label }));
 
 /**
  * Display-only deep-link target for a stock-movement reference.
- * Only `production_order` has a record-detail route (`/production/orders/:id`);
- * every other type falls back to its generic list route because the target
- * lists use local-state search with no `?search=` URL support. Returns null
- * when the type is unknown or the id is empty.
+ * `production_order` has a record-detail route (`/production/orders/:id`);
+ * every other type lands on its list pre-filtered via `?search=<referenceId>`
+ * (each target list seeds its existing search state from `?search=`).
+ * Returns null when the type is unknown or the id is empty.
  */
-function movementReferenceTo(referenceType: string, referenceId: string): string | null {
+// Display-only mapping exported for unit tests; no state, hooks, or behavior.
+// eslint-disable-next-line react-refresh/only-export-components
+export function movementReferenceTo(referenceType: string, referenceId: string): string | null {
   const mapped = REFERENCE_ROUTE_MAP[referenceType];
   if (!mapped || !referenceId) return null;
   if (referenceType === 'production_order') return `/production/orders/${referenceId}`;
-  return mapped.to;
+  return `${mapped.to}?search=${encodeURIComponent(referenceId)}`;
 }
 
 function formatMovementDate(timestamp: unknown): string {

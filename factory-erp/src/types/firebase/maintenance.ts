@@ -247,4 +247,38 @@ export interface MaintenanceMetrics {
   monthlyCost: number;
   /** Preventive vs corrective ratio */
   preventiveRatio: number;
+  // ── Additive identity detail (read-only projections; counts above unchanged) ──
+  /** Which assets are down (status = breakdown): tag + name per asset */
+  downAssets: DownAssetIdentity[];
+  /** Which work orders are open (scheduled/in_progress): number + title per order */
+  openWorkOrderItems: MaintenanceWorkOrderIdentity[];
+  /** Which work orders are overdue (scheduled + past scheduledDate) */
+  overdueWorkOrderItems: MaintenanceWorkOrderIdentity[];
+  /** Currency code for monthlyCost (from accounting settings, fallback 'SAR') */
+  costCurrency: string;
+  /** Cost period of monthlyCost as YYYY-MM (evaluation month) */
+  costPeriod: string;
+}
+
+/**
+ * Identity of a down asset — answers "which asset" behind assetsDown.
+ */
+export interface DownAssetIdentity {
+  id: string;
+  assetTag: string;
+  name: string;
+}
+
+/**
+ * Identity of an open/overdue work order — answers "which order" behind
+ * openWorkOrders / overdueWorkOrders. scheduledDate is passed through for display.
+ */
+export interface MaintenanceWorkOrderIdentity {
+  id: string;
+  workOrderNumber: string;
+  title: string;
+  assetTag: string;
+  assetName: string;
+  status: MaintenanceStatus;
+  scheduledDate: Timestamp;
 }

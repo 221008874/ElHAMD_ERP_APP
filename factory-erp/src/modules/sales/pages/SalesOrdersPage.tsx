@@ -1,5 +1,5 @@
 import { useState, useCallback, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useSalesOrders, useSalesDeliveries, useSalesQuotations, useSalesCustomers, useConfirmSalesOrder, useCancelSalesOrder, useCreateDelivery, useShortCloseSalesOrder, useCustomerExposure } from '../hooks/useSales';
 import { useReferenceData } from '../../../hooks/useReferenceData';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
@@ -20,6 +20,24 @@ import type { Timestamp } from 'firebase/firestore';
 const fmtDate = (ts?: Timestamp) => (ts?.toDate ? ts.toDate().toLocaleDateString() : '—');
 // DISPLAY ONLY: frozen at page load for the "order age" display line (avoids impure Date.now() in render).
 const PAGE_LOADED_AT = Date.now();
+
+/**
+ * Client-side search predicate (display only). Movement `?search=` deep-links
+ * carry a Firestore doc id, which never appears in the number/status text —
+ * so an exact doc-id term isolates its record while all other terms keep the
+ * existing substring behavior.
+ */
+// Display-only predicate exported for unit tests; no state, hooks, or behavior.
+// eslint-disable-next-line react-refresh/only-export-components
+export function salesOrderMatchesSearch(o: SalesOrder, rawSearch: string): boolean {
+  const trimmed = rawSearch.trim();
+  if (!trimmed) return true;
+  if (o.id === trimmed) return true;
+  return [o.soNumber, o.customerId, o.orderedBy, o.status]
+    .join(' ')
+    .toLowerCase()
+    .includes(trimmed.toLowerCase());
+}
 
 // G06: exposure figure + over-limit badge fed by the existing
 // getCustomerExposure finder (shared react-query cache with CustomersPage,
@@ -55,7 +73,11 @@ export default function SalesOrdersPage() {
   const { toast } = useToast();
   const fmtCurrency = useFormatCurrency();
 
-  const [search, setSearch] = useState('');
+  const [searchParams] = useSearchParams();
+  // Backwards-compatible deep-link reader: seed the existing search state
+  // from ?search= only; absent param keeps the default. A doc-id term
+  // isolates via the exact-id branch of salesOrderMatchesSearch below.
+  const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
   const [cancelTarget, setCancelTarget] = useState<SalesOrder | null>(null);
   const [createDeliveryTarget, setCreateDeliveryTarget] = useState<SalesOrder | null>(null);
   const [deliveryWarehouseId, setDeliveryWarehouseId] = useState('');
@@ -218,14 +240,8 @@ export default function SalesOrdersPage() {
 
   const filteredOrders = useMemo(() => {
     const list = orders ?? [];
-    const term = search.trim().toLowerCase();
-    if (!term) return list;
-    return list.filter((o) =>
-      [o.soNumber, o.customerId, o.orderedBy, o.status]
-        .join(' ')
-        .toLowerCase()
-        .includes(term),
-    );
+    if (!search.trim()) return list;
+    return list.filter((o) => salesOrderMatchesSearch(o, search));
   }, [orders, search]);
 
   const handleConfirm = useCallback(async (order: SalesOrder) => {

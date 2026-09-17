@@ -369,6 +369,7 @@ export class QualityService {
     status?: string;
     source?: string;
     productId?: string;
+    productionOrderId?: string;
     limit?: number;
   } = {}) {
     const constraints = [];
@@ -376,6 +377,7 @@ export class QualityService {
     if (filters.status) constraints.push(where('status', '==', filters.status));
     if (filters.source) constraints.push(where('source', '==', filters.source));
     if (filters.productId) constraints.push(where('productId', '==', filters.productId));
+    if (filters.productionOrderId) constraints.push(where('productionOrderId', '==', filters.productionOrderId));
 
     return this.ncrs.query({
       constraints,
@@ -580,6 +582,8 @@ export class QualityService {
       scheduledThisWeek: scheduledThisWeek.length,
       pendingInspections: pendingInspections.length,
       currentYield,
+      yieldNumerator: passedRecent,
+      yieldDenominator: totalRecent,
       criticalNcrs: criticalNcrs.length,
       ncrTrend,
     };

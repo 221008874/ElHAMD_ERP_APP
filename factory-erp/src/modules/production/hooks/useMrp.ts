@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { mrpService } from '../../../services/MrpService';
+import { mrpService, type MrpRunOptions } from '../../../services/MrpService';
 import { productionService } from '../../../services/ProductionService';
 import { inventoryService } from '../../../services/InventoryService';
 import { procurementService } from '../../../services/ProcurementService';
@@ -52,7 +52,7 @@ export function usePendingPlannedOrders() {
 export function useRunMrp() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => mrpService.runMrp(productionService, inventoryService),
+    mutationFn: (opts?: MrpRunOptions) => mrpService.runMrp(productionService, inventoryService, opts ?? {}),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['mrp'] });
       queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });

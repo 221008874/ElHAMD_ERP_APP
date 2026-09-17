@@ -2067,6 +2067,32 @@
           "order": "ASCENDING"
         }
       ]
+    },
+    {
+      "collectionGroup": "ncrs",
+      "fields": [
+        {
+          "fieldPath": "productionOrderId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "reportedDate",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "supplier_invoices",
+      "fields": [
+        {
+          "fieldPath": "goodsReceiptIds",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "invoiceDate",
+          "order": "DESCENDING"
+        }
+      ]
     }
   ]
 }

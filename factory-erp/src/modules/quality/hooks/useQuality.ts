@@ -102,6 +102,7 @@ export function useNcrList(filters: {
   status?: string;
   source?: string;
   productId?: string;
+  productionOrderId?: string;
   limit?: number;
 } = {}) {
   return useQuery({
