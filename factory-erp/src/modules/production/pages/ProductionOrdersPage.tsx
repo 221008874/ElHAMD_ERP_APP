@@ -383,7 +383,7 @@ export default function ProductionOrdersPage() {
           تحديث
         </button>
       </TableToolbar>
-      <DataTable table={table} isLoading={isLoading} error={error as Error | null} onRefresh={refetch} />
+      <DataTable table={table} isLoading={isLoading} error={error as Error | null} onRefresh={refetch} enableColumnResizing />
       <PaginationControls
         pageIndex={page}
         pageCount={pageCount}

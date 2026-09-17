@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useReactTable, getCoreRowModel, type ColumnDef, type SortingState } from '@tanstack/react-table';
+import { useReactTable, getCoreRowModel, getSortedRowModel, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { useAuthStore } from '../../../stores/authStore';
 import { useTransferList, useTransferById, useCreateTransfer, useApproveTransfer, useCompleteTransfer, useCancelTransfer } from '../hooks/useInventory';
 import { useProductList } from '../../../hooks/useProducts';
@@ -283,10 +283,10 @@ export default function StockTransfersPage() {
   ] : [];
 
   const columns = useMemo<ColumnDef<StockTransfer>[]>(() => [
-    { accessorKey: 'transferNumber', header: 'رقم التحويل', cell: ({ row }) => transferDisplayLabel(row.original.transferNumber, routeOf(row.original)) },
+    { accessorKey: 'transferNumber', header: 'رقم التحويل', enableSorting: true, cell: ({ row }) => transferDisplayLabel(row.original.transferNumber, routeOf(row.original)) },
     { accessorKey: 'status', header: 'الحالة', cell: ({ row }) => <TransferStatusBadge status={row.original.status} />, enableSorting: true },
-    { accessorKey: 'sourceWarehouseId', header: 'من', cell: ({ row }) => warehouseName(row.original.sourceWarehouseId) },
-    { accessorKey: 'destinationWarehouseId', header: 'إلى', cell: ({ row }) => warehouseName(row.original.destinationWarehouseId) },
+    { accessorKey: 'sourceWarehouseId', header: 'من', enableSorting: true, cell: ({ row }) => warehouseName(row.original.sourceWarehouseId) },
+    { accessorKey: 'destinationWarehouseId', header: 'إلى', enableSorting: true, cell: ({ row }) => warehouseName(row.original.destinationWarehouseId) },
     {
       id: 'items',
       header: 'العناصر',
@@ -302,8 +302,8 @@ export default function StockTransfersPage() {
         );
       },
     },
-    { accessorKey: 'createdAt', header: 'التاريخ', cell: ({ row }) => formatTransferDate(row.original.createdAt) },
-    { accessorKey: 'createdBy', header: 'أنشئ بواسطة', cell: ({ row }) => resolveUserDisplay(row.original.createdBy) },
+    { accessorKey: 'createdAt', header: 'التاريخ', enableSorting: true, cell: ({ row }) => formatTransferDate(row.original.createdAt) },
+    { accessorKey: 'createdBy', header: 'أنشئ بواسطة', enableSorting: true, cell: ({ row }) => resolveUserDisplay(row.original.createdBy) },
     {
       id: 'actions',
       header: '',
@@ -332,6 +332,7 @@ export default function StockTransfersPage() {
     state: { sorting },
     onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
     pageCount: listData?.hasMore ? -1 : 1,
     manualPagination: true,
   });
@@ -347,7 +348,7 @@ export default function StockTransfersPage() {
       actions={canCreateTransfer ?         <button onClick={openCreate} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">إنشاء تحويل</button> : undefined}
     >
       <TableToolbar searchValue={search} onSearchChange={handleSearch} searchPlaceholder="بحث في التحويلات..." />
-      <DataTable table={table} isLoading={isLoading} error={error instanceof Error ? error : null} onRefresh={refetch} />
+      <DataTable table={table} isLoading={isLoading} error={error instanceof Error ? error : null} onRefresh={refetch} enableColumnResizing />
       <PaginationControls
         pageIndex={page}
         pageCount={pageCount}

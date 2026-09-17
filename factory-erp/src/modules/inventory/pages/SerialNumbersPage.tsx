@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
-import { useReactTable, getCoreRowModel, type ColumnDef } from '@tanstack/react-table';
+import { useReactTable, getCoreRowModel, getSortedRowModel, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { useSerialNumberList, useCreateSerialNumber, useLotList } from '../hooks/useInventory';
 import { useProductList } from '../../../hooks/useProducts';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
@@ -21,6 +21,7 @@ export default function SerialNumbersPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
+  const [sorting, setSorting] = useState<SortingState>([]);
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState({
     serialNumber: '',
@@ -91,23 +92,25 @@ export default function SerialNumbersPage() {
   }, [warehousesData]);
 
   const columns = useMemo<ColumnDef<SerialNumber>[]>(() => [
-    { accessorKey: 'serialNumber', header: 'الرقم التسلسلي' },
-    { accessorKey: 'productName', header: 'المنتج', cell: ({ row }) => row.original.productName || row.original.productId },
+    { accessorKey: 'serialNumber', header: 'الرقم التسلسلي', enableSorting: true },
+    { accessorKey: 'productName', header: 'المنتج', enableSorting: true, cell: ({ row }) => row.original.productName || row.original.productId },
     {
       id: 'warehouse',
       header: 'المستودع',
+      enableSorting: true,
       cell: ({ row }) => warehouseMap[row.original.warehouseId] ?? row.original.warehouseId,
     },
     {
       id: 'bin',
       header: 'الموقع',
+      enableSorting: true,
       cell: ({ row }) => [row.original.locationZone, row.original.locationBin].filter(Boolean).join(' / ') || '-',
     },
-    { accessorKey: 'lotNumber', header: 'الدفعة', cell: ({ row }) => row.original.lotNumber || '-' },
-    { accessorKey: 'status', header: 'الحالة', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
-    { accessorKey: 'qualityStatus', header: 'الجودة', cell: ({ row }) => <StatusBadge status={row.original.qualityStatus} /> },
+    { accessorKey: 'lotNumber', header: 'الدفعة', enableSorting: true, cell: ({ row }) => row.original.lotNumber || '-' },
+    { accessorKey: 'status', header: 'الحالة', enableSorting: true, cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+    { accessorKey: 'qualityStatus', header: 'الجودة', enableSorting: true, cell: ({ row }) => <StatusBadge status={row.original.qualityStatus} /> },
     {
-      accessorKey: 'lastScannedAt', header: 'آخر مسح',
+      accessorKey: 'lastScannedAt', header: 'آخر مسح', enableSorting: true,
       cell: ({ row }) => {
         const d = row.original.lastScannedAt;
         return d ? format(new Date(d), 'dd/MM/yyyy HH:mm') : 'لم يتم';
@@ -118,7 +121,10 @@ export default function SerialNumbersPage() {
   const table = useReactTable({
     data: listData?.data ?? [],
     columns,
+    state: { sorting },
+    onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
     pageCount: listData?.hasMore ? -1 : 1,
     manualPagination: true,
   });

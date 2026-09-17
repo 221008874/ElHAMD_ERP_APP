@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
-import { useReactTable, getCoreRowModel, type ColumnDef } from '@tanstack/react-table';
+import { useReactTable, getCoreRowModel, getSortedRowModel, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { useLotList, useCreateLot, useUpdateLot } from '../hooks/useInventory';
 import { useProductList } from '../../../hooks/useProducts';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
@@ -36,6 +36,7 @@ export default function LotsPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
+  const [sorting, setSorting] = useState<SortingState>([]);
   const [formOpen, setFormOpen] = useState(false);
   const [quarantineLot, setQuarantineLot] = useState<StockLot | null>(null);
   const [form, setForm] = useState({
@@ -136,33 +137,36 @@ export default function LotsPage() {
   }, [warehousesData]);
 
   const columns = useMemo<ColumnDef<StockLot>[]>(() => [
-    { accessorKey: 'lotNumber', header: 'رقم الدفعة' },
-    { accessorKey: 'productName', header: 'المنتج', cell: ({ row }) => row.original.productName || row.original.productId },
+    { accessorKey: 'lotNumber', header: 'رقم الدفعة', enableSorting: true },
+    { accessorKey: 'productName', header: 'المنتج', enableSorting: true, cell: ({ row }) => row.original.productName || row.original.productId },
     {
       id: 'warehouse',
       header: 'المستودع',
+      enableSorting: true,
       cell: ({ row }) => warehouseMap[row.original.warehouseId] ?? row.original.warehouseId,
     },
-    { accessorKey: 'quantity', header: 'الكمية', cell: ({ row }) => `${row.original.quantity} ${row.original.unitOfMeasure || ''}` },
+    { accessorKey: 'quantity', header: 'الكمية', enableSorting: true, cell: ({ row }) => `${row.original.quantity} ${row.original.unitOfMeasure || ''}` },
     {
       id: 'availability',
       header: 'متاح / محجوز',
+      enableSorting: true,
       cell: ({ row }) => `${row.original.availableQuantity} / ${row.original.reservedQuantity}`,
     },
     {
       id: 'bin',
       header: 'الموقع',
+      enableSorting: true,
       cell: ({ row }) => [row.original.locationZone, row.original.locationBin].filter(Boolean).join(' / ') || '-',
     },
     {
-      accessorKey: 'expiryDate', header: 'تاريخ الانتهاء',
+      accessorKey: 'expiryDate', header: 'تاريخ الانتهاء', enableSorting: true,
       cell: ({ row }) => {
         const date = toDateValue(row.original.expiryDate);
         return date ? format(date, 'dd/MM/yyyy') : 'غير متوفر';
       },
     },
-    { accessorKey: 'status', header: 'الحالة', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
-    { accessorKey: 'qualityStatus', header: 'الجودة', cell: ({ row }) => <StatusBadge status={row.original.qualityStatus} /> },
+    { accessorKey: 'status', header: 'الحالة', enableSorting: true, cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+    { accessorKey: 'qualityStatus', header: 'الجودة', enableSorting: true, cell: ({ row }) => <StatusBadge status={row.original.qualityStatus} /> },
     {
       id: 'actions', header: 'الإجراءات',
       cell: ({ row }) => {
@@ -180,7 +184,10 @@ export default function LotsPage() {
   const table = useReactTable({
     data: listData?.data ?? [],
     columns,
+    state: { sorting },
+    onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
     pageCount: listData?.hasMore ? -1 : 1,
     manualPagination: true,
   });

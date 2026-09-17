@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useReactTable, getCoreRowModel, type ColumnDef } from '@tanstack/react-table';
+import { useReactTable, getCoreRowModel, getSortedRowModel, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { useAuthStore } from '../../../stores/authStore';
 import { useMovementList, useCreateAdjustment, useStockLevel } from '../hooks/useInventory';
 import { useProductList } from '../../../hooks/useProducts';
@@ -46,6 +46,7 @@ export default function StockAdjustmentsPage() {
   const [searchParams] = useSearchParams();
   const [page, setPage] = useState(0);
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
+  const [sorting, setSorting] = useState<SortingState>([]);
   const [formOpen, setFormOpen] = useState(false);
 
   const pageSize = 20;
@@ -145,16 +146,19 @@ export default function StockAdjustmentsPage() {
     {
       id: 'product',
       header: 'المنتج',
+      enableSorting: true,
       cell: ({ row }) => productsData?.data?.find((p) => p.id === row.original.productId)?.name ?? '—',
     },
     {
       id: 'warehouse',
       header: 'المستودع',
+      enableSorting: true,
       cell: ({ row }) => warehousesData?.data?.find((w) => w.id === row.original.warehouseId)?.name ?? '—',
     },
     {
       id: 'quantity',
       header: 'التغيير',
+      enableSorting: true,
       cell: ({ row }) => {
         const q = row.original.quantity;
         const unit = productsData?.data?.find((p) => p.id === row.original.productId)?.unit
@@ -170,6 +174,7 @@ export default function StockAdjustmentsPage() {
     {
       id: 'beforeAfter',
       header: 'قبل ← بعد',
+      enableSorting: true,
       cell: ({ row }) => {
         const { oldQuantity, newQuantity } = row.original;
         if (typeof oldQuantity !== 'number' || !Number.isFinite(oldQuantity)
@@ -193,6 +198,7 @@ export default function StockAdjustmentsPage() {
     {
       id: 'referenceType',
       header: 'نوع المرجع',
+      enableSorting: true,
       cell: ({ row }) => {
         const refType = row.original.referenceType;
         if (!refType) return '—';
@@ -203,6 +209,7 @@ export default function StockAdjustmentsPage() {
     {
       id: 'referenceId',
       header: 'رقم المرجع',
+      enableSorting: true,
       cell: ({ row }) => {
         const refId = row.original.referenceId;
         if (!refId) return '—';
@@ -216,10 +223,11 @@ export default function StockAdjustmentsPage() {
         return <span className="text-xs">{refId}</span>;
       },
     },
-    { accessorKey: 'notes', header: 'ملاحظات', cell: ({ row }) => row.original.notes || '-' },
+    { accessorKey: 'notes', header: 'ملاحظات', enableSorting: true, cell: ({ row }) => row.original.notes || '-' },
     {
       accessorKey: 'createdBy',
       header: 'بواسطة',
+      enableSorting: true,
       cell: ({ row }) => {
         const by = row.original.createdBy;
         if (!by) return '—';
@@ -230,6 +238,7 @@ export default function StockAdjustmentsPage() {
     {
       id: 'createdAt',
       header: 'التاريخ',
+      enableSorting: true,
       cell: ({ row }) => {
         try {
           const d = (row.original.createdAt as unknown as { toDate?: () => Date })?.toDate?.();
@@ -244,7 +253,10 @@ export default function StockAdjustmentsPage() {
   const table = useReactTable({
     data: listData?.data ?? [],
     columns,
+    state: { sorting },
+    onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
     pageCount: listData?.hasMore ? -1 : 1,
     manualPagination: true,
   });

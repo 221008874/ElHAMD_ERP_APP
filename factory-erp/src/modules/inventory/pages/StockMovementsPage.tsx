@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useReactTable, getCoreRowModel, type ColumnDef } from '@tanstack/react-table';
+import { useReactTable, getCoreRowModel, getSortedRowModel, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { useAuthStore } from '../../../stores/authStore';
 import { useMovementList, useCreateMovement } from '../hooks/useInventory';
 import { useProductList } from '../../../hooks/useProducts';
@@ -91,6 +91,7 @@ export default function StockMovementsPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
+  const [sorting, setSorting] = useState<SortingState>([]);
   const [formOpen, setFormOpen] = useState(false);
 
   const pageSize = 20;
@@ -166,6 +167,7 @@ export default function StockMovementsPage() {
     {
       id: 'movementType',
       header: 'النوع',
+      enableSorting: true,
       cell: ({ row }) => (
         <span>{typeLabels[row.original.movementType] ?? row.original.movementType}</span>
       ),
@@ -173,16 +175,19 @@ export default function StockMovementsPage() {
     {
       id: 'productId',
       header: 'المنتج',
+      enableSorting: true,
       cell: ({ row }) => productName(row.original.productId),
     },
     {
       id: 'warehouseId',
       header: 'المستودع',
+      enableSorting: true,
       cell: ({ row }) => warehouseName(row.original.warehouseId),
     },
     {
       id: 'quantity',
       header: 'الكمية',
+      enableSorting: true,
       cell: ({ row }) => {
         const q = row.original.quantity;
         return <span className={q > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600'}>{q > 0 ? '+' : ''}{q}</span>;
@@ -191,6 +196,7 @@ export default function StockMovementsPage() {
     {
       accessorKey: 'referenceType',
       header: 'نوع المرجع',
+      enableSorting: true,
       cell: ({ row }) => {
         const refType = row.original.referenceType;
         const mapped = REFERENCE_ROUTE_MAP[refType];
@@ -204,6 +210,7 @@ export default function StockMovementsPage() {
     {
       accessorKey: 'referenceId',
       header: 'رقم المرجع',
+      enableSorting: true,
       cell: ({ row }) => {
         const refType = row.original.referenceType;
         const refId = row.original.referenceId;
@@ -221,18 +228,22 @@ export default function StockMovementsPage() {
     {
       accessorKey: 'createdAt',
       header: 'التاريخ',
+      enableSorting: true,
       cell: ({ row }) => (
         <span className="text-xs whitespace-nowrap">{formatMovementDate(row.original.createdAt)}</span>
       ),
     },
-    { accessorKey: 'createdBy', header: 'بواسطة' },
+    { accessorKey: 'createdBy', header: 'بواسطة', enableSorting: true },
     ];
   }, [productName, warehouseName]);
 
   const table = useReactTable({
     data: listData?.data ?? [],
     columns,
+    state: { sorting },
+    onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
     pageCount: listData?.hasMore ? -1 : 1,
     manualPagination: true,
   });
@@ -261,7 +272,7 @@ export default function StockMovementsPage() {
           </button>
         </div>
       )}
-      <DataTable table={table} isLoading={isLoading} error={error instanceof Error ? error : null} onRefresh={refetch} />
+      <DataTable table={table} isLoading={isLoading} error={error instanceof Error ? error : null} onRefresh={refetch} enableColumnResizing />
       <PaginationControls
         pageIndex={page}
         pageCount={pageCount}

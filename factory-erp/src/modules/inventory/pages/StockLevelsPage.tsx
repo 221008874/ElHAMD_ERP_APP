@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useReactTable, getCoreRowModel, type ColumnDef } from '@tanstack/react-table';
+import { useReactTable, getCoreRowModel, getSortedRowModel, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { useStockLevelList, useUpdateStockMinimum } from '../hooks/useInventory';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
 import { useSparePartList, useSparePartUsageList } from '../../assets/hooks/useAsset';
@@ -24,6 +24,7 @@ export default function StockLevelsPage() {
   const [productFilter, setProductFilter] = useState(() => searchParams.get('productId') ?? '');
   const [page, setPage] = useState(0);
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
+  const [sorting, setSorting] = useState<SortingState>([]);
   const [lowStockOnly, setLowStockOnly] = useState(false);
   const [editingLevel, setEditingLevel] = useState<StockLevel | null>(null);
   const [minInput, setMinInput] = useState('');
@@ -90,17 +91,19 @@ export default function StockLevelsPage() {
 
   const columns = useMemo<ColumnDef<StockLevel>[]>(() => [
     { accessorKey: 'productName', header: 'المنتج', enableSorting: true, cell: ({ row }) => row.original.productName || row.original.productId },
-    { accessorKey: 'productCode', header: 'الكود' },
+    { accessorKey: 'productCode', header: 'الكود', enableSorting: true },
     {
       id: 'warehouse',
       header: 'المستودع',
+      enableSorting: true,
       cell: ({ row }) => warehouseMap[row.original.warehouseId] ?? '—',
     },
-    { accessorKey: 'quantity', header: 'الكمية', cell: ({ row }) => row.original.quantity },
-    { accessorKey: 'reservedQuantity', header: 'محجوز' },
+    { accessorKey: 'quantity', header: 'الكمية', enableSorting: true, cell: ({ row }) => row.original.quantity },
+    { accessorKey: 'reservedQuantity', header: 'محجوز', enableSorting: true },
     {
       id: 'available',
       header: 'متاح',
+      enableSorting: true,
       cell: ({ row }) => {
         const avail = row.original.availableQuantity;
         return <span className={avail < 0 ? 'text-red-600 font-medium' : ''}>{avail}</span>;
@@ -109,6 +112,7 @@ export default function StockLevelsPage() {
     {
       id: 'status',
       header: 'الحالة',
+      enableSorting: true,
       cell: ({ row }) => {
         const qty = row.original.quantity;
         const min = row.original.minimumStockLevel;
@@ -120,11 +124,13 @@ export default function StockLevelsPage() {
     {
       accessorKey: 'minimumStockLevel',
       header: 'الحد الأدنى',
+      enableSorting: true,
       cell: ({ row }) => row.original.minimumStockLevel ?? '-',
     },
     {
       id: 'maintenanceUsage',
       header: 'الاستهلاك (صيانة)',
+      enableSorting: true,
       cell: ({ row }) => {
         const sparePart = sparePartByProductId[row.original.productId];
         if (!sparePart) return <span className="text-muted-foreground">—</span>;
@@ -181,7 +187,10 @@ export default function StockLevelsPage() {
   const table = useReactTable({
     data: displayedRows,
     columns,
+    state: { sorting },
+    onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
     pageCount: listData?.hasMore ? -1 : 1,
     manualPagination: true,
   });

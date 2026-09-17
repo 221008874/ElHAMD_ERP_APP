@@ -2,6 +2,7 @@ import { flexRender, type Table as TanStackTable } from '@tanstack/react-table';
 import { cn } from '../../lib/utils';
 import { TableSkeleton } from '../feedback/Skeleton';
 import { EmptyState } from '../feedback/EmptyState';
+import { useEffect } from 'react';
 
 interface DataTableProps<TData> {
   table: TanStackTable<TData>;
@@ -10,6 +11,9 @@ interface DataTableProps<TData> {
   emptyMessage?: string;
   onRefresh?: () => void;
   ariaLabel?: string;
+  // Column resizing (optional)
+  enableColumnResizing?: boolean;
+  onColumnResizingChange?: (sizes: Record<string, number>) => void;
 }
 
 export function DataTable<TData>({
@@ -19,7 +23,20 @@ export function DataTable<TData>({
   emptyMessage = 'لا توجد سجلات',
   onRefresh,
   ariaLabel = 'جدول البيانات',
+  enableColumnResizing = false,
+  onColumnResizingChange,
 }: DataTableProps<TData>) {
+  // Column resizing state (only initialized when enabled)
+  const columnResizeState = enableColumnResizing && typeof (table as any).getColumnResizeState === 'function' ? (table as any).getColumnResizeState() : undefined;
+  const columnResizeHandlers = enableColumnResizing && typeof (table as any).getColumnResizeHandlers === 'function' ? (table as any).getColumnResizeHandlers() : undefined;
+
+  // Sync column resizing changes to parent
+  useEffect(() => {
+    if (enableColumnResizing && onColumnResizingChange && columnResizeState) {
+      onColumnResizingChange(columnResizeState);
+    }
+  }, [enableColumnResizing, onColumnResizingChange, columnResizeState]);
+
   if (isLoading) {
     const cols = table.getAllColumns().length || 4;
     return <TableSkeleton rows={5} cols={cols} />;
@@ -115,14 +132,23 @@ export function DataTable<TData>({
                       }[header.column.getIsSorted() as string] ?? null}
                     </span>
                   );
+                  // Column resize handle
+                  const resizeHandle = enableColumnResizing && columnResizeHandlers ? (
+                    <div
+                      {...columnResizeHandlers.headerResizeHandle[header.id]!}
+                      className="absolute end-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/50 transition-colors"
+                      aria-label={`تغيير عرض عمود ${header.column.columnDef.header}`}
+                    />
+                  ) : null;
                   return (
                     <th
                       key={header.id}
                       scope="col"
                       aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : canSort ? 'none' : undefined}
                       className={cn(
-                        'h-12 px-4 text-start align-middle font-semibold text-muted-foreground',
+                        'h-12 px-4 text-start align-middle font-semibold text-muted-foreground relative',
                         metaClass,
+                        enableColumnResizing && 'pr-4',
                       )}
                     >
                       {canSort ? (
@@ -136,6 +162,7 @@ export function DataTable<TData>({
                       ) : (
                         headerContent
                       )}
+                      {resizeHandle}
                     </th>
                   );
                 })}
