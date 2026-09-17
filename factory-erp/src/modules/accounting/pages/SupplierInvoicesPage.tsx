@@ -329,8 +329,8 @@ export default function SupplierInvoicesPage() {
         <span className="w-24 shrink-0 font-mono text-xs text-muted-foreground">{inv.invoiceNumber}</span>
         <span className="min-w-0 flex-1 truncate">{inv.supplierName}</span>
         <span className="w-20 shrink-0">{inv.supplierInvoiceNumber}</span>
-        <span className="w-28 shrink-0">{inv.invoiceDate.toDate().toLocaleDateString('ar-SA')}</span>
-        <span className="w-28 shrink-0">{inv.dueDate.toDate().toLocaleDateString('ar-SA')}</span>
+        <span className="w-28 shrink-0">{inv.invoiceDate.toDate().toLocaleDateString('ar-EG')}</span>
+        <span className="w-28 shrink-0">{inv.dueDate.toDate().toLocaleDateString('ar-EG')}</span>
         <span className="w-24 shrink-0 text-right font-mono text-sm">{inv.total.toLocaleString()} {inv.currency}</span>
         <span className="w-24 shrink-0 text-right font-mono text-sm" title={`المدفوع ${inv.paidAmount.toLocaleString()}`}>{inv.balance.toLocaleString()} {inv.currency}</span>
         <span className="w-24 shrink-0 text-xs text-muted-foreground">{MATCH_STATUS_LABELS[inv.matchStatus ?? 'pending'] ?? inv.matchStatus ?? '-'}</span>
@@ -366,8 +366,8 @@ export default function SupplierInvoicesPage() {
     { label: 'فاتورة المورد', value: detailsInvoice.supplierInvoiceNumber },
     { label: 'المورد', value: detailsInvoice.supplierName },
     { label: 'الرقم الضريبي', value: detailsInvoice.supplierTaxId ?? '-' },
-    { label: 'تاريخ الفاتورة', value: detailsInvoice.invoiceDate.toDate().toLocaleDateString('ar-SA') },
-    { label: 'تاريخ الاستحقاق', value: detailsInvoice.dueDate.toDate().toLocaleDateString('ar-SA') },
+    { label: 'تاريخ الفاتورة', value: detailsInvoice.invoiceDate.toDate().toLocaleDateString('ar-EG') },
+    { label: 'تاريخ الاستحقاق', value: detailsInvoice.dueDate.toDate().toLocaleDateString('ar-EG') },
     { label: 'شروط الدفع', value: detailsInvoice.paymentTerms ?? '-' },
     { label: 'أمر الشراء', value: detailsInvoice.purchaseOrderNumber ?? (detailsInvoice.purchaseOrderId ? (poNumberById.get(detailsInvoice.purchaseOrderId) ?? detailsInvoice.purchaseOrderId) : '-') },
     { label: 'استلام البضائع', value: detailsInvoice.goodsReceiptIds.length > 0 ? detailsInvoice.goodsReceiptIds.map((id) => grNumberById.get(id) ?? id).join('، ') : '-' },

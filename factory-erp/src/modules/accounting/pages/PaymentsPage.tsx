@@ -320,7 +320,7 @@ export default function PaymentsPage() {
         <span className="w-24 shrink-0">{p.direction === 'payable' ? 'دفع' : 'قبض'}</span>
         <span className="w-24 shrink-0">{paymentMethods.find(m => m.value === p.method)?.label ?? p.method}</span>
         <span className="w-24 shrink-0 text-right font-mono">{p.amount.toLocaleString()} {p.currency}</span>
-        <span className="w-28 shrink-0">{p.paymentDate.toDate().toLocaleDateString('ar-SA')}</span>
+        <span className="w-28 shrink-0">{p.paymentDate.toDate().toLocaleDateString('ar-EG')}</span>
         <StatusBadge status={p.status} />
         <div className="flex shrink-0 flex-wrap justify-end gap-1">
           <button onClick={() => setDetailsId(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
@@ -383,8 +383,8 @@ export default function PaymentsPage() {
     { label: 'رقم الدفعة', value: detailsPayment.paymentNumber },
     { label: 'النوع', value: detailsPayment.direction === 'payable' ? 'دفع (مورد)' : 'قبض (عميل)' },
     { label: 'الطرف المقابل', value: detailsPayment.counterpartyName },
-    { label: 'تاريخ الدفعة', value: detailsPayment.paymentDate.toDate().toLocaleDateString('ar-SA') },
-    { label: 'تاريخ القيمة', value: detailsPayment.valueDate?.toDate().toLocaleDateString('ar-SA') ?? '-' },
+    { label: 'تاريخ الدفعة', value: detailsPayment.paymentDate.toDate().toLocaleDateString('ar-EG') },
+    { label: 'تاريخ القيمة', value: detailsPayment.valueDate?.toDate().toLocaleDateString('ar-EG') ?? '-' },
     { label: 'طريقة الدفع', value: paymentMethods.find(m => m.value === detailsPayment.method)?.label ?? detailsPayment.method },
     { label: 'الحساب', value: `${detailsPayment.accountCode} — ${detailsPayment.accountName}` },
     { label: 'العملة', value: detailsPayment.currency },

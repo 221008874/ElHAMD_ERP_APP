@@ -15,12 +15,12 @@ function currentPeriod(): string {
 }
 
 function formatMoney(amount: number): string {
-  return amount.toLocaleString('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return amount.toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 function formatDate(ts: { toDate(): Date } | undefined): string {
   if (!ts) return '-';
-  try { return ts.toDate().toLocaleDateString('ar-SA'); } catch { return '-'; }
+  try { return ts.toDate().toLocaleDateString('ar-EG'); } catch { return '-'; }
 }
 
 export default function DepreciationSchedulePage() {

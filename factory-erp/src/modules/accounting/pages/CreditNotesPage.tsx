@@ -169,7 +169,7 @@ export default function CreditNotesPage() {
                     <span className="block truncate">{n.reason}</span>
                     {n.notes && <span className="block truncate text-xs text-muted-foreground">ملاحظات: {n.notes}</span>}
                   </td>
-                  <td className="px-3 py-2 text-xs text-muted-foreground">{n.createdAt?.toDate?.()?.toLocaleDateString('ar-SA') ?? '-'}</td>
+                  <td className="px-3 py-2 text-xs text-muted-foreground">{n.createdAt?.toDate?.()?.toLocaleDateString('ar-EG') ?? '-'}</td>
                   <td className="px-3 py-2"><StatusBadge status={n.status} /></td>
                   <td className="px-3 py-2">
                     <div className="flex gap-2">

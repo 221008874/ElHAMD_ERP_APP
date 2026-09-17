@@ -35,7 +35,7 @@ const GRANULARITY_OPTIONS = [
 function formatDate(ts: { toDate(): Date } | undefined): string {
   if (!ts) return '-';
   try {
-    return ts.toDate().toLocaleDateString('ar-SA');
+    return ts.toDate().toLocaleDateString('ar-EG');
   } catch {
     return '-';
   }

@@ -26,7 +26,7 @@ import type { TransferItem } from '../../../types/firebase/stock_transfers';
 
 function formatTransferDate(ts: { toDate(): Date } | undefined | null): string {
   if (!ts) return '—';
-  try { return ts.toDate().toLocaleDateString('ar-SA'); } catch { return '—'; }
+  try { return ts.toDate().toLocaleDateString('ar-EG'); } catch { return '—'; }
 }
 
 /**

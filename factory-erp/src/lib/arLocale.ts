@@ -1,0 +1,141 @@
+/**
+ * Arabic (Egypt) locale formatting utilities.
+ * Centralizes all date/number/currency formatting to ensure consistency.
+ * Locale: ar-EG (Arabic, Egypt) — used throughout the UI.
+ */
+
+const AR_EG = 'ar-EG';
+
+/**
+ * Options for currency formatting (2 decimal places, fixed).
+ */
+const CURRENCY_OPTS: Intl.NumberFormatOptions = {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+};
+
+/**
+ * Options for percentage formatting (1 decimal place).
+ */
+const PCT_OPTS: Intl.NumberFormatOptions = {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+};
+
+/**
+ * Options for general integer formatting (grouping separators).
+ */
+const INTEGER_OPTS: Intl.NumberFormatOptions = {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 0,
+};
+
+/**
+ * Formats a number with Arabic (Egypt) locale grouping.
+ * @param n Number to format
+ * @param opts Optional Intl.NumberFormatOptions (defaults to integer grouping)
+ * @returns Formatted string (e.g., "١٬٢٣٤")
+ */
+export function fmtNum(n: number | undefined | null, opts: Intl.NumberFormatOptions = INTEGER_OPTS): string {
+  if (n === undefined || n === null || Number.isNaN(n)) return '—';
+  return Number(n).toLocaleString(AR_EG, opts);
+}
+
+/**
+ * Formats a number as currency with Arabic (Egypt) locale (2 decimal places).
+ * @param n Number to format
+ * @returns Formatted string (e.g., "١٬٢٣٤٫٥٠")
+ */
+export function fmtCurrency(n: number | undefined | null): string {
+  return fmtNum(n, CURRENCY_OPTS);
+}
+
+/**
+ * Formats a number as percentage with Arabic (Egypt) locale (1 decimal place).
+ * @param n Number to format (e.g., 0.15 for 15%)
+ * @returns Formatted string (e.g., "١٥٫٠٪")
+ */
+export function fmtPct(n: number | undefined | null): string {
+  if (n === undefined || n === null || Number.isNaN(n)) return '—';
+  return Number(n).toLocaleString(AR_EG, PCT_OPTS) + '٪';
+}
+
+/**
+ * Formats a Date as a short date string (DD/MM/YYYY) in Arabic (Egypt) locale.
+ * @param d Date to format
+ * @returns Formatted string (e.g., "١٥/٠١/٢٠٢٦")
+ */
+export function fmtDateShort(d: Date | undefined | null): string {
+  if (!d) return '—';
+  try {
+    return d.toLocaleDateString(AR_EG, { day: '2-digit', month: '2-digit', year: 'numeric' });
+  } catch {
+    return '—';
+  }
+}
+
+/**
+ * Formats a Date as a long date string in Arabic (Egypt) locale.
+ * @param d Date to format
+ * @returns Formatted string (e.g., "١٥ يناير ٢٠٢٦")
+ */
+export function fmtDateLong(d: Date | undefined | null): string {
+  if (!d) return '—';
+  try {
+    return d.toLocaleDateString(AR_EG, { day: '2-digit', month: 'long', year: 'numeric' });
+  } catch {
+    return '—';
+  }
+}
+
+/**
+ * Formats a Timestamp-like object (with toDate()) as short date.
+ * @param ts Object with toDate() method (e.g., Firestore Timestamp)
+ * @returns Formatted string or '—'
+ */
+export function fmtTimestamp(ts: { toDate?: () => Date } | undefined | null): string {
+  if (!ts || !ts.toDate) return '—';
+  try {
+    return ts.toDate().toLocaleDateString(AR_EG, { day: '2-digit', month: '2-digit', year: 'numeric' });
+  } catch {
+    return '—';
+  }
+}
+
+/**
+ * Formats a Timestamp-like object as datetime string in Arabic (Egypt) locale.
+ * @param ts Object with toDate() method
+ * @returns Formatted string or '—'
+ */
+export function fmtTimestampDateTime(ts: { toDate?: () => Date } | undefined | null): string {
+  if (!ts || !ts.toDate) return '—';
+  try {
+    return ts.toDate().toLocaleString(AR_EG, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '—';
+  }
+}
+
+/**
+ * Safe number formatting with explicit locale for inline use where helpers aren't available.
+ * @param n Number
+ * @param opts Options
+ */
+export function toLocaleString(n: number | undefined | null, opts?: Intl.NumberFormatOptions): string {
+  if (n === undefined || n === null || Number.isNaN(n)) return '—';
+  return Number(n).toLocaleString(AR_EG, opts);
+}
+
+/**
+ * Safe date formatting with explicit locale for inline use where helpers aren't available.
+ * @param d Date
+ * @param opts Options
+ */
+export function toLocaleDateString(d: Date | undefined | null, opts?: Intl.DateTimeFormatOptions): string {
+  if (!d) return '—';
+  try {
+    return d.toLocaleDateString(AR_EG, opts);
+  } catch {
+    return '—';
+  }
+}

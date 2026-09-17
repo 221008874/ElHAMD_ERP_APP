@@ -12,14 +12,14 @@ import type { JournalLine } from '../../../types/firebase/journal_entries';
 function formatDate(ts: { toDate(): Date } | undefined): string {
   if (!ts) return '-';
   try {
-    return ts.toDate().toLocaleDateString('ar-SA');
+    return ts.toDate().toLocaleDateString('ar-EG');
   } catch {
     return '-';
   }
 }
 
 function formatMoney(amount: number): string {
-  return amount.toLocaleString('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return amount.toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 export default function JournalEntryDetailPage() {
