@@ -19,6 +19,9 @@ export interface ProductionStage extends Timestamps {
   quantityStarted: number;
   quantityCompleted: number;
   quantityScrapped: number;
+  /** Planned minutes snapshotted from the routing step at stage creation. Absent on pre-snapshot stages. */
+  plannedSetupTimeMinutes?: number;
+  plannedRunTimeMinutes?: number;
   actualSetupTimeMinutes?: number;
   actualRunTimeMinutes?: number;
   actualQueueTimeMinutes?: number;
@@ -39,6 +42,8 @@ export interface ProductionStageCreate {
   name: string;
   workCenterId: string;
   workCenterName?: string;
+  plannedSetupTimeMinutes?: number;
+  plannedRunTimeMinutes?: number;
 }
 
 export interface ProductionStageUpdate {
@@ -50,6 +55,8 @@ export interface ProductionStageUpdate {
   quantityStarted?: number;
   quantityCompleted?: number;
   quantityScrapped?: number;
+  plannedSetupTimeMinutes?: number;
+  plannedRunTimeMinutes?: number;
   actualSetupTimeMinutes?: number;
   actualRunTimeMinutes?: number;
   actualQueueTimeMinutes?: number;

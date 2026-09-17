@@ -3,8 +3,10 @@ import { Link } from 'react-router-dom';
 import { useMrpDashboard, useMrpRuns, useMrpResults, useMrpPlannedOrders, useRunMrp, useApprovePlannedOrder, useCancelPlannedOrder, useConvertToRequisition } from '../hooks/useMrp';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
+import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { useAuthStore } from '../../../stores/authStore';
+import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import type { MrpRun, MrpResult, MrpPlannedOrder } from '../../../types/firebase';
 import { useToast } from '../../../components/feedback/toast/Toast';
 
@@ -25,6 +27,41 @@ export default function MrpDashboardPage() {
   const cancelMutation = useCancelPlannedOrder();
   const convertMutation = useConvertToRequisition();
   const { toast } = useToast();
+  const fmtCurrency = useFormatCurrency();
+  const [confirm, setConfirm] = useState<{ kind: 'approve' | 'convert' | 'cancel'; order: MrpPlannedOrder } | null>(null);
+
+  const formatPlannedTarget = (po: MrpPlannedOrder) =>
+    `${po.orderNumber} — ${po.productName} (${po.productCode}) — الكمية ${po.quantity} ${po.unit} — التكلفة الإجمالية ${fmtCurrency(po.totalCost)} — مدة التسليم ${po.leadTimeDays} يوم — مطلوب بحلول ${new Date(po.requiredByDate.seconds * 1000).toLocaleDateString()}`;
+
+  const confirmCopy = confirm
+    ? confirm.kind === 'approve'
+      ? {
+          title: 'تأكيد الموافقة على الأمر المخطط',
+          description: `الموافقة على ${formatPlannedTarget(confirm.order)}؟ ستتغير الحالة إلى «موافق عليه» ولن يُنشأ طلب شراء تلقائيًا.`,
+          confirmLabel: 'موافقة',
+          variant: 'default' as const,
+        }
+      : confirm.kind === 'convert'
+        ? {
+            title: 'تأكيد التحويل إلى طلب شراء',
+            description: `تحويل ${formatPlannedTarget(confirm.order)} إلى طلب شراء؟ سيُنشأ طلب شراء بالكمية والتكلفة أعلاه وستتغير الحالة إلى «محول إلى طلب شراء».`,
+            confirmLabel: 'تحويل إلى طلب شراء',
+            variant: 'default' as const,
+          }
+        : {
+            title: 'تأكيد إلغاء الأمر المخطط',
+            description: `إلغاء ${formatPlannedTarget(confirm.order)}؟ سيُحول الأمر إلى «ملغي» ولن يمكن تحويله إلى طلب شراء بعد ذلك.`,
+            confirmLabel: 'تأكيد الإلغاء',
+            variant: 'destructive' as const,
+          }
+    : null;
+
+  const dispositionLabel: Record<string, string> = {
+    planned: 'مخطط',
+    ordered: 'تم الطلب',
+    fulfilled: 'مُلبّى',
+    ignored: 'مُتجاهَل',
+  };
 
   const handleRunMrp = async () => {
     try {
@@ -74,7 +111,7 @@ export default function MrpDashboardPage() {
             <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
               <p className="text-sm text-muted-foreground">تكلفة النقص الإجمالية</p>
               <p className="mt-1 text-2xl font-bold text-red-600 dark:text-red-400">
-                {summary.totalShortageCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {fmtCurrency(summary.totalShortageCost)}
               </p>
             </div>
             <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
@@ -151,6 +188,7 @@ export default function MrpDashboardPage() {
               {resultsLoading ? (
                 <LoadingState />
               ) : results && results.length > 0 ? (
+                <>
                 <div className="rounded-lg border overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
@@ -160,6 +198,8 @@ export default function MrpDashboardPage() {
                         <th className="px-4 py-2 text-start font-medium text-muted-foreground">المتوفر</th>
                         <th className="px-4 py-2 text-start font-medium text-muted-foreground">الاحتياج الصافي</th>
                         <th className="px-4 py-2 text-start font-medium text-muted-foreground">الكمية المقترحة</th>
+                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">تكلفة الوحدة (من BOM)</th>
+                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">مهلة التوريد</th>
                         <th className="px-4 py-2 text-start font-medium text-muted-foreground">تكلفة النقص</th>
                         <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
                       </tr>
@@ -169,12 +209,18 @@ export default function MrpDashboardPage() {
                         <tr key={r.id} className="border-b hover:bg-muted/50">
                           <td className="px-4 py-2">
                             <div>
+                              <span className="font-medium">{r.productName || r.productCode}</span>
+                              {r.productName ? (
+                                <span className="me-2 text-muted-foreground">{r.productCode}</span>
+                              ) : null}
+                            </div>
+                            <div className="mt-0.5 text-xs text-muted-foreground">
+                              أمر الإنتاج:{' '}
                               {r.productionOrderId ? (
-                                <Link to={`/production/orders/${r.productionOrderId}`} className="font-medium text-primary hover:underline">{r.orderNumber}</Link>
+                                <Link to={`/production/orders/${r.productionOrderId}`} className="text-primary hover:underline">{r.orderNumber}</Link>
                               ) : (
-                                <span className="font-medium">{r.orderNumber}</span>
+                                <span>{r.orderNumber}</span>
                               )}
-                              <span className="me-2 text-muted-foreground">{r.productCode}</span>
                             </div>
                           </td>
                           <td className="px-4 py-2 text-start">{r.grossRequirement.toFixed(1)} {r.unit}</td>
@@ -187,19 +233,24 @@ export default function MrpDashboardPage() {
                             </span>
                           </td>
                           <td className="px-4 py-2 text-start">{r.suggestedOrderQuantity} {r.unit}</td>
+                          <td className="px-4 py-2 text-start" title="سعر الوحدة من قائمة المواد (BOM)">{fmtCurrency(r.unitCost)}</td>
+                          <td className="px-4 py-2 text-start">{r.leadTimeDays} يوم</td>
                           <td className="px-4 py-2 text-start">
                             {r.shortageCost > 0
-                              ? r.shortageCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                              ? fmtCurrency(r.shortageCost)
                               : '-'}
                           </td>
                           <td className="px-4 py-2">
                             <StatusBadge status={r.disposition} />
+                            <span className="ms-1 text-xs text-muted-foreground">({dispositionLabel[r.disposition] ?? r.disposition})</span>
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
+                <p className="mt-2 text-xs text-muted-foreground">الحالة: مخطط = بانتظار الشراء • تم الطلب = أُدرج في أمر مخطط • مُلبّى = تم تأمين الكمية • مُتجاهَل = مستبعد من الخطة.</p>
+                </>
               ) : (
                 <p className="text-sm text-muted-foreground">لا توجد نتائج مكونات لهذا التشغيل.</p>
               )}
@@ -217,6 +268,7 @@ export default function MrpDashboardPage() {
                       <tr className="border-b">
                         <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم الأمر</th>
                         <th className="px-4 py-2 text-start font-medium text-muted-foreground">المنتج</th>
+                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">المورد</th>
                         <th className="px-4 py-2 text-start font-medium text-muted-foreground">الكمية</th>
                         <th className="px-4 py-2 text-start font-medium text-muted-foreground">تكلفة الوحدة</th>
                         <th className="px-4 py-2 text-start font-medium text-muted-foreground">التكلفة الإجمالية</th>
@@ -231,10 +283,17 @@ export default function MrpDashboardPage() {
                       {plannedOrders.map((po: MrpPlannedOrder) => (
                         <tr key={po.id} className="border-b hover:bg-muted/50">
                           <td className="px-4 py-2 font-medium">
-                            {po.sourceOrderIds.length > 0 ? (
-                              <Link to={`/production/orders/${po.sourceOrderIds[0]}`} className="text-primary hover:underline">{po.orderNumber}</Link>
-                            ) : (
-                              po.orderNumber
+                            <div>{po.orderNumber}</div>
+                            {po.sourceOrderIds.length > 0 && (
+                              <div className="mt-0.5 text-xs font-normal text-muted-foreground">
+                                أوامر المصدر ({po.sourceOrderIds.length}):{' '}
+                                {po.sourceOrderIds.map((id, i) => (
+                                  <span key={id}>
+                                    {i > 0 && '، '}
+                                    <Link to={`/production/orders/${id}`} title={id} className="text-primary hover:underline">أمر {i + 1}</Link>
+                                  </span>
+                                ))}
+                              </div>
                             )}
                           </td>
                           <td className="px-4 py-2">
@@ -243,10 +302,11 @@ export default function MrpDashboardPage() {
                               <span className="me-2 text-muted-foreground">{po.productCode}</span>
                             </div>
                           </td>
+                          <td className="px-4 py-2" title={po.supplierId ?? ''}>{po.supplierName ?? '—'}</td>
                           <td className="px-4 py-2 text-start">{po.quantity} {po.unit}</td>
-                          <td className="px-4 py-2 text-start">{po.unitCost.toLocaleString()}</td>
+                          <td className="px-4 py-2 text-start">{fmtCurrency(po.unitCost)}</td>
                           <td className="px-4 py-2 text-start font-medium">
-                            {po.totalCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            {fmtCurrency(po.totalCost)}
                           </td>
                           <td className="px-4 py-2">{po.leadTimeDays} يوم</td>
                           <td className="px-4 py-2">
@@ -268,14 +328,14 @@ export default function MrpDashboardPage() {
                                 {canProcure && (
                                   <>
                                     <button
-                                      onClick={() => approveMutation.mutate(po.id)}
+                                      onClick={() => setConfirm({ kind: 'approve', order: po })}
                                       disabled={approveMutation.isPending}
                                       className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
                                     >
                                        موافقة
                                     </button>
                                     <button
-                                      onClick={() => convertMutation.mutate(po.id)}
+                                      onClick={() => setConfirm({ kind: 'convert', order: po })}
                                       disabled={convertMutation.isPending}
                                       className="text-xs text-blue-600 hover:underline disabled:opacity-50"
                                     >
@@ -284,7 +344,7 @@ export default function MrpDashboardPage() {
                                   </>
                                 )}
                                 <button
-                                  onClick={() => cancelMutation.mutate(po.id)}
+                                  onClick={() => setConfirm({ kind: 'cancel', order: po })}
                                   disabled={cancelMutation.isPending}
                                   className="text-xs text-red-600 hover:underline disabled:opacity-50"
                                 >
@@ -294,7 +354,7 @@ export default function MrpDashboardPage() {
                             )}
                             {po.status === 'approved' && canProcure && (
                               <button
-                                onClick={() => convertMutation.mutate(po.id)}
+                                onClick={() => setConfirm({ kind: 'convert', order: po })}
                                 disabled={convertMutation.isPending}
                                 className="text-xs text-blue-600 hover:underline disabled:opacity-50"
                               >
@@ -314,6 +374,29 @@ export default function MrpDashboardPage() {
           </div>
         )}
       </div>
+      {confirm && confirmCopy && (
+        <ConfirmDialog
+          open
+          onOpenChange={() => setConfirm(null)}
+          title={confirmCopy.title}
+          description={confirmCopy.description}
+          confirmLabel={confirmCopy.confirmLabel}
+          variant={confirmCopy.variant}
+          isLoading={
+            confirm.kind === 'approve'
+              ? approveMutation.isPending
+              : confirm.kind === 'convert'
+                ? convertMutation.isPending
+                : cancelMutation.isPending
+          }
+          onConfirm={() => {
+            if (confirm.kind === 'approve') approveMutation.mutate(confirm.order.id);
+            else if (confirm.kind === 'convert') convertMutation.mutate(confirm.order.id);
+            else cancelMutation.mutate(confirm.order.id);
+            setConfirm(null);
+          }}
+        />
+      )}
     </EntityPageLayout>
   );
 }

@@ -333,4 +333,18 @@ describe('InvoiceService.matchInvoice — three-way matching', () => {
     );
     expect(getInvoice().status).toBe('cancelled');
   });
+
+  it('G10: INVOICE_MATCHED audit carries before/after field snapshots (action name unchanged)', async () => {
+    await service.matchInvoice('inv-1', 'user-1', 'user@test.com');
+
+    const audits = Object.values(mockStore.data[COLLECTIONS.AUDIT_LOGS] ?? {}) as Record<string, any>[];
+    const matched = audits.filter((a) => a.action === 'INVOICE_MATCHED');
+    expect(matched).toHaveLength(1);
+    // Existing keys intact.
+    expect(matched[0]!.details.invoiceNumber).toBe('SI-001');
+    expect(matched[0]!.details.overallStatus).toBe('fully_matched');
+    // Changed-field snapshots: draft/pending → matched/fully_matched.
+    expect(matched[0]!.details.before).toEqual({ status: 'draft', matchStatus: 'pending' });
+    expect(matched[0]!.details.after).toEqual({ status: 'matched', matchStatus: 'fully_matched' });
+  });
 });

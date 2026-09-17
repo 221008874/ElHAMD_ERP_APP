@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAssetList, useCreateAsset, useUpdateAssetStatus } from '../hooks/useAsset';
+import { useWorkOrderList } from '../hooks/useMaintenance';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -35,6 +37,26 @@ const criticalityOptions = [
   { value: '4', label: '4 - مرتفع' },
   { value: '5', label: '5 - حرج' },
 ];
+
+// Display-only linkage: work-order counts for one asset via the existing
+// useWorkOrderList assetId filter. No new params, no payload changes.
+// The link opens the general list (that page has no URL asset filter).
+function AssetWorkOrdersCell({ assetId }: { assetId: string }) {
+  const { data, isLoading } = useWorkOrderList({ assetId, limit: 500 });
+  if (isLoading) return <span className="text-xs text-muted-foreground">...</span>;
+  const total = data?.length ?? 0;
+  if (total === 0) return <span className="text-xs text-muted-foreground">لا أوامر</span>;
+  const open = (data ?? []).filter((w) => w.status === 'scheduled' || w.status === 'in_progress').length;
+  return (
+    <Link
+      to="/assets/work-orders"
+      className="text-xs text-primary hover:underline"
+      title={`${open} مفتوحة من ${total}`}
+    >
+      {total} {total === 1 ? 'أمر' : 'أوامر'} · {open} مفتوحة
+    </Link>
+  );
+}
 
 export default function AssetsPage() {
   const { hasPermission } = useAuthStore();
@@ -84,6 +106,8 @@ export default function AssetsPage() {
 
   const criticalityLabel = (c: number) => ['', 'منخفض جداً', 'منخفض', 'متوسط', 'مرتفع', 'حرج'][c] ?? 'غير معروف';
 
+  const fmtMoney = (v?: number) => (v === undefined || v === null ? '—' : v.toLocaleString());
+
   return (
     <EntityPageLayout
       title="سجل الأصول"
@@ -107,6 +131,10 @@ export default function AssetsPage() {
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">الموقع</th>
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">الأولوية</th>
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">الساعات</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">تكلفة الشراء</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">القيمة الدفترية</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الإهلاك المتراكم</th>
+                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">أوامر العمل</th>
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">الإجراءات</th>
                 </tr>
@@ -125,6 +153,10 @@ export default function AssetsPage() {
                       </span>
                     </td>
                     <td className="px-4 py-2">{a.operatingHours.toLocaleString()}</td>
+                    <td className="px-4 py-2">{fmtMoney(a.purchaseCost)}</td>
+                    <td className="px-4 py-2">{fmtMoney(a.currentValue)}</td>
+                    <td className="px-4 py-2">{fmtMoney(a.accumulatedDepreciation)}</td>
+                    <td className="px-4 py-2"><AssetWorkOrdersCell assetId={a.id} /></td>
                     <td className="px-4 py-2"><StatusBadge status={a.status} /></td>
                     <td className="px-4 py-2">
                       {canWrite && a.status !== 'retired' && (

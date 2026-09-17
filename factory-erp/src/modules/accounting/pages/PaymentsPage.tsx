@@ -352,6 +352,33 @@ export default function PaymentsPage() {
   }, [payments, statusFilter, canManage, canPost, openEdit, handleCancel, handleReverse, postMutation.isPending, markClearedMutation.isPending]);
 
   const detailsPayment = detailsId ? payments?.find(p => p.id === detailsId) : undefined;
+  const reversePayment = reverseId ? payments?.find(p => p.id === reverseId) : undefined;
+  const bouncedPayment = bouncedId ? payments?.find(p => p.id === bouncedId) : undefined;
+  const reverseAllocSummary = !reversePayment
+    ? ''
+    : reversePayment.allocations.length > 0
+      ? `عدد التوزيعات المتأثرة: ${reversePayment.allocations.length} بقيمة إجمالية ${reversePayment.totalAllocated.toLocaleString()} ${reversePayment.currency} (${reversePayment.allocations.map(a => `${a.invoiceNumber}: ${a.amountAllocated.toLocaleString()}`).join('؛ ')})`
+      : 'بدون توزيعات — لن تتأثر أي فاتورة';
+  const reverseDescription = reversePayment
+    ? `سيتم عكس الدفعة ${reversePayment.paymentNumber} (${reversePayment.counterpartyName}) بمبلغ ${reversePayment.amount.toLocaleString()} ${reversePayment.currency}. ${reverseAllocSummary}. سيتم إنشاء قيد عكسي وإلغاء التوزيعات على الفواتير.`
+    : 'سيتم إنشاء قيد عكسي وإلغاء التوزيعات على الفواتير.';
+  const bouncedAllocSummary = !bouncedPayment
+    ? ''
+    : bouncedPayment.allocations.length > 0
+      ? `التوزيعات التي ستُعكس: ${bouncedPayment.allocations.map(a => `${a.invoiceNumber}: ${a.amountAllocated.toLocaleString()}`).join('؛ ')}`
+      : 'بدون توزيعات — لن تتأثر أي فاتورة';
+  const bouncedDescription = bouncedPayment
+    ? `سيتم تسجيل ارتجاع بنكي للدفعة ${bouncedPayment.paymentNumber} (${bouncedPayment.counterpartyName}) بمبلغ ${bouncedPayment.amount.toLocaleString()} ${bouncedPayment.currency}. ${bouncedAllocSummary}. سيتم عكس توزيعات الفاتورة وإعادة الرصيد.`
+    : 'سيتم عكس توزيعات الفاتورة وإعادة الرصيد.';
+  const cancelPayment = deleteId ? payments?.find(p => p.id === deleteId) : undefined;
+  const cancelAllocSummary = !cancelPayment
+    ? ''
+    : cancelPayment.allocations.length > 0
+      ? `التوزيعات: ${cancelPayment.allocations.map(a => `${a.invoiceNumber}: ${a.amountAllocated.toLocaleString()}`).join('؛ ')}`
+      : 'بدون توزيعات';
+  const cancelDescription = cancelPayment
+    ? `سيتم إلغاء الدفعة ${cancelPayment.paymentNumber} (${cancelPayment.counterpartyName}) بمبلغ ${cancelPayment.amount.toLocaleString()} ${cancelPayment.currency}. ${cancelAllocSummary}. ستصبح حالتها ملغي. لا يمكن إلغاء دفعة مرحل.`
+    : 'سيتم إلغاء الدفعة المحددة (—). ستصبح حالتها ملغي. لا يمكن إلغاء دفعة مرحل.';
   const detailsFields: DetailField[] = detailsPayment ? [
     { label: 'رقم الدفعة', value: detailsPayment.paymentNumber },
     { label: 'النوع', value: detailsPayment.direction === 'payable' ? 'دفع (مورد)' : 'قبض (عميل)' },
@@ -369,7 +396,15 @@ export default function PaymentsPage() {
     ...(detailsPayment.postedEntryId ? [{ label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsPayment.postedEntryId}`} className="text-primary hover:underline">عرض القيد ←</Link> }] : []),
     { label: 'إجمالي الموزع', value: `${detailsPayment.totalAllocated.toLocaleString()} ${detailsPayment.currency}` },
     { label: 'غير الموزع', value: `${detailsPayment.unallocatedAmount.toLocaleString()} ${detailsPayment.currency}` },
-    { label: 'التوزيعات', value: detailsPayment.allocations.map(a => `${a.invoiceNumber}: ${a.amountAllocated}`).join('; ') || (detailsPayment.unallocatedAmount > 0.005 ? `مقدم غير موزع ${detailsPayment.unallocatedAmount}` : '-') },
+    { label: 'التوزيعات', value: detailsPayment.allocations.length > 0 ? (
+      <span className="flex flex-wrap gap-1">
+        {detailsPayment.allocations.map((a) => (
+          <Link key={a.invoiceId} to={detailsPayment.direction === 'payable' ? '/accounting/supplier-invoices' : '/accounting/customer-invoices'} className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-primary hover:underline" title={`فتح قائمة الفواتير — ${a.invoiceNumber}`}>
+            {a.invoiceNumber}: {a.amountAllocated.toLocaleString()}
+          </Link>
+        ))}
+      </span>
+    ) : (detailsPayment.unallocatedAmount > 0.005 ? `مقدم غير موزع ${detailsPayment.unallocatedAmount.toLocaleString()} ${detailsPayment.currency}` : '-') },
     { label: 'الوصف', value: detailsPayment.description ?? '-' },
   ] : [];
 
@@ -474,9 +509,9 @@ export default function PaymentsPage() {
         <TextAreaField label="الوصف" {...form.register('description')} />
       </FormDialog>
 
-      <ConfirmDialog open={!!deleteId} onOpenChange={() => setDeleteId(null)} title="إلغاء الدفعة" description="سيتم إلغاء هذه الدفعة. لا يمكن إلغاء دفعة مرحل." confirmLabel="تأكيد الإلغاء" variant="destructive" onConfirm={handleConfirmCancel} isLoading={cancelMutation.isPending} />
+      <ConfirmDialog open={!!deleteId} onOpenChange={() => setDeleteId(null)} title="إلغاء الدفعة" description={cancelDescription} confirmLabel="تأكيد الإلغاء" variant="destructive" onConfirm={handleConfirmCancel} isLoading={cancelMutation.isPending} />
 
-      <ConfirmDialog open={!!reverseId} onOpenChange={() => setReverseId(null)} title="عكس الدفعة" description="سيتم إنشاء قيد عكسي وإلغاء التوزيعات على الفواتير." confirmLabel="عكس" variant="destructive" onConfirm={handleConfirmReverse} isLoading={reverseMutation.isPending}>
+      <ConfirmDialog open={!!reverseId} onOpenChange={() => setReverseId(null)} title="عكس الدفعة" description={reverseDescription} confirmLabel="عكس" variant="destructive" onConfirm={handleConfirmReverse} isLoading={reverseMutation.isPending}>
         <div className="space-y-2">
           <TextField label="تاريخ العكس" type="date" value={reverseDate} onChange={e => setReverseDate(e.target.value)} />
         </div>
@@ -489,7 +524,7 @@ export default function PaymentsPage() {
         </div>
       </ConfirmDialog>
 
-      <ConfirmDialog open={!!bouncedId} onOpenChange={(open) => { if (!open) { setBouncedId(null); setBouncedReason(''); } }} title="مرتجع بنكي" description="سيتم عكس توزيعات الفاتورة وإعادة الرصيد." confirmLabel="تأكيد مرتجع" variant="destructive" onConfirm={handleMarkBounced} isLoading={markBouncedMutation.isPending}>
+      <ConfirmDialog open={!!bouncedId} onOpenChange={(open) => { if (!open) { setBouncedId(null); setBouncedReason(''); } }} title="مرتجع بنكي" description={bouncedDescription} confirmLabel="تأكيد مرتجع" variant="destructive" onConfirm={handleMarkBounced} isLoading={markBouncedMutation.isPending}>
         <div className="space-y-2 mt-2">
           <TextField label="السبب" value={bouncedReason} onChange={e => setBouncedReason(e.target.value)} placeholder="NSF, إلخ..." />
         </div>

@@ -11,6 +11,8 @@ export interface Quotation extends Timestamps {
   status: QuotationStatus;
   items: LineItem[];
   subtotal: number;
+  /** Sum of per-line discounts (0 for pre-G03 documents). */
+  discountTotal?: number;
   tax: number;
   total: number;
   createdBy: string;
@@ -24,6 +26,8 @@ export interface QuotationCreate {
   subtotal: number;
   tax: number;
   total: number;
+  /** Accepted but recomputed by the service; pass-through for SO conversion. */
+  discountTotal?: number;
   notes?: string;
 }
 
@@ -31,6 +35,7 @@ export interface QuotationUpdate {
   status?: QuotationStatus;
   items?: LineItem[];
   subtotal?: number;
+  discountTotal?: number;
   tax?: number;
   total?: number;
   notes?: string;

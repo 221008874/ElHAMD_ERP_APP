@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useAuthStore } from '../../../stores/authStore';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
-import { useBomList, useCreateBom, useActivateBom, useArchiveBom } from '../hooks/useProduction';
+import { useBomList, useCreateBom, useActivateBom, useArchiveBom, useActiveBoms, useOpenOrdersByBom } from '../hooks/useProduction';
 import { useProductList } from '../../../hooks/useProducts';
 import { useReferenceData } from '../../../hooks/useReferenceData';
 import { PageTemplate } from '../../../components/page/PageTemplate';
@@ -38,6 +38,7 @@ export default function BomsPage() {
   const cursor = page > 0 ? pageCursors[page - 1] : undefined;
   const { data: listData, isLoading, error, refetch } = useBomList({ cursor, pageSize, status: statusFilter || undefined, search: search || undefined });
   const { data: productsData } = useProductList({ pageSize: 200 });
+  const { data: activeBomsData } = useActiveBoms();
 
   const productOptions = (productsData?.data ?? []).map((p) => productOption(p));
   const productNameById = new Map((productsData?.data ?? []).map((p) => [p.id, p.name] as const));
@@ -117,6 +118,23 @@ export default function BomsPage() {
 
   const activateBom = activateId ? (listData?.data ?? []).find((b) => b.id === activateId) ?? null : null;
   const archiveBom = archiveId ? (listData?.data ?? []).find((b) => b.id === archiveId) ?? null : null;
+  const { data: archiveUsage } = useOpenOrdersByBom(archiveId);
+  const archiveUsageLine = !archiveBom
+    ? ''
+    : archiveUsage === undefined
+      ? ' جارٍ التحقق من الأوامر المفتوحة التي تستخدمها…'
+      : archiveUsage.length === 0
+        ? ' لا توجد أوامر إنتاج مفتوحة تستخدمها — الأرشفة آمنة.'
+        : ` تحذير: ${archiveUsage.length} من أوامر الإنتاج المفتوحة تستخدمها (${archiveUsage.map((o) => o.orderNumber).join('، ')}) — ستُرفض الأرشفة حتى إكمالها أو إلغائها.`;
+  const activeBomVersionByProduct = new Map((activeBomsData ?? []).map((b) => [b.productId, b.version] as const));
+
+  const bomWindow = (bom: { effectiveFrom?: { toDate?: () => Date }; effectiveTo?: { toDate?: () => Date } }) => {
+    const from = bom.effectiveFrom?.toDate?.()?.toLocaleDateString() ?? '—';
+    const to = bom.effectiveTo?.toDate?.()?.toLocaleDateString() ?? '—';
+    return from === '—' && to === '—' ? 'دائم' : `${from} → ${to}`;
+  };
+  const bomContext = (bom: NonNullable<typeof activateBom>) =>
+    `البنود: ${bom.items.length} — التكلفة: ${fmtCurrency(bom.totalCost)} — النافذة: ${bomWindow(bom)}.`;
 
   const columns = [
     columnHelper.accessor('name', { header: 'اسم القائمة', enableSorting: true }),
@@ -218,6 +236,7 @@ export default function BomsPage() {
           productOptions={productOptions}
           products={productsData?.data ?? []}
           warehouseOptions={warehouseOptions}
+          activeBomVersionByProduct={activeBomVersionByProduct}
         />
       }
       confirmations={[
@@ -225,7 +244,7 @@ export default function BomsPage() {
           open: !!activateId,
           title: 'تفعيل قائمة المواد',
           description: activateBom
-            ? `تفعيل قائمة المواد "${activateBom.name}" (الإصدار ${activateBom.version}) للمنتج ${productNameById.get(activateBom.productId) ?? 'غير معروف'}؟ ستصبح متاحة لأوامر الإنتاج الجديدة. يمكن أرشفتها لاحقاً لعكس التفعيل.`
+            ? `تفعيل قائمة المواد "${activateBom.name}" (الإصدار ${activateBom.version}) للمنتج ${productNameById.get(activateBom.productId) ?? 'غير معروف'}؟ ${bomContext(activateBom)} ستصبح متاحة لأوامر الإنتاج الجديدة. يمكن أرشفتها لاحقاً لعكس التفعيل.`
             : 'هل أنت متأكد من تفعيل قائمة المواد هذه؟ ستكون متاحة لأوامر الإنتاج.',
           onConfirm: handleActivate,
           onClose: () => setActivateId(null),
@@ -235,7 +254,7 @@ export default function BomsPage() {
           open: !!archiveId,
           title: 'أرشفة قائمة المواد',
           description: archiveBom
-            ? `أرشفة قائمة المواد "${archiveBom.name}" (الإصدار ${archiveBom.version}) للمنتج ${productNameById.get(archiveBom.productId) ?? 'غير معروف'}؟ لن تكون متاحة لأوامر الإنتاج الجديدة.`
+            ? `أرشفة قائمة المواد "${archiveBom.name}" (الإصدار ${archiveBom.version}) للمنتج ${productNameById.get(archiveBom.productId) ?? 'غير معروف'}؟ ${bomContext(archiveBom)} لن تكون متاحة لأوامر الإنتاج الجديدة، وتبقى الأوامر القائمة على بنودها.${archiveUsageLine}`
             : 'هل أنت متأكد من أرشفة قائمة المواد هذه؟',
           variant: 'destructive',
           onConfirm: handleArchive,

@@ -65,6 +65,27 @@ export class ProductionService {
     });
   }
 
+  /**
+   * G07: statuses that count as "open" for the BOM-archive guard — every
+   * non-terminal production-order status. `partially_completed` is included:
+   * the order can still be completed/short-closed/cancelled, so archiving its
+   * BOM would still break issuance. Terminal: completed, cancelled
+   * (short-close lands on completed).
+   */
+  static readonly OPEN_ORDER_STATUSES = ['pending', 'approved', 'processing', 'partially_completed'] as const;
+
+  /**
+   * G07: read-only open-orders-by-BOM lookup. Single-field `bomId` query
+   * (no composite index needed); open-status filtering is client-side.
+   */
+  async getOpenOrdersByBom(bomId: string): Promise<ProductionOrder[]> {
+    const orders = await this.productionOrders.query({
+      constraints: [where('bomId', '==', bomId)],
+    });
+    const open = new Set<string>(ProductionService.OPEN_ORDER_STATUSES as readonly string[]);
+    return (orders as ProductionOrder[]).filter((o) => open.has(o.status));
+  }
+
   async createBom(data: BomCreate): Promise<Bom> {
     await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
     if (data.effectiveFrom && data.effectiveTo && data.effectiveTo.getTime() <= data.effectiveFrom.getTime()) {
@@ -155,6 +176,9 @@ export class ProductionService {
               name: step.name,
               workCenterId: step.workCenterId,
               workCenterName: step.workCenterName ?? '',
+              // G08: snapshot planned minutes — later routing edits copy nothing back.
+              plannedSetupTimeMinutes: step.setupTimeMinutes,
+              plannedRunTimeMinutes: step.runTimeMinutes,
               status: 'pending',
               quantityStarted: 0,
               quantityCompleted: 0,
@@ -649,6 +673,16 @@ export class ProductionService {
     if (!bom) throw new Error('BOM not found');
 
     await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+
+    // G07: block archiving a BOM still referenced by open production orders.
+    // Thrown before the transaction, so nothing is committed on block.
+    const openOrders = await this.getOpenOrdersByBom(id);
+    if (openOrders.length > 0) {
+      const orderNumbers = openOrders.map((o) => o.orderNumber).join(', ');
+      throw new Error(
+        `Cannot archive BOM "${bom.name}" (version ${bom.version}): ${openOrders.length} open production order(s) still reference it (${orderNumbers}). Complete or cancel them first.`,
+      );
+    }
 
     await runBusinessTransaction({
       operation: async (ctx) => {

@@ -5,6 +5,8 @@ import { customerInvoiceService } from './CustomerInvoiceService';
 import { fxRateService } from './FxRateService';
 import { where, Timestamp } from 'firebase/firestore';
 import type { Account, AccountCategory } from '../types/firebase/accounts';
+import type { ArAgingDetailRow } from '../types/firebase/customer_invoices';
+import type { ApAgingDetailRow } from '../types/firebase/supplier_invoices';
 import type {
   GeneralLedgerRow,
   TrialBalanceRow,
@@ -369,6 +371,17 @@ class AccountingReportService {
       days90_plus: b.days90_plus,
       total: b.total,
     }));
+  }
+
+  // ────────── AR/AP Aging invoice detail (G05, read-only drill-down) ──────────
+  /** Invoice rows behind the AR buckets; sums reconcile to getArAging totals. */
+  async getArAgingDetail(asOfDate: Date = new Date()): Promise<ArAgingDetailRow[]> {
+    return customerInvoiceService.getArAgingDetail(asOfDate);
+  }
+
+  /** Invoice rows behind the AP buckets; sums reconcile to getApAging totals. */
+  async getApAgingDetail(asOfDate: Date = new Date()): Promise<ApAgingDetailRow[]> {
+    return invoiceService.getApAgingDetail(asOfDate);
   }
 
   async getVatSummary(from: Date, to: Date): Promise<{ outputVat: number; inputVat: number; netVat: number; outputInvoices: number; inputInvoices: number }> {

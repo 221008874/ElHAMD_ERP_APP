@@ -12,6 +12,7 @@ import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { useAuthStore } from '../../../stores/authStore';
+import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { productOption, workCenterOption, warehouseOption } from '../../../lib/selectLabels';
 import type { ProductionRouting, RoutingStep } from '../../../types/firebase';
 
@@ -21,6 +22,7 @@ export default function RoutingsPage() {
   const [, setPageCursors] = useState<Record<number, unknown>>({});
   const [formOpen, setFormOpen] = useState(false);
   const [stepsFormOpen, setStepsFormOpen] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [form, setForm] = useState({ productId: '', name: '', version: '1.0', notes: '', plantId: '', effectiveFrom: '', effectiveTo: '' });
   const [steps, setSteps] = useState<Array<{ name: string; workCenterId: string; setupTimeMinutes: string; runTimeMinutes: string }>>([]);
   const [formError, setFormError] = useState('');
@@ -28,6 +30,7 @@ export default function RoutingsPage() {
   const pageSize = 20;
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('production:write');
+  const fmtCurrency = useFormatCurrency();
   const { warehousesMap } = useReferenceData();
 
   const { data: listData, isLoading, error, refetch } = useRoutingList({
@@ -49,6 +52,7 @@ export default function RoutingsPage() {
     setSearch(value);
     setPage(0);
     setPageCursors({});
+    setExpandedId(null);
   }, []);
 
   const productOptions = useMemo(() => (productsData?.data ?? []).map((p) => productOption(p)), [productsData]);
@@ -119,13 +123,50 @@ export default function RoutingsPage() {
   };
 
   const prodMap = useMemo(() => {
-    const m: Record<string, string> = {};
-    (productsData?.data ?? []).forEach((p) => { m[p.id] = p.name; });
+    const m: Record<string, { name: string; code: string }> = {};
+    (productsData?.data ?? []).forEach((p) => { m[p.id] = { name: p.name, code: p.code }; });
     return m;
   }, [productsData]);
+  const wcById = useMemo(() => {
+    const m = new Map((workCentersData ?? []).map((wc) => [wc.id, wc] as const));
+    return m;
+  }, [workCentersData]);
+  const expandedRouting = useMemo(
+    () => (listData?.data ?? []).find((r) => r.id === expandedId) ?? null,
+    [listData, expandedId],
+  );
+  const stepTotals = useMemo(() => {
+    const setup = steps.reduce((s, x) => s + (Number(x.setupTimeMinutes) || 0), 0);
+    const run = steps.reduce((s, x) => s + (Number(x.runTimeMinutes) || 0), 0);
+    return { setup, run, total: setup + run };
+  }, [steps]);
   const columns = useMemo<ColumnDef<ProductionRouting>[]>(() => [
+    {
+      id: 'expand', header: 'التفاصيل',
+      cell: ({ row }) => {
+        const isOpen = expandedId === row.original.id;
+        return (
+          <button
+            type="button"
+            onClick={() => setExpandedId(isOpen ? null : row.original.id)}
+            aria-expanded={isOpen}
+            aria-label={isOpen ? 'إخفاء الخطوات' : 'عرض الخطوات'}
+            className="rounded-md border px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+          >
+            {isOpen ? 'إخفاء' : 'عرض'}
+          </button>
+        );
+      },
+    },
     { accessorKey: 'name', header: 'الاسم' },
-    { accessorKey: 'productId', header: 'المنتج', cell: ({ row }) => prodMap[row.original.productId] ?? row.original.productId.slice(0, 8) },
+    {
+      accessorKey: 'productId', header: 'المنتج',
+      cell: ({ row }) => {
+        const info = prodMap[row.original.productId];
+        if (!info) return <span title={row.original.productId}>—</span>;
+        return <span title={row.original.productId}>{info.name} <span className="text-xs text-muted-foreground">{info.code}</span></span>;
+      },
+    },
     { accessorKey: 'version', header: 'الإصدار' },
     {
       id: 'plant' as const, header: 'المصنع',
@@ -149,10 +190,19 @@ export default function RoutingsPage() {
     },
     {
       id: 'totalTime', header: 'الوقت الكلي',
-      cell: ({ row }) => `${row.original.totalSetupTime + row.original.totalRunTime} دقيقة`,
+      cell: ({ row }) => (
+        <span title={`تجهيز ${row.original.totalSetupTime} + تشغيل ${row.original.totalRunTime}`}>
+          {row.original.totalSetupTime + row.original.totalRunTime} دقيقة
+          <span className="ms-1 text-xs text-muted-foreground">(تجهيز {row.original.totalSetupTime} + تشغيل {row.original.totalRunTime})</span>
+        </span>
+      ),
+    },
+    {
+      id: 'estCost', header: 'التكلفة التقديرية/وحدة',
+      cell: ({ row }) => row.original.estimatedCostPerUnit > 0 ? fmtCurrency(row.original.estimatedCostPerUnit) : '—',
     },
     { accessorKey: 'status', header: 'الحالة', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
-  ], [prodMap, warehousesMap]);
+  ], [prodMap, warehousesMap, fmtCurrency, expandedId]);
 
   const table = useReactTable({
     data: listData?.data ?? [],
@@ -176,12 +226,45 @@ export default function RoutingsPage() {
     >
       <TableToolbar searchValue={search} onSearchChange={handleSearch} searchPlaceholder="بحث في المسارات..." />
       <DataTable table={table} isLoading={isLoading} error={error instanceof Error ? error : null} onRefresh={refetch} />
+      {expandedRouting && (
+        <div className="rounded-xl border bg-card shadow-sm" aria-label={`خطوات المسار ${expandedRouting.name}`}>
+          <div className="border-b px-4 py-3 text-sm font-semibold">خطوات المسار: {expandedRouting.name}</div>
+          {expandedRouting.steps.length === 0 ? (
+            <p className="px-4 py-6 text-sm text-muted-foreground">لا توجد خطوات مسجلة لهذا المسار</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full caption-bottom text-sm" aria-label="جدول خطوات المسار">
+                <thead>
+                  <tr className="border-b bg-muted/50">
+                    <th scope="col" className="h-12 px-4 text-start align-middle font-semibold text-muted-foreground">رقم الخطوة</th>
+                    <th scope="col" className="h-12 px-4 text-start align-middle font-semibold text-muted-foreground">اسم الخطوة</th>
+                    <th scope="col" className="h-12 px-4 text-start align-middle font-semibold text-muted-foreground">مركز العمل</th>
+                    <th scope="col" className="h-12 px-4 text-start align-middle font-semibold text-muted-foreground">وقت الإعداد (دقيقة)</th>
+                    <th scope="col" className="h-12 px-4 text-start align-middle font-semibold text-muted-foreground">وقت التشغيل (دقيقة)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {expandedRouting.steps.map((s) => (
+                    <tr key={s.stepNumber} className="border-b transition-colors last:border-b-0">
+                      <td className="p-4 align-middle">{s.stepNumber}</td>
+                      <td className="p-4 align-middle">{s.name}</td>
+                      <td className="p-4 align-middle">{s.workCenterName ?? wcById.get(s.workCenterId)?.name ?? '—'}</td>
+                      <td className="p-4 align-middle">{s.setupTimeMinutes}</td>
+                      <td className="p-4 align-middle">{s.runTimeMinutes}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
       <PaginationControls
         pageIndex={page}
         pageCount={pageCount}
         totalItems={-1}
         pageSize={pageSize}
-        onPageChange={setPage}
+        onPageChange={(p) => { setExpandedId(null); setPage(p); }}
         onPageSizeChange={() => {}}
       />
 
@@ -213,7 +296,12 @@ export default function RoutingsPage() {
         size="lg"
       >
         <div className="space-y-4">
-          {steps.map((step, index) => (
+          <p className="text-xs text-muted-foreground">الكمية لكل خطوة ثابتة = 1 (لا تُحرَّر هنا).</p>
+          {steps.map((step, index) => {
+            const wc = step.workCenterId ? wcById.get(step.workCenterId) : undefined;
+            const mins = (Number(step.setupTimeMinutes) || 0) + (Number(step.runTimeMinutes) || 0);
+            const estCost = wc && mins > 0 ? (mins / 60) * (wc.costPerHour + (wc.overheadRate ?? 0)) : null;
+            return (
             <div key={index} className="rounded-md border p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-medium">خطوة {index + 1}</span>
@@ -229,8 +317,17 @@ export default function RoutingsPage() {
                 <TextField label="وقت الإعداد (دقيقة)" type="number" value={step.setupTimeMinutes} onChange={(e) => handleStepChange(index, 'setupTimeMinutes', e.target.value)} placeholder="10" />
                 <TextField label="وقت التشغيل (دقيقة)" type="number" value={step.runTimeMinutes} onChange={(e) => handleStepChange(index, 'runTimeMinutes', e.target.value)} placeholder="30" />
               </div>
+              {wc && (
+                <p className="text-xs text-muted-foreground">
+                  {wc.name} — السعة: {wc.capacity} {wc.capacityUnit} • التكلفة: {wc.costPerHour}/ساعة{wc.overheadRate ? ` + ${wc.overheadRate} نفقات` : ''} ({wc.costCurrency})
+                  {estCost != null && (
+                    <> • تكلفة الخطوة التقديرية: <span className="font-mono">≈ {estCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {wc.costCurrency}</span></>
+                  )}
+                </p>
+              )}
             </div>
-          ))}
+            );
+          })}
           <button
             type="button"
             onClick={handleAddStep}
@@ -238,6 +335,10 @@ export default function RoutingsPage() {
           >
             + إضافة خطوة
           </button>
+          <div className="flex items-center justify-between rounded-md bg-muted/30 px-3 py-2 text-sm">
+            <span className="text-muted-foreground">إجمالي زمن المسار</span>
+            <span className="font-mono">تجهيز {stepTotals.setup} + تشغيل {stepTotals.run} = {stepTotals.total} دقيقة</span>
+          </div>
         </div>
         {formError && <p className="text-sm text-destructive">{formError}</p>}
       </FormDialog>

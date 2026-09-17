@@ -6,6 +6,7 @@ import { useUserList } from '../../../hooks/useUsers';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
@@ -44,7 +45,7 @@ const verificationOptions = [
 ];
 
 export default function CapasPage() {
-  const { hasPermission } = useAuthStore();
+  const { hasPermission, user } = useAuthStore();
   const canWrite = hasPermission('quality:write');
   const { toast } = useToast();
   const [searchParams] = useSearchParams();
@@ -77,6 +78,9 @@ export default function CapasPage() {
   });
   const [verifyTarget, setVerifyTarget] = useState<Capa | null>(null);
   const [verifyResult, setVerifyResult] = useState('effective');
+  const [completeActionTarget, setCompleteActionTarget] = useState<{ capa: Capa; actionId: string } | null>(null);
+  const [actionNotes, setActionNotes] = useState('');
+  const [closeTarget, setCloseTarget] = useState<Capa | null>(null);
   const [formError, setFormError] = useState('');
 
   const { data: capas, isLoading } = useCapaList({ status: statusFilter || undefined });
@@ -132,9 +136,16 @@ export default function CapasPage() {
     }
   };
 
-  const handleCompleteAction = async (capaId: string, actionId: string) => {
+  const handleCompleteAction = async () => {
+    if (!completeActionTarget) return;
     try {
-      await completeActionMutation.mutateAsync({ capaId, actionId, completedNotes: 'مكتمل' });
+      await completeActionMutation.mutateAsync({
+        capaId: completeActionTarget.capa.id,
+        actionId: completeActionTarget.actionId,
+        completedNotes: actionNotes.trim() || 'مكتمل',
+      });
+      setCompleteActionTarget(null);
+      setActionNotes('');
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إكمال الإجراء.' });
     }
@@ -146,7 +157,7 @@ export default function CapasPage() {
       await verifyMutation.mutateAsync({
         id: verifyTarget.id,
         verificationResult: verifyResult as Capa['verificationResult'],
-        verifiedBy: 'المستخدم الحالي',
+        verifiedBy: user?.displayName || 'المستخدم الحالي',
       });
       setVerifyTarget(null);
     } catch (e) {
@@ -158,6 +169,27 @@ export default function CapasPage() {
     if (capa.status === 'closed' || capa.status === 'effective' || capa.status === 'cancelled') return false;
     return new Date(capa.targetDate.seconds * 1000) < new Date();
   };
+
+  // Display-only date math from the STORED targetDate.
+  const daysOverdue = (capa: Capa) =>
+    Math.max(0, Math.floor((new Date().getTime() - capa.targetDate.seconds * 1000) / 86400000));
+
+  // Display-only days remaining until the STORED targetDate (positive = left, 0 = due today).
+  const daysRemaining = (capa: Capa) =>
+    Math.ceil((capa.targetDate.seconds * 1000 - new Date().getTime()) / 86400000);
+
+  const isTerminal = (capa: Capa) =>
+    capa.status === 'closed' || capa.status === 'effective' || capa.status === 'cancelled';
+
+  // Read-only progress computed from the actions array.
+  const actionProgress = (capa: Capa) => {
+    const total = capa.actions.length;
+    const done = capa.actions.filter((a) => a.status === 'completed').length;
+    return { done, total };
+  };
+
+  const verificationLabel = (v: Capa['verificationResult']) =>
+    verificationOptions.find((o) => o.value === v)?.label ?? '—';
 
   return (
     <EntityPageLayout
@@ -181,8 +213,11 @@ export default function CapasPage() {
           <LoadingState />
         ) : capas && capas.length > 0 ? (
           <div className="space-y-3">
-            {capas.map((capa: Capa) => (
-              <div key={capa.id} className={`rounded-lg border bg-card p-4 text-card-foreground shadow-sm ${isOverdue(capa) ? 'border-red-300 dark:border-red-700' : ''}`}>
+            {capas.map((capa: Capa) => {
+              const { done, total } = actionProgress(capa);
+              const overdue = isOverdue(capa);
+              return (
+              <div key={capa.id} className={`rounded-lg border bg-card p-4 text-card-foreground shadow-sm ${overdue ? 'border-red-300 dark:border-red-700' : ''}`}>
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -195,12 +230,20 @@ export default function CapasPage() {
                       )}
                       {isOverdue(capa) && (
                         <span className="rounded bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-900 dark:text-red-300">
-                          متأخر
+                          متأخر منذ {daysOverdue(capa)} يوم · الموعد {new Date(capa.targetDate.seconds * 1000).toLocaleDateString()}
                         </span>
                       )}
                     </div>
                     <p className="mt-1 text-sm font-medium">{capa.title}</p>
                     <p className="mt-0.5 text-xs text-muted-foreground line-clamp-2">{capa.description}</p>
+                    {total > 0 && (
+                      <div className="mt-2">
+                        <p className="text-xs text-muted-foreground">تم {done} من {total} إجراءات</p>
+                        <div className="mt-1 h-1.5 w-full rounded bg-muted">
+                          <div className="h-1.5 rounded bg-primary" style={{ width: `${Math.round((done / total) * 100)}%` }} />
+                        </div>
+                      </div>
+                    )}
 
                     {capa.productId && capa.productName && (
                       <p className="mt-1 text-xs">
@@ -223,7 +266,7 @@ export default function CapasPage() {
                             <span className="text-muted-foreground">{action.responsiblePersonName}</span>
                             {canWrite && action.status !== 'completed' && (
                               <button
-                                onClick={() => handleCompleteAction(capa.id, action.id)}
+                                onClick={() => { setCompleteActionTarget({ capa, actionId: action.id }); setActionNotes(''); }}
                                 disabled={completeActionMutation.isPending}
                                 className="text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
                               >
@@ -238,7 +281,14 @@ export default function CapasPage() {
 
                   <div className="flex flex-col items-end gap-1 text-xs text-muted-foreground shrink-0">
                     <span>المسؤول: {capa.assignedToName}</span>
+                    <span>تاريخ الإنشاء: {new Date(capa.createdAt.seconds * 1000).toLocaleDateString()}</span>
                     <span>الموعد النهائي: {new Date(capa.targetDate.seconds * 1000).toLocaleDateString()}</span>
+                    {!isTerminal(capa) && daysRemaining(capa) > 0 && (
+                      <span>متبقي {daysRemaining(capa)} يوم</span>
+                    )}
+                    {!isTerminal(capa) && daysRemaining(capa) === 0 && (
+                      <span className="font-medium text-amber-700 dark:text-amber-400">يستحق اليوم</span>
+                    )}
                     {canWrite && capa.status === 'verifying' && (
                       <button
                         onClick={() => { setVerifyTarget(capa); setVerifyResult('effective'); }}
@@ -249,7 +299,7 @@ export default function CapasPage() {
                     )}
                     {canWrite && capa.status !== 'closed' && capa.status !== 'effective' && capa.status !== 'cancelled' && (
                       <button
-                        onClick={() => updateStatusMutation.mutate({ id: capa.id, status: 'closed' })}
+                        onClick={() => setCloseTarget(capa)}
                         disabled={updateStatusMutation.isPending}
                         className="text-muted-foreground hover:underline disabled:opacity-50"
                       >
@@ -259,7 +309,8 @@ export default function CapasPage() {
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">لم يتم العثور على إجراءات.</p>
@@ -272,6 +323,13 @@ export default function CapasPage() {
         <TextAreaField label="الوصف" value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} required />
         <SelectField label="نوع الإجراء" value={form.capaType} onChange={(e) => setForm((f) => ({ ...f, capaType: e.target.value as CapaType }))} options={capaTypeOptions} />
         <SelectField label="المصدر" value={form.source} onChange={(e) => setForm((f) => ({ ...f, source: e.target.value as Capa['source'] }))} options={[{ value: 'ncr', label: 'تقرير عدم مطابقة' }, { value: 'audit', label: 'تدقيق' }, { value: 'customer_feedback', label: 'ملاحظات العميل' }, { value: 'internal_review', label: 'مراجعة داخلية' }, { value: 'management_review', label: 'إدارة مراجعة' }, { value: 'other', label: 'أخرى' }]} />
+        {form.ncrId && (
+          <div className="rounded bg-muted p-3 text-xs space-y-1">
+            <p><span className="font-medium">مرتبط بتقرير عدم المطابقة:</span> {form.ncrNumber}</p>
+            {form.productName && <p><span className="font-medium">المنتج:</span> {form.productName}</p>}
+            {form.rootCause && <p><span className="font-medium">السبب الجذري:</span> {form.rootCause}</p>}
+          </div>
+        )}
         <TextAreaField label="السبب الجذري" value={form.rootCause} onChange={(e) => setForm((f) => ({ ...f, rootCause: e.target.value }))} />
         <SelectField label="فئة السبب الجذري" value={form.rootCauseCategory} onChange={(e) => setForm((f) => ({ ...f, rootCauseCategory: e.target.value }))} options={[{ value: 'process', label: 'عملية' }, { value: 'material', label: 'مادة' }, { value: 'equipment', label: 'معدات' }, { value: 'human', label: 'بشري' }, { value: 'design', label: 'تصميم' }, { value: 'supplier', label: 'مورد' }, { value: 'other', label: 'أخرى' }]} />
           <SelectField label="المسؤول" value={form.assignedToName} onChange={(e) => setForm((f) => ({ ...f, assignedToName: e.target.value }))} options={userOptions} required />
@@ -287,6 +345,12 @@ export default function CapasPage() {
 
       {/* Verify Effectiveness Dialog */}
       <FormDialog open={!!verifyTarget} onOpenChange={(open) => setVerifyTarget(open ? verifyTarget : null)} title={`التحقق ${verifyTarget?.capaNumber ?? ''}`} onSave={handleVerify} saveLabel="إرسال التحقق" isLoading={verifyMutation.isPending}>
+        {verifyTarget && (
+          <div className="rounded bg-muted p-3 text-xs space-y-1">
+            <p><span className="font-medium">الإجراءات المكتملة:</span> {actionProgress(verifyTarget).done} من {actionProgress(verifyTarget).total}</p>
+            <p><span className="font-medium">سيُسجل التحقق باسم:</span> {user?.displayName || 'المستخدم الحالي'}</p>
+          </div>
+        )}
         <SelectField label="نتيجة التحقق" value={verifyResult} onChange={(e) => setVerifyResult(e.target.value)} options={verificationOptions} />
         {verifyTarget?.verificationCriteria && (
           <div className="rounded bg-muted p-3 text-sm">
@@ -295,6 +359,40 @@ export default function CapasPage() {
           </div>
         )}
       </FormDialog>
+
+      {/* Action-complete confirm: names CAPA + action + consequence; notes optional (mutation takes completedNotes) */}
+      <ConfirmDialog
+        open={!!completeActionTarget}
+        onOpenChange={(open) => { if (!open) { setCompleteActionTarget(null); setActionNotes(''); } }}
+        title="إكمال الإجراء"
+        description={completeActionTarget ? (() => {
+          const { done, total } = actionProgress(completeActionTarget.capa);
+          const isLast = total > 0 && done === total - 1;
+          return `سيتم تعليم الإجراء "${completeActionTarget.capa.actions.find((a) => a.id === completeActionTarget.actionId)?.description ?? ''}" مكتملاً في ${completeActionTarget.capa.capaNumber}${isLast ? ' — وهو الإجراء الأخير المتبقي، وسينتقل الـ CAPA إلى قيد التحقق.' : '.'}`;
+        })() : ''}
+        confirmLabel="تأكيد الإكمال"
+        onConfirm={handleCompleteAction}
+        isLoading={completeActionMutation.isPending}
+      >
+        <div className="space-y-2 mt-2">
+          <TextField label="ملاحظات الإكمال (اختياري)" value={actionNotes} onChange={(e) => setActionNotes(e.target.value)} placeholder="مكتمل" />
+        </div>
+      </ConfirmDialog>
+
+      {/* Close confirm: target + verification result + open-action consequence; same mechanics */}
+      <ConfirmDialog
+        open={!!closeTarget}
+        onOpenChange={(open) => { if (!open) setCloseTarget(null); }}
+        title="إغلاق الـ CAPA"
+        description={closeTarget ? (() => {
+          const { done, total } = actionProgress(closeTarget);
+          const open = total - done;
+          return `سيتم إغلاق ${closeTarget.capaNumber} (${closeTarget.title}). نتيجة التحقق: ${verificationLabel(closeTarget.verificationResult)}${open > 0 ? ` — تنبيه: ${open} من ${total} إجراءات ما زالت غير مكتملة.` : ' — جميع الإجراءات مكتملة.'}`;
+        })() : ''}
+        confirmLabel="تأكيد الإغلاق"
+        onConfirm={() => { if (closeTarget) updateStatusMutation.mutate({ id: closeTarget.id, status: 'closed' }); setCloseTarget(null); }}
+        isLoading={updateStatusMutation.isPending}
+      />
     </EntityPageLayout>
   );
 }

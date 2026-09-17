@@ -427,4 +427,38 @@ describe('InvoiceService.postInvoice — atomic supplier-invoice posting', () =>
     expect(resolveSpy).not.toHaveBeenCalled();
     expect(reverseSpy).not.toHaveBeenCalled();
   });
+
+  it('G10: invoice + reversal audits carry before/after field snapshots (action names unchanged)', async () => {
+    const result = await service.postInvoice('inv-1', 'user-1', 'user@test.com');
+
+    const audits = Object.values(mockStore.data[COLLECTIONS.AUDIT_LOGS] ?? {}) as Record<string, any>[];
+    const posted = audits.filter((a) => a.action === 'INVOICE_POSTED');
+    // Two docs for the same action (pre-existing ctx + options-audit pair).
+    expect(posted).toHaveLength(2);
+
+    // In-transaction entry: existing keys intact + changed-field snapshots.
+    const ctxEntry = posted.find((a) => 'reversedAccruals' in (a.details as Record<string, unknown>));
+    expect(ctxEntry).toBeDefined();
+    expect(ctxEntry!.details.invoiceNumber).toBe('SI-001');
+    expect(ctxEntry!.details.reversedAccruals).toBe(1);
+    expect(ctxEntry!.details.before).toEqual({ status: 'matched' });
+    expect(ctxEntry!.details.after).toEqual({ status: 'posted', postedEntryId: result.postedEntryId });
+
+    // Options-audit entry: existing keys intact + same snapshots.
+    const optEntry = posted.find((a) => 'supplierId' in (a.details as Record<string, unknown>));
+    expect(optEntry).toBeDefined();
+    expect(optEntry!.details.supplierId).toBe('sup-1');
+    expect(optEntry!.details.before).toEqual({ status: 'matched' });
+    expect(optEntry!.details.after).toEqual({ status: 'posted', postedEntryId: result.postedEntryId });
+
+    // The linked accrual reversal audit snapshots the original's transition.
+    const reversals = audits.filter((a) => a.action === 'JOURNAL_ENTRY_REVERSED');
+    expect(reversals).toHaveLength(1);
+    expect(reversals[0]!.details.originalEntryNumber).toBe('JE-9000');
+    expect(reversals[0]!.details.before).toEqual({ status: 'posted' });
+    expect(reversals[0]!.details.after).toEqual({
+      status: 'reversed',
+      reversedByEntryId: mockStore.data[COLLECTIONS.JOURNAL_ENTRIES]!['accrued-1']!.reversedByEntryId,
+    });
+  });
 });

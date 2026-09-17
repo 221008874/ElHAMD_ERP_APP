@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
-import { useRequisitionList, useCreateRequisition, useSubmitRequisition, useApproveRequisition, useRejectRequisition, useCancelRequisition, useCreatePurchaseOrderFromRequisition } from '../hooks/useProcurement';
+import { useRequisitionList, usePurchaseOrderList, useCreateRequisition, useSubmitRequisition, useApproveRequisition, useRejectRequisition, useCancelRequisition, useCreatePurchaseOrderFromRequisition } from '../hooks/useProcurement';
 import { useSupplierList } from '../../../hooks/useSuppliers';
 import { useProductList } from '../../../hooks/useProducts';
 import { PageTemplate } from '../../../components/page/PageTemplate';
@@ -39,6 +39,17 @@ export default function RequisitionsPage() {
   const { data: listData, isLoading, error, refetch } = useRequisitionList({ cursor, pageSize: 20, status: statusFilter || undefined, search: search || undefined });
   const { data: productsData } = useProductList({ pageSize: 500 });
   const { data: suppliersData } = useSupplierList({ pageSize: 200 });
+  // DISPLAY ONLY: POs grouped by requisitionId (read-only trace PR → PO).
+  const { data: poData } = usePurchaseOrderList({ pageSize: 200 });
+
+  const poByRequisition = useMemo(() => {
+    const m = new Map<string, { poNumber: string; status: string }>();
+    for (const po of poData?.data ?? []) {
+      if (!po.requisitionId || m.has(po.requisitionId)) continue;
+      m.set(po.requisitionId, { poNumber: po.poNumber, status: po.status });
+    }
+    return m;
+  }, [poData?.data]);
 
   const createMutation = useCreateRequisition();
   const submitMutation = useSubmitRequisition();
@@ -187,6 +198,23 @@ export default function RequisitionsPage() {
     columnHelper.accessor('status', {
       header: 'الحالة',
       cell: (info) => <StatusBadge status={info.getValue()} />,
+    }),
+    columnHelper.display({
+      id: 'resultPO',
+      header: 'أمر الشراء الناتج',
+      cell: (info) => {
+        const po = poByRequisition.get(info.row.original.id);
+        if (!po) return <span className="text-xs text-muted-foreground">—</span>;
+        return (
+          <Link
+            to="/procurement/purchase-orders"
+            className="text-primary hover:underline text-xs"
+            title={`أمر الشراء ${po.poNumber}`}
+          >
+            {po.poNumber} · <StatusBadge status={po.status} />
+          </Link>
+        );
+      },
     }),
     columnHelper.accessor('createdAt', {
       header: 'أنشئ في',

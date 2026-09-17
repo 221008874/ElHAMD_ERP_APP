@@ -5,11 +5,13 @@ import {
   useProductionOrderList, useCreateProductionOrder,
   useApproveProductionOrder, useStartProduction,
   useCompleteProduction, useCancelProductionOrder,
-  useActiveBoms,
+  useActiveBoms, useRoutingList,
 } from '../hooks/useProduction';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { useProductList } from '../../../hooks/useProducts';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
+import { useCostCenterList } from '../../../hooks/useCostCenters';
+import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { productOption, bomOption, warehouseOption } from '../../../lib/selectLabels';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { DataTable } from '../../../components/data-table/DataTable';
@@ -52,8 +54,15 @@ export default function ProductionOrdersPage() {
   const { data: productsData } = useProductList({ pageSize: 200 });
   const { data: activeBoms } = useActiveBoms();
   const { data: warehousesData } = useWarehouseList({ pageSize: 200 });
+  const { data: costCentersData } = useCostCenterList({ pageSize: 200 });
+  const { data: routingsData } = useRoutingList({ limit: 200 });
+  const fmtCurrency = useFormatCurrency();
 
   const productNameById = new Map((productsData?.data ?? []).map((p) => [p.id, p.name] as const));
+  const unitByProductId = new Map((productsData?.data ?? []).map((p) => [p.id, p.unit] as const));
+  const bomById = new Map((activeBoms ?? []).map((b) => [b.id, b] as const));
+  const routingNameById = new Map((routingsData?.data ?? []).map((r) => [r.id, r.name] as const));
+  const costCenterNameById = new Map((costCentersData?.data ?? []).map((c) => [c.id, c.name] as const));
   const productOptions = (productsData?.data ?? []).map((p) => productOption(p));
 
   const bomOptions = (activeBoms ?? []).map((b) => bomOption({ id: b.id, name: b.name, version: b.version }, productNameById.get(b.productId)));
@@ -154,8 +163,18 @@ export default function ProductionOrdersPage() {
   const startOrder = startId ? orders.find((o) => o.id === startId) ?? null : null;
   const completeOrder = completeId ? orders.find((o) => o.id === completeId) ?? null : null;
   const cancelOrder = cancelId ? orders.find((o) => o.id === cancelId) ?? null : null;
-  const orderSummary = (o: (typeof orders)[number] | null) =>
-    o ? `الأمر ${o.orderNumber} — المنتج ${productNameById.get(o.productId) ?? 'غير معروف'} — الكمية ${o.quantity}` : '';
+  const qtyWithUnit = (qty: number, productId: string) => {
+    const unit = unitByProductId.get(productId);
+    return unit ? `${qty} ${unit}` : `${qty}`;
+  };
+  const bomLabel = (o: (typeof orders)[number]) => {
+    const b = bomById.get(o.bomId);
+    return b ? `${b.name} (إصدار ${b.version})` : '—';
+  };
+  const routingLabel = (o: (typeof orders)[number]) =>
+    o.routingId ? (routingNameById.get(o.routingId) ?? '—') : '—';
+  const dateStr = (t: { toDate?: () => Date } | undefined) =>
+    t?.toDate ? t.toDate().toLocaleDateString('ar-EG') : '—';
 
   const columns = [
     columnHelper.accessor('orderNumber', { header: 'رقم الأمر', enableSorting: true }),
@@ -167,14 +186,20 @@ export default function ProductionOrdersPage() {
         return name ? <span title={pid}>{name}</span> : <span title={pid}>غير معروف</span>;
       },
     }),
-    columnHelper.accessor('quantity', { header: 'الكمية' }),
-    columnHelper.accessor('producedQuantity', { header: 'المنتج' }),
+    columnHelper.accessor('quantity', {
+      header: 'الكمية المخططة',
+      cell: (info) => qtyWithUnit(info.getValue(), info.row.original.productId),
+    }),
+    columnHelper.accessor('producedQuantity', {
+      header: 'الكمية المنتجة',
+      cell: (info) => qtyWithUnit(info.getValue(), info.row.original.productId),
+    }),
     columnHelper.display({
       id: 'remaining',
       header: 'المتبقي',
       cell: (info) => {
         const row = info.row.original;
-        return Math.max(0, row.quantity - row.producedQuantity);
+        return qtyWithUnit(Math.max(0, row.quantity - row.producedQuantity), row.productId);
       },
     }),
     columnHelper.display({
@@ -195,7 +220,7 @@ export default function ProductionOrdersPage() {
       header: 'تكلفة الوحدة',
       cell: (info) => {
         const val = info.getValue();
-        return val != null && val > 0 ? val.toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-';
+        return val != null && val > 0 ? fmtCurrency(val) : '-';
       },
     }),
     columnHelper.accessor('productionVariance', {
@@ -206,10 +231,52 @@ export default function ProductionOrdersPage() {
         const isFavorable = val < 0;
         return (
           <span className={`font-mono text-xs font-medium ${isFavorable ? 'text-green-700 dark:text-green-400' : 'text-red-600'}`}>
-            {isFavorable ? '-' : '+'}{Math.abs(val).toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            {isFavorable ? '-' : '+'}{fmtCurrency(Math.abs(val))}
           </span>
         );
       },
+    }),
+    columnHelper.accessor('bomId', {
+      header: 'قائمة المواد',
+      cell: (info) => {
+        const b = bomById.get(info.getValue());
+        return b ? <span title={info.getValue()}>{b.name} (إصدار {b.version})</span> : <span title={info.getValue()}>—</span>;
+      },
+    }),
+    columnHelper.display({
+      id: 'routing',
+      header: 'المسار',
+      cell: (info) => {
+        const row = info.row.original;
+        if (!row.routingId) return '—';
+        const name = routingNameById.get(row.routingId);
+        return name ? <span title={row.routingId}>{name}</span> : <span title={row.routingId}>—</span>;
+      },
+    }),
+    columnHelper.accessor('costCenterId', {
+      header: 'مركز التكلفة',
+      cell: (info) => {
+        const id = info.getValue();
+        if (!id) return '—';
+        return <span title={id}>{costCenterNameById.get(id) ?? '—'}</span>;
+      },
+    }),
+    columnHelper.accessor('assignedTo', {
+      header: 'المسؤول',
+      cell: (info) => info.getValue() ?? '—',
+    }),
+    columnHelper.display({
+      id: 'scrapped',
+      header: 'الهالك',
+      cell: (info) => info.row.original.scrappedQuantity ?? 0,
+    }),
+    columnHelper.accessor('startDate', {
+      header: 'تاريخ البدء',
+      cell: (info) => dateStr(info.getValue()),
+    }),
+    columnHelper.accessor('endDate', {
+      header: 'تاريخ الانتهاء',
+      cell: (info) => dateStr(info.getValue()),
     }),
     columnHelper.accessor('createdAt', {
       header: 'أنشئ في',
@@ -327,6 +394,7 @@ export default function ProductionOrdersPage() {
           isLoading={isMutationLoading}
           productOptions={productOptions}
           bomOptions={bomOptions}
+          boms={activeBoms ?? []}
         />
       </FormDialog>
 
@@ -334,7 +402,7 @@ export default function ProductionOrdersPage() {
         open={!!approveId}
         onOpenChange={() => setApproveId(null)}
         title="موافقة على أمر الإنتاج"
-        description={approveOrder ? `الموافقة على ${orderSummary(approveOrder)}؟ سيبدأ الأمر بعد الموافقة.` : 'هل أنت متأكد من الموافقة على أمر الإنتاج هذا?'}
+        description={approveOrder ? `الموافقة على الأمر ${approveOrder.orderNumber} — المنتج ${productNameById.get(approveOrder.productId) ?? 'غير معروف'} — الكمية ${qtyWithUnit(approveOrder.quantity, approveOrder.productId)}؟ قائمة المواد: ${bomLabel(approveOrder)}. المسار: ${routingLabel(approveOrder)}. التواريخ: ${dateStr(approveOrder.startDate)} ← ${dateStr(approveOrder.endDate)}.${approveOrder.expectedProductionCost != null ? ` التكلفة المتوقعة: ${fmtCurrency(approveOrder.expectedProductionCost)}.` : ''} بعد الموافقة ستصبح الحالة «موافق عليه» ولن يبدأ التنفيذ إلا بزر «بدء» منفصل.` : 'هل أنت متأكد من الموافقة على أمر الإنتاج هذا?'}
         onConfirm={handleApprove}
       />
 
@@ -342,7 +410,7 @@ export default function ProductionOrdersPage() {
         open={!!startId}
         onOpenChange={() => setStartId(null)}
         title="بدء الإنتاج"
-        description={startOrder ? `بدء تنفيذ ${orderSummary(startOrder)}؟` : 'هل أنت متأكد من بدء أمر الإنتاج هذا?'}
+        description={startOrder ? `بدء تنفيذ الأمر ${startOrder.orderNumber} — المنتج ${productNameById.get(startOrder.productId) ?? 'غير معروف'} — الكمية ${qtyWithUnit(startOrder.quantity, startOrder.productId)}؟ قائمة المواد: ${bomLabel(startOrder)}. المسار: ${routingLabel(startOrder)}. ستتغير الحالة إلى «قيد التنفيذ» وتبدأ مراحل الإنتاج.` : 'هل أنت متأكد من بدء أمر الإنتاج هذا?'}
         onConfirm={handleStart}
       />
 
@@ -350,7 +418,7 @@ export default function ProductionOrdersPage() {
         open={!!completeId}
         onOpenChange={() => setCompleteId(null)}
         title="إكمال الإنتاج"
-        description={completeOrder ? `إكمال ${orderSummary(completeOrder)}؟ المخطط ${completeOrder.quantity} — المنتج حتى الآن ${completeOrder.producedQuantity} — المتبقي ${Math.max(0, completeOrder.quantity - completeOrder.producedQuantity)}.` : 'أدخل الكمية الفعلية المنتجة واختر المستودع لاستلام المنتجات النهائية.'}
+        description={completeOrder ? `إكمال الأمر ${completeOrder.orderNumber} — المنتج ${productNameById.get(completeOrder.productId) ?? 'غير معروف'}؟ المخطط ${qtyWithUnit(completeOrder.quantity, completeOrder.productId)} — المنتج حتى الآن ${qtyWithUnit(completeOrder.producedQuantity, completeOrder.productId)} — المتبقي ${qtyWithUnit(Math.max(0, completeOrder.quantity - completeOrder.producedQuantity), completeOrder.productId)}. قائمة المواد المستخدمة: ${bomLabel(completeOrder)}. عند الإكمال ستُحتسب التكاليف الفعلية وتُرحّل قيود المخزون والتكلفة.` : 'أدخل الكمية الفعلية المنتجة واختر المستودع لاستلام المنتجات النهائية.'}
         onConfirm={handleComplete}
       >
         <div className="mb-4 space-y-3">
@@ -378,7 +446,7 @@ export default function ProductionOrdersPage() {
         open={!!cancelId}
         onOpenChange={() => setCancelId(null)}
         title="إلغاء أمر الإنتاج"
-        description={cancelOrder ? `إلغاء ${orderSummary(cancelOrder)}؟ سيتم إيقاف الأمر ولن يمكن تنفيذه بعد الإلغاء.` : 'هل أنت متأكد من إلغاء أمر الإنتاج هذا?'}
+        description={cancelOrder ? `إلغاء الأمر ${cancelOrder.orderNumber} — المنتج ${productNameById.get(cancelOrder.productId) ?? 'غير معروف'}؟ المنتج حتى الآن ${qtyWithUnit(cancelOrder.producedQuantity, cancelOrder.productId)}. سيتم إيقاف الأمر نهائيًا ولن يمكن تنفيذه بعد الإلغاء، وستُعالج المواد المنصرفة والتكاليف الجارية (WIP) محاسبيًا وفق الإعدادات.` : 'هل أنت متأكد من إلغاء أمر الإنتاج هذا?'}
         onConfirm={handleCancel}
         variant="destructive"
       />

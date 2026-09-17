@@ -17,6 +17,8 @@ import type {
   SupplierInvoiceStatus,
   SupplierInvoiceListParams,
   ApAgingBucket,
+  ApAgingBucketKey,
+  ApAgingDetailRow,
   ThreeWayMatchResult,
   MatchResult,
 } from '../types/firebase/supplier_invoices';
@@ -343,6 +345,9 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
           overallStatus: result.overallStatus,
           totalPriceVariance: result.totalPriceVariance,
           totalQtyVariance: result.totalQtyVariance,
+          // G10: changed-field snapshots for the drawer diff (additive only).
+          before: { status: fresh.status, matchStatus: fresh.matchStatus },
+          after: { status: nextStatus, matchStatus: result.overallStatus },
         });
 
         return result;
@@ -504,19 +509,31 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
           updatedAt: serverTimestamp(),
         });
 
+        // G10: before = status read in-transaction above; after = values
+        // written (additive only — existing keys untouched).
+        const prevStatus = (fresh as { status: SupplierInvoiceStatus }).status;
         ctx.addAuditEntry('INVOICE_POSTED', COLLECTIONS.SUPPLIER_INVOICES, id, {
           invoiceNumber: invoice.invoiceNumber,
           postedEntryId: jeRef.id,
           reversedAccruals: reversals.length,
+          before: { status: prevStatus },
+          after: { status: 'posted' as SupplierInvoiceStatus, postedEntryId: jeRef.id },
         });
 
-        return { ...invoice, id, status: 'posted' as SupplierInvoiceStatus, postedEntryId: jeRef.id };
+        return { ...invoice, id, status: 'posted' as SupplierInvoiceStatus, postedEntryId: jeRef.id, prevStatus };
       },
       audit: {
         action: 'INVOICE_POSTED',
         resource: COLLECTIONS.SUPPLIER_INVOICES,
         resourceId: id,
-        metadata: { invoiceNumber: invoice.invoiceNumber, supplierId: invoice.supplierId },
+        // G10: same before/after on the duplicate options-audit doc so each
+        // record is self-describing (additive only).
+        metadata: (r) => ({
+          invoiceNumber: invoice.invoiceNumber,
+          supplierId: invoice.supplierId,
+          before: { status: r.prevStatus },
+          after: { status: 'posted' as SupplierInvoiceStatus, postedEntryId: r.postedEntryId },
+        }),
       },
     });
 
@@ -631,6 +648,50 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
     }
 
     return Array.from(supplierBalances.values()).sort((a, b) => b.total - a.total);
+  }
+
+  /**
+   * AP Aging invoice-level detail (G05): every posted/partially_paid
+   * supplier invoice with an outstanding balance, ordered by due date,
+   * each tagged with the exact bucket `getApAging` aggregates it into
+   * (same status filter, same balance skip, same due-date banding) — so
+   * per-supplier and grand-total sums reconcile to the bucket totals by
+   * construction. Read-only mirror of `getArAgingDetail`; aggregation
+   * logic untouched.
+   */
+  async getApAgingDetail(asOfDate: Date = new Date()): Promise<ApAgingDetailRow[]> {
+    const allInvoices = await this.query({
+      constraints: [where('status', 'in', ['posted', 'partially_paid'])],
+      orderByField: 'dueDate',
+      orderDirection: 'asc',
+    });
+
+    const rows: ApAgingDetailRow[] = [];
+    for (const invoice of allInvoices) {
+      if (invoice.balance <= 0.005) continue;
+
+      const dueDate = invoice.dueDate.toDate();
+      const daysOverdue = Math.ceil((asOfDate.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));
+      const bucket: ApAgingBucketKey =
+        daysOverdue <= 0 ? 'current'
+        : daysOverdue <= 30 ? 'days1_30'
+        : daysOverdue <= 60 ? 'days31_60'
+        : daysOverdue <= 90 ? 'days61_90'
+        : 'days90_plus';
+
+      rows.push({
+        invoiceId: invoice.id,
+        invoiceNumber: invoice.invoiceNumber,
+        supplierId: invoice.supplierId,
+        supplierName: invoice.supplierName,
+        dueDate,
+        daysOverdue,
+        balance: invoice.balance,
+        currency: invoice.currency,
+        bucket,
+      });
+    }
+    return rows;
   }
 }
 

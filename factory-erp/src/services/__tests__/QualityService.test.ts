@@ -536,6 +536,48 @@ describe('QualityService', () => {
       expect(updated!.rootCause).toBe('Tool wear exceeded limits');
       expect(updated!.rootCauseCategory).toBe('process');
     });
+
+    it('should persist optional assignee + targetDate (G04)', async () => {
+      const ncr = await service.createNcr({
+        productId: 'prod-1',
+        productName: 'Widget',
+        productCode: 'WDG-001',
+        severity: 'major',
+        source: 'incoming_inspection',
+        description: 'Dimension out of tolerance',
+        affectedQuantity: 50,
+      } as any);
+
+      const targetDate = new Date('2026-08-01T00:00:00Z');
+      await service.investigateNcr(ncr.id, 'Tool wear exceeded limits', 'process', {
+        assignee: 'Ahmed Hassan',
+        targetDate,
+      });
+
+      const updated = await service.getNcrById(ncr.id);
+      expect(updated!.status).toBe('investigating');
+      expect(updated!.assignee).toBe('Ahmed Hassan');
+      expect(updated!.targetDate).toEqual(targetDate);
+    });
+
+    it('should leave assignee/targetDate absent when old 3-arg call is used (G04)', async () => {
+      const ncr = await service.createNcr({
+        productId: 'prod-1',
+        productName: 'Widget',
+        productCode: 'WDG-001',
+        severity: 'major',
+        source: 'incoming_inspection',
+        description: 'Dimension out of tolerance',
+        affectedQuantity: 50,
+      } as any);
+
+      await service.investigateNcr(ncr.id, 'Tool wear exceeded limits', 'process');
+
+      const updated = await service.getNcrById(ncr.id);
+      expect(updated!.status).toBe('investigating');
+      expect('assignee' in updated!).toBe(false);
+      expect('targetDate' in updated!).toBe(false);
+    });
   });
 
   describe('dispositionNcr', () => {

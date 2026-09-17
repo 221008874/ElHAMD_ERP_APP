@@ -4,7 +4,9 @@ import { useInspectionList, useCreateInspection, useStartInspection, useComplete
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { FormDialog } from '../../../components/feedback/FormDialog';
+import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { useAuthStore } from '../../../stores/authStore';
@@ -65,6 +67,9 @@ export default function InspectionsPage() {
     checkExpected: '',
   });
   const [formError, setFormError] = useState('');
+  const [completeTarget, setCompleteTarget] = useState<{ inspection: QualityInspection; result: InspectionResult } | null>(null);
+  const [completeNotes, setCompleteNotes] = useState('');
+  const [cancelTarget, setCancelTarget] = useState<QualityInspection | null>(null);
 
   const { data: productList } = useProductList({ pageSize: 500 });
   const { data: userList } = useUserList({ pageSize: 500 });
@@ -110,6 +115,38 @@ export default function InspectionsPage() {
     setForm((f) => ({ ...f, productId, productCode: p?.code ?? '', productName: p?.name ?? '' }));
   };
 
+  // Display-only lookup: document id -> human reference label, from already-loaded lists.
+  const referenceDisplayById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const l of lotList?.data ?? []) m.set(l.id, l.lotNumber);
+    for (const s of serialList?.data ?? []) m.set(s.id, s.serialNumber);
+    for (const o of orderList?.data ?? []) m.set(o.id, o.orderNumber);
+    for (const g of grList?.data ?? []) m.set(g.id, g.grNumber);
+    return m;
+  }, [lotList, serialList, orderList, grList]);
+
+  const referenceTypeLabel = (t: QualityInspection['referenceType']) =>
+    referenceTypeOptions.find((r) => r.value === t)?.label ?? t;
+
+  // Display-only warning data: the reference's product(s) vs the chosen product.
+  // Compares already-loaded option data only; the form stays submittable.
+  const referenceProductIds = useMemo(() => {
+    if (!form.referenceId) return [] as string[];
+    switch (form.referenceType) {
+      case 'stock_lot':
+        return [(lotList?.data ?? []).find((l) => l.id === form.referenceId)?.productId ?? ''].filter(Boolean);
+      case 'serial_number':
+        return [(serialList?.data ?? []).find((s) => s.id === form.referenceId)?.productId ?? ''].filter(Boolean);
+      case 'production_order':
+        return [(orderList?.data ?? []).find((o) => o.id === form.referenceId)?.productId ?? ''].filter(Boolean);
+      case 'purchase_receipt':
+        return [...new Set((grList?.data ?? []).find((g) => g.id === form.referenceId)?.items?.map((i) => i.productId) ?? [])];
+      default:
+        return [] as string[];
+    }
+  }, [form.referenceType, form.referenceId, lotList, serialList, orderList, grList]);
+  const productMismatch = !!form.productId && referenceProductIds.length > 0 && !referenceProductIds.includes(form.productId);
+
   const { data: inspections, isLoading } = useInspectionList({
     status: statusFilter || undefined,
     inspectionType: typeFilter || undefined,
@@ -150,7 +187,9 @@ export default function InspectionsPage() {
     }
   };
 
-  const handleComplete = async (inspection: QualityInspection, result: InspectionResult) => {
+  const handleConfirmComplete = async () => {
+    if (!completeTarget) return;
+    const { inspection, result } = completeTarget;
     const passedQty = result === 'pass' ? inspection.inspectedQuantity : 0;
     const failedQty = result === 'fail' ? inspection.inspectedQuantity : 0;
     const holdQty = result === 'conditional' ? inspection.inspectedQuantity : 0;
@@ -162,7 +201,10 @@ export default function InspectionsPage() {
         passedQuantity: passedQty,
         failedQuantity: failedQty,
         holdQuantity: holdQty,
+        notes: completeNotes.trim() || undefined,
       });
+      setCompleteTarget(null);
+      setCompleteNotes('');
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إتمام الفحص.' });
     }
@@ -210,8 +252,11 @@ export default function InspectionsPage() {
                 <tr className="border-b">
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم الفحص</th>
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">النوع</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">المنتج</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الفاحص</th>
+                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">المنتج</th>
+                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">الدفعة / التسلسلي</th>
+                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">المرجع</th>
+                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">المعايير</th>
+                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">الفاحص</th>
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">المجدول</th>
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
                   <th className="px-4 py-2 text-start font-medium text-muted-foreground">النتيجة</th>
@@ -230,6 +275,39 @@ export default function InspectionsPage() {
                       ) : (
                         insp.productName
                       )}
+                      {insp.productCode && (
+                        <span className="block text-xs text-muted-foreground">{insp.productCode}</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2 text-xs">
+                      {insp.lotNumber || insp.serialNumber ? (
+                        <>
+                          {insp.lotNumber && <span className="block">دفعة: {insp.lotNumber}</span>}
+                          {insp.serialNumber && <span className="block">تسلسلي: {insp.serialNumber}</span>}
+                        </>
+                      ) : (
+                        <span className="text-muted-foreground">-</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2 text-xs">
+                      {insp.referenceType === 'production_order' && insp.referenceId ? (
+                        <Link to={`/production/orders/${insp.referenceId}`} className="text-primary hover:underline">
+                          {referenceTypeLabel(insp.referenceType)}: {referenceDisplayById.get(insp.referenceId) ?? 'عرض'}
+                        </Link>
+                      ) : insp.referenceId ? (
+                        <span>{referenceTypeLabel(insp.referenceType)}: {referenceDisplayById.get(insp.referenceId) ?? '—'}</span>
+                      ) : (
+                        <span className="text-muted-foreground">{referenceTypeLabel(insp.referenceType)}</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2 text-xs">
+                      {insp.checks.length > 0 ? (
+                        <span title={insp.checks.map((c) => `${c.parameter}: ${c.expectedValue}`).join('\n')}>
+                          {insp.checks.length} {insp.checks.length === 1 ? 'معيار' : 'معايير'} · {insp.checks[0]?.parameter ?? ''}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">-</span>
+                      )}
                     </td>
                     <td className="px-4 py-2">{insp.inspectorName}</td>
                     <td className="px-4 py-2">
@@ -239,7 +317,17 @@ export default function InspectionsPage() {
                     <td className="px-4 py-2">
                       {insp.result ? <StatusBadge status={insp.result} /> : '-'}
                     </td>
-                    <td className="px-4 py-2">{insp.inspectedQuantity}</td>
+                    <td className="px-4 py-2">
+                      <span className="font-medium">{insp.inspectedQuantity}</span>
+                      {insp.status === 'completed' && (
+                        <span className="block text-xs text-muted-foreground">
+                          ناجح {insp.passedQuantity} · راسب {insp.failedQuantity} · معلق {insp.holdQuantity}
+                          {insp.inspectedQuantity > 0 && (
+                            <> · عيوب {((insp.failedQuantity / insp.inspectedQuantity) * 100).toFixed(1)}%</>
+                          )}
+                        </span>
+                      )}
+                    </td>
                     <td className="px-4 py-2">
                       {canWrite && (
                         <div className="flex gap-2">
@@ -255,14 +343,14 @@ export default function InspectionsPage() {
                           {insp.status === 'in_progress' && (
                             <>
                               <button
-                                onClick={() => handleComplete(insp, 'pass')}
+                                onClick={() => { setCompleteTarget({ inspection: insp, result: 'pass' }); setCompleteNotes(''); }}
                                 disabled={completeMutation.isPending}
                                 className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
                               >
                                 ناجح
                               </button>
                               <button
-                                onClick={() => handleComplete(insp, 'fail')}
+                                onClick={() => { setCompleteTarget({ inspection: insp, result: 'fail' }); setCompleteNotes(''); }}
                                 disabled={completeMutation.isPending}
                                 className="text-xs text-red-600 hover:underline disabled:opacity-50"
                               >
@@ -272,7 +360,7 @@ export default function InspectionsPage() {
                           )}
                           {(insp.status === 'scheduled' || insp.status === 'in_progress') && (
                             <button
-                              onClick={() => cancelMutation.mutate(insp.id)}
+                              onClick={() => setCancelTarget(insp)}
                               disabled={cancelMutation.isPending}
                               className="text-xs text-muted-foreground hover:underline disabled:opacity-50"
                             >
@@ -336,6 +424,11 @@ export default function InspectionsPage() {
           options={productOptions}
           required
         />
+        {productMismatch && (
+          <p className="text-xs text-amber-600 dark:text-amber-400">
+            تنبيه: المنتج المختار يختلف عن منتج المرجع المختار. يمكن المتابعة، لكن تحقق قبل الإنشاء.
+          </p>
+        )}
         <TextField
           label="رقم الدفعة"
           value={form.lotNumber}
@@ -381,6 +474,38 @@ export default function InspectionsPage() {
           placeholder="مثال: 10 مم ± 0.5، أحمر، 7.0"
         />
       </FormDialog>
+
+      {/* Complete confirm: names the target + whole-qty consequence; notes optional (service accepts notes) */}
+      <ConfirmDialog
+        open={!!completeTarget}
+        onOpenChange={(open) => { if (!open) { setCompleteTarget(null); setCompleteNotes(''); } }}
+        title={completeTarget?.result === 'fail' ? 'تأكيد رسوب الفحص' : 'تأكيد نجاح الفحص'}
+        description={completeTarget ? (
+          completeTarget.result === 'fail'
+            ? `سيتم ترسيب الفحص ${completeTarget.inspection.inspectionNumber} للمنتج ${completeTarget.inspection.productName} — كامل الكمية (${completeTarget.inspection.inspectedQuantity}) ستحتسب راسبة، وسيُنشأ تقرير عدم مطابقة تلقائياً.`
+            : `سيتم تنجيح الفحص ${completeTarget.inspection.inspectionNumber} للمنتج ${completeTarget.inspection.productName} — كامل الكمية (${completeTarget.inspection.inspectedQuantity}) ستحتسب ناجحة.`
+        ) : ''}
+        confirmLabel={completeTarget?.result === 'fail' ? 'تأكيد الرسوب' : 'تأكيد النجاح'}
+        variant={completeTarget?.result === 'fail' ? 'destructive' : 'default'}
+        onConfirm={handleConfirmComplete}
+        isLoading={completeMutation.isPending}
+      >
+        <div className="space-y-2 mt-2">
+          <TextAreaField label="ملاحظات (اختياري)" value={completeNotes} onChange={(e) => setCompleteNotes(e.target.value)} />
+        </div>
+      </ConfirmDialog>
+
+      {/* Cancel confirm: names the target; no reason input (cancel service takes id only) */}
+      <ConfirmDialog
+        open={!!cancelTarget}
+        onOpenChange={(open) => { if (!open) setCancelTarget(null); }}
+        title="إلغاء الفحص"
+        description={cancelTarget ? `سيتم إلغاء الفحص ${cancelTarget.inspectionNumber} للمنتج ${cancelTarget.productName} (الكمية ${cancelTarget.inspectedQuantity}). لن تُحتسب أي كمية ولن يمكن إتمامه بعد الإلغاء.` : ''}
+        confirmLabel="تأكيد الإلغاء"
+        variant="destructive"
+        onConfirm={() => { if (cancelTarget) cancelMutation.mutate(cancelTarget.id); setCancelTarget(null); }}
+        isLoading={cancelMutation.isPending}
+      />
     </EntityPageLayout>
   );
 }

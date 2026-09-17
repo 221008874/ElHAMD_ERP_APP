@@ -1,23 +1,29 @@
-import { useForm } from 'react-hook-form';
+import { useMemo } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { TextField, SelectField, TextAreaField } from '../../../components/forms';
 import { registerNumber } from '../../../lib/formNumber';
 import { productionOrderFormSchema, type ProductionOrderFormData } from '../../../schemas/productionOrderSchema';
 import { useUserList } from '../../../hooks/useUsers';
 import { useCostCenterList } from '../../../hooks/useCostCenters';
-import { costCenterOption } from '../../../lib/selectLabels';
+import { costCenterOption, type SelectOption } from '../../../lib/selectLabels';
+import { useRoutingsByProduct } from '../hooks/useProduction';
+import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
+import type { Bom } from '../../../types/firebase/boms';
 
 interface ProductionOrderFormProps {
   defaultValues?: Partial<ProductionOrderFormData>;
   onSave: (data: ProductionOrderFormData) => void;
   isLoading?: boolean;
-  productOptions: { value: string; label: string }[];
-  bomOptions: { value: string; label: string }[];
+  productOptions: SelectOption[];
+  bomOptions: SelectOption[];
+  /** Already-loaded active BOMs (display-only filtering + cost preview, no new queries). */
+  boms?: Pick<Bom, 'id' | 'productId' | 'name' | 'version' | 'totalCost' | 'items' | 'effectiveFrom' | 'effectiveTo'>[];
 }
 
-export function ProductionOrderForm({ defaultValues, onSave, isLoading, productOptions, bomOptions }: ProductionOrderFormProps) {
-  const { register, handleSubmit, formState: { errors } } = useForm<ProductionOrderFormData>({
+export function ProductionOrderForm({ defaultValues, onSave, isLoading, productOptions, bomOptions, boms = [] }: ProductionOrderFormProps) {
+  const { register, handleSubmit, control, formState: { errors } } = useForm<ProductionOrderFormData>({
     resolver: zodResolver(productionOrderFormSchema),
     defaultValues: {
       productId: '',
@@ -35,6 +41,34 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
   const userOptions = [{ value: '', label: 'اختياري' }, ...((userList?.data ?? []).map((u) => ({ value: u.displayName, label: u.displayName })))]
   const { data: costCenters } = useCostCenterList({ pageSize: 200 });
   const costCenterOptions = (costCenters?.data ?? []).filter((c) => c.isActive).map((c) => costCenterOption(c));
+  const fmtCurrency = useFormatCurrency();
+
+  const watchedProductId = useWatch({ control, name: 'productId' });
+  const watchedBomId = useWatch({ control, name: 'bomId' });
+  const watchedQuantity = useWatch({ control, name: 'quantity' });
+  const { data: productRoutings } = useRoutingsByProduct(watchedProductId || null);
+  const activeRouting = (productRoutings ?? []).find((r) => r.status === 'active') ?? null;
+
+  const filteredBomOptions = useMemo(() => {
+    if (!watchedProductId) return bomOptions;
+    const allowed = new Set(boms.filter((b) => b.productId === watchedProductId).map((b) => b.id));
+    const mine = bomOptions.filter((o) => allowed.has(o.value));
+    return mine.length > 0 ? mine : bomOptions;
+  }, [watchedProductId, bomOptions, boms]);
+  const bomFiltered = useMemo(
+    () => watchedProductId && filteredBomOptions.length !== bomOptions.length,
+    [watchedProductId, filteredBomOptions.length, bomOptions.length],
+  );
+
+  const selectedBom = boms.find((b) => b.id === watchedBomId) ?? null;
+  const previewQty = Number(watchedQuantity) > 0 ? Number(watchedQuantity) : 0;
+  const bomWindow = selectedBom
+    ? (() => {
+        const from = selectedBom.effectiveFrom?.toDate().toLocaleDateString() ?? '—';
+        const to = selectedBom.effectiveTo?.toDate().toLocaleDateString() ?? '—';
+        return from === '—' && to === '—' ? 'دائم' : `${from} → ${to}`;
+      })()
+    : '';
 
   return (
     <form onSubmit={handleSubmit(onSave)} className="space-y-4">
@@ -54,11 +88,28 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
       />
       <SelectField
         label="قائمة المواد"
-        options={bomOptions}
+        options={filteredBomOptions}
         placeholder="اختر قائمة المواد"
         error={errors.bomId?.message}
         {...register('bomId')}
       />
+      {watchedProductId && !bomFiltered && bomOptions.length > 0 && (
+        <p className="text-xs text-muted-foreground">لا توجد قائمة مواد نشطة لهذا المنتج — تُعرض كل القوائم النشطة.</p>
+      )}
+      {selectedBom && previewQty > 0 && (
+        <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+          التكلفة التقديرية للمواد ({selectedBom.name} — إصدار {selectedBom.version}، {selectedBom.items.length} مكونات، النافذة: {bomWindow}):{' '}
+          <span className="font-mono font-medium text-foreground">{fmtCurrency(selectedBom.totalCost * previewQty)}</span>
+          {' '}— للوحدة: <span className="font-mono font-medium text-foreground">{fmtCurrency(selectedBom.totalCost)}</span>
+        </div>
+      )}
+      {watchedProductId && (
+        <p className="text-xs text-muted-foreground">
+          {activeRouting
+            ? `المسار: سيُختار «${activeRouting.name}» (الإصدار ${activeRouting.version}) تلقائيًا عند الحفظ.`
+            : 'المسار: لا يوجد مسار نشط لهذا المنتج — سيُنشأ الأمر بلا مراحل مسار.'}
+        </p>
+      )}
       <TextField
         label="الكمية"
         type="number"

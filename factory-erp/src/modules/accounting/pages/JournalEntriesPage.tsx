@@ -1,7 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useJournalEntries } from '../hooks/useJournalEntries';
+import { useAuthStore } from '../../../stores/authStore';
+import { useJournalEntries, usePostJournalEntry, useReverseJournalEntry } from '../hooks/useJournalEntries';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
+import { TextField } from '../../../components/forms/TextField';
+import { useToast } from '../../../components/feedback/toast/Toast';
 import { resolveSourceDocument, sourceDocumentTypeLabel } from '../../../lib/sourceDocumentResolver';
 import type { JournalLine, JournalSourceModule } from '../../../types/firebase/journal_entries';
 
@@ -36,9 +40,19 @@ function formatMoney(amount: number): string {
 
 export default function JournalEntriesPage() {
   const navigate = useNavigate();
+  const { hasPermission } = useAuthStore();
+  const canPost = hasPermission('accounting:write') && hasPermission('accounting:post');
+  const { toast } = useToast();
   const [statusFilter, setStatusFilter] = useState<'draft' | 'posted' | 'reversed' | ''>('posted');
   const [sourceFilter, setSourceFilter] = useState<JournalSourceModule | ''>('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [reverseId, setReverseId] = useState<string | null>(null);
+  const [reverseDate, setReverseDate] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const postMutation = usePostJournalEntry();
+  const reverseMutation = useReverseJournalEntry();
 
   const { data: entries, isLoading, error } = useJournalEntries({
     status: statusFilter || undefined,
@@ -50,6 +64,28 @@ export default function JournalEntriesPage() {
     if (!sourceFilter) return entries;
     return entries.filter((e) => e.sourceModule === sourceFilter);
   }, [entries, sourceFilter]);
+
+  const handlePost = async (id: string) => {
+    try {
+      await postMutation.mutateAsync(id);
+      toast({ type: 'success', title: 'تم الترحيل', description: 'تم ترحيل القيد.' });
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل ترحيل القيد' });
+    }
+  };
+
+  const handleConfirmReverse = async () => {
+    if (!reverseId) return;
+    try {
+      await reverseMutation.mutateAsync({ id: reverseId, reversalDate: new Date(reverseDate) });
+      toast({ type: 'success', title: 'تم العكس', description: 'تم إنشاء القيد العكسي.' });
+      setReverseId(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل عكس القيد' });
+    }
+  };
+
+  const reverseEntry = reverseId ? filteredEntries.find((e) => e.id === reverseId) : undefined;
 
   return (
     <div className="space-y-6">
@@ -153,6 +189,31 @@ export default function JournalEntriesPage() {
 
               {expandedId === entry.id && (
                 <div className="border-t px-4 pb-4">
+                  {/* Post / reverse actions */}
+                  {canPost && (entry.status === 'draft' || entry.status === 'posted') && (
+                    <div className="flex items-center gap-2 pt-3">
+                      {entry.status === 'draft' && (
+                        <button
+                          onClick={(e) => { e.stopPropagation(); handlePost(entry.id); }}
+                          disabled={postMutation.isPending}
+                          className="inline-flex h-8 items-center justify-center rounded-md px-3 text-xs font-medium text-green-600 hover:bg-green-50 disabled:opacity-50"
+                        >
+                          ترحيل
+                        </button>
+                      )}
+                      {entry.status === 'posted' && (
+                        <button
+                          onClick={(e) => { e.stopPropagation(); setReverseId(entry.id); }}
+                          className="inline-flex h-8 items-center justify-center rounded-md px-3 text-xs font-medium text-orange-600 hover:bg-orange-50"
+                        >
+                          عكس
+                        </button>
+                      )}
+                      <span className="text-xs text-muted-foreground">
+                        {entry.status === 'draft' ? 'الترحيل يعتمد القيد نهائياً.' : 'العكس ينشئ قيداً عكسياً بنفس المبلغ.'}
+                      </span>
+                    </div>
+                  )}
                   {/* Source document link */}
                   {(() => {
                     const sourceLink = resolveSourceDocument(entry.sourceModule, entry.sourceDocumentType, entry.sourceDocumentId);
@@ -207,6 +268,21 @@ export default function JournalEntriesPage() {
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        open={!!reverseId}
+        onOpenChange={() => setReverseId(null)}
+        title="عكس القيد"
+        description={reverseEntry ? `سيتم عكس القيد ${reverseEntry.entryNumber} بمبلغ ${formatMoney(reverseEntry.totalDebit)} (${reverseEntry.description}). سيُنشأ قيد عكسي بنفس البنود والمبلغ ولا يمكن التراجع.` : 'سيُنشأ قيد عكسي بنفس البنود والمبلغ ولا يمكن التراجع.'}
+        confirmLabel="عكس"
+        variant="destructive"
+        onConfirm={handleConfirmReverse}
+        isLoading={reverseMutation.isPending}
+      >
+        <div className="space-y-2">
+          <TextField label="تاريخ العكس" type="date" value={reverseDate} onChange={(e) => setReverseDate(e.target.value)} />
+        </div>
+      </ConfirmDialog>
     </div>
   );
 }

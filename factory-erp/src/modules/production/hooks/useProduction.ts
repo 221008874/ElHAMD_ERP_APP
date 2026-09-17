@@ -39,6 +39,14 @@ export function useOrdersByStatus(status: string) {
   });
 }
 
+export function useOpenOrdersByBom(bomId: string | null) {
+  return useQuery({
+    queryKey: ['production', 'orders', 'openByBom', bomId],
+    queryFn: () => productionService.getOpenOrdersByBom(bomId!),
+    enabled: !!bomId,
+  });
+}
+
 export function useCreateBom() {
   const queryClient = useQueryClient();
   return useMutation({

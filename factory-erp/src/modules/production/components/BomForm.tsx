@@ -1,6 +1,7 @@
 import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { TextField, SelectField, TextAreaField } from '../../../components/forms';
+import type { SelectOption } from '../../../lib/selectLabels';
 import { unitOptions } from '../../../components/forms/unitOptions';
 import { registerNumber } from '../../../lib/formNumber';
 import { bomFormSchema, type BomFormData } from '../../../schemas/bomSchema';
@@ -10,12 +11,14 @@ interface BomFormProps {
   defaultValues?: Partial<BomFormData>;
   onSave: (data: BomFormData) => void;
   isLoading?: boolean;
-  productOptions: { value: string; label: string }[];
+  productOptions: SelectOption[];
   products: Product[];
-  warehouseOptions?: { value: string; label: string }[];
+  warehouseOptions?: SelectOption[];
+  /** Active BOM version per parent productId (display-only duplicate warning). */
+  activeBomVersionByProduct?: Map<string, string>;
 }
 
-export function BomForm({ defaultValues, onSave, isLoading, productOptions, products, warehouseOptions = [] }: BomFormProps) {
+export function BomForm({ defaultValues, onSave, isLoading, productOptions, products, warehouseOptions = [], activeBomVersionByProduct }: BomFormProps) {
   const { register, handleSubmit, control, watch, setValue, formState: { errors } } = useForm<BomFormData>({
     resolver: zodResolver(bomFormSchema),
     defaultValues: {
@@ -33,6 +36,26 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
 
   const { fields, append, remove } = useFieldArray({ control, name: 'items' });
   const items = watch('items');
+  const chosenProductId = watch('productId');
+  const activeVersion = chosenProductId ? activeBomVersionByProduct?.get(chosenProductId) : undefined;
+
+  const lineTotal = (index: number) => {
+    const it = items?.[index];
+    return (Number(it?.quantity) || 0) * (Number(it?.unitCost) || 0);
+  };
+  const wasteAdjustedQty = (index: number) => {
+    const it = items?.[index];
+    const qty = Number(it?.quantity) || 0;
+    const waste = Number(it?.wastePercentage) || 0;
+    return qty * (1 + waste / 100);
+  };
+  const bomTotal = (items ?? []).reduce((s, _, i) => s + lineTotal(i), 0);
+
+  const handleRemoveItem = (index: number) => {
+    const it = items?.[index];
+    const label = it?.productName || it?.productCode || `البند ${index + 1}`;
+    if (window.confirm(`حذف "${label}" من القائمة؟ لا يمكن التراجع بعد الحفظ.`)) remove(index);
+  };
 
   const handleAddItem = () => {
     append({ productId: '', productCode: '', productName: '', quantity: 1, unit: 'قطعة', unitCost: 0 });
@@ -57,6 +80,11 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
         error={errors.productId?.message}
         {...register('productId')}
       />
+      {activeVersion && (
+        <p role="note" className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+          تنبيه: هذا المنتج لديه قائمة مواد نشطة (الإصدار {activeVersion}). راجع الحاجة قبل إنشاء نسخة جديدة.
+        </p>
+      )}
       <TextField
         label="اسم القائمة"
         error={errors.name?.message}
@@ -105,7 +133,8 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
           </button>
         </div>
         {fields.map((field, index) => (
-          <div key={field.id} className="flex items-end gap-2 rounded-md border p-3">
+          <div key={field.id}>
+          <div className="flex items-end gap-2 rounded-md border p-3">
             <div className="flex-1">
               <SelectField
                 label="منتج البند"
@@ -153,14 +182,24 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
             {fields.length > 1 && (
               <button
                 type="button"
-                onClick={() => remove(index)}
+                onClick={() => handleRemoveItem(index)}
                 className="mb-1 text-sm text-red-500 hover:underline"
               >
                 إزالة
               </button>
             )}
           </div>
+          <p className="pe-1 text-xs text-muted-foreground">
+            إجمالي السطر: {lineTotal(index).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            {' '}• الكمية مع الهالك: {wasteAdjustedQty(index).toLocaleString(undefined, { maximumFractionDigits: 3 })} {items?.[index]?.unit ?? ''}
+          </p>
+        </div>
         ))}
+        <div className="flex items-center justify-between rounded-md bg-muted/30 px-3 py-2 text-sm">
+          <span className="text-muted-foreground">إجمالي القائمة التقديري (مجموع الكمية × تكلفة الوحدة)</span>
+          <span className="font-mono font-medium">{bomTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+        </div>
+        <p className="text-xs text-muted-foreground">تحقق من توافر مخزون المكونات قبل الحفظ — لا يفحص النموذج الأرصدة تلقائيًا.</p>
         {errors.items?.message && (
           <p className="text-sm text-red-500">{errors.items.message}</p>
         )}

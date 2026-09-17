@@ -58,6 +58,21 @@ export default function CustomersPage() {
     staleTime: 30_000,
   });
 
+  // Display-only: the record pending deletion + its open exposure (same
+  // getCustomerExposure read already used for the details drawer).
+  const deleteCustomer = (listData?.data ?? []).find((c) => c.id === deleteId) ?? null;
+  const { data: deleteExposure } = useQuery({
+    queryKey: ['customerExposure', deleteId],
+    queryFn: () => customerInvoiceService.getCustomerExposure(deleteId!),
+    enabled: !!deleteId,
+    staleTime: 30_000,
+  });
+  const deleteDescription = deleteCustomer
+    ? deleteExposure && deleteExposure.total > 0
+      ? `سيتم حذف العميل "${deleteCustomer.name}" (${deleteCustomer.code}). عليه رصيد مفتوح ${fmtCurrency(deleteExposure.total)} (ذمم ${fmtCurrency(deleteExposure.arOpen)} + طلبات ${fmtCurrency(deleteExposure.ordersOpen)}) — سيبقى هذا الرصيد بلا طرف بعد الحذف. يمكن استعادته لاحقاً.`
+      : `سيتم حذف العميل "${deleteCustomer.name}" (${deleteCustomer.code}).${deleteExposure ? ' لا يوجد عليه رصيد مفتوح حالياً.' : ' جارٍ التحقق من الرصيد المفتوح…'} يمكن استعادته لاحقاً.`
+    : 'سيتم حذف هذا العميل. يمكن استعادته لاحقاً.';
+
   const createMutation = useCreateCustomer();
   const updateMutation = useUpdateCustomer();
   const deleteMutation = useDeleteCustomer();
@@ -271,7 +286,7 @@ export default function CustomersPage() {
       }
       confirmOpen={!!deleteId}
       confirmTitle="حذف العميل"
-      confirmDescription="سيتم حذف هذا العميل. يمكن استعادته لاحقاً."
+      confirmDescription={deleteDescription}
       confirmLabel="حذف"
       confirmVariant="destructive"
       onConfirm={handleDelete}

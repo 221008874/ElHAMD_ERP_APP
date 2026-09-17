@@ -174,6 +174,14 @@ export default function CategoriesPage() {
 
   const mutationLoading = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
 
+  // Display-only: name the record + usage consequence. Product-usage count is
+  // NOT loaded on this page (blocked: would need a products-by-categoryId
+  // query), so the dialog states that explicitly instead of implying a check.
+  const deleteCategory = (listData?.data ?? []).find((c) => c.id === deleteId) ?? null;
+  const deleteDescription = deleteCategory
+    ? `سيتم حذف الفئة "${deleteCategory.name}". قد تكون هذه الفئة مستخدمة في منتجات — تحقق من صفحة المنتجات قبل الحذف (عدد المنتجات المرتبطة غير معروض هنا). يمكن استعادتها لاحقاً.`
+    : 'سيتم حذف هذه الفئة. يمكن استعادتها لاحقاً.';
+
   return (
     <PageTemplate<Category>
       title="الفئات"
@@ -194,7 +202,7 @@ export default function CategoriesPage() {
       }
       confirmOpen={!!deleteId}
       confirmTitle="حذف الفئة"
-      confirmDescription="سيتم حذف هذه الفئة. يمكن استعادتها لاحقاً."
+      confirmDescription={deleteDescription}
       confirmLabel="حذف"
       confirmVariant="destructive"
       onConfirm={handleDelete}

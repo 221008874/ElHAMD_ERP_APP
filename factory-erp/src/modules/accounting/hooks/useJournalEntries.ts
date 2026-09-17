@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { journalService } from '../../../services/JournalService';
 import type { JournalSourceModule } from '../../../types/firebase/journal_entries';
 
@@ -33,5 +33,29 @@ export function useJournalEntry(id: string) {
     queryKey: ['journalEntry', id],
     queryFn: () => journalService.getById(id),
     enabled: !!id,
+  });
+}
+
+/** Thin UI wrappers over the existing JournalService actions (same payloads). */
+export function usePostJournalEntry() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => journalService.postEntry(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['journalEntries'] });
+      qc.invalidateQueries({ queryKey: ['journalEntry'] });
+    },
+  });
+}
+
+export function useReverseJournalEntry() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, reversalDate }: { id: string; reversalDate: Date }) =>
+      journalService.reverseEntry(id, reversalDate),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['journalEntries'] });
+      qc.invalidateQueries({ queryKey: ['journalEntry'] });
+    },
   });
 }

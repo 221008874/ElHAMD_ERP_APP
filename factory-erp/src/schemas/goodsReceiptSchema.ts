@@ -9,6 +9,12 @@ const receivedLineItemSchema = z.object({
   unitPrice: z.number({ message: 'الرجاء إدخال سعر وحدة صحيح' }).min(0, 'يجب أن تكون سعر الوحدة أكبر من أو يساوي صفر'),
   totalPrice: z.number({ message: 'الرجاء إدخال سعر إجمالي صحيح' }).min(0, 'يجب أن يكون السعر الإجمالي أكبر من أو يساوي صفر'),
   notes: z.string().optional(),
+  // Traceability (G01/G02): strings at the form boundary (the date input
+  // yields YYYY-MM-DD). The page converts expiryDate to Date before calling
+  // the service — same pattern as PurchaseOrdersPage expectedDelivery.
+  lotNumber: z.string().optional(),
+  serialNumber: z.string().optional(),
+  expiryDate: z.string().optional(),
 });
 
 export const goodsReceiptFormSchema = z.object({

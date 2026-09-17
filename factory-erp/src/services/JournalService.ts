@@ -221,12 +221,15 @@ export class JournalService extends BaseEntityService<JournalEntry> {
           periodId: period.id,
           updatedAt: Timestamp.now(),
         });
+
+        // G10: in-transaction before value for the drawer diff.
+        return { prevStatus: fresh.status };
       },
       audit: {
         action: 'JOURNAL_ENTRY_POSTED',
         resource: COLLECTIONS.JOURNAL_ENTRIES,
         resourceId: id,
-        metadata: {
+        metadata: (r) => ({
           entryNumber: existing.entryNumber,
           totalDebit: existing.totalDebit,
           periodId: period.id,
@@ -236,7 +239,9 @@ export class JournalService extends BaseEntityService<JournalEntry> {
             debit: a.debit,
             credit: a.credit,
           })),
-        },
+          before: { status: r.prevStatus },
+          after: { status: 'posted', periodId: period.id },
+        }),
       },
     });
 
@@ -417,6 +422,10 @@ export class JournalService extends BaseEntityService<JournalEntry> {
       ctx.addAuditEntry('JOURNAL_ENTRY_REVERSED', COLLECTIONS.JOURNAL_ENTRIES, ref.id, {
         originalEntryNumber: r.original.entryNumber,
         reversalEntryNumber: r.reversalNumber,
+        // G10: before = original status read in-transaction; after = values
+        // written to the original (additive only).
+        before: { status: r.original.status },
+        after: { status: 'reversed', reversedByEntryId: ref.id },
       });
 
       created.push({ id: ref.id, ...docData } as JournalEntry);

@@ -66,6 +66,10 @@ export interface Ncr extends Timestamps {
   rootCause?: string;
   /** Root cause category */
   rootCauseCategory?: 'process' | 'material' | 'equipment' | 'human' | 'design' | 'supplier' | 'other';
+  /** Investigation owner (display name, G04). Optional so old NCRs keep working. */
+  assignee?: string;
+  /** Investigation target/due date (G04). Optional so old NCRs keep working. */
+  targetDate?: Timestamp;
   /** Disposition decision */
   disposition?: 'use_as_is' | 'rework' | 'scrap' | 'return_to_supplier' | 'concession';
   /** Disposition notes */
@@ -109,6 +113,8 @@ export interface NcrUpdate {
   severity?: NcrSeverity;
   rootCause?: string;
   rootCauseCategory?: Ncr['rootCauseCategory'];
+  assignee?: string;
+  targetDate?: Date;
   disposition?: Ncr['disposition'];
   dispositionNotes?: string;
   dispositionBy?: string;

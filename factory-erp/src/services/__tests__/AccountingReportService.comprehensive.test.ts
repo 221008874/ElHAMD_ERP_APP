@@ -151,6 +151,36 @@ function seedEntry(lines: Line[], opts: { date?: string; status?: string; id?: s
   };
 }
 
+/** Seed a customer invoice (used by AR aging detail / reconcile tests). */
+function seedCustomerInvoice(acc: {
+  id: string;
+  customerId: string;
+  customerName: string;
+  dueDate: string;
+  total: number;
+  balance: number;
+  status: 'posted' | 'partially_paid' | 'paid' | 'cancelled' | 'draft';
+  invoiceDate?: string;
+  currency?: string;
+}) {
+  if (!mockStore.data[COLLECTIONS.CUSTOMER_INVOICES]) mockStore.data[COLLECTIONS.CUSTOMER_INVOICES] = {};
+  const invDate = new Date(acc.invoiceDate ?? acc.dueDate);
+  mockStore.data[COLLECTIONS.CUSTOMER_INVOICES][acc.id] = {
+    id: acc.id,
+    invoiceNumber: `CI-${acc.id}`,
+    customerId: acc.customerId,
+    customerName: acc.customerName,
+    invoiceDate: { toDate: () => invDate, valueOf: () => invDate.getTime() },
+    dueDate: { toDate: () => new Date(acc.dueDate), valueOf: () => new Date(acc.dueDate).getTime() },
+    currency: acc.currency ?? 'SAR',
+    subtotal: acc.total, taxTotal: 0, discountTotal: 0, total: acc.total,
+    paidAmount: Math.max(0, acc.total - acc.balance),
+    balance: acc.balance,
+    status: acc.status,
+    lines: [],
+    createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
+}
 /** Seed a supplier invoice (used by AP aging / ledger tests). */
 function seedSupplierInvoice(acc: {
   id: string;
@@ -209,6 +239,7 @@ const { accountingReportService } = await import('../AccountingReportService');
 const { accountingService } = await import('../AccountingService');
 const { journalService } = await import('../JournalService');
 const { customerInvoiceService } = await import('../CustomerInvoiceService');
+const { invoiceService } = await import('../InvoiceService');
 
 const D = (s: string) => new Date(s);
 
@@ -503,6 +534,157 @@ describe('AccountingReportService — comprehensive invariants', () => {
 
       const rows = await accountingReportService.getApAging(D('2026-12-31'));
       expect(rows).toHaveLength(0);
+    });
+  });
+
+  // ─────────────────────────────────────────────────────────
+  // 6b. AR Aging invoice detail (G05)
+  // ─────────────────────────────────────────────────────────
+  describe('AR Aging detail', () => {
+    beforeEach(() => {
+      // The AR Aging suite above leaves a getArAging spy behind (no
+      // restore there); detail tests need the real service methods.
+      (customerInvoiceService.getArAging as unknown as { mockRestore?: () => void }).mockRestore?.();
+    });
+
+    it('returns one row per unpaid invoice with bucket, days overdue and currency, ordered by due date', async () => {
+      // NOTE: the in-memory mock ignores orderBy, so seeds are already in
+      // due-date ascending order (production Firestore sorts via orderBy).
+      seedCustomerInvoice({ id: 'ci-3', customerId: 'c2', customerName: 'Beta', dueDate: '2025-01-01', total: 500, balance: 200, status: 'partially_paid' }); // 90+ -> days90_plus
+      seedCustomerInvoice({ id: 'ci-1', customerId: 'c1', customerName: 'Acme', dueDate: '2026-12-20', total: 150, balance: 150, status: 'posted' }); // 11d -> days1_30
+      seedCustomerInvoice({ id: 'ci-2', customerId: 'c1', customerName: 'Acme', dueDate: '2027-01-15', total: 300, balance: 300, status: 'posted' }); // future -> current
+
+      const rows = await accountingReportService.getArAgingDetail(D('2026-12-31'));
+      expect(rows).toHaveLength(3);
+      expect(rows.map((r) => r.invoiceId)).toEqual(['ci-3', 'ci-1', 'ci-2']);
+      expect(rows.map((r) => r.dueDate.getTime())).toEqual([...rows.map((r) => r.dueDate.getTime())].sort((a, b) => a - b));
+      expect(rows[0]).toMatchObject({ customerId: 'c2', customerName: 'Beta', bucket: 'days90_plus', currency: 'SAR', balance: 200 });
+      expect(rows[0]!.daysOverdue).toBeGreaterThan(90);
+      expect(rows[1]).toMatchObject({ customerId: 'c1', invoiceNumber: 'CI-ci-1', bucket: 'days1_30', daysOverdue: 11, balance: 150 });
+      expect(rows[2]).toMatchObject({ bucket: 'current', balance: 300 });
+      expect(rows[2]!.daysOverdue).toBeLessThanOrEqual(0);
+      expect(rows[2]!.dueDate).toBeInstanceOf(Date);
+    });
+
+    it('excludes paid, draft, cancelled and zero-balance invoices', async () => {
+      seedCustomerInvoice({ id: 'ci-paid', customerId: 'c1', customerName: 'Acme', dueDate: '2026-06-01', total: 100, balance: 0, status: 'paid' });
+      seedCustomerInvoice({ id: 'ci-draft', customerId: 'c1', customerName: 'Acme', dueDate: '2026-06-01', total: 50, balance: 50, status: 'draft' });
+      seedCustomerInvoice({ id: 'ci-cancel', customerId: 'c1', customerName: 'Acme', dueDate: '2026-06-01', total: 50, balance: 50, status: 'cancelled' });
+      seedCustomerInvoice({ id: 'ci-dust', customerId: 'c1', customerName: 'Acme', dueDate: '2026-06-01', total: 100, balance: 0.004, status: 'posted' });
+      seedCustomerInvoice({ id: 'ci-keep', customerId: 'c1', customerName: 'Acme', dueDate: '2026-06-01', total: 100, balance: 100, status: 'posted' });
+
+      const rows = await accountingReportService.getArAgingDetail(D('2026-12-31'));
+      expect(rows.map((r) => r.invoiceId)).toEqual(['ci-keep']);
+    });
+  });
+
+  // ─────────────────────────────────────────────────────────
+  // 6c. AP Aging invoice detail (G05)
+  // ─────────────────────────────────────────────────────────
+  describe('AP Aging detail', () => {
+    it('returns one row per unpaid invoice with bucket and ordering, mirroring AR', async () => {
+      seedSupplierInvoice({ id: 'si-3', supplierId: 's2', supplierName: 'Supplier B', dueDate: '2026-11-15', total: 100, balance: 40, status: 'partially_paid' }); // 46d -> days31_60
+      seedSupplierInvoice({ id: 'si-1', supplierId: 's1', supplierName: 'Supplier A', dueDate: '2026-12-20', total: 150, balance: 150, status: 'posted' }); // 11d -> days1_30
+      seedSupplierInvoice({ id: 'si-2', supplierId: 's1', supplierName: 'Supplier A', dueDate: '2027-01-15', total: 300, balance: 300, status: 'posted' }); // future -> current
+
+      const rows = await accountingReportService.getApAgingDetail(D('2026-12-31'));
+      expect(rows).toHaveLength(3);
+      expect(rows.map((r) => r.invoiceId)).toEqual(['si-3', 'si-1', 'si-2']);
+      expect(rows[0]).toMatchObject({ supplierId: 's2', supplierName: 'Supplier B', bucket: 'days31_60', daysOverdue: 46, balance: 40, currency: 'SAR' });
+      expect(rows[1]).toMatchObject({ supplierId: 's1', invoiceNumber: 'SI-si-1', bucket: 'days1_30', daysOverdue: 11 });
+      expect(rows[2]).toMatchObject({ bucket: 'current', balance: 300 });
+      expect(rows[2]!.dueDate).toBeInstanceOf(Date);
+    });
+
+    it('excludes paid, draft, cancelled and zero-balance supplier invoices', async () => {
+      seedSupplierInvoice({ id: 'si-paid', supplierId: 's1', supplierName: 'Supplier A', dueDate: '2026-06-01', total: 100, balance: 0, status: 'paid' });
+      seedSupplierInvoice({ id: 'si-draft', supplierId: 's1', supplierName: 'Supplier A', dueDate: '2026-06-01', total: 50, balance: 50, status: 'draft' });
+      seedSupplierInvoice({ id: 'si-cancel', supplierId: 's1', supplierName: 'Supplier A', dueDate: '2026-06-01', total: 50, balance: 50, status: 'cancelled' });
+      seedSupplierInvoice({ id: 'si-dust', supplierId: 's1', supplierName: 'Supplier A', dueDate: '2026-06-01', total: 100, balance: 0.004, status: 'posted' });
+      seedSupplierInvoice({ id: 'si-keep', supplierId: 's1', supplierName: 'Supplier A', dueDate: '2026-06-01', total: 100, balance: 100, status: 'posted' });
+
+      const rows = await accountingReportService.getApAgingDetail(D('2026-12-31'));
+      expect(rows.map((r) => r.invoiceId)).toEqual(['si-keep']);
+    });
+  });
+
+  // ─────────────────────────────────────────────────────────
+  // 6d. Aging detail reconciles to bucket totals (G05 acceptance)
+  // ─────────────────────────────────────────────────────────
+  describe('Aging detail reconciles to bucket totals', () => {
+    beforeEach(() => {
+      (customerInvoiceService.getArAging as unknown as { mockRestore?: () => void }).mockRestore?.();
+    });
+
+    it('AR: sum(detail rows) == bucket totals per customer per bucket and grand total', async () => {
+      seedCustomerInvoice({ id: 'ci-1', customerId: 'c1', customerName: 'Acme', dueDate: '2027-01-10', total: 300, balance: 300, status: 'posted' }); // current
+      seedCustomerInvoice({ id: 'ci-2', customerId: 'c1', customerName: 'Acme', dueDate: '2026-12-20', total: 200, balance: 120, status: 'partially_paid' }); // days1_30
+      seedCustomerInvoice({ id: 'ci-3', customerId: 'c1', customerName: 'Acme', dueDate: '2026-11-15', total: 100, balance: 100, status: 'posted' }); // 46d -> days31_60
+      seedCustomerInvoice({ id: 'ci-4', customerId: 'c2', customerName: 'Beta', dueDate: '2026-10-22', total: 250, balance: 250, status: 'posted' }); // 70d -> days61_90
+      seedCustomerInvoice({ id: 'ci-5', customerId: 'c2', customerName: 'Beta', dueDate: '2026-10-01', total: 400, balance: 400, status: 'posted' }); // 91d -> days90_plus
+      // Noise excluded from both sides of the reconciliation.
+      seedCustomerInvoice({ id: 'ci-x', customerId: 'c2', customerName: 'Beta', dueDate: '2026-06-01', total: 50, balance: 0, status: 'paid' });
+
+      const asOf = D('2026-12-31');
+      const [buckets, rows] = await Promise.all([
+        customerInvoiceService.getArAging(asOf),
+        accountingReportService.getArAgingDetail(asOf),
+      ]);
+
+      expect(buckets).toHaveLength(2);
+      const bucketsByCustomer = new Map(buckets.map((b) => [b.customerId, b]));
+      const sumRows = (customerId: string, bucket: string) =>
+        rows.filter((r) => r.customerId === customerId && r.bucket === bucket).reduce((s, r) => s + r.balance, 0);
+      for (const b of buckets) {
+        expect(sumRows(b.customerId, 'current')).toBeCloseTo(b.current, 6);
+        expect(sumRows(b.customerId, 'days1_30')).toBeCloseTo(b.days1_30, 6);
+        expect(sumRows(b.customerId, 'days31_60')).toBeCloseTo(b.days31_60, 6);
+        expect(sumRows(b.customerId, 'days61_90')).toBeCloseTo(b.days61_90, 6);
+        expect(sumRows(b.customerId, 'days90_plus')).toBeCloseTo(b.days90_plus, 6);
+        expect(
+          sumRows(b.customerId, 'current') + sumRows(b.customerId, 'days1_30') + sumRows(b.customerId, 'days31_60') +
+          sumRows(b.customerId, 'days61_90') + sumRows(b.customerId, 'days90_plus'),
+        ).toBeCloseTo(b.total, 6);
+      }
+      expect(bucketsByCustomer.get('c1')!.total).toBeCloseTo(520, 6);
+      expect(bucketsByCustomer.get('c2')!.total).toBeCloseTo(650, 6);
+      const grandRows = rows.reduce((s, r) => s + r.balance, 0);
+      expect(grandRows).toBeCloseTo(buckets.reduce((s, b) => s + b.total, 0), 6);
+      expect(grandRows).toBeCloseTo(300 + 120 + 100 + 250 + 400, 6);
+    });
+
+    it('AP: sum(detail rows) == bucket totals per supplier per bucket and grand total', async () => {
+      seedSupplierInvoice({ id: 'si-1', supplierId: 's1', supplierName: 'Supplier A', dueDate: '2027-01-10', total: 300, balance: 300, status: 'posted' }); // current
+      seedSupplierInvoice({ id: 'si-2', supplierId: 's1', supplierName: 'Supplier A', dueDate: '2026-12-20', total: 200, balance: 120, status: 'partially_paid' }); // days1_30
+      seedSupplierInvoice({ id: 'si-3', supplierId: 's1', supplierName: 'Supplier A', dueDate: '2026-11-15', total: 100, balance: 100, status: 'posted' }); // 46d -> days31_60
+      seedSupplierInvoice({ id: 'si-4', supplierId: 's2', supplierName: 'Supplier B', dueDate: '2026-10-22', total: 250, balance: 250, status: 'posted' }); // 70d -> days61_90
+      seedSupplierInvoice({ id: 'si-5', supplierId: 's2', supplierName: 'Supplier B', dueDate: '2026-10-01', total: 400, balance: 400, status: 'posted' }); // 91d -> days90_plus
+      // Noise excluded from both sides of the reconciliation.
+      seedSupplierInvoice({ id: 'si-x', supplierId: 's2', supplierName: 'Supplier B', dueDate: '2026-06-01', total: 50, balance: 0, status: 'paid' });
+
+      const asOf = D('2026-12-31');
+      const [buckets, rows] = await Promise.all([
+        invoiceService.getApAging(asOf),
+        accountingReportService.getApAgingDetail(asOf),
+      ]);
+
+      expect(buckets).toHaveLength(2);
+      const sumRows = (supplierId: string, bucket: string) =>
+        rows.filter((r) => r.supplierId === supplierId && r.bucket === bucket).reduce((s, r) => s + r.balance, 0);
+      for (const b of buckets) {
+        expect(sumRows(b.supplierId, 'current')).toBeCloseTo(b.current, 6);
+        expect(sumRows(b.supplierId, 'days1_30')).toBeCloseTo(b.days1_30, 6);
+        expect(sumRows(b.supplierId, 'days31_60')).toBeCloseTo(b.days31_60, 6);
+        expect(sumRows(b.supplierId, 'days61_90')).toBeCloseTo(b.days61_90, 6);
+        expect(sumRows(b.supplierId, 'days90_plus')).toBeCloseTo(b.days90_plus, 6);
+        expect(
+          sumRows(b.supplierId, 'current') + sumRows(b.supplierId, 'days1_30') + sumRows(b.supplierId, 'days31_60') +
+          sumRows(b.supplierId, 'days61_90') + sumRows(b.supplierId, 'days90_plus'),
+        ).toBeCloseTo(b.total, 6);
+      }
+      const grandRows = rows.reduce((s, r) => s + r.balance, 0);
+      expect(grandRows).toBeCloseTo(buckets.reduce((s, b) => s + b.total, 0), 6);
+      expect(grandRows).toBeCloseTo(300 + 120 + 100 + 250 + 400, 6);
     });
   });
 

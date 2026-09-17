@@ -6,6 +6,7 @@ import { costCenterService } from '../../../services/CostCenterService';
 import { fxRateService } from '../../../services/FxRateService';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { FormDialog } from '../../../components/feedback/FormDialog';
+import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { SelectField } from '../../../components/forms/SelectField';
 import { TextField } from '../../../components/forms/TextField';
@@ -29,6 +30,14 @@ export default function FinancialMastersPage() {
 
   const [f, setF] = useState<Record<string, string>>({});
   const set = (k: string, v: string) => setF((p) => ({ ...p, [k]: v }));
+  const [pendingToggle, setPendingToggle] = useState<{
+    kind: 'tax' | 'cc';
+    id: string;
+    label: string;
+    toActive: boolean;
+  } | null>(null);
+
+  const taxRateNum = f.rate !== undefined && f.rate !== '' && !isNaN(Number(f.rate)) ? Number(f.rate) : null;
 
   const createTax = useMutation({
     mutationFn: () => {
@@ -120,7 +129,7 @@ export default function FinancialMastersPage() {
                   <td className="px-3 py-2 text-xs">{(t.effectiveFrom?.toDate?.()?.toLocaleDateString() ?? '—')} ← {(t.effectiveTo?.toDate?.()?.toLocaleDateString() ?? '—')}</td>
                   <td className="px-3 py-2"><StatusBadge status={t.isActive === false ? 'inactive' : 'active'} /></td>
                   {canWrite && <td className="px-3 py-2">
-                    <button onClick={() => toggleTax.mutate({ id: t.id, isActive: t.isActive === false })} className="text-xs text-blue-600 hover:underline">
+                    <button onClick={() => setPendingToggle({ kind: 'tax', id: t.id, label: `${t.code} — ${t.name}`, toActive: t.isActive === false })} className="text-xs text-blue-600 hover:underline">
                       {t.isActive === false ? 'تفعيل' : 'إيقاف'}
                     </button>
                   </td>}
@@ -146,7 +155,7 @@ export default function FinancialMastersPage() {
                   <td className="px-3 py-2">{c.name}</td>
                   <td className="px-3 py-2"><StatusBadge status={c.isActive === false ? 'inactive' : 'active'} /></td>
                   {canWrite && <td className="px-3 py-2">
-                    <button onClick={() => toggleCc.mutate({ id: c.id, isActive: c.isActive === false })} className="text-xs text-blue-600 hover:underline">
+                    <button onClick={() => setPendingToggle({ kind: 'cc', id: c.id, label: `${c.code} — ${c.name}`, toActive: c.isActive === false })} className="text-xs text-blue-600 hover:underline">
                       {c.isActive === false ? 'تفعيل' : 'إيقاف'}
                     </button>
                   </td>}
@@ -193,6 +202,14 @@ export default function FinancialMastersPage() {
             <TextField label="الاسم *" value={f.name ?? ''} onChange={(e) => set('name', e.target.value)} placeholder="ضريبة القيمة المضافة 15%" />
             <SelectField label="النوع" options={[{ value: 'vat', label: 'VAT' }, { value: 'gst', label: 'GST' }, { value: 'sales_tax', label: 'Sales Tax' }, { value: 'withholding', label: 'Withholding' }, { value: 'other', label: 'Other' }]} value={f.type ?? 'vat'} onChange={(e) => set('type', e.target.value)} />
             <TextField label="النسبة (عشرية) *" type="number" value={f.rate ?? ''} onChange={(e) => set('rate', e.target.value)} placeholder="0.15" />
+            {taxRateNum !== null && (
+              <div className="sm:col-span-2 rounded-md bg-muted/50 px-3 py-2 text-sm">
+                المعاينة: <span className="font-mono font-medium">{(taxRateNum * 100).toLocaleString()}%</span>
+                {taxRateNum > 1 && (
+                  <span className="text-amber-700"> — ⚠ القيمة أكبر من 1 وستُحتسب {(taxRateNum * 100).toLocaleString()}%. للحصول على 15% أدخل 0.15.</span>
+                )}
+              </div>
+            )}
             <TextField label="ساري من" type="date" value={f.effectiveFrom ?? ''} onChange={(e) => set('effectiveFrom', e.target.value)} />
             <TextField label="ساري حتى" type="date" value={f.effectiveTo ?? ''} onChange={(e) => set('effectiveTo', e.target.value)} />
             <div className="sm:col-span-2"><TextField label="ملاحظات" value={f.notes ?? ''} onChange={(e) => set('notes', e.target.value)} /></div>
@@ -215,6 +232,22 @@ export default function FinancialMastersPage() {
           </div>
         )}
       </FormDialog>
+
+      <ConfirmDialog
+        open={!!pendingToggle}
+        onOpenChange={() => setPendingToggle(null)}
+        title={pendingToggle?.toActive ? 'تفعيل البيان المالي' : 'إيقاف البيان المالي'}
+        description={pendingToggle ? `سيتم ${pendingToggle.toActive ? 'تفعيل' : 'إيقاف'} ${pendingToggle.kind === 'tax' ? 'الكود الضريبي' : 'مركز التكلفة'} ${pendingToggle.label}. ${pendingToggle.toActive ? 'سيصبح متاحاً للاستخدام في الفواتير والقيود الجديدة.' : 'لن يُستخدم في الفواتير والقيود الجديدة، وتبقى القيود المرحلة سابقاً دون تغيير.'}` : ''}
+        confirmLabel={pendingToggle?.toActive ? 'تفعيل' : 'إيقاف'}
+        variant={pendingToggle?.toActive ? undefined : 'destructive'}
+        onConfirm={() => {
+          if (!pendingToggle) return;
+          if (pendingToggle.kind === 'tax') toggleTax.mutate({ id: pendingToggle.id, isActive: pendingToggle.toActive });
+          else toggleCc.mutate({ id: pendingToggle.id, isActive: pendingToggle.toActive });
+          setPendingToggle(null);
+        }}
+        isLoading={toggleTax.isPending || toggleCc.isPending}
+      />
     </EntityPageLayout>
   );
 }

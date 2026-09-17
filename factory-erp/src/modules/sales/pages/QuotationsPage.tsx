@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { addDays } from 'date-fns';
-import { useSalesQuotations, useSalesCustomers, useCreateQuotation, useConvertToOrder } from '../hooks/useSales';
+import { useSalesQuotations, useSalesOrders, useSalesCustomers, useCreateQuotation, useConvertToOrder } from '../hooks/useSales';
 import { useProductList } from '../../../hooks/useProducts';
 import { useReferenceData, useWarehousesMap } from '../../../hooks/useReferenceData';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
@@ -18,12 +18,42 @@ import { useCostCenterList } from '../../../hooks/useCostCenters';
 import { customerOption, productOption, costCenterOption, warehouseOption } from '../../../lib/selectLabels';
 import { useFormatCurrency, useCurrencySymbol } from '../../../hooks/useCurrencySymbol';
 import type { Quotation } from '../../../types/firebase/quotations';
+import type { LineItem } from '../../../types/firebase/common';
+import { computeQuotationTotals } from '../../../services/SalesService';
 
-const emptyForm = () => ({
-  customerId: '',
+const EXPIRY_WARN_DAYS = 7;
+
+// Display-only validity derived from the stored validUntil (never blocks conversion).
+function validityOf(validUntil: Quotation['validUntil']): { state: 'expired' | 'expiring' | 'valid'; daysLeft: number } {
+  const t = validUntil?.toDate?.()?.getTime();
+  if (t == null) return { state: 'valid', daysLeft: Number.POSITIVE_INFINITY };
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const daysLeft = Math.ceil((t - startOfToday.getTime()) / 86_400_000);
+  if (daysLeft < 0) return { state: 'expired', daysLeft };
+  if (daysLeft <= EXPIRY_WARN_DAYS) return { state: 'expiring', daysLeft };
+  return { state: 'valid', daysLeft };
+}
+
+interface QuoteFormLine {
+  productId: string;
+  quantity: string;
+  unitPrice: string;
+  discountRate: string;
+  taxRate: string;
+}
+
+const emptyLine = (): QuoteFormLine => ({
   productId: '',
   quantity: '1',
   unitPrice: '0',
+  discountRate: '',
+  taxRate: '',
+});
+
+const emptyForm = () => ({
+  customerId: '',
+  lines: [emptyLine()],
   validUntil: addDays(new Date(), 30).toISOString().slice(0, 10),
   notes: '',
 });
@@ -33,6 +63,7 @@ export default function QuotationsPage() {
   const { toast } = useToast();
   const navigate = useNavigate();
   const { data: quotations, isLoading } = useSalesQuotations();
+  const { data: orders } = useSalesOrders();
   const { data: customers } = useSalesCustomers();
   const { data: productsData } = useProductList({ pageSize: 500 });
   const { customerName } = useReferenceData();
@@ -77,61 +108,129 @@ export default function QuotationsPage() {
     [productsData],
   );
 
-  const selectedProduct = useMemo(
-    () => (productsData?.data ?? []).find((p) => p.id === form.productId),
-    [productsData, form.productId],
+  const activeProducts = useMemo(
+    () => (productsData?.data ?? []).filter((p) => p.isActive),
+    [productsData],
   );
 
-  const subtotal = (Number(form.quantity) || 0) * (Number(form.unitPrice) || 0);
+  const productById = useMemo(
+    () => new Map(activeProducts.map((p) => [p.id, p])),
+    [activeProducts],
+  );
 
-  const handleProductChange = (productId: string) => {
-    const product = (productsData?.data ?? []).find((p) => p.id === productId);
+  const selectedCustomer = useMemo(
+    () => (customers ?? []).find((c) => c.id === form.customerId),
+    [customers, form.customerId],
+  );
+
+  // Display-only SO lookup from loaded orders (quotationId match).
+  const soByQuotationId = useMemo(() => {
+    const m = new Map<string, { id: string; soNumber: string }>();
+    for (const o of orders ?? []) {
+      if (o.quotationId && !m.has(o.quotationId)) m.set(o.quotationId, { id: o.id, soNumber: o.soNumber });
+    }
+    return m;
+  }, [orders]);
+
+  const updateLine = (index: number, patch: Partial<QuoteFormLine>) => {
     setForm((prev) => ({
       ...prev,
-      productId,
-      unitPrice: product ? String(product.unitPrice) : '0',
+      lines: prev.lines.map((l, i) => (i === index ? { ...l, ...patch } : l)),
     }));
   };
 
+  const handleLineProductChange = (index: number, productId: string) => {
+    const product = productById.get(productId);
+    updateLine(index, {
+      productId,
+      unitPrice: product ? String(product.unitPrice) : '0',
+    });
+  };
+
+  const addLine = () => {
+    setForm((prev) => ({ ...prev, lines: [...prev.lines, emptyLine()] }));
+  };
+
+  const removeLine = (index: number) => {
+    setForm((prev) => ({
+      ...prev,
+      lines: prev.lines.length > 1 ? prev.lines.filter((_, i) => i !== index) : prev.lines,
+    }));
+  };
+
+  // Form lines → LineItem[] for the totals preview (lines without a product
+  // are skipped; the service recomputes authoritatively on create).
+  const previewItems: LineItem[] = useMemo(
+    () =>
+      form.lines
+        .filter((l) => l.productId && productById.has(l.productId))
+        .map((l) => {
+          const product = productById.get(l.productId)!;
+          const quantity = Number(l.quantity) || 0;
+          const unitPrice = Number(l.unitPrice) || 0;
+          return {
+            productId: product.id,
+            productCode: product.code,
+            productName: product.name,
+            quantity,
+            unit: product.unit,
+            unitPrice,
+            totalPrice: quantity * unitPrice,
+            discountRate: l.discountRate === '' ? undefined : Number(l.discountRate),
+            taxRate: l.taxRate === '' ? undefined : Number(l.taxRate),
+          };
+        }),
+    [form.lines, productById],
+  );
+
+  const preview = useMemo(() => {
+    if (previewItems.length === 0) return null;
+    try {
+      return computeQuotationTotals(previewItems);
+    } catch {
+      return null;
+    }
+  }, [previewItems]);
+
   const handleCreate = async () => {
-    if (!form.customerId || !form.productId) {
-      setFormError('اختر العميل والمنتج');
+    if (!form.customerId) {
+      setFormError('اختر العميل');
       return;
     }
-    if ((Number(form.quantity) || 0) <= 0) {
-      setFormError('الكمية يجب أن تكون أكبر من صفر');
+    const filled = form.lines.filter((l) => l.productId);
+    if (filled.length === 0) {
+      setFormError('أضف صنفاً واحداً على الأقل');
       return;
     }
-    if (!selectedProduct) {
-      setFormError('تعذر العثور على المنتج المحدد');
-      return;
+    for (let i = 0; i < filled.length; i++) {
+      const l = filled[i]!;
+      if (!productById.has(l.productId)) {
+        setFormError(`تعذر العثور على المنتج في السطر ${i + 1}`);
+        return;
+      }
+      if ((Number(l.quantity) || 0) <= 0) {
+        setFormError(`الكمية في السطر ${i + 1} يجب أن تكون أكبر من صفر`);
+        return;
+      }
     }
     setFormError(null);
     try {
+      const computed = computeQuotationTotals(previewItems);
       await createQuotation.mutateAsync({
         customerId: form.customerId,
         validUntil: new Date(form.validUntil),
-        items: [
-          {
-            productId: selectedProduct.id,
-            productCode: selectedProduct.code,
-            productName: selectedProduct.name,
-            quantity: Number(form.quantity),
-            unit: selectedProduct.unit,
-            unitPrice: Number(form.unitPrice),
-            totalPrice: subtotal,
-          },
-        ],
-        subtotal,
-        tax: 0,
-        total: subtotal,
+        items: computed.items,
+        subtotal: computed.subtotal,
+        tax: computed.tax,
+        total: computed.total,
+        discountTotal: computed.discountTotal,
         notes: form.notes || undefined,
       });
       toast({ type: 'success', title: 'تم إنشاء عرض السعر', description: 'تم الحفظ بنجاح.' });
       setCreateOpen(false);
       setForm(emptyForm());
-    } catch {
-      setFormError('فشل في إنشاء عرض السعر');
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : 'فشل في إنشاء عرض السعر');
     }
   };
 
@@ -146,6 +245,7 @@ export default function QuotationsPage() {
           quotationId: convertTarget.id,
           items: convertTarget.items,
           subtotal: convertTarget.subtotal,
+          discountTotal: convertTarget.discountTotal ?? 0,
           tax: convertTarget.tax,
           total: convertTarget.total,
           notes: convertTarget.notes,
@@ -196,41 +296,88 @@ export default function QuotationsPage() {
               <tr className="border-b bg-muted/50">
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم العرض</th>
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">العميل</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">الصنف</th>
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">الإجمالي</th>
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">صالح حتى</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">أمر البيع</th>
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">إجراءات</th>
               </tr>
             </thead>
             <tbody>
-              {filteredQuotations.map((q) => (
+              {filteredQuotations.map((q) => {
+                const lines = q.items ?? [];
+                const visibleLines = lines.slice(0, 2);
+                const overflow = lines.length - visibleLines.length;
+                const validity = validityOf(q.validUntil);
+                const so = soByQuotationId.get(q.id);
+                return (
                 <tr key={q.id} className="border-b hover:bg-muted/30">
                   <td className="px-4 py-2 font-medium">{q.quoteNumber}</td>
                   <td className="px-4 py-2">{customerName(q.customerId)}</td>
+                  <td className="px-4 py-2 text-xs">
+                    {visibleLines.length > 0 ? (
+                      <span className="flex flex-col gap-0.5">
+                        {visibleLines.map((it) => (
+                          <span key={it.productId}>
+                            <span className="font-medium">{it.productName}</span>
+                            <span className="text-muted-foreground"> × {it.quantity} {it.unit}</span>
+                          </span>
+                        ))}
+                        {overflow > 0 && (
+                          <span className="text-muted-foreground">+{overflow} أصناف أخرى</span>
+                        )}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">-</span>
+                    )}
+                  </td>
                    <td className="px-4 py-2">{fmtCurrency(q.total)}</td>
                   <td className="px-4 py-2"><StatusBadge status={q.status} /></td>
                   <td className="px-4 py-2 text-muted-foreground">
                     {q.validUntil?.toDate().toLocaleDateString('ar-EG') ?? '-'}
+                    {validity.state === 'expired' && (
+                      <span className="ms-2 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-medium text-red-800">منتهية الصلاحية</span>
+                    )}
+                    {validity.state === 'expiring' && (
+                      <span className="ms-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">تنتهي خلال {validity.daysLeft} يوم</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-2">
+                    {so ? (
+                      <Link to="/sales/orders" className="text-xs text-primary hover:underline">{so.soNumber}</Link>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">-</span>
+                    )}
                   </td>
                   <td className="px-4 py-2">
                     {q.status === 'draft' && canWrite ? (
-                      <button
-                        onClick={() => {
-                          setConvertTarget(q);
-                          setConvertError(null);
-                          setConvertWarehouseId('');
-                          setConvertCostCenterId('');
-                        }}
-                        className="text-xs text-blue-600 hover:underline"
-                      >
-                        تحويل لأمر
-                      </button>
+                      <span className="inline-flex flex-col items-start gap-1">
+                        <button
+                          onClick={() => {
+                            setConvertTarget(q);
+                            setConvertError(null);
+                            setConvertWarehouseId('');
+                            setConvertCostCenterId('');
+                          }}
+                          className="text-xs text-blue-600 hover:underline"
+                        >
+                          تحويل لأمر
+                        </button>
+                        {validity.state === 'expired' && (
+                          <span className="text-[10px] text-red-600">تنبيه: العرض منتهي الصلاحية</span>
+                        )}
+                        {validity.state === 'expiring' && (
+                          <span className="text-[10px] text-amber-700">تنبيه: ينتهي خلال {validity.daysLeft} يوم</span>
+                        )}
+                      </span>
                     ) : (
                       <span className="text-xs text-muted-foreground">-</span>
                     )}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -248,7 +395,7 @@ export default function QuotationsPage() {
           }
         }}
         title="عرض سعر جديد"
-        description="اختر العميل والمنتج ثم أدخل الكمية والسعر"
+        description="اختر العميل ثم أضف بنداً أو أكثر مع الخصم والضريبة لكل سطر"
         onSave={handleCreate}
         saveLabel="إنشاء العرض"
         isLoading={createQuotation.isPending}
@@ -261,33 +408,96 @@ export default function QuotationsPage() {
           onChange={(e) => setForm({ ...form, customerId: e.target.value })}
           placeholder="اختر العميل"
         />
-        <SelectField
-          label="المنتج"
-          options={productOptions}
-          value={form.productId}
-          onChange={(e) => handleProductChange(e.target.value)}
-          placeholder="اختر المنتج"
-        />
-        <div className="grid grid-cols-2 gap-4">
-          <TextField
-            label="الكمية"
-            type="number"
-            min="1"
-            value={form.quantity}
-            onChange={(e) => setForm({ ...form, quantity: e.target.value })}
-          />
-          <TextField
-            label={`سعر الوحدة (${currencySymbol})`}
-            type="number"
-            min="0"
-            step="0.01"
-            value={form.unitPrice}
-            onChange={(e) => setForm({ ...form, unitPrice: e.target.value })}
-          />
-        </div>
-        <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm">
-          <span className="text-muted-foreground">الإجمالي: </span>
-          <span className="font-semibold">{fmtCurrency(subtotal)}</span>
+        {selectedCustomer && (selectedCustomer.creditLimit != null || selectedCustomer.paymentTerms) && (
+          <p className="rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+            {selectedCustomer.creditLimit != null && (
+              <span>الحد الائتماني: {selectedCustomer.creditLimit.toLocaleString()}</span>
+            )}
+            {selectedCustomer.creditLimit != null && selectedCustomer.paymentTerms && <span> — </span>}
+            {selectedCustomer.paymentTerms && (
+              <span>شروط الدفع: {selectedCustomer.paymentTerms}</span>
+            )}
+          </p>
+        )}
+        {form.lines.map((line, idx) => (
+          <div key={idx} className="flex flex-col gap-2 rounded-lg border bg-muted/20 p-3">
+            <div className="flex items-center gap-2">
+              <span className="w-8 font-mono text-xs text-muted-foreground">{idx + 1}</span>
+              <SelectField
+                label=""
+                options={productOptions}
+                value={line.productId}
+                onChange={(e) => handleLineProductChange(idx, e.target.value)}
+                placeholder="اختر المنتج"
+                className="flex-1"
+              />
+              <button
+                type="button"
+                onClick={() => removeLine(idx)}
+                disabled={form.lines.length <= 1}
+                className="ml-auto text-destructive hover:text-destructive/80 disabled:pointer-events-none disabled:opacity-30"
+                aria-label={`حذف السطر ${idx + 1}`}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <TextField
+                label="الكمية"
+                type="number"
+                min="1"
+                value={line.quantity}
+                onChange={(e) => updateLine(idx, { quantity: e.target.value })}
+              />
+              <TextField
+                label={`سعر الوحدة (${currencySymbol})`}
+                type="number"
+                min="0"
+                step="0.01"
+                value={line.unitPrice}
+                onChange={(e) => updateLine(idx, { unitPrice: e.target.value })}
+              />
+              <TextField
+                label="الخصم %"
+                type="number"
+                min="0"
+                max="100"
+                step="0.01"
+                value={line.discountRate}
+                onChange={(e) => updateLine(idx, { discountRate: e.target.value })}
+                placeholder="0"
+              />
+              <TextField
+                label="الضريبة %"
+                type="number"
+                min="0"
+                max="100"
+                step="0.01"
+                value={line.taxRate}
+                onChange={(e) => updateLine(idx, { taxRate: e.target.value })}
+                placeholder="0"
+              />
+            </div>
+          </div>
+        ))}
+        <button
+          type="button"
+          onClick={addLine}
+          className="text-sm text-primary hover:underline"
+        >
+          + إضافة بند
+        </button>
+        <div className="space-y-1 rounded-md border bg-muted/30 px-3 py-2 text-sm">
+          {preview ? (
+            <>
+              <p><span className="text-muted-foreground">الإجمالي الفرعي: </span><span className="font-medium">{fmtCurrency(preview.subtotal)}</span></p>
+              <p><span className="text-muted-foreground">الخصم: </span><span className="font-medium">{fmtCurrency(preview.discountTotal)}</span></p>
+              <p><span className="text-muted-foreground">الضريبة: </span><span className="font-medium">{fmtCurrency(preview.tax)}</span></p>
+              <p><span className="text-muted-foreground">الإجمالي: </span><span className="font-semibold">{fmtCurrency(preview.total)}</span></p>
+            </>
+          ) : (
+            <p className="text-xs text-muted-foreground">اختر منتجاً وأدخل الكمية لعرض الإجمالي.</p>
+          )}
         </div>
         <TextField
           label="صالح حتى"
@@ -318,6 +528,39 @@ export default function QuotationsPage() {
         onConfirm={handleConvert}
         isLoading={convertToOrder.isPending}
       >
+        {convertTarget && (
+          <div className="mb-4 space-y-1 rounded-md border bg-muted/30 px-3 py-2 text-sm">
+            <p><span className="text-muted-foreground">العميل: </span><span className="font-medium">{customerName(convertTarget.customerId)}</span></p>
+            {(convertTarget.items ?? []).map((it, idx) => (
+              <p key={`${it.productId}-${idx}`} className="text-xs text-muted-foreground">
+                {it.productName} × {it.quantity} {it.unit} — {fmtCurrency(it.totalPrice)}
+                {(it.discountAmount ?? 0) > 0 && (
+                  <span> (خصم {fmtCurrency(it.discountAmount!)})</span>
+                )}
+                {(it.taxAmount ?? 0) > 0 && (
+                  <span> + ضريبة {fmtCurrency(it.taxAmount!)}</span>
+                )}
+              </p>
+            ))}
+            <p><span className="text-muted-foreground">الإجمالي الفرعي: </span><span className="font-medium">{fmtCurrency(convertTarget.subtotal)}</span></p>
+            {(convertTarget.discountTotal ?? 0) > 0 && (
+              <p><span className="text-muted-foreground">الخصم: </span><span className="font-medium">{fmtCurrency(convertTarget.discountTotal!)}</span></p>
+            )}
+            {convertTarget.tax > 0 && (
+              <p><span className="text-muted-foreground">الضريبة: </span><span className="font-medium">{fmtCurrency(convertTarget.tax)}</span></p>
+            )}
+            <p><span className="text-muted-foreground">الإجمالي: </span><span className="font-semibold">{fmtCurrency(convertTarget.total)}</span></p>
+            <p className="text-xs text-muted-foreground">
+              صالح حتى: {convertTarget.validUntil?.toDate().toLocaleDateString('ar-EG') ?? '-'}
+              {validityOf(convertTarget.validUntil).state === 'expired' && (
+                <span className="ms-2 font-medium text-red-600">تنبيه: العرض منتهي الصلاحية</span>
+              )}
+              {validityOf(convertTarget.validUntil).state === 'expiring' && (
+                <span className="ms-2 font-medium text-amber-700">تنبيه: ينتهي خلال {validityOf(convertTarget.validUntil).daysLeft} يوم</span>
+              )}
+            </p>
+          </div>
+        )}
         <SelectField
           label="المستودع"
           value={convertWarehouseId}

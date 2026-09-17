@@ -450,4 +450,31 @@ describe('PaymentService.postPayment — atomic posting', () => {
     expect(inv.status).toBe('paid');
     expect(getPayment().status).toBe('posted');
   });
+
+  it('G10: PAYMENT_POSTED audits carry before/after snapshots incl. per-invoice changes', async () => {
+    seedPayment();
+    seedInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1', { total: 100, paidAmount: 0, status: 'posted' });
+
+    const result = await service.postPayment('py-1', 'user-1', 'user@test.com');
+
+    const audits = Object.values(mockStore.data[COLLECTIONS.AUDIT_LOGS] ?? {}) as Record<string, any>[];
+    const posted = audits.filter((a) => a.action === 'PAYMENT_POSTED');
+    // Two docs for the same action (pre-existing ctx + options-audit pair).
+    expect(posted).toHaveLength(2);
+    for (const entry of posted) {
+      // Existing keys intact (seed has no paymentNumber; amount is the stable one).
+      expect(entry.details.amount).toBe(100);
+      expect(entry.details.before).toEqual({ status: 'draft' });
+      expect(entry.details.after).toEqual({
+        status: 'posted',
+        postedEntryId: result.postedEntryId,
+        unallocatedAmount: 0,
+      });
+      // Per-invoice unwind: 0/100/posted → 100/0/paid.
+      expect(entry.details.invoices['inv-1']).toEqual({
+        before: { paidAmount: 0, balance: 100, status: 'posted' },
+        after: { paidAmount: 100, balance: 0, status: 'paid' },
+      });
+    }
+  });
 });

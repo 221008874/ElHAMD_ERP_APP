@@ -45,6 +45,11 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
   const approveMutation = useApproveBomRevision();
   const supersedeMutation = useSupersedeBomRevision();
 
+  const approveRev = revisions.find((r) => r.id === approveId) ?? null;
+  const supersedeRev = revisions.find((r) => r.id === supersedeId) ?? null;
+  const costDiff = (revTotal: number) =>
+    bom ? revTotal - bom.totalCost : 0;
+
   const resetForm = () => {
     setVersion('');
     setReason('');
@@ -98,6 +103,9 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
                     <th className="px-4 py-2 text-start">الإصدار</th>
                     <th className="px-4 py-2 text-start">سبب التغيير</th>
                     <th className="px-4 py-2 text-start">بواسطة</th>
+                    <th className="px-4 py-2 text-start">تاريخ الإنشاء</th>
+                    <th className="px-4 py-2 text-start">البنود</th>
+                    <th className="px-4 py-2 text-start">التكلفة (الفرق عن الحالي)</th>
                     <th className="px-4 py-2 text-start">الحالة</th>
                     {canWrite && <th className="px-4 py-2 text-start">إجراءات</th>}
                   </tr>
@@ -105,7 +113,7 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
                 <tbody>
                   {revisions.length === 0 && (
                     <tr>
-                      <td colSpan={canWrite ? 6 : 5} className="px-4 py-6 text-center text-muted-foreground">
+                      <td colSpan={canWrite ? 9 : 8} className="px-4 py-6 text-center text-muted-foreground">
                         لا توجد مراجعات بعد.
                       </td>
                     </tr>
@@ -115,7 +123,17 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
                       <td className="px-4 py-2">v{rev.revisionNumber}</td>
                       <td className="px-4 py-2">{rev.version}</td>
                       <td className="px-4 py-2">{rev.changeReason}</td>
-                      <td className="px-4 py-2">{rev.changedByName ?? rev.changedBy}</td>
+                      <td className="px-4 py-2">{rev.changedByName ?? '—'}</td>
+                      <td className="px-4 py-2">{rev.createdAt?.toDate().toLocaleDateString() ?? '—'}</td>
+                      <td className="px-4 py-2">{rev.items.length}</td>
+                      <td className="px-4 py-2">
+                        <span className="font-mono">{rev.totalCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                        {bom && (
+                          <span className={`me-2 text-xs ${costDiff(rev.totalCost) === 0 ? 'text-muted-foreground' : costDiff(rev.totalCost) > 0 ? 'text-red-600' : 'text-green-700 dark:text-green-400'}`}>
+                            ({costDiff(rev.totalCost) === 0 ? 'بلا فرق' : `${costDiff(rev.totalCost) > 0 ? '+' : ''}${costDiff(rev.totalCost).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} عن الحالي`})
+                          </span>
+                        )}
+                      </td>
                       <td className="px-4 py-2">
                         <StatusBadge status={rev.status} />
                       </td>
@@ -150,6 +168,16 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
             {canWrite && (
               <div className="space-y-3 rounded-md border border-dashed p-4">
                 <p className="text-sm font-medium">إنشاء مراجعة جديدة</p>
+                {bom && (
+                  <div className="space-y-1 rounded-md bg-muted/30 p-3 text-sm text-muted-foreground">
+                    <p>عدد البنود: {bom.items.length}</p>
+                    <p>التكلفة الإجمالية المخزنة: {bom.totalCost}</p>
+                    <p>
+                      الإصدار: من {bom.version} إلى {version.trim() || suggestedVersion}
+                    </p>
+                    <p>ستنسخ هذه المراجعة البنود الحالية كما هي دون تعديل.</p>
+                  </div>
+                )}
                 <div className="grid gap-3 sm:grid-cols-[120px_1fr]">
                   <input
                     value={version}
@@ -180,7 +208,9 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
       <ConfirmDialog
         open={!!approveId}
         title="اعتماد المراجعة"
-        description="هل أنت متأكد من اعتماد هذه المراجعة؟ ستكون معتمدة رسمياً."
+        description={approveRev && bom
+          ? `اعتماد المراجعة v${approveRev.revisionNumber} (الإصدار ${approveRev.version}) لقائمة المواد "${bom.name}"؟ سيرحَّل الإصدار والبنود (${approveRev.items.length}) والتكلفة (${approveRev.totalCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) إلى القائمة الحالية، وستُستبدل أي مراجعة معتمدة سابقة، وستستخدم أوامر الإنتاج الجديدة البنود الجديدة.`
+          : 'هل أنت متأكد من اعتماد هذه المراجعة؟ ستكون معتمدة رسمياً.'}
         onConfirm={async () => {
           if (!approveId) return;
           try {
@@ -198,7 +228,9 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
       <ConfirmDialog
         open={!!supersedeId}
         title="إلغاء المراجعة"
-        description="هل أنت متأكد من إلغاء هذه المراجعة؟"
+        description={supersedeRev && bom
+          ? `إلغاء المراجعة v${supersedeRev.revisionNumber} (الإصدار ${supersedeRev.version} — "${supersedeRev.changeReason}") لقائمة المواد "${bom.name}"؟ ستبقى مسودة ملغاة ولن تؤثر على القائمة الحالية (الإصدار ${bom.version}) أو أوامر الإنتاج.`
+          : 'هل أنت متأكد من إلغاء هذه المراجعة؟'}
         variant="destructive"
         onConfirm={async () => {
           if (!supersedeId) return;

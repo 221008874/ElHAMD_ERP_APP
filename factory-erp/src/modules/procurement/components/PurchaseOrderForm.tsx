@@ -5,6 +5,7 @@ import { unitOptions } from '../../../components/forms/unitOptions';
 import { registerNumber } from '../../../lib/formNumber';
 import { purchaseOrderFormSchema, type PurchaseOrderFormData } from '../../../schemas/purchaseOrderSchema';
 import type { Product } from '../../../types/firebase/products';
+import type { Supplier } from '../../../types/firebase/suppliers';
 import { useCostCenterList } from '../../../hooks/useCostCenters';
 import { costCenterOption } from '../../../lib/selectLabels';
 import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
@@ -16,9 +17,13 @@ interface PurchaseOrderFormProps {
   supplierOptions: { value: string; label: string }[];
   productOptions: { value: string; label: string }[];
   products: Product[];
+  /** DISPLAY ONLY: full supplier records for commercial context (terms/currency). */
+  suppliers?: Supplier[];
+  /** DISPLAY ONLY: approved requisitions for the existing requisitionId field. */
+  requisitionOptions?: { value: string; label: string }[];
 }
 
-export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOptions, productOptions, products }: PurchaseOrderFormProps) {
+export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOptions, productOptions, products, suppliers, requisitionOptions }: PurchaseOrderFormProps) {
   const { register, handleSubmit, control, watch, setValue, formState: { errors } } = useForm<PurchaseOrderFormData>({
     resolver: zodResolver(purchaseOrderFormSchema),
     defaultValues: {
@@ -37,6 +42,17 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
 
   const { fields, append, remove } = useFieldArray({ control, name: 'items' });
   const items = watch('items');
+  const supplierId = watch('supplierId');
+  const selectedSupplier = (suppliers ?? []).find((s) => s.id === supplierId) ?? null;
+  const supplierTerms = selectedSupplier
+    ? (selectedSupplier.paymentTermsText?.trim()
+      || (selectedSupplier.paymentTerms
+        ? `صافي ${selectedSupplier.paymentTerms.days} يوم`
+          + (selectedSupplier.paymentTerms.discountPercent
+            ? ` · خصم ${selectedSupplier.paymentTerms.discountPercent}% خلال ${selectedSupplier.paymentTerms.discountDays ?? '—'} يوم`
+            : '')
+        : ''))
+    : '';
 
   const handleAddItem = () => {
     append({
@@ -77,6 +93,21 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
         error={errors.supplierId?.message}
         {...register('supplierId')}
       />
+      {selectedSupplier ? (
+        <div className="rounded-md border bg-muted/30 p-2 text-xs text-muted-foreground">
+          <span>شروط الدفع: {supplierTerms || '—'}</span>
+          <span> · العملة: {selectedSupplier.currency || '—'}</span>
+        </div>
+      ) : null}
+      {requisitionOptions !== undefined ? (
+        <SelectField
+          label="طلب الاحتياج"
+          options={requisitionOptions}
+          placeholder="اختر طلب الاحتياج المعتمد (اختياري)"
+          error={errors.requisitionId?.message}
+          {...register('requisitionId')}
+        />
+      ) : null}
       <SelectField
         label="Cost Center"
         options={costCenterOptions}

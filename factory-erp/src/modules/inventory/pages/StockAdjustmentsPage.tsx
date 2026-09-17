@@ -1,12 +1,14 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useReactTable, getCoreRowModel, type ColumnDef } from '@tanstack/react-table';
 import { useAuthStore } from '../../../stores/authStore';
-import { useMovementList, useCreateAdjustment } from '../hooks/useInventory';
+import { useMovementList, useCreateAdjustment, useStockLevel } from '../hooks/useInventory';
 import { useProductList } from '../../../hooks/useProducts';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
+import { useUserList } from '../../../hooks/useUsers';
 import { DataTable } from '../../../components/data-table/DataTable';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
@@ -60,6 +62,7 @@ export default function StockAdjustmentsPage() {
 
   const { data: productsData } = useProductList({ pageSize: 500 });
   const { data: warehousesData } = useWarehouseList({ pageSize: 500 });
+  const { data: userList } = useUserList({ pageSize: 500 });
 
   useEffect(() => {
     if (listData?.lastCursor && !isLoading) {
@@ -108,6 +111,20 @@ export default function StockAdjustmentsPage() {
 
   const warehouseOptions = useMemo(() => (warehousesData?.data ?? []).map((w) => warehouseOption({ id: w.id, code: w.code, name: w.name, city: w.address?.city })), [warehousesData]);
 
+  // Read-only on-hand context for the selected product+warehouse (display only).
+  const watchedProductId = form.watch('productId');
+  const watchedWarehouseId = form.watch('warehouseId');
+  const watchedNewQuantity = form.watch('newQuantity');
+  const { data: currentLevel, isLoading: levelLoading } = useStockLevel(
+    watchedProductId || null,
+    watchedWarehouseId || null,
+  );
+  const selectedProduct = productsData?.data?.find((p) => p.id === watchedProductId);
+  const selectedUnit = selectedProduct?.unit || selectedProduct?.baseUnit || '';
+  const currentQty = currentLevel?.quantity ?? 0;
+  const newQtyNumber = Number(watchedNewQuantity) || 0;
+  const deltaPreview = newQtyNumber - currentQty;
+
   const columns = useMemo<ColumnDef<StockMovement>[]>(() => [
     {
       id: 'type',
@@ -117,25 +134,78 @@ export default function StockAdjustmentsPage() {
     {
       id: 'product',
       header: 'المنتج',
-      cell: ({ row }) => productsData?.data?.find((p) => p.id === row.original.productId)?.name ?? row.original.productId,
+      cell: ({ row }) => productsData?.data?.find((p) => p.id === row.original.productId)?.name ?? '—',
     },
     {
       id: 'warehouse',
       header: 'المستودع',
-      cell: ({ row }) => warehousesData?.data?.find((w) => w.id === row.original.warehouseId)?.name ?? row.original.warehouseId,
+      cell: ({ row }) => warehousesData?.data?.find((w) => w.id === row.original.warehouseId)?.name ?? '—',
     },
     {
       id: 'quantity',
       header: 'التغيير',
       cell: ({ row }) => {
         const q = row.original.quantity;
-        return <span className={q >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600'}>{q > 0 ? '+' : ''}{q}</span>;
+        const unit = productsData?.data?.find((p) => p.id === row.original.productId)?.unit
+          || productsData?.data?.find((p) => p.id === row.original.productId)?.baseUnit
+          || '';
+        return (
+          <span className={q >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600'}>
+            {q > 0 ? '+' : ''}{q}{unit ? ` ${unit}` : ''}
+          </span>
+        );
       },
     },
-    { accessorKey: 'referenceId', header: 'المرجع' },
+    {
+      id: 'referenceType',
+      header: 'نوع المرجع',
+      cell: ({ row }) => {
+        const refType = row.original.referenceType;
+        if (!refType) return '—';
+        if (refType === 'stock_adjustment') return <span className="text-xs">تسوية مخزون</span>;
+        return <span className="text-xs">{refType}</span>;
+      },
+    },
+    {
+      id: 'referenceId',
+      header: 'رقم المرجع',
+      cell: ({ row }) => {
+        const refId = row.original.referenceId;
+        if (!refId) return '—';
+        if (row.original.referenceType === 'stock_adjustment') {
+          return (
+            <Link to={`/inventory/movements?referenceId=${encodeURIComponent(refId)}`} className="text-primary hover:underline text-xs">
+              {refId}
+            </Link>
+          );
+        }
+        return <span className="text-xs">{refId}</span>;
+      },
+    },
     { accessorKey: 'notes', header: 'ملاحظات', cell: ({ row }) => row.original.notes || '-' },
-    { accessorKey: 'createdBy', header: 'بواسطة' },
-  ], []);
+    {
+      accessorKey: 'createdBy',
+      header: 'بواسطة',
+      cell: ({ row }) => {
+        const by = row.original.createdBy;
+        if (!by) return '—';
+        const u = (userList?.data ?? []).find((x) => x.id === by || x.email === by);
+        return u?.displayName ?? by;
+      },
+    },
+    {
+      id: 'createdAt',
+      header: 'التاريخ',
+      cell: ({ row }) => {
+        try {
+          const d = (row.original.createdAt as unknown as { toDate?: () => Date })?.toDate?.();
+          return d ? d.toLocaleString('ar-EG') : '—';
+        } catch {
+          return '—';
+        }
+      },
+    },
+  ], [productsData, warehousesData, userList]);
 
   const table = useReactTable({
     data: listData?.data ?? [],
@@ -178,6 +248,21 @@ export default function StockAdjustmentsPage() {
         <SelectField label="المنتج" options={productOptions} error={form.formState.errors.productId?.message} {...form.register('productId')} placeholder="اختر المنتج" />
         <SelectField label="المستودع" options={warehouseOptions} error={form.formState.errors.warehouseId?.message} {...form.register('warehouseId')} placeholder="اختر المستودع" />
         <TextField label="الكمية الجديدة" type="number" min={0} error={form.formState.errors.newQuantity?.message} {...form.register('newQuantity', registerNumber)} />
+        {watchedProductId && watchedWarehouseId && (
+          <div className="rounded-md bg-muted/50 px-3 py-2 text-sm">
+            <div>
+              الكمية الحالية: {levelLoading ? 'جارٍ التحميل...' : `${currentQty}${selectedUnit ? ` ${selectedUnit}` : ''}`}
+              {!levelLoading && !currentLevel ? ' (لا يوجد رصيد بعد — سيُنشأ مستوى جديد)' : ''}
+            </div>
+            <div>
+              الفرق: <span className={deltaPreview >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600'}>
+                {deltaPreview > 0 ? '+' : ''}{deltaPreview}
+              </span>{' '}
+              ({newQtyNumber} − {currentQty})
+            </div>
+            <div className="text-muted-foreground">سيؤدي الحفظ إلى ترحيل حركة مخزون موقعة بقيمة الفرق.</div>
+          </div>
+        )}
         <SelectField label="السبب" options={reasonOptions} error={form.formState.errors.reason?.message} {...form.register('reason')} />
         <TextAreaField label="ملاحظات" error={form.formState.errors.notes?.message} {...form.register('notes')} placeholder="ملاحظات التعديل" />
       </FormDialog>

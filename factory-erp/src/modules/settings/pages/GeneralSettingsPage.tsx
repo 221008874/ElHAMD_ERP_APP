@@ -215,9 +215,20 @@ export default function GeneralSettingsPage() {
                   السماح بكميات سالبة في المخزون
                 </span>
               </label>
+              <p className="text-xs text-amber-600 dark:text-amber-400 sm:col-span-2">
+                تحذير: تفعيل هذا الخيار يبيح البيع بالزيادة وظهور أرصدة سالبة في المخزون — راجع الحركات قبل التفعيل.
+              </p>
             </div>
           </div>
         </div>
+
+        {settings && (
+          <p className="text-xs text-muted-foreground">
+            أنشئ في: {settings.createdAt?.toDate?.()?.toLocaleDateString('ar-EG') ?? '—'}
+            {' · '}
+            آخر تحديث: {settings.updatedAt?.toDate?.()?.toLocaleDateString('ar-EG') ?? '—'}
+          </p>
+        )}
 
         <div className="flex gap-3">
           <button

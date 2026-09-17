@@ -6,6 +6,7 @@ import { useUserList } from '../../../hooks/useUsers';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
@@ -13,7 +14,7 @@ import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useAuthStore } from '../../../stores/authStore';
 import { assetOption, productOption } from '../../../lib/selectLabels';
 import { ScanButton } from '../../../components/ux/ScanButton';
-import type { MaintenanceWorkOrder, MaintenanceStatus, MaintenanceType, MaintenancePriority, SparePart } from '../../../types/firebase';
+import type { MaintenanceWorkOrder, MaintenanceStatus, MaintenanceType, MaintenancePriority, SparePart, Asset } from '../../../types/firebase';
 import { useToast } from '../../../components/feedback/toast/Toast';
 
 interface PartLine {
@@ -56,6 +57,8 @@ export default function WorkOrdersPage() {
     assignedToName: '', taskDescription: '',
   });
   const [completeTarget, setCompleteTarget] = useState<MaintenanceWorkOrder | null>(null);
+  const [startTarget, setStartTarget] = useState<MaintenanceWorkOrder | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<MaintenanceWorkOrder | null>(null);
   const [completeForm, setCompleteForm] = useState({ completionNotes: '', actualCost: '', downtimeHours: '', actualDurationMinutes: '' });
   const [partsLines, setPartsLines] = useState<PartLine[]>([]);
   const [selectedPartId, setSelectedPartId] = useState('');
@@ -76,6 +79,18 @@ export default function WorkOrdersPage() {
     const rows = assets ?? [];
     return [{ value: '', label: 'اختر الأصل' }, ...rows.map((a) => assetOption({ id: a.id, assetTag: a.assetTag, name: a.name, location: a.location ?? a.warehouseName, status: a.status }))];
   }, [assets]);
+
+  // Display-only lookup: asset doc -> status/location context, from the already-loaded list.
+  const assetById = useMemo(() => {
+    const m = new Map<string, Asset>();
+    for (const a of assets ?? []) m.set(a.id, a);
+    return m;
+  }, [assets]);
+
+  const priorityLabel = (p: MaintenanceWorkOrder['priority']) =>
+    priorityOptions.find((o) => o.value === p)?.label ?? p;
+  const typeLabel = (t: MaintenanceWorkOrder['maintenanceType']) =>
+    typeOptions.find((o) => o.value === t)?.label ?? t;
 
   const handleAssetPick = (assetId: string) => {
     const a = (assets ?? []).find((x) => x.id === assetId);
@@ -183,10 +198,27 @@ export default function WorkOrdersPage() {
                 {workOrders.map((wo: MaintenanceWorkOrder) => (
                   <tr key={wo.id} className="border-b hover:bg-muted/50">
                     <td className="px-4 py-2 font-medium">{wo.workOrderNumber}</td>
-                    <td className="px-4 py-2 max-w-[200px] truncate">{wo.title}</td>
+                    <td className="px-4 py-2 max-w-[200px] truncate" title={wo.title}>{wo.title}</td>
                     <td className="px-4 py-2"><StatusBadge status={wo.maintenanceType} /></td>
                     <td className="px-4 py-2"><StatusBadge status={wo.priority} /></td>
-                    <td className="px-4 py-2">{wo.assetName}</td>
+                    <td className="px-4 py-2">
+                      <span className="font-medium">{wo.assetName}</span>
+                      {wo.assetTag && (
+                        <span className="block text-xs text-muted-foreground">{wo.assetTag}</span>
+                      )}
+                      {(() => {
+                        const a = assetById.get(wo.assetId);
+                        if (!a) return null;
+                        return (
+                          <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs">
+                            <StatusBadge status={a.status} />
+                            {(a.location || a.warehouseName) && (
+                              <span className="text-muted-foreground">{a.location || a.warehouseName}</span>
+                            )}
+                          </span>
+                        );
+                      })()}
+                    </td>
                     <td className="px-4 py-2">{new Date(wo.scheduledDate.seconds * 1000).toLocaleDateString()}</td>
                     <td className="px-4 py-2">{wo.assignedToName || '-'}</td>
                     <td className="px-4 py-2">
@@ -213,13 +245,13 @@ export default function WorkOrdersPage() {
                       {canWrite && (
                         <div className="flex gap-2">
                           {wo.status === 'scheduled' && (
-                            <button onClick={() => startMutation.mutate(wo.id)} disabled={startMutation.isPending} className="text-xs text-blue-600 hover:underline disabled:opacity-50">بدء</button>
+                            <button onClick={() => setStartTarget(wo)} disabled={startMutation.isPending} className="text-xs text-blue-600 hover:underline disabled:opacity-50">بدء</button>
                           )}
                           {wo.status === 'in_progress' && (
                             <button onClick={() => setCompleteTarget(wo)} className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline">إكمال</button>
                           )}
                           {(wo.status === 'scheduled' || wo.status === 'in_progress') && (
-                            <button onClick={() => cancelMutation.mutate(wo.id)} disabled={cancelMutation.isPending} className="text-xs text-muted-foreground hover:underline disabled:opacity-50">إلغاء</button>
+                            <button onClick={() => setCancelTarget(wo)} disabled={cancelMutation.isPending} className="text-xs text-muted-foreground hover:underline disabled:opacity-50">إلغاء</button>
                           )}
                         </div>
                       )}
@@ -253,6 +285,16 @@ export default function WorkOrdersPage() {
       </FormDialog>
 
       <FormDialog open={!!completeTarget} onOpenChange={(open) => setCompleteTarget(open ? completeTarget : null)} title={`إكمال ${completeTarget?.workOrderNumber ?? ''}`} onSave={handleComplete} saveLabel="إكمال" isLoading={completeMutation.isPending}>
+        {completeTarget && (
+          <div className="rounded bg-muted p-3 text-xs space-y-1">
+            <p><span className="font-medium">الأصل:</span> {completeTarget.assetName}{completeTarget.assetTag ? ` (${completeTarget.assetTag})` : ''}</p>
+            <p><span className="font-medium">المشكلة:</span> {completeTarget.title}{completeTarget.description ? ` — ${completeTarget.description}` : ''}</p>
+            <p><span className="font-medium">النوع:</span> {typeLabel(completeTarget.maintenanceType)} · <span className="font-medium">الأولوية:</span> {priorityLabel(completeTarget.priority)}</p>
+            {completeTarget.partsUsed && completeTarget.partsUsed.length > 0 && (
+              <p><span className="font-medium">قطع مسجلة:</span> {completeTarget.partsUsed.length} · التكلفة {completeTarget.partsUsed.reduce((s, p) => s + p.totalCost, 0).toLocaleString()}</p>
+            )}
+          </div>
+        )}
         <TextAreaField label="ملاحظات الإكمال" value={completeForm.completionNotes} onChange={(e) => setCompleteForm((f) => ({ ...f, completionNotes: e.target.value }))} />
         <TextField label="التكلفة الفعلية" type="number" value={completeForm.actualCost} onChange={(e) => setCompleteForm((f) => ({ ...f, actualCost: e.target.value }))} />
         <TextField label="ساعات التوقف" type="number" value={completeForm.downtimeHours} onChange={(e) => setCompleteForm((f) => ({ ...f, downtimeHours: e.target.value }))} />
@@ -315,6 +357,29 @@ export default function WorkOrdersPage() {
           )}
         </div>
       </FormDialog>
+
+      {/* Start confirm: names the target + consequence; same mechanics (start with id only) */}
+      <ConfirmDialog
+        open={!!startTarget}
+        onOpenChange={(open) => { if (!open) setStartTarget(null); }}
+        title="بدء أمر العمل"
+        description={startTarget ? `سيبدأ أمر العمل ${startTarget.workOrderNumber} (${startTarget.title}) على الأصل ${startTarget.assetName}. سينتقل إلى قيد التنفيذ.` : ''}
+        confirmLabel="تأكيد البدء"
+        onConfirm={() => { if (startTarget) startMutation.mutate(startTarget.id); setStartTarget(null); }}
+        isLoading={startMutation.isPending}
+      />
+
+      {/* Cancel confirm: names the target + consequence; no reason input (cancel service takes id only) */}
+      <ConfirmDialog
+        open={!!cancelTarget}
+        onOpenChange={(open) => { if (!open) setCancelTarget(null); }}
+        title="إلغاء أمر العمل"
+        description={cancelTarget ? `سيتم إلغاء أمر العمل ${cancelTarget.workOrderNumber} (${cancelTarget.title}) على الأصل ${cancelTarget.assetName}. لن يمكن تنفيذه بعد الإلغاء.` : ''}
+        confirmLabel="تأكيد الإلغاء"
+        variant="destructive"
+        onConfirm={() => { if (cancelTarget) cancelMutation.mutate(cancelTarget.id); setCancelTarget(null); }}
+        isLoading={cancelMutation.isPending}
+      />
     </EntityPageLayout>
   );
 }

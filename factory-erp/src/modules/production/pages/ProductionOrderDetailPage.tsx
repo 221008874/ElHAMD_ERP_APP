@@ -1,9 +1,30 @@
+import { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { useProductionOrderById, useStagesByOrder } from '../hooks/useProduction';
+import { useAuthStore } from '../../../stores/authStore';
+import { useToast } from '../../../components/feedback/toast/Toast';
+import {
+  useProductionOrderById, useStagesByOrder, useActiveBoms, useRoutingById,
+  useApproveProductionOrder, useStartProduction, useCompleteProduction, useCancelProductionOrder,
+} from '../hooks/useProduction';
 import { useProductList } from '../../../hooks/useProducts';
+import { useWarehouseList } from '../../../hooks/useWarehouses';
+import { computeStageTimeVariance } from '../../../services/ProductionStageService';
+import { useCostCenterList } from '../../../hooks/useCostCenters';
+import { useUserList } from '../../../hooks/useUsers';
+import { warehouseOption } from '../../../lib/selectLabels';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
+import { TextField } from '../../../components/forms';
+
+const fmtDateTime = (d: unknown) => {
+  if (!d) return '-';
+  if (d instanceof Date) return d.toLocaleString('ar-EG');
+  const toDate = (d as { toDate?: () => Date }).toDate;
+  if (typeof toDate === 'function') return toDate.call(d).toLocaleString('ar-EG');
+  return '-';
+};
 
 const fmt = (v: number) => v.toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -52,9 +73,30 @@ function VarianceBar({ variance }: { variance: number }) {
 export default function ProductionOrderDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { user, hasPermission } = useAuthStore();
+  const { toast } = useToast();
+  const canWrite = hasPermission('production:write');
+  const canApprove = hasPermission('production:approve');
   const { data: order, isLoading: orderLoading } = useProductionOrderById(id ?? null);
   const { data: stages, isLoading: stagesLoading } = useStagesByOrder(id ?? null);
   const { data: productsData } = useProductList({ pageSize: 500 });
+  const { data: activeBoms } = useActiveBoms();
+  const { data: routing } = useRoutingById(order?.routingId ?? null);
+  const { data: costCentersData } = useCostCenterList({ pageSize: 200 });
+  const { data: userList } = useUserList({ pageSize: 500 });
+  const { data: warehousesData } = useWarehouseList({ pageSize: 200 });
+
+  const approveMutation = useApproveProductionOrder();
+  const startMutation = useStartProduction();
+  const completeMutation = useCompleteProduction();
+  const cancelMutation = useCancelProductionOrder();
+
+  const [approveOpen, setApproveOpen] = useState(false);
+  const [startOpen, setStartOpen] = useState(false);
+  const [completeOpen, setCompleteOpen] = useState(false);
+  const [completeQty, setCompleteQty] = useState(0);
+  const [completeWarehouse, setCompleteWarehouse] = useState('');
+  const [cancelOpen, setCancelOpen] = useState(false);
 
   if (orderLoading || stagesLoading) return <LoadingState />;
   if (!order) return <div className="p-8 text-center text-muted-foreground">أمر الإنتاج غير موجود</div>;
@@ -62,22 +104,121 @@ export default function ProductionOrderDetailPage() {
   const products = productsData?.data ?? [];
   const product = products.find((p) => p.id === order.productId);
   const productName = product?.name ?? 'غير معروف';
+  const unit = product?.unit ?? '';
+  const withUnit = (q: number) => (unit ? `${q} ${unit}` : `${q}`);
+  const bom = (activeBoms ?? []).find((b) => b.id === order.bomId) ?? null;
+  const bomLabel = bom ? `${bom.name} (إصدار ${bom.version})` : '—';
+  const routingLabel = order.routingId ? (routing?.name ?? '—') : '—';
+  const costCenterName = order.costCenterId
+    ? ((costCentersData?.data ?? []).find((c) => c.id === order.costCenterId)?.name ?? '—')
+    : '—';
+  const creatorName = (userList?.data ?? []).find((u) => u.id === order.createdBy)?.displayName ?? '—';
+  const userNameById = (id: string | undefined | null) => {
+    if (!id) return '—';
+    // assignedTo sometimes stores a display name already (see ProductionOrderForm); only
+    // Firebase-style uids need resolving, otherwise the stored text is already human-readable.
+    if (!/^[A-Za-z0-9]{20,}$/.test(id)) return id;
+    return (userList?.data ?? []).find((u) => u.id === id || u.email === id)?.displayName ?? '—';
+  };
+  const warehouseOptions = (warehousesData?.data ?? []).map((w) => warehouseOption({ id: w.id, code: w.code, name: w.name, city: w.address?.city }));
   const hasCosts = order.totalProductionCost != null && order.totalProductionCost > 0;
   const hasExpected = order.expectedProductionCost != null;
   const remaining = Math.max(0, order.quantity - order.producedQuantity);
   const progressPct = order.quantity > 0 ? Math.min(100, Math.round((order.producedQuantity / order.quantity) * 100)) : null;
+
+  const handleApprove = async () => {
+    if (!user) return;
+    try {
+      await approveMutation.mutateAsync({ id: order.id, userId: user.id, userEmail: user.email });
+      setApproveOpen(false);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الموافقة على أمر الإنتاج.' });
+    }
+  };
+
+  const handleStart = async () => {
+    if (!user) return;
+    try {
+      await startMutation.mutateAsync({ id: order.id, userId: user.id, userEmail: user.email });
+      setStartOpen(false);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل بدء أمر الإنتاج.' });
+    }
+  };
+
+  const handleComplete = async () => {
+    if (!user || completeQty <= 0 || !completeWarehouse) return;
+    try {
+      await completeMutation.mutateAsync({
+        id: order.id,
+        producedQuantity: completeQty,
+        warehouseId: completeWarehouse,
+        userId: user.id,
+        userEmail: user.email,
+      });
+      setCompleteOpen(false);
+      setCompleteQty(0);
+      setCompleteWarehouse('');
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إكمال أمر الإنتاج.' });
+    }
+  };
+
+  const handleCancel = async () => {
+    if (!user) return;
+    try {
+      await cancelMutation.mutateAsync({ id: order.id, userId: user.id, userEmail: user.email });
+      setCancelOpen(false);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إلغاء أمر الإنتاج.' });
+    }
+  };
 
   return (
     <EntityPageLayout
       title={`أمر الإنتاج ${order.orderNumber}`}
       description={productName}
       actions={
-        <button
-          onClick={() => navigate('/production/orders')}
-          className="rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-accent"
-        >
-          العودة للأوامر
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {order.status === 'pending' && canApprove && (
+            <button
+              onClick={() => setApproveOpen(true)}
+              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            >
+              موافقة
+            </button>
+          )}
+          {order.status === 'approved' && canWrite && (
+            <button
+              onClick={() => setStartOpen(true)}
+              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            >
+              بدء
+            </button>
+          )}
+          {order.status === 'processing' && canWrite && (
+            <button
+              onClick={() => { setCompleteOpen(true); setCompleteQty(order.quantity); setCompleteWarehouse(''); }}
+              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            >
+              إكمال
+            </button>
+          )}
+          {(order.status === 'pending' || order.status === 'approved' || order.status === 'processing') && canWrite && (
+            <button
+              onClick={() => setCancelOpen(true)}
+              className="rounded-md border border-destructive px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive/10"
+            >
+              إلغاء
+            </button>
+          )}
+          <button
+            onClick={() => navigate('/production/orders')}
+            className="rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-accent"
+          >
+            العودة للأوامر
+          </button>
+        </div>
       }
     >
       <div className="space-y-6">
@@ -96,18 +237,41 @@ export default function ProductionOrderDetailPage() {
             <div>
               <p className="text-xs text-muted-foreground">المنتج</p>
               <p className="font-medium" title={order.productId}>{productName}</p>
+              {product && (
+                <p className="text-xs text-muted-foreground">{product.code} • {product.unit}</p>
+              )}
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">قائمة المواد</p>
+              <p className="font-medium" title={order.bomId}>{bomLabel}</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">المسار</p>
+              <p className="font-medium" title={order.routingId ?? ''}>{routingLabel}</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">مركز التكلفة</p>
+              <p className="font-medium" title={order.costCenterId ?? ''}>{costCenterName}</p>
             </div>
             <div>
               <p className="text-xs text-muted-foreground">الكمية المخططة</p>
-              <p className="font-mono">{order.quantity}</p>
+              <p className="font-mono">{withUnit(order.quantity)}</p>
             </div>
             <div>
               <p className="text-xs text-muted-foreground">الكمية الفعلية</p>
-              <p className="font-mono">{order.producedQuantity}</p>
+              <p className="font-mono">{withUnit(order.producedQuantity)}</p>
             </div>
             <div>
               <p className="text-xs text-muted-foreground">المتبقي</p>
-              <p className="font-mono">{remaining}</p>
+              <p className="font-mono">{withUnit(remaining)}</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">الهالك</p>
+              <p className="font-mono">{withUnit(order.scrappedQuantity ?? 0)}</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">إعادة التشغيل</p>
+              <p className="font-mono" title={order.reworkNotes ?? ''}>{withUnit(order.reworkQuantity ?? 0)}</p>
             </div>
             <div>
               <p className="text-xs text-muted-foreground">نسبة الإنجاز</p>
@@ -127,7 +291,11 @@ export default function ProductionOrderDetailPage() {
             </div>
             <div>
               <p className="text-xs text-muted-foreground">أنشئ بواسطة</p>
-              <p>{order.createdBy}</p>
+              <p title={order.createdBy}>{creatorName}</p>
+            </div>
+            <div className="sm:col-span-3">
+              <p className="text-xs text-muted-foreground">ملاحظات</p>
+              <p>{order.notes ?? '—'}</p>
             </div>
           </div>
         </div>
@@ -268,8 +436,17 @@ export default function ProductionOrderDetailPage() {
                     <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الاسم</th>
                     <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">مركز العمل</th>
                     <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الحالة</th>
-                    <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">وقت التشغيل</th>
+                    <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المشغّل</th>
+                    <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">وقت التجهيز الفعلي</th>
+                    <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">وقت التشغيل الفعلي</th>
+                    <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">وقت التجهيز المخطط</th>
+                    <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">وقت التشغيل المخطط</th>
+                    <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">الانحراف (فعلي − مخطط)</th>
+                    <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">كمية مبدوءة</th>
                     <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">كمية مكتملة</th>
+                    <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">الهالك</th>
+                    <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">بدء المرحلة</th>
+                    <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">انتهاء المرحلة</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -277,10 +454,27 @@ export default function ProductionOrderDetailPage() {
                     <tr key={stage.id} className="border-b hover:bg-muted/30">
                       <td className="px-3 py-2 font-mono">{stage.stepNumber}</td>
                       <td className="px-3 py-2">{stage.name}</td>
-                      <td className="px-3 py-2">{stage.workCenterName ?? stage.workCenterId}</td>
+                      <td className="px-3 py-2">{stage.workCenterName ?? '—'}</td>
                       <td className="px-3 py-2"><StatusBadge status={stage.status} /></td>
+                      <td className="px-3 py-2">{stage.assignedToName ?? userNameById(stage.assignedTo)}</td>
+                      <td className="px-3 py-2 text-end font-mono">{stage.actualSetupTimeMinutes != null ? `${stage.actualSetupTimeMinutes} د` : '-'}</td>
                       <td className="px-3 py-2 text-end font-mono">{stage.actualRunTimeMinutes != null ? `${stage.actualRunTimeMinutes} د` : '-'}</td>
+                      <td className="px-3 py-2 text-end font-mono">{stage.plannedSetupTimeMinutes != null ? `${stage.plannedSetupTimeMinutes} د` : '-'}</td>
+                      <td className="px-3 py-2 text-end font-mono">{stage.plannedRunTimeMinutes != null ? `${stage.plannedRunTimeMinutes} د` : '-'}</td>
+                      {(() => {
+                        const variance = computeStageTimeVariance(stage);
+                        if (variance == null) return <td className="px-3 py-2 text-end font-mono">-</td>;
+                        return (
+                          <td className={`px-3 py-2 text-end font-mono font-medium ${variance < 0 ? 'text-green-700' : variance > 0 ? 'text-red-600' : ''}`}>
+                            {variance < 0 ? '-' : variance > 0 ? '+' : ''}{variance === 0 ? '0 د' : `${Math.abs(variance)} د`}
+                          </td>
+                        );
+                      })()}
+                      <td className="px-3 py-2 text-end font-mono">{stage.quantityStarted}</td>
                       <td className="px-3 py-2 text-end font-mono">{stage.quantityCompleted}</td>
+                      <td className="px-3 py-2 text-end font-mono">{stage.quantityScrapped}</td>
+                      <td className="px-3 py-2 text-xs">{fmtDateTime(stage.startedAt)}</td>
+                      <td className="px-3 py-2 text-xs">{fmtDateTime(stage.completedAt)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -288,6 +482,21 @@ export default function ProductionOrderDetailPage() {
             </div>
           </div>
         )}
+
+        {/* Related links */}
+        <div className="rounded-lg border bg-card p-4">
+          <h3 className="mb-3 text-sm font-semibold text-muted-foreground">روابط مرتبطة</h3>
+          <div className="flex flex-wrap gap-2 text-sm">
+            <Link to="/production/boms" className="rounded-md border px-3 py-1.5 text-primary hover:bg-accent">
+              قائمة المواد: {bomLabel} — عرض في قوائم المواد
+            </Link>
+            {order.routingId && (
+              <Link to="/production/routings" className="rounded-md border px-3 py-1.5 text-primary hover:bg-accent">
+                المسار: {routingLabel} — عرض في المسارات
+              </Link>
+            )}
+          </div>
+        </div>
 
         {/* Journal Entries */}
         {hasCosts && (
@@ -328,6 +537,59 @@ export default function ProductionOrderDetailPage() {
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={approveOpen}
+        onOpenChange={setApproveOpen}
+        title="موافقة على أمر الإنتاج"
+        description={`الموافقة على الأمر ${order.orderNumber} — المنتج ${productName} — الكمية ${withUnit(order.quantity)}؟ قائمة المواد: ${bomLabel}. المسار: ${routingLabel}. بعد الموافقة ستصبح الحالة «موافق عليه» ولن يبدأ التنفيذ إلا بزر «بدء» منفصل.`}
+        onConfirm={handleApprove}
+      />
+
+      <ConfirmDialog
+        open={startOpen}
+        onOpenChange={setStartOpen}
+        title="بدء الإنتاج"
+        description={`بدء تنفيذ الأمر ${order.orderNumber} — المنتج ${productName} — الكمية ${withUnit(order.quantity)}؟ قائمة المواد: ${bomLabel}. المسار: ${routingLabel}. ستتغير الحالة إلى «قيد التنفيذ» وتبدأ مراحل الإنتاج.`}
+        onConfirm={handleStart}
+      />
+
+      <ConfirmDialog
+        open={completeOpen}
+        onOpenChange={setCompleteOpen}
+        title="إكمال الإنتاج"
+        description={`إكمال الأمر ${order.orderNumber} — المنتج ${productName}؟ المخطط ${withUnit(order.quantity)} — المنتج حتى الآن ${withUnit(order.producedQuantity)} — المتبقي ${withUnit(remaining)}. قائمة المواد المستخدمة: ${bomLabel}. عند الإكمال ستُحتسب التكاليف الفعلية وتُرحّل قيود المخزون والتكلفة.`}
+        onConfirm={handleComplete}
+      >
+        <div className="mb-4 space-y-3">
+          <TextField
+            label="الكمية المنتجة"
+            type="number"
+            step="any"
+            value={completeQty}
+            onChange={(e) => setCompleteQty(Number(e.target.value))}
+          />
+          <select
+            value={completeWarehouse}
+            onChange={(e) => setCompleteWarehouse(e.target.value)}
+            className="flex h-9 w-full rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <option value="">اختر المستودع...</option>
+            {warehouseOptions.map((w) => (
+              <option key={w.value} value={w.value}>{w.label}</option>
+            ))}
+          </select>
+        </div>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={cancelOpen}
+        onOpenChange={setCancelOpen}
+        title="إلغاء أمر الإنتاج"
+        description={`إلغاء الأمر ${order.orderNumber} — المنتج ${productName}؟ المنتج حتى الآن ${withUnit(order.producedQuantity)}. سيتم إيقاف الأمر نهائيًا ولن يمكن تنفيذه بعد الإلغاء، وستُعالج المواد المنصرفة والتكاليف الجارية (WIP) محاسبيًا وفق الإعدادات.`}
+        onConfirm={handleCancel}
+        variant="destructive"
+      />
     </EntityPageLayout>
   );
 }

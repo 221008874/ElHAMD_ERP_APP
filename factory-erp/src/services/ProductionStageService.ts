@@ -25,7 +25,7 @@ export class ProductionStageService extends BaseService<ProductionStage> {
     productionOrderId: string,
     orderNumber: string,
     routingId: string,
-    steps: Array<{ stepNumber: number; name: string; workCenterId: string; workCenterName?: string }>,
+    steps: Array<{ stepNumber: number; name: string; workCenterId: string; workCenterName?: string; plannedSetupTimeMinutes?: number; plannedRunTimeMinutes?: number }>,
   ): Promise<ProductionStage[]> {
     const stages: ProductionStage[] = [];
     for (const step of steps) {
@@ -37,6 +37,8 @@ export class ProductionStageService extends BaseService<ProductionStage> {
         name: step.name,
         workCenterId: step.workCenterId,
         workCenterName: step.workCenterName,
+        plannedSetupTimeMinutes: step.plannedSetupTimeMinutes,
+        plannedRunTimeMinutes: step.plannedRunTimeMinutes,
       });
       stages.push(stage);
     }
@@ -210,3 +212,19 @@ export class ProductionStageService extends BaseService<ProductionStage> {
 }
 
 export const productionStageService = new ProductionStageService();
+
+/**
+ * G08: per-stage time variance = actual − planned (setup + run totals).
+ * Returns null when either side is missing (pre-snapshot stage with no
+ * planned baseline, or actuals not yet recorded) — callers render '—'.
+ */
+export function computeStageTimeVariance(stage: {
+  plannedSetupTimeMinutes?: number | null;
+  plannedRunTimeMinutes?: number | null;
+  actualSetupTimeMinutes?: number | null;
+  actualRunTimeMinutes?: number | null;
+}): number | null {
+  const { plannedSetupTimeMinutes: ps, plannedRunTimeMinutes: pr, actualSetupTimeMinutes: as, actualRunTimeMinutes: ar } = stage;
+  if (ps == null || pr == null || as == null || ar == null) return null;
+  return as + ar - (ps + pr);
+}

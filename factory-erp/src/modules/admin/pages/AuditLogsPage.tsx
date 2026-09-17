@@ -4,11 +4,19 @@ import { useAuthStore } from '../../../stores/authStore';
 import { AuditService } from '../../../services/AuditService';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
+import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
+import type { DetailField } from '../../../components/master-data/DetailsDrawer';
+import type { AuditLog } from '../../../types/firebase/audit_logs';
 import { useTranslation } from '../../../i18n';
 
 import { SelectField } from '../../../components/forms/SelectField';
 import { userOption } from '../../../lib/selectLabels';
 import { matchAuditUserFilter } from '../../../lib/auditUserFilter';
+import {
+  diffFieldMaps,
+  extractRelatedDiffs,
+  remainingDetailEntries,
+} from '../../../lib/auditDiff';
 import { useUserList } from '../../../hooks/useUsers';
 
 const ACTION_LABELS: Record<string, string> = {
@@ -37,6 +45,21 @@ const getActionBadgeClass = (action: string) => {
   return 'inline-block rounded-full px-2 py-0.5 text-xs font-medium text-white ' + (ACTION_COLORS[action] ?? 'bg-gray-500');
 };
 
+// Display-only: AuditService keeps the stored Firestore Timestamp (see
+// AuditService.getRecent), but be tolerant of Date/number shapes too.
+const logDate = (log: AuditLog): Date | null => {
+  const ts = log.timestamp as unknown;
+  if (ts instanceof Date) return ts;
+  if (typeof ts === 'number') return new Date(ts);
+  if (ts && typeof (ts as { toDate?: unknown }).toDate === 'function') {
+    return (ts as { toDate: () => Date }).toDate();
+  }
+  return null;
+};
+
+const formatLogDate = (log: AuditLog): string =>
+  logDate(log)?.toLocaleString('ar-EG') ?? '—';
+
 export default function AuditLogsPage() {
   const { t } = useTranslation();
   const { hasPermission } = useAuthStore();
@@ -44,6 +67,10 @@ export default function AuditLogsPage() {
   const [actionFilter, setActionFilter] = useState('');
   const [userFilter, setUserFilter] = useState('');
   const [resourceFilter, setResourceFilter] = useState('');
+  // Display-only date window over the already-loaded logs (no new query).
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [detailsLog, setDetailsLog] = useState<AuditLog | null>(null);
 
   const canRead = hasPermission('audit:read');
   const { data: userList } = useUserList({ pageSize: 200 });
@@ -59,14 +86,19 @@ export default function AuditLogsPage() {
   );
 
   const { data, isLoading, refetch } = useQuery({
-    queryKey: ['audit-logs', actionFilter, userFilter, resourceFilter, selectedUserEmail],
+    queryKey: ['audit-logs', actionFilter, userFilter, resourceFilter, selectedUserEmail, fromDate, toDate],
     queryFn: async () => {
       if (!canRead) return [];
       const logs = await AuditService.getRecent(200);
+      const from = fromDate ? new Date(fromDate + 'T00:00:00') : null;
+      const to = toDate ? new Date(toDate + 'T23:59:59') : null;
       return logs.filter((log) => {
         if (actionFilter && log.action !== actionFilter) return false;
         if (!matchAuditUserFilter(log, userFilter, userList?.data ?? [])) return false;
         if (resourceFilter && !log.resource.toLowerCase().includes(resourceFilter.toLowerCase())) return false;
+        const d = logDate(log);
+        if (from && (!d || d < from)) return false;
+        if (to && (!d || d > to)) return false;
         return true;
       });
     },
@@ -83,6 +115,28 @@ export default function AuditLogsPage() {
     () => [...new Set(data?.map((log) => log.action) ?? [])].map((a) => ({ value: a, label: ACTION_LABELS[a] ?? a })),
     [data]
   );
+
+  // Display-only drawer: identity + human-readable before→after field diff
+  // (G10) + remaining stored details entries. Old entries predate before/after
+  // and render exactly as before (diff helpers yield no rows, every stored
+  // entry falls through to the flat list).
+  const primaryDiff = detailsLog ? diffFieldMaps(detailsLog.details?.before, detailsLog.details?.after) : [];
+  const relatedDiffs = detailsLog ? extractRelatedDiffs(detailsLog.details) : [];
+  const coveredKeys = new Set(primaryDiff.map((r) => r.key));
+  const extraEntries = detailsLog ? remainingDetailEntries(detailsLog.details, coveredKeys) : [];
+  const detailsFields: DetailField[] = detailsLog ? [
+    { label: 'الإجراء', value: ACTION_LABELS[detailsLog.action] ?? detailsLog.action },
+    { label: 'المورد', value: detailsLog.resource },
+    { label: 'معرّف السجل', value: detailsLog.resourceId || '—' },
+    { label: 'المستخدم', value: detailsLog.userEmail || '—' },
+    { label: 'الوقت', value: formatLogDate(detailsLog) },
+    { label: 'عنوان IP', value: detailsLog.ipAddress || '—' },
+    ...primaryDiff.map((r) => ({ label: r.label, value: `${r.before} → ${r.after}` })),
+    ...relatedDiffs.flatMap((g) =>
+      g.rows.map((r) => ({ label: `فاتورة ${g.resourceId} · ${r.label}`, value: `${r.before} → ${r.after}` })),
+    ),
+    ...extraEntries,
+  ] : [];
 
   if (!canRead) {
     return (
@@ -118,6 +172,22 @@ export default function AuditLogsPage() {
           placeholder={t('settings.auditLogs.filterByAction')}
           className="rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
+        <input
+          type="date"
+          aria-label="من تاريخ"
+          title="من تاريخ"
+          value={fromDate}
+          onChange={(e) => setFromDate(e.target.value)}
+          className="rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        />
+        <input
+          type="date"
+          aria-label="إلى تاريخ"
+          title="إلى تاريخ"
+          value={toDate}
+          onChange={(e) => setToDate(e.target.value)}
+          className="rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        />
         <button
           type="button"
           onClick={handleRefetch}
@@ -142,8 +212,10 @@ export default function AuditLogsPage() {
               <tr className="border-b text-start text-muted-foreground">
                 <th className="px-4 py-2 font-medium">{t('settings.auditLogs.action')}</th>
                 <th className="px-4 py-2 font-medium">{t('settings.auditLogs.resource')}</th>
+                <th className="px-4 py-2 font-medium">معرّف السجل</th>
                 <th className="px-4 py-2 font-medium">{t('settings.auditLogs.user')}</th>
                 <th className="px-4 py-2 font-medium">{t('settings.auditLogs.timestamp')}</th>
+                <th className="px-4 py-2 font-medium">التفاصيل</th>
               </tr>
             </thead>
             <tbody>
@@ -155,11 +227,21 @@ export default function AuditLogsPage() {
                     </span>
                   </td>
                   <td className="px-4 py-2 text-muted-foreground">{log.resource}</td>
+                  <td className="px-4 py-2 text-muted-foreground">
+                    <span title={log.resourceId}>{log.resourceId || '—'}</span>
+                  </td>
                   <td className="px-4 py-2">{log.userEmail}</td>
                   <td className="px-4 py-2 text-muted-foreground">
-                    {log.timestamp instanceof Date
-                      ? log.timestamp.toLocaleString('ar-EG')
-                      : new Date(log.timestamp as unknown as number).toLocaleString('ar-EG')}
+                    {formatLogDate(log)}
+                  </td>
+                  <td className="px-4 py-2">
+                    <button
+                      type="button"
+                      onClick={() => setDetailsLog(log)}
+                      className="text-sm font-medium text-primary hover:underline"
+                    >
+                      عرض
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -167,6 +249,12 @@ export default function AuditLogsPage() {
           </table>
         </div>
       )}
+      <DetailsDrawer
+        open={!!detailsLog}
+        onOpenChange={() => setDetailsLog(null)}
+        title="تفاصيل سجل التدقيق"
+        fields={detailsFields}
+      />
     </EntityPageLayout>
   );
 }

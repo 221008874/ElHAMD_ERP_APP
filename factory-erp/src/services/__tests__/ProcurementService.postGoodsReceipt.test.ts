@@ -461,4 +461,97 @@ describe('ProcurementService.postGoodsReceipt', () => {
     expect(Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] || {})).toHaveLength(0);
     expect(Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS] || {})).toHaveLength(0);
   });
+
+  describe('traceability (G01/G02)', () => {
+    async function setupSentPo() {
+      const po = await service.createPurchaseOrder({
+        supplierId: 'supplier-1',
+        items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test Widget', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
+        subtotal: 50, tax: 0, total: 50,
+      });
+      const poApproverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(poApproverCtx);
+      vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(poApproverCtx);
+      await service.approvePurchaseOrder(po.id);
+      await service.sendPurchaseOrder(po.id);
+      return po;
+    }
+
+    it('persists per-line lot/serial/expiry from create through post', async () => {
+      mockStore.data[COLLECTIONS.STOCK_LEVELS] = {};
+      const po = await setupSentPo();
+      const expiry = new Date('2027-01-15T00:00:00Z');
+
+      const gr = await service.createGoodsReceipt({
+        purchaseOrderId: po.id,
+        warehouseId: 'wh-1',
+        receivedBy: 'user-1',
+        items: [{
+          productId: 'prod-1', productCode: 'PC-1', productName: 'Test Widget',
+          quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50,
+          lotNumber: 'LOT-2026-001', serialNumber: 'SN-42', expiryDate: expiry,
+        }],
+      });
+      const line = gr.items[0]!;
+      expect(line.lotNumber).toBe('LOT-2026-001');
+      expect(line.serialNumber).toBe('SN-42');
+      expect(line.expiryDate).toEqual(expiry);
+
+      await service.postGoodsReceipt(gr.id);
+
+      const posted = await service.goodsReceipts.getById(gr.id);
+      expect(posted!.status).toBe('posted');
+      const postedLine = posted!.items[0]!;
+      expect(postedLine.lotNumber).toBe('LOT-2026-001');
+      expect(postedLine.serialNumber).toBe('SN-42');
+      expect(postedLine.expiryDate).toEqual(expiry);
+    });
+
+    it('trims lot/serial, coerces a form-boundary expiry string, and drops empties', async () => {
+      const po = await setupSentPo();
+
+      const gr = await service.createGoodsReceipt({
+        purchaseOrderId: po.id,
+        warehouseId: 'wh-1',
+        receivedBy: 'user-1',
+        items: [
+          {
+            productId: 'prod-1', productCode: 'PC-1', productName: 'Test Widget',
+            quantity: 6, unit: 'pcs', unitPrice: 5, totalPrice: 30,
+            lotNumber: '  LOT-9  ', serialNumber: '   ', expiryDate: '2027-06-30' as unknown as Date,
+          },
+          {
+            productId: 'prod-1', productCode: 'PC-1', productName: 'Test Widget',
+            quantity: 4, unit: 'pcs', unitPrice: 5, totalPrice: 20,
+          },
+        ],
+      });
+
+      const stored = await service.goodsReceipts.getById(gr.id);
+      const traced = stored!.items[0]!;
+      expect(traced.lotNumber).toBe('LOT-9');
+      expect('serialNumber' in traced).toBe(false);
+      expect(traced.expiryDate).toEqual(new Date('2027-06-30'));
+      const plain = stored!.items[1]!;
+      expect('lotNumber' in plain).toBe(false);
+      expect('serialNumber' in plain).toBe(false);
+      expect('expiryDate' in plain).toBe(false);
+    });
+
+    it('rejects an unparseable expiry date with nothing committed', async () => {
+      const po = await setupSentPo();
+
+      await expect(service.createGoodsReceipt({
+        purchaseOrderId: po.id,
+        warehouseId: 'wh-1',
+        receivedBy: 'user-1',
+        items: [{
+          productId: 'prod-1', productCode: 'PC-1', productName: 'Test Widget',
+          quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50,
+          expiryDate: 'not-a-date' as unknown as Date,
+        }],
+      })).rejects.toThrow('Invalid expiry date');
+      expect(Object.values(mockStore.data[COLLECTIONS.GOODS_RECEIPTS] || {})).toHaveLength(0);
+    });
+  });
 });

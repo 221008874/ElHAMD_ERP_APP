@@ -203,6 +203,14 @@ export default function ProductsPage() {
 
   const mutationLoading = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
 
+  // Display-only: name + category context + consequence. BOM/stock/order
+  // usage is NOT loaded on this page (blocked: no BOM, stock, or order query
+  // here), so the dialog states that explicitly instead of implying a check.
+  const deleteProduct = (listData?.data ?? []).find((p) => p.id === deleteId) ?? null;
+  const deleteDescription = deleteProduct
+    ? `سيتم حذف المنتج "${deleteProduct.name}" (${deleteProduct.code}) من فئة "${categoryMap[deleteProduct.categoryId] ?? deleteProduct.categoryId}". قد يكون مستخدماً في خلطات أو مخزون أو طلبات — تحقق قبل الحذف (غير معروض هنا). يمكن استعادته لاحقاً.`
+    : 'سيتم حذف هذا المنتج. يمكن استعادته لاحقاً.';
+
   return (
     <EntityPageLayout
       title="المنتجات"
@@ -260,7 +268,7 @@ export default function ProductsPage() {
         open={!!deleteId}
         onOpenChange={() => setDeleteId(null)}
         title="حذف المنتج"
-        description="سيتم حذف هذا المنتج. يمكن استعادته لاحقاً."
+        description={deleteDescription}
         variant="destructive"
         confirmLabel="حذف"
         onConfirm={handleDelete}

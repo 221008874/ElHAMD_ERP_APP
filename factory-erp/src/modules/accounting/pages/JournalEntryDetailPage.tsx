@@ -1,6 +1,11 @@
+import { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { useJournalEntry } from '../hooks/useJournalEntries';
+import { useAuthStore } from '../../../stores/authStore';
+import { useJournalEntry, usePostJournalEntry, useReverseJournalEntry } from '../hooks/useJournalEntries';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
+import { TextField } from '../../../components/forms/TextField';
+import { useToast } from '../../../components/feedback/toast/Toast';
 import { resolveSourceDocument, sourceModuleLabel, sourceDocumentTypeLabel } from '../../../lib/sourceDocumentResolver';
 import type { JournalLine } from '../../../types/firebase/journal_entries';
 
@@ -20,7 +25,38 @@ function formatMoney(amount: number): string {
 export default function JournalEntryDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { hasPermission } = useAuthStore();
+  const canPost = hasPermission('accounting:write') && hasPermission('accounting:post');
+  const { toast } = useToast();
   const { data: entry, isLoading, error } = useJournalEntry(id ?? '');
+  const postMutation = usePostJournalEntry();
+  const reverseMutation = useReverseJournalEntry();
+  const [reverseOpen, setReverseOpen] = useState(false);
+  const [reverseDate, setReverseDate] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+
+  const handlePost = async () => {
+    if (!entry) return;
+    try {
+      await postMutation.mutateAsync(entry.id);
+      toast({ type: 'success', title: 'تم الترحيل', description: 'تم ترحيل القيد.' });
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل ترحيل القيد' });
+    }
+  };
+
+  const handleConfirmReverse = async () => {
+    if (!entry) return;
+    try {
+      await reverseMutation.mutateAsync({ id: entry.id, reversalDate: new Date(reverseDate) });
+      toast({ type: 'success', title: 'تم العكس', description: 'تم إنشاء القيد العكسي.' });
+      setReverseOpen(false);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل عكس القيد' });
+    }
+  };
 
   if (isLoading) {
     return (
@@ -72,6 +108,23 @@ export default function JournalEntryDetailPage() {
             </button>
             <h1 className="text-2xl font-bold tracking-tight">قيد يومية {entry.entryNumber}</h1>
             <StatusBadge status={entry.status} />
+            {canPost && entry.status === 'draft' && (
+              <button
+                onClick={handlePost}
+                disabled={postMutation.isPending}
+                className="rounded-md border bg-card px-3 py-1.5 text-sm font-medium text-green-600 hover:bg-green-50 disabled:opacity-50"
+              >
+                ترحيل
+              </button>
+            )}
+            {canPost && entry.status === 'posted' && (
+              <button
+                onClick={() => setReverseOpen(true)}
+                className="rounded-md border bg-card px-3 py-1.5 text-sm font-medium text-orange-600 hover:bg-orange-50"
+              >
+                عكس
+              </button>
+            )}
           </div>
           <p className="mt-1 text-sm text-muted-foreground">{entry.description}</p>
         </div>
@@ -202,6 +255,21 @@ export default function JournalEntryDetailPage() {
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={reverseOpen}
+        onOpenChange={setReverseOpen}
+        title="عكس القيد"
+        description={`سيتم عكس القيد ${entry.entryNumber} بمبلغ ${formatMoney(entry.totalDebit)} (${entry.description}). سيُنشأ قيد عكسي بنفس البنود والمبلغ ولا يمكن التراجع.`}
+        confirmLabel="عكس"
+        variant="destructive"
+        onConfirm={handleConfirmReverse}
+        isLoading={reverseMutation.isPending}
+      >
+        <div className="space-y-2">
+          <TextField label="تاريخ العكس" type="date" value={reverseDate} onChange={(e) => setReverseDate(e.target.value)} />
+        </div>
+      </ConfirmDialog>
     </div>
   );
 }

@@ -309,4 +309,31 @@ describe('PaymentService.reversePayment — status types + atomic reversal', () 
     expect(reverseEntrySpy).not.toHaveBeenCalled();
     expect(getPayment().status).toBe('draft');
   });
+
+  it('G10: PAYMENT_REVERSED audits carry before/after snapshots incl. per-invoice changes', async () => {
+    seedPayment({
+      amount: 100, baseAmount: 100, totalAllocated: 100,
+      allocations: [{ invoiceId: 'inv-1', invoiceNumber: 'INV-1', amountAllocated: 100 }],
+    });
+    seedInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1', { total: 100, paidAmount: 100, status: 'paid' });
+
+    await service.reversePayment('py-1', reversalDate, 'user-1', 'user@test.com');
+
+    const audits = Object.values(mockStore.data[COLLECTIONS.AUDIT_LOGS] ?? {}) as Record<string, any>[];
+    const reversed = audits.filter((a) => a.action === 'PAYMENT_REVERSED');
+    // Two docs for the same action (pre-existing ctx + options-audit pair).
+    expect(reversed).toHaveLength(2);
+    for (const entry of reversed) {
+      // Existing keys intact.
+      expect(entry.details.paymentNumber).toBe('PY-0001');
+      expect(entry.details.amount).toBe(100);
+      expect(entry.details.before).toEqual({ status: 'posted' });
+      expect(entry.details.after).toEqual({ status: 'reversed' });
+      // Per-invoice unwind: 100/0/paid → 0/100/posted.
+      expect(entry.details.invoices['inv-1']).toEqual({
+        before: { paidAmount: 100, balance: 0, status: 'paid' },
+        after: { paidAmount: 0, balance: 100, status: 'posted' },
+      });
+    }
+  });
 });

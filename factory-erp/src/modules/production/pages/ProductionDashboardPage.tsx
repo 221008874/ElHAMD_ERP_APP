@@ -3,7 +3,8 @@ import { useProductionDashboard, useOrdersByStatus, useProductionCostSummary } f
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
-import { useNavigate } from 'react-router-dom';
+import { useProductList } from '../../../hooks/useProducts';
+import { useNavigate, Link } from 'react-router-dom';
 import type { ProductionOrder } from '../../../types/firebase/production_orders';
 
 export default function ProductionDashboardPage() {
@@ -12,7 +13,12 @@ export default function ProductionDashboardPage() {
   const { data: summary, isLoading } = useProductionDashboard();
   const { data: recentOrders, isLoading: ordersLoading } = useOrdersByStatus('processing');
   const { data: costSummary, isLoading: costLoading } = useProductionCostSummary();
+  const { data: productsData } = useProductList({ pageSize: 500 });
   const canWrite = hasPermission('production:write');
+
+  const productById = new Map((productsData?.data ?? []).map((p) => [p.id, p] as const));
+  const progressPct = (order: ProductionOrder) =>
+    order.quantity > 0 ? Math.min(100, Math.round((order.producedQuantity / order.quantity) * 100)) : null;
 
   const fmt = (v: number) => v.toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -124,26 +130,39 @@ export default function ProductionDashboardPage() {
                 <thead>
                   <tr className="border-b">
                     <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم الأمر</th>
+                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">المنتج</th>
                     <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
                     <th className="px-4 py-2 text-start font-medium text-muted-foreground">الكمية</th>
+                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">التقدم</th>
+                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">تاريخ البدء</th>
                     <th className="px-4 py-2 text-start font-medium text-muted-foreground">إجراءات</th>
                   </tr>
                 </thead>
                 <tbody>
                   {recentOrders.map((order: ProductionOrder) => (
                     <tr key={order.id} className="border-b hover:bg-muted/50">
-                      <td className="px-4 py-2">{order.orderNumber}</td>
+                      <td className="px-4 py-2">
+                        <Link to={`/production/orders/${order.id}`} className="font-medium text-primary hover:underline">{order.orderNumber}</Link>
+                      </td>
+                      <td className="px-4 py-2" title={order.productId}>
+                        {productById.get(order.productId)?.name ?? 'غير معروف'}
+                        {productById.get(order.productId) && (
+                          <span className="me-2 text-xs text-muted-foreground">{productById.get(order.productId)?.code}</span>
+                        )}
+                      </td>
                       <td className="px-4 py-2">
                         <StatusBadge status={order.status} />
                       </td>
                       <td className="px-4 py-2">{order.producedQuantity} / {order.quantity}</td>
+                      <td className="px-4 py-2">{progressPct(order) != null ? `${progressPct(order)}%` : '-'}</td>
+                      <td className="px-4 py-2">{order.startDate?.toDate().toLocaleDateString('ar-EG') ?? '—'}</td>
                       <td className="px-4 py-2">
-                        <button
-                          onClick={() => navigate('/production/orders')}
+                        <Link
+                          to={`/production/orders/${order.id}`}
                           className="text-xs text-blue-600 hover:underline"
                         >
                         عرض
-                        </button>
+                        </Link>
                       </td>
                     </tr>
                   ))}

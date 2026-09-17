@@ -39,6 +39,25 @@ const REF_TYPE_OPTIONS = [
   { value: 'supplier', label: 'مورد' },
 ];
 
+// Display-only human labels. Raw module codes / reference ids are never row identity.
+const moduleLabel = (value: string): string =>
+  MODULE_OPTIONS.find((o) => o.value === value)?.label ?? '—';
+
+const refTypeLabel = (value: string): string =>
+  REF_TYPE_OPTIONS.find((o) => o.value === value)?.label ?? '—';
+
+const formatDocDate = (doc: DocumentRecord): string =>
+  doc.createdAt?.toDate?.()?.toLocaleDateString('ar-EG') ?? '—';
+
+// `uploadedBy` is stored as a raw user id (see DocumentService). A bare uid
+// carries no human meaning and no user map is loaded on this page, so only
+// values that were stored human-readable (name/email) are shown; else '—'.
+const displayUploader = (stored: string): string => {
+  const v = (stored ?? '').trim();
+  if (!v) return '—';
+  return /[@\s]/.test(v) ? v : '—';
+};
+
 export default function DocumentsPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -100,6 +119,50 @@ export default function DocumentsPage() {
         return [];
     }
   }, [uploadRefType, productList, customerList, supplierList, salesOrders, productionOrders]);
+
+  // Display-only: resolve a row's linked record to a human identity using the
+  // lists already loaded on this page. Never returns a raw internal id.
+  const referenceLabelOf = useCallback((doc: DocumentRecord): string => {
+    const refId = (doc.referenceId ?? '').trim();
+    if (!refId || refId === 'general') return refTypeLabel(doc.referenceType);
+    switch (doc.referenceType) {
+      case 'product': {
+        const p = (productList?.data ?? []).find((x) => x.id === refId);
+        return p ? productOption(p).label : 'منتج غير متوفر';
+      }
+      case 'customer': {
+        const c = (customerList?.data ?? []).find((x) => x.id === refId);
+        return c ? c.name : 'عميل غير متوفر';
+      }
+      case 'supplier': {
+        const s = (supplierList?.data ?? []).find((x) => x.id === refId);
+        return s ? s.name : 'مورد غير متوفر';
+      }
+      case 'order': {
+        const po = (productionOrders?.data ?? []).find((o) => o.id === refId);
+        if (po) {
+          const productName = (productList?.data ?? []).find((p) => p.id === po.productId)?.name ?? '';
+          const base = productionOrderOption(
+            { id: po.id, orderNumber: po.orderNumber, quantity: po.quantity, status: po.status },
+            productName,
+          );
+          return `إنتاج: ${base.label}`;
+        }
+        const so = (salesOrders ?? []).find((o) => o.id === refId);
+        if (so) {
+          const customerName = (customerList?.data ?? []).find((c) => c.id === so.customerId)?.name ?? '';
+          const base = salesOrderOption(
+            { id: so.id, soNumber: so.soNumber, total: so.total, itemsCount: so.items?.length },
+            customerName,
+          );
+          return `بيع: ${base.label}`;
+        }
+        return 'أمر غير متوفر';
+      }
+      default:
+        return refTypeLabel(doc.referenceType);
+    }
+  }, [productList, customerList, supplierList, salesOrders, productionOrders]);
 
   const {
     currentFile, isUploading, isDownloading, isDeleting,
@@ -198,14 +261,16 @@ export default function DocumentsPage() {
   const detailsFields: DetailField[] = detailsDocument ? [
     { label: 'الاسم', value: detailsDocument.name },
     { label: 'النوع', value: detailsDocument.type },
-    { label: 'الوحدة', value: detailsDocument.module },
-    { label: 'نوع المرجع', value: detailsDocument.referenceType },
-    { label: 'رقم المرجع', value: detailsDocument.referenceId },
+    { label: 'الوحدة', value: moduleLabel(detailsDocument.module) },
+    { label: 'نوع المرجع', value: refTypeLabel(detailsDocument.referenceType) },
+    { label: 'المرجع', value: referenceLabelOf(detailsDocument) },
     { label: 'الحجم', value: formatSize(detailsDocument.size) },
-    { label: 'رفع بواسطة', value: detailsDocument.uploadedBy },
+    { label: 'رفع بواسطة', value: displayUploader(detailsDocument.uploadedBy) },
     { label: 'الحالة', value: <StatusBadge status={detailsDocument.type ?? 'file'} /> },
-    { label: 'أنشئ في', value: detailsDocument.createdAt?.toDate?.()?.toLocaleDateString('ar-EG') ?? '-' },
+    { label: 'أنشئ في', value: formatDocDate(detailsDocument) },
   ] : [];
+
+  const deleteDocument = (listData?.data ?? []).find((d: DocumentRecord) => d.id === deleteId) ?? null;
 
   return (
     <EntityPageLayout
@@ -237,10 +302,16 @@ export default function DocumentsPage() {
               <div className="flex-1 min-w-0">
                 <p className="truncate font-medium">{doc.name}</p>
                 <p className="text-xs text-muted-foreground truncate">
-                  {doc.module}/{doc.referenceType}/{doc.referenceId}
+                  {moduleLabel(doc.module)} · {referenceLabelOf(doc)} · {formatDocDate(doc)} · {formatSize(doc.size)} · {displayUploader(doc.uploadedBy)}
                 </p>
               </div>
               <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setDetailsId(doc.id)}
+                  className="inline-flex h-7 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50"
+                >
+                  عرض
+                </button>
                 <button
                   onClick={() => handleDownload(doc)}
                   disabled={isDownloading}
@@ -347,7 +418,11 @@ export default function DocumentsPage() {
         open={!!deleteId}
         onOpenChange={() => setDeleteId(null)}
         title="حذف المستند"
-        description="سيتم حذف هذا المستند نهائياً من GitHub. هل تريد المتابعة?"
+        description={
+          deleteDocument
+            ? `سيتم حذف المستند "${deleteDocument.name}" نهائياً من GitHub. هل تريد المتابعة؟`
+            : 'سيتم حذف هذا المستند نهائياً من GitHub. هل تريد المتابعة؟'
+        }
         variant="destructive"
         confirmLabel="حذف"
         onConfirm={handleDelete}

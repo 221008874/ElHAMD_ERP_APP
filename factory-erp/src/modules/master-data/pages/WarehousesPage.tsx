@@ -77,6 +77,12 @@ export default function WarehousesPage() {
   const policyToPayload = (p: string | undefined): boolean | undefined =>
     p === 'allow' ? true : p === 'forbid' ? false : undefined;
 
+  // Display-only: human label for the stored per-warehouse override
+  // (undefined = inherit global). Used by the table indicator, the drawer,
+  // and the delete dialog — all read the same stored field.
+  const policyLabel = (wh: Pick<Warehouse, 'allowNegativeStock'>): string =>
+    wh.allowNegativeStock === true ? 'السماح بالسالب' : wh.allowNegativeStock === false ? 'المنع' : 'وراثة الإعداد العام';
+
   const openCreate = useCallback(() => {
     setEditingId(null);
     const autoCode = nextCode((listData?.data ?? []).map((w) => w.code), { prefix: 'WH' });
@@ -149,6 +155,15 @@ export default function WarehousesPage() {
       cell: ({ row }) => row.original.address.city,
     },
     {
+      id: 'policy',
+      header: 'سياسة السالب',
+      cell: ({ row }) => (
+        <span title={policyLabel(row.original)} className="inline-block rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+          {policyLabel(row.original)}
+        </span>
+      ),
+    },
+    {
       id: 'status',
       header: 'الحالة',
       cell: ({ row }) => <StatusBadge status={row.original.isActive ? 'active' : 'inactive'} />,
@@ -190,9 +205,17 @@ export default function WarehousesPage() {
     { label: 'الكود', value: detailsWarehouse.code },
     { label: 'الاسم', value: detailsWarehouse.name },
     { label: 'العنوان', value: formatAddress(detailsWarehouse.address) },
+    { label: 'سياسة المخزون السالب', value: policyLabel(detailsWarehouse) },
     { label: 'ملاحظات', value: detailsWarehouse.notes ?? '-' },
     { label: 'الحالة', value: <StatusBadge status={detailsWarehouse.isActive ? 'active' : 'inactive'} /> },
   ] : [];
+
+  // Display-only: name + stored policy + consequence. Stock/location usage is
+  // NOT loaded on this page (blocked: no stock or location-count query here).
+  const deleteWarehouse = (listData?.data ?? []).find((w) => w.id === deleteId) ?? null;
+  const deleteDescription = deleteWarehouse
+    ? `سيتم حذف المستودع "${deleteWarehouse.name}" (${deleteWarehouse.code}, سياسة السالب: ${policyLabel(deleteWarehouse)}). قد يحتوي على مخزون أو أماكن تخزين — تحقق قبل الحذف (غير معروض هنا). يمكن استعادته لاحقاً.`
+    : 'سيتم حذف هذا المستودع. يمكن استعادته لاحقاً.';
 
   const mutationLoading = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
 
@@ -242,7 +265,7 @@ export default function WarehousesPage() {
       }
       confirmOpen={!!deleteId}
       confirmTitle="حذف المستودع"
-      confirmDescription="سيتم حذف هذا المستودع. يمكن استعادته لاحقاً."
+      confirmDescription={deleteDescription}
       confirmLabel="حذف"
       confirmVariant="destructive"
       onConfirm={handleDelete}

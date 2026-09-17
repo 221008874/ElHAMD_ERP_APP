@@ -136,8 +136,7 @@ describe('Payment advances and reconciliation', () => {
     await expect(service.applyAdvanceToInvoice(pay.id, 'inv-1', 500, 'user-1', 'user@test.com')).rejects.toThrow(/Insufficient unallocated/);
   });
 
-  it('marks a posted payment as cleared and bounced (with invoice unwind on bounce)', async () => {
-    mockStore.data[COLLECTIONS.SUPPLIER_INVOICES] = {
+  it('marks a posted payment as cleared and bounced (with invoice unwind on bounce)', async () => {    mockStore.data[COLLECTIONS.SUPPLIER_INVOICES] = {
       'inv-1': { id: 'inv-1', invoiceNumber: 'SI-001', supplierId: 'sup-1', supplierName: 'Supplier A', total: 400, paidAmount: 0, balance: 400, status: 'posted', currency: 'SAR', invoiceDate: mockTimestamp, dueDate: new Date('2026-07-01'), createdAt: mockTimestamp, updatedAt: mockTimestamp },
     };
     const pay = await service.createPayment({
@@ -153,5 +152,57 @@ describe('Payment advances and reconciliation', () => {
     expect((await service.getById(pay.id))!.status).toBe('bounced');
     const inv = mockStore.data[COLLECTIONS.SUPPLIER_INVOICES]!['inv-1'] as Record<string, unknown>;
     expect(inv.paidAmount).toBe(0); expect(inv.balance).toBe(400); expect(inv.status).toBe('posted');
+  });
+
+  it('G10: advance/cleared/bounced audits carry before/after snapshots (action names unchanged)', async () => {
+    mockStore.data[COLLECTIONS.SUPPLIER_INVOICES] = {
+      'inv-1': { id: 'inv-1', invoiceNumber: 'SI-001', supplierId: 'sup-1', supplierName: 'Supplier A', total: 600, paidAmount: 0, balance: 600, status: 'posted', currency: 'SAR', invoiceDate: mockTimestamp, dueDate: new Date('2026-07-01'), createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    };
+    const pay = await service.createPayment({
+      direction: 'payable', counterpartyId: 'sup-1', paymentDate: new Date('2026-06-15'),
+      method: 'bank_transfer', accountId: 'acc-cash', currency: 'SAR', amount: 1000, allocations: [],
+    }, 'user-1', 'user@test.com');
+    await service.postPayment(pay.id, 'user-1', 'user@test.com');
+    await service.applyAdvanceToInvoice(pay.id, 'inv-1', 600, 'user-1', 'user@test.com');
+    await service.markPaymentCleared(pay.id, new Date('2026-06-20'));
+    await service.markPaymentBounced(pay.id, 'NSF');
+
+    const audits = Object.values(mockStore.data[COLLECTIONS.AUDIT_LOGS] ?? {}) as Record<string, any>[];
+    const byAction = (action: string) => audits.filter((a) => a.action === action);
+
+    // ADVANCE_APPLIED: payment totals 0/1000 → 600/400 + invoice 0/600/posted → 600/0/paid.
+    // Two docs for the same action (pre-existing ctx + options-audit pair).
+    const advanced = byAction('ADVANCE_APPLIED');
+    expect(advanced).toHaveLength(2);
+    for (const entry of advanced) {
+      expect(entry.details.invoiceId).toBe('inv-1');
+      expect(entry.details.amount).toBe(600);
+      expect(entry.details.before).toEqual({ totalAllocated: 0, unallocatedAmount: 1000 });
+      expect(entry.details.after).toEqual({ totalAllocated: 600, unallocatedAmount: 400 });
+      expect(entry.details.invoices['inv-1']).toEqual({
+        before: { paidAmount: 0, balance: 600, status: 'posted' },
+        after: { paidAmount: 600, balance: 0, status: 'paid' },
+      });
+    }
+
+    // PAYMENT_CLEARED: single options-audit doc, posted → cleared.
+    const cleared = byAction('PAYMENT_CLEARED');
+    expect(cleared).toHaveLength(1);
+    expect(cleared[0]!.details.clearedAt).toBe(new Date('2026-06-20').toISOString());
+    expect(cleared[0]!.details.before).toEqual({ status: 'posted' });
+    expect(cleared[0]!.details.after).toEqual({ status: 'cleared', clearedAt: new Date('2026-06-20').toISOString() });
+
+    // PAYMENT_BOUNCED: cleared → bounced + invoice unwind 600/0/paid → 0/600/posted.
+    const bounced = byAction('PAYMENT_BOUNCED');
+    expect(bounced).toHaveLength(2);
+    for (const entry of bounced) {
+      expect(entry.details.reason).toBe('NSF');
+      expect(entry.details.before).toEqual({ status: 'cleared' });
+      expect(entry.details.after).toEqual({ status: 'bounced' });
+      expect(entry.details.invoices['inv-1']).toEqual({
+        before: { paidAmount: 600, balance: 0, status: 'paid' },
+        after: { paidAmount: 0, balance: 600, status: 'posted' },
+      });
+    }
   });
 });

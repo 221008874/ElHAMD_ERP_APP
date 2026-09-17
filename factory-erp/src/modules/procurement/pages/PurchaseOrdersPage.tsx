@@ -1,9 +1,12 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
-import { usePurchaseOrderList, useCreatePurchaseOrder, useApprovePurchaseOrder, useSendPurchaseOrder, useCancelPurchaseOrder, useGoodsReceiptList } from '../hooks/useProcurement';
+import { useRequisitionList, usePurchaseOrderList, useCreatePurchaseOrder, useApprovePurchaseOrder, useSendPurchaseOrder, useCancelPurchaseOrder, useGoodsReceiptList } from '../hooks/useProcurement';
 import { useSupplierList } from '../../../hooks/useSuppliers';
 import { useProductList } from '../../../hooks/useProducts';
+import { useWarehousesMap } from '../../../hooks/useReferenceData';
+import { useCostCenterList } from '../../../hooks/useCostCenters';
+import { useInvoices } from '../../accounting/hooks/useInvoices';
 import { PageTemplate } from '../../../components/page/PageTemplate';
 import { ActionsMenu } from '../../../components/data-table/ActionsMenu';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -12,6 +15,7 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import type { PurchaseOrder } from '../../../types/firebase/purchase_orders';
+import type { GoodsReceipt } from '../../../types/firebase/goods_receipts';
 import type { PurchaseOrderFormData } from '../../../schemas/purchaseOrderSchema';
 import { supplierOption, productOption } from '../../../lib/selectLabels';
 
@@ -40,6 +44,10 @@ export default function PurchaseOrdersPage() {
   const { data: suppliersData } = useSupplierList({ pageSize: 200 });
   const { data: productsData } = useProductList({ pageSize: 500 });
   const { data: grData } = useGoodsReceiptList({ pageSize: 200 });
+  const { data: prData } = useRequisitionList({ pageSize: 200 });
+  const warehousesMap = useWarehousesMap();
+  const { data: costCentersData } = useCostCenterList({ pageSize: 200 });
+  const { data: invoicesData } = useInvoices();
 
   const supplierOptions = (suppliersData?.data ?? []).map((s) => supplierOption(s));
 
@@ -54,13 +62,83 @@ export default function PurchaseOrdersPage() {
     return m;
   }, [suppliersData?.data]);
 
-  const grCountByPO = useMemo(() => {
-    const m = new Map<string, number>();
+  const supplierCodeMap = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const s of suppliersData?.data ?? []) {
+      if (s.code) m.set(s.id, s.code);
+    }
+    return m;
+  }, [suppliersData?.data]);
+
+  const prMap = useMemo(() => {
+    const m = new Map<string, { prNumber: string; status: string }>();
+    for (const pr of prData?.data ?? []) {
+      m.set(pr.id, { prNumber: pr.prNumber, status: pr.status });
+    }
+    return m;
+  }, [prData?.data]);
+
+  // DISPLAY ONLY: non-cancelled receipts grouped per PO (numbers/dates/warehouses).
+  const grsByPO = useMemo(() => {
+    const m = new Map<string, GoodsReceipt[]>();
     for (const gr of grData?.data ?? []) {
-      m.set(gr.purchaseOrderId, (m.get(gr.purchaseOrderId) ?? 0) + 1);
+      if (gr.status === 'cancelled') continue;
+      const list = m.get(gr.purchaseOrderId) ?? [];
+      list.push(gr);
+      m.set(gr.purchaseOrderId, list);
     }
     return m;
   }, [grData?.data]);
+
+  const isCountedReceipt = (gr: GoodsReceipt) => gr.status === 'received' || gr.status === 'posted';
+
+  // DISPLAY ONLY: received qty = sum of GR item quantities on received/posted receipts.
+  const receivedQtyByPO = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const gr of grData?.data ?? []) {
+      if (!isCountedReceipt(gr)) continue;
+      const qty = (gr.items ?? []).reduce((s, it) => s + (it.quantity ?? 0), 0);
+      m.set(gr.purchaseOrderId, (m.get(gr.purchaseOrderId) ?? 0) + qty);
+    }
+    return m;
+  }, [grData?.data]);
+
+  const warehouseLabel = (id: string) => {
+    const w = warehousesMap.get(id);
+    if (!w) return null;
+    return w.code ? `${w.name} · ${w.code}` : w.name;
+  };
+
+  // DISPLAY ONLY: warehouses derived from linked receipts (PO carries no warehouse field).
+  const warehousesByPO = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const [poId, grs] of grsByPO) {
+      const names = [...new Set(grs.map((g) => warehouseLabel(g.warehouseId)).filter((n): n is string => !!n))];
+      if (names.length > 0) m.set(poId, names);
+    }
+    return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [grsByPO, warehousesMap]);
+
+  const costCenterMap = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const c of costCentersData?.data ?? []) {
+      m.set(c.id, c.code ? `${c.name} · ${c.code}` : c.name);
+    }
+    return m;
+  }, [costCentersData?.data]);
+
+  // DISPLAY ONLY: supplier invoices grouped by PO (read-only link, no logic change).
+  const invoicesByPO = useMemo(() => {
+    const m = new Map<string, Array<{ invoiceNumber: string; status: string; balance: number }>>();
+    for (const inv of invoicesData ?? []) {
+      if (!inv.purchaseOrderId) continue;
+      const list = m.get(inv.purchaseOrderId) ?? [];
+      list.push({ invoiceNumber: inv.invoiceNumber, status: inv.status, balance: inv.balance });
+      m.set(inv.purchaseOrderId, list);
+    }
+    return m;
+  }, [invoicesData]);
 
   const findPO = (id: string | null) =>
     (listData?.data ?? []).find((po) => po.id === id) ?? null;
@@ -68,14 +146,33 @@ export default function PurchaseOrdersPage() {
   const sendPO = findPO(sendId);
   const cancelPO = findPO(cancelId);
 
+  // DISPLAY ONLY: lines + cost center + requisition + notes, all from stored PO fields.
   const poSummary = (po: PurchaseOrder | null) =>
     po ? (
       <div className="rounded-md border bg-muted/30 p-3 text-sm">
         <div><span className="text-muted-foreground">رقم الأمر: </span><span className="font-medium">{po.poNumber}</span></div>
-        <div><span className="text-muted-foreground">المورد: </span>{supplierMap.get(po.supplierId) ?? po.supplierId}</div>
-        <div><span className="text-muted-foreground">البنود: </span>{po.items?.length ?? 0}<span className="text-muted-foreground"> · الإجمالي: </span>{fmtCurrency(po.total)}</div>
+        <div><span className="text-muted-foreground">المورد: </span>{supplierMap.get(po.supplierId) ?? supplierCodeMap.get(po.supplierId) ?? '—'}</div>
+        {po.requisitionId ? (
+          <div><span className="text-muted-foreground">طلب الاحتياج: </span>{prMap.get(po.requisitionId)?.prNumber ?? '—'}</div>
+        ) : null}
+        {po.costCenterId ? (
+          <div><span className="text-muted-foreground">مركز التكلفة: </span>{costCenterMap.get(po.costCenterId) ?? '—'}</div>
+        ) : null}
+        <div><span className="text-muted-foreground">البنود: </span>{po.items?.length ?? 0}<span className="text-muted-foreground"> · الفرعي: </span>{fmtCurrency(po.subtotal)}<span className="text-muted-foreground"> · الضريبة: </span>{fmtCurrency(po.tax)}<span className="text-muted-foreground"> · الإجمالي: </span>{fmtCurrency(po.total)}</div>
+        {(po.items?.length ?? 0) > 0 ? (
+          <ul className="mt-1 list-disc space-y-0.5 pr-5 text-xs">
+            {po.items.map((it) => (
+              <li key={it.productId}>
+                {it.productName || it.productCode} — الكمية {it.quantity} {it.unit} × {fmtCurrency(it.unitPrice)} = {fmtCurrency(it.totalPrice)}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {po.expectedDelivery?.toDate ? (
           <div><span className="text-muted-foreground">التسليم المتوقع: </span>{po.expectedDelivery.toDate().toLocaleDateString()}</div>
+        ) : null}
+        {po.notes ? (
+          <div><span className="text-muted-foreground">ملاحظات: </span>{po.notes}</div>
         ) : null}
       </div>
     ) : null;
@@ -163,7 +260,7 @@ export default function PurchaseOrdersPage() {
       header: 'المورد',
       cell: (info) => {
         const id = info.getValue();
-        const name = supplierMap.get(id) ?? id;
+        const name = supplierMap.get(id) ?? supplierCodeMap.get(id) ?? '—';
         return <Link to="/master-data/suppliers" className="text-primary hover:underline text-xs">{name}</Link>;
       },
     }),
@@ -172,18 +269,37 @@ export default function PurchaseOrdersPage() {
       cell: (info) => {
         const id = info.getValue();
         if (!id) return <span className="text-xs text-muted-foreground">-</span>;
-        return <Link to="/procurement/requisitions" className="text-primary hover:underline text-xs" title={`طلب الشراء المرتبط ${id}`}>عرض الطلب ({id.slice(0, 8)})</Link>;
+        const pr = prMap.get(id);
+        if (!pr) return <span className="text-xs text-muted-foreground">—</span>;
+        return <Link to="/procurement/requisitions" className="text-primary hover:underline text-xs" title={`طلب الشراء ${pr.prNumber}`}>{pr.prNumber} · <StatusBadge status={pr.status} /></Link>;
       },
     }),
     columnHelper.display({
       id: 'grCount',
       header: 'استلامات',
       cell: (info) => {
-        const count = grCountByPO.get(info.row.original.id) ?? 0;
-        return count > 0 ? (
-          <Link to="/procurement/goods-receipts" className="text-xs text-primary hover:underline">{count}</Link>
-        ) : (
-          <span className="text-xs text-muted-foreground">-</span>
+        const grs = grsByPO.get(info.row.original.id) ?? [];
+        if (grs.length === 0) {
+          return <span className="text-xs text-muted-foreground">-</span>;
+        }
+        const received = receivedQtyByPO.get(info.row.original.id) ?? 0;
+        const shown = grs.slice(0, 2).map((g) => g.grNumber).join('، ');
+        const latest = grs
+          .map((g) => g.createdAt?.toDate?.()?.getTime() ?? 0)
+          .reduce((a, b) => Math.max(a, b), 0);
+        return (
+          <div className="max-w-48 text-xs">
+            <Link
+              to="/procurement/goods-receipts"
+              className="text-primary hover:underline"
+              title={grs.map((g) => g.grNumber).join('، ')}
+            >
+              {shown}{grs.length > 2 ? `… (+${grs.length - 2})` : ''}
+            </Link>
+            <div className="text-muted-foreground">
+              مستلم {received}{latest > 0 ? ` · آخرها ${new Date(latest).toLocaleDateString()}` : ''}
+            </div>
+          </div>
         );
       },
     }),
@@ -201,11 +317,63 @@ export default function PurchaseOrdersPage() {
       cell: (info) => {
         const items = info.row.original.items ?? [];
         if (items.length === 0) return <span className="text-xs text-muted-foreground">لا بنود</span>;
-        const first = items.slice(0, 2).map((it) => it.productName || it.productCode).join('، ');
+        const shown = items.slice(0, 2).map((it) => {
+          const name = it.productName || it.productCode;
+          return `${name} × ${it.quantity} ${it.unit} @ ${fmtCurrency(it.unitPrice)}`;
+        }).join('، ');
+        return (
+          <div className="max-w-56 text-xs">
+            <div>{items.length} بنود · الإجمالي {fmtCurrency(info.row.original.total)}</div>
+            <div className="truncate text-muted-foreground" title={items.map((it) => `${it.productName || it.productCode} × ${it.quantity} ${it.unit}`).join('، ')}>{shown}{items.length > 2 ? '…' : ''}</div>
+          </div>
+        );
+      },
+    }),
+    columnHelper.display({
+      id: 'receiptProgress',
+      header: 'المستلم/المتبقي',
+      cell: (info) => {
+        const po = info.row.original;
+        const ordered = (po.items ?? []).reduce((s, it) => s + (it.quantity ?? 0), 0);
+        const received = receivedQtyByPO.get(po.id) ?? 0;
+        const remaining = Math.max(0, ordered - received);
+        const pct = ordered > 0 ? Math.min(100, Math.round((received / ordered) * 100)) : 0;
+        return (
+          <div className="min-w-28 text-xs">
+            <div>{received}/{ordered} · متبقي {remaining}</div>
+            <div className="mt-1 h-1.5 overflow-hidden rounded bg-muted" title={`${pct}% مستلم`}>
+              <div className="h-full rounded bg-emerald-500" style={{ width: `${pct}%` }} />
+            </div>
+          </div>
+        );
+      },
+    }),
+    columnHelper.display({
+      id: 'warehouse',
+      header: 'المستودع',
+      cell: (info) => {
+        const names = warehousesByPO.get(info.row.original.id) ?? [];
+        if (names.length === 0) return <span className="text-xs text-muted-foreground" title="لم يرد استلام بعد">—</span>;
+        return <span className="text-xs" title={names.join('، ')}>{names.slice(0, 2).join('، ')}{names.length > 2 ? '…' : ''}</span>;
+      },
+    }),
+    columnHelper.display({
+      id: 'invoices',
+      header: 'الفواتير',
+      cell: (info) => {
+        const invs = invoicesByPO.get(info.row.original.id) ?? [];
+        if (invs.length === 0) return <span className="text-xs text-muted-foreground">-</span>;
+        const shown = invs.slice(0, 2).map((v) => v.invoiceNumber).join('، ');
         return (
           <div className="max-w-48 text-xs">
-            <div>{items.length} بنود</div>
-            <div className="truncate text-muted-foreground">{first}{items.length > 2 ? '…' : ''}</div>
+            <Link
+              to="/accounting/supplier-invoices"
+              className="text-primary hover:underline"
+              title={invs.map((v) => `${v.invoiceNumber} · متبقي ${fmtCurrency(v.balance)}`).join('، ')}
+            >
+              {shown}{invs.length > 2 ? `… (+${invs.length - 2})` : ''}
+            </Link>
+            <div className="text-muted-foreground"><StatusBadge status={invs[0]!.status} /></div>
           </div>
         );
       },
@@ -277,6 +445,13 @@ export default function PurchaseOrdersPage() {
           supplierOptions={supplierOptions}
           productOptions={productOptions}
           products={productsData?.data ?? []}
+          suppliers={suppliersData?.data ?? []}
+          requisitionOptions={(prData?.data ?? [])
+            .filter((pr) => pr.status === 'approved')
+            .map((pr) => ({
+              value: pr.id,
+              label: `${pr.prNumber} · ${(pr.items ?? []).length} بنود`,
+            }))}
         />
       }
       confirmations={[
@@ -295,7 +470,7 @@ export default function PurchaseOrdersPage() {
           open: !!sendId,
           title: 'إرسال أمر الشراء',
           description: sendPO
-            ? `سيتم تحديد الأمر ${sendPO.poNumber} كمُرسل إلى المورد (${supplierMap.get(sendPO.supplierId) ?? sendPO.supplierId}).`
+            ? `سيتم تحديد الأمر ${sendPO.poNumber} كمُرسل إلى المورد (${supplierMap.get(sendPO.supplierId) ?? supplierCodeMap.get(sendPO.supplierId) ?? '—'}).`
             : 'تحديد أمر الشراء هذا كمُرسل إلى المورد؟',
           onConfirm: handleSend,
           onClose: () => setSendId(null),

@@ -3,20 +3,23 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
 import { useGoodsReceiptList, useGoodsReceiptById, useCreateGoodsReceipt, usePostGoodsReceipt, useCancelGoodsReceipt, useCreatePurchaseReturn, usePostPurchaseReturn } from '../hooks/useProcurement';
 import { useOpenNcrsForGr } from '../../quality/hooks/useQuality';
-import { usePurchaseOrderList } from '../hooks/useProcurement';
+import { usePurchaseOrderList, usePurchaseOrderById } from '../hooks/useProcurement';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
 import { useProductList } from '../../../hooks/useProducts';
+import { useSupplierList } from '../../../hooks/useSuppliers';
+import { useUserList } from '../../../hooks/useUsers';
+import { useCostCenterList } from '../../../hooks/useCostCenters';
 import { useWarehouseBinList, usePutawayGoodsReceiptItem } from '../../inventory/hooks/useInventory';
 import { ScanButton } from '../../../components/ux/ScanButton';
 import { PageTemplate } from '../../../components/page/PageTemplate';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
-import { GoodsReceiptForm } from '../components/GoodsReceiptForm';
+import { GoodsReceiptForm, type PoDisplayHint } from '../components/GoodsReceiptForm';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import type { GoodsReceipt } from '../../../types/firebase/goods_receipts';
 import type { GoodsReceiptFormData } from '../../../schemas/goodsReceiptSchema';
-import { purchaseOrderOption, warehouseOption, productOption } from '../../../lib/selectLabels';
+import { purchaseOrderOption, warehouseOption, productOption, supplierOption } from '../../../lib/selectLabels';
 import { usePostingGate } from '../../../hooks/usePostingGate';
 import { PostingGateAlert } from '../../../components/forms/PostingGateAlert';
 
@@ -37,6 +40,67 @@ function GrNcrBadge({ grId, onOpen }: { grId: string; onOpen: (id: string) => vo
       {count} NCR
     </button>
   );
+}
+
+function itemsSummary(gr: GoodsReceipt): { first: string[]; extra: number; total: number } {
+  const items = gr.items ?? [];
+  const first = items.slice(0, 2).map((it) => `${it.productName} ×${it.quantity} ${it.unit}`);
+  return {
+    first,
+    extra: Math.max(0, items.length - 2),
+    total: items.reduce((s, it) => s + (it.quantity ?? 0), 0),
+  };
+}
+
+// Traceability (G01/G02): line expiry may come back as a Firestore
+// Timestamp, a Date, or a pass-through string — format defensively.
+function formatGrExpiry(value: unknown): string {
+  if (!value) return '—';
+  if (value instanceof Date) return value.toLocaleDateString();
+  if (typeof value === 'object') {
+    const maybe = value as { toDate?: unknown };
+    if (typeof maybe.toDate === 'function') {
+      try {
+        return (maybe.toDate as () => Date)().toLocaleDateString();
+      } catch {
+        return '—';
+      }
+    }
+  }
+  if (typeof value === 'string') {
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? value : d.toLocaleDateString();
+  }
+  return '—';
+}
+
+// Display-only fallback for a PO outside the loaded page: the GR row stores
+// only purchaseOrderId (no denormalized poNumber), so resolve it read-only
+// via the existing by-id hook instead of showing a dash.
+function MissingPoLabel({ id }: { id: string }) {
+  const { data, isLoading } = usePurchaseOrderById(id);
+  if (isLoading) return <span className="text-xs text-muted-foreground">…</span>;
+  if (!data) return <span className="text-xs text-muted-foreground">—</span>;
+  return <Link to="/procurement/purchase-orders" className="text-primary hover:underline text-xs">{data.poNumber}</Link>;
+}
+
+function GrConfirmSummary({ gr, poNumber, supplierName, warehouseName }: { gr: GoodsReceipt; poNumber: string; supplierName: string; warehouseName: string }) {
+  const s = itemsSummary(gr);
+  return (
+    <div className="rounded-md border bg-muted/30 p-3 text-sm">
+      <div><span className="text-muted-foreground">رقم الاستلام: </span><span className="font-medium">{gr.grNumber}</span></div>
+      <div><span className="text-muted-foreground">أمر الشراء: </span>{poNumber}<span className="text-muted-foreground"> · المورد: </span>{supplierName}</div>
+      <div><span className="text-muted-foreground">الأصناف: </span>{s.first.length > 0 ? s.first.join('، ') : '—'}{s.extra > 0 ? ` (+${s.extra})` : ''}<span className="text-muted-foreground"> · الإجمالي: </span>{s.total}</div>
+      <div><span className="text-muted-foreground">المستودع: </span>{warehouseName}</div>
+    </div>
+  );
+}
+
+// Read-only open-NCR count line for the post dialog (same hook as the table badge).
+function PostNcrLine({ grId }: { grId: string }) {
+  const { data, isLoading } = useOpenNcrsForGr(grId);
+  if (isLoading) return null;
+  return <div className="text-sm"><span className="text-muted-foreground">NCRs المفتوحة على هذا الاستلام: </span>{data?.length ?? 0}</div>;
 }
 
 export default function GoodsReceiptsPage() {
@@ -77,13 +141,13 @@ export default function GoodsReceiptsPage() {
   const { data: poData } = usePurchaseOrderList({ pageSize: 200 });
   const { data: warehousesData } = useWarehouseList({ pageSize: 200 });
   const { data: productsData } = useProductList({ pageSize: 500 });
+  const { data: suppliersData } = useSupplierList({ pageSize: 200 });
+  const { data: userList } = useUserList({ pageSize: 500 });
+  const { data: costCentersData } = useCostCenterList({ pageSize: 200 });
   const { data: detailsData } = useGoodsReceiptById(detailsId);
+  const { data: detailsNcrs } = useOpenNcrsForGr(detailsId);
 
   const canCreateAgainst = (status: string | undefined) => status === 'sent' || status === 'partially_received';
-
-  const purchaseOrderOptions = (poData?.data ?? [])
-    .filter((po) => canCreateAgainst(po.status))
-    .map((po) => purchaseOrderOption({ id: po.id, poNumber: po.poNumber, total: po.total, itemsCount: po.items?.length }));
 
   // Only auto-open/prefill when the preselected PO exists AND is GR-eligible. Otherwise the
   // form would submit a PO that `createGoodsReceipt` rejects ("sent purchase order" guard).
@@ -113,6 +177,82 @@ export default function GoodsReceiptsPage() {
     (warehousesData?.data ?? []).forEach((w) => { m[w.id] = w.name; });
     return m;
   }, [warehousesData]);
+
+  const supplierMap = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const s of suppliersData?.data ?? []) {
+      const o = supplierOption(s);
+      m.set(s.id, o.code ? `${o.label} · ${o.code}` : o.label);
+    }
+    return m;
+  }, [suppliersData?.data]);
+
+  // Display-only PO option enrichment (supplier + expected qty + delivery).
+  // Received/remaining per PO is NOT derivable here: the GR list is paginated
+  // (pageSize 20), so any received total from it would be a partial count.
+  const purchaseOrderOptions = (poData?.data ?? [])
+    .filter((po) => canCreateAgainst(po.status))
+    .map((po) => {
+      const base = purchaseOrderOption(
+        { id: po.id, poNumber: po.poNumber, total: po.total, itemsCount: po.items?.length },
+        supplierMap.get(po.supplierId),
+      );
+      const expectedQty = (po.items ?? []).reduce((s, it) => s + (it.quantity ?? 0), 0);
+      const delivery = po.expectedDelivery?.toDate ? po.expectedDelivery.toDate().toLocaleDateString() : '';
+      const extra = [
+        expectedQty > 0 ? `متوقع ${expectedQty}` : '',
+        delivery ? `تسليم ${delivery}` : '',
+      ].filter(Boolean).join(' · ');
+      return extra ? { ...base, secondary: base.secondary ? `${base.secondary} · ${extra}` : extra } : base;
+    });
+
+  // Display-only PO context for GoodsReceiptForm (ordered lines for per-item hints).
+  const poHints = useMemo(() => {
+    const m: Record<string, PoDisplayHint> = {};
+    for (const po of poData?.data ?? []) {
+      m[po.id] = {
+        supplierName: supplierMap.get(po.supplierId) ?? '—',
+        expectedDelivery: po.expectedDelivery?.toDate ? po.expectedDelivery.toDate().toLocaleDateString() : '—',
+        itemsCount: po.items?.length ?? 0,
+        total: po.total,
+        lines: (po.items ?? []).map((it) => ({ productId: it.productId, quantity: it.quantity, unit: it.unit })),
+      };
+    }
+    return m;
+  }, [poData?.data, supplierMap]);
+
+  const poSupplierMap = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const po of poData?.data ?? []) m.set(po.id, po.supplierId);
+    return m;
+  }, [poData?.data]);
+
+  const userMap = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const u of userList?.data ?? []) m.set(u.id, u.displayName);
+    return m;
+  }, [userList?.data]);
+
+  const costCenterMap = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const c of costCentersData?.data ?? []) m.set(c.id, c.name);
+    return m;
+  }, [costCentersData?.data]);
+
+  const supplierNameFor = (purchaseOrderId: string): string => {
+    const supplierId = poSupplierMap.get(purchaseOrderId);
+    return (supplierId && supplierMap.get(supplierId)) || '—';
+  };
+
+  const grSummaryProps = (gr: GoodsReceipt | null) => {
+    if (!gr) return null;
+    return {
+      gr,
+      poNumber: poNumberMap.get(gr.purchaseOrderId) ?? '—',
+      supplierName: supplierNameFor(gr.purchaseOrderId),
+      warehouseName: whMap2[gr.warehouseId] ?? '—',
+    };
+  };
 
   
 
@@ -190,19 +330,31 @@ export default function GoodsReceiptsPage() {
   const handleCreate = async (data: GoodsReceiptFormData) => {
     if (!user) return;
     try {
-      await createMutation.mutateAsync({
+      const gr = await createMutation.mutateAsync({
         data: {
           purchaseOrderId: data.purchaseOrderId,
           warehouseId: data.warehouseId,
           costCenterId: data.costCenterId || undefined,
           receivedBy: user.id,
-          items: data.items,
+          // Traceability (G01/G02): the form carries expiryDate as a
+          // YYYY-MM-DD string; the service persists a Date (StockLot type).
+          // Empty optionals are omitted (Firestore rejects undefined).
+          items: data.items.map((it) => {
+            const { lotNumber, serialNumber, expiryDate, ...rest } = it;
+            return {
+              ...rest,
+              ...(lotNumber?.trim() ? { lotNumber: lotNumber.trim() } : {}),
+              ...(serialNumber?.trim() ? { serialNumber: serialNumber.trim() } : {}),
+              ...(expiryDate?.trim() ? { expiryDate: new Date(expiryDate.trim()) } : {}),
+            };
+          }),
           notes: data.notes,
         },
         userId: user.id,
         userEmail: user.email,
       });
       setFormOpen(false);
+      toast({ type: 'success', title: 'تم إنشاء الاستلام', description: `تم إنشاء الاستلام ${gr.grNumber}.` });
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء الاستلام.' });
     }
@@ -210,23 +362,25 @@ export default function GoodsReceiptsPage() {
 
   const handlePost = async () => {
     if (!user || !postId) return;
+    const grNumber = (listData?.data ?? []).find((g) => g.id === postId)?.grNumber ?? postId;
     try {
       await postMutation.mutateAsync({ id: postId, userId: user.id, userEmail: user.email });
       setPostId(null);
     } catch (e) {
       // Surface rejections (e.g. the open-NCR guard) as a toast — otherwise
       // the dialog just sits open with zero user-visible signal.
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل ترحيل الاستلام.' });
+      toast({ type: 'error', title: 'خطأ', description: `فشل ترحيل الاستلام ${grNumber}: ${e instanceof Error ? e.message : 'فشل ترحيل الاستلام.'}` });
     }
   };
 
   const handleCancel = async () => {
     if (!user || !cancelId) return;
+    const grNumber = (listData?.data ?? []).find((g) => g.id === cancelId)?.grNumber ?? cancelId;
     try {
       await cancelMutation.mutateAsync({ id: cancelId, userId: user.id, userEmail: user.email });
       setCancelId(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إلغاء الاستلام.' });
+      toast({ type: 'error', title: 'خطأ', description: `فشل إلغاء الاستلام ${grNumber}: ${e instanceof Error ? e.message : 'فشل إلغاء الاستلام.'}` });
     }
   };
 
@@ -283,14 +437,55 @@ export default function GoodsReceiptsPage() {
       cell: (info) => {
         const id = info.getValue();
         const poNum = poNumberMap.get(id);
-        return poNum ? (
-          <Link to="/procurement/purchase-orders" className="text-primary hover:underline text-xs">{poNum}</Link>
-        ) : (
-          <span className="text-xs text-muted-foreground">-</span>
+        // PurchaseOrdersPage has no deep-link/search param (no useSearchParams),
+        // so link to the list and show PO number + supplier context inline.
+        if (poNum) {
+          return (
+            <div className="text-xs">
+              <Link to="/procurement/purchase-orders" className="text-primary hover:underline">{poNum}</Link>
+              <div className="text-muted-foreground">{supplierNameFor(id)}</div>
+            </div>
+          );
+        }
+        return <MissingPoLabel id={id} />;
+      },
+    }),
+    columnHelper.display({
+      id: 'supplier',
+      header: 'المورد',
+      cell: (info) => <span className="text-xs">{supplierNameFor(info.row.original.purchaseOrderId)}</span>,
+    }),
+    columnHelper.display({
+      id: 'items',
+      header: 'الأصناف',
+      cell: (info) => {
+        const s = itemsSummary(info.row.original);
+        if (s.first.length === 0) return <span className="text-xs text-muted-foreground">—</span>;
+        return (
+          <div className="text-xs">
+            {s.first.map((line, i) => <div key={i}>{line}</div>)}
+            {s.extra > 0 && <div className="text-muted-foreground">+{s.extra} أخرى</div>}
+            <div className="text-muted-foreground">الإجمالي: {s.total}</div>
+          </div>
         );
       },
     }),
-    columnHelper.accessor('warehouseId', { header: 'المستودع' }),
+    columnHelper.display({
+      id: 'putaway',
+      header: 'التخزين',
+      cell: (info) => {
+        const gr = info.row.original;
+        if (gr.status !== 'posted') return <span className="text-xs text-muted-foreground">—</span>;
+        const total = (gr.items ?? []).reduce((x, it) => x + (it.quantity ?? 0), 0);
+        const doneByProduct = putAwayDoneOf(gr);
+        const done = (gr.items ?? []).reduce((x, it) => x + Math.min(doneByProduct[it.productId] ?? 0, it.quantity ?? 0), 0);
+        return <span className="text-xs">مخزّن {done} من {total}</span>;
+      },
+    }),
+    columnHelper.accessor('warehouseId', {
+      header: 'المستودع',
+      cell: (info) => <span className="text-xs">{whMap2[info.getValue()] ?? '—'}</span>,
+    }),
     columnHelper.accessor('status', {
       header: 'الحالة',
       cell: (info) => <StatusBadge status={info.getValue()} />,
@@ -355,20 +550,44 @@ export default function GoodsReceiptsPage() {
 
   const pageCount = listData?.hasMore ? -1 : 1;
 
-  const poMap = useMemo(() => {
-    const m: Record<string, string> = {};
-    (poData?.data ?? []).forEach((p) => { m[p.id] = p.poNumber; });
-    return m;
-  }, [poData]);
+  const detailsSupplierId = detailsData ? poSupplierMap.get(detailsData.purchaseOrderId) : undefined;
   const detailsFields = detailsData ? [
     { label: 'رقم الاستلام', value: detailsData.grNumber },
-    { label: 'رقم أمر الشراء', value: poMap[detailsData.purchaseOrderId] ?? detailsData.purchaseOrderId.slice(0, 8) },
-    { label: 'المستودع', value: whMap2[detailsData.warehouseId] ?? detailsData.warehouseId.slice(0, 8) },
-    { label: 'الحالة', value: detailsData.status },
-    { label: 'تم الاستلام بواسطة', value: detailsData.receivedBy },
-    { label: 'العناصر', value: `${detailsData.items?.length ?? 0} عنصر` },
+    { label: 'رقم أمر الشراء', value: poNumberMap.get(detailsData.purchaseOrderId) ?? '—' },
+    { label: 'المورد', value: (detailsSupplierId && supplierMap.get(detailsSupplierId)) || '—' },
+    { label: 'المستودع', value: whMap2[detailsData.warehouseId] ?? '—' },
+    { label: 'الحالة', value: <StatusBadge status={detailsData.status} /> },
+    { label: 'تم الاستلام بواسطة', value: userMap.get(detailsData.receivedBy) ?? '—' },
+    { label: 'تاريخ الاستلام', value: detailsData.createdAt?.toDate ? detailsData.createdAt.toDate().toLocaleDateString() : '—' },
+    { label: 'مركز التكلفة', value: (detailsData.costCenterId && costCenterMap.get(detailsData.costCenterId)) || '—' },
+    { label: 'NCRs المفتوحة', value: `${detailsNcrs?.length ?? 0}` },
+    {
+      label: 'العناصر',
+      value: (detailsData.items ?? []).length === 0 ? '—' : (
+        <div className="space-y-1">
+          {(detailsData.items ?? []).map((it, idx) => (
+            <div key={`${it.productId}-${idx}`}>
+              <div>{it.productName} — {it.quantity} {it.unit}</div>
+              {(it.lotNumber || it.serialNumber || it.expiryDate) && (
+                <div className="text-xs text-muted-foreground">
+                  {[it.lotNumber ? `تشغيلة: ${it.lotNumber}` : '',
+                    it.serialNumber ? `تسلسلي: ${it.serialNumber}` : '',
+                    it.expiryDate ? `انتهاء: ${formatGrExpiry(it.expiryDate)}` : '']
+                    .filter(Boolean).join(' · ')}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      ),
+    },
     { label: 'ملاحظات', value: detailsData.notes || '—' },
   ] : [];
+
+  const postGr = postId ? (listData?.data ?? []).find((g) => g.id === postId) ?? null : null;
+  const cancelGr = cancelId ? (listData?.data ?? []).find((g) => g.id === cancelId) ?? null : null;
+  const postSummary = grSummaryProps(postGr);
+  const cancelSummary = grSummaryProps(cancelGr);
 
   return (
     <PageTemplate<GoodsReceipt>
@@ -391,6 +610,7 @@ export default function GoodsReceiptsPage() {
           warehouseOptions={warehouseOptions}
           productOptions={productOptions}
           products={productsData?.data ?? []}
+          poHints={poHints}
           defaultValues={validPreselectedPOId ? { purchaseOrderId: validPreselectedPOId, costCenterId: preselectedPOCostCenterId || undefined } : undefined}
           inheritedCostCenterFrom={preselectedPOCostCenterId ? 'PO' : undefined}
         />
@@ -404,7 +624,13 @@ export default function GoodsReceiptsPage() {
           onClose: () => setPostId(null),
           isLoading: postMutation.isPending,
           confirmDisabled: postGate.loading || postGate.blocked,
-          children: <PostingGateAlert issues={postGate.issues} loading={postGate.loading} />,
+          children: (
+            <div className="space-y-2">
+              {postSummary && <GrConfirmSummary {...postSummary} />}
+              {postId && <PostNcrLine grId={postId} />}
+              <PostingGateAlert issues={postGate.issues} loading={postGate.loading} />
+            </div>
+          ),
         },
         {
           open: !!cancelId,
@@ -414,6 +640,12 @@ export default function GoodsReceiptsPage() {
           onConfirm: handleCancel,
           onClose: () => setCancelId(null),
           isLoading: cancelMutation.isPending,
+          children: (
+            <div className="space-y-2">
+              {cancelSummary && <GrConfirmSummary {...cancelSummary} />}
+              <p className="text-sm text-muted-foreground">سيبقى أمر الشراء مفتوحاً للكمية المتبقية لاستلامها لاحقاً.</p>
+            </div>
+          ),
         },
       ]}
       searchValue={search}

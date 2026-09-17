@@ -35,6 +35,20 @@ export interface LineItem {
   unitPrice: number;
   totalPrice: number;
   notes?: string;
+  /** Supplier-assigned lot/batch number captured at goods receipt (G01/G02). Optional. */
+  lotNumber?: string;
+  /** Unit serial number captured at goods receipt (G01/G02). Optional. */
+  serialNumber?: string;
+  /** Expiry date captured at goods receipt. Same type as StockLot.expiryDate (G01/G02). Optional. */
+  expiryDate?: Date;
+  /** Per-line discount % (0-100). Mirrors CustomerInvoiceLine; absent = 0. */
+  discountRate?: number;
+  /** Per-line discount amount (takes precedence over discountRate when set). */
+  discountAmount?: number;
+  /** Per-line tax % (0-100) applied on the net (gross − discount). Absent = 0. */
+  taxRate?: number;
+  /** Per-line tax amount (takes precedence over taxRate when set). */
+  taxAmount?: number;
 }
 
 export interface Address {

@@ -6,7 +6,10 @@ import { z } from 'zod';
 import { useReactTable, getCoreRowModel, type ColumnDef } from '@tanstack/react-table';
 import { useAuthStore } from '../../../stores/authStore';
 import { useMovementList, useCreateMovement } from '../hooks/useInventory';
+import { useProductList } from '../../../hooks/useProducts';
+import { useWarehouseList } from '../../../hooks/useWarehouses';
 import { useReferenceData } from '../../../hooks/useReferenceData';
+import { productOption, warehouseOption } from '../../../lib/selectLabels';
 import { DataTable } from '../../../components/data-table/DataTable';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
@@ -40,6 +43,30 @@ const REFERENCE_ROUTE_MAP: Record<string, { to: string; label: string }> = {
   adjustment: { to: '/inventory/adjustments', label: 'تعديل' },
 };
 
+const referenceTypeOptions = Object.entries(REFERENCE_ROUTE_MAP).map(([value, { label }]) => ({ value, label }));
+
+/**
+ * Display-only deep-link target for a stock-movement reference.
+ * Only `production_order` has a record-detail route (`/production/orders/:id`);
+ * every other type falls back to its generic list route because the target
+ * lists use local-state search with no `?search=` URL support. Returns null
+ * when the type is unknown or the id is empty.
+ */
+function movementReferenceTo(referenceType: string, referenceId: string): string | null {
+  const mapped = REFERENCE_ROUTE_MAP[referenceType];
+  if (!mapped || !referenceId) return null;
+  if (referenceType === 'production_order') return `/production/orders/${referenceId}`;
+  return mapped.to;
+}
+
+function formatMovementDate(timestamp: unknown): string {
+  if (!timestamp) return '-';
+  if (typeof timestamp === 'object' && timestamp !== null && 'toDate' in timestamp) {
+    return (timestamp as { toDate: () => Date }).toDate().toLocaleString();
+  }
+  return String(timestamp);
+}
+
 const typeOptions = [
   { value: 'in', label: 'وارد' },
   { value: 'out', label: 'صادر' },
@@ -72,6 +99,8 @@ export default function StockMovementsPage() {
 
   const createMutation = useCreateMovement();
   const { productName, warehouseName } = useReferenceData();
+  const { data: productsData } = useProductList({ pageSize: 500 });
+  const { data: warehousesData } = useWarehouseList({ pageSize: 500 });
 
   useEffect(() => {
     if (listData?.lastCursor && !isLoading) {
@@ -120,8 +149,12 @@ export default function StockMovementsPage() {
     }
   }, [form, user, createMutation, toast]);
 
+  const productOptions = useMemo(() => (productsData?.data ?? []).map((p) => productOption(p)), [productsData]);
+
+  const warehouseOptions = useMemo(() => (warehousesData?.data ?? []).map((w) => warehouseOption({ id: w.id, code: w.code, name: w.name, city: w.address?.city })), [warehousesData]);
+
   const columns = useMemo<ColumnDef<StockMovement>[]>(() => {
-    const typeLabels: Record<string, string> = { adjustment: 'تعديل', transfer_in: 'وارد تحويل', transfer_out: 'صادر تحويل', receipt: 'استلام', issue: 'صرف', initial: 'افتتاحي' };
+    const typeLabels: Record<string, string> = { in: 'وارد', out: 'صادر', adjustment: 'تعديل', transfer_in: 'وارد تحويل', transfer_out: 'صادر تحويل', receipt: 'استلام', issue: 'صرف', initial: 'افتتاحي' };
     return [
     {
       id: 'movementType',
@@ -168,12 +201,22 @@ export default function StockMovementsPage() {
         const refType = row.original.referenceType;
         const refId = row.original.referenceId;
         const mapped = REFERENCE_ROUTE_MAP[refType];
-        return mapped && refId ? (
-          <Link to={mapped.to} className="text-primary hover:underline text-xs">{refId}</Link>
+        const to = movementReferenceTo(refType, refId);
+        return mapped && refId && to ? (
+          <Link to={to} className="text-primary hover:underline text-xs" title={mapped.label}>
+            <span className="text-muted-foreground">{mapped.label}: </span>{refId}
+          </Link>
         ) : (
           <span className="text-xs">{refId || '-'}</span>
         );
       },
+    },
+    {
+      accessorKey: 'createdAt',
+      header: 'التاريخ',
+      cell: ({ row }) => (
+        <span className="text-xs whitespace-nowrap">{formatMovementDate(row.original.createdAt)}</span>
+      ),
     },
     { accessorKey: 'createdBy', header: 'بواسطة' },
     ];
@@ -228,16 +271,19 @@ export default function StockMovementsPage() {
         onSave={handleSave}
         isLoading={createMutation.isPending}
       >
-        <TextField label="رقم المنتج" error={form.formState.errors.productId?.message} {...form.register('productId')} placeholder="مثال: رقم المنتج" />
-        <TextField label="رقم المستودع" error={form.formState.errors.warehouseId?.message} {...form.register('warehouseId')} placeholder="مثال: رقم المستودع" />
+        <SelectField label="المنتج" options={productOptions} error={form.formState.errors.productId?.message} {...form.register('productId')} placeholder="اختر المنتج" />
+        <SelectField label="المستودع" options={warehouseOptions} error={form.formState.errors.warehouseId?.message} {...form.register('warehouseId')} placeholder="اختر المستودع" />
         <SelectField
           label="نوع الحركة"
           options={typeOptions}
           error={form.formState.errors.movementType?.message}
           {...form.register('movementType')}
         />
-        <TextField label="الكمية" type="number" min={1} error={form.formState.errors.quantity?.message} {...form.register('quantity', registerNumber)} />
-        <TextField label="نوع المرجع" error={form.formState.errors.referenceType?.message} {...form.register('referenceType')} placeholder="مثال: أمر_شراء" />
+        <div className="space-y-1">
+          <TextField label="الكمية" type="number" min={1} error={form.formState.errors.quantity?.message} {...form.register('quantity', registerNumber)} />
+          <p className="text-xs text-muted-foreground">تُحفظ الكمية سالبة تلقائيًا لنوعي الصادر والتحويل الصادر.</p>
+        </div>
+        <SelectField label="نوع المرجع" options={referenceTypeOptions} error={form.formState.errors.referenceType?.message} {...form.register('referenceType')} placeholder="اختر نوع المرجع" />
         <TextField label="رقم المرجع" error={form.formState.errors.referenceId?.message} {...form.register('referenceId')} placeholder="مثال: PO-123" />
         <TextAreaField label="ملاحظات" error={form.formState.errors.notes?.message} {...form.register('notes')} />
       </FormDialog>

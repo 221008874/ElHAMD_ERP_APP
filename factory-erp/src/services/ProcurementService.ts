@@ -17,6 +17,7 @@ import type { Product } from '../types/firebase/products';
 import { convertQuantity } from './UomService';
 import { COLLECTIONS } from '../constants/collections';
 import { Permissions } from '../constants/permissions';
+import type { LineItem } from '../types/firebase/common';
 import type { PurchaseRequisition, PurchaseRequisitionCreate } from '../types/firebase/purchase_requisitions';
 import type { BackorderLine, PurchaseOrder, PurchaseOrderCreate } from '../types/firebase/purchase_orders';
 import type { GoodsReceipt, GoodsReceiptCreate } from '../types/firebase/goods_receipts';
@@ -747,7 +748,30 @@ export class ProcurementService {
       throw new Error(`Invalid landed cost allocation: ${data.landedCostAllocation}`);
     }
     const posted = await this.getReceivedByProductInPoUnits(po);
-    this.assertReceiptWithinTolerance(po, posted, await this.convertItemsToPoUnits(po, data.items));
+    // Traceability (G01/G02): per-line lot/serial/expiry are optional. Trim
+    // strings, drop empties (Firestore rejects undefined values), and coerce
+    // a form-boundary YYYY-MM-DD string into a Date (StockLot.expiryDate type).
+    const items: LineItem[] = data.items.map((it) => {
+      const out: LineItem = { ...it };
+      const lot = it.lotNumber?.trim();
+      if (lot) out.lotNumber = lot; else delete out.lotNumber;
+      const serial = it.serialNumber?.trim();
+      if (serial) out.serialNumber = serial; else delete out.serialNumber;
+      const rawExpiry: unknown = it.expiryDate;
+      if (rawExpiry instanceof Date) {
+        out.expiryDate = rawExpiry;
+      } else if (typeof rawExpiry === 'string' && rawExpiry.trim() !== '') {
+        const parsed = new Date(rawExpiry.trim());
+        if (Number.isNaN(parsed.getTime())) {
+          throw new Error(`Invalid expiry date for product ${it.productName ?? it.productId}`);
+        }
+        out.expiryDate = parsed;
+      } else {
+        delete out.expiryDate;
+      }
+      return out;
+    });
+    this.assertReceiptWithinTolerance(po, posted, await this.convertItemsToPoUnits(po, items));
 
     const grNumber = await documentNumberService.next('GR');
     return runBusinessBatch({
@@ -755,6 +779,7 @@ export class ProcurementService {
         const ref = doc(ctx.collectionRef(COLLECTIONS.GOODS_RECEIPTS));
         const docData = {
           ...data,
+          items,
           landedCosts,
           landedCostAllocation: data.landedCostAllocation ?? (landedCosts.length > 0 ? 'by_value' : undefined),
           grNumber,

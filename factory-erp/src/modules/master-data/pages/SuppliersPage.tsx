@@ -202,6 +202,14 @@ export default function SuppliersPage() {
 
   const mutationLoading = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
 
+  // Display-only: name + consequence. Open POs/invoices are NOT loaded on
+  // this page (blocked: no purchase-order or invoice query here), so the
+  // dialog states that explicitly instead of implying a check.
+  const deleteSupplier = (listData?.data ?? []).find((s) => s.id === deleteId) ?? null;
+  const deleteDescription = deleteSupplier
+    ? `سيتم حذف المورد "${deleteSupplier.name}" (${deleteSupplier.code}). قد تكون له أوامر شراء أو فواتير مفتوحة — تحقق قبل الحذف (غير معروض هنا). يمكن استعادته لاحقاً.`
+    : 'سيتم حذف هذا المورد. يمكن استعادته لاحقاً.';
+
   return (
     <PageTemplate<Supplier>
       title="الموردون"
@@ -252,7 +260,7 @@ export default function SuppliersPage() {
       }
       confirmOpen={!!deleteId}
       confirmTitle="حذف المورد"
-      confirmDescription="سيتم حذف هذا المورد. يمكن استعادته لاحقاً."
+      confirmDescription={deleteDescription}
       confirmLabel="حذف"
       confirmVariant="destructive"
       onConfirm={handleDelete}

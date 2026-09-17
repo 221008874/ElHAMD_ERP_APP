@@ -13,6 +13,8 @@ import type {
   CustomerInvoiceStatus,
   CustomerInvoiceListParams,
   ArAgingBucket,
+  ArAgingBucketKey,
+  ArAgingDetailRow,
 } from '../types/firebase/customer_invoices';
 import type { DunningNotice, DunningNoticeCreate, DunningChannel } from '../types/firebase/dunning_notices';
 import type { Customer } from '../types/firebase/customers';
@@ -435,6 +437,51 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
     }
 
     return Array.from(customerBalances.values()).sort((a, b) => b.total - a.total);
+  }
+
+  /**
+   * AR Aging invoice-level detail (G05): every posted/partially_paid
+   * invoice with an outstanding balance, ordered by due date, each tagged
+   * with the exact bucket `getArAging` aggregates it into (same status
+   * filter, same balance skip, same due-date banding) — so per-customer
+   * and grand-total sums reconcile to the bucket totals by construction.
+   * Read-only; aggregation logic untouched. Covers all buckets including
+   * current (the dunning finder covers overdue only and collapses 61–90
+   * with 90+ into one level, so it cannot reconcile to the five buckets).
+   */
+  async getArAgingDetail(asOfDate: Date = new Date()): Promise<ArAgingDetailRow[]> {
+    const allInvoices = await this.query({
+      constraints: [where('status', 'in', ['posted', 'partially_paid'])],
+      orderByField: 'dueDate',
+      orderDirection: 'asc',
+    });
+
+    const rows: ArAgingDetailRow[] = [];
+    for (const invoice of allInvoices) {
+      if (invoice.balance <= 0.005) continue;
+
+      const dueDate = invoice.dueDate.toDate();
+      const daysOverdue = Math.ceil((asOfDate.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));
+      const bucket: ArAgingBucketKey =
+        daysOverdue <= 0 ? 'current'
+        : daysOverdue <= 30 ? 'days1_30'
+        : daysOverdue <= 60 ? 'days31_60'
+        : daysOverdue <= 90 ? 'days61_90'
+        : 'days90_plus';
+
+      rows.push({
+        invoiceId: invoice.id,
+        invoiceNumber: invoice.invoiceNumber,
+        customerId: invoice.customerId,
+        customerName: invoice.customerName,
+        dueDate,
+        daysOverdue,
+        balance: invoice.balance,
+        currency: invoice.currency,
+        bucket,
+      });
+    }
+    return rows;
   }
 
   /**

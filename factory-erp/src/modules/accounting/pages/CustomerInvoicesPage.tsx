@@ -164,6 +164,7 @@ export default function CustomerInvoicesPage() {
   };
 
   const watchedCustomerId = form.watch('customerId');
+  const watchedDeliveryId = form.watch('deliveryId');
   const deliveryOptions = useMemo(() => {
     const mine = (deliveries ?? []).filter(d =>
       d.status === 'completed' && (!watchedCustomerId || d.customerId === watchedCustomerId),
@@ -290,6 +291,10 @@ export default function CustomerInvoicesPage() {
         <span className="w-24 shrink-0 text-right font-mono">{inv.balance.toLocaleString()}</span>
         <span className="w-24 shrink-0">{formatDate(inv.invoiceDate)}</span>
         <span className="w-24 shrink-0">{formatDate(inv.dueDate)}</span>
+        <span className="w-28 shrink-0 text-xs text-muted-foreground" title={`التوصيلة: ${inv.deliveryNumber ?? '-'} — أمر البيع: ${inv.salesOrderNumber ?? '-'}`}>
+          <span className="block truncate">توصيلة: {inv.deliveryNumber ?? '-'}</span>
+          <span className="block truncate">بيع: {inv.salesOrderNumber ?? '-'}</span>
+        </span>
         <StatusBadge status={inv.status} />
         <div className="flex shrink-0 justify-end gap-1">
           <button onClick={() => setDetailsId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
@@ -312,20 +317,27 @@ export default function CustomerInvoicesPage() {
   }, [invoices, canWrite, canPost, openEdit]);
 
   const detailsInv = detailsId ? invoices?.find(i => i.id === detailsId) : undefined;
+  const cancelInv = cancelId ? invoices?.find(i => i.id === cancelId) : undefined;
+  const cancelDescription = cancelInv
+    ? `سيتم إلغاء الفاتورة ${cancelInv.invoiceNumber} للعميل ${cancelInv.customerName} بمبلغ ${cancelInv.total.toLocaleString()} ${cancelInv.currency} (المتبقي ${cancelInv.balance.toLocaleString()} ${cancelInv.currency}). ستصبح حالتها ملغي.`
+    : 'سيتم إلغاء الفاتورة المحددة (—). ستصبح حالتها ملغي.';
   const detailsFields: DetailField[] = detailsInv ? [
     { label: 'رقم الفاتورة', value: detailsInv.invoiceNumber },
     { label: 'العميل', value: detailsInv.customerName },
     { label: 'تاريخ الفاتورة', value: formatDate(detailsInv.invoiceDate) },
     { label: 'تاريخ الاستحقاق', value: formatDate(detailsInv.dueDate) },
     { label: 'العملة', value: detailsInv.currency },
-    { label: 'المجموع', value: `${detailsInv.total.toLocaleString()} ${detailsInv.currency}` },
+    { label: 'الصافي قبل الخصم والضريبة', value: `${detailsInv.subtotal.toLocaleString()} ${detailsInv.currency}` },
+    { label: 'الخصم', value: `${detailsInv.discountTotal.toLocaleString()} ${detailsInv.currency}` },
+    { label: 'الضريبة', value: `${detailsInv.taxTotal.toLocaleString()} ${detailsInv.currency}` },
+    { label: 'الإجمالي', value: `${detailsInv.total.toLocaleString()} ${detailsInv.currency}` },
     { label: 'المدفوع', value: `${detailsInv.paidAmount.toLocaleString()} ${detailsInv.currency}` },
     { label: 'المتبقي', value: `${detailsInv.balance.toLocaleString()} ${detailsInv.currency}` },
     { label: 'الحالة', value: <StatusBadge status={detailsInv.status} /> },
     ...(detailsInv.postedEntryId ? [{ label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsInv.postedEntryId}`} className="text-primary hover:underline">عرض القيد ←</Link> }] : []),
     { label: 'رقم التوصيلة', value: detailsInv.deliveryNumber ?? '-' },
     { label: 'رقم أمر البيع', value: detailsInv.salesOrderNumber ?? '-' },
-    { label: 'الصنف', value: detailsInv.lines.map(l => `${l.productName} ×${l.quantity}`).join(', ') },
+    { label: 'الأصناف', value: detailsInv.lines.map(l => `${l.productName} ×${l.quantity} بسعر ${l.unitPrice.toLocaleString()} = ${l.totalPrice.toLocaleString()}${(l.discountAmount ?? 0) > 0 ? ` (خصم ${l.discountAmount!.toLocaleString()})` : ''}${(l.taxAmount ?? 0) > 0 ? ` (ضريبة ${l.taxAmount!.toLocaleString()})` : ''}`).join('؛ ') || '-' },
     { label: 'ملاحظات', value: detailsInv.notes ?? '-' },
   ] : [];
 
@@ -372,13 +384,14 @@ export default function CustomerInvoicesPage() {
           </div>
         ) : (
           <div className="max-h-[70vh] overflow-y-auto">
-            <div className="grid grid-cols-[auto_1fr_auto_auto_auto_auto_auto_auto] gap-2 px-3 py-2 text-xs font-medium text-muted-foreground border-b bg-muted/50">
+            <div className="grid grid-cols-[auto_1fr_auto_auto_auto_auto_auto_auto_auto] gap-2 px-3 py-2 text-xs font-medium text-muted-foreground border-b bg-muted/50">
               <span className="w-24">رقم الفاتورة</span>
               <span>العميل</span>
               <span className="w-24 text-right">المبلغ</span>
               <span className="w-24 text-right">المتبقي</span>
               <span className="w-24">التاريخ</span>
               <span className="w-24">الاستحقاق</span>
+              <span className="w-28">التوصيلة / أمر البيع</span>
               <span className="w-20">الحالة</span>
               <span className="w-40">الإجراءات</span>
             </div>
@@ -399,12 +412,23 @@ export default function CustomerInvoicesPage() {
         </div>
         <div className="space-y-2">
           <label className="text-sm font-medium">الأصناف</label>
+          {watchedDeliveryId ? (
+            <p className="text-xs text-muted-foreground">الفاتورة مربوطة بتوصيلة — تُنسخ البنود والضريبة من التوصيلة كما هي ولا يمكن تعديل الضريبة/الخصم هنا.</p>
+          ) : (
+            <p className="text-xs text-muted-foreground">بدون توصيلة — يمكن إدخال ضريبة/خصم لكل سطر.</p>
+          )}
           {(form.watch('lines') ?? []).map((line, idx) => (
             <div key={idx} className="flex gap-2 items-end p-2 border rounded">
               <SelectField label="المنتج" options={productOptions} value={line.productId} onChange={e => handleLineProductPick(idx, e.target.value)} className="flex-1" />
               <TextField label="الكمية" type="number" value={line.quantity} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; const qty = parseFloat(e.target.value) || 0; arr[idx] = { productId: prev.productId, productCode: prev.productCode, productName: prev.productName, unit: prev.unit, quantity: qty, unitPrice: prev.unitPrice, totalPrice: qty * prev.unitPrice, taxAmount: prev.taxAmount, taxRate: prev.taxRate, discountAmount: prev.discountAmount, discountRate: prev.discountRate, description: prev.description }; form.setValue('lines', arr); }} className="w-20" />
               <TextField label="السعر" type="number" value={line.unitPrice} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; const price = parseFloat(e.target.value) || 0; arr[idx] = { productId: prev.productId, productCode: prev.productCode, productName: prev.productName, unit: prev.unit, quantity: prev.quantity, unitPrice: price, totalPrice: prev.quantity * price, taxAmount: prev.taxAmount, taxRate: prev.taxRate, discountAmount: prev.discountAmount, discountRate: prev.discountRate, description: prev.description }; form.setValue('lines', arr); }} className="w-24" />
-              <span className="text-sm font-mono w-24 text-right">{line.totalPrice.toLocaleString()}</span>
+              {!watchedDeliveryId && (
+                <>
+                  <TextField label="الضريبة" type="number" value={line.taxAmount ?? 0} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; arr[idx] = { ...prev, taxAmount: parseFloat(e.target.value) || 0 }; form.setValue('lines', arr); }} className="w-20" />
+                  <TextField label="الخصم" type="number" value={line.discountAmount ?? 0} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; arr[idx] = { ...prev, discountAmount: parseFloat(e.target.value) || 0 }; form.setValue('lines', arr); }} className="w-20" />
+                </>
+              )}
+              <span className="text-sm font-mono w-24 text-right" title={`الصافي ${line.totalPrice.toLocaleString()} — الخصم ${(line.discountAmount ?? 0).toLocaleString()} — الضريبة ${(line.taxAmount ?? 0).toLocaleString()}`}>{line.totalPrice.toLocaleString()}</span>
               <button type="button" onClick={() => form.setValue('lines', (form.getValues('lines') ?? []).filter((_, i) => i !== idx))} className="text-destructive hover:text-destructive/80 text-xs">حذف</button>
             </div>
           ))}
@@ -413,7 +437,7 @@ export default function CustomerInvoicesPage() {
         <TextAreaField label="ملاحظات" {...form.register('notes')} />
       </FormDialog>
 
-      <ConfirmDialog open={!!cancelId} onOpenChange={() => setCancelId(null)} title="إلغاء الفاتورة" description="سيتم إلغاء هذه الفاتورة." confirmLabel="تأكيد الإلغاء" variant="destructive" onConfirm={handleConfirmCancel} isLoading={cancelMutation.isPending} />
+      <ConfirmDialog open={!!cancelId} onOpenChange={() => setCancelId(null)} title="إلغاء الفاتورة" description={cancelDescription} confirmLabel="تأكيد الإلغاء" variant="destructive" onConfirm={handleConfirmCancel} isLoading={cancelMutation.isPending} />
 
       <DetailsDrawer open={!!detailsId} onOpenChange={() => setDetailsId(null)} title={detailsInv?.invoiceNumber ?? 'تفاصيل الفاتورة'} fields={detailsFields} />
     </EntityPageLayout>

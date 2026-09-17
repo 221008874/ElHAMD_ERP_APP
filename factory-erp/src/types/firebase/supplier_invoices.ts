@@ -203,3 +203,25 @@ export interface ApAgingBucket {
   /** Total outstanding balance */
   total: number;
 }
+
+/** Bucket key shared by the AP aging aggregate and its invoice-level detail. */
+export type ApAgingBucketKey = 'current' | 'days1_30' | 'days31_60' | 'days61_90' | 'days90_plus';
+
+/**
+ * AP Aging invoice-level detail row (G05) — one posted/partially_paid
+ * supplier invoice with an outstanding balance, tagged with the same aging
+ * bucket `getApAging` aggregates its balance into (same status filter,
+ * same balance skip, same due-date banding). Mirrors ArAgingDetailRow.
+ */
+export interface ApAgingDetailRow {
+  invoiceId: string;
+  invoiceNumber: string;
+  supplierId: string;
+  supplierName: string;
+  dueDate: Date;
+  /** ceil((asOf - due) / day); <= 0 means not yet due (current bucket). */
+  daysOverdue: number;
+  balance: number;
+  currency: string;
+  bucket: ApAgingBucketKey;
+}

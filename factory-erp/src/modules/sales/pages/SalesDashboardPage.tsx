@@ -1,5 +1,6 @@
+import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useSalesDashboard } from '../hooks/useSales';
+import { useSalesDashboard, useSalesQuotations, useSalesOrders } from '../hooks/useSales';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { useAuthStore } from '../../../stores/authStore';
@@ -9,19 +10,45 @@ export default function SalesDashboardPage() {
   const { hasPermission } = useAuthStore();
   const navigate = useNavigate();
   const { data: summary, isLoading } = useSalesDashboard();
+  const { data: quotations } = useSalesQuotations();
+  const { data: orders } = useSalesOrders();
   const canWrite = hasPermission('sales:write');
   const fmtCurrency = useFormatCurrency();
 
-  const cards = summary
+  const cards: { label: string; value: string | number; color: string; hint?: string }[] = summary
     ? [
         { label: 'عروض أسعار مسودة', value: summary.draftQuotations, color: 'text-blue-600 dark:text-blue-400' },
         { label: 'أوامر معلقة', value: summary.pendingOrders, color: 'text-amber-700 dark:text-amber-400' },
         { label: 'أوامر قيد التنفيذ', value: summary.processingOrders, color: 'text-purple-600 dark:text-purple-400' },
         { label: 'أوامر مكتملة', value: summary.completedOrders, color: 'text-emerald-700 dark:text-emerald-400' },
         { label: 'توصيلات معلقة', value: summary.pendingDeliveries, color: 'text-cyan-600 dark:text-cyan-400' },
-        { label: 'إجمالي الإيرادات', value: fmtCurrency(summary.totalRevenue), color: 'text-emerald-700 dark:text-emerald-400' },
+        { label: 'إجمالي الإيرادات', value: fmtCurrency(summary.totalRevenue), color: 'text-emerald-700 dark:text-emerald-400', hint: 'مجموع أوامر البيع المكتملة (كل الفترات) بالعملة الحالية' },
       ]
     : [];
+
+  // Display-only operational alerts computed from already-loaded quotes/orders.
+  const alerts = useMemo(() => {
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const start = startOfToday.getTime();
+    const daysLeftOf = (t: number) => Math.ceil((t - start) / 86_400_000);
+    const expiredDrafts = (quotations ?? []).filter(
+      (q) => q.status === 'draft' && (q.validUntil?.toDate?.()?.getTime() ?? Number.POSITIVE_INFINITY) < start,
+    ).length;
+    const expiringDrafts = (quotations ?? []).filter((q) => {
+      if (q.status !== 'draft') return false;
+      const d = daysLeftOf(q.validUntil?.toDate?.()?.getTime() ?? Number.POSITIVE_INFINITY);
+      return d >= 0 && d <= 7;
+    }).length;
+    const overdueOrders = (orders ?? []).filter(
+      (o) => o.status !== 'completed' && o.status !== 'cancelled' && (o.deliveryDate?.toDate?.()?.getTime() ?? Number.POSITIVE_INFINITY) < start,
+    ).length;
+    return [
+      { label: 'عروض منتهية الصلاحية', value: expiredDrafts, target: '/sales/quotations' },
+      { label: 'عروض تنتهي خلال ٧ أيام', value: expiringDrafts, target: '/sales/quotations' },
+      { label: 'طلبات تجاوزت تاريخ التسليم', value: overdueOrders, target: '/sales/orders' },
+    ];
+  }, [quotations, orders]);
 
   return (
     <EntityPageLayout
@@ -46,8 +73,27 @@ export default function SalesDashboardPage() {
               <div key={card.label} className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
                 <p className="text-sm text-muted-foreground">{card.label}</p>
                 <p className={`mt-1 text-2xl font-bold ${card.color}`}>{card.value}</p>
+                {card.hint && <p className="mt-1 text-xs text-muted-foreground">{card.hint}</p>}
               </div>
             ))}
+          </div>
+        )}
+
+        {!isLoading && (
+          <div>
+            <h3 className="mb-2 text-sm font-semibold">تنبيهات تشغيلية</h3>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+              {alerts.map((alert) => (
+                <button
+                  key={alert.label}
+                  onClick={() => navigate(alert.target)}
+                  className="rounded-lg border bg-card p-4 text-start text-card-foreground shadow-sm transition-colors hover:bg-accent/50"
+                >
+                  <p className="text-sm text-muted-foreground">{alert.label}</p>
+                  <p className={`mt-1 text-2xl font-bold ${alert.value > 0 ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground'}`}>{alert.value}</p>
+                </button>
+              ))}
+            </div>
           </div>
         )}
 

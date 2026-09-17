@@ -18,6 +18,7 @@ import { SelectField, type SelectOption } from '../../../components/forms/Select
 import { auth } from '../../../lib/firebase';
 import type { User } from '../../../types/firebase/users';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
+import { PERMISSION_LABELS } from '../permissionLabels';
 import { useToast } from '../../../components/feedback/toast/Toast';
 
 export default function UsersPage() {
@@ -278,11 +279,24 @@ export default function UsersPage() {
 
   const detailsFields: DetailField[] = useMemo(() => {
     if (!detailsUser) return [];
-    const roleName = roles?.find((r) => r.id === detailsUser.roleId)?.name ?? detailsUser.roleId;
+    const role = roles?.find((r) => r.id === detailsUser.roleId);
+    const roleName = role?.name ?? detailsUser.roleId;
     return [
       { label: 'الاسم', value: detailsUser.displayName },
       { label: 'البريد الإلكتروني', value: detailsUser.email },
       { label: 'الدور', value: roleName },
+      {
+        label: 'صلاحيات الدور',
+        value: role ? (
+          <span className="flex flex-wrap gap-1">
+            {role.permissions.map((perm) => (
+              <span key={perm} className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                {PERMISSION_LABELS[perm] ?? perm}
+              </span>
+            ))}
+          </span>
+        ) : '—',
+      },
       { label: 'الهاتف', value: detailsUser.phone ?? '-' },
       { label: 'الحالة', value: detailsUser.isActive ? 'نشط' : 'غير نشط' },
       { label: 'تاريخ الإنشاء', value: detailsUser.createdAt?.toDate?.()?.toLocaleDateString() ?? '-' },
@@ -291,6 +305,13 @@ export default function UsersPage() {
   }, [detailsUser, roles]);
 
   const toggleUser = listData?.data.find((u) => u.id === toggleId);
+
+  // Display-only: name the user + consequence in the delete dialog.
+  const deleteUser = listData?.data.find((u) => u.id === deleteId);
+
+  // Display-only: permission preview of the role selected in the form.
+  const selectedRoleId = form.watch('roleId');
+  const selectedRole = roles?.find((r) => r.id === selectedRoleId);
 
   return (
     <PageTemplate<User>
@@ -314,6 +335,20 @@ export default function UsersPage() {
           )}
           <TextField label="الاسم المعروض" error={form.formState.errors.displayName?.message} {...form.register('displayName')} />
           <SelectField label="الدور" options={roleOptions} placeholder="اختر الدور..." error={form.formState.errors.roleId?.message} {...form.register('roleId')} />
+          {selectedRole && (
+            <div className="rounded-md bg-muted/50 p-3">
+              <p className="mb-2 text-xs font-medium text-muted-foreground">
+                صلاحيات الدور "{selectedRole.name}":
+              </p>
+              <span className="flex flex-wrap gap-1">
+                {selectedRole.permissions.map((perm) => (
+                  <span key={perm} className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                    {PERMISSION_LABELS[perm] ?? perm}
+                  </span>
+                ))}
+              </span>
+            </div>
+          )}
           <TextField label="الهاتف" error={form.formState.errors.phone?.message} {...form.register('phone')} />
         </>
       }
@@ -321,7 +356,9 @@ export default function UsersPage() {
         {
           open: !!deleteId,
           title: 'حذف المستخدم',
-          description: 'سيتم حذف هذا المستخدم. لن يتمكن من تسجيل الدخول بعد الآن.',
+          description: deleteUser
+            ? `سيتم حذف المستخدم "${deleteUser.displayName}" (${deleteUser.email}). لن يتمكن من تسجيل الدخول بعد الآن.`
+            : 'سيتم حذف هذا المستخدم. لن يتمكن من تسجيل الدخول بعد الآن.',
           variant: 'destructive',
           confirmLabel: 'حذف',
           onConfirm: handleDelete,

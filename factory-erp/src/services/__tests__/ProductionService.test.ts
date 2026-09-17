@@ -195,7 +195,7 @@ vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
 const { AuthorizationService } = await import('../AuthorizationService');
 const { ProductionService } = await import('../ProductionService');
-const { productionStageService } = await import('../ProductionStageService');
+const { productionStageService, computeStageTimeVariance } = await import('../ProductionStageService');
 const { routingService } = await import('../RoutingService');
 
 function seedStockLevel(productId: string, warehouseId: string, quantity: number, opts?: { productName?: string; productCode?: string }) {
@@ -609,6 +609,56 @@ describe('ProductionService', () => {
       const audits = getAuditLogs();
       expect(audits.some((a) => a.action === 'ARCHIVED')).toBeTruthy();
     });
+
+    it('G07: should block archiving when open orders reference the BOM (nothing committed)', async () => {
+      const bom = await service.createBom({
+        productId: 'prod-finished',
+        name: 'Widget Assembly',
+        version: '1.0',
+        items: [],
+      });
+      await service.activateBom(bom.id);
+
+      const order = await service.createProductionOrder({
+        productId: 'prod-finished',
+        bomId: bom.id,
+        quantity: 10,
+        createdBy: 'user-1',
+      });
+
+      await expect(service.archiveBom(bom.id)).rejects.toThrow(/Cannot archive BOM "Widget Assembly"/);
+      await expect(service.archiveBom(bom.id)).rejects.toThrow(/1 open production order/);
+      await expect(service.archiveBom(bom.id)).rejects.toThrow(order.orderNumber);
+
+      // Nothing committed: BOM still active, no ARCHIVED audit, order untouched.
+      const updated = await service.boms.getById(bom.id);
+      expect(updated!.status).toBe('active');
+      expect(getAuditLogs().some((a) => a.action === 'ARCHIVED')).toBe(false);
+      const stillOpen = await service.productionOrders.getById(order.id);
+      expect(stillOpen!.status).toBe('pending');
+    });
+
+    it('G07: should archive when only terminal (cancelled) orders reference the BOM', async () => {
+      const bom = await service.createBom({
+        productId: 'prod-finished',
+        name: 'Widget Assembly',
+        version: '1.0',
+        items: [],
+      });
+      await service.activateBom(bom.id);
+
+      const order = await service.createProductionOrder({
+        productId: 'prod-finished',
+        bomId: bom.id,
+        quantity: 10,
+        createdBy: 'user-1',
+      });
+      await service.cancelProductionOrder(order.id);
+
+      await service.archiveBom(bom.id);
+      const updated = await service.boms.getById(bom.id);
+      expect(updated!.status).toBe('archived');
+    });
   });
 
   describe('cancelProductionOrder', () => {
@@ -732,6 +782,79 @@ describe('ProductionService', () => {
       const stages = await productionStageService.getStagesByOrder(order.id);
       expect(stages).toHaveLength(2);
       expect(stages.every((s) => s.status === 'skipped')).toBe(true);
+    });
+  });
+
+  describe('G08 planned-time snapshot', () => {
+    async function seedRoutingAndOrder() {
+      const routing = await routingService.createRouting({
+        productId: 'prod-finished',
+        name: 'Widget Routing',
+        version: '1.0',
+        steps: [
+          { stepNumber: 1, name: 'Cutting', workCenterId: 'wc-1', workCenterName: 'Cutting Dept', setupTimeMinutes: 5, runTimeMinutes: 2, quantityPerStep: 1 },
+          { stepNumber: 2, name: 'Assembly', workCenterId: 'wc-2', workCenterName: 'Assembly Dept', setupTimeMinutes: 5, runTimeMinutes: 3, quantityPerStep: 1 },
+        ],
+      });
+      await routingService.activateRouting(routing.id);
+      const order = await service.createProductionOrder({
+        productId: 'prod-finished',
+        bomId: 'bom-1',
+        quantity: 10,
+        createdBy: 'user-1',
+      });
+      return { routing, order };
+    }
+
+    it('should snapshot planned setup/run minutes onto stages at creation', async () => {
+      const { order } = await seedRoutingAndOrder();
+
+      const stages = await productionStageService.getStagesByOrder(order.id);
+      expect(stages).toHaveLength(2);
+      expect(stages[0]).toMatchObject({ plannedSetupTimeMinutes: 5, plannedRunTimeMinutes: 2 });
+      expect(stages[1]).toMatchObject({ plannedSetupTimeMinutes: 5, plannedRunTimeMinutes: 3 });
+    });
+
+    it('should leave existing stages unchanged when the routing is edited after start', async () => {
+      const { routing, order } = await seedRoutingAndOrder();
+
+      const approverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approverCtx);
+      vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(approverCtx);
+      await service.approveProductionOrder(order.id);
+      await service.startProduction(order.id);
+
+      await routingService.updateRouting(routing.id, {
+        steps: [
+          { stepNumber: 1, name: 'Cutting', workCenterId: 'wc-1', setupTimeMinutes: 99, runTimeMinutes: 99, quantityPerStep: 1 },
+          { stepNumber: 2, name: 'Assembly', workCenterId: 'wc-2', setupTimeMinutes: 99, runTimeMinutes: 99, quantityPerStep: 1 },
+        ],
+      });
+
+      const stages = await productionStageService.getStagesByOrder(order.id);
+      expect(stages[0]).toMatchObject({ plannedSetupTimeMinutes: 5, plannedRunTimeMinutes: 2 });
+      expect(stages[1]).toMatchObject({ plannedSetupTimeMinutes: 5, plannedRunTimeMinutes: 3 });
+      const updatedRouting = await routingService.getById(routing.id);
+      expect(updatedRouting!.steps[0]).toMatchObject({ setupTimeMinutes: 99, runTimeMinutes: 99 });
+    });
+
+    it('should compute variance as actual − planned, null when either side is missing', async () => {
+      expect(computeStageTimeVariance({
+        plannedSetupTimeMinutes: 5, plannedRunTimeMinutes: 10,
+        actualSetupTimeMinutes: 7, actualRunTimeMinutes: 12,
+      })).toBe(4); // (7+12) − (5+10)
+      expect(computeStageTimeVariance({
+        plannedSetupTimeMinutes: 5, plannedRunTimeMinutes: 10,
+        actualSetupTimeMinutes: 3, actualRunTimeMinutes: 5,
+      })).toBe(-7); // under planned
+      expect(computeStageTimeVariance({
+        plannedSetupTimeMinutes: 5, plannedRunTimeMinutes: 10,
+        actualSetupTimeMinutes: 5, actualRunTimeMinutes: 10,
+      })).toBe(0);
+      // Pre-snapshot stage (no planned baseline) → null.
+      expect(computeStageTimeVariance({ actualSetupTimeMinutes: 5, actualRunTimeMinutes: 10 })).toBeNull();
+      // Actuals not yet recorded → null.
+      expect(computeStageTimeVariance({ plannedSetupTimeMinutes: 5, plannedRunTimeMinutes: 10 })).toBeNull();
     });
   });
 

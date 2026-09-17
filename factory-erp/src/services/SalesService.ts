@@ -17,6 +17,7 @@ import { COLLECTIONS } from '../constants/collections';
 import { Permissions } from '../constants/permissions';
 import type { Customer } from '../types/firebase/customers';
 import type { Quotation, QuotationCreate } from '../types/firebase/quotations';
+import type { LineItem } from '../types/firebase/common';
 import type { SalesOrder, SalesOrderCreate, SalesOrderBackorder } from '../types/firebase/sales_orders';
 import type { Delivery, DeliveryCreate } from '../types/firebase/deliveries';
 import type { PickList, PickListLine } from '../types/firebase/pick_lists';
@@ -25,6 +26,63 @@ import { lotService, LotService } from './LotService';
 import type { SalesReturn, SalesReturnCreate } from '../types/firebase/sales_returns';
 import type { JournalLine, JournalEntryStatus } from '../types/firebase/journal_entries';
 import type { StockLevel } from '../types/firebase/stock_levels';
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * G03 — single source of truth for quotation totals (used by the service AND
+ * the quotation-form preview so both always agree).
+ *
+ * Per line: gross = qty × unitPrice (stored as totalPrice, unchanged
+ * semantics); discount = discountAmount ?? gross × discountRate% (clamped to
+ * [0, gross]); tax = taxAmount ?? (gross − discount) × taxRate%. Headers:
+ * subtotal = Σ gross, discountTotal = Σ discount, tax = Σ tax,
+ * total = subtotal − discountTotal + tax. Old lines without discount/tax
+ * fields compute exactly as before (0 discount, 0 tax).
+ */
+export function computeQuotationTotals(items: LineItem[]): {
+  items: LineItem[];
+  subtotal: number;
+  discountTotal: number;
+  tax: number;
+  total: number;
+} {
+  if (!items || items.length === 0) {
+    throw new Error('Quotation must contain at least one line');
+  }
+  let subtotal = 0;
+  let discountTotal = 0;
+  let tax = 0;
+  const normalized = items.map((line, idx) => {
+    const label = `line ${idx + 1}`;
+    const quantity = Number(line.quantity) || 0;
+    const unitPrice = Number(line.unitPrice) || 0;
+    if (!(quantity > 0)) throw new Error(`Invalid quantity on quotation ${label}: quantity must be positive`);
+    if (!(unitPrice >= 0)) throw new Error(`Invalid unit price on quotation ${label}: price cannot be negative`);
+    const gross = round2(quantity * unitPrice);
+    const discountRate = Math.min(100, Math.max(0, Number(line.discountRate) || 0));
+    const rawDiscount = line.discountAmount != null ? Number(line.discountAmount) || 0 : round2((gross * discountRate) / 100);
+    const discount = round2(Math.min(Math.max(0, rawDiscount), gross));
+    const net = round2(gross - discount);
+    const taxRate = Math.min(100, Math.max(0, Number(line.taxRate) || 0));
+    const lineTax = round2(Math.max(0, line.taxAmount != null ? Number(line.taxAmount) || 0 : round2((net * taxRate) / 100)));
+    subtotal = round2(subtotal + gross);
+    discountTotal = round2(discountTotal + discount);
+    tax = round2(tax + lineTax);
+    const out: LineItem = {
+      ...line,
+      quantity,
+      unitPrice,
+      totalPrice: gross,
+      discountAmount: discount,
+      taxAmount: lineTax,
+    };
+    if (line.discountRate != null) out.discountRate = discountRate;
+    if (line.taxRate != null) out.taxRate = taxRate;
+    return out;
+  });
+  return { items: normalized, subtotal, discountTotal, tax, total: round2(subtotal - discountTotal + tax) };
+}
 
 export class SalesService {
   readonly customers: BaseService<Customer>;
@@ -76,12 +134,22 @@ export class SalesService {
   async createQuotation(data: QuotationCreate): Promise<Quotation> {
     await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
 
+    // G03: header totals are computed authoritatively from the lines so a
+    // multi-line quote with per-line discount/tax can never store a stale
+    // total. Caller-passed subtotal/tax/total are ignored (kept on the type
+    // so old single-product callers still compile).
+    const computed = computeQuotationTotals(data.items);
     const quoteNumber = await documentNumberService.next('QTE');
     return runBusinessBatch({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.QUOTATIONS));
         const docData = {
           ...data,
+          items: computed.items,
+          subtotal: computed.subtotal,
+          discountTotal: computed.discountTotal,
+          tax: computed.tax,
+          total: computed.total,
           validUntil: Timestamp.fromDate(data.validUntil),
           quoteNumber,
           status: 'draft' as const,
@@ -102,6 +170,12 @@ export class SalesService {
   async convertToOrder(quotationId: string, data: SalesOrderCreate): Promise<SalesOrder> {
     await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
 
+    // G03: normalize + recompute the quote lines for the order so multi-line
+    // discount/tax quotes AND pre-G03 single-product lines (no discount/tax
+    // fields) all map with consistent totals. Caller-passed header totals are
+    // ignored. Validity stays display-only: conversion never blocks on
+    // validUntil (the UI shows an expired/expiring warning instead).
+    const computed = computeQuotationTotals(data.items);
     const soNumber = await documentNumberService.next('SO');
     return runBusinessTransaction({
       operation: async (ctx) => {
@@ -116,6 +190,11 @@ export class SalesService {
         const orderRef = doc(ctx.collectionRef(COLLECTIONS.SALES_ORDERS));
         const orderData = {
           ...data,
+          items: computed.items,
+          subtotal: computed.subtotal,
+          discountTotal: computed.discountTotal,
+          tax: computed.tax,
+          total: computed.total,
           deliveryDate: data.deliveryDate ? Timestamp.fromDate(data.deliveryDate) : undefined,
           soNumber,
           status: 'pending' as const,
@@ -201,7 +280,7 @@ export class SalesService {
     }
   }
 
-  async createDelivery(data: DeliveryCreate): Promise<Delivery> {
+  async createDelivery(data: DeliveryCreate, opts: { creditOverrideReason?: string } = {}): Promise<Delivery> {
     await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
 
     if (!data.items || data.items.length === 0) {
@@ -210,6 +289,7 @@ export class SalesService {
     // When the sales order exists, enforce its lifecycle and remaining
     // quantities. (Deliveries without an order keep the legacy lenient path.)
     const order = data.salesOrderId ? await this.salesOrders.getById(data.salesOrderId) : null;
+    const creditOverrideReason = opts.creditOverrideReason?.trim() || undefined;
     if (order) {
       if (order.shortClosed) {
         throw new Error('Sales order was short-closed; no further deliveries can be created');
@@ -219,6 +299,14 @@ export class SalesService {
       }
       const delivered = await this.getDeliveredByProduct(order.id);
       this.assertDeliveryWithinOrdered(order, delivered, data.items);
+      // Credit-limit gate (G06): shipping commits goods, so a delivery must
+      // not be created when the customer is over-limit. Mirrors the
+      // confirmSalesOrder call exactly (same amount, same exclusion) so the
+      // order's undelivered remainder is not double-counted.
+      await customerInvoiceService.assertWithinCreditLimit(order.customerId, order.total, {
+        excludeOrderId: order.id,
+        overrideReason: creditOverrideReason,
+      });
     }
 
     // VAT follows the order's header tax pro-rata by delivered value, so each
@@ -232,6 +320,8 @@ export class SalesService {
 
     const deliveryNumber = await documentNumberService.next('DEL');
     const pickNumber = await documentNumberService.next('PCK');
+    const deliveryCreditOverride =
+      order && creditOverrideReason ? { reason: creditOverrideReason, orderTotal: order.total } : undefined;
     return runBusinessBatch({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.DELIVERIES));
@@ -259,6 +349,13 @@ export class SalesService {
           createdAt: Timestamp.now(),
           updatedAt: Timestamp.now(),
         });
+        if (deliveryCreditOverride) {
+          ctx.addAuditEntry('CREDIT_OVERRIDE', COLLECTIONS.DELIVERIES, ref.id, {
+            deliveryNumber,
+            reason: deliveryCreditOverride.reason,
+            orderTotal: deliveryCreditOverride.orderTotal,
+          });
+        }
         return { id: ref.id, ...docData } as Delivery;
       },
       audit: {

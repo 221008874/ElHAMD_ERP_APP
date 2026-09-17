@@ -136,17 +136,17 @@ export default function SparePartsPage() {
                       <td className="px-4 py-2">{p.name}</td>
                       <td className="px-4 py-2 capitalize">{p.category}</td>
                       <td className="px-4 py-2 text-start font-medium">
-                        <span className={isLowStock(p) ? 'text-red-600' : ''}>{p.stockQuantity}</span>
+                        <span className={isLowStock(p) ? 'text-red-600' : ''}>{p.stockQuantity} {p.unit}</span>
                       </td>
-                      <td className="px-4 py-2 text-start">{p.minimumStock}</td>
-                      <td className="px-4 py-2 text-start">{p.reorderQuantity}</td>
+                      <td className="px-4 py-2 text-start">{p.minimumStock} {p.unit}</td>
+                      <td className="px-4 py-2 text-start">{p.reorderQuantity} {p.unit}</td>
                       <td className="px-4 py-2 text-start">{p.unitCost.toLocaleString()}</td>
                       <td className="px-4 py-2">{p.supplierName || '-'}</td>
                       <td className="px-4 py-2">{p.storageLocation || '-'}</td>
                       <td className="px-4 py-2">
                         {usage ? (
                           <div className="flex items-center gap-2">
-                            <span className="text-sm font-medium">{usage.totalUsed}</span>
+                            <span className="text-sm font-medium">{usage.totalUsed} {p.unit}</span>
                             <Link
                               to="/assets/work-orders"
                               className="text-xs text-blue-600 hover:underline dark:text-blue-400"

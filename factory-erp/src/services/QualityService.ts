@@ -300,17 +300,27 @@ export class QualityService {
     });
   }
 
-  async investigateNcr(id: string, rootCause: string, rootCauseCategory: Ncr['rootCauseCategory']): Promise<void> {
+  async investigateNcr(
+    id: string,
+    rootCause: string,
+    rootCauseCategory: Ncr['rootCauseCategory'],
+    options?: { assignee?: string; targetDate?: Date },
+  ): Promise<void> {
     await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
     await runBusinessBatch({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.NCRS, id);
-        ctx.update(ref, {
+        const update: Record<string, unknown> = {
           status: 'investigating',
           rootCause,
           rootCauseCategory,
           updatedAt: serverTimestamp(),
-        });
+        };
+        // Optional G04 ownership fields: only persisted when provided, so old
+        // NCRs and old 3-arg callers are unaffected.
+        if (options?.assignee) update.assignee = options.assignee;
+        if (options?.targetDate) update.targetDate = Timestamp.fromDate(options.targetDate);
+        ctx.update(ref, update);
       },
       audit: { action: 'investigate', resource: COLLECTIONS.NCRS, resourceId: () => id },
     });

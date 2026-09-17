@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, Fragment } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { exportToCsv } from '../../../lib/exportCsv';
@@ -7,7 +7,9 @@ import { LoadingState } from '../../../components/feedback/LoadingState';
 import type { JournalSourceModule } from '../../../types/firebase/journal_entries';
 import { accountOption } from '../../../lib/selectLabels';
 import { SelectField } from '../../../components/forms/SelectField';
-import { useGeneralLedger, useTrialBalance, useIncomeStatement, useBalanceSheet, useCashFlow, useArAging, useApAging, useInventoryValuation, useVatSummary, useDunning, useFxExposure, useRecordDunningNotice, useFxRevaluation } from '../hooks/useAccountingReports';
+import { useGeneralLedger, useTrialBalance, useIncomeStatement, useBalanceSheet, useCashFlow, useArAging, useApAging, useArAgingDetail, useApAgingDetail, useInventoryValuation, useVatSummary, useDunning, useFxExposure, useRecordDunningNotice, useFxRevaluation } from '../hooks/useAccountingReports';
+import type { ArAgingDetailRow } from '../../../types/firebase/customer_invoices';
+import type { ApAgingDetailRow } from '../../../types/firebase/supplier_invoices';
 import type { DunningChannel } from '../../../types/firebase/dunning_notices';
 import { ACCOUNTING_SUB_TABS, today, startOfYear, toInputDate } from './accountingReportConstants';
 import type { AccountingSubTab } from './accountingReportConstants';
@@ -59,6 +61,10 @@ export function ExportCsvButton({ canExport, onExport }: { canExport: boolean; o
       تصدير CSV
     </button>
   );
+}
+
+export function BasisNote({ text }: { text: string }) {
+  return <p className="text-xs text-muted-foreground">أساس الاحتساب: {text}</p>;
 }
 
 export function ReportSection({ title, lines, total, totalLabel, fmt }: { title: string; lines: Array<{ accountCode: string; accountName: string; amount: number }>; total?: number; totalLabel: string; fmt: (v: number) => string }) {
@@ -180,6 +186,7 @@ export function GeneralLedgerTab({ canExport }: { canExport: boolean }) {
           )} />
         </div>
       </div>
+      <BasisNote text="القيود المرحّلة (posted) فقط — تُستبعد المسودات والمعكوسة." />
       {filtered.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">لا توجد بيانات في هذا النطاق</p>
       ) : (
@@ -268,6 +275,7 @@ export function TrialBalanceTab({ canExport }: { canExport: boolean }) {
           )} />
         </div>
       </div>
+      <BasisNote text="القيود المرحّلة (posted) فقط — تُستبعد المسودات والمعكوسة." />
       {data && data.rows.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">لا توجد بيانات في هذا النطاق</p>
       ) : (
@@ -338,6 +346,7 @@ export function IncomeStatementTab({ canExport }: { canExport: boolean }) {
           )} />
         </div>
       </div>
+      <BasisNote text="القيود المرحّلة (posted) فقط — تُستبعد المسودات والمعكوسة." />
       <div className="rounded-lg border bg-card p-4">
         <div className="space-y-6">
           <ReportSection title="الإيرادات" lines={data?.revenue ?? []} total={data?.totalRevenue} totalLabel="إجمالي الإيرادات" fmt={fmt} />
@@ -386,6 +395,7 @@ export function BalanceSheetTab({ canExport }: { canExport: boolean }) {
           )} />
         </div>
       </div>
+      <BasisNote text="القيود المرحّلة (posted) فقط حتى التاريخ المحدد — تُستبعد المسودات والمعكوسة." />
       <div className="grid gap-4 md:grid-cols-2">
         <div className="rounded-lg border bg-card p-4">
           <h3 className="mb-3 font-semibold">الأصول</h3>
@@ -444,6 +454,7 @@ export function CashFlowTab({ canExport }: { canExport: boolean }) {
           )} />
         </div>
       </div>
+      <BasisNote text="القيود المرحّلة (posted) فقط — تُستبعد المسودات والمعكوسة." />
       <div className="rounded-lg border bg-card p-4 space-y-6">
         <CashFlowSection title="التدفقات التشغيلية" inflows={data?.operatingInflows ?? []} totalInflow={data?.totalOperatingInflows ?? 0} outflows={data?.operatingOutflows ?? []} totalOutflow={data?.totalOperatingOutflows ?? 0} net={data?.netOperatingCashFlow ?? 0} fmt={fmt} />
         <CashFlowSection title="التدفقات الاستثمارية" inflows={data?.investingInflows ?? []} totalInflow={data?.totalInvestingInflows ?? 0} outflows={data?.investingOutflows ?? []} totalOutflow={data?.totalInvestingOutflows ?? 0} net={data?.netInvestingCashFlow ?? 0} fmt={fmt} />
@@ -457,9 +468,72 @@ export function CashFlowTab({ canExport }: { canExport: boolean }) {
   );
 }
 
+const AGING_BUCKET_LABEL: Record<string, string> = {
+  current: 'Current',
+  days1_30: '1-30 يوم',
+  days31_60: '31-60 يوم',
+  days61_90: '61-90 يوم',
+  days90_plus: '+90 يوم',
+};
+
+/** Invoice-level rows shown under one expanded aging counterparty (G05). */
+interface AgingDetailInvoice {
+  invoiceId: string;
+  invoiceNumber: string;
+  dueDate: Date;
+  daysOverdue: number;
+  balance: number;
+  currency: string;
+  bucket: string;
+}
+
+function AgingInvoiceDetailTable({ rows, listPath }: { rows: AgingDetailInvoice[]; listPath: string }) {
+  const navigate = useNavigate();
+  return (
+    <table className="w-full text-xs">
+      <thead>
+        <tr className="border-b text-muted-foreground">
+          <th className="px-3 py-1.5 text-start font-medium">الفاتورة</th>
+          <th className="px-3 py-1.5 text-start font-medium">الاستحقاق</th>
+          <th className="px-3 py-1.5 text-end font-medium">أيام التأخير</th>
+          <th className="px-3 py-1.5 text-start font-medium">الشريحة</th>
+          <th className="px-3 py-1.5 text-end font-medium">الرصيد</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((inv) => (
+          <tr key={inv.invoiceId} className="border-b last:border-0 hover:bg-muted/30">
+            <td className="px-3 py-1.5 font-mono">
+              <button onClick={() => navigate(listPath)} className="text-primary hover:underline" title="فتح قائمة الفواتير">
+                {inv.invoiceNumber}
+              </button>
+            </td>
+            <td className="px-3 py-1.5">{inv.dueDate.toLocaleDateString()}</td>
+            <td className="px-3 py-1.5 text-end font-mono">{inv.daysOverdue <= 0 ? '—' : inv.daysOverdue}</td>
+            <td className="px-3 py-1.5">{AGING_BUCKET_LABEL[inv.bucket] ?? inv.bucket}</td>
+            <td className="px-3 py-1.5 text-end font-mono">{inv.balance.toLocaleString()} {inv.currency}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 export function ArAgingTab({ canExport }: { canExport: boolean }) {
+  const navigate = useNavigate();
   const [asOfDate, setAsOfDate] = useState(today);
   const { data, isLoading } = useArAging(asOfDate);
+  const { data: detail } = useArAgingDetail(asOfDate);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const detailByCustomer = useMemo(() => {
+    const map = new Map<string, ArAgingDetailRow[]>();
+    for (const row of detail ?? []) {
+      const list = map.get(row.customerId) ?? [];
+      list.push(row);
+      map.set(row.customerId, list);
+    }
+    return map;
+  }, [detail]);
 
   if (isLoading) return <LoadingState />;
 
@@ -476,6 +550,7 @@ export function ArAgingTab({ canExport }: { canExport: boolean }) {
           )} />
         </div>
       </div>
+      <BasisNote text="فواتير العملاء المرحّلة غير المسددة بالكامل (posted / partially_paid) برصيد مستحق — المجاميع لكل عميل، والتفصيل على مستوى الفاتورة أسفل كل عميل (زر التفصيل)." />
       {data && data.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">لا توجد ذمم مدينة</p>
       ) : (
@@ -490,20 +565,46 @@ export function ArAgingTab({ canExport }: { canExport: boolean }) {
                 <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">61-90 يوم</th>
                 <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">+90 يوم</th>
                 <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">الإجمالي</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الفواتير</th>
               </tr>
             </thead>
             <tbody>
-              {(data ?? []).map((r) => (
-                <tr key={r.counterpartyId} className="border-b hover:bg-muted/30">
-                  <td className="px-3 py-2">{r.counterpartyName}</td>
-                  <td className="px-3 py-2 text-end font-mono">{r.current.toLocaleString()}</td>
-                  <td className="px-3 py-2 text-end font-mono">{r.days1_30.toLocaleString()}</td>
-                  <td className="px-3 py-2 text-end font-mono">{r.days31_60.toLocaleString()}</td>
-                  <td className="px-3 py-2 text-end font-mono">{r.days61_90.toLocaleString()}</td>
-                  <td className="px-3 py-2 text-end font-mono text-red-600">{r.days90_plus.toLocaleString()}</td>
-                  <td className="px-3 py-2 text-end font-mono font-semibold">{r.total.toLocaleString()}</td>
-                </tr>
-              ))}
+              {(data ?? []).map((r) => {
+                const invoices = detailByCustomer.get(r.counterpartyId) ?? [];
+                const isOpen = expandedId === r.counterpartyId;
+                return (
+                  <Fragment key={r.counterpartyId}>
+                    <tr className="border-b hover:bg-muted/30">
+                      <td className="px-3 py-2">{r.counterpartyName}</td>
+                      <td className="px-3 py-2 text-end font-mono">{r.current.toLocaleString()}</td>
+                      <td className="px-3 py-2 text-end font-mono">{r.days1_30.toLocaleString()}</td>
+                      <td className="px-3 py-2 text-end font-mono">{r.days31_60.toLocaleString()}</td>
+                      <td className="px-3 py-2 text-end font-mono">{r.days61_90.toLocaleString()}</td>
+                      <td className="px-3 py-2 text-end font-mono text-red-600">{r.days90_plus.toLocaleString()}</td>
+                      <td className="px-3 py-2 text-end font-mono font-semibold">{r.total.toLocaleString()}</td>
+                      <td className="px-3 py-2">
+                        <div className="flex items-center gap-2">
+                          {invoices.length > 0 && (
+                            <button onClick={() => setExpandedId(isOpen ? null : r.counterpartyId)} aria-expanded={isOpen} className="text-xs text-primary hover:underline">
+                              {isOpen ? 'إخفاء التفصيل' : `التفصيل (${invoices.length})`}
+                            </button>
+                          )}
+                          <button onClick={() => navigate('/accounting/customer-invoices')} className="text-xs text-primary hover:underline">
+                            عرض الفواتير
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                    {isOpen && (
+                      <tr className="border-b bg-muted/20">
+                        <td colSpan={8} className="px-6 py-2">
+                          <AgingInvoiceDetailTable rows={invoices} listPath="/accounting/customer-invoices" />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
             </tbody>
             <tfoot>
               <tr className="border-t-2 bg-muted/50 font-semibold">
@@ -511,6 +612,7 @@ export function ArAgingTab({ canExport }: { canExport: boolean }) {
                 {(['current', 'days1_30', 'days31_60', 'days61_90', 'days90_plus', 'total'] as const).map((k) => (
                   <td key={k} className="px-3 py-2 text-end font-mono">{(data ?? []).reduce((s, r) => s + r[k], 0).toLocaleString()}</td>
                 ))}
+                <td className="px-3 py-2" />
               </tr>
             </tfoot>
           </table>
@@ -521,8 +623,20 @@ export function ArAgingTab({ canExport }: { canExport: boolean }) {
 }
 
 export function ApAgingTab({ canExport }: { canExport: boolean }) {
+  const navigate = useNavigate();
   const [asOfDate, setAsOfDate] = useState(today);
   const { data, isLoading } = useApAging(asOfDate);
+  const { data: detail } = useApAgingDetail(asOfDate);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const detailBySupplier = useMemo(() => {
+    const map = new Map<string, ApAgingDetailRow[]>();
+    for (const row of detail ?? []) {
+      const list = map.get(row.supplierId) ?? [];
+      list.push(row);
+      map.set(row.supplierId, list);
+    }
+    return map;
+  }, [detail]);
 
   if (isLoading) return <LoadingState />;
 
@@ -539,6 +653,7 @@ export function ApAgingTab({ canExport }: { canExport: boolean }) {
           )} />
         </div>
       </div>
+      <BasisNote text="فواتير الموردين المرحّلة غير المسددة بالكامل (posted / partially_paid) برصيد مستحق — المجاميع لكل مورد، والتفصيل على مستوى الفاتورة أسفل كل مورد (زر التفصيل)." />
       {data && data.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">لا توجد ذمم دائنة</p>
       ) : (
@@ -553,20 +668,46 @@ export function ApAgingTab({ canExport }: { canExport: boolean }) {
                 <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">61-90 يوم</th>
                 <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">+90 يوم</th>
                 <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">الإجمالي</th>
+                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الفواتير</th>
               </tr>
             </thead>
             <tbody>
-              {(data ?? []).map((r) => (
-                <tr key={r.counterpartyId} className="border-b hover:bg-muted/30">
-                  <td className="px-3 py-2">{r.counterpartyName}</td>
-                  <td className="px-3 py-2 text-end font-mono">{r.current.toLocaleString()}</td>
-                  <td className="px-3 py-2 text-end font-mono">{r.days1_30.toLocaleString()}</td>
-                  <td className="px-3 py-2 text-end font-mono">{r.days31_60.toLocaleString()}</td>
-                  <td className="px-3 py-2 text-end font-mono">{r.days61_90.toLocaleString()}</td>
-                  <td className="px-3 py-2 text-end font-mono text-red-600">{r.days90_plus.toLocaleString()}</td>
-                  <td className="px-3 py-2 text-end font-mono font-semibold">{r.total.toLocaleString()}</td>
-                </tr>
-              ))}
+              {(data ?? []).map((r) => {
+                const invoices = detailBySupplier.get(r.counterpartyId) ?? [];
+                const isOpen = expandedId === r.counterpartyId;
+                return (
+                  <Fragment key={r.counterpartyId}>
+                    <tr className="border-b hover:bg-muted/30">
+                      <td className="px-3 py-2">{r.counterpartyName}</td>
+                      <td className="px-3 py-2 text-end font-mono">{r.current.toLocaleString()}</td>
+                      <td className="px-3 py-2 text-end font-mono">{r.days1_30.toLocaleString()}</td>
+                      <td className="px-3 py-2 text-end font-mono">{r.days31_60.toLocaleString()}</td>
+                      <td className="px-3 py-2 text-end font-mono">{r.days61_90.toLocaleString()}</td>
+                      <td className="px-3 py-2 text-end font-mono text-red-600">{r.days90_plus.toLocaleString()}</td>
+                      <td className="px-3 py-2 text-end font-mono font-semibold">{r.total.toLocaleString()}</td>
+                      <td className="px-3 py-2">
+                        <div className="flex items-center gap-2">
+                          {invoices.length > 0 && (
+                            <button onClick={() => setExpandedId(isOpen ? null : r.counterpartyId)} aria-expanded={isOpen} className="text-xs text-primary hover:underline">
+                              {isOpen ? 'إخفاء التفصيل' : `التفصيل (${invoices.length})`}
+                            </button>
+                          )}
+                          <button onClick={() => navigate('/accounting/supplier-invoices')} className="text-xs text-primary hover:underline">
+                            عرض الفواتير
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                    {isOpen && (
+                      <tr className="border-b bg-muted/20">
+                        <td colSpan={8} className="px-6 py-2">
+                          <AgingInvoiceDetailTable rows={invoices} listPath="/accounting/supplier-invoices" />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
             </tbody>
             <tfoot>
               <tr className="border-t-2 bg-muted/50 font-semibold">
@@ -574,6 +715,7 @@ export function ApAgingTab({ canExport }: { canExport: boolean }) {
                 {(['current', 'days1_30', 'days31_60', 'days61_90', 'days90_plus', 'total'] as const).map((k) => (
                   <td key={k} className="px-3 py-2 text-end font-mono">{(data ?? []).reduce((s, r) => s + r[k], 0).toLocaleString()}</td>
                 ))}
+                <td className="px-3 py-2" />
               </tr>
             </tfoot>
           </table>
@@ -598,6 +740,7 @@ export function InventoryValuationTab({ canExport }: { canExport: boolean }) {
           'inventory-valuation',
         )} />
       </div>
+      <BasisNote text="القيود المرحّلة (posted) فقط على حسابات المخزون — تُستبعد المسودات والمعكوسة." />
       {data && data.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">لا توجد بيانات مخزون</p>
       ) : (
@@ -680,6 +823,7 @@ export function VatSummaryTab({ canExport }: { canExport: boolean }) {
 }
 
 export function DunningTab({ canExport }: { canExport: boolean }) {
+  const navigate = useNavigate();
   const [asOfDate, setAsOfDate] = useState(today);
   const { data, isLoading } = useDunning(asOfDate);
   const recordNotice = useRecordDunningNotice();
@@ -691,6 +835,7 @@ export function DunningTab({ canExport }: { canExport: boolean }) {
   if (isLoading) return <LoadingState />;
 
   const levelLabel: Record<number, string> = { 1: 'تذكير أول', 2: 'تذكير ثانٍ', 3: 'تصعيد' };
+  const noticeRow = (data ?? []).find((r) => r.invoiceId === noticeTarget);
 
   const handleRecordNotice = async () => {
     if (!noticeTarget) return;
@@ -719,6 +864,7 @@ export function DunningTab({ canExport }: { canExport: boolean }) {
           )} />
         </div>
       </div>
+      <BasisNote text="فواتير العملاء المرحّلة المتأخرة (posted / partially_paid) برصيد مستحق — المستوى 1 (1–30 يوم)، 2 (31–60)، 3 (61+)." />
       {data && data.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">لا توجد فواتير متأخرة — التحصيل سليم</p>
       ) : (
@@ -738,7 +884,11 @@ export function DunningTab({ canExport }: { canExport: boolean }) {
             <tbody>
               {(data ?? []).map((r) => (
                 <tr key={r.invoiceId} className="border-b hover:bg-muted/30">
-                  <td className="px-3 py-2 font-mono text-xs">{r.invoiceNumber}</td>
+                  <td className="px-3 py-2 font-mono text-xs">
+                    <button onClick={() => navigate('/accounting/customer-invoices')} className="text-primary hover:underline" title="فتح قائمة فواتير العملاء">
+                      {r.invoiceNumber}
+                    </button>
+                  </td>
                   <td className="px-3 py-2">{r.customerName}</td>
                   <td className={`px-3 py-2 text-end font-mono ${r.level >= 3 ? 'text-red-600 font-semibold' : ''}`}>{r.daysOverdue}</td>
                   <td className="px-3 py-2 text-end font-mono">{r.balance.toLocaleString()} {r.currency}</td>
@@ -759,6 +909,11 @@ export function DunningTab({ canExport }: { canExport: boolean }) {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-md rounded-lg bg-background p-6">
             <h3 className="mb-1 text-lg font-semibold">تسجيل إشعار تحصيل</h3>
+            {noticeRow && (
+              <p className="mb-2 rounded-md border bg-muted/50 px-3 py-2 text-sm">
+                الفاتورة <span className="font-mono">{noticeRow.invoiceNumber}</span> — {noticeRow.customerName} — الرصيد {noticeRow.balance.toLocaleString()} {noticeRow.currency} — متأخرة {noticeRow.daysOverdue} يوم
+              </p>
+            )}
             <p className="mb-4 text-sm text-muted-foreground">توثيق إرسال تذكير للعميل — يُحتسب ضمن تاريخ المتابعة.</p>
             <div className="space-y-3">
               <div>
@@ -789,6 +944,7 @@ export function DunningTab({ canExport }: { canExport: boolean }) {
 }
 
 export function FxExposureTab({ canExport }: { canExport: boolean }) {
+  const navigate = useNavigate();
   const [asOfDate, setAsOfDate] = useState(today);
   const { data, isLoading } = useFxExposure(asOfDate);
   const revalue = useFxRevaluation();
@@ -811,6 +967,8 @@ export function FxExposureTab({ canExport }: { canExport: boolean }) {
 
   const fmt = (v: number) => v.toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const totalUnrealized = (data ?? []).reduce((s, r) => s + (r.unrealized ?? 0), 0);
+  const valuedCount = (data ?? []).filter((r) => r.unrealized != null && Math.abs(r.unrealized) > 0.005).length;
+  const skippedCount = (data ?? []).filter((r) => r.unrealized == null).length;
 
   return (
     <div className="space-y-4">
@@ -828,6 +986,7 @@ export function FxExposureTab({ canExport }: { canExport: boolean }) {
           )} />
         </div>
       </div>
+      <BasisNote text="الفواتير المفتوحة بعملة أجنبية برصيد مستحق (عملاء: posted / partially_paid / paid — موردون: matched / posted / partially_paid / paid) — تُستبعد المسودات والملغية والعملة المحلية." />
       {data && data.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">لا يوجد رصيد مفتوح بعملات أجنبية</p>
       ) : (
@@ -848,7 +1007,11 @@ export function FxExposureTab({ canExport }: { canExport: boolean }) {
               {(data ?? []).map((r) => (
                 <tr key={`${r.kind}-${r.invoiceId}`} className="border-b hover:bg-muted/30">
                   <td className="px-3 py-2 text-xs">{r.kind === 'AR' ? 'مدينة' : 'دائنة'}</td>
-                  <td className="px-3 py-2 font-mono text-xs">{r.invoiceNumber}</td>
+                  <td className="px-3 py-2 font-mono text-xs">
+                    <button onClick={() => navigate(r.kind === 'AR' ? '/accounting/customer-invoices' : '/accounting/supplier-invoices')} className="text-primary hover:underline" title="فتح قائمة الفواتير">
+                      {r.invoiceNumber}
+                    </button>
+                  </td>
                   <td className="px-3 py-2">{r.counterpartyName}</td>
                   <td className="px-3 py-2 text-end font-mono">{r.foreignBalance.toLocaleString()} {r.currency}</td>
                   <td className="px-3 py-2 text-end font-mono">{fmt(r.bookedBase)}</td>
@@ -874,7 +1037,22 @@ export function FxExposureTab({ canExport }: { canExport: boolean }) {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-md rounded-lg bg-background p-6">
             <h3 className="mb-1 text-lg font-semibold">ترحيل إعادة التقييم</h3>
-            <p className="mb-4 text-sm text-muted-foreground">سيتم إنشاء قيد إجمالي واحد بالأرباح/الخسائر غير المحققة بتاريخ التقرير. الفواتير نفسها لا تتغير (غير محقق).</p>
+            <p className="mb-2 text-sm text-muted-foreground">سيتم إنشاء قيد إجمالي واحد بالأرباح/الخسائر غير المحققة بتاريخ التقرير. الفواتير نفسها لا تتغير (غير محقق).</p>
+            <div className="mb-4 rounded-md border bg-muted/50 px-3 py-2 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">صافي غير المحقق</span>
+                <span className="font-mono font-semibold">{fmt(totalUnrealized)}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">الفواتير الداخلة</span>
+                <span className="font-mono">{valuedCount} من أصل {(data ?? []).length}{skippedCount > 0 ? ` (بلا سعر: ${skippedCount} تُستبعد)` : ''}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">بتاريخ</span>
+                <span className="font-mono">{asOfDate.toLocaleDateString('ar-EG')}</span>
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">الحسابات المستهدفة: الذمم المدينة/الدائنة مقابل حساب فروق العملة من الإعدادات.</p>
+            </div>
             {revalueError && <p className="mb-2 text-sm text-destructive">{revalueError}</p>}
             <div className="flex justify-end gap-2">
               <button onClick={() => setConfirming(false)} className="rounded-md border px-4 py-2 text-sm">إلغاء</button>

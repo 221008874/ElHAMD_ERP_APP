@@ -354,6 +354,8 @@ export default function ChartOfAccountsPage() {
     : tree.map((node) => renderRow(node, 1));
 
   const detailsAccount = detailsId ? (accounts ?? []).find((a) => a.id === detailsId) : undefined;
+  const deleteAccount = deleteId ? (accounts ?? []).find((a) => a.id === deleteId) : undefined;
+  const deleteChildCount = deleteId ? (accounts ?? []).filter((a) => a.parentId === deleteId).length : 0;
 
   const detailsFields: DetailField[] = detailsAccount
     ? [
@@ -533,12 +535,12 @@ export default function ChartOfAccountsPage() {
         open={!!deleteId}
         onOpenChange={() => setDeleteId(null)}
         title="حذف الحساب"
-        description="سيتم حذف هذا الحساب. لا يمكن حذف حساب له فروع. يمكن استعادته لاحقاً."
+        description={deleteAccount ? `سيتم حذف الحساب ${deleteAccount.code} — ${deleteAccount.name} (${accountTypeLabels[deleteAccount.accountType]}، ${deleteAccount.isGroup ? 'مجموعة' : 'تفصيلي'}).${deleteChildCount > 0 ? ` له ${deleteChildCount} حسابات فرعية — لا يمكن حذف حساب له فروع.` : ' لا يمكن حذف حساب له فروع.'} يمكن استعادته لاحقاً.` : 'سيتم حذف هذا الحساب. لا يمكن حذف حساب له فروع. يمكن استعادته لاحقاً.'}
         confirmLabel="حذف"
         variant="destructive"
         onConfirm={handleDelete}
         isLoading={deleteMutation.isPending}
-        confirmDisabled={deleteRefs.length > 0}
+        confirmDisabled={deleteRefs.length > 0 || deleteChildCount > 0}
       >
         {deleteRefs.length > 0 && (
           <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">

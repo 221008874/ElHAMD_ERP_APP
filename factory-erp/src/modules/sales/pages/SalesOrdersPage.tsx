@@ -1,6 +1,6 @@
 import { useState, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { useSalesOrders, useSalesDeliveries, useConfirmSalesOrder, useCancelSalesOrder, useCreateDelivery, useShortCloseSalesOrder } from '../hooks/useSales';
+import { useSalesOrders, useSalesDeliveries, useSalesQuotations, useSalesCustomers, useConfirmSalesOrder, useCancelSalesOrder, useCreateDelivery, useShortCloseSalesOrder, useCustomerExposure } from '../hooks/useSales';
 import { useReferenceData } from '../../../hooks/useReferenceData';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
@@ -14,18 +14,44 @@ import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { useAuthStore } from '../../../stores/authStore';
 import { exportToCsv } from '../../../lib/exportCsv';
 import type { SalesOrder } from '../../../types/firebase/sales_orders';
+import type { Delivery } from '../../../types/firebase/deliveries';
+import type { Timestamp } from 'firebase/firestore';
+
+const fmtDate = (ts?: Timestamp) => (ts?.toDate ? ts.toDate().toLocaleDateString() : '—');
+// DISPLAY ONLY: frozen at page load for the "order age" display line (avoids impure Date.now() in render).
+const PAGE_LOADED_AT = Date.now();
+
+// G06: exposure figure + over-limit badge fed by the existing
+// getCustomerExposure finder (shared react-query cache with CustomersPage,
+// so repeated customers fetch once). Shown next to the limit-vs-order lines.
+function CreditExposureLine({ customerId, additional }: { customerId: string; additional: number }) {
+  const { data: exposure } = useCustomerExposure(customerId);
+  const fmtCurrency = useFormatCurrency();
+  if (!exposure || exposure.limit == null) return null;
+  const overLimit = exposure.total + additional > exposure.limit + 0.005;
+  return (
+    <div>
+      <div className="text-muted-foreground">
+        المكشوف {fmtCurrency(exposure.total)} (ذمم {fmtCurrency(exposure.arOpen)} + طلبات {fmtCurrency(exposure.ordersOpen)})
+      </div>
+      {overLimit && <div className="font-medium text-red-600">يتجاوز الحد الائتماني</div>}
+    </div>
+  );
+}
 
 export default function SalesOrdersPage() {
   const { user, hasPermission } = useAuthStore();
   const { data: orders, isLoading } = useSalesOrders();
   const { data: deliveries } = useSalesDeliveries();
+  const { data: quotations } = useSalesQuotations();
+  const { data: salesCustomers } = useSalesCustomers();
   const confirmSalesOrder = useConfirmSalesOrder();
   const cancelSalesOrder = useCancelSalesOrder();
   const createDelivery = useCreateDelivery();
   const shortCloseOrder = useShortCloseSalesOrder();
   const canApprove = hasPermission('sales:approve');
   const canWrite = hasPermission('sales:write');
-  const { customerName, warehousesMap } = useReferenceData();
+  const { customerName, warehousesMap, warehouseName } = useReferenceData();
   const { toast } = useToast();
   const fmtCurrency = useFormatCurrency();
 
@@ -39,6 +65,11 @@ export default function SalesOrdersPage() {
   const [shortCloseTarget, setShortCloseTarget] = useState<SalesOrder | null>(null);
   const [shortCloseReason, setShortCloseReason] = useState('');
 
+  // G06: single exposure read for the open create-delivery dialog (shares the
+  // customerExposure cache with the table lines) — feeds the dialog panel and
+  // the actionable over-limit error message.
+  const { data: deliveryTargetExposure } = useCustomerExposure(createDeliveryTarget?.customerId);
+
   const handleSearch = useCallback((value: string) => setSearch(value), []);
 
   const deliveryCountBySO = useMemo(() => {
@@ -48,6 +79,84 @@ export default function SalesOrdersPage() {
     }
     return m;
   }, [deliveries]);
+
+  // DISPLAY ONLY: group deliveries per SO for numbers/dates (read-only, no new queries).
+  const deliveriesBySO = useMemo(() => {
+    const m = new Map<string, Delivery[]>();
+    for (const d of deliveries ?? []) {
+      const list = m.get(d.salesOrderId);
+      if (list) list.push(d);
+      else m.set(d.salesOrderId, [d]);
+    }
+    return m;
+  }, [deliveries]);
+
+  // DISPLAY ONLY: delivered qty per SO line from COMPLETED deliveries only
+  // (mirrors SalesService.getDeliveredByProduct semantics — shipped/pending are in-transit, not delivered).
+  const completedDeliveredBySO = useMemo(() => {
+    const m = new Map<string, Map<string, number>>();
+    for (const d of deliveries ?? []) {
+      if (d.status !== 'completed') continue;
+      let per = m.get(d.salesOrderId);
+      if (!per) {
+        per = new Map<string, number>();
+        m.set(d.salesOrderId, per);
+      }
+      for (const it of d.items) per.set(it.productId, (per.get(it.productId) ?? 0) + it.quantity);
+    }
+    return m;
+  }, [deliveries]);
+
+  const quotationById = useMemo(() => new Map((quotations ?? []).map((q) => [q.id, q])), [quotations]);
+
+  const creditLimitByCustomer = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const c of salesCustomers ?? []) {
+      if (typeof c.creditLimit === 'number') m.set(c.id, c.creditLimit);
+    }
+    return m;
+  }, [salesCustomers]);
+
+  // DISPLAY ONLY: ordered vs delivered(completed) vs remaining per order (quantities only; units may differ per line).
+  const progressOf = (o: SalesOrder) => {
+    const per = completedDeliveredBySO.get(o.id);
+    let ordered = 0;
+    let delivered = 0;
+    for (const it of o.items) {
+      ordered += it.quantity;
+      delivered += Math.min(per?.get(it.productId) ?? 0, it.quantity);
+    }
+    return { ordered, delivered, remaining: Math.max(0, ordered - delivered) };
+  };
+
+  const ageDaysOf = (o: SalesOrder) =>
+    o.createdAt?.toDate ? Math.max(0, Math.floor((PAGE_LOADED_AT - o.createdAt.toDate().getTime()) / 86400000)) : null;
+
+  const shortCloseLines = useMemo(() => {
+    if (!shortCloseTarget) return [];
+    const per = completedDeliveredBySO.get(shortCloseTarget.id);
+    return shortCloseTarget.items.map((it) => {
+      const delivered = Math.min(per?.get(it.productId) ?? 0, it.quantity);
+      const remaining = Math.max(0, it.quantity - delivered);
+      return { ...it, delivered, remaining, remainingValue: remaining * it.unitPrice };
+    });
+  }, [shortCloseTarget, completedDeliveredBySO]);
+  const shortCloseRemainingValue = shortCloseLines.reduce((s, l) => s + l.remainingValue, 0);
+
+  const createDeliveryProgress = useMemo(() => {
+    const m = new Map<string, { delivered: number; remaining: number }>();
+    if (!createDeliveryTarget) return m;
+    const per = completedDeliveredBySO.get(createDeliveryTarget.id);
+    for (const it of createDeliveryTarget.items) {
+      const delivered = per?.get(it.productId) ?? 0;
+      m.set(it.productId, { delivered, remaining: Math.max(0, it.quantity - delivered) });
+    }
+    return m;
+  }, [createDeliveryTarget, completedDeliveredBySO]);
+  const createDeliveryHasPrior = [...createDeliveryProgress.values()].some((p) => p.delivered > 0);
+  // G06: show the credit panel in the dialog only when the customer has a limit.
+  const createDeliveryTargetHasLimit =
+    !!createDeliveryTarget && creditLimitByCustomer.get(createDeliveryTarget.customerId) != null;
 
   const openCreateDelivery = (o: SalesOrder) => {
     setCreateDeliveryTarget(o);
@@ -83,7 +192,15 @@ export default function SalesOrdersPage() {
       setDeliveryNotes('');
       setDeliveryQuantities({});
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء التوصيل.' });
+      const raw = e instanceof Error ? e.message : 'فشل إنشاء التوصيل.';
+      // G06: the service error carries numbers but no customer identity — wrap
+      // it here (service message untouched, confirm/post paths unaffected).
+      const description = /Credit limit exceeded/.test(raw)
+        ? deliveryTargetExposure && deliveryTargetExposure.limit != null
+          ? `العميل "${customerName(createDeliveryTarget.customerId)}" تجاوز الحد الائتماني: المكشوف ${fmtCurrency(deliveryTargetExposure.total)} (ذمم ${fmtCurrency(deliveryTargetExposure.arOpen)} + طلبات ${fmtCurrency(deliveryTargetExposure.ordersOpen)}) + هذا الطلب ${fmtCurrency(createDeliveryTarget.total)} يتجاوز الحد ${fmtCurrency(deliveryTargetExposure.limit)}. حصّل المستحقات أو خفّض الكميات قبل إنشاء التوصيل.`
+          : `العميل "${customerName(createDeliveryTarget.customerId)}" تجاوز الحد الائتماني — لا يمكن إنشاء التوصيل. ${raw}`
+        : raw;
+      toast({ type: 'error', title: 'خطأ', description });
     }
   };
 
@@ -148,7 +265,7 @@ export default function SalesOrdersPage() {
               exportToCsv(
                 orders.map((o) => ({
                   soNumber: o.soNumber,
-                  customerId: o.customerId,
+                  customerId: customerName(o.customerId),
                   status: o.status,
                   total: o.total,
                   orderedBy: o.orderedBy,
@@ -186,6 +303,11 @@ export default function SalesOrdersPage() {
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">العميل</th>
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">عرض السعر</th>
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">التوصيلات</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">الأصناف</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">مطلوب/مسلّم/متبقي</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">المستودع</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">التواريخ</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">الائتمان</th>
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">الإجمالي</th>
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">إجراءات</th>
@@ -201,18 +323,82 @@ export default function SalesOrdersPage() {
                   <td className="px-4 py-2">{customerName(o.customerId)}</td>
                   <td className="px-4 py-2">
                     {o.quotationId ? (
-                      <Link to="/sales/quotations" className="text-primary hover:underline text-xs">عرض السعر</Link>
+                      <div className="text-xs">
+                        <Link to="/sales/quotations" className="text-primary hover:underline">
+                          {quotationById.get(o.quotationId)?.quoteNumber ?? 'عرض السعر'}
+                        </Link>
+                        {quotationById.get(o.quotationId) && (
+                          <div className="text-muted-foreground">
+                            صالح حتى {fmtDate(quotationById.get(o.quotationId)?.validUntil)} • {fmtCurrency(quotationById.get(o.quotationId)?.total ?? 0)}
+                          </div>
+                        )}
+                      </div>
                     ) : (
                       <span className="text-xs text-muted-foreground">-</span>
                     )}
                   </td>
                   <td className="px-4 py-2">
                     {(deliveryCountBySO.get(o.id) ?? 0) > 0 ? (
-                      <Link to="/sales/deliveries" className="text-primary hover:underline text-xs">
-                        {deliveryCountBySO.get(o.id)}
-                      </Link>
+                      <div className="text-xs">
+                        <Link to="/sales/deliveries" className="text-primary hover:underline">
+                          {deliveryCountBySO.get(o.id)} توصيلات
+                        </Link>
+                        {(deliveriesBySO.get(o.id) ?? []).slice(0, 2).map((d) => (
+                          <div key={d.id} className="text-muted-foreground">
+                            {d.deliveryNumber} • {fmtDate(d.createdAt)}{d.status === 'completed' ? ' • مكتملة' : ''}
+                          </div>
+                        ))}
+                      </div>
                     ) : (
                       <span className="text-xs text-muted-foreground">-</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-2 text-xs">
+                    {o.items.slice(0, 2).map((it) => (
+                      <div key={it.productId} className="truncate">
+                        {it.productName} × {it.quantity} {it.unit}
+                      </div>
+                    ))}
+                    {o.items.length > 2 && (
+                      <div className="text-muted-foreground">+{o.items.length - 2} أصناف أخرى</div>
+                    )}
+                  </td>
+                  <td className="px-4 py-2 text-xs">
+                    {(() => {
+                      const p = progressOf(o);
+                      return (
+                        <div>
+                          <span>مطلوب {p.ordered}</span>
+                          <span className="text-muted-foreground"> • </span>
+                          <span>مسلّم {p.delivered}</span>
+                          <span className="text-muted-foreground"> • </span>
+                          <span className={p.remaining > 0 ? 'font-medium' : 'text-muted-foreground'}>متبقي {p.remaining}</span>
+                        </div>
+                      );
+                    })()}
+                  </td>
+                  <td className="px-4 py-2 text-xs text-muted-foreground">
+                    {o.warehouseId ? warehouseName(o.warehouseId) : '—'}
+                  </td>
+                  <td className="px-4 py-2 text-xs">
+                    <div>طلب {fmtDate(o.createdAt)}</div>
+                    <div className="text-muted-foreground">مطلوب {o.deliveryDate ? fmtDate(o.deliveryDate) : '—'}</div>
+                    {ageDaysOf(o) != null && (
+                      <div className="text-muted-foreground">العمر {ageDaysOf(o)} يوم</div>
+                    )}
+                  </td>
+                  <td className="px-4 py-2 text-xs">
+                    {creditLimitByCustomer.get(o.customerId) != null ? (
+                      <div>
+                        <div className="text-muted-foreground">الحد {fmtCurrency(creditLimitByCustomer.get(o.customerId) ?? 0)}</div>
+                        <div>هذا الطلب {fmtCurrency(o.total)}</div>
+                        {o.total > (creditLimitByCustomer.get(o.customerId) ?? 0) && (
+                          <div className="font-medium text-red-600">يتجاوز الحد</div>
+                        )}
+                        <CreditExposureLine customerId={o.customerId} additional={o.total} />
+                      </div>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
                     )}
                   </td>
                   <td className="px-4 py-2">{fmtCurrency(o.total)} {o.discountTotal ? <span className="text-xs text-muted-foreground">خصم {fmtCurrency(o.discountTotal)}</span> : null}</td>
@@ -263,7 +449,7 @@ export default function SalesOrdersPage() {
           </table>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">{search ? 'لا توجد نتائج مطابقة للبحث.' : 'لا توجد أوامر بيع بعد.'}</p>
+        <p className="text-sm text-muted-foreground">{search ? 'لا توجد نتائج مطابقة للبحث.' : 'لا توجد أوامر بيع بعد. تُنشأ أوامر البيع بتحويل عرض سعر معتمد من صفحة عروض الأسعار.'}</p>
       )}
 
       <ConfirmDialog
@@ -286,6 +472,19 @@ export default function SalesOrdersPage() {
         onConfirm={handleShortClose}
         isLoading={shortCloseOrder.isPending}
       >
+        {shortCloseTarget && (
+          <div className="mt-2 space-y-2 rounded border p-2 text-xs">
+            {shortCloseLines.map((l) => (
+              <div key={l.productId} className="flex items-center justify-between gap-2">
+                <span className="flex-1 truncate">{l.productName} ({l.productCode})</span>
+                <span className="text-muted-foreground">مطلوب {l.quantity} • مسلّم {l.delivered} • متبقي {l.remaining} {l.unit}</span>
+              </div>
+            ))}
+            <p className="text-muted-foreground">
+              سيُلغى المتبقي فقط بقيمة ≈ {fmtCurrency(shortCloseRemainingValue)} — الكميات المسلّمة عبر توصيلات مكتملة لا تتأثر.
+            </p>
+          </div>
+        )}
         <div className="mt-2">
           <textarea
             value={shortCloseReason}
@@ -317,6 +516,19 @@ export default function SalesOrdersPage() {
         <div className="space-y-3 mt-2 max-h-[60vh] overflow-y-auto">
           {createDeliveryTarget && (
             <div className="space-y-2 rounded border p-2">
+              {createDeliveryTargetHasLimit && (
+                <div className="rounded bg-muted/50 p-1.5 text-xs">
+                  <div className="text-muted-foreground">
+                    الحد الائتماني {fmtCurrency(creditLimitByCustomer.get(createDeliveryTarget.customerId) ?? 0)}
+                  </div>
+                  <CreditExposureLine customerId={createDeliveryTarget.customerId} additional={createDeliveryTarget.total} />
+                </div>
+              )}
+              {createDeliveryHasPrior && (
+                <p className="text-[11px] text-amber-700">
+                  يوجد توصيلات سابقة لهذا الطلب — الكمية التراكمية (السابقة + هذه) يجب ألا تتجاوز المطلوب وإلا سيرفض الحفظ. تحقق من توفر المخزون والحد الائتماني قبل الإنشاء.
+                </p>
+              )}
               {createDeliveryTarget.items.map((it) => (
                 <div key={it.productId} className="flex items-center gap-2 text-xs">
                   <span className="flex-1 truncate">{it.productName} ({it.productCode})</span>
@@ -332,6 +544,16 @@ export default function SalesOrdersPage() {
                   />
                 </div>
               ))}
+              <div className="space-y-1 border-t pt-1 text-[11px] text-muted-foreground">
+                {createDeliveryTarget.items.map((it) => {
+                  const p = createDeliveryProgress.get(it.productId);
+                  return (
+                    <div key={it.productId}>
+                      {it.productName}: مسلّم (مكتمل) {p?.delivered ?? 0} • متبقي {p?.remaining ?? it.quantity} {it.unit}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
           <div>

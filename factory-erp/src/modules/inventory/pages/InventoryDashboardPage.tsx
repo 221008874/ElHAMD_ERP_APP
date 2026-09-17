@@ -1,4 +1,5 @@
 import { useStockSummary, useLowStock, useNegativeStock } from '../hooks/useInventory';
+import { useReferenceData } from '../../../hooks/useReferenceData';
 import { InventorySummaryCards } from '../components/InventorySummaryCards';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { Link } from 'react-router-dom';
@@ -8,6 +9,7 @@ export default function InventoryDashboardPage() {
   const { data: summary, isLoading: summaryLoading } = useStockSummary();
   const { data: lowStock } = useLowStock();
   const { data: negativeStock } = useNegativeStock();
+  const { productsMap, warehousesMap } = useReferenceData();
 
   return (
     <EntityPageLayout
@@ -25,8 +27,19 @@ export default function InventoryDashboardPage() {
             ) : (
               <div className="space-y-2">
                 {lowStock.slice(0, 5).map((item) => (
-                  <div key={item.id} className="flex items-center justify-between text-sm">
-                    <span className="truncate font-medium">{item.productName || item.productId}</span>
+                  <div key={item.id} className="flex items-center justify-between gap-2 text-sm">
+                    <div className="min-w-0">
+                      <Link
+                        to="/inventory/stock-levels?lowStock=true"
+                        className="block truncate font-medium text-primary hover:underline"
+                        title={item.productName || productsMap.get(item.productId) || item.productCode || item.productId}
+                      >
+                        {item.productName || productsMap.get(item.productId) || item.productCode || item.productId}
+                      </Link>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {item.productCode ? `${item.productCode} • ` : ''}{warehousesMap.get(item.warehouseId)?.name ?? '—'}
+                      </span>
+                    </div>
                     <span className={cn(
                       'tabular-nums font-medium',
                       item.quantity <= 0 ? 'text-red-600' : 'text-amber-700 dark:text-amber-400',
@@ -51,8 +64,19 @@ export default function InventoryDashboardPage() {
             ) : (
               <div className="space-y-2">
                 {negativeStock.slice(0, 5).map((item) => (
-                  <div key={item.id} className="flex items-center justify-between text-sm">
-                    <span className="truncate font-medium">{item.productName || item.productId}</span>
+                  <div key={item.id} className="flex items-center justify-between gap-2 text-sm">
+                    <div className="min-w-0">
+                      <Link
+                        to="/inventory/stock-levels"
+                        className="block truncate font-medium text-primary hover:underline"
+                        title={item.productName || productsMap.get(item.productId) || item.productCode || item.productId}
+                      >
+                        {item.productName || productsMap.get(item.productId) || item.productCode || item.productId}
+                      </Link>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {item.productCode ? `${item.productCode} • ` : ''}{warehousesMap.get(item.warehouseId)?.name ?? '—'}
+                      </span>
+                    </div>
                     <span className="tabular-nums font-medium text-red-600">{item.quantity}</span>
                   </div>
                 ))}

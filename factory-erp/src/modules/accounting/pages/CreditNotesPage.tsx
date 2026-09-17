@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useCreditNotes, useCreateCreditNote, usePostCreditNote, useCancelCreditNote } from '../hooks/useCreditNotes';
+import { useInvoices } from '../hooks/useInvoices';
+import { useCustomerInvoices } from '../hooks/useCustomerInvoices';
 import { useSuppliers } from '../hooks/usePayments';
 import { useSalesCustomers as useCustomers } from '../../sales/hooks/useSales';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
@@ -53,11 +55,26 @@ export default function CreditNotesPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [direction, setDirection] = useState<'ap'|'ar'>('ap');
   const [counterpartyId, setCounterpartyId] = useState('');
+  const [invoiceId, setInvoiceId] = useState('');
   const [amount, setAmount] = useState<number>(0);
   const [taxAmount, setTaxAmount] = useState<number>(0);
   const [reason, setReason] = useState('');
   const [notesText, setNotesText] = useState('');
   const [cancelId, setCancelId] = useState<string|null>(null);
+
+  const { data: supplierInvoices } = useInvoices();
+  const { data: customerInvoices } = useCustomerInvoices();
+  const invoiceOptions = useMemo(() => {
+    const list = direction === 'ap' ? supplierInvoices ?? [] : customerInvoices ?? [];
+    return [
+      { value: '', label: 'بدون فاتورة مرتبطة' },
+      ...list
+        .filter((inv) => !counterpartyId || (direction === 'ap'
+          ? (inv as { supplierId?: string }).supplierId === counterpartyId
+          : (inv as { customerId?: string }).customerId === counterpartyId))
+        .map((inv) => ({ value: inv.id, label: `${inv.invoiceNumber} — ${inv.total.toLocaleString()} ${inv.currency}` })),
+    ];
+  }, [direction, counterpartyId, supplierInvoices, customerInvoices]);
 
   const cancelNote = cancelId ? notes?.find((n) => n.id === cancelId) : undefined;
 
@@ -75,6 +92,7 @@ export default function CreditNotesPage() {
       await createMutation.mutateAsync({
         direction,
         counterpartyId,
+        invoiceId: invoiceId || undefined,
         amount,
         taxAmount: taxAmount || undefined,
         reason: reason.trim(),
@@ -82,7 +100,7 @@ export default function CreditNotesPage() {
       });
       toast({ type: 'success', title: 'تم الإنشاء', description: 'تم إنشاء الإشعار الدائن.' });
       setFormOpen(false);
-      setCounterpartyId(''); setAmount(0); setTaxAmount(0); setReason(''); setNotesText('');
+      setCounterpartyId(''); setInvoiceId(''); setAmount(0); setTaxAmount(0); setReason(''); setNotesText('');
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الإنشاء' });
     }
@@ -140,8 +158,17 @@ export default function CreditNotesPage() {
                   <td className="px-3 py-2">{n.amount.toLocaleString()}</td>
                   <td className="px-3 py-2">{(n.taxAmount ?? 0).toLocaleString()}</td>
                   <td className="px-3 py-2 font-medium">{n.total.toLocaleString()} {n.currency}</td>
-                  <td className="px-3 py-2 font-mono text-xs">{n.invoiceNumber ?? '-'}</td>
-                  <td className="px-3 py-2 max-w-48 truncate" title={n.reason}>{n.reason}</td>
+                  <td className="px-3 py-2 font-mono text-xs">
+                    {n.invoiceId ? (
+                      <Link to={n.direction === 'ap' ? '/accounting/supplier-invoices' : '/accounting/customer-invoices'} className="text-primary hover:underline" title={`فتح قائمة الفواتير — ${n.invoiceNumber ?? ''}`}>
+                        {n.invoiceNumber ?? n.invoiceId}
+                      </Link>
+                    ) : (n.invoiceNumber ?? '-')}
+                  </td>
+                  <td className="px-3 py-2 max-w-48" title={n.notes ? `${n.reason} — ملاحظات: ${n.notes}` : n.reason}>
+                    <span className="block truncate">{n.reason}</span>
+                    {n.notes && <span className="block truncate text-xs text-muted-foreground">ملاحظات: {n.notes}</span>}
+                  </td>
                   <td className="px-3 py-2 text-xs text-muted-foreground">{n.createdAt?.toDate?.()?.toLocaleDateString('ar-SA') ?? '-'}</td>
                   <td className="px-3 py-2"><StatusBadge status={n.status} /></td>
                   <td className="px-3 py-2">
@@ -166,8 +193,11 @@ export default function CreditNotesPage() {
 
       <FormDialog open={formOpen} onOpenChange={setFormOpen} title="إضافة إشعار دائن" description="إشعار يقلل الذمة بدون حركة مخزنية — للمرتجعات المالية وتصحيح الأسعار" onSave={handleCreate} isLoading={createMutation.isPending} size="lg">
         <div className="grid gap-4 sm:grid-cols-2">
-          <SelectField label="النوع" options={[{ value: 'ap', label: 'مورد (AP)' }, { value: 'ar', label: 'عميل (AR)' }]} value={direction} onChange={(e) => setDirection(e.target.value as 'ap'|'ar')} />
-          <SelectField label="الطرف المقابل" options={counterpartyOptions} value={counterpartyId} onChange={(e) => setCounterpartyId(e.target.value)} placeholder="اختر..." />
+          <SelectField label="النوع" options={[{ value: 'ap', label: 'مورد (AP)' }, { value: 'ar', label: 'عميل (AR)' }]} value={direction} onChange={(e) => { setDirection(e.target.value as 'ap'|'ar'); setInvoiceId(''); }} />
+          <SelectField label="الطرف المقابل" options={counterpartyOptions} value={counterpartyId} onChange={(e) => { setCounterpartyId(e.target.value); setInvoiceId(''); }} placeholder="اختر..." />
+          <div className="sm:col-span-2">
+            <SelectField label="الفاتورة المرتبطة (اختياري)" options={invoiceOptions} value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)} placeholder="بدون فاتورة مرتبطة" />
+          </div>
           <TextField label="المبلغ الأساسي" type="number" value={String(amount)} onChange={(e) => setAmount(parseFloat(e.target.value) || 0)} />
           <TextField label="الضريبة" type="number" value={String(taxAmount)} onChange={(e) => setTaxAmount(parseFloat(e.target.value) || 0)} />
           <div className="sm:col-span-2 rounded-md bg-muted/50 px-3 py-2 text-sm">

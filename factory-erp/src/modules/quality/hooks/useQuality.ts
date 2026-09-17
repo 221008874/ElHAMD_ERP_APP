@@ -150,8 +150,8 @@ export function useCreateNcr() {
 export function useInvestigateNcr() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (params: { id: string; rootCause: string; rootCauseCategory: Ncr['rootCauseCategory'] }) =>
-      qualityService.investigateNcr(params.id, params.rootCause, params.rootCauseCategory),
+    mutationFn: (params: { id: string; rootCause: string; rootCauseCategory: Ncr['rootCauseCategory']; assignee?: string; targetDate?: Date }) =>
+      qualityService.investigateNcr(params.id, params.rootCause, params.rootCauseCategory, { assignee: params.assignee, targetDate: params.targetDate }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['quality', 'ncrs'] });
     },

@@ -75,6 +75,9 @@ export default function NotificationsPage() {
                     )}
                   </div>
                   <p className="mt-1 text-sm text-muted-foreground">{n.message}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {n.createdAt?.toDate?.()?.toLocaleString('ar-EG') ?? '—'}
+                  </p>
                   <div className="mt-2 flex items-center gap-3">
                     <button
                       type="button"

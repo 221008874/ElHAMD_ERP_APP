@@ -334,7 +334,10 @@ export default function SupplierInvoicesPage() {
         <span className="w-24 shrink-0 text-right font-mono text-sm">{inv.total.toLocaleString()} {inv.currency}</span>
         <span className="w-24 shrink-0 text-right font-mono text-sm" title={`المدفوع ${inv.paidAmount.toLocaleString()}`}>{inv.balance.toLocaleString()} {inv.currency}</span>
         <span className="w-24 shrink-0 text-xs text-muted-foreground">{MATCH_STATUS_LABELS[inv.matchStatus ?? 'pending'] ?? inv.matchStatus ?? '-'}</span>
-        <span className="w-24 shrink-0 font-mono text-xs text-muted-foreground">{inv.purchaseOrderId ? (poNumberById.get(inv.purchaseOrderId) ?? inv.purchaseOrderNumber ?? '-') : '-'}</span>
+        <span className="w-28 shrink-0 font-mono text-xs text-muted-foreground" title={`أمر الشراء: ${inv.purchaseOrderId ? (poNumberById.get(inv.purchaseOrderId) ?? inv.purchaseOrderNumber ?? inv.purchaseOrderId) : '-'} — الاستلامات: ${(inv.goodsReceiptIds ?? []).length > 0 ? inv.goodsReceiptIds.map((id) => grNumberById.get(id) ?? id).join('، ') : '-'}`}>
+          <span className="block truncate">{inv.purchaseOrderId ? (poNumberById.get(inv.purchaseOrderId) ?? inv.purchaseOrderNumber ?? '-') : '-'}</span>
+          <span className="block truncate text-[11px]">استلام: {(inv.goodsReceiptIds ?? []).length > 0 ? inv.goodsReceiptIds.map((id) => grNumberById.get(id) ?? id).join('، ') : '-'}</span>
+        </span>
         <StatusBadge status={inv.status} />
         <div className="flex shrink-0 justify-end gap-1">
           <button onClick={() => setDetailsId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
@@ -355,7 +358,7 @@ export default function SupplierInvoicesPage() {
         </div>
       </div>
     ));
-  }, [invoices, statusFilter, canWrite, canPost, openEdit, handleCancel, matchMutation, toast, poNumberById]);
+  }, [invoices, statusFilter, canWrite, canPost, openEdit, handleCancel, matchMutation, toast, poNumberById, grNumberById]);
 
   const detailsInvoice = detailsId ? invoices?.find(i => i.id === detailsId) : undefined;
   const detailsFields: DetailField[] = detailsInvoice ? [
@@ -371,7 +374,9 @@ export default function SupplierInvoicesPage() {
     { label: 'الحالة', value: <StatusBadge status={detailsInvoice.status} /> },
     ...(detailsInvoice.postedEntryId ? [{ label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsInvoice.postedEntryId}`} className="text-primary hover:underline">عرض القيد ←</Link> }] : []),
     { label: 'مطابقة', value: MATCH_STATUS_LABELS[detailsInvoice.matchStatus ?? 'pending'] ?? detailsInvoice.matchStatus ?? '-' },
-    { label: 'المجموع', value: `${detailsInvoice.total.toLocaleString()} ${detailsInvoice.currency}` },
+    { label: 'الصافي قبل الضريبة', value: `${detailsInvoice.subtotal.toLocaleString()} ${detailsInvoice.currency}` },
+    { label: 'الضريبة', value: `${detailsInvoice.taxTotal.toLocaleString()} ${detailsInvoice.currency}` },
+    { label: 'الإجمالي', value: `${detailsInvoice.total.toLocaleString()} ${detailsInvoice.currency}` },
     { label: 'المدفوع', value: `${detailsInvoice.paidAmount.toLocaleString()} ${detailsInvoice.currency}` },
     { label: 'الرصيد', value: `${detailsInvoice.balance.toLocaleString()} ${detailsInvoice.currency}` },
     { label: 'البنود', value: detailsInvoice.lines.map((l) => `${l.productName} ×${l.quantity} بسعر ${l.unitPrice.toLocaleString()} = ${l.totalPrice.toLocaleString()}`).join('؛ ') || '-' },
@@ -379,6 +384,7 @@ export default function SupplierInvoicesPage() {
   ] : [];
 
   const deleteInvoice = deleteId ? invoices?.find((i) => i.id === deleteId) : undefined;
+  const matchInvoice = matchId ? invoices?.find((i) => i.id === matchId) : undefined;
 
   return (
     <EntityPageLayout
@@ -434,7 +440,7 @@ export default function SupplierInvoicesPage() {
               <span className="w-24 text-right">المجموع</span>
               <span className="w-24 text-right">المتبقي</span>
               <span className="w-24">المطابقة</span>
-              <span className="w-24">أمر الشراء</span>
+              <span className="w-28">أمر الشراء / الاستلام</span>
               <span className="w-20">الحالة</span>
               <span className="w-48">الإجراءات</span>
             </div>
@@ -491,7 +497,7 @@ export default function SupplierInvoicesPage() {
       <ConfirmDialog open={!!deleteId} onOpenChange={() => setDeleteId(null)} title="إلغاء الفاتورة" description={deleteInvoice ? `سيتم إلغاء الفاتورة ${deleteInvoice.invoiceNumber} للمورد ${deleteInvoice.supplierName} بمبلغ ${deleteInvoice.total.toLocaleString()} ${deleteInvoice.currency}. لا يمكن إلغاء فاتورة مرحلة أو مدفوعة.` : 'سيتم إلغاء هذه الفاتورة. لا يمكن إلغاء فاتورة مرحل أو مدفوعة.'} confirmLabel="تأكيد الإلغاء" variant="destructive" onConfirm={handleConfirmCancel} isLoading={cancelMutation.isPending} />
 
       {matchResult && (
-        <DetailsDrawer open={!!matchId} onOpenChange={() => { setMatchId(null); setMatchResult(null); }} title="نتيجة المطابقة الثلاثية" fields={[
+        <DetailsDrawer open={!!matchId} onOpenChange={() => { setMatchId(null); setMatchResult(null); }} title={matchInvoice ? `نتيجة المطابقة الثلاثية — ${matchInvoice.invoiceNumber} / ${matchInvoice.supplierName} / ${matchInvoice.total.toLocaleString()} ${matchInvoice.currency}` : 'نتيجة المطابقة الثلاثية'} fields={[
           { label: 'الحالة العامة', value: MATCH_STATUS_LABELS[matchResult.overallStatus] ?? matchResult.overallStatus },
           { label: 'تباين السعر الإجمالي', value: matchResult.totalPriceVariance.toLocaleString() },
           { label: 'تباين الكمية الإجمالي', value: matchResult.totalQtyVariance.toLocaleString() },

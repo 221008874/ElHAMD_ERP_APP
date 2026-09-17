@@ -407,9 +407,12 @@ export class PaymentService extends BaseEntityService<Payment> {
 
         // WRITE phase: apply the payment to each allocated invoice atomically
         // (identical math to invoiceService/customerInvoiceService.applyPayment).
+        // G10: per-invoice before/after snapshots ride the payment audit entry
+        // (no new audited actions — additive only).
+        const invoiceChanges: Record<string, { before: Record<string, unknown>; after: Record<string, unknown> }> = {};
         for (const { invRef, invSnap, alloc } of invReads) {
           if (!invSnap.exists()) throw new Error('Invoice not found: ' + invRef.id);
-          const inv = invSnap.data() as { paidAmount: number; total: number; status: string };
+          const inv = invSnap.data() as { paidAmount: number; total: number; balance: number; status: string };
           if (inv.status === 'cancelled') {
             throw new Error('Cannot apply payment to cancelled invoice');
           }
@@ -424,9 +427,14 @@ export class PaymentService extends BaseEntityService<Payment> {
             newStatus = inv.status as SupplierInvoiceStatus | CustomerInvoiceStatus;
           }
 
+          const writtenBalance = Math.max(0, newBalance);
+          invoiceChanges[invRef.id] = {
+            before: { paidAmount: inv.paidAmount, balance: inv.balance, status: inv.status },
+            after: { paidAmount: newPaidAmount, balance: writtenBalance, status: newStatus },
+          };
           ctx.update(invRef, {
             paidAmount: newPaidAmount,
-            balance: Math.max(0, newBalance),
+            balance: writtenBalance,
             status: newStatus,
             updatedAt: Timestamp.now(),
           });
@@ -435,10 +443,11 @@ export class PaymentService extends BaseEntityService<Payment> {
         // Mark the payment as posted inside the same transaction.
         // Advances (no allocations) keep their full amount as unallocated.
         const totalAllocatedNow = payment.allocations.reduce((s, a) => s + a.amountAllocated, 0);
+        const writtenUnallocated = Math.max(0, payment.amount - totalAllocatedNow);
         ctx.update(paymentRef, {
           status: 'posted' as PaymentStatus,
           postedEntryId: jeRef.id,
-          unallocatedAmount: Math.max(0, payment.amount - totalAllocatedNow),
+          unallocatedAmount: writtenUnallocated,
           updatedAt: Timestamp.now(),
         });
 
@@ -447,15 +456,31 @@ export class PaymentService extends BaseEntityService<Payment> {
           amount: payment.amount,
           allocations: payment.allocations.length,
           postedEntryId: jeRef.id,
+          before: { status: freshPayment.status },
+          after: { status: 'posted' as PaymentStatus, postedEntryId: jeRef.id, unallocatedAmount: writtenUnallocated },
+          invoices: invoiceChanges,
         });
 
-        return { ...payment, status: 'posted' as PaymentStatus, postedEntryId: jeRef.id };
+        return {
+          ...payment,
+          status: 'posted' as PaymentStatus,
+          postedEntryId: jeRef.id,
+          prevStatus: freshPayment.status,
+          unallocatedAmount: writtenUnallocated,
+          invoiceChanges,
+        };
       },
       audit: {
         action: 'PAYMENT_POSTED',
         resource: COLLECTIONS.PAYMENTS,
         resourceId: id,
-        metadata: { paymentNumber: payment.paymentNumber, amount: payment.amount },
+        metadata: (r) => ({
+          paymentNumber: payment.paymentNumber,
+          amount: payment.amount,
+          before: { status: r.prevStatus },
+          after: { status: 'posted' as PaymentStatus, postedEntryId: r.postedEntryId, unallocatedAmount: r.unallocatedAmount },
+          invoices: r.invoiceChanges,
+        }),
       },
     });
 
@@ -529,7 +554,17 @@ export class PaymentService extends BaseEntityService<Payment> {
         else if (newPaidAmount > 0) newStatus = 'partially_paid';
         else newStatus = freshInv.status as SupplierInvoiceStatus | CustomerInvoiceStatus;
 
-        ctx.update(invRef, { paidAmount: newPaidAmount, balance: Math.max(0, newBalance), status: newStatus, updatedAt: Timestamp.now() });
+        // G10: changed-field snapshots (identical values to the writes below).
+        const writtenInvBalance = Math.max(0, newBalance);
+        const prevTotalAllocated = fresh.totalAllocated ?? 0;
+        const nextTotalAllocated = prevTotalAllocated + amount;
+        const nextUnallocated = Math.max(0, fresh.unallocatedAmount - amount);
+        const invoiceChange = {
+          before: { paidAmount: freshInv.paidAmount, balance: freshInv.balance, status: freshInv.status },
+          after: { paidAmount: newPaidAmount, balance: writtenInvBalance, status: newStatus },
+        };
+
+        ctx.update(invRef, { paidAmount: newPaidAmount, balance: writtenInvBalance, status: newStatus, updatedAt: Timestamp.now() });
 
         const newAlloc = {
           invoiceId,
@@ -541,17 +576,36 @@ export class PaymentService extends BaseEntityService<Payment> {
         };
         ctx.update(paymentRef, {
           allocations: [...fresh.allocations, newAlloc],
-          totalAllocated: (fresh.totalAllocated ?? 0) + amount,
-          unallocatedAmount: Math.max(0, fresh.unallocatedAmount - amount),
+          totalAllocated: nextTotalAllocated,
+          unallocatedAmount: nextUnallocated,
           updatedAt: Timestamp.now(),
         });
-        ctx.addAuditEntry('ADVANCE_APPLIED', COLLECTIONS.PAYMENTS, paymentId, { invoiceId, amount });
+        ctx.addAuditEntry('ADVANCE_APPLIED', COLLECTIONS.PAYMENTS, paymentId, {
+          invoiceId,
+          amount,
+          before: { totalAllocated: prevTotalAllocated, unallocatedAmount: fresh.unallocatedAmount },
+          after: { totalAllocated: nextTotalAllocated, unallocatedAmount: nextUnallocated },
+          invoices: { [invoiceId]: invoiceChange },
+        });
+        return {
+          prevTotalAllocated,
+          prevUnallocated: fresh.unallocatedAmount,
+          nextTotalAllocated,
+          nextUnallocated,
+          invoiceChange,
+        };
       },
       audit: {
         action: 'ADVANCE_APPLIED',
         resource: COLLECTIONS.PAYMENTS,
         resourceId: paymentId,
-        metadata: { invoiceId, amount },
+        metadata: (r) => ({
+          invoiceId,
+          amount,
+          before: { totalAllocated: r.prevTotalAllocated, unallocatedAmount: r.prevUnallocated },
+          after: { totalAllocated: r.nextTotalAllocated, unallocatedAmount: r.nextUnallocated },
+          invoices: { [invoiceId]: r.invoiceChange },
+        }),
       },
     });
   }
@@ -566,10 +620,22 @@ export class PaymentService extends BaseEntityService<Payment> {
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.PAYMENTS, id);
         const snap = await ctx.get(ref);
-        if (snap.data()?.status !== 'posted') throw new Error('Only posted payments can be cleared');
+        // G10: in-transaction before value (guard semantics unchanged).
+        const prevStatus = snap.data()?.status;
+        if (prevStatus !== 'posted') throw new Error('Only posted payments can be cleared');
         ctx.update(ref, { status: 'cleared', clearedAt: Timestamp.fromDate(clearedAt), clearedBy: ctx.userId, updatedAt: serverTimestamp() });
+        return { prevStatus };
       },
-      audit: { action: 'PAYMENT_CLEARED', resource: COLLECTIONS.PAYMENTS, resourceId: id, metadata: { clearedAt: clearedAt.toISOString() } },
+      audit: {
+        action: 'PAYMENT_CLEARED',
+        resource: COLLECTIONS.PAYMENTS,
+        resourceId: id,
+        metadata: (r) => ({
+          clearedAt: clearedAt.toISOString(),
+          before: { status: r.prevStatus },
+          after: { status: 'cleared', clearedAt: clearedAt.toISOString() },
+        }),
+      },
     });
   }
 
@@ -593,21 +659,44 @@ export class PaymentService extends BaseEntityService<Payment> {
             return { invRef, invSnap, alloc };
           }),
         );
+        // G10: per-invoice unwind snapshots (no new audited actions).
+        const invoiceChanges: Record<string, { before: Record<string, unknown>; after: Record<string, unknown> }> = {};
         for (const { invRef, invSnap, alloc } of invReads) {
           if (!invSnap.exists()) continue;
-          const inv = invSnap.data() as { paidAmount: number; total: number };
+          const inv = invSnap.data() as { paidAmount: number; total: number; balance: number; status: string };
           const newPaidAmount = Math.max(0, inv.paidAmount - alloc.amountAllocated);
           const newBalance = inv.total - newPaidAmount;
           let newStatus: SupplierInvoiceStatus | CustomerInvoiceStatus;
           if (newBalance <= 0.005) newStatus = 'paid';
           else if (newPaidAmount > 0) newStatus = 'partially_paid';
           else newStatus = 'posted';
-          ctx.update(invRef, { paidAmount: newPaidAmount, balance: Math.max(0, newBalance), status: newStatus, updatedAt: Timestamp.now() });
+          const writtenBalance = Math.max(0, newBalance);
+          invoiceChanges[invRef.id] = {
+            before: { paidAmount: inv.paidAmount, balance: inv.balance, status: inv.status },
+            after: { paidAmount: newPaidAmount, balance: writtenBalance, status: newStatus },
+          };
+          ctx.update(invRef, { paidAmount: newPaidAmount, balance: writtenBalance, status: newStatus, updatedAt: Timestamp.now() });
         }
         ctx.update(ref, { status: 'bounced', updatedAt: serverTimestamp() });
-        ctx.addAuditEntry('PAYMENT_BOUNCED', COLLECTIONS.PAYMENTS, id, { reason });
+        ctx.addAuditEntry('PAYMENT_BOUNCED', COLLECTIONS.PAYMENTS, id, {
+          reason,
+          before: { status: data.status },
+          after: { status: 'bounced' },
+          invoices: invoiceChanges,
+        });
+        return { prevStatus: data.status, invoiceChanges };
       },
-      audit: { action: 'PAYMENT_BOUNCED', resource: COLLECTIONS.PAYMENTS, resourceId: id, metadata: { reason } },
+      audit: {
+        action: 'PAYMENT_BOUNCED',
+        resource: COLLECTIONS.PAYMENTS,
+        resourceId: id,
+        metadata: (r) => ({
+          reason,
+          before: { status: r.prevStatus },
+          after: { status: 'bounced' },
+          invoices: r.invoiceChanges,
+        }),
+      },
     });
   }
 
@@ -655,9 +744,11 @@ export class PaymentService extends BaseEntityService<Payment> {
         }
 
         // WRITE phase: recalculate each invoice's paid amount, balance, status.
+        // G10: per-invoice unwind snapshots (no new audited actions).
+        const invoiceChanges: Record<string, { before: Record<string, unknown>; after: Record<string, unknown> }> = {};
         for (const { invRef, invSnap, alloc } of invReads) {
           if (!invSnap.exists()) continue;
-          const inv = invSnap.data() as { paidAmount: number; total: number };
+          const inv = invSnap.data() as { paidAmount: number; total: number; balance: number; status: string };
           const newPaidAmount = Math.max(0, inv.paidAmount - alloc.amountAllocated);
           const newBalance = inv.total - newPaidAmount;
           let newStatus: SupplierInvoiceStatus | CustomerInvoiceStatus;
@@ -669,9 +760,14 @@ export class PaymentService extends BaseEntityService<Payment> {
             newStatus = 'posted';
           }
 
+          const writtenBalance = Math.max(0, newBalance);
+          invoiceChanges[invRef.id] = {
+            before: { paidAmount: inv.paidAmount, balance: inv.balance, status: inv.status },
+            after: { paidAmount: newPaidAmount, balance: writtenBalance, status: newStatus },
+          };
           ctx.update(invRef, {
             paidAmount: newPaidAmount,
-            balance: Math.max(0, newBalance),
+            balance: writtenBalance,
             status: newStatus,
             updatedAt: Timestamp.now(),
           });
@@ -687,15 +783,24 @@ export class PaymentService extends BaseEntityService<Payment> {
           paymentNumber: payment.paymentNumber,
           amount: payment.amount,
           allocations: payment.allocations.length,
+          before: { status: freshPayment.status },
+          after: { status: 'reversed' as PaymentStatus },
+          invoices: invoiceChanges,
         });
 
-        return { ...payment, status: 'reversed' as PaymentStatus };
+        return { ...payment, status: 'reversed' as PaymentStatus, prevStatus: freshPayment.status, invoiceChanges };
       },
       audit: {
         action: 'PAYMENT_REVERSED',
         resource: COLLECTIONS.PAYMENTS,
         resourceId: id,
-        metadata: { paymentNumber: payment.paymentNumber, amount: payment.amount },
+        metadata: (r) => ({
+          paymentNumber: payment.paymentNumber,
+          amount: payment.amount,
+          before: { status: r.prevStatus },
+          after: { status: 'reversed' as PaymentStatus },
+          invoices: r.invoiceChanges,
+        }),
       },
     });
 

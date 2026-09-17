@@ -182,6 +182,14 @@ export default function LocationsPage() {
 
   const mutationLoading = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
 
+  // Display-only: name + warehouse context + consequence. Stock/zone usage is
+  // NOT loaded on this page (blocked: no stock or zone query here), so the
+  // dialog states that explicitly instead of implying a check.
+  const deleteLocation = (listData?.data ?? []).find((l) => l.id === deleteId) ?? null;
+  const deleteDescription = deleteLocation
+    ? `سيتم حذف المكان "${deleteLocation.name}" (${deleteLocation.code}) في مستودع "${warehouseMap[deleteLocation.warehouseId] ?? deleteLocation.warehouseId}". قد يحتوي على مخزون أو مناطق مرتبطة — تحقق قبل الحذف (غير معروض هنا). يمكن استعادته لاحقاً.`
+    : 'سيتم حذف هذا المكان. يمكن استعادته لاحقاً.';
+
   return (
     <PageTemplate<Location>
       title="الأماكن"
@@ -204,7 +212,7 @@ export default function LocationsPage() {
       }
       confirmOpen={!!deleteId}
       confirmTitle="حذف المكان"
-      confirmDescription="سيتم حذف هذا المكان. يمكن استعادته لاحقاً."
+      confirmDescription={deleteDescription}
       confirmLabel="حذف"
       confirmVariant="destructive"
       onConfirm={handleDelete}

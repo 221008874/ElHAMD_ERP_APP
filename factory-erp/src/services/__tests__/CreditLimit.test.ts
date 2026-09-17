@@ -216,4 +216,59 @@ describe('customer credit-limit enforcement', () => {
     expect((await customerInvoiceService.getById('draft-1'))!.status).toBe('posted');
     expect(audits().some((a) => a.action === 'CREDIT_OVERRIDE')).toBe(true);
   });
+
+  function deliveryPayload() {
+    return {
+      salesOrderId: 'so-1',
+      customerId: 'cust-1',
+      items: [{ productId: 'prod-1', productName: 'Widget', quantity: 10, unit: 'pcs', unitPrice: 100, totalPrice: 1000 }],
+      deliveredBy: 'user-1',
+      warehouseId: 'wh-1',
+    };
+  }
+
+  function deliveryCount(): number {
+    return Object.keys(mockStore.data[COLLECTIONS.DELIVERIES] ?? {}).length;
+  }
+
+  function pickListCount(): number {
+    return Object.keys(mockStore.data[COLLECTIONS.PICK_LISTS] ?? {}).length;
+  }
+
+  it('G06 blocks delivery creation over the limit and commits nothing', async () => {
+    seedCustomer(500);
+    seedOrder('so-1', 'approved', 1000);
+    await expect(sales.createDelivery(deliveryPayload())).rejects.toThrow(
+      /Credit limit exceeded.*exposure 0 \+ 1000 exceeds limit 500/,
+    );
+    expect(deliveryCount()).toBe(0);
+    expect(pickListCount()).toBe(0);
+  });
+
+  it('G06 allows delivery creation within the limit', async () => {
+    seedCustomer(5000);
+    seedOrder('so-1', 'approved', 1000);
+    const delivery = await sales.createDelivery(deliveryPayload());
+    expect(delivery.status).toBe('pending');
+    expect(delivery.deliveryNumber).toMatch(/^DEL-/);
+    expect(deliveryCount()).toBe(1);
+    expect(pickListCount()).toBe(1);
+  });
+
+  it('G06 allows delivery creation exactly at the limit', async () => {
+    seedCustomer(1000);
+    seedOrder('so-1', 'approved', 1000);
+    const delivery = await sales.createDelivery(deliveryPayload());
+    expect(delivery.status).toBe('pending');
+    expect(deliveryCount()).toBe(1);
+  });
+
+  it('G06 allows over-limit delivery with an audited override', async () => {
+    seedCustomer(500);
+    seedOrder('so-1', 'approved', 1000);
+    const delivery = await sales.createDelivery(deliveryPayload(), { creditOverrideReason: 'Key account, CFO approved' });
+    expect(delivery.status).toBe('pending');
+    expect(deliveryCount()).toBe(1);
+    expect(audits().some((a) => a.action === 'CREDIT_OVERRIDE')).toBe(true);
+  });
 });

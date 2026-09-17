@@ -12,6 +12,8 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 import { useAuthStore } from '../../../stores/authStore';
 import { exportToCsv } from '../../../lib/exportCsv';
 import type { Delivery } from '../../../types/firebase/deliveries';
+import type { Timestamp } from 'firebase/firestore';
+import { useUserList } from '../../../hooks/useUsers';
 import { usePostingGate } from '../../../hooks/usePostingGate';
 import { PostingGateAlert } from '../../../components/forms/PostingGateAlert';
 
@@ -27,6 +29,11 @@ export default function DeliveriesPage() {
   const canWrite = hasPermission('sales:write');
   const canComplete = hasPermission('sales:write') && hasPermission('inventory:write');
   const { customerName, warehouseName } = useReferenceData();
+  const { data: userList } = useUserList({ pageSize: 500 });
+  const delivererName = useMemo(() => {
+    const m = new Map((userList?.data ?? []).map((u) => [u.id, u.displayName] as const));
+    return (id: string) => m.get(id) ?? '—';
+  }, [userList]);
   const { toast } = useToast();
 
   const [search, setSearch] = useState('');
@@ -51,6 +58,46 @@ export default function DeliveriesPage() {
     for (const o of orders ?? []) map.set(o.id, o.soNumber);
     return (id: string) => map.get(id) ?? id;
   }, [orders]);
+
+  const orderById = useMemo(() => new Map((orders ?? []).map((o) => [o.id, o])), [orders]);
+
+  // DISPLAY ONLY: completed-delivered qty per SO (total + per product), read-only math over loaded lists.
+  const completedBySO = useMemo(() => {
+    const total = new Map<string, number>();
+    const byProduct = new Map<string, Map<string, number>>();
+    for (const d of deliveries ?? []) {
+      if (d.status !== 'completed') continue;
+      let t = 0;
+      let per = byProduct.get(d.salesOrderId);
+      if (!per) {
+        per = new Map<string, number>();
+        byProduct.set(d.salesOrderId, per);
+      }
+      for (const it of d.items) {
+        t += it.quantity;
+        per.set(it.productId, (per.get(it.productId) ?? 0) + it.quantity);
+      }
+      total.set(d.salesOrderId, (total.get(d.salesOrderId) ?? 0) + t);
+    }
+    return { total, byProduct };
+  }, [deliveries]);
+
+  const fmtDate = (ts?: Timestamp) => (ts?.toDate ? ts.toDate().toLocaleDateString() : '—');
+
+  // DISPLAY ONLY: this delivery's lines vs the parent SO's ordered/delivered/remaining (no new queries).
+  const completeInfo = useMemo(() => {
+    if (!completeTarget) return null;
+    const order = orderById.get(completeTarget.salesOrderId);
+    const per = completedBySO.byProduct.get(completeTarget.salesOrderId);
+    const lines = completeTarget.items.map((it) => {
+      const ordered = order?.items.find((l) => l.productId === it.productId)?.quantity ?? null;
+      const deliveredBefore = per?.get(it.productId) ?? 0;
+      return { ...it, ordered, soRemaining: ordered != null ? Math.max(0, ordered - deliveredBefore) : null };
+    });
+    return { order, lines };
+  }, [completeTarget, orderById, completedBySO]);
+
+  const { data: completeNcrs } = useOpenNcrsForProducts(completeTarget ? completeTarget.items.map((i) => i.productId) : []);
 
   const filteredDeliveries = useMemo(() => {
     const list = deliveries ?? [];
@@ -144,12 +191,12 @@ export default function DeliveriesPage() {
                 deliveries.map((d) => ({
                   deliveryNumber: d.deliveryNumber,
                   salesOrderId: soNumber(d.salesOrderId),
-                  customerId: d.customerId,
+                  customerId: customerName(d.customerId),
                   status: d.status,
-                  warehouseId: d.warehouseId,
+                  warehouseId: warehouseName(d.warehouseId),
                   carrier: d.carrier ?? '',
                   trackingNumber: d.trackingNumber ?? '',
-                  deliveredBy: d.deliveredBy,
+                  deliveredBy: delivererName(d.deliveredBy),
                 })),
                 [
                   { key: 'deliveryNumber', label: 'رقم التوصيل' },
@@ -186,6 +233,10 @@ export default function DeliveriesPage() {
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم التوصيل</th>
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">أمر البيع</th>
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">العميل</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">الأصناف</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">مسلّم/متبقي</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">تاريخ الإنشاء</th>
+                <th className="px-4 py-2 text-start font-medium text-muted-foreground">تاريخ الشحن</th>
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">الناقل</th>
                 <th className="px-4 py-2 text-start font-medium text-muted-foreground">المستودع</th>
@@ -200,6 +251,33 @@ export default function DeliveriesPage() {
                     <Link to="/sales/orders" className="text-primary hover:underline text-xs">{soNumber(d.salesOrderId)}</Link>
                   </td>
                   <td className="px-4 py-2">{customerName(d.customerId)}</td>
+                  <td className="px-4 py-2 text-xs">
+                    {d.items.slice(0, 2).map((it) => (
+                      <div key={it.productId} className="truncate">
+                        {it.productName} × {it.quantity} {it.unit}
+                      </div>
+                    ))}
+                    {d.items.length > 2 && (
+                      <div className="text-muted-foreground">+{d.items.length - 2} أصناف أخرى</div>
+                    )}
+                  </td>
+                  <td className="px-4 py-2 text-xs">
+                    {(() => {
+                      const order = orderById.get(d.salesOrderId);
+                      const deliveryQty = d.items.reduce((s, it) => s + it.quantity, 0);
+                      if (!order) return <span>التوصيل {deliveryQty}</span>;
+                      const orderedTotal = order.items.reduce((s, it) => s + it.quantity, 0);
+                      const soRemaining = Math.max(0, orderedTotal - (completedBySO.total.get(d.salesOrderId) ?? 0));
+                      return (
+                        <div>
+                          <div>التوصيل {deliveryQty}</div>
+                          <div className="text-muted-foreground">متبقي الطلب {soRemaining} / مطلوب {orderedTotal}</div>
+                        </div>
+                      );
+                    })()}
+                  </td>
+                  <td className="px-4 py-2 text-xs text-muted-foreground">{fmtDate(d.createdAt)}</td>
+                  <td className="px-4 py-2 text-xs text-muted-foreground">{d.shippedAt ? fmtDate(d.shippedAt) : '—'}</td>
                   <td className="px-4 py-2"><StatusBadge status={d.status} /></td>
                   <td className="px-4 py-2 text-xs">{d.carrier ? `${d.carrier}${d.trackingNumber ? ` / ${d.trackingNumber}` : ''}` : <span className="text-muted-foreground">-</span>}</td>
                   <td className="px-4 py-2 text-muted-foreground">{warehouseName(d.warehouseId)}</td>
@@ -263,6 +341,32 @@ export default function DeliveriesPage() {
         confirmDisabled={completeGate.loading || completeGate.blocked}
       >
         <PostingGateAlert issues={completeGate.issues} loading={completeGate.loading} />
+        {completeTarget && (
+          <div className="mt-2 space-y-2 text-xs">
+            <div>
+              <span className="text-muted-foreground">المستودع: </span>
+              {warehouseName(completeTarget.warehouseId)}
+              <span className="text-muted-foreground"> • أمر البيع: </span>
+              {soNumber(completeTarget.salesOrderId)}
+            </div>
+            <div className="space-y-1 rounded border p-2">
+              {(completeInfo?.lines ?? []).map((it) => (
+                <div key={it.productId} className="flex items-center justify-between gap-2">
+                  <span className="flex-1 truncate">{it.productName} ({it.productCode})</span>
+                  <span className="text-muted-foreground">
+                    هذا التوصيل {it.quantity} {it.unit}
+                    {it.ordered != null && ` • مطلوب ${it.ordered} • متبقي الطلب ${it.soRemaining}`}
+                  </span>
+                </div>
+              ))}
+            </div>
+            {completeNcrs && completeNcrs.length > 0 && (
+              <p className="font-medium text-amber-700">
+                تحذير: يوجد {completeNcrs.length} بلاغ NCR مفتوح على أصناف هذا التوصيل — راجع الجودة قبل الإتمام.
+              </p>
+            )}
+          </div>
+        )}
       </ConfirmDialog>
 
       <ConfirmDialog

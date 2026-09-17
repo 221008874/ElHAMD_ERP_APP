@@ -1,4 +1,8 @@
+import { useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import type { StockMovement } from '../../../types/firebase/stock_movements';
+import { useReferenceData } from '../../../hooks/useReferenceData';
+import { useUserList } from '../../../hooks/useUsers';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { cn } from '../../../lib/utils';
@@ -16,7 +20,48 @@ function formatDate(timestamp: unknown): string {
   return String(timestamp);
 }
 
+// Mirrors StockMovementsPage's REFERENCE_ROUTE_MAP (kept local: page files
+// must not export non-components per react-refresh). Only `production_order`
+// has a record-detail route; other types use their generic list route because
+// target lists use local-state search with no `?search=` URL support.
+const REFERENCE_ROUTE_MAP: Record<string, { to: string; label: string }> = {
+  purchase_order: { to: '/procurement/purchase-orders', label: 'أمر شراء' },
+  goods_receipt: { to: '/procurement/goods-receipts', label: 'استلام بضائع' },
+  production_order: { to: '/production/orders', label: 'أمر إنتاج' },
+  sales_order: { to: '/sales/orders', label: 'أمر بيع' },
+  delivery: { to: '/sales/deliveries', label: 'توصيل' },
+  transfer: { to: '/inventory/transfers', label: 'تحويل' },
+  adjustment: { to: '/inventory/adjustments', label: 'تعديل' },
+};
+
+function movementReferenceTo(referenceType: string, referenceId: string): string | null {
+  const mapped = REFERENCE_ROUTE_MAP[referenceType];
+  if (!mapped || !referenceId) return null;
+  if (referenceType === 'production_order') return `/production/orders/${referenceId}`;
+  return mapped.to;
+}
+
 export function MovementHistoryTable({ movements, isLoading }: MovementHistoryTableProps) {
+  const { productsMap, warehousesMap } = useReferenceData();
+  const { data: userList } = useUserList({ pageSize: 500 });
+
+  // Display-only creator resolution (mirrors StockTransfersPage: id, then email, else raw).
+  const userById = useMemo(
+    () => new Map((userList?.data ?? []).map((u) => [u.id, u.displayName] as const)),
+    [userList],
+  );
+  const userByEmail = useMemo(
+    () => new Map((userList?.data ?? []).map((u) => [u.email, u.displayName] as const)),
+    [userList],
+  );
+  const resolveUserDisplay = (raw: string | null | undefined): string => {
+    if (!raw || !raw.trim()) return '—';
+    const byId = userById.get(raw);
+    if (byId) return byId;
+    if (raw.includes('@')) return userByEmail.get(raw) ?? raw;
+    return raw;
+  };
+
   if (isLoading) return <LoadingState />;
 
   if (movements.length === 0) {
@@ -38,6 +83,7 @@ export function MovementHistoryTable({ movements, isLoading }: MovementHistoryTa
             <th className="pb-2 font-medium text-start">الكمية</th>
             <th className="pb-2 font-medium">المرجع</th>
             <th className="pb-2 font-medium">التاريخ</th>
+            <th className="pb-2 font-medium">بواسطة</th>
             <th className="pb-2 font-medium">ملاحظات</th>
           </tr>
         </thead>
@@ -47,8 +93,8 @@ export function MovementHistoryTable({ movements, isLoading }: MovementHistoryTa
               <td className="py-2.5 ps-4">
                 <StatusBadge status={m.movementType} />
               </td>
-              <td className="py-2.5 ps-4 font-medium">{m.productId}</td>
-              <td className="py-2.5 ps-4">{m.warehouseId}</td>
+              <td className="py-2.5 ps-4 font-medium">{productsMap.get(m.productId) ?? '—'}</td>
+              <td className="py-2.5 ps-4">{warehousesMap.get(m.warehouseId)?.name ?? '—'}</td>
               <td className={cn(
                 'py-2.5 ps-4 text-start font-medium tabular-nums',
                 m.quantity > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600',
@@ -56,12 +102,25 @@ export function MovementHistoryTable({ movements, isLoading }: MovementHistoryTa
                 {m.quantity > 0 ? '+' : ''}{m.quantity}
               </td>
               <td className="py-2.5 ps-4 text-muted-foreground">
-                {m.referenceType}/{m.referenceId}
+                {(() => {
+                  const mapped = REFERENCE_ROUTE_MAP[m.referenceType];
+                  const to = movementReferenceTo(m.referenceType, m.referenceId);
+                  return mapped && to ? (
+                    <Link to={to} className="text-primary hover:underline" title={mapped.label}>
+                      <span>{mapped.label}: </span>{m.referenceId}
+                    </Link>
+                  ) : (
+                    <span>{m.referenceType || '—'}/{m.referenceId || '—'}</span>
+                  );
+                })()}
               </td>
               <td className="py-2.5 ps-4 text-muted-foreground whitespace-nowrap">
                 {formatDate(m.createdAt)}
               </td>
-              <td className="py-2.5 text-muted-foreground max-w-[200px] truncate">
+              <td className="py-2.5 ps-4 text-muted-foreground">
+                {resolveUserDisplay(m.createdBy)}
+              </td>
+              <td className="py-2.5 text-muted-foreground max-w-[200px] truncate" title={m.notes || undefined}>
                 {m.notes || '-'}
               </td>
             </tr>

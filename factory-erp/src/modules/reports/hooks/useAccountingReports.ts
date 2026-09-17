@@ -66,6 +66,24 @@ export function useApAging(asOfDate: Date | null) {
   });
 }
 
+export function useArAgingDetail(asOfDate: Date | null) {
+  return useQuery({
+    queryKey: ['report-ar-aging-detail', asOfDate?.toISOString()],
+    queryFn: () => accountingReportService.getArAgingDetail(asOfDate!),
+    enabled: !!asOfDate,
+    staleTime: 2 * 60_000,
+  });
+}
+
+export function useApAgingDetail(asOfDate: Date | null) {
+  return useQuery({
+    queryKey: ['report-ap-aging-detail', asOfDate?.toISOString()],
+    queryFn: () => accountingReportService.getApAgingDetail(asOfDate!),
+    enabled: !!asOfDate,
+    staleTime: 2 * 60_000,
+  });
+}
+
 export function useInventoryValuation() {
   return useQuery({
     queryKey: ['report-inventory-valuation'],

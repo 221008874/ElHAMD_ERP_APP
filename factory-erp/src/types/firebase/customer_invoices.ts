@@ -142,3 +142,25 @@ export interface ArAgingBucket {
   days90_plus: number;   // 90+ days overdue
   total: number;         // Total outstanding
 }
+
+/** Bucket key shared by the AR aging aggregate and its invoice-level detail. */
+export type ArAgingBucketKey = 'current' | 'days1_30' | 'days31_60' | 'days61_90' | 'days90_plus';
+
+/**
+ * AR Aging invoice-level detail row (G05) — one posted/partially_paid
+ * customer invoice with an outstanding balance, tagged with the same aging
+ * bucket `getArAging` aggregates its balance into (same status filter,
+ * same balance skip, same due-date banding).
+ */
+export interface ArAgingDetailRow {
+  invoiceId: string;
+  invoiceNumber: string;
+  customerId: string;
+  customerName: string;
+  dueDate: Date;
+  /** ceil((asOf - due) / day); <= 0 means not yet due (current bucket). */
+  daysOverdue: number;
+  balance: number;
+  currency: string;
+  bucket: ArAgingBucketKey;
+}

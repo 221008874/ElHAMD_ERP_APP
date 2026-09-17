@@ -1,7 +1,8 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../../../stores/authStore';
 import { rolesService } from '../../../services/RolesService';
+import { useUserList } from '../../../hooks/useUsers';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
@@ -9,59 +10,7 @@ import { useTranslation } from '../../../i18n';
 import type { Role } from '../../../types/firebase/roles';
 import type { Permission } from '../../../types/firebase/roles';
 import { ALL_PERMISSIONS } from '../../../types/firebase/roles';
-
-const PERMISSION_LABELS: Record<Permission, string> = {
-  'accounting:write': 'كتابة المحاسبة',
-  'accounting:post': 'ترحيل المحاسبة',
-  'accounting:read': 'قراءة المحاسبة',
-  'procurement:write': 'كتابة المشتريات',
-  'procurement:read': 'قراءة المشتريات',
-  'procurement:approve': 'اعتماد المشتريات',
-  'sales:write': 'كتابة المبيعات',
-  'sales:read': 'قراءة المبيعات',
-  'sales:approve': 'اعتماد المبيعات',
-  'inventory:write': 'كتابة المخزون',
-  'inventory:read': 'قراءة المخزون',
-  'inventory:transfer': 'نقل المخزون',
-  'production:write': 'كتابة الإنتاج',
-  'production:read': 'قراءة الإنتاج',
-  'production:approve': 'اعتماد الإنتاج',
-  'quality:write': 'كتابة الجودة',
-  'quality:read': 'قراءة الجودة',
-  'assets:write': 'كتابة الأصول',
-  'assets:read': 'قراءة الأصول',
-  'maintenance:write': 'كتابة الصيانة',
-  'maintenance:read': 'قراءة الصيانة',
-  'reports:read': 'قراءة التقارير',
-  'reports:export': 'تصدير التقارير',
-  'admin:write': 'كتابة الإعدادات',
-  'admin:read': 'قراءة الإعدادات',
-  'users:write': 'كتابة المستخدمين',
-  'users:read': 'قراءة المستخدمين',
-  'users:delete': 'حذف المستخدمين',
-  'roles:write': 'كتابة الأدوار',
-  'roles:read': 'قراءة الأدوار',
-  'audit:read': 'قراءة سجلات التدقيق',
-  'documents:write': 'كتابة المستندات',
-  'documents:read': 'قراءة المستندات',
-  'settings:write': 'كتابة الإعدادات العامة',
-  'settings:read': 'قراءة الإعدادات العامة',
-  'products:read': 'قراءة المنتجات',
-  'products:write': 'كتابة المنتجات',
-  'products:delete': 'حذف المنتجات',
-  'categories:read': 'قراءة الفئات',
-  'categories:write': 'كتابة الفئات',
-  'suppliers:read': 'قراءة الموردين',
-  'suppliers:write': 'كتابة الموردين',
-  'suppliers:delete': 'حذف الموردين',
-  'customers:read': 'قراءة العملاء',
-  'customers:write': 'كتابة العملاء',
-  'customers:delete': 'حذف العملاء',
-  'warehouses:read': 'قراءة المستودعات',
-  'warehouses:write': 'كتابة المستودعات',
-  'locations:read': 'قراءة المواقع',
-  'locations:write': 'كتابة المواقع',
-};
+import { PERMISSION_LABELS } from '../permissionLabels';
 
 export default function RolesPage() {
   const { hasPermission } = useAuthStore();
@@ -82,6 +31,9 @@ export default function RolesPage() {
     queryFn: () => rolesService.getAllRoles(),
     staleTime: 60 * 1000,
   });
+
+  // Read-only display signal for the delete dialog: users holding each role.
+  const { data: userList } = useUserList({ pageSize: 500 });
 
   const createMutation = useMutation({
     mutationFn: (input: { name: string; description: string; permissions: Permission[] }) =>
@@ -161,6 +113,22 @@ export default function RolesPage() {
     );
   }, []);
 
+  // Display-only: the role pending deletion + how many loaded users hold it.
+  const deleteRole = (roles ?? []).find((r) => r.id === deleteId) ?? null;
+  const affectedUserCount = useMemo(
+    () => (userList?.data ?? []).filter((u) => u.roleId === deleteRole?.id).length,
+    [userList, deleteRole],
+  );
+  const userCountLoaded = userList !== undefined;
+
+  // Display-only: users-per-role from the same loaded user list (reuses the
+  // delete-dialog pattern for every card, so edit/delete impact is visible).
+  const userCountByRole = useMemo(() => {
+    const map: Record<string, number> = {};
+    (userList?.data ?? []).forEach((u) => { map[u.roleId] = (map[u.roleId] ?? 0) + 1; });
+    return map;
+  }, [userList]);
+
   return (
     <EntityPageLayout title="الأدوار" description="إدارة أدوار النظام والصلاحيات">
       <div className="mb-6 flex items-center gap-3">
@@ -224,6 +192,16 @@ export default function RolesPage() {
                     {PERMISSION_LABELS[perm] ?? perm}
                   </span>
                 ))}
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                <span>
+                  المستخدمون:{' '}
+                  <span className="font-semibold text-foreground">
+                    {userCountLoaded ? (userCountByRole[role.id] ?? 0) : '…'}
+                  </span>
+                </span>
+                <span>أنشئ في: {role.createdAt?.toDate?.()?.toLocaleDateString('ar-EG') ?? '—'}</span>
+                <span>آخر تحديث: {role.updatedAt?.toDate?.()?.toLocaleDateString('ar-EG') ?? '—'}</span>
               </div>
             </div>
           ))}
@@ -297,10 +275,38 @@ export default function RolesPage() {
           open={!!deleteId}
           onOpenChange={(open) => { if (!open) setDeleteId(null); }}
           title="حذف الدور"
-          description="هل أنت متأكد من حذف هذا الدور؟"
+          description={
+            deleteRole
+              ? `هل أنت متأكد من حذف الدور "${deleteRole.name}"؟`
+              : 'هل أنت متأكد من حذف هذا الدور؟'
+          }
           onConfirm={handleDelete}
           isLoading={deleteMutation.isPending}
-        />
+        >
+          {deleteRole && (
+            <div className="space-y-2 text-sm">
+              {userCountLoaded ? (
+                <p className="text-muted-foreground">
+                  المستخدمون المرتبطون بهذا الدور:{' '}
+                  <span className="font-semibold text-foreground">{affectedUserCount}</span>
+                </p>
+              ) : (
+                <p className="text-muted-foreground">
+                  جارٍ تحقق عدد المستخدمين المرتبطين بهذا الدور…
+                </p>
+              )}
+              {(!userCountLoaded || affectedUserCount > 0) ? (
+                <p className="font-medium text-destructive">
+                  بعد الحذف سيبقى حاملو هذا الدور مرتبطين بدور محذوف — أعد إسنادهم إلى دور آخر.
+                </p>
+              ) : (
+                <p className="text-muted-foreground">
+                  لا يوجد مستخدمون مرتبطون بهذا الدور حالياً.
+                </p>
+              )}
+            </div>
+          )}
+        </ConfirmDialog>
       )}
     </EntityPageLayout>
   );

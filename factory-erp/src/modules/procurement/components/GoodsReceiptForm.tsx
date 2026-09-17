@@ -1,6 +1,8 @@
+import { Fragment } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { TextField, SelectField, TextAreaField } from '../../../components/forms';
+import type { SelectOption } from '../../../lib/selectLabels';
 import { unitOptions } from '../../../components/forms/unitOptions';
 import { registerNumber } from '../../../lib/formNumber';
 import { goodsReceiptFormSchema, type GoodsReceiptFormData } from '../../../schemas/goodsReceiptSchema';
@@ -9,18 +11,35 @@ import { useCostCenterList } from '../../../hooks/useCostCenters';
 import { costCenterOption } from '../../../lib/selectLabels';
 import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
 
+/** Display-only PO context for the receipt form (no payload effect). */
+export interface PoLineHint {
+  productId: string;
+  quantity: number;
+  unit: string;
+}
+
+export interface PoDisplayHint {
+  supplierName?: string;
+  expectedDelivery?: string;
+  itemsCount?: number;
+  total?: number;
+  lines: PoLineHint[];
+}
+
 interface GoodsReceiptFormProps {
   defaultValues?: Partial<GoodsReceiptFormData>;
   onSave: (data: GoodsReceiptFormData) => void;
   isLoading?: boolean;
-  purchaseOrderOptions: { value: string; label: string }[];
+  purchaseOrderOptions: SelectOption[];
   warehouseOptions: { value: string; label: string }[];
   productOptions: { value: string; label: string }[];
   products: Product[];
   inheritedCostCenterFrom?: string;
+  /** Read-only PO context keyed by PO id (supplier/delivery/ordered lines). */
+  poHints?: Record<string, PoDisplayHint>;
 }
 
-export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrderOptions, warehouseOptions, productOptions, products, inheritedCostCenterFrom }: GoodsReceiptFormProps) {
+export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrderOptions, warehouseOptions, productOptions, products, inheritedCostCenterFrom, poHints }: GoodsReceiptFormProps) {
   const { register, handleSubmit, control, watch, setValue, formState: { errors } } = useForm<GoodsReceiptFormData>({
     resolver: zodResolver(goodsReceiptFormSchema),
     defaultValues: {
@@ -38,6 +57,8 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
 
   const { fields, append, remove } = useFieldArray({ control, name: 'items' });
   const items = watch('items');
+  const selectedPoId = watch('purchaseOrderId');
+  const poHint = selectedPoId ? poHints?.[selectedPoId] : undefined;
 
   const handleAddItem = () => {
     append({
@@ -78,6 +99,13 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
         error={errors.purchaseOrderId?.message}
         {...register('purchaseOrderId')}
       />
+      {poHint && (
+        <div className="rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground">
+          <div>المورد: {poHint.supplierName ?? '—'} · التسليم المتوقع: {poHint.expectedDelivery ?? '—'}</div>
+          <div>الأصناف: {poHint.itemsCount ?? poHint.lines.length} · إجمالي الأمر: {poHint.total ?? '—'}</div>
+          <div>الكميات المستلمة سابقاً لهذا الأمر غير معروضة في النموذج — تحقق من المتبقي قبل الحفظ.</div>
+        </div>
+      )}
       <SelectField
         label="Cost Center"
         options={costCenterOptions}
@@ -115,8 +143,14 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
             + إضافة عنصر
           </button>
         </div>
-        {fields.map((field, index) => (
-          <div key={field.id} className="grid grid-cols-[1fr_80px_80px_100px_100px_auto] items-end gap-2 rounded-md border p-3">
+        <p className="text-xs text-muted-foreground">رقم التشغيلة والتسلسلي وتاريخ الانتهاء اختيارية لكل بند (تُستخدم لتتبع الدفعات).</p>
+        {fields.map((field, index) => {
+          const lineProductId = items?.[index]?.productId ?? '';
+          const ordered = lineProductId ? poHint?.lines.find((l) => l.productId === lineProductId) : undefined;
+          const enteredQty = items?.[index]?.quantity ?? 0;
+          return (
+          <Fragment key={field.id}>
+          <div className="grid grid-cols-[1fr_80px_80px_100px_100px_auto] items-end gap-2 rounded-md border p-3">
             <div>
               <SelectField
                 label="المنتج"
@@ -181,7 +215,41 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
               إزالة
             </button>
           </div>
-        ))}
+          <div className="grid grid-cols-3 items-end gap-2 rounded-md border border-dashed p-3">
+            <div>
+              <TextField
+                label="رقم التشغيلة (اختياري)"
+                placeholder="LOT-..."
+                {...register(`items.${index}.lotNumber`)}
+                error={errors.items?.[index]?.lotNumber?.message}
+              />
+            </div>
+            <div>
+              <TextField
+                label="الرقم التسلسلي (اختياري)"
+                placeholder="SN-..."
+                {...register(`items.${index}.serialNumber`)}
+                error={errors.items?.[index]?.serialNumber?.message}
+              />
+            </div>
+            <div>
+              <TextField
+                label="تاريخ الانتهاء (اختياري)"
+                type="date"
+                {...register(`items.${index}.expiryDate`)}
+                error={errors.items?.[index]?.expiryDate?.message}
+              />
+            </div>
+          </div>
+          {ordered && (
+            <p className="-mt-1 text-xs text-muted-foreground">المطلوب في أمر الشراء: {ordered.quantity} {ordered.unit}</p>
+          )}
+          {ordered && enteredQty > ordered.quantity && (
+            <p className="-mt-1 text-xs text-amber-700">تنبيه: الكمية تتجاوز المطلوب في أمر الشراء — تحقق قبل الحفظ.</p>
+          )}
+          </Fragment>
+          );
+        })}
         {errors.items?.message && (
           <p className="text-sm text-red-500">{errors.items.message}</p>
         )}

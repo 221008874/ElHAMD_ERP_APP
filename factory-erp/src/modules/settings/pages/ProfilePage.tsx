@@ -1,12 +1,18 @@
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuthStore } from '../../../stores/authStore';
+import { useRoles } from '../../../hooks/useRoles';
 import { useUpdateProfile } from '../hooks/useSettings';
 import { profileSchema, type ProfileFormData } from '../schemas';
 
 export default function ProfilePage() {
   const { user, isLoading: isAuthLoading } = useAuthStore();
+  const { data: roles } = useRoles();
   const updateProfile = useUpdateProfile();
+
+  // Display-only: resolve the stored role id to its human name (UsersPage
+  // already resolves it; the profile must not show a raw internal id).
+  const roleName = roles?.find((r) => r.id === user?.roleId)?.name ?? user?.roleId ?? '—';
 
   const {
     register,
@@ -66,7 +72,7 @@ export default function ProfilePage() {
             </div>
             <div className="space-y-1">
               <label className="text-sm font-medium leading-none">الدور</label>
-              <p className="text-sm text-muted-foreground">{user.roleId}</p>
+              <p className="text-sm text-muted-foreground">{roleName}</p>
             </div>
             <div className="space-y-1">
               <label className="text-sm font-medium leading-none">أنشئ في</label>

@@ -40,9 +40,21 @@ export default function PriceListsPage() {
   ], [customers]);
   const productOptions = useMemo(() => (productsData?.data ?? []).map((p) => productOption(p)), [productsData]);
   const nameOf = useMemo(() => {
-    const cm = new Map((customers ?? []).map((c) => [c.id, c.name]));
-    const pm = new Map((productsData?.data ?? []).map((p) => [p.id, p.name]));
-    return { c: (id: string) => (id === '*' ? 'افتراضي' : (cm.get(id) ?? id)), p: (id: string) => pm.get(id) ?? id };
+    const cm = new Map((customers ?? []).map((c) => [c.id, c] as const));
+    const pm = new Map((productsData?.data ?? []).map((p) => [p.id, p] as const));
+    return {
+      c: (id: string) => {
+        if (id === '*') return 'افتراضي';
+        const c = cm.get(id);
+        if (c?.name?.trim()) return c.name;
+        return c?.code ?? '—';
+      },
+      p: (id: string) => {
+        const p = pm.get(id);
+        if (p?.name?.trim()) return p.name;
+        return p?.code ?? '—';
+      },
+    };
   }, [customers, productsData]);
 
   const filtered = useMemo(() => {
@@ -51,6 +63,24 @@ export default function PriceListsPage() {
     if (!term) return list;
     return list.filter((e) => [nameOf.c(e.customerId), nameOf.p(e.productId), String(e.unitPrice)].join(' ').toLowerCase().includes(term));
   }, [entries, search, nameOf]);
+
+  // Display-only overlap hint from the already-loaded price list (never blocks submit).
+  const overlappingEntries = useMemo(() => {
+    if (!customerId || !productId) return [];
+    const newFrom = effectiveFrom ? new Date(effectiveFrom).getTime() : Number.NEGATIVE_INFINITY;
+    const newTo = effectiveTo ? new Date(effectiveTo).getTime() : Number.POSITIVE_INFINITY;
+    return (entries ?? []).filter((e) => {
+      if (e.customerId !== customerId || e.productId !== productId || e.isActive === false) return false;
+      const f = e.effectiveFrom?.toDate?.()?.getTime() ?? Number.NEGATIVE_INFINITY;
+      const t = e.effectiveTo?.toDate?.()?.getTime() ?? Number.POSITIVE_INFINITY;
+      return newFrom <= t && f <= newTo;
+    });
+  }, [entries, customerId, productId, effectiveFrom, effectiveTo]);
+
+  const deactivateEntry = useMemo(
+    () => (entries ?? []).find((e) => e.id === deactivateId) ?? null,
+    [entries, deactivateId],
+  );
 
   const handleCreate = async () => {
     if (!customerId || !productId || !(Number(unitPrice) > 0)) {
@@ -139,13 +169,24 @@ export default function PriceListsPage() {
           <TextField label="ساري من" type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} />
           <TextField label="ساري حتى" type="date" value={effectiveTo} onChange={(e) => setEffectiveTo(e.target.value)} />
         </div>
+        {overlappingEntries.length > 0 && (
+          <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+            تنبيه: يوجد {overlappingEntries.length} سعر نشط متداخل لنفس العميل والمنتج
+            {overlappingEntries.slice(0, 3).map((e) => (
+              <span key={e.id}>
+                {' '}— {e.unitPrice.toLocaleString()} {e.currency ?? ''} ({(e.effectiveFrom?.toDate?.()?.toLocaleDateString() ?? '—')} ← {(e.effectiveTo?.toDate?.()?.toLocaleDateString() ?? '—')})
+              </span>
+            ))}
+            . يمكنك الحفظ مع ذلك.
+          </p>
+        )}
       </FormDialog>
 
       <ConfirmDialog
         open={!!deactivateId}
         onOpenChange={(open) => { if (!open) setDeactivateId(null); }}
         title="إيقاف السعر"
-        description="سيتم إيقاف هذا السعر ولن يُستخدم في التسعير الجديد."
+        description={deactivateEntry ? `سيتم إيقاف سعر ${nameOf.c(deactivateEntry.customerId)} — ${nameOf.p(deactivateEntry.productId)} بمبلغ ${deactivateEntry.unitPrice.toLocaleString()} ${deactivateEntry.currency ?? ''} (${(deactivateEntry.effectiveFrom?.toDate?.()?.toLocaleDateString() ?? '—')} ← ${(deactivateEntry.effectiveTo?.toDate?.()?.toLocaleDateString() ?? '—')}). لن يُستخدم في التسعير الجديد.` : 'سيتم إيقاف هذا السعر ولن يُستخدم في التسعير الجديد.'}
         confirmLabel="إيقاف"
         variant="destructive"
         onConfirm={async () => {

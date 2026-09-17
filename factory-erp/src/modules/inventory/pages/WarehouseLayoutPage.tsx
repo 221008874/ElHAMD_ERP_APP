@@ -120,24 +120,30 @@ export default function WarehouseLayoutPage() {
 
   const zoneOptions = useMemo(() => (zonesData?.data ?? []).map((z) => zoneOption(z)), [zonesData]);
 
+  const warehouseNameById = useMemo(() => new Map((warehousesData?.data ?? []).map((w) => [w.id, w.name] as const)), [warehousesData]);
+
+  const zoneNameById = useMemo(() => new Map((zonesData?.data ?? []).map((z) => [z.id, z.name] as const)), [zonesData]);
+
   const zoneColumns = useMemo<ColumnDef<WarehouseZone>[]>(() => [
     { accessorKey: 'code', header: 'الكود' },
     { accessorKey: 'name', header: 'الاسم' },
+    { accessorKey: 'warehouseId', header: 'المستودع', cell: ({ row }) => warehouseNameById.get(row.original.warehouseId) ?? '—' },
     { accessorKey: 'type', header: 'النوع', cell: ({ row }) => <StatusBadge status={row.original.type} /> },
     { accessorKey: 'capacity', header: 'السعة', cell: ({ row }) => row.original.capacity || 'غير محدود' },
     { accessorKey: 'isActive', header: 'الحالة', cell: ({ row }) => <StatusBadge status={row.original.isActive ? 'active' : 'inactive'} /> },
-  ], []);
+  ], [warehouseNameById]);
 
   const binColumns = useMemo<ColumnDef<WarehouseBin>[]>(() => [
     { accessorKey: 'code', header: 'الكود' },
     { accessorKey: 'name', header: 'الاسم' },
-    { accessorKey: 'zoneId', header: 'المنطقة' },
+    { accessorKey: 'warehouseId', header: 'المستودع', cell: ({ row }) => warehouseNameById.get(row.original.warehouseId) ?? '—' },
+    { accessorKey: 'zoneId', header: 'المنطقة', cell: ({ row }) => zoneNameById.get(row.original.zoneId) ?? '—' },
     {
       id: 'location', header: 'الموقع',
       cell: ({ row }) => [row.original.aisle, row.original.rack, row.original.shelf].filter(Boolean).join(' / ') || 'غير متوفر',
     },
     { accessorKey: 'isActive', header: 'الحالة', cell: ({ row }) => <StatusBadge status={row.original.isActive ? 'active' : 'inactive'} /> },
-  ], []);
+  ], [warehouseNameById, zoneNameById]);
 
   const zoneTable = useReactTable({
     data: zonesData?.data ?? [],

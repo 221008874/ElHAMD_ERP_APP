@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { useFiscalPeriods, useCreateFiscalPeriod, useCloseFiscalPeriod, useLockFiscalPeriod } from '../hooks/useFiscalPeriods';
+import { useAccountingSettings, usePostingAccounts } from '../hooks/useAccounts';
+import { useIncomeStatement } from '../../reports/hooks/useAccountingReports';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { FormDialog } from '../../../components/feedback/FormDialog';
@@ -46,6 +48,8 @@ export default function FiscalPeriodsPage() {
   const [lockId, setLockId] = useState<string | null>(null);
 
   const { data: periods, isLoading, error } = useFiscalPeriods();
+  const { data: settings } = useAccountingSettings();
+  const { data: postingAccounts } = usePostingAccounts();
   const createMutation = useCreateFiscalPeriod();
   const closeMutation = useCloseFiscalPeriod();
   const lockMutation = useLockFiscalPeriod();
@@ -87,6 +91,16 @@ export default function FiscalPeriodsPage() {
       granularity: 'monthly',
     });
   };
+
+  // Close-dialog amounts — display only, from existing read hooks.
+  const closePeriod = closeId ? periods?.find((p) => p.id === closeId) : undefined;
+  const closeFrom = (() => { try { return closePeriod?.startDate?.toDate() ?? null; } catch { return null; } })();
+  const closeTo = (() => { try { return closePeriod?.endDate?.toDate() ?? null; } catch { return null; } })();
+  const { data: closeIncome, isLoading: closeIncomeLoading } = useIncomeStatement(closeFrom, closeTo);
+  const retainedAccount = (postingAccounts ?? []).find((a) => a.id === settings?.defaultRetainedEarningsAccountId);
+  const retainedLabel = retainedAccount
+    ? `${retainedAccount.code} — ${retainedAccount.name}`
+    : (settings?.defaultRetainedEarningsAccountId ?? '-');
 
   // Helper to build lock description
   const getLockDescription = (lockId: string | null): string => {
@@ -311,7 +325,21 @@ export default function FiscalPeriodsPage() {
           }
         }}
         isLoading={closeMutation.isPending}
-      />
+      >
+        {closePeriod && (
+          <div className="space-y-1 text-sm">
+            <p>
+              <span className="text-muted-foreground">صافي الدخل/الخسارة للفترة: </span>
+              {closeIncomeLoading ? 'جاري الحساب...' : (
+                <span className={`font-mono font-medium ${((closeIncome?.netIncome ?? 0) < 0) ? 'text-destructive' : ''}`}>
+                  {(closeIncome?.netIncome ?? 0).toLocaleString()}
+                </span>
+              )}
+            </p>
+            <p><span className="text-muted-foreground">حساب الأرباح المحتجزة المستهدف: </span>{retainedLabel}</p>
+          </div>
+        )}
+      </ConfirmDialog>
 
       {/* Lock confirmation */}
       <ConfirmDialog

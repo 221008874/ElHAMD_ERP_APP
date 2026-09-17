@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { salesService } from '../../../services/SalesService';
+import { customerInvoiceService } from '../../../services/CustomerInvoiceService';
 import type { QuotationCreate } from '../../../types/firebase/quotations';
 import type { SalesOrderCreate } from '../../../types/firebase/sales_orders';
 import type { DeliveryCreate } from '../../../types/firebase/deliveries';
@@ -48,6 +49,18 @@ export function useSalesReturns() {
   return useQuery({
     queryKey: QK.returns(),
     queryFn: () => salesService.salesReturns.getAll(),
+  });
+}
+
+// G06: per-customer open credit exposure (open AR + open SO remainders) fed
+// by the existing CustomerInvoiceService.getCustomerExposure finder. Same
+// queryKey shape as the CustomersPage exposure read so both share cache.
+export function useCustomerExposure(customerId?: string) {
+  return useQuery({
+    queryKey: ['customerExposure', customerId],
+    queryFn: () => customerInvoiceService.getCustomerExposure(customerId!),
+    enabled: !!customerId,
+    staleTime: 30_000,
   });
 }
 

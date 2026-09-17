@@ -21,6 +21,19 @@ import { registerNumber } from '../../../lib/formNumber';
 const inputCls =
   'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
 
+const CURRENCY_OPTIONS = [
+  { value: 'SAR', label: 'SAR — ريال سعودي' },
+  { value: 'USD', label: 'USD — دولار أمريكي' },
+  { value: 'EUR', label: 'EUR — يورو' },
+  { value: 'AED', label: 'AED — درهم إماراتي' },
+  { value: 'KWD', label: 'KWD — دينار كويتي' },
+  { value: 'BHD', label: 'BHD — دينار بحريني' },
+  { value: 'QAR', label: 'QAR — ريال قطري' },
+  { value: 'OMR', label: 'OMR — ريال عماني' },
+  { value: 'EGP', label: 'EGP — جنيه مصري' },
+  { value: 'JOD', label: 'JOD — دينار أردني' },
+];
+
 function Field({
   id,
   label,
@@ -178,12 +191,19 @@ export default function AccountingSettingsPage() {
             </p>
             <div className="mt-6 grid gap-4 sm:grid-cols-2">
               <Field id="currency" label="رمز العملة" error={errors.currency?.message}>
-                <input
+                <SelectField
                   id="currency"
                   className={inputCls}
-                  placeholder="SAR"
+                  options={CURRENCY_OPTIONS}
+                  placeholder="اختر العملة"
                   {...register('currency')}
                 />
+                <p className="text-xs text-amber-700">
+                  ⚠ تغيير عملة الأساس بعد ترحيل قيود يؤثر على أرصدة التقارير والأرصدة الافتتاحية — راجع القيود المرحلة قبل الحفظ.
+                </p>
+                {settings && (
+                  <p className="text-xs text-muted-foreground">العملة المحفوظة حالياً: {settings.currency}</p>
+                )}
               </Field>
               <Field
                 id="fiscalYearStartMonth"

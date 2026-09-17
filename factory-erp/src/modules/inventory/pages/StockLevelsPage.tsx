@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useReactTable, getCoreRowModel, type ColumnDef } from '@tanstack/react-table';
 import { useStockLevelList, useUpdateStockMinimum } from '../hooks/useInventory';
+import { useWarehouseList } from '../../../hooks/useWarehouses';
 import { useSparePartList, useSparePartUsageList } from '../../assets/hooks/useAsset';
 import { DataTable } from '../../../components/data-table/DataTable';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
@@ -19,6 +20,7 @@ export default function StockLevelsPage() {
   const [lowStockOnly, setLowStockOnly] = useState(false);
   const [editingLevel, setEditingLevel] = useState<StockLevel | null>(null);
   const [minInput, setMinInput] = useState('');
+  const [minError, setMinError] = useState<string | null>(null);
 
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('inventory:write');
@@ -35,6 +37,13 @@ export default function StockLevelsPage() {
 
   const { data: spareParts } = useSparePartList({ limit: 500 });
   const { data: sparePartUsage } = useSparePartUsageList({ limit: 1000 });
+  const { data: warehousesData } = useWarehouseList({ pageSize: 500 });
+
+  const warehouseMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    (warehousesData?.data ?? []).forEach((w) => { map[w.id] = w.name; });
+    return map;
+  }, [warehousesData]);
 
   const sparePartByProductId = useMemo(() => {
     const map: Record<string, { id: string; code: string; name: string }> = {};
@@ -75,6 +84,11 @@ export default function StockLevelsPage() {
   const columns = useMemo<ColumnDef<StockLevel>[]>(() => [
     { accessorKey: 'productName', header: 'المنتج', enableSorting: true, cell: ({ row }) => row.original.productName || row.original.productId },
     { accessorKey: 'productCode', header: 'الكود' },
+    {
+      id: 'warehouse',
+      header: 'المستودع',
+      cell: ({ row }) => warehouseMap[row.original.warehouseId] ?? '—',
+    },
     { accessorKey: 'quantity', header: 'الكمية', cell: ({ row }) => row.original.quantity },
     { accessorKey: 'reservedQuantity', header: 'محجوز' },
     {
@@ -129,16 +143,26 @@ export default function StockLevelsPage() {
             <button
               onClick={() => {
                 setMinInput(String(row.original.minimumStockLevel ?? 0));
+                setMinError(null);
                 setEditingLevel(row.original);
               }}
               className="text-xs text-blue-600 hover:underline"
             >
-              تحديد
+              تحديد الحد الأدنى
             </button>
           ),
         } as ColumnDef<StockLevel>]
       : []),
-  ], [canWrite, sparePartByProductId, usageBySparePartId]);
+    {
+      id: 'history',
+      header: 'السجل',
+      cell: () => (
+        <Link to="/inventory/movements" className="text-xs text-blue-600 hover:underline dark:text-blue-400">
+          عرض الحركات
+        </Link>
+      ),
+    } as ColumnDef<StockLevel>,
+  ], [canWrite, sparePartByProductId, usageBySparePartId, warehouseMap]);
 
   const table = useReactTable({
     data: listData?.data ?? [],
@@ -153,7 +177,11 @@ export default function StockLevelsPage() {
   const handleConfirmMinimum = () => {
     if (!editingLevel) return;
     const value = Number(minInput);
-    if (!Number.isFinite(value) || value < 0) return;
+    if (!Number.isFinite(value) || value < 0) {
+      setMinError('الرجاء إدخال رقم صحيح لا يقل عن صفر.');
+      return;
+    }
+    setMinError(null);
     updateMinimum.mutate({ id: editingLevel.id, minimum: value });
     setEditingLevel(null);
   };
@@ -187,9 +215,9 @@ export default function StockLevelsPage() {
       />
       <ConfirmDialog
         open={editingLevel !== null}
-        onOpenChange={(open) => { if (!open) setEditingLevel(null); }}
+        onOpenChange={(open) => { if (!open) { setEditingLevel(null); setMinError(null); } }}
         title="تحديد الحد الأدنى"
-        description={editingLevel ? `${editingLevel.productName || editingLevel.productId} — أدخل الحد الأدنى للمخزون` : ''}
+        description={editingLevel ? `${editingLevel.productName || editingLevel.productId} — المستودع: ${editingLevel.warehouseId ? (warehouseMap[editingLevel.warehouseId] ?? '—') : '—'} — الحد الحالي: ${editingLevel.minimumStockLevel ?? '—'} — أدخل الحد الأدنى الجديد. يُستخدم الحد الأدنى في تنبيهات انخفاض المخزون.` : ''}
         onConfirm={handleConfirmMinimum}
         confirmLabel="حفظ"
         isLoading={updateMinimum.isPending}
@@ -199,9 +227,10 @@ export default function StockLevelsPage() {
           type="number"
           min={0}
           value={minInput}
-          onChange={(e) => setMinInput(e.target.value)}
+          onChange={(e) => { setMinInput(e.target.value); setMinError(null); }}
           className="mt-1.5 block w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
+        {minError && <p role="alert" className="mt-1.5 text-sm text-destructive">{minError}</p>}
       </ConfirmDialog>
     </EntityPageLayout>
   );

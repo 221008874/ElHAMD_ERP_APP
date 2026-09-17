@@ -289,10 +289,10 @@ describe('SalesService', () => {
       const qte = await service.createQuotation({
         customerId: 'cust-1',
         validUntil: new Date('2026-07-21'),
-        items: [],
-        subtotal: 0,
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 5, unit: 'pcs', unitPrice: 100, totalPrice: 500 }],
+        subtotal: 500,
         tax: 0,
-        total: 0,
+        total: 500,
       });
 
       const order = await service.convertToOrder(qte.id, {
@@ -317,10 +317,10 @@ describe('SalesService', () => {
       const qte = await service.createQuotation({
         customerId: 'cust-1',
         validUntil: new Date('2026-07-21'),
-        items: [],
-        subtotal: 0,
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 5, unit: 'pcs', unitPrice: 100, totalPrice: 500 }],
+        subtotal: 500,
         tax: 0,
-        total: 0,
+        total: 500,
       });
 
       await service.convertToOrder(qte.id, {
@@ -334,15 +334,127 @@ describe('SalesService', () => {
       await expect(
         service.convertToOrder(qte.id, {
           customerId: 'cust-1',
-          items: [],
-          subtotal: 0,
+          items: [{ productId: 'prod-1', productName: 'Widget', quantity: 5, unit: 'pcs', unitPrice: 100, totalPrice: 500 }],
+          subtotal: 500,
           tax: 0,
-          total: 0,
+          total: 500,
         }),
       ).rejects.toThrow(/already converted/i);
 
       const orders = Object.values(mockStore.data[COLLECTIONS.SALES_ORDERS] ?? {});
       expect(orders).toHaveLength(1);
+    });
+  });
+
+  describe('G03 multi-line quotations', () => {
+    const line1 = { productId: 'prod-1', productCode: 'P1', productName: 'Widget', quantity: 2, unit: 'pcs', unitPrice: 100, totalPrice: 200, discountRate: 10, taxRate: 15 };
+    const line2 = { productId: 'prod-2', productCode: 'P2', productName: 'Gadget', quantity: 1, unit: 'pcs', unitPrice: 50, totalPrice: 50 };
+
+    it('should compute multi-line totals with per-line discount/tax', async () => {
+      const qte = await service.createQuotation({
+        customerId: 'cust-1',
+        validUntil: new Date('2026-07-21'),
+        items: [line1, line2],
+        subtotal: 0,
+        tax: 0,
+        total: 0,
+      });
+
+      // line1: gross 200 − discount 20 + tax 27; line2: gross 50, no discount/tax
+      expect(qte.subtotal).toBe(250);
+      expect(qte.discountTotal).toBe(20);
+      expect(qte.tax).toBe(27);
+      expect(qte.total).toBe(257);
+      expect(qte.items).toHaveLength(2);
+      expect(qte.items[0].discountAmount).toBe(20);
+      expect(qte.items[0].taxAmount).toBe(27);
+      expect(qte.items[1].discountAmount).toBe(0);
+      expect(qte.items[1].taxAmount).toBe(0);
+    });
+
+    it('should keep pre-G03 single-product lines readable and convertible', async () => {
+      // Old docs carry no discount/tax fields at all — they must read as
+      // zero discount/tax and convert with identical totals.
+      const qte = await service.createQuotation({
+        customerId: 'cust-1',
+        validUntil: new Date('2026-07-21'),
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 5, unit: 'pcs', unitPrice: 100, totalPrice: 500 }],
+        subtotal: 500,
+        tax: 50,
+        total: 550,
+      });
+
+      expect(qte.discountTotal).toBe(0);
+      expect(qte.tax).toBe(0);
+      expect(qte.total).toBe(500);
+
+      const order = await service.convertToOrder(qte.id, {
+        customerId: 'cust-1',
+        items: qte.items,
+        subtotal: qte.subtotal,
+        tax: qte.tax,
+        total: qte.total,
+      });
+
+      expect(order.items).toHaveLength(1);
+      expect(order.items[0].productId).toBe('prod-1');
+      expect(order.items[0].quantity).toBe(5);
+      expect(order.total).toBe(500);
+    });
+
+    it('should map all quote lines to the sales order on convert', async () => {
+      const qte = await service.createQuotation({
+        customerId: 'cust-1',
+        validUntil: new Date('2026-07-21'),
+        items: [line1, line2],
+        subtotal: 0,
+        tax: 0,
+        total: 0,
+      });
+
+      const order = await service.convertToOrder(qte.id, {
+        customerId: 'cust-1',
+        quotationId: qte.id,
+        items: qte.items,
+        subtotal: qte.subtotal,
+        discountTotal: qte.discountTotal,
+        tax: qte.tax,
+        total: qte.total,
+      });
+
+      expect(order.items).toHaveLength(2);
+      expect(order.items.map((l: { productId: string }) => l.productId)).toEqual(['prod-1', 'prod-2']);
+      expect(order.subtotal).toBe(250);
+      expect(order.discountTotal).toBe(20);
+      expect(order.tax).toBe(27);
+      expect(order.total).toBe(257);
+      expect(order.quotationId).toBe(qte.id);
+
+      const updatedQuote = await service.quotations.getById(qte.id);
+      expect(updatedQuote!.status).toBe('approved');
+    });
+
+    it('should ignore stale caller-passed totals on convert', async () => {
+      const qte = await service.createQuotation({
+        customerId: 'cust-1',
+        validUntil: new Date('2026-07-21'),
+        items: [line1, line2],
+        subtotal: 0,
+        tax: 0,
+        total: 0,
+      });
+
+      const order = await service.convertToOrder(qte.id, {
+        customerId: 'cust-1',
+        items: qte.items,
+        subtotal: 1,
+        tax: 2,
+        total: 3,
+      });
+
+      expect(order.subtotal).toBe(250);
+      expect(order.tax).toBe(27);
+      expect(order.total).toBe(257);
     });
   });
 
