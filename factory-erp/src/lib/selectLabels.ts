@@ -329,7 +329,7 @@ export function currencyOptions(storedCode?: string): SelectOption[] {
   ];
   if (!storedCode) return all;
   // bring match to front
-  const sorted = all.sort((a, b) => (a.value === storedCode ? -1 : 1));
+  const sorted = all.sort((a) => (a.value === storedCode ? -1 : 1));
   return sorted;
 }
 

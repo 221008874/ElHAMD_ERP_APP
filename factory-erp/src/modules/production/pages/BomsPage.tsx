@@ -45,9 +45,7 @@ export default function BomsPage() {
   const { data: activeBomsData } = useActiveBoms();
 
   const productOptions = (productsData?.data ?? []).map((p) => productOption(p));
-  const productById = new Map((productsData?.data ?? []).map((p) => [p.id, p] as const));
   const productNameById = new Map((productsData?.data ?? []).map((p) => [p.id, p.name] as const));
-  const productCostById = new Map((productsData?.data ?? []).map((p) => [p.id, p.costPrice] as const));
   const { warehousesMap } = useReferenceData();
   const warehouseOptions = [...warehousesMap.entries()].map(([id, w]) => warehouseOption({ id, code: w.code, name: w.name }));
 
