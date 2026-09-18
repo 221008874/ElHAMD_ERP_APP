@@ -5,6 +5,7 @@ import { AuthLayout } from '../layouts/AuthLayout';
 import { ProtectedRoute } from '../components/ProtectedRoute';
 import { RouteError } from '../components/RouteError';
 import { PageTransition } from '../../components/motion/PageTransition';
+import { useAuthStore } from '../../stores/authStore';
 import type { Permission } from '../../types/firebase/roles';
 
 const DashboardPage = lazy(() => import('../pages/DashboardPage'));
@@ -111,6 +112,27 @@ const AppOutlet = () => (
   </ProtectedRoute>
 );
 
+/**
+ * Master-data landing: send the user to the first master-data page they are
+ * allowed to see instead of bouncing through /categories (which needs
+ * categories:read). Users with no master-data access fall to the dashboard,
+ * where the permission notice explains what happened.
+ */
+const MASTER_DATA_FALLBACK: Array<{ to: string; permission: Permission }> = [
+  { to: '/master-data/categories', permission: 'categories:read' },
+  { to: '/master-data/products', permission: 'products:read' },
+  { to: '/master-data/suppliers', permission: 'suppliers:read' },
+  { to: '/master-data/customers', permission: 'customers:read' },
+  { to: '/master-data/warehouses', permission: 'warehouses:read' },
+  { to: '/master-data/locations', permission: 'locations:read' },
+];
+
+function MasterDataIndex() {
+  const { hasPermission } = useAuthStore();
+  const first = MASTER_DATA_FALLBACK.find((entry) => hasPermission(entry.permission));
+  return <Navigate to={first ? first.to : '/dashboard'} replace />;
+}
+
 export const router = createBrowserRouter([
   {
     path: '/auth',
@@ -131,7 +153,7 @@ export const router = createBrowserRouter([
       {
         path: 'master-data',
         children: [
-          { index: true, element: <Navigate to="/master-data/categories" replace /> },
+          { index: true, element: <MasterDataIndex /> },
           { path: 'categories', element: <ProtectedRouteConfig requiredPermissions={['categories:read']}><CategoriesPage /></ProtectedRouteConfig> },
           { path: 'products', element: <ProtectedRouteConfig requiredPermissions={['products:read']}><ProductsPage /></ProtectedRouteConfig> },
           { path: 'suppliers', element: <ProtectedRouteConfig requiredPermissions={['suppliers:read']}><SuppliersPage /></ProtectedRouteConfig> },
@@ -224,7 +246,7 @@ export const router = createBrowserRouter([
           { path: 'list', element: <AssetsPage /> },
           { path: 'work-orders', element: <WorkOrdersPage /> },
           { path: 'spare-parts', element: <SparePartsPage /> },
-          { path: 'depreciation', element: <DepreciationSchedulePage /> },
+          { path: 'depreciation', element: <ProtectedRouteConfig requiredPermissions={['accounting:read']}><DepreciationSchedulePage /></ProtectedRouteConfig> },
         ],
       },
       { path: 'reports', element: <ProtectedRouteConfig requiredPermissions={['reports:read']}><ReportsPage /></ProtectedRouteConfig> },
@@ -267,10 +289,13 @@ export const router = createBrowserRouter([
           ) },
         ],
       },
+      // Unknown app paths keep the shell (sidebar/header) so the user never
+      // loses navigation context; the page itself offers Back + Dashboard.
+      { path: '*', element: <NotFoundPage /> },
     ],
   },
   {
     path: '*',
-    element: <NotFoundPage />,
+    element: <Navigate to="/dashboard" replace />,
   },
 ]);

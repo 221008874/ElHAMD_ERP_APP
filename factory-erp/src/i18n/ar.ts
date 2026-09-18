@@ -58,6 +58,8 @@ export const ar = {
     assets: 'الأصول والصيانة',
     userManual: 'دليل الاستخدام',
     accounting: 'المحاسبة',
+    masterData: 'البيانات الأساسية',
+    logout: 'تسجيل الخروج',
   },
 
   // Sidebar — عناوين مميزة لكل لوحة (بدل تكرار "لوحة التحكم")
@@ -143,6 +145,9 @@ export const ar = {
     no: 'لا',
     viewAll: 'عرض الكل',
     tryAdjustSearch: 'جرّب تغيير البحث أو الفلتر.',
+    home: 'الرئيسية',
+    details: 'التفاصيل',
+    back: 'رجوع',
     errorLoading: 'تعذر تحميل البيانات',
     somethingWentWrong: 'حدث خطأ',
     unexpectedError: 'حدث خطأ غير متوقع. حاول مرة أخرى.',

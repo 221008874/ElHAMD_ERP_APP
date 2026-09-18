@@ -1,17 +1,26 @@
 import { useState } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../stores/authStore';
 import { ThemeToggle } from '../../components/layout/ThemeToggle';
 import { useTranslation } from '../../i18n';
 import { cn } from '../../lib/utils';
 import type { Permission } from '../../types/firebase/roles';
 
+interface NavChild {
+  labelKey: string;
+  to: string;
+  permission?: Permission;
+  /** Extra permissions when one is not enough (all required unless requireAll === false). */
+  permissions?: Permission[];
+  requireAll?: boolean;
+}
+
 interface NavItem {
   labelKey: string;
   to: string;
   icon: string;
   permission?: Permission;
-  children?: { labelKey: string; to: string; permission?: Permission }[];
+  children?: NavChild[];
 }
 
 const navItems: NavItem[] = [
@@ -118,7 +127,7 @@ const navItems: NavItem[] = [
       { labelKey: 'sidebar.fiscalPeriods', to: '/accounting/fiscal-periods' },
       { labelKey: 'sidebar.accountingSettings', to: '/accounting/settings' },
       { labelKey: 'sidebar.supplierInvoices', to: '/accounting/supplier-invoices', permission: 'procurement:read' },
-      { labelKey: 'sidebar.payments', to: '/accounting/payments' },
+      { labelKey: 'sidebar.payments', to: '/accounting/payments', permissions: ['procurement:write', 'sales:write'], requireAll: false },
       { labelKey: 'sidebar.journalEntries', to: '/accounting/journal-entries' },
       { labelKey: 'sidebar.customerInvoices', to: '/accounting/customer-invoices', permission: 'sales:write' },
       { labelKey: 'sidebar.creditNotes', to: '/accounting/credit-notes' },
@@ -162,9 +171,10 @@ const iconMap: Record<string, string> = {
 };
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
-  const { user, hasPermission } = useAuthStore();
+  const { user, hasPermission, hasAnyPermission, hasAllPermissions, logout } = useAuthStore();
   const { t } = useTranslation();
   const location = useLocation();
+  const navigate = useNavigate();
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>(
     () => ({
       ...(location.pathname.startsWith('/inventory') ? { '/inventory/dashboard': true } : {}),
@@ -226,7 +236,14 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                 {isExpanded && (
                   <div id={sectionId} className="ms-4 mt-1 space-y-1 border-s border-sidebar-accent/40 ps-2">
                     {item.children
-                      .filter((child) => !child.permission || hasPermission(child.permission))
+                      .filter((child) => {
+                        if (child.permissions && child.permissions.length > 0) {
+                          return child.requireAll === false
+                            ? hasAnyPermission(child.permissions)
+                            : hasAllPermissions(child.permissions);
+                        }
+                        return !child.permission || hasPermission(child.permission);
+                      })
                       .map((child) => (
                       <NavLink
                         key={child.to}
@@ -281,6 +298,21 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               <p className="text-sm font-semibold text-sidebar-foreground">{user.displayName}</p>
               <p className="text-xs text-sidebar-foreground/60 truncate">{user.email}</p>
             </div>
+            <button
+              type="button"
+              onClick={async () => {
+                await logout();
+                onNavigate?.();
+                navigate('/auth/login');
+              }}
+              title={t('nav.logout')}
+              aria-label={t('nav.logout')}
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" />
+              </svg>
+            </button>
           </div>
         </div>
       )}

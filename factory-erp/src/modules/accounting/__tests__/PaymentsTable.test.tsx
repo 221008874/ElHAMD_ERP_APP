@@ -1,0 +1,128 @@
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import PaymentsPage from '../pages/PaymentsPage';
+import { describe, test, beforeEach, afterEach, vi } from 'vitest';
+import '@testing-library/jest-dom';
+
+// Firebase-free: cut every service/hook chain at the module boundary.
+vi.mock('../../../stores/authStore', () => ({
+  useAuthStore: () => ({ hasPermission: () => true }),
+}));
+
+vi.mock('firebase/firestore', () => ({}));
+
+vi.mock('../../../lib/firebase', () => ({
+  auth: {},
+  db: {},
+}));
+
+vi.mock('../../../components/feedback/toast/Toast', () => ({
+  useToast: () => ({ toast: vi.fn() }),
+}));
+
+const payments = vi.hoisted(() => [
+  {
+    id: 'p1',
+    paymentNumber: 'PAY-001',
+    counterpartyName: 'مورد أ',
+    counterpartyId: 's1',
+    direction: 'payable',
+    method: 'cash',
+    amount: 1000,
+    currency: 'SAR',
+    paymentDate: { toDate: () => new Date('2026-01-05') },
+    status: 'draft',
+    unallocatedAmount: 0,
+    totalAllocated: 0,
+    allocations: [],
+  },
+  {
+    id: 'p2',
+    paymentNumber: 'PAY-002',
+    counterpartyName: 'عميل ب',
+    counterpartyId: 'c1',
+    direction: 'receivable',
+    method: 'bank_transfer',
+    amount: 2500,
+    currency: 'SAR',
+    paymentDate: { toDate: () => new Date('2026-01-10') },
+    status: 'posted',
+    unallocatedAmount: 400,
+    totalAllocated: 2100,
+    allocations: [],
+  },
+]);
+
+vi.mock('../hooks/usePayments', () => {
+  const mutation = () => ({ mutateAsync: async () => {}, isPending: false });
+  return {
+    usePayments: () => ({ data: payments, isLoading: false, error: null, refetch: () => {} }),
+    useCreatePayment: mutation,
+    usePostPayment: mutation,
+    useCancelPayment: mutation,
+    useReversePayment: mutation,
+    useApplyAdvance: mutation,
+    useMarkCleared: mutation,
+    useMarkBounced: mutation,
+    useSuppliers: () => [],
+    useCustomers: () => [],
+    usePostingAccounts: () => ({ data: null }),
+    useInvoicesForPayment: () => ({ data: [] }),
+    paymentMethods: [
+      { value: 'cash', label: 'نقدي' },
+      { value: 'bank_transfer', label: 'تحويل بنكي' },
+    ],
+  };
+});
+
+vi.mock('../hooks/useAccounts', () => ({
+  useAccountingSettings: () => ({ data: null }),
+}));
+
+vi.mock('../../../hooks/usePostingGate', () => ({
+  usePostingGate: () => ({ loading: false, blocked: false, issues: [] }),
+}));
+
+beforeEach(() => {
+  cleanup();
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+function renderPage() {
+  return render(
+    <MemoryRouter initialEntries={['/accounting/payments']}>
+      <PaymentsPage />
+    </MemoryRouter>,
+  );
+}
+
+describe('PaymentsPage DataTable migration', () => {
+  test('renders rows with direction, advance badge and actions', () => {
+    renderPage();
+    expect(screen.getByText('PAY-001')).toBeInTheDocument();
+    expect(screen.getByText('PAY-002')).toBeInTheDocument();
+    expect(screen.getByText('دفع')).toBeInTheDocument();
+    expect(screen.getByText('قبض')).toBeInTheDocument();
+    expect(screen.getByText(/مقدم 400/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'تعديل' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'عكس' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'تطبيق مقدم' })).toBeInTheDocument();
+  });
+
+  test('sortable header toggles aria-sort', () => {
+    renderPage();
+    const sortButton = screen.getByRole('button', { name: /رقم الدفعة/ });
+    const th = sortButton.closest('th')!;
+    expect(th).toHaveAttribute('aria-sort', 'none');
+    fireEvent.click(sortButton);
+    expect(th).toHaveAttribute('aria-sort', 'ascending');
+  });
+
+  test('pagination reports the real total', () => {
+    renderPage();
+    expect(screen.getByText(/من 2/)).toBeInTheDocument();
+  });
+});

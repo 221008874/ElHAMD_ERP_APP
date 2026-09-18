@@ -1,7 +1,10 @@
+import { useEffect } from 'react';
 import { useAuthStore } from '../../stores/authStore';
 import { useFactoryKpis } from '../../hooks/useAnalytics';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { DashboardSkeleton } from '../../components/feedback/Skeleton';
+import { EmptyState } from '../../components/feedback/EmptyState';
+import { useToast } from '../../components/feedback/toast/Toast';
 import { PageTransition } from '../../components/motion/PageTransition';
 
 interface ModuleLink {
@@ -18,13 +21,35 @@ const MODULE_LINKS: ModuleLink[] = [
   { label: 'الإنتاج', description: 'قوائم المواد وأوامر الإنتاج', to: '/production/dashboard', permission: 'production:read', color: 'bg-linear-to-br from-amber-500 to-orange-500' },
   { label: 'الجودة', description: 'الفحوصات وتقارير عدم المطابقة والإجراءات التصحيحية', to: '/quality/dashboard', permission: 'quality:read', color: 'bg-linear-to-br from-violet-500 to-purple-600' },
   { label: 'الأصول والصيانة', description: 'الأصول وأوامر الصيانة وقطع الغيار', to: '/assets/dashboard', permission: 'assets:read', color: 'bg-linear-to-br from-rose-500 to-red-600' },
-  { label: 'المبيعات', description: 'الطلبات والفواتير', to: '/sales', permission: 'sales:read', color: 'bg-linear-to-br from-cyan-500 to-sky-600' },
+  { label: 'المبيعات', description: 'الطلبات والفواتير', to: '/sales/dashboard', permission: 'sales:read', color: 'bg-linear-to-br from-cyan-500 to-sky-600' },
+  { label: 'المحاسبة', description: 'الدليل والقيود والفواتير والمدفوعات', to: '/accounting', permission: 'accounting:read', color: 'bg-linear-to-br from-indigo-500 to-indigo-600' },
+  { label: 'المستندات', description: 'مستندات الشركة والمرفقات', to: '/documents', permission: 'documents:read', color: 'bg-linear-to-br from-teal-500 to-teal-600' },
+  { label: 'التقارير', description: 'تقارير المخزون والإنتاج والمحاسبة', to: '/reports', permission: 'reports:read', color: 'bg-linear-to-br from-fuchsia-500 to-fuchsia-600' },
+  { label: 'إدارة المستخدمين', description: 'المستخدمون والأدوار وسجل التدقيق', to: '/users', permission: 'users:read', color: 'bg-linear-to-br from-slate-500 to-slate-600' },
+  { label: 'دليل الاستخدام', description: 'شرح خطوة بخطوة لكل شاشات النظام', to: '/user-manual', color: 'bg-linear-to-br from-stone-400 to-stone-500' },
 ];
 
 export default function DashboardPage() {
   const { user, hasPermission } = useAuthStore();
   const navigate = useNavigate();
+  const location = useLocation();
+  const { toast } = useToast();
   const { data: kpis, isLoading } = useFactoryKpis();
+
+  // Explain silent permission redirects: ProtectedRoute sends unauthorized
+  // deep links here with { accessDenied: <path> } instead of dropping them.
+  useEffect(() => {
+    const deniedPath = (location.state as { accessDenied?: string } | null)?.accessDenied;
+    if (deniedPath) {
+      toast({
+        type: 'warning',
+        title: 'لا تملك صلاحية الوصول إلى هذه الصفحة',
+        description: 'تم تحويلك إلى لوحة التحكم. تواصل مع مدير النظام إذا كنت تحتاج هذه الصلاحية.',
+      });
+      navigate(location.pathname, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state]);
 
   const kpiCards = kpis
     ? [
@@ -43,6 +68,8 @@ export default function DashboardPage() {
       ]
     : [];
 
+  const visibleModules = MODULE_LINKS.filter((m) => !m.permission || hasPermission(m.permission as never));
+
   return (
     <PageTransition>
       <div className="space-y-6">
@@ -57,39 +84,60 @@ export default function DashboardPage() {
           <DashboardSkeleton />
         ) : (
           <>
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-              {kpiCards.map((card) => (
-                <div
-                  key={card.label}
-                  className={`rounded-xl border bg-card p-5 shadow-sm transition-all hover:shadow-md hover:-translate-y-0.5 ${card.alert ? 'border-destructive/30 bg-destructive/5' : ''}`}
-                >
-                  <p className="text-sm font-medium text-muted-foreground">{card.label}</p>
-                  <p className={`mt-2 text-3xl font-bold tracking-tight ${card.color}`}>
-                    {card.value}
-                  </p>
-                </div>
-              ))}
-            </div>
+            {kpiCards.length > 0 ? (
+              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+                {kpiCards.map((card) => (
+                  <div
+                    key={card.label}
+                    className={`rounded-xl border bg-card p-5 shadow-sm transition-all hover:shadow-md hover:-translate-y-0.5 ${card.alert ? 'border-destructive/30 bg-destructive/5' : ''}`}
+                  >
+                    <p className="text-sm font-medium text-muted-foreground">{card.label}</p>
+                    <p className={`mt-2 text-3xl font-bold tracking-tight ${card.color}`}>
+                      {card.value}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
+                تعذر تحميل مؤشرات الأداء. تحقق من الاتصال ثم حدّث الصفحة.
+              </p>
+            )}
 
             <div>
               <h2 className="mb-4 text-lg font-semibold">الوحدات</h2>
-              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                {MODULE_LINKS.filter((m) => !m.permission || hasPermission(m.permission as never)).map((mod) => (
-                  <button
-                    key={mod.to}
-                    onClick={() => navigate(mod.to)}
-                    className="group flex items-start gap-4 rounded-xl border bg-card p-5 text-start shadow-sm transition-all hover:border-primary/50 hover:shadow-md hover:-translate-y-0.5"
-                  >
-                    <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg ${mod.color} text-white shadow-md transition-transform group-hover:scale-110`}>
-                      <span className="text-sm font-bold">{mod.label.charAt(0)}</span>
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold group-hover:text-primary transition-colors">{mod.label}</p>
-                      <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">{mod.description}</p>
-                    </div>
-                  </button>
-                ))}
-              </div>
+              {visibleModules.length > 0 ? (
+                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                  {visibleModules.map((mod) => (
+                    <button
+                      key={mod.to}
+                      onClick={() => navigate(mod.to)}
+                      className="group flex items-start gap-4 rounded-xl border bg-card p-5 text-start shadow-sm transition-all hover:border-primary/50 hover:shadow-md hover:-translate-y-0.5"
+                    >
+                      <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg ${mod.color} text-white shadow-md transition-transform group-hover:scale-110`}>
+                        <span className="text-sm font-bold">{mod.label.charAt(0)}</span>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold group-hover:text-primary transition-colors">{mod.label}</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">{mod.description}</p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <EmptyState
+                  title="لا توجد وحدات متاحة لحسابك"
+                  description="حسابك لا يملك أي صلاحية بعد. تواصل مع مدير النظام لمنحك الصلاحيات، أو ابدأ بجولة في دليل الاستخدام لتتعرف على النظام."
+                  action={
+                    <button
+                      onClick={() => navigate('/user-manual')}
+                      className="inline-flex h-9 items-center justify-center rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      فتح دليل الاستخدام
+                    </button>
+                  }
+                />
+              )}
             </div>
           </>
         )}

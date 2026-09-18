@@ -1,14 +1,17 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import { addDays } from 'date-fns';
 import { useSalesQuotations, useSalesOrders, useSalesCustomers, useCreateQuotation, useConvertToOrder } from '../hooks/useSales';
+import { useCreateQueryParam } from '../../../hooks/useCreateQueryParam';
 import { useProductList } from '../../../hooks/useProducts';
 import { useStockLevelList } from '../../inventory/hooks/useInventory';
 import { usePriceLists } from '../hooks/usePriceLists';
 import { useReferenceData, useWarehousesMap } from '../../../hooks/useReferenceData';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
-import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { DataTable } from '../../../components/data-table/DataTable';
+import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
@@ -24,6 +27,8 @@ import type { LineItem } from '../../../types/firebase/common';
 import { computeQuotationTotals } from '../../../services/SalesService';
 
 const EXPIRY_WARN_DAYS = 7;
+
+const quotationColumnHelper = createColumnHelper<Quotation>();
 
 // Display-only validity derived from the stored validUntil (never blocks conversion).
 function validityOf(validUntil: Quotation['validUntil']): { state: 'expired' | 'expiring' | 'valid'; daysLeft: number } {
@@ -81,7 +86,9 @@ export default function QuotationsPage() {
   const fmtCurrency = useFormatCurrency();
   const currencySymbol = useCurrencySymbol();
 
-  const [createOpen, setCreateOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useCreateQueryParam();
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
   const [form, setForm] = useState(emptyForm);
   const [formError, setFormError] = useState<string | null>(null);
   const [convertTarget, setConvertTarget] = useState<Quotation | null>(null);
@@ -317,6 +324,123 @@ export default function QuotationsPage() {
     }
   };
 
+  const columns = [
+    quotationColumnHelper.accessor('quoteNumber', {
+      header: 'رقم العرض',
+      cell: (info) => <span className="font-medium">{info.getValue()}</span>,
+    }),
+    quotationColumnHelper.accessor((q) => customerName(q.customerId), {
+      id: 'customer',
+      header: 'العميل',
+      cell: (info) => info.getValue(),
+    }),
+    quotationColumnHelper.display({
+      id: 'items',
+      header: 'الصنف',
+      cell: (info) => {
+        const lines = info.row.original.items ?? [];
+        const visibleLines = lines.slice(0, 2);
+        const overflow = lines.length - visibleLines.length;
+        return visibleLines.length > 0 ? (
+          <span className="flex flex-col gap-0.5 text-xs">
+            {visibleLines.map((it) => (
+              <span key={it.productId}>
+                <span className="font-medium">{it.productName}</span>
+                <span className="text-muted-foreground"> × {it.quantity} {it.unit}</span>
+              </span>
+            ))}
+            {overflow > 0 && (
+              <span className="text-muted-foreground">+{overflow} أصناف أخرى</span>
+            )}
+          </span>
+        ) : (
+          <span className="text-xs text-muted-foreground">-</span>
+        );
+      },
+    }),
+    quotationColumnHelper.accessor('total', {
+      header: 'الإجمالي',
+      cell: (info) => fmtCurrency(info.getValue()),
+    }),
+    quotationColumnHelper.accessor('status', {
+      header: 'الحالة',
+      cell: (info) => <StatusBadge status={info.getValue()} />,
+    }),
+    quotationColumnHelper.accessor((q) => q.validUntil?.toDate?.().getTime() ?? 0, {
+      id: 'validUntil',
+      header: 'صالح حتى',
+      cell: (info) => {
+        const q = info.row.original;
+        const validity = validityOf(q.validUntil);
+        return (
+          <span className="text-muted-foreground">
+            {q.validUntil?.toDate().toLocaleDateString('ar-EG') ?? '-'}
+            {validity.state === 'expired' && (
+              <span className="ms-2 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-medium text-red-800">منتهية الصلاحية</span>
+            )}
+            {validity.state === 'expiring' && (
+              <span className="ms-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">تنتهي خلال {validity.daysLeft} يوم</span>
+            )}
+          </span>
+        );
+      },
+    }),
+    quotationColumnHelper.display({
+      id: 'salesOrder',
+      header: 'أمر البيع',
+      cell: (info) => {
+        const so = soByQuotationId.get(info.row.original.id);
+        return so ? (
+          <Link to="/sales/orders" className="text-xs text-primary hover:underline">{so.soNumber}</Link>
+        ) : (
+          <span className="text-xs text-muted-foreground">-</span>
+        );
+      },
+    }),
+    quotationColumnHelper.display({
+      id: 'actions',
+      header: 'إجراءات',
+      cell: (info) => {
+        const q = info.row.original;
+        const validity = validityOf(q.validUntil);
+        return q.status === 'draft' && canWrite ? (
+          <span className="inline-flex flex-col items-start gap-1">
+            <button
+              onClick={() => {
+                setConvertTarget(q);
+                setConvertError(null);
+                setConvertWarehouseId('');
+                setConvertCostCenterId('');
+              }}
+              className="text-xs text-blue-600 hover:underline"
+            >
+              تحويل لأمر
+            </button>
+            {validity.state === 'expired' && (
+              <span className="text-[10px] text-red-600">تنبيه: العرض منتهي الصلاحية</span>
+            )}
+            {validity.state === 'expiring' && (
+              <span className="text-[10px] text-amber-700">تنبيه: ينتهي خلال {validity.daysLeft} يوم</span>
+            )}
+          </span>
+        ) : (
+          <span className="text-xs text-muted-foreground">-</span>
+        );
+      },
+    }),
+  ];
+
+  const table = useReactTable({
+    data: filteredQuotations,
+    columns,
+    state: { sorting, pagination },
+    onSortingChange: setSorting,
+    onPaginationChange: setPagination,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+  });
+
   return (
     <EntityPageLayout
       title="عروض الأسعار"
@@ -341,103 +465,21 @@ export default function QuotationsPage() {
         onSearchChange={handleSearch}
         searchPlaceholder="بحث في عروض الأسعار..."
       />
-      {isLoading ? (
-        <LoadingState />
-      ) : filteredQuotations.length > 0 ? (
-        <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b bg-muted/50">
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم العرض</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">العميل</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">الصنف</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">الإجمالي</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">صالح حتى</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">أمر البيع</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">إجراءات</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredQuotations.map((q) => {
-                const lines = q.items ?? [];
-                const visibleLines = lines.slice(0, 2);
-                const overflow = lines.length - visibleLines.length;
-                const validity = validityOf(q.validUntil);
-                const so = soByQuotationId.get(q.id);
-                return (
-                <tr key={q.id} className="border-b hover:bg-muted/30">
-                  <td className="px-4 py-2 font-medium">{q.quoteNumber}</td>
-                  <td className="px-4 py-2">{customerName(q.customerId)}</td>
-                  <td className="px-4 py-2 text-xs">
-                    {visibleLines.length > 0 ? (
-                      <span className="flex flex-col gap-0.5">
-                        {visibleLines.map((it) => (
-                          <span key={it.productId}>
-                            <span className="font-medium">{it.productName}</span>
-                            <span className="text-muted-foreground"> × {it.quantity} {it.unit}</span>
-                          </span>
-                        ))}
-                        {overflow > 0 && (
-                          <span className="text-muted-foreground">+{overflow} أصناف أخرى</span>
-                        )}
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground">-</span>
-                    )}
-                  </td>
-                   <td className="px-4 py-2">{fmtCurrency(q.total)}</td>
-                  <td className="px-4 py-2"><StatusBadge status={q.status} /></td>
-                  <td className="px-4 py-2 text-muted-foreground">
-                    {q.validUntil?.toDate().toLocaleDateString('ar-EG') ?? '-'}
-                    {validity.state === 'expired' && (
-                      <span className="ms-2 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-medium text-red-800">منتهية الصلاحية</span>
-                    )}
-                    {validity.state === 'expiring' && (
-                      <span className="ms-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">تنتهي خلال {validity.daysLeft} يوم</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2">
-                    {so ? (
-                      <Link to="/sales/orders" className="text-xs text-primary hover:underline">{so.soNumber}</Link>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">-</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2">
-                    {q.status === 'draft' && canWrite ? (
-                      <span className="inline-flex flex-col items-start gap-1">
-                        <button
-                          onClick={() => {
-                            setConvertTarget(q);
-                            setConvertError(null);
-                            setConvertWarehouseId('');
-                            setConvertCostCenterId('');
-                          }}
-                          className="text-xs text-blue-600 hover:underline"
-                        >
-                          تحويل لأمر
-                        </button>
-                        {validity.state === 'expired' && (
-                          <span className="text-[10px] text-red-600">تنبيه: العرض منتهي الصلاحية</span>
-                        )}
-                        {validity.state === 'expiring' && (
-                          <span className="text-[10px] text-amber-700">تنبيه: ينتهي خلال {validity.daysLeft} يوم</span>
-                        )}
-                      </span>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">-</span>
-                    )}
-                  </td>
-                </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="text-sm text-muted-foreground">{search ? 'لا توجد نتائج مطابقة للبحث.' : 'لا توجد عروض أسعار بعد.'}</p>
-      )}
+      <DataTable
+        table={table}
+        isLoading={isLoading}
+        ariaLabel="جدول عروض الأسعار"
+        emptyMessage={search ? 'لا توجد نتائج مطابقة للبحث.' : 'لا توجد عروض أسعار بعد.'}
+        enableColumnResizing
+      />
+      <PaginationControls
+        pageIndex={table.getState().pagination.pageIndex}
+        pageCount={table.getPageCount()}
+        totalItems={filteredQuotations.length}
+        pageSize={table.getState().pagination.pageSize}
+        onPageChange={(index) => table.setPageIndex(index)}
+        onPageSizeChange={(size) => table.setPageSize(size)}
+      />
 
       <FormDialog
         open={createOpen}

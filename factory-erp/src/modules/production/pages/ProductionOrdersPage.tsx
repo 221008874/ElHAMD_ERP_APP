@@ -12,6 +12,7 @@ import { useProductList } from '../../../hooks/useProducts';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
 import { useCostCenterList } from '../../../hooks/useCostCenters';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
+import { useCreateQueryParam } from '../../../hooks/useCreateQueryParam';
 import { productOption, bomOption, warehouseOption } from '../../../lib/selectLabels';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { DataTable } from '../../../components/data-table/DataTable';
@@ -40,7 +41,7 @@ export default function ProductionOrdersPage() {
   const [pageSize, setPageSize] = useState(20);
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
   const [sorting, setSorting] = useState<SortingState>([]);
-  const [formOpen, setFormOpen] = useState(false);
+  const [formOpen, setFormOpen] = useCreateQueryParam();
   const [approveId, setApproveId] = useState<string | null>(null);
   const [startId, setStartId] = useState<string | null>(null);
   const [completeId, setCompleteId] = useState<string | null>(null);

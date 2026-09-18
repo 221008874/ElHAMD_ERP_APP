@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -20,6 +21,8 @@ import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { DataTable } from '../../../components/data-table/DataTable';
+import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
 import { TextField } from '../../../components/forms/TextField';
@@ -28,6 +31,8 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { registerNumber, toInputDate } from '../../../lib/formNumber';
 import { customerOption, productOption, deliveryOption } from '../../../lib/selectLabels';
 import type { CustomerInvoiceStatus, CustomerInvoiceLine, CustomerInvoice } from '../../../types/firebase/customer_invoices';
+
+const customerInvoiceColumnHelper = createColumnHelper<CustomerInvoice>();
 
 /**
  * Row-level post button with WI-2 pre-checks. Server-side customer posting
@@ -129,6 +134,8 @@ export default function CustomerInvoicesPage() {
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
 
   const { data: invoices, isLoading, error, refetch } = useCustomerInvoices({
     search: search || undefined,
@@ -281,40 +288,93 @@ export default function CustomerInvoicesPage() {
     }
   };
 
-  const rows = useMemo(() => {
-    if (!invoices) return [];
-    return invoices.map((inv) => (
-      <div key={inv.id} className="flex items-center gap-2 border-b px-3 py-2 text-sm hover:bg-muted/40">
-        <span className="w-24 shrink-0 font-mono text-xs text-muted-foreground">{inv.invoiceNumber}</span>
-        <span className="min-w-0 flex-1 truncate">{inv.customerName}</span>
-        <span className="w-24 shrink-0 text-right font-mono">{inv.total.toLocaleString()} {inv.currency}</span>
-        <span className="w-24 shrink-0 text-right font-mono">{inv.balance.toLocaleString()}</span>
-        <span className="w-24 shrink-0">{formatDate(inv.invoiceDate)}</span>
-        <span className="w-24 shrink-0">{formatDate(inv.dueDate)}</span>
-        <span className="w-28 shrink-0 text-xs text-muted-foreground" title={`التوصيلة: ${inv.deliveryNumber ?? '-'} — أمر البيع: ${inv.salesOrderNumber ?? '-'}`}>
-          <span className="block truncate">توصيلة: {inv.deliveryNumber ?? '-'}</span>
-          <span className="block truncate">بيع: {inv.salesOrderNumber ?? '-'}</span>
-        </span>
-        <StatusBadge status={inv.status} />
-        <div className="flex shrink-0 justify-end gap-1">
-          <button onClick={() => setDetailsId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
-          {inv.status === 'draft' && (
-            <>
-              {canWrite && (
-                <>
-                  <button onClick={() => openEdit(inv)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">تعديل</button>
-                  <button onClick={() => setCancelId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">إلغاء</button>
-                </>
-              )}
-              {canPost && (
-                <PostCustomerInvoiceButton inv={inv} />
-              )}
-            </>
-          )}
-        </div>
-      </div>
-    ));
-  }, [invoices, canWrite, canPost, openEdit]);
+  const columns = [
+    customerInvoiceColumnHelper.accessor('invoiceNumber', {
+      header: 'رقم الفاتورة',
+      cell: (info) => <span className="font-mono text-xs text-muted-foreground">{info.getValue()}</span>,
+    }),
+    customerInvoiceColumnHelper.accessor('customerName', {
+      header: 'العميل',
+      cell: (info) => <span className="min-w-0 truncate">{info.getValue()}</span>,
+    }),
+    customerInvoiceColumnHelper.accessor('total', {
+      header: 'المبلغ',
+      cell: (info) => {
+        const inv = info.row.original;
+        return <span className="font-mono">{info.getValue().toLocaleString()} {inv.currency}</span>;
+      },
+    }),
+    customerInvoiceColumnHelper.accessor('balance', {
+      header: 'المتبقي',
+      cell: (info) => {
+        const inv = info.row.original;
+        return <span className="font-mono" title={`المدفوع ${inv.paidAmount.toLocaleString()}`}>{info.getValue().toLocaleString()} {inv.currency}</span>;
+      },
+    }),
+    customerInvoiceColumnHelper.accessor((inv) => inv.invoiceDate?.toDate().getTime() ?? 0, {
+      id: 'invoiceDate',
+      header: 'التاريخ',
+      cell: (info) => formatDate(info.row.original.invoiceDate),
+    }),
+    customerInvoiceColumnHelper.accessor((inv) => inv.dueDate?.toDate().getTime() ?? 0, {
+      id: 'dueDate',
+      header: 'الاستحقاق',
+      cell: (info) => formatDate(info.row.original.dueDate),
+    }),
+    customerInvoiceColumnHelper.display({
+      id: 'delivery',
+      header: 'التوصيلة / أمر البيع',
+      cell: (info) => {
+        const inv = info.row.original;
+        return (
+          <span className="text-xs text-muted-foreground" title={`التوصيلة: ${inv.deliveryNumber ?? '-'} — أمر البيع: ${inv.salesOrderNumber ?? '-'}`}>
+            <span className="block truncate">توصيلة: {inv.deliveryNumber ?? '-'}</span>
+            <span className="block truncate">بيع: {inv.salesOrderNumber ?? '-'}</span>
+          </span>
+        );
+      },
+    }),
+    customerInvoiceColumnHelper.accessor('status', {
+      header: 'الحالة',
+      cell: (info) => <StatusBadge status={info.getValue()} />,
+    }),
+    customerInvoiceColumnHelper.display({
+      id: 'actions',
+      header: 'الإجراءات',
+      cell: (info) => {
+        const inv = info.row.original;
+        return (
+          <div className="flex shrink-0 justify-end gap-1">
+            <button onClick={() => setDetailsId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
+            {inv.status === 'draft' && (
+              <>
+                {canWrite && (
+                  <>
+                    <button onClick={() => openEdit(inv)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">تعديل</button>
+                    <button onClick={() => setCancelId(inv.id)} disabled={cancelMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">إلغاء</button>
+                  </>
+                )}
+                {canPost && (
+                  <PostCustomerInvoiceButton inv={inv} />
+                )}
+              </>
+            )}
+          </div>
+        );
+      },
+    }),
+  ];
+
+  const table = useReactTable({
+    data: invoices ?? [],
+    columns,
+    state: { sorting, pagination },
+    onSortingChange: setSorting,
+    onPaginationChange: setPagination,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+  });
 
   const detailsInv = detailsId ? invoices?.find(i => i.id === detailsId) : undefined;
   const cancelInv = cancelId ? invoices?.find(i => i.id === cancelId) : undefined;
@@ -369,36 +429,23 @@ export default function CustomerInvoicesPage() {
         </select>
       </div>
 
-      <div className="overflow-hidden rounded-lg border bg-card">
-        {isLoading ? (
-          <div className="flex items-center justify-center py-16"><div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" /></div>
-        ) : error ? (
-          <div className="flex items-center justify-between gap-3 px-4 py-8">
-            <p className="text-sm text-destructive">{error instanceof Error ? error.message : 'فشل تحميل الفواتير'}</p>
-            <button onClick={() => refetch()} className="inline-flex h-8 items-center justify-center rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-accent">إعادة المحاولة</button>
-          </div>
-        ) : rows.length === 0 ? (
-          <div className="px-6 py-12 text-center">
-            <p className="text-lg font-semibold">لا توجد فواتير عملاء</p>
-            <p className="mt-1 text-sm text-muted-foreground">ابدأ بإنشاء فاتورة جديدة.</p>
-          </div>
-        ) : (
-          <div className="max-h-[70vh] overflow-y-auto">
-            <div className="grid grid-cols-[auto_1fr_auto_auto_auto_auto_auto_auto_auto] gap-2 px-3 py-2 text-xs font-medium text-muted-foreground border-b bg-muted/50">
-              <span className="w-24">رقم الفاتورة</span>
-              <span>العميل</span>
-              <span className="w-24 text-right">المبلغ</span>
-              <span className="w-24 text-right">المتبقي</span>
-              <span className="w-24">التاريخ</span>
-              <span className="w-24">الاستحقاق</span>
-              <span className="w-28">التوصيلة / أمر البيع</span>
-              <span className="w-20">الحالة</span>
-              <span className="w-40">الإجراءات</span>
-            </div>
-            {rows}
-          </div>
-        )}
-      </div>
+      <DataTable
+        table={table}
+        isLoading={isLoading}
+        error={error instanceof Error ? error : null}
+        onRefresh={() => refetch()}
+        ariaLabel="جدول فواتير العملاء"
+        emptyMessage="لا توجد فواتير عملاء"
+        enableColumnResizing
+      />
+      <PaginationControls
+        pageIndex={table.getState().pagination.pageIndex}
+        pageCount={table.getPageCount()}
+        totalItems={(invoices ?? []).length}
+        pageSize={table.getState().pagination.pageSize}
+        onPageChange={(index) => table.setPageIndex(index)}
+        onPageSizeChange={(size) => table.setPageSize(size)}
+      />
 
       <FormDialog open={formOpen} onOpenChange={open => { setFormOpen(open); if (!open) { setEditingId(null); setFormError(null); } }} title={editingId ? 'تعديل فاتورة' : 'إضافة فاتورة عملاء'} onSave={handleSave} isLoading={mutationLoading} error={formError} size="lg">
         <div className="grid gap-4 sm:grid-cols-2">

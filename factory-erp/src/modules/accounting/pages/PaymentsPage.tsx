@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuthStore } from '../../../stores/authStore';
@@ -23,6 +24,8 @@ import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { DataTable } from '../../../components/data-table/DataTable';
+import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
 import { TextField } from '../../../components/forms/TextField';
@@ -32,6 +35,8 @@ import { registerNumber, toInputDate } from '../../../lib/formNumber';
 import { useAccountingSettings } from '../hooks/useAccounts';
 import { supplierOption, customerOption, accountOption, invoiceAllocationOption } from '../../../lib/selectLabels';
 import type { Payment, PaymentStatus, PaymentDirection, PaymentMethod } from '../../../types/firebase';
+
+const paymentColumnHelper = createColumnHelper<Payment>();
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { usePostingGate } from '../../../hooks/usePostingGate';
 
@@ -95,6 +100,8 @@ export default function PaymentsPage() {
   const [search, setSearch] = useState('');
   const [directionFilter, setDirectionFilter] = useState<PaymentDirection | ''>('payable');
   const [statusFilter, setStatusFilter] = useState<PaymentStatus | ''>('');
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -309,47 +316,101 @@ export default function PaymentsPage() {
     }
   };
 
-  const rows = useMemo(() => {
+  const filteredPayments = useMemo(() => {
     if (!payments) return [];
     let filtered = payments;
     if (statusFilter) filtered = filtered.filter(p => p.status === statusFilter);
-    return filtered.map(p => (
-      <div key={p.id} className="flex items-center gap-2 border-b px-3 py-2 text-sm hover:bg-muted/40">
-        <span className="w-20 shrink-0 font-mono text-xs text-muted-foreground">{p.paymentNumber}</span>
-        <span className="min-w-0 flex-1 truncate">{p.counterpartyName} {p.unallocatedAmount > 0.005 && <span className="ms-1 rounded bg-amber-100 px-1 py-0.5 text-[10px] text-amber-800">مقدم {p.unallocatedAmount.toLocaleString()}</span>}</span>
-        <span className="w-24 shrink-0">{p.direction === 'payable' ? 'دفع' : 'قبض'}</span>
-        <span className="w-24 shrink-0">{paymentMethods.find(m => m.value === p.method)?.label ?? p.method}</span>
-        <span className="w-24 shrink-0 text-right font-mono">{p.amount.toLocaleString()} {p.currency}</span>
-        <span className="w-28 shrink-0">{p.paymentDate.toDate().toLocaleDateString('ar-EG')}</span>
-        <StatusBadge status={p.status} />
-        <div className="flex shrink-0 flex-wrap justify-end gap-1">
-          <button onClick={() => setDetailsId(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
-          {canManage && p.status === 'draft' && (
-            <>
-              <button onClick={() => openEdit(p)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">تعديل</button>
-              {canPost && (
-                <PostPaymentButton payment={p} />
-              )}
-              <button onClick={() => handleCancel(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">حذف</button>
-            </>
-          )}
-          {canPost && p.status === 'posted' && (
-            <>
-              <button onClick={() => handleReverse(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-orange-600 hover:bg-orange-50">عكس</button>
-              <button onClick={() => handleMarkCleared(p.id)} disabled={markClearedMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-emerald-700 hover:bg-emerald-50">تسوية</button>
+    return filtered;
+  }, [payments, statusFilter]);
+
+  const columns = [
+    paymentColumnHelper.accessor('paymentNumber', {
+      header: 'رقم الدفعة',
+      cell: (info) => <span className="font-mono text-xs text-muted-foreground">{info.getValue()}</span>,
+    }),
+    paymentColumnHelper.accessor('counterpartyName', {
+      header: 'الطرف المقابل',
+      cell: (info) => {
+        const p = info.row.original;
+        return (
+          <span className="min-w-0 truncate">
+            {info.getValue()} {p.unallocatedAmount > 0.005 && <span className="ms-1 rounded bg-amber-100 px-1 py-0.5 text-[10px] text-amber-800">مقدم {p.unallocatedAmount.toLocaleString()}</span>}
+          </span>
+        );
+      },
+    }),
+    paymentColumnHelper.display({
+      id: 'direction',
+      header: 'النوع',
+      cell: (info) => <span>{info.row.original.direction === 'payable' ? 'دفع' : 'قبض'}</span>,
+    }),
+    paymentColumnHelper.accessor((p) => paymentMethods.find(m => m.value === p.method)?.label ?? p.method, {
+      id: 'method',
+      header: 'الطريقة',
+      cell: (info) => info.getValue(),
+    }),
+    paymentColumnHelper.accessor('amount', {
+      header: 'المبلغ',
+      cell: (info) => {
+        const p = info.row.original;
+        return <span className="font-mono">{info.getValue().toLocaleString()} {p.currency}</span>;
+      },
+    }),
+    paymentColumnHelper.accessor((p) => p.paymentDate.toDate().getTime(), {
+      id: 'paymentDate',
+      header: 'التاريخ',
+      cell: (info) => info.row.original.paymentDate.toDate().toLocaleDateString('ar-EG'),
+    }),
+    paymentColumnHelper.accessor('status', {
+      header: 'الحالة',
+      cell: (info) => <StatusBadge status={info.getValue()} />,
+    }),
+    paymentColumnHelper.display({
+      id: 'actions',
+      header: 'الإجراءات',
+      cell: (info) => {
+        const p = info.row.original;
+        return (
+          <div className="flex shrink-0 flex-wrap justify-end gap-1">
+            <button onClick={() => setDetailsId(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
+            {canManage && p.status === 'draft' && (
+              <>
+                <button onClick={() => openEdit(p)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">تعديل</button>
+                {canPost && (
+                  <PostPaymentButton payment={p} />
+                )}
+                <button onClick={() => handleCancel(p.id)} disabled={cancelMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">حذف</button>
+              </>
+            )}
+            {canPost && p.status === 'posted' && (
+              <>
+                <button onClick={() => handleReverse(p.id)} disabled={reverseMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-orange-600 hover:bg-orange-50">عكس</button>
+                <button onClick={() => handleMarkCleared(p.id)} disabled={markClearedMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-emerald-700 hover:bg-emerald-50">تسوية</button>
+                <button onClick={() => setBouncedId(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-red-600 hover:bg-red-50">مرتجع</button>
+              </>
+            )}
+            {canPost && p.status === 'posted' && p.unallocatedAmount > 0.005 && (
+              <button onClick={() => { setAdvancePaymentId(p.id); setAdvanceInvoiceId(''); setAdvanceAmount(Math.min(p.unallocatedAmount, 1000)); }} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-sky-700 hover:bg-sky-50">تطبيق مقدم</button>
+            )}
+            {canPost && p.status === 'cleared' && (
               <button onClick={() => setBouncedId(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-red-600 hover:bg-red-50">مرتجع</button>
-            </>
-          )}
-          {canPost && p.status === 'posted' && p.unallocatedAmount > 0.005 && (
-            <button onClick={() => { setAdvancePaymentId(p.id); setAdvanceInvoiceId(''); setAdvanceAmount(Math.min(p.unallocatedAmount, 1000)); }} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-sky-700 hover:bg-sky-50">تطبيق مقدم</button>
-          )}
-          {canPost && p.status === 'cleared' && (
-            <button onClick={() => setBouncedId(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-red-600 hover:bg-red-50">مرتجع</button>
-          )}
-        </div>
-      </div>
-    ));
-  }, [payments, statusFilter, canManage, canPost, openEdit, handleCancel, handleReverse, postMutation.isPending, markClearedMutation.isPending]);
+            )}
+          </div>
+        );
+      },
+    }),
+  ];
+
+  const table = useReactTable({
+    data: filteredPayments,
+    columns,
+    state: { sorting, pagination },
+    onSortingChange: setSorting,
+    onPaginationChange: setPagination,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+  });
 
   const detailsPayment = detailsId ? payments?.find(p => p.id === detailsId) : undefined;
   const reversePayment = reverseId ? payments?.find(p => p.id === reverseId) : undefined;
@@ -441,35 +502,23 @@ export default function PaymentsPage() {
         </select>
       </div>
 
-      <div className="overflow-hidden rounded-lg border bg-card">
-        {isLoading ? (
-          <div className="flex items-center justify-center py-16"><div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" /></div>
-        ) : error ? (
-          <div className="flex items-center justify-between gap-3 px-4 py-8">
-            <p className="text-sm text-destructive">{error instanceof Error ? error.message : 'فشل تحميل المدفوعات'}</p>
-            <button onClick={() => refetch()} className="inline-flex h-8 items-center justify-center rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-accent">إعادة المحاولة</button>
-          </div>
-        ) : rows.length === 0 ? (
-          <div className="px-6 py-12 text-center">
-            <p className="text-lg font-semibold">لا توجد مدفوعات</p>
-            <p className="mt-1 text-sm text-muted-foreground">ابدأ بإضافة دفعة جديدة — يمكن ترك التوزيع فارغاً لإنشاء دفعة مقدمة.</p>
-          </div>
-        ) : (
-          <div className="max-h-[70vh] overflow-y-auto">
-            <div className="grid grid-cols-[auto_1fr_auto_auto_auto_auto_auto_auto_auto] gap-2 px-3 py-2 text-xs font-medium text-muted-foreground border-b bg-muted/50">
-              <span className="w-20">رقم الدفعة</span>
-              <span>الطرف المقابل</span>
-              <span className="w-24">النوع</span>
-              <span className="w-24">الطريقة</span>
-              <span className="w-24 text-right">المبلغ</span>
-              <span className="w-28">التاريخ</span>
-              <span className="w-20">الحالة</span>
-              <span className="w-64">الإجراءات</span>
-            </div>
-            {rows}
-          </div>
-        )}
-      </div>
+      <DataTable
+        table={table}
+        isLoading={isLoading}
+        error={error instanceof Error ? error : null}
+        onRefresh={() => refetch()}
+        ariaLabel="جدول المدفوعات"
+        emptyMessage="لا توجد مدفوعات"
+        enableColumnResizing
+      />
+      <PaginationControls
+        pageIndex={table.getState().pagination.pageIndex}
+        pageCount={table.getPageCount()}
+        totalItems={filteredPayments.length}
+        pageSize={table.getState().pagination.pageSize}
+        onPageChange={(index) => table.setPageIndex(index)}
+        onPageSizeChange={(size) => table.setPageSize(size)}
+      />
 
       <FormDialog open={formOpen} onOpenChange={open => { setFormOpen(open); if (!open) { setEditingId(null); setFormError(null); } }} title={editingId ? 'تعديل دفعة' : 'إضافة دفعة'} description="أدخل بيانات الدفعة ووزعها على الفواتير المستحقة — اترك التوزيع فارغاً لإنشاء دفعة مقدمة" onSave={handleSave} isLoading={mutationLoading} error={formError} size="lg">
         <div className="grid gap-4 sm:grid-cols-2">

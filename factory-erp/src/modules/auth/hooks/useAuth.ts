@@ -1,9 +1,10 @@
 import { useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
 
 export function useAuth() {
   const navigate = useNavigate();
+  const location = useLocation();
   const {
     user,
     role,
@@ -20,8 +21,11 @@ export function useAuth() {
 
   const handleLogin = useCallback(async (email: string, password: string) => {
     await login(email, password);
-    navigate('/dashboard');
-  }, [login, navigate]);
+    // Return to the page the user originally requested (saved by
+    // ProtectedRoute), falling back to the dashboard for direct logins.
+    const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname;
+    navigate(from && from.startsWith('/') ? from : '/dashboard', { replace: true });
+  }, [login, navigate, location.state]);
 
   const handleLogout = useCallback(async () => {
     await logout();

@@ -1,6 +1,7 @@
 'use client';
 
-import { type ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { DataTable } from '../data-table/DataTable';
 import { TableToolbar } from '../data-table/TableToolbar';
 import { PaginationControls } from '../data-table/PaginationControls';
@@ -65,6 +66,7 @@ interface PageTemplateProps<TData> {
   onPageSizeChange?: (size: number) => void;
   totalItems?: number;
   extra?: ReactNode;
+  enableColumnResizing?: boolean;
 }
 
 export function PageTemplate<TData>({
@@ -109,7 +111,39 @@ export function PageTemplate<TData>({
   onPageSizeChange,
   totalItems = -1,
   extra,
+  enableColumnResizing = false,
 }: PageTemplateProps<TData>) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const createRequested = searchParams.get('create') === '1';
+
+  const clearCreateParam = () => {
+    setSearchParams(
+      (prev) => {
+        if (!prev.has('create')) return prev;
+        const cleaned = new URLSearchParams(prev);
+        cleaned.delete('create');
+        return cleaned;
+      },
+      { replace: true },
+    );
+  };
+
+  const handleCreateOpenChange = (open: boolean) => {
+    if (!open) clearCreateParam();
+    onOpenChange(open);
+  };
+
+  // Deep link (quick-create FAB, dashboard): ?create=1 opens the same create
+  // dialog as the page's own create button, then the param is consumed.
+  useEffect(() => {
+    if (createRequested && canCreate && !createOpen) {
+      onCreateOpen?.();
+      onOpenChange(true);
+      clearCreateParam();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [createRequested, canCreate]);
+
   return (
     <EntityPageLayout
       title={title}
@@ -119,7 +153,7 @@ export function PageTemplate<TData>({
           {actions}
           {canCreate && (
             <button
-              onClick={() => { onCreateOpen?.(); onOpenChange(true); }}
+              onClick={() => { onCreateOpen?.(); handleCreateOpenChange(true); }}
               className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {createLabel}
@@ -152,6 +186,7 @@ export function PageTemplate<TData>({
         error={error instanceof Error ? error : null}
         onRefresh={onRefresh}
         emptyMessage={emptyMessage}
+        enableColumnResizing={enableColumnResizing}
       />
       <PaginationControls
         pageIndex={pageIndex}
@@ -164,7 +199,7 @@ export function PageTemplate<TData>({
 
       <FormDialog
         open={createOpen}
-        onOpenChange={onOpenChange}
+        onOpenChange={handleCreateOpenChange}
         title={dialogTitle}
         onSave={onSave}
         isLoading={createLoading}

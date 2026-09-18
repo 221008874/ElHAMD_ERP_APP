@@ -46,14 +46,15 @@ export class MaterialCostingService {
    *
    * Returns a MaterialCostResult with per-component breakdown and total.
    */
-  async computeMaterialCost(productionOrderId: string): Promise<MaterialCostResult> {
+  async computeMaterialCost(productionOrderId: string, overrideProducedQuantity?: number): Promise<MaterialCostResult> {
     const order = await this.productionOrders.getById(productionOrderId);
     if (!order) throw new Error('Production order not found');
 
     const bom = await this.boms.getById(order.bomId);
     if (!bom) throw new Error('BOM not found');
 
-    if (!order.producedQuantity || order.producedQuantity <= 0) {
+    const producedQuantity = overrideProducedQuantity ?? order.producedQuantity;
+    if (!producedQuantity || producedQuantity <= 0) {
       throw new Error('Production order has no produced quantity');
     }
 
@@ -62,8 +63,6 @@ export class MaterialCostingService {
     const products = await Promise.all(productIds.map((id) => this.products.getById(id)));
     const productMap = new Map<string, Product>();
     products.forEach((p) => { if (p) productMap.set(p.id, p); });
-
-    const producedQuantity = order.producedQuantity;
 
     const items: MaterialCostItem[] = bom.items.map((item) => {
       const wasteMultiplier = 1 + ((item.wastePercentage ?? 0) / 100);

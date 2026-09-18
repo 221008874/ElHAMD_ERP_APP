@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useReactTable, getCoreRowModel, type ColumnDef } from '@tanstack/react-table';
+import { useReactTable, getCoreRowModel, getSortedRowModel, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { useWorkCenterList, useCreateWorkCenter } from '../hooks/useProduction';
 import { DataTable } from '../../../components/data-table/DataTable';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
@@ -31,6 +31,7 @@ export default function WorkCentersPage() {
   // display name is prefill-only (lands on the list, does not isolate the row).
   const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
   const [page, setPage] = useState(0);
+  const [sorting, setSorting] = useState<SortingState>([]);
   const [, setPageCursors] = useState<Record<number, unknown>>({});
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState({
@@ -110,7 +111,10 @@ export default function WorkCentersPage() {
   const table = useReactTable({
     data: listData?.data ?? [],
     columns,
+    state: { sorting },
+    onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
     pageCount: listData?.hasMore ? -1 : 1,
     manualPagination: true,
   });

@@ -1,9 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import { useNcrList, useCreateNcr, useInvestigateNcr, useDispositionNcr, useCloseNcr } from '../hooks/useQuality';
+import { useCreateQueryParam } from '../../../hooks/useCreateQueryParam';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
-import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { DataTable } from '../../../components/data-table/DataTable';
+import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { TextField } from '../../../components/forms/TextField';
@@ -22,6 +25,8 @@ import { buildNcrReceiptOption } from '../lib/ncrReceiptOptions';
 import { useSalesReturnsForNcr } from '../../sales/hooks/useSales';
 import type { Ncr, NcrSeverity, NcrSource } from '../../../types/firebase';
 import { useToast } from '../../../components/feedback/toast/Toast';
+
+const ncrColumnHelper = createColumnHelper<Ncr>();
 
 function NcrReturnsCell({ ncrId }: { ncrId: string }) {
   const { data: purchaseReturns, isLoading: loadingPr } = usePurchaseReturnsForNcr(ncrId);
@@ -97,7 +102,9 @@ export default function NcrsPage() {
   // Deep-link reader for the production-order detail page (additive read-only):
   // ?productionOrderId= filters the list to NCRs raised against that order.
   const [orderFilter, setOrderFilter] = useState(() => searchParams.get('productionOrderId') ?? '');
-  const [formOpen, setFormOpen] = useState(false);
+  const [formOpen, setFormOpen] = useCreateQueryParam();
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
   const [investigateTarget, setInvestigateTarget] = useState<Ncr | null>(null);
   const [dispositionTarget, setDispositionTarget] = useState<Ncr | null>(null);
   const [form, setForm] = useState({
@@ -327,6 +334,220 @@ export default function NcrsPage() {
     }
   };
 
+  const columns = [
+    ncrColumnHelper.accessor('ncrNumber', {
+      header: 'رقم التقرير',
+      cell: (info) => <span className="font-medium">{info.getValue()}</span>,
+    }),
+    ncrColumnHelper.accessor('title', {
+      header: 'العنوان',
+      cell: (info) => <span className="block max-w-[200px] truncate" title={info.getValue()}>{info.getValue()}</span>,
+    }),
+    ncrColumnHelper.accessor('severity', {
+      header: 'الخطورة',
+      cell: (info) => <StatusBadge status={info.getValue()} />,
+    }),
+    ncrColumnHelper.accessor('source', {
+      header: 'المصدر',
+      cell: (info) => <StatusBadge status={info.getValue()} />,
+    }),
+    ncrColumnHelper.display({
+      id: 'product',
+      header: 'المنتج',
+      cell: (info) => {
+        const ncr = info.row.original;
+        return ncr.productId ? (
+          <Link to={`/inventory/stock-levels?productId=${ncr.productId}`} className="text-primary hover:underline">{ncr.productName}</Link>
+        ) : (
+          ncr.productName || '-'
+        );
+      },
+    }),
+    ncrColumnHelper.display({
+      id: 'affectedQuantity',
+      header: 'الكمية المتأثرة',
+      cell: (info) => {
+        const ncr = info.row.original;
+        return <span>{ncr.affectedQuantity}{ncr.unit ? ` ${ncr.unit}` : ''}</span>;
+      },
+    }),
+    ncrColumnHelper.display({
+      id: 'lotSerial',
+      header: 'الدفعة / التسلسلي',
+      cell: (info) => {
+        const ncr = info.row.original;
+        return ncr.lotNumber || ncr.serialNumber ? (
+          <span className="text-xs">
+            {ncr.lotNumber && <span className="block">دفعة: {ncr.lotNumber}</span>}
+            {ncr.serialNumber && <span className="block">تسلسلي: {ncr.serialNumber}</span>}
+          </span>
+        ) : (
+          <span className="text-xs text-muted-foreground">-</span>
+        );
+      },
+    }),
+    ncrColumnHelper.display({
+      id: 'productionOrder',
+      header: 'أمر الإنتاج',
+      cell: (info) => {
+        const ncr = info.row.original;
+        return ncr.productionOrderId ? (
+          <Link to={`/production/orders/${ncr.productionOrderId}`} className="text-primary hover:underline text-xs">{orderNumberById.get(ncr.productionOrderId) ?? 'عرض'}</Link>
+        ) : (
+          <span className="text-muted-foreground text-xs">-</span>
+        );
+      },
+    }),
+    ncrColumnHelper.display({
+      id: 'goodsReceipt',
+      header: 'الاستلام',
+      cell: (info) => {
+        const ncr = info.row.original;
+        return ncr.goodsReceiptId ? (
+          <Link to="/procurement/goods-receipts" className="text-primary hover:underline text-xs">{grNumberById.get(ncr.goodsReceiptId) ?? 'عرض'}</Link>
+        ) : (
+          <span className="text-muted-foreground text-xs">-</span>
+        );
+      },
+    }),
+    ncrColumnHelper.display({
+      id: 'age',
+      header: 'العمر',
+      cell: (info) => {
+        const ncr = info.row.original;
+        return (ncr.status === 'closed' || ncr.status === 'cancelled') ? (
+          <span className="text-xs text-muted-foreground">–</span>
+        ) : (
+          <span className="text-xs">{`${daysOpen(ncr)} يوم`}</span>
+        );
+      },
+    }),
+    ncrColumnHelper.display({
+      id: 'customer',
+      header: 'العميل',
+      cell: (info) => {
+        const ncr = info.row.original;
+        return ncr.customerId ? (
+          <Link to="/master-data/customers" className="text-primary hover:underline text-xs">{ncr.customerName}</Link>
+        ) : (
+          <span className="text-muted-foreground text-xs">-</span>
+        );
+      },
+    }),
+    ncrColumnHelper.display({
+      id: 'reporter',
+      header: 'المبلِّغ',
+      cell: (info) => {
+        const ncr = info.row.original;
+        return <span>{reporterNameById.get(ncr.reportedBy) ?? ncr.reportedByName}</span>;
+      },
+    }),
+    ncrColumnHelper.accessor((ncr) => ncr.assignee ?? '', {
+      id: 'assignee',
+      header: 'المسؤول',
+      cell: (info) => {
+        const assignee = info.row.original.assignee;
+        return assignee || <span className="text-muted-foreground text-xs">-</span>;
+      },
+    }),
+    ncrColumnHelper.accessor((ncr) => ncr.targetDate?.seconds ?? 0, {
+      id: 'targetDate',
+      header: 'تاريخ الاستحقاق',
+      cell: (info) => {
+        const ncr = info.row.original;
+        return ncr.targetDate ? (
+          <span className="inline-flex items-center gap-1 text-xs">
+            {new Date(ncr.targetDate.seconds * 1000).toLocaleDateString()}
+            {isOverdue(ncr) && <StatusBadge status="overdue" />}
+          </span>
+        ) : (
+          <span className="text-xs text-muted-foreground">-</span>
+        );
+      },
+    }),
+    ncrColumnHelper.accessor('status', {
+      header: 'الحالة',
+      cell: (info) => <StatusBadge status={info.getValue()} />,
+    }),
+    ncrColumnHelper.display({
+      id: 'disposition',
+      header: 'الإجراء',
+      cell: (info) => {
+        const disposition = info.row.original.disposition;
+        return disposition ? <StatusBadge status={disposition} /> : '-';
+      },
+    }),
+    ncrColumnHelper.display({
+      id: 'returns',
+      header: 'المرتجعات المرتبطة',
+      cell: (info) => <NcrReturnsCell ncrId={info.row.original.id} />,
+    }),
+    ncrColumnHelper.display({
+      id: 'actions',
+      header: 'إجراءات',
+      cell: (info) => {
+        const ncr = info.row.original;
+        return canWrite ? (
+          <div className="flex gap-2">
+            {(ncr.status === 'open' || ncr.status === 'containment') && (
+              <button
+                onClick={() => openInvestigate(ncr)}
+                className="text-xs text-blue-600 hover:underline"
+              >
+                تحقيق
+              </button>
+            )}
+            {ncr.status === 'investigating' && (
+              <button
+                onClick={() => setDispositionTarget(ncr)}
+                className="text-xs text-amber-700 dark:text-amber-400 hover:underline"
+              >
+                إجراء
+              </button>
+            )}
+            {(ncr.status === 'corrective_action' || ncr.status === 'verified') && (
+              <button
+                onClick={() => setCloseTarget(ncr)}
+                disabled={closeMutation.isPending}
+                className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
+              >
+                إغلاق
+              </button>
+            )}
+            {(ncr.status === 'corrective_action' || ncr.status === 'verified') && (
+              <button
+                onClick={() => {
+                  const params = new URLSearchParams();
+                  params.set('ncrId', ncr.id);
+                  params.set('ncrNumber', ncr.ncrNumber);
+                  if (ncr.productId) params.set('productId', ncr.productId);
+                  if (ncr.productName) params.set('productName', ncr.productName);
+                  if (ncr.rootCause) params.set('rootCause', ncr.rootCause);
+                  if (ncr.rootCauseCategory) params.set('rootCauseCategory', ncr.rootCauseCategory);
+                  navigate(`/quality/capas?${params.toString()}`);
+                }}
+                className="text-xs text-blue-600 hover:underline"
+              >
+                إنشاء CAPA
+              </button>
+            )}
+          </div>
+        ) : null;
+      },
+    }),
+  ];
+
+  const table = useReactTable({
+    data: ncrs ?? [],
+    columns,
+    state: { sorting, pagination },
+    onSortingChange: setSorting,
+    onPaginationChange: setPagination,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+  });
+
   return (
     <EntityPageLayout
       title="تقارير عدم المطابقة"
@@ -356,159 +577,21 @@ export default function NcrsPage() {
           )}
         </div>
 
-        {isLoading ? (
-          <LoadingState />
-        ) : ncrs && ncrs.length > 0 ? (
-          <div className="rounded-lg border overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b">
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم التقرير</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">العنوان</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الخطورة</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">المصدر</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">المنتج</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الكمية المتأثرة</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الدفعة / التسلسلي</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">أمر الإنتاج</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الاستلام</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">العمر</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">العميل</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">المبلِّغ</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">المسؤول</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">تاريخ الاستحقاق</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الإجراء</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">المرتجعات المرتبطة</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">إجراءات</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ncrs.map((ncr: Ncr) => (
-                  <tr key={ncr.id} className="border-b hover:bg-muted/50">
-                    <td className="px-4 py-2 font-medium">{ncr.ncrNumber}</td>
-                    <td className="px-4 py-2 max-w-[200px] truncate" title={ncr.title}>{ncr.title}</td>
-                    <td className="px-4 py-2"><StatusBadge status={ncr.severity} /></td>
-                    <td className="px-4 py-2"><StatusBadge status={ncr.source} /></td>
-                    <td className="px-4 py-2">
-                      {ncr.productId ? (
-                        <Link to={`/inventory/stock-levels?productId=${ncr.productId}`} className="text-primary hover:underline">{ncr.productName}</Link>
-                      ) : (
-                        ncr.productName || '-'
-                      )}
-                    </td>
-                    <td className="px-4 py-2">
-                      {ncr.affectedQuantity}{ncr.unit ? ` ${ncr.unit}` : ''}
-                    </td>
-                    <td className="px-4 py-2 text-xs">
-                      {ncr.lotNumber || ncr.serialNumber ? (
-                        <>
-                          {ncr.lotNumber && <span className="block">دفعة: {ncr.lotNumber}</span>}
-                          {ncr.serialNumber && <span className="block">تسلسلي: {ncr.serialNumber}</span>}
-                        </>
-                      ) : (
-                        <span className="text-muted-foreground">-</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2">
-                      {ncr.productionOrderId ? (
-                        <Link to={`/production/orders/${ncr.productionOrderId}`} className="text-primary hover:underline text-xs">{orderNumberById.get(ncr.productionOrderId) ?? 'عرض'}</Link>
-                      ) : (
-                        <span className="text-muted-foreground text-xs">-</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2">
-                      {ncr.goodsReceiptId ? (
-                        <Link to="/procurement/goods-receipts" className="text-primary hover:underline text-xs">{grNumberById.get(ncr.goodsReceiptId) ?? 'عرض'}</Link>
-                      ) : (
-                        <span className="text-muted-foreground text-xs">-</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2 text-xs">
-                      {(ncr.status === 'closed' || ncr.status === 'cancelled') ? (
-                        <span className="text-muted-foreground">–</span>
-                      ) : (
-                        `${daysOpen(ncr)} يوم`
-                      )}
-                    </td>
-                    <td className="px-4 py-2">
-                      {ncr.customerId ? (
-                        <Link to="/customers" className="text-primary hover:underline text-xs">{ncr.customerName}</Link>
-                      ) : (
-                        <span className="text-muted-foreground text-xs">-</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2">{reporterNameById.get(ncr.reportedBy) ?? ncr.reportedByName}</td>
-                    <td className="px-4 py-2">{ncr.assignee || <span className="text-muted-foreground text-xs">-</span>}</td>
-                    <td className="px-4 py-2 text-xs">
-                      {ncr.targetDate ? (
-                        <span className="inline-flex items-center gap-1">
-                          {new Date(ncr.targetDate.seconds * 1000).toLocaleDateString()}
-                          {isOverdue(ncr) && <StatusBadge status="overdue" />}
-                        </span>
-                      ) : (
-                        <span className="text-muted-foreground">-</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2"><StatusBadge status={ncr.status} /></td>
-                    <td className="px-4 py-2">{ncr.disposition ? <StatusBadge status={ncr.disposition} /> : '-'}</td>
-                    <td className="px-4 py-2"><NcrReturnsCell ncrId={ncr.id} /></td>
-                    <td className="px-4 py-2">
-                      {canWrite && (
-                        <div className="flex gap-2">
-                          {(ncr.status === 'open' || ncr.status === 'containment') && (
-                            <button
-                              onClick={() => openInvestigate(ncr)}
-                              className="text-xs text-blue-600 hover:underline"
-                            >
-                              تحقيق
-                            </button>
-                          )}
-                          {ncr.status === 'investigating' && (
-                            <button
-                              onClick={() => setDispositionTarget(ncr)}
-                              className="text-xs text-amber-700 dark:text-amber-400 hover:underline"
-                            >
-                              إجراء
-                            </button>
-                          )}
-                          {(ncr.status === 'corrective_action' || ncr.status === 'verified') && (
-                            <button
-                              onClick={() => setCloseTarget(ncr)}
-                              disabled={closeMutation.isPending}
-                              className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
-                            >
-                              إغلاق
-                            </button>
-                          )}
-                          {(ncr.status === 'corrective_action' || ncr.status === 'verified') && (
-                            <button
-                              onClick={() => {
-                                const params = new URLSearchParams();
-                                params.set('ncrId', ncr.id);
-                                params.set('ncrNumber', ncr.ncrNumber);
-                                if (ncr.productId) params.set('productId', ncr.productId);
-                                if (ncr.productName) params.set('productName', ncr.productName);
-                                if (ncr.rootCause) params.set('rootCause', ncr.rootCause);
-                                if (ncr.rootCauseCategory) params.set('rootCauseCategory', ncr.rootCauseCategory);
-                                navigate(`/quality/capas?${params.toString()}`);
-                              }}
-                              className="text-xs text-blue-600 hover:underline"
-                            >
-                              إنشاء CAPA
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">لم يتم العثور على تقارير عدم المطابقة.</p>
-        )}
+        <DataTable
+          table={table}
+          isLoading={isLoading}
+          ariaLabel="جدول تقارير عدم المطابقة"
+          emptyMessage="لم يتم العثور على تقارير عدم المطابقة."
+          enableColumnResizing
+        />
+        <PaginationControls
+          pageIndex={table.getState().pagination.pageIndex}
+          pageCount={table.getPageCount()}
+          totalItems={(ncrs ?? []).length}
+          pageSize={table.getState().pagination.pageSize}
+          onPageChange={(index) => table.setPageIndex(index)}
+          onPageSizeChange={(size) => table.setPageSize(size)}
+        />
       </div>
 
       {/* Create NCR Dialog */}

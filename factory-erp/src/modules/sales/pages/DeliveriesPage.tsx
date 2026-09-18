@@ -1,11 +1,13 @@
 import { useState, useCallback, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import { useSalesDeliveries, useSalesOrders, useCompleteDelivery, useShipDelivery, useCreateSalesReturn, usePostSalesReturn, useSalesReturns } from '../hooks/useSales';
 import { useReferenceData } from '../../../hooks/useReferenceData';
 import { useOpenNcrsForProducts } from '../../quality/hooks/useQuality';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
-import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { DataTable } from '../../../components/data-table/DataTable';
+import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { useToast } from '../../../components/feedback/toast/Toast';
@@ -67,6 +69,8 @@ export default function DeliveriesPage() {
   const [returnReason, setReturnReason] = useState('');
   const [returnQuantities, setReturnQuantities] = useState<Record<string, number>>({});
   const [returnNcrId, setReturnNcrId] = useState('');
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
   const { data: returnNcrs } = useOpenNcrsForProducts(returnTarget ? returnTarget.items.map((i) => i.productId) : []);
   const today = useMemo(() => new Date(), []);
   // WI-2: server completes/posts with entryDate = now — pre-check the same gates.
@@ -105,6 +109,141 @@ export default function DeliveriesPage() {
   }, [deliveries]);
 
   const fmtDate = (ts?: Timestamp) => (ts?.toDate ? ts.toDate().toLocaleDateString() : '—');
+
+  const deliveryColumnHelper = createColumnHelper<Delivery>();
+
+  const columns = [
+    deliveryColumnHelper.accessor('deliveryNumber', {
+      header: 'رقم التوصيل',
+      cell: (info) => <span className="font-medium">{info.getValue()}</span>,
+    }),
+    deliveryColumnHelper.accessor((d) => soNumber(d.salesOrderId), {
+      id: 'salesOrder',
+      header: 'أمر البيع',
+      cell: (info) => (
+        <Link to="/sales/orders" className="text-primary hover:underline text-xs">{info.getValue()}</Link>
+      ),
+    }),
+    deliveryColumnHelper.accessor((d) => customerName(d.customerId), {
+      id: 'customer',
+      header: 'العميل',
+      cell: (info) => info.getValue(),
+    }),
+    deliveryColumnHelper.display({
+      id: 'items',
+      header: 'الأصناف',
+      cell: (info) => {
+        const d = info.row.original;
+        return (
+          <div className="text-xs">
+            {d.items.slice(0, 2).map((it) => (
+              <div key={it.productId} className="truncate">
+                {it.productName} × {it.quantity} {it.unit}
+              </div>
+            ))}
+            {d.items.length > 2 && (
+              <div className="text-muted-foreground">+{d.items.length - 2} أصناف أخرى</div>
+            )}
+          </div>
+        );
+      },
+    }),
+    deliveryColumnHelper.display({
+      id: 'progress',
+      header: 'مسلّم/متبقي',
+      cell: (info) => {
+        const d = info.row.original;
+        const order = orderById.get(d.salesOrderId);
+        const deliveryQty = d.items.reduce((s, it) => s + it.quantity, 0);
+        if (!order) return <span className="text-xs">التوصيل {deliveryQty}</span>;
+        const orderedTotal = order.items.reduce((s, it) => s + it.quantity, 0);
+        const soRemaining = Math.max(0, orderedTotal - (completedBySO.total.get(d.salesOrderId) ?? 0));
+        return (
+          <div className="text-xs">
+            <div>التوصيل {deliveryQty}</div>
+            <div className="text-muted-foreground">متبقي الطلب {soRemaining} / مطلوب {orderedTotal}</div>
+          </div>
+        );
+      },
+    }),
+    deliveryColumnHelper.accessor((d) => d.createdAt?.toDate?.().getTime() ?? 0, {
+      id: 'createdAt',
+      header: 'تاريخ الإنشاء',
+      cell: (info) => <span className="text-xs text-muted-foreground">{fmtDate(info.row.original.createdAt)}</span>,
+    }),
+    deliveryColumnHelper.accessor((d) => d.shippedAt?.toDate?.().getTime() ?? 0, {
+      id: 'shippedAt',
+      header: 'تاريخ الشحن',
+      cell: (info) => <span className="text-xs text-muted-foreground">{info.row.original.shippedAt ? fmtDate(info.row.original.shippedAt) : '—'}</span>,
+    }),
+    deliveryColumnHelper.accessor('status', {
+      header: 'الحالة',
+      cell: (info) => <StatusBadge status={info.getValue()} />,
+    }),
+    deliveryColumnHelper.accessor((d) => d.carrier ?? '', {
+      id: 'carrier',
+      header: 'الناقل',
+      cell: (info) => {
+        const d = info.row.original;
+        return d.carrier ? (
+          <span className="text-xs">{d.carrier}{d.trackingNumber ? ` / ${d.trackingNumber}` : ''}</span>
+        ) : (
+          <span className="text-xs text-muted-foreground">-</span>
+        );
+      },
+    }),
+    deliveryColumnHelper.accessor((d) => warehouseName(d.warehouseId), {
+      id: 'warehouse',
+      header: 'المستودع',
+      cell: (info) => <span className="text-muted-foreground">{info.getValue()}</span>,
+    }),
+    deliveryColumnHelper.display({
+      id: 'actions',
+      header: 'إجراءات',
+      cell: (info) => {
+        const d = info.row.original;
+        return (
+          <div className="flex flex-wrap items-center gap-2">
+            {canWrite && d.status === 'pending' && (
+              <button
+                onClick={() => { setShipTarget(d); setCarrier(d.carrier ?? ''); setTrackingNumber(d.trackingNumber ?? ''); }}
+                disabled={shipDelivery.isPending}
+                className="text-xs text-sky-700 hover:underline disabled:opacity-50"
+              >
+                شحن
+              </button>
+            )}
+            {canComplete && (d.status === 'pending' || d.status === 'shipped') && (
+              <button
+                onClick={() => setCompleteTarget(d)}
+                disabled={completeDelivery.isPending}
+                className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
+              >
+                إتمام
+              </button>
+            )}
+            {canWrite && d.status === 'completed' && (
+              <button
+                onClick={() => openReturn(d)}
+                disabled={createReturn.isPending}
+                className="text-xs text-amber-700 hover:underline disabled:opacity-50"
+              >
+                إرجاع
+              </button>
+            )}
+            {d.status === 'completed' && (
+              <Link
+                to={`/inventory/movements?referenceId=${d.id}`}
+                className="text-xs text-blue-600 hover:underline"
+              >
+                تأثير المخزون
+              </Link>
+            )}
+          </div>
+        );
+      },
+    }),
+  ];
 
   // DISPLAY ONLY: this delivery's lines vs the parent SO's ordered/delivered/remaining (no new queries).
   const completeInfo = useMemo(() => {
@@ -159,6 +298,17 @@ export default function DeliveriesPage() {
     setReturnReason('');
     setReturnNcrId('');
   };
+
+  const table = useReactTable({
+    data: filteredDeliveries,
+    columns,
+    state: { sorting, pagination },
+    onSortingChange: setSorting,
+    onPaginationChange: setPagination,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+  });
 
   const handleCreateReturn = async () => {
     if (!returnTarget) return;
@@ -239,111 +389,21 @@ export default function DeliveriesPage() {
         onSearchChange={handleSearch}
         searchPlaceholder="بحث في التوصيلات..."
       />
-      {isLoading ? (
-        <LoadingState />
-      ) : filteredDeliveries.length > 0 ? (
-        <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b bg-muted/50">
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم التوصيل</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">أمر البيع</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">العميل</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">الأصناف</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">مسلّم/متبقي</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">تاريخ الإنشاء</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">تاريخ الشحن</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">الناقل</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">المستودع</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">إجراءات</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredDeliveries.map((d) => (
-                <tr key={d.id} className="border-b hover:bg-muted/30">
-                  <td className="px-4 py-2 font-medium">{d.deliveryNumber}</td>
-                  <td className="px-4 py-2">
-                    <Link to="/sales/orders" className="text-primary hover:underline text-xs">{soNumber(d.salesOrderId)}</Link>
-                  </td>
-                  <td className="px-4 py-2">{customerName(d.customerId)}</td>
-                  <td className="px-4 py-2 text-xs">
-                    {d.items.slice(0, 2).map((it) => (
-                      <div key={it.productId} className="truncate">
-                        {it.productName} × {it.quantity} {it.unit}
-                      </div>
-                    ))}
-                    {d.items.length > 2 && (
-                      <div className="text-muted-foreground">+{d.items.length - 2} أصناف أخرى</div>
-                    )}
-                  </td>
-                  <td className="px-4 py-2 text-xs">
-                    {(() => {
-                      const order = orderById.get(d.salesOrderId);
-                      const deliveryQty = d.items.reduce((s, it) => s + it.quantity, 0);
-                      if (!order) return <span>التوصيل {deliveryQty}</span>;
-                      const orderedTotal = order.items.reduce((s, it) => s + it.quantity, 0);
-                      const soRemaining = Math.max(0, orderedTotal - (completedBySO.total.get(d.salesOrderId) ?? 0));
-                      return (
-                        <div>
-                          <div>التوصيل {deliveryQty}</div>
-                          <div className="text-muted-foreground">متبقي الطلب {soRemaining} / مطلوب {orderedTotal}</div>
-                        </div>
-                      );
-                    })()}
-                  </td>
-                  <td className="px-4 py-2 text-xs text-muted-foreground">{fmtDate(d.createdAt)}</td>
-                  <td className="px-4 py-2 text-xs text-muted-foreground">{d.shippedAt ? fmtDate(d.shippedAt) : '—'}</td>
-                  <td className="px-4 py-2"><StatusBadge status={d.status} /></td>
-                  <td className="px-4 py-2 text-xs">{d.carrier ? `${d.carrier}${d.trackingNumber ? ` / ${d.trackingNumber}` : ''}` : <span className="text-muted-foreground">-</span>}</td>
-                  <td className="px-4 py-2 text-muted-foreground">{warehouseName(d.warehouseId)}</td>
-                  <td className="px-4 py-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {canWrite && d.status === 'pending' && (
-                        <button
-                          onClick={() => { setShipTarget(d); setCarrier(d.carrier ?? ''); setTrackingNumber(d.trackingNumber ?? ''); }}
-                          disabled={shipDelivery.isPending}
-                          className="text-xs text-sky-700 hover:underline disabled:opacity-50"
-                        >
-                          شحن
-                        </button>
-                      )}
-                      {canComplete && (d.status === 'pending' || d.status === 'shipped') && (
-                        <button
-                          onClick={() => setCompleteTarget(d)}
-                          disabled={completeDelivery.isPending}
-                          className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
-                        >
-                          إتمام
-                        </button>
-                      )}
-                      {canWrite && d.status === 'completed' && (
-                        <button
-                          onClick={() => openReturn(d)}
-                          disabled={createReturn.isPending}
-                          className="text-xs text-amber-700 hover:underline disabled:opacity-50"
-                        >
-                          إرجاع
-                        </button>
-                      )}
-                      {d.status === 'completed' && (
-                        <Link
-                          to={`/inventory/movements?referenceId=${d.id}`}
-                          className="text-xs text-blue-600 hover:underline"
-                        >
-                          تأثير المخزون
-                        </Link>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="text-sm text-muted-foreground">{search ? 'لا توجد نتائج مطابقة للبحث.' : 'لا توجد توصيلات بعد.'}</p>
-      )}
+      <DataTable
+        table={table}
+        isLoading={isLoading}
+        ariaLabel="جدول التوصيلات"
+        emptyMessage={search ? 'لا توجد نتائج مطابقة للبحث.' : 'لا توجد توصيلات بعد.'}
+        enableColumnResizing
+      />
+      <PaginationControls
+        pageIndex={table.getState().pagination.pageIndex}
+        pageCount={table.getPageCount()}
+        totalItems={filteredDeliveries.length}
+        pageSize={table.getState().pagination.pageSize}
+        onPageChange={(index) => table.setPageIndex(index)}
+        onPageSizeChange={(size) => table.setPageSize(size)}
+      />
 
       <ConfirmDialog
         open={!!completeTarget}

@@ -5,7 +5,9 @@ import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { InventoryTransactionService } from './InventoryTransactionService';
 import { accountingEventHandler } from './AccountingEventHandler';
-import { accountingSettingsService } from './AccountingService';
+import { accountingService } from './AccountingService';
+import { fiscalPeriodService } from './FiscalPeriodService';
+import { accountBalanceService } from './AccountBalanceService';
 import { materialCostingService } from './MaterialCostingService';
 import { laborCostingService } from './LaborCostingService';
 import { overheadAllocationService } from './OverheadAllocationService';
@@ -17,6 +19,9 @@ import type { Bom, BomCreate } from '../types/firebase/boms';
 import type { ProductionOrder, ProductionOrderCreate } from '../types/firebase/production_orders';
 import type { ProductionRouting } from '../types/firebase/production_routings';
 import { Permissions } from '../constants/permissions';
+import { AccountingPostingError } from '../types/errors';
+import type { JournalEntryStatus } from '../types/firebase/journal_entries';
+import type { AccountingEvent } from '../types/firebase/accounting_events';
 
 export interface ProductionDashboardSummary {
   activeBoms: number;
@@ -271,7 +276,7 @@ export class ProductionService {
     });
   }
 
-  async completeProduction(
+async completeProduction(
     id: string,
     producedQuantity: number,
     warehouseId: string,
@@ -323,122 +328,295 @@ export class ProductionService {
 
     const { id: finishedStockLevelId } = await InventoryTransactionService.resolveStockLevelId(order.productId, warehouseId);
 
-     await runBusinessTransaction({
-       operation: async (ctx) => {
-         const orderRef = ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id);
-         // READ phase — every transactional read happens before the first
-         // write (the real client SDK rejects read-after-write inside a
-         // transaction). ensureAndUpdateStock reads the finished-goods level
-         // internally, so its snapshot is pre-read here instead of letting it
-         // read after the consumption updates below.
-          const orderSnap = await ctx.get(orderRef);
-          const orderData = orderSnap.data() as {
-            status?: string; shortClosed?: boolean; producedQuantity?: number;
-            quantity?: number; scrappedQuantity?: number; reworkQuantity?: number;
-            reworkNotes?: string; orderNumber?: string;
-          } | undefined;
-          if (!orderData) throw new Error('Production order not found');
-          if (orderData.status !== 'processing' && orderData.status !== 'partially_completed') {
-            throw new Error('Only processing or partially completed orders can be completed');
-          }
-          if (orderData.shortClosed) {
-            throw new Error('Production order was short-closed and cannot be completed');
-          }
-          const freshProduced = orderData.producedQuantity ?? 0;
-          const newProducedTotal = freshProduced + producedQuantity;
-          if (newProducedTotal - (orderData.quantity ?? 0) > 1e-9) {
+    // ─────────────────────────────────────────────────────────────────────
+    // PRE-COMPUTATION PHASE (outside transaction)
+    // ─────────────────────────────────────────────────────────────────────
+
+    // 1. Compute all production costs
+    let totalMaterialCost = 0;
+    let totalLaborCost = 0;
+    let totalOverheadCost = 0;
+    let productionVariance = 0;
+
+    let costResult: Awaited<ReturnType<typeof materialCostingService.computeMaterialCost>> | undefined;
+    try {
+      costResult = await materialCostingService.computeMaterialCost(id, producedQuantity);
+      totalMaterialCost = costResult.totalMaterialCost;
+    } catch (matErr) {
+      console.error(`Material costing failed for order ${order.orderNumber}:`, matErr);
+    }
+
+    if (order.routingId) {
+      try {
+        const laborResult = await laborCostingService.computeLaborCost(id);
+        totalLaborCost = laborResult.totalLaborCost;
+      } catch (laborErr) {
+        console.error(`Labor costing failed for order ${order.orderNumber}:`, laborErr);
+      }
+    }
+
+    if (order.routingId) {
+      try {
+        const overheadResult = await overheadAllocationService.computeOverheadCost(id);
+        totalOverheadCost = overheadResult.totalOverheadCost;
+      } catch (ohErr) {
+        console.error(`Overhead allocation failed for order ${order.orderNumber}:`, ohErr);
+      }
+    }
+
+    const totalProductionCost = totalMaterialCost + totalLaborCost + totalOverheadCost;
+
+    if (order.expectedProductionCost != null) {
+      try {
+        const varianceResult = await productionVarianceService.computeProductionVariance(id);
+        if (varianceResult && varianceResult.variance !== 0) {
+          productionVariance = varianceResult.variance;
+        }
+      } catch (varErr) {
+        console.error(`Production variance failed for order ${order.orderNumber}:`, varErr);
+      }
+    }
+
+    // 2. Resolve accounting lines for F1-F5 via AccountingEventHandler (read-only, outside transaction)
+    const completionDate = new Date();
+    const costCenterId = (order as unknown as { costCenterId?: string })?.costCenterId;
+
+    const eventsToResolve = [
+      { name: 'Material Issue (F1)', eventType: 'MATERIAL_ISSUE' as const, data: { orderNumber: order.orderNumber, amount: totalMaterialCost, costCenterId, items: costResult?.items ?? [], producedQuantity } },
+      ...(order.routingId ? [{ name: 'Labor Absorption (F2)', eventType: 'LABOR_ABSORPTION' as const, data: { orderNumber: order.orderNumber, amount: totalLaborCost, costCenterId, stages: [] } }] : []),
+      ...(order.routingId ? [{ name: 'Overhead Absorption (F3)', eventType: 'OVERHEAD_ABSORPTION' as const, data: { orderNumber: order.orderNumber, amount: totalOverheadCost, costCenterId, stages: [] } }] : []),
+      ...(totalProductionCost > 0 ? [{ name: 'Finished Goods Receipt (F4)', eventType: 'FINISHED_GOODS_RECEIPT' as const, data: { orderNumber: order.orderNumber, amount: totalProductionCost, producedQuantity, costCenterId } }] : []),
+      ...(order.expectedProductionCost != null && productionVariance !== 0 ? [{ name: 'Production Variance (F5)', eventType: 'PRODUCTION_VARIANCE' as const, data: { orderNumber: order.orderNumber, amount: productionVariance, costCenterId, actualTotalCost: totalProductionCost, expectedTotalCost: order.expectedProductionCost ?? 0, direction: productionVariance >= 0 ? 'unfavorable' as const : 'favorable' as const } }] : []),
+    ];
+
+    // Resolve all accounting lines outside the transaction
+    const resolvedEntries: Array<{
+      name: string;
+      eventType: string;
+      lines: Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number; description?: string; dimensions?: Record<string, string> }>;
+      currency: string;
+    }> = [];
+
+    for (const { name, eventType, data } of eventsToResolve) {
+      const resolved = await accountingEventHandler.resolveEntry({
+        eventType,
+        sourceDocumentId: id,
+        sourceModule: 'production',
+        description: `Production ${name} for ${order.orderNumber}`,
+        entryDate: completionDate,
+        data,
+      } as AccountingEvent);
+      if (!resolved) {
+        throw new AccountingPostingError(
+          `Accounting resolution failed for ${name}. Check that auto-posting is enabled and required accounts are configured.`,
+          'autoPostDisabledOrAccountMissing',
+        );
+      }
+      resolvedEntries.push({ name, eventType, lines: resolved.lines, currency: resolved.currency });
+    }
+
+    // 3. Pre-fetch JE numbers for all entries (documentNumberService runs its own transaction)
+    const entryNumbers = await Promise.all(
+      resolvedEntries.map(() => documentNumberService.next('JE'))
+    );
+
+    // 4. Resolve fiscal period for the completion date
+    const period = await fiscalPeriodService.requireOpenPeriod(completionDate);
+
+    // 5. Resolve all unique account IDs for balance upsert
+    const allAccountIds = [...new Set(resolvedEntries.flatMap((e) => e.lines.map((l) => l.accountId)))];
+    const accounts = await Promise.all(allAccountIds.map((aid) => accountingService.getById(aid)));
+
+    // ─────────────────────────────────────────────────────────────────────
+    // ATOMIC TRANSACTION (stock + all F1-F5 JEs)
+    // ─────────────────────────────────────────────────────────────────────
+
+    const completionDateFinal = new Date();
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const orderRef = ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id);
+        // READ phase — every transactional read happens before the first
+        // write (the real client SDK rejects read-after-write inside a
+        // transaction). ensureAndUpdateStock reads the finished-goods level
+        // internally, so its snapshot is pre-read here instead of letting it
+        // read after the consumption updates below.
+        const orderSnap = await ctx.get(orderRef);
+        const orderData = orderSnap.data() as {
+          status?: string; shortClosed?: boolean; producedQuantity?: number;
+          quantity?: number; scrappedQuantity?: number; reworkQuantity?: number;
+          reworkNotes?: string; orderNumber?: string;
+          totalMaterialCost?: number; totalLaborCost?: number; totalOverheadCost?: number;
+          totalProductionCost?: number; productionVariance?: number;
+        } | undefined;
+        if (!orderData) throw new Error('Production order not found');
+        if (orderData.status !== 'processing' && orderData.status !== 'partially_completed') {
+          throw new Error('Only processing or partially completed orders can be completed');
+        }
+        if (orderData.shortClosed) {
+          throw new Error('Production order was short-closed and cannot be completed');
+        }
+        const freshProduced = orderData.producedQuantity ?? 0;
+        const newProducedTotal = freshProduced + producedQuantity;
+        if (newProducedTotal - (orderData.quantity ?? 0) > 1e-9) {
+          throw new Error(
+            `Over-production blocked: order calls for ${orderData.quantity}, already produced ${freshProduced}, incoming ${producedQuantity}`,
+          );
+        }
+        const isFinal = newProducedTotal - (orderData.quantity ?? 0) >= -1e-9;
+
+        const allowNegativeStock = await InventoryTransactionService.resolveNegativeStockAllowed(warehouseId);
+
+        const reads = await Promise.all(
+          preFetchedLevels.map(async (item) => ({
+            item,
+            data: (await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId))).data(),
+          }))
+        );
+        const finishedSnap = await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LEVELS, finishedStockLevelId));
+
+        // READ phase: pre-read all balance docs that will be updated by F1-F5
+        const balanceRefs = await Promise.all(
+          resolvedEntries.flatMap((e) =>
+            e.lines.map((l) => ctx.docRef(COLLECTIONS.ACCOUNT_BALANCES, `${l.accountId}_${period.id}`))
+          )
+        );
+        await Promise.all(balanceRefs.map((ref) => ctx.get(ref)));
+
+        // WRITE phase — no ctx.get beyond this point.
+
+        // 1. Material consumption
+        for (const { item, data } of reads) {
+          if (!data) throw new Error(`Stock level not found for product ${item.item.productId}`);
+
+          const quantityNow = data.quantity as number;
+          const reservedNow = InventoryTransactionService.num(data.reservedQuantity);
+          const heldNow = InventoryTransactionService.num(data.quarantinedQuantity) + InventoryTransactionService.num(data.blockedQuantity);
+          const availableNow = typeof data.availableQuantity === 'number'
+            ? data.availableQuantity
+            : quantityNow - reservedNow - heldNow;
+          if (availableNow < item.requiredQty) {
             throw new Error(
-              `Over-production blocked: order calls for ${orderData.quantity}, already produced ${freshProduced}, incoming ${producedQuantity}`,
+              `Insufficient available stock for ${item.item.productName}: have ${availableNow} available, need ${item.requiredQty}`,
             );
           }
-          const isFinal = newProducedTotal - (orderData.quantity ?? 0) >= -1e-9;
 
-          const allowNegativeStock = await InventoryTransactionService.resolveNegativeStockAllowed(warehouseId);
+          const levelRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId);
+          ctx.update(levelRef, {
+            quantity: quantityNow - item.requiredQty,
+            reservedQuantity: reservedNow,
+            availableQuantity: (quantityNow - item.requiredQty) - reservedNow - heldNow,
+          });
 
-         const reads = await Promise.all(
-           preFetchedLevels.map(async (item) => ({
-             item,
-             data: (await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId))).data(),
-           }))
-         );
-         const finishedSnap = await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LEVELS, finishedStockLevelId));
+          InventoryTransactionService.createMovement(ctx, {
+            productId: item.item.productId,
+            warehouseId,
+            movementType: 'out',
+            quantity: item.requiredQty,
+            referenceType: 'production_order',
+            referenceId: id,
+            notes: `Consumed for production order ${order.orderNumber}`,
+          });
+        }
 
-         // WRITE phase — no ctx.get beyond this point.
-         for (const { item, data } of reads) {
-           if (!data) throw new Error(`Stock level not found for product ${item.item.productId}`);
-
-            const quantityNow = data.quantity as number;
-            const reservedNow = InventoryTransactionService.num(data.reservedQuantity);
-            const heldNow = InventoryTransactionService.num(data.quarantinedQuantity) + InventoryTransactionService.num(data.blockedQuantity);
-            const availableNow = typeof data.availableQuantity === 'number'
-              ? data.availableQuantity
-              : quantityNow - reservedNow - heldNow;
-           if (availableNow < item.requiredQty) {
-             throw new Error(
-               `Insufficient available stock for ${item.item.productName}: have ${availableNow} available, need ${item.requiredQty}`,
-             );
-           }
-
-           const levelRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId);
-           // Production consumes unreserved stock only, so reservations
-           // committed to sales orders are never silently consumed.
-            ctx.update(levelRef, {
-              quantity: quantityNow - item.requiredQty,
-              reservedQuantity: reservedNow,
-              availableQuantity: (quantityNow - item.requiredQty) - reservedNow - heldNow,
-            });
-
-           InventoryTransactionService.createMovement(ctx, {
-             productId: item.item.productId,
-             warehouseId,
-             movementType: 'out',
-             quantity: item.requiredQty,
-             referenceType: 'production_order',
-             referenceId: id,
-             notes: `Consumed for production order ${order.orderNumber}`,
-           });
-         }
-
-         // Inline ensureAndUpdateStock for the finished-goods receipt (always
-         // a positive delta here); its internal ctx.get was the
-         // read-after-write violation, so it runs against the pre-read snapshot.
-         const finishedRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, finishedStockLevelId);
-         const finishedData = finishedSnap.data();
-          if (!finishedData) {
-            ctx.set(finishedRef, {
-              productId: order.productId,
-              warehouseId,
-              productName: '',
-              productCode: '',
-              quantity: producedQuantity,
-              reservedQuantity: 0,
-              availableQuantity: producedQuantity,
-              quarantinedQuantity: 0,
-              blockedQuantity: 0,
-              minimumStockLevel: 0,
-            });
-          } else {
-            const fgQuantity = finishedData.quantity as number;
-            const fgReserved = InventoryTransactionService.num(finishedData.reservedQuantity);
-            const fgHeld = InventoryTransactionService.num(finishedData.quarantinedQuantity) + InventoryTransactionService.num(finishedData.blockedQuantity);
-            const fgNew = fgQuantity + producedQuantity;
-            if (!allowNegativeStock && fgNew < 0) {
-              throw new Error(
-                `Stock quantity cannot be negative for product ${order.productId}. Current: ${finishedData.quantity}, delta: ${producedQuantity}`
-              );
-            }
-            ctx.update(finishedRef, { quantity: fgNew, availableQuantity: fgNew - fgReserved - fgHeld });
+        // 2. Finished goods receipt
+        const finishedRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, finishedStockLevelId);
+        const finishedData = finishedSnap.data();
+        if (!finishedData) {
+          ctx.set(finishedRef, {
+            productId: order.productId,
+            warehouseId,
+            productName: '',
+            productCode: '',
+            quantity: producedQuantity,
+            reservedQuantity: 0,
+            availableQuantity: producedQuantity,
+            quarantinedQuantity: 0,
+            blockedQuantity: 0,
+            minimumStockLevel: 0,
+          });
+        } else {
+          const fgQuantity = finishedData.quantity as number;
+          const fgReserved = InventoryTransactionService.num(finishedData.reservedQuantity);
+          const fgHeld = InventoryTransactionService.num(finishedData.quarantinedQuantity) + InventoryTransactionService.num(finishedData.blockedQuantity);
+          const fgNew = fgQuantity + producedQuantity;
+          if (!allowNegativeStock && fgNew < 0) {
+            throw new Error(
+              `Stock quantity cannot be negative for product ${order.productId}. Current: ${finishedData.quantity}, delta: ${producedQuantity}`
+            );
           }
+          ctx.update(finishedRef, { quantity: fgNew, availableQuantity: fgNew - fgReserved - fgHeld });
+        }
 
-         InventoryTransactionService.createMovement(ctx, {
-           productId: order.productId,
-           warehouseId,
-           movementType: 'in',
-           quantity: producedQuantity,
-           referenceType: 'production_order',
-           referenceId: id,
-           notes: `Produced from order ${order.orderNumber}`,
-         });
+        InventoryTransactionService.createMovement(ctx, {
+          productId: order.productId,
+          warehouseId,
+          movementType: 'in',
+          quantity: producedQuantity,
+          referenceType: 'production_order',
+          referenceId: id,
+          notes: `Produced from order ${order.orderNumber}`,
+        });
+
+        // 2. Upsert all account balances for F1-F5 (single read-then-write phase)
+        // Add dummy IDs for balance upsert (JournalLine requires id field)
+        const balanceLines = resolvedEntries.flatMap((e) =>
+          e.lines.map((l, idx) => ({ ...l, id: `bal-${idx}` }))
+        );
+        await accountBalanceService.upsertBalancesBatch(
+          [
+            {
+              periodId: period.id,
+              lines: balanceLines,
+            },
+          ],
+          accounts,
+          ctx
+        );
+
+        // 3. Create all F1-F5 journal entries inline
+        const entryIds: string[] = [];
+        for (let i = 0; i < resolvedEntries.length; i++) {
+          const entry = resolvedEntries[i]!;
+          const entryNumber = entryNumbers[i]!;
+          const jeRef = doc(ctx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));
+          const linesWithId = entry.lines.map((l, idx) => ({ ...l, id: `line-${idx + 1}` }));
+          const totalDebit = linesWithId.reduce((sum, l) => sum + l.debit, 0);
+          const totalCredit = linesWithId.reduce((sum, l) => sum + l.credit, 0);
+
+          const jeData = {
+            entryNumber,
+            entryDate: Timestamp.fromDate(completionDateFinal),
+            status: 'posted' as JournalEntryStatus,
+            sourceModule: 'production',
+            sourceDocumentId: id,
+            sourceDocumentType: entry.eventType.toLowerCase(),
+            description: entry.lines[0]?.description ?? `Production ${entry.name} for ${order.orderNumber}`,
+            currency: entry.currency,
+            lines: linesWithId,
+            totalDebit,
+            totalCredit,
+            periodId: period.id,
+            createdAt: Timestamp.now(),
+            updatedAt: Timestamp.now(),
+            deletedAt: undefined,
+          };
+          ctx.set(jeRef, jeData);
+          entryIds.push(jeRef.id);
+        }
+
+        // 4. Update production order status and cost tracking
+        const freshOrder = await this.productionOrders.getById(id);
+        const cumulativeProduced = (freshOrder?.producedQuantity ?? 0) + producedQuantity;
+
+        const entryIdMap: Record<string, string | undefined> = {};
+        resolvedEntries.forEach((e, i) => {
+          if (e.name === 'Material Issue (F1)') entryIdMap.materialIssueEntryId = entryIds[i];
+          else if (e.name === 'Labor Absorption (F2)') entryIdMap.laborEntryId = entryIds[i];
+          else if (e.name === 'Overhead Absorption (F3)') entryIdMap.overheadEntryId = entryIds[i];
+          else if (e.name === 'Finished Goods Receipt (F4)') entryIdMap.completionEntryId = entryIds[i];
+          else if (e.name === 'Production Variance (F5)') entryIdMap.varianceEntryId = entryIds[i];
+        });
 
         ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id), {
           status: isFinal ? 'completed' : 'partially_completed',
@@ -446,6 +624,17 @@ export class ProductionService {
           scrappedQuantity: (orderData.scrappedQuantity ?? 0) + scrapQty,
           reworkQuantity: (orderData.reworkQuantity ?? 0) + reworkQty,
           reworkNotes: opts.reworkNotes ?? orderData.reworkNotes,
+          totalMaterialCost: (orderData.totalMaterialCost ?? 0) + totalMaterialCost,
+          totalLaborCost: (orderData.totalLaborCost ?? 0) + totalLaborCost,
+          totalOverheadCost: (orderData.totalOverheadCost ?? 0) + totalOverheadCost,
+          totalProductionCost: (orderData.totalProductionCost ?? 0) + (totalMaterialCost + totalLaborCost + totalOverheadCost),
+          unitCost: cumulativeProduced > 0 ? ((orderData.totalProductionCost ?? 0) + (totalMaterialCost + totalLaborCost + totalOverheadCost)) / cumulativeProduced : 0,
+          productionVariance: (orderData.productionVariance ?? 0) + productionVariance,
+          materialIssueEntryId: entryIdMap.materialIssueEntryId,
+          laborEntryId: entryIdMap.laborEntryId,
+          overheadEntryId: entryIdMap.overheadEntryId,
+          completionEntryId: entryIdMap.completionEntryId,
+          varianceEntryId: entryIdMap.varianceEntryId,
           ...(isFinal ? { endDate: serverTimestamp() } : {}),
           updatedAt: serverTimestamp(),
           updatedBy: ctx.userId,
@@ -486,118 +675,6 @@ export class ProductionService {
         },
       },
     });
-
-    // --- Production Accounting: create journal entries after stock transaction ---
-    // F1: delegate material costing to MaterialCostingService (uses Product.costPrice, falls back to BOM snapshot)
-    const settings = await accountingSettingsService.getSettings();
-    if (settings?.autoPostEnabled && settings.defaultWorkInProgressAccountId) {
-      try {
-        // --- F1: Material costing (Dr WIP / Cr Inventory) ---
-        let totalMaterialCost = 0;
-        let materialEntryId: string | undefined;
-        let costResult: Awaited<ReturnType<typeof materialCostingService.computeMaterialCost>> | undefined;
-        try {
-          costResult = await materialCostingService.computeMaterialCost(id);
-          totalMaterialCost = costResult.totalMaterialCost;
-          if (totalMaterialCost > 0) {
-            const entryId = await materialCostingService.emitMaterialIssue(costResult);
-            materialEntryId = entryId ?? undefined;
-          }
-        } catch (matErr) {
-          console.error(`Material costing failed for order ${order.orderNumber}:`, matErr);
-        }
-
-        // --- F2: Labor costing (Dr WIP / Cr Labor Clearing) ---
-        let totalLaborCost = 0;
-        let laborEntryId: string | undefined;
-        if (order.routingId) {
-          try {
-            const laborResult = await laborCostingService.computeLaborCost(id);
-            totalLaborCost = laborResult.totalLaborCost;
-            if (totalLaborCost > 0) {
-              laborEntryId = await laborCostingService.emitLaborAbsorption(laborResult) ?? undefined;
-            }
-          } catch (laborErr) {
-            console.error(`Labor costing failed for order ${order.orderNumber}:`, laborErr);
-          }
-        }
-
-        // --- F3: Overhead allocation (Dr WIP / Cr Manufacturing Overhead) ---
-        let totalOverheadCost = 0;
-        let overheadEntryId: string | undefined;
-        if (order.routingId) {
-          try {
-            const overheadResult = await overheadAllocationService.computeOverheadCost(id);
-            totalOverheadCost = overheadResult.totalOverheadCost;
-            if (totalOverheadCost > 0) {
-              overheadEntryId = await overheadAllocationService.emitOverheadAbsorption(overheadResult) ?? undefined;
-            }
-          } catch (ohErr) {
-            console.error(`Overhead allocation failed for order ${order.orderNumber}:`, ohErr);
-          }
-        }
-
-        // --- F4: Finished Goods receipt (Dr FG / Cr WIP) ---
-        // Own try/catch like F1/F2/F3/F5: an F4 failure must not skip the
-        // cost-trail update below (else a completed order keeps zero cost
-        // trace with no link to the already-posted F1 entry).
-        const totalProductionCost = totalMaterialCost + totalLaborCost + totalOverheadCost;
-        const producedQty = producedQuantity;
-        let completionEntryId: string | undefined;
-        if (totalProductionCost > 0) {
-          try {
-            const entryId = await accountingEventHandler.emit({
-              eventType: 'FINISHED_GOODS_RECEIPT',
-              sourceDocumentId: id,
-              sourceModule: 'production',
-              description: `FG Receipt for ${order.orderNumber} - ${bom.name}`,
-              entryDate: new Date(),
-              data: { orderNumber: order.orderNumber, amount: totalProductionCost, producedQuantity: producedQty, costCenterId: (order as unknown as { costCenterId?: string }).costCenterId },
-            });
-            completionEntryId = entryId ?? undefined;
-          } catch (fgErr) {
-            console.error(`FG receipt failed for order ${order.orderNumber}:`, fgErr);
-          }
-        }
-
-        // --- F5: Production Variance (Dr/Cr Variance Account) ---
-        let productionVariance = 0;
-        let varianceEntryId: string | undefined;
-        if (order.expectedProductionCost != null) {
-          try {
-            const varianceResult = await productionVarianceService.computeProductionVariance(id);
-            if (varianceResult && varianceResult.variance !== 0) {
-              productionVariance = varianceResult.variance;
-              varianceEntryId = await productionVarianceService.emitProductionVariance(varianceResult) ?? undefined;
-            }
-          } catch (varErr) {
-            console.error(`Production variance failed for order ${order.orderNumber}:`, varErr);
-          }
-        }
-
-        // Update order with cost tracking. Costs accumulate across partial
-        // completions (movement-driven), so the unit cost divides by the
-        // cumulative produced quantity, not just this completion.
-        const freshOrder = await this.productionOrders.getById(id);
-        const cumulativeProduced = freshOrder?.producedQuantity ?? producedQty;
-        const unitCost = cumulativeProduced > 0 ? totalProductionCost / cumulativeProduced : 0;
-        await this.productionOrders.update(id, {
-          totalMaterialCost,
-          totalLaborCost,
-          totalOverheadCost,
-          totalProductionCost,
-          unitCost,
-          productionVariance,
-          materialIssueEntryId: materialEntryId ?? undefined,
-          laborEntryId: laborEntryId ?? undefined,
-          overheadEntryId: overheadEntryId ?? undefined,
-          completionEntryId: completionEntryId ?? undefined,
-          varianceEntryId: varianceEntryId ?? undefined,
-        });
-      } catch (costErr) {
-        console.error(`Material costing failed for order ${order.orderNumber}:`, costErr);
-      }
-    }
   }
 
   async activateBom(id: string): Promise<void> {

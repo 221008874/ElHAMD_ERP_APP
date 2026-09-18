@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../../../stores/authStore';
 import { rolesService } from '../../../services/RolesService';
 import { useUserList } from '../../../hooks/useUsers';
+import { useCreateQueryParam } from '../../../hooks/useCreateQueryParam';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
@@ -17,7 +18,7 @@ export default function RolesPage() {
   const { toast } = useToast();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const [formOpen, setFormOpen] = useState(false);
+  const [formOpen, setFormOpen] = useCreateQueryParam();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [formName, setFormName] = useState('');
@@ -68,7 +69,7 @@ export default function RolesPage() {
     setFormDescription('');
     setFormPermissions([]);
     setFormOpen(true);
-  }, []);
+  }, [setFormOpen]);
 
   const handleEdit = useCallback((role: Role) => {
     setEditingId(role.id);
@@ -76,7 +77,7 @@ export default function RolesPage() {
     setFormDescription(role.description);
     setFormPermissions(role.permissions);
     setFormOpen(true);
-  }, []);
+  }, [setFormOpen]);
 
   const handleSubmit = useCallback(async () => {
     if (!formName.trim()) return;
@@ -93,7 +94,7 @@ export default function RolesPage() {
       const message = err instanceof Error ? err.message : t('settings.error');
       toast({ type: 'error', title: message });
     }
-  }, [editingId, formName, formDescription, formPermissions, createMutation, updateMutation, toast, t]);
+  }, [editingId, formName, formDescription, formPermissions, createMutation, updateMutation, toast, t, setFormOpen]);
 
   const handleDelete = useCallback(async () => {
     if (!deleteId) return;

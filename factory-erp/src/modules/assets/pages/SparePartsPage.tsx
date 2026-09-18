@@ -1,8 +1,11 @@
 import { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
+import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import { useSparePartList, useCreateSparePart, useSparePartUsageList } from '../hooks/useAsset';
+import { useCreateQueryParam } from '../../../hooks/useCreateQueryParam';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
-import { LoadingState } from '../../../components/feedback/LoadingState';
+import { DataTable } from '../../../components/data-table/DataTable';
+import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
@@ -12,6 +15,8 @@ import { useAuthStore } from '../../../stores/authStore';
 import { useSupplierList } from '../../../hooks/useSuppliers';
 import { supplierOption } from '../../../lib/selectLabels';
 import type { SparePart } from '../../../types/firebase';
+
+const sparePartColumnHelper = createColumnHelper<SparePart>();
 
 const categoryOptions = [
   { value: 'mechanical', label: 'ميكانيكي' },
@@ -27,7 +32,9 @@ export default function SparePartsPage() {
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('assets:write');
   const [showLowStock, setShowLowStock] = useState(false);
-  const [formOpen, setFormOpen] = useState(false);
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
+  const [formOpen, setFormOpen] = useCreateQueryParam();
   const [form, setForm] = useState({
     code: '', name: '', description: '', category: 'mechanical',
     stockQuantity: '', minimumStock: '', reorderQuantity: '', unit: 'pcs',
@@ -91,6 +98,102 @@ export default function SparePartsPage() {
 
   const isLowStock = (p: SparePart) => p.stockQuantity <= p.minimumStock;
 
+  const columns = [
+    sparePartColumnHelper.accessor('code', {
+      header: 'الكود',
+      cell: (info) => <span className="font-medium">{info.getValue()}</span>,
+    }),
+    sparePartColumnHelper.accessor('name', {
+      header: 'الاسم',
+      cell: (info) => info.getValue(),
+    }),
+    sparePartColumnHelper.accessor('category', {
+      header: 'الفئة',
+      cell: (info) => <span className="capitalize">{info.getValue()}</span>,
+    }),
+    sparePartColumnHelper.accessor('stockQuantity', {
+      header: 'المخزون',
+      cell: (info) => {
+        const p = info.row.original;
+        return (
+          <span className={`font-medium ${isLowStock(p) ? 'text-red-600' : ''}`}>{info.getValue()} {p.unit}</span>
+        );
+      },
+    }),
+    sparePartColumnHelper.accessor('minimumStock', {
+      header: 'الحد الأدنى',
+      cell: (info) => <span>{info.getValue()} {info.row.original.unit}</span>,
+    }),
+    sparePartColumnHelper.accessor('reorderQuantity', {
+      header: 'إعادة الطلب',
+      cell: (info) => <span>{info.getValue()} {info.row.original.unit}</span>,
+    }),
+    sparePartColumnHelper.accessor('unitCost', {
+      header: 'تكلفة الوحدة',
+      cell: (info) => info.getValue().toLocaleString(),
+    }),
+    sparePartColumnHelper.accessor((p) => p.supplierName ?? '', {
+      id: 'supplier',
+      header: 'المورد',
+      cell: (info) => info.getValue() || '-',
+    }),
+    sparePartColumnHelper.accessor((p) => p.storageLocation ?? '', {
+      id: 'storageLocation',
+      header: 'الموقع',
+      cell: (info) => info.getValue() || '-',
+    }),
+    sparePartColumnHelper.display({
+      id: 'usage',
+      header: 'الاستهلاك',
+      cell: (info) => {
+        const p = info.row.original;
+        const usage = usageStats[p.id];
+        return usage ? (
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-medium">{usage.totalUsed} {p.unit}</span>
+            <Link
+              to="/assets/work-orders"
+              className="text-xs text-blue-600 hover:underline dark:text-blue-400"
+              title={`${usage.workOrderCount} أوامر عمل`}
+            >
+              {usage.workOrderCount} أمر عمل
+            </Link>
+          </div>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        );
+      },
+    }),
+    sparePartColumnHelper.display({
+      id: 'generalStock',
+      header: 'المخزون العام',
+      cell: (info) => {
+        const p = info.row.original;
+        return p.linkedProductId ? (
+          <Link
+            to={`/inventory/stock-levels`}
+            className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950 dark:text-emerald-300 dark:hover:bg-emerald-900"
+          >
+            عرض المخزون
+          </Link>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        );
+      },
+    }),
+  ];
+
+  const table = useReactTable({
+    data: parts ?? [],
+    columns,
+    state: { sorting, pagination },
+    onSortingChange: setSorting,
+    onPaginationChange: setPagination,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+  });
+
   return (
     <EntityPageLayout
       title="مخزون قطع الغيار"
@@ -109,75 +212,21 @@ export default function SparePartsPage() {
           </button>
         </div>
 
-        {isLoading ? <LoadingState /> : parts && parts.length > 0 ? (
-          <div className="rounded-lg border overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b">
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الكود</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الاسم</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الفئة</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">المخزون</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحد الأدنى</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">إعادة الطلب</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">تكلفة الوحدة</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">المورد</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الموقع</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الاستهلاك</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">المخزون العام</th>
-                </tr>
-              </thead>
-              <tbody>
-                {parts.map((p: SparePart) => {
-                  const usage = usageStats[p.id];
-                  return (
-                    <tr key={p.id} className={`border-b hover:bg-muted/50 ${isLowStock(p) ? 'bg-red-50/50 dark:bg-red-950/30' : ''}`}>
-                      <td className="px-4 py-2 font-medium">{p.code}</td>
-                      <td className="px-4 py-2">{p.name}</td>
-                      <td className="px-4 py-2 capitalize">{p.category}</td>
-                      <td className="px-4 py-2 text-start font-medium">
-                        <span className={isLowStock(p) ? 'text-red-600' : ''}>{p.stockQuantity} {p.unit}</span>
-                      </td>
-                      <td className="px-4 py-2 text-start">{p.minimumStock} {p.unit}</td>
-                      <td className="px-4 py-2 text-start">{p.reorderQuantity} {p.unit}</td>
-                      <td className="px-4 py-2 text-start">{p.unitCost.toLocaleString()}</td>
-                      <td className="px-4 py-2">{p.supplierName || '-'}</td>
-                      <td className="px-4 py-2">{p.storageLocation || '-'}</td>
-                      <td className="px-4 py-2">
-                        {usage ? (
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-medium">{usage.totalUsed} {p.unit}</span>
-                            <Link
-                              to="/assets/work-orders"
-                              className="text-xs text-blue-600 hover:underline dark:text-blue-400"
-                              title={`${usage.workOrderCount} أوامر عمل`}
-                            >
-                              {usage.workOrderCount} أمر عمل
-                            </Link>
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-2">
-                        {p.linkedProductId ? (
-                          <Link
-                            to={`/inventory/stock-levels`}
-                            className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950 dark:text-emerald-300 dark:hover:bg-emerald-900"
-                          >
-                            عرض المخزون
-                          </Link>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : <p className="text-sm text-muted-foreground">لم يتم العثور على قطع غيار.</p>}
+        <DataTable
+          table={table}
+          isLoading={isLoading}
+          ariaLabel="جدول مخزون قطع الغيار"
+          emptyMessage="لم يتم العثور على قطع غيار."
+          enableColumnResizing
+        />
+        <PaginationControls
+          pageIndex={table.getState().pagination.pageIndex}
+          pageCount={table.getPageCount()}
+          totalItems={(parts ?? []).length}
+          pageSize={table.getState().pagination.pageSize}
+          onPageChange={(index) => table.setPageIndex(index)}
+          onPageSizeChange={(size) => table.setPageSize(size)}
+        />
       </div>
 
       <FormDialog open={formOpen} onOpenChange={(open) => setFormOpen(open)} title="قطعة غيار جديدة" onSave={handleCreate} saveLabel="إنشاء" isLoading={createMutation.isPending} error={formError}>

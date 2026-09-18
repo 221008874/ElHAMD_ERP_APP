@@ -1,11 +1,14 @@
 import { useState, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import { useWorkOrderList, useCreateWorkOrder, useStartWorkOrder, useCompleteWorkOrder, useCancelWorkOrder } from '../hooks/useMaintenance';
+import { useCreateQueryParam } from '../../../hooks/useCreateQueryParam';
 import { useSparePartList, useAssetList } from '../hooks/useAsset';
 import { useUserList } from '../../../hooks/useUsers';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
-import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { DataTable } from '../../../components/data-table/DataTable';
+import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { TextField } from '../../../components/forms/TextField';
@@ -15,6 +18,8 @@ import { useAuthStore } from '../../../stores/authStore';
 import { assetOption, productOption } from '../../../lib/selectLabels';
 import { ScanButton } from '../../../components/ux/ScanButton';
 import type { MaintenanceWorkOrder, MaintenanceStatus, MaintenanceType, MaintenancePriority, SparePart, Asset } from '../../../types/firebase';
+
+const workOrderColumnHelper = createColumnHelper<MaintenanceWorkOrder>();
 import { useToast } from '../../../components/feedback/toast/Toast';
 
 interface PartLine {
@@ -54,7 +59,9 @@ export default function WorkOrdersPage() {
   // Filtering is client-side over the loaded rows; no payload changes.
   const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
   const [statusFilter, setStatusFilter] = useState('');
-  const [formOpen, setFormOpen] = useState(false);
+  const [formOpen, setFormOpen] = useCreateQueryParam();
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
   const [form, setForm] = useState({
     title: '', description: '', maintenanceType: 'preventive' as MaintenanceType,
     priority: 'medium' as MaintenancePriority, assetTag: '', assetName: '', assetId: '',
@@ -182,6 +189,118 @@ export default function WorkOrdersPage() {
     }
   };
 
+  const columns = [
+    workOrderColumnHelper.accessor('workOrderNumber', {
+      header: 'رقم أمر العمل',
+      cell: (info) => <span className="font-medium">{info.getValue()}</span>,
+    }),
+    workOrderColumnHelper.accessor('title', {
+      header: 'العنوان',
+      cell: (info) => <span className="block max-w-[200px] truncate" title={info.getValue()}>{info.getValue()}</span>,
+    }),
+    workOrderColumnHelper.accessor('maintenanceType', {
+      header: 'النوع',
+      cell: (info) => <StatusBadge status={info.getValue()} />,
+    }),
+    workOrderColumnHelper.accessor('priority', {
+      header: 'الأولوية',
+      cell: (info) => <StatusBadge status={info.getValue()} />,
+    }),
+    workOrderColumnHelper.display({
+      id: 'asset',
+      header: 'الأصل',
+      cell: (info) => {
+        const wo = info.row.original;
+        const a = assetById.get(wo.assetId);
+        return (
+          <span>
+            <span className="font-medium">{wo.assetName}</span>
+            {wo.assetTag && (
+              <span className="block text-xs text-muted-foreground">{wo.assetTag}</span>
+            )}
+            {a && (
+              <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs">
+                <StatusBadge status={a.status} />
+                {(a.location || a.warehouseName) && (
+                  <span className="text-muted-foreground">{a.location || a.warehouseName}</span>
+                )}
+              </span>
+            )}
+          </span>
+        );
+      },
+    }),
+    workOrderColumnHelper.accessor((wo) => wo.scheduledDate.seconds * 1000, {
+      id: 'scheduledDate',
+      header: 'المجدول',
+      cell: (info) => <span>{new Date(info.getValue()).toLocaleDateString()}</span>,
+    }),
+    workOrderColumnHelper.accessor((wo) => wo.assignedToName ?? '', {
+      id: 'assignee',
+      header: 'المسؤول',
+      cell: (info) => info.getValue() || '-',
+    }),
+    workOrderColumnHelper.display({
+      id: 'parts',
+      header: 'قطع الغيار',
+      cell: (info) => {
+        const wo = info.row.original;
+        return wo.partsUsed && wo.partsUsed.length > 0 ? (
+          <div className="flex flex-wrap gap-1">
+            {wo.partsUsed.map((p) => (
+              <Link
+                key={p.sparePartId}
+                to="/assets/spare-parts"
+                className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-300 dark:hover:bg-blue-900"
+                title={`${p.sparePartName} (${p.sparePartCode}) — ${p.quantity}`}
+              >
+                {p.sparePartName}
+                <span className="text-blue-500 dark:text-blue-400">×{p.quantity}</span>
+              </Link>
+            ))}
+          </div>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        );
+      },
+    }),
+    workOrderColumnHelper.accessor('status', {
+      header: 'الحالة',
+      cell: (info) => <StatusBadge status={info.getValue()} />,
+    }),
+    workOrderColumnHelper.display({
+      id: 'actions',
+      header: 'الإجراءات',
+      cell: (info) => {
+        const wo = info.row.original;
+        return canWrite ? (
+          <div className="flex gap-2">
+            {wo.status === 'scheduled' && (
+              <button onClick={() => setStartTarget(wo)} disabled={startMutation.isPending} className="text-xs text-blue-600 hover:underline disabled:opacity-50">بدء</button>
+            )}
+            {wo.status === 'in_progress' && (
+              <button onClick={() => setCompleteTarget(wo)} disabled={completeMutation.isPending} className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50">إكمال</button>
+            )}
+            {(wo.status === 'scheduled' || wo.status === 'in_progress') && (
+              <button onClick={() => setCancelTarget(wo)} disabled={cancelMutation.isPending} className="text-xs text-muted-foreground hover:underline disabled:opacity-50">إلغاء</button>
+            )}
+          </div>
+        ) : null;
+      },
+    }),
+  ];
+
+  const table = useReactTable({
+    data: visibleWorkOrders ?? [],
+    columns,
+    state: { sorting, pagination },
+    onSortingChange: setSorting,
+    onPaginationChange: setPagination,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+  });
+
   return (
     <EntityPageLayout
       title="أوامر صيانة العمل"
@@ -196,91 +315,21 @@ export default function WorkOrdersPage() {
           <TextField value={search} onChange={(e) => setSearch(e.target.value)} placeholder="بحث برقم الأمر أو الأصل…" className="w-64" aria-label="بحث في أوامر العمل" />
         </div>
 
-        {isLoading ? <LoadingState /> : visibleWorkOrders && visibleWorkOrders.length > 0 ? (
-          <div className="rounded-lg border overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b">
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم أمر العمل</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">العنوان</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">النوع</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الأولوية</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الأصل</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">المجدول</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">المسؤول</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">قطع الغيار</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الإجراءات</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibleWorkOrders.map((wo: MaintenanceWorkOrder) => (
-                  <tr key={wo.id} className="border-b hover:bg-muted/50">
-                    <td className="px-4 py-2 font-medium">{wo.workOrderNumber}</td>
-                    <td className="px-4 py-2 max-w-[200px] truncate" title={wo.title}>{wo.title}</td>
-                    <td className="px-4 py-2"><StatusBadge status={wo.maintenanceType} /></td>
-                    <td className="px-4 py-2"><StatusBadge status={wo.priority} /></td>
-                    <td className="px-4 py-2">
-                      <span className="font-medium">{wo.assetName}</span>
-                      {wo.assetTag && (
-                        <span className="block text-xs text-muted-foreground">{wo.assetTag}</span>
-                      )}
-                      {(() => {
-                        const a = assetById.get(wo.assetId);
-                        if (!a) return null;
-                        return (
-                          <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs">
-                            <StatusBadge status={a.status} />
-                            {(a.location || a.warehouseName) && (
-                              <span className="text-muted-foreground">{a.location || a.warehouseName}</span>
-                            )}
-                          </span>
-                        );
-                      })()}
-                    </td>
-                    <td className="px-4 py-2">{new Date(wo.scheduledDate.seconds * 1000).toLocaleDateString()}</td>
-                    <td className="px-4 py-2">{wo.assignedToName || '-'}</td>
-                    <td className="px-4 py-2">
-                      {wo.partsUsed && wo.partsUsed.length > 0 ? (
-                        <div className="flex flex-wrap gap-1">
-                          {wo.partsUsed.map((p) => (
-                            <Link
-                              key={p.sparePartId}
-                              to="/assets/spare-parts"
-                              className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-300 dark:hover:bg-blue-900"
-                              title={`${p.sparePartName} (${p.sparePartCode}) — ${p.quantity}`}
-                            >
-                              {p.sparePartName}
-                              <span className="text-blue-500 dark:text-blue-400">×{p.quantity}</span>
-                            </Link>
-                          ))}
-                        </div>
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2"><StatusBadge status={wo.status} /></td>
-                    <td className="px-4 py-2">
-                      {canWrite && (
-                        <div className="flex gap-2">
-                          {wo.status === 'scheduled' && (
-                            <button onClick={() => setStartTarget(wo)} disabled={startMutation.isPending} className="text-xs text-blue-600 hover:underline disabled:opacity-50">بدء</button>
-                          )}
-                          {wo.status === 'in_progress' && (
-                            <button onClick={() => setCompleteTarget(wo)} className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline">إكمال</button>
-                          )}
-                          {(wo.status === 'scheduled' || wo.status === 'in_progress') && (
-                            <button onClick={() => setCancelTarget(wo)} disabled={cancelMutation.isPending} className="text-xs text-muted-foreground hover:underline disabled:opacity-50">إلغاء</button>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : <p className="text-sm text-muted-foreground">لم يتم العثور على أوامر عمل.</p>}
+        <DataTable
+          table={table}
+          isLoading={isLoading}
+          ariaLabel="جدول أوامر العمل"
+          emptyMessage="لم يتم العثور على أوامر عمل."
+          enableColumnResizing
+        />
+        <PaginationControls
+          pageIndex={table.getState().pagination.pageIndex}
+          pageCount={table.getPageCount()}
+          totalItems={(visibleWorkOrders ?? []).length}
+          pageSize={table.getState().pagination.pageSize}
+          onPageChange={(index) => table.setPageIndex(index)}
+          onPageSizeChange={(size) => table.setPageSize(size)}
+        />
       </div>
 
       <FormDialog open={formOpen} onOpenChange={(open) => setFormOpen(open)} title="أمر عمل جديد" onSave={handleCreate} saveLabel="إنشاء" isLoading={createMutation.isPending} error={formError}>

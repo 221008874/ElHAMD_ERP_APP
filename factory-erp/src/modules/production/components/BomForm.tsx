@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { TextField, SelectField, TextAreaField } from '../../../components/forms';
+import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import type { SelectOption } from '../../../lib/selectLabels';
 import { unitOptions } from '../../../components/forms/unitOptions';
 import { registerNumber } from '../../../lib/formNumber';
@@ -35,8 +37,13 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
   });
 
   const { fields, append, remove } = useFieldArray({ control, name: 'items' });
+  const [removeIndex, setRemoveIndex] = useState<number | null>(null);
   const items = watch('items');
   const chosenProductId = watch('productId');
+  const removeLabel =
+    removeIndex != null
+      ? items?.[removeIndex]?.productName || items?.[removeIndex]?.productCode || `البند ${removeIndex + 1}`
+      : '';
   const activeVersion = chosenProductId ? activeBomVersionByProduct?.get(chosenProductId) : undefined;
 
   const lineTotal = (index: number) => {
@@ -52,9 +59,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
   const bomTotal = (items ?? []).reduce((s, _, i) => s + lineTotal(i), 0);
 
   const handleRemoveItem = (index: number) => {
-    const it = items?.[index];
-    const label = it?.productName || it?.productCode || `البند ${index + 1}`;
-    if (window.confirm(`حذف "${label}" من القائمة؟ لا يمكن التراجع بعد الحفظ.`)) remove(index);
+    setRemoveIndex(index);
   };
 
   const handleAddItem = () => {
@@ -72,6 +77,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
   };
 
   return (
+    <>
     <form onSubmit={handleSubmit(onSave)} className="space-y-4">
       <SelectField
         label="المنتج"
@@ -215,5 +221,15 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
         </button>
       </div>
     </form>
+    <ConfirmDialog
+      open={removeIndex !== null}
+      onOpenChange={(open) => { if (!open) setRemoveIndex(null); }}
+      title="إزالة البند"
+      description={removeIndex !== null ? `حذف "${removeLabel}" من القائمة؟ لا يمكن التراجع بعد الحفظ.` : ''}
+      confirmLabel="إزالة"
+      variant="destructive"
+      onConfirm={() => { if (removeIndex !== null) remove(removeIndex); setRemoveIndex(null); }}
+    />
+    </>
   );
 }

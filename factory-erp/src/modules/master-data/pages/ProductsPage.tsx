@@ -11,6 +11,7 @@ import {
 } from '@tanstack/react-table';
 import { useAuthStore } from '../../../stores/authStore';
 import { useProductList, useProduct, useCreateProduct, useUpdateProduct, useDeleteProduct } from '../../../hooks/useProducts';
+import { useCreateQueryParam } from '../../../hooks/useCreateQueryParam';
 import { useCategoryList } from '../../../hooks/useCategories';
 import { productFormSchema, type ProductFormData } from '../../../schemas/productSchema';
 import { DataTable } from '../../../components/data-table/DataTable';
@@ -37,7 +38,7 @@ export default function ProductsPage() {
   const [page, setPage] = useState(0);
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
   const [sorting, setSorting] = useState<SortingState>([]);
-  const [formOpen, setFormOpen] = useState(false);
+  const [formOpen, setFormOpen] = useCreateQueryParam();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
@@ -93,7 +94,7 @@ export default function ProductsPage() {
     const autoCode = nextCode((listData?.data ?? []).map((p) => p.code), { prefix: 'PRD' });
     form.reset({ code: autoCode, name: '', categoryId: '', unit: '', abcClass: undefined, description: '', barcode: '', notes: '', packageSize: undefined, packageUnit: '' });
     setFormOpen(true);
-  }, [form, listData]);
+  }, [form, listData, setFormOpen]);
 
   const openEdit = useCallback((prod: Product) => {
     setEditingId(prod.id);
@@ -110,7 +111,7 @@ export default function ProductsPage() {
       packageUnit: prod.packageUnit ?? '',
     });
     setFormOpen(true);
-  }, [form]);
+  }, [form, setFormOpen]);
 
   const handleSave = useCallback(async () => {
     const valid = await form.trigger();
@@ -131,7 +132,7 @@ export default function ProductsPage() {
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشلت العملية.' });
     }
-  }, [form, editingId, user, createMutation, updateMutation, toast]);
+  }, [form, editingId, user, createMutation, updateMutation, toast, setFormOpen]);
 
   const handleDelete = useCallback(async () => {
     if (!deleteId) return;

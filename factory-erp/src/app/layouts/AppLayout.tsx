@@ -1,14 +1,13 @@
 import { useState, useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar';
+import { Breadcrumbs } from '../components/Breadcrumbs';
 import { NotificationBell } from '../components/NotificationBell';
 import { ToastProvider } from '../../components/feedback/toast/Toast';
 import { QuickCreateFab } from '../../components/layout/QuickCreateFab';
 import { ThemeToggle } from '../../components/layout/ThemeToggle';
-import { useTranslation } from '../../i18n';
 
 export function AppLayout() {
-  const { t } = useTranslation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   useEffect(() => {
@@ -60,14 +59,18 @@ export function AppLayout() {
                 <line x1="4" x2="20" y1="18" y2="18" />
               </svg>
             </button>
-            <span className="text-lg font-semibold tracking-tight">{t('appName')}</span>
+            <div className="min-w-0 flex-1">
+              <Breadcrumbs variant="current" />
+            </div>
             <div className="ms-auto flex items-center gap-2">
               <NotificationBell />
               <ThemeToggle className="ms-auto text-muted-foreground hover:bg-accent hover:text-accent-foreground md:ms-0" />
             </div>
           </header>
           <header className="hidden h-14 shrink-0 items-center gap-3 border-b px-4 md:flex">
-            <span className="text-lg font-semibold tracking-tight">{t('appName')}</span>
+            <div className="min-w-0 flex-1">
+              <Breadcrumbs />
+            </div>
             <div className="ms-auto flex items-center gap-2">
               <NotificationBell />
               <ThemeToggle className="text-muted-foreground hover:bg-accent hover:text-accent-foreground" />

@@ -30,7 +30,9 @@ export function ProtectedRoute({ children, requiredPermissions, requireAll = tru
       : hasAnyPermission(requiredPermissions);
 
     if (!authorized) {
-      return <Navigate to="/dashboard" replace />;
+      // Send the user to the dashboard WITH the reason instead of dropping
+      // them silently — DashboardPage surfaces it as an explanatory toast.
+      return <Navigate to="/dashboard" state={{ accessDenied: location.pathname }} replace />;
     }
   }
 

@@ -1,10 +1,12 @@
 import { useState, useCallback, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import { useSalesOrders, useSalesDeliveries, useSalesQuotations, useSalesCustomers, useConfirmSalesOrder, useCancelSalesOrder, useCreateDelivery, useShortCloseSalesOrder, useCustomerExposure } from '../hooks/useSales';
 import { useReferenceData } from '../../../hooks/useReferenceData';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
-import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { DataTable } from '../../../components/data-table/DataTable';
+import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { SelectField } from '../../../components/forms/SelectField';
@@ -20,6 +22,8 @@ import type { Timestamp } from 'firebase/firestore';
 const fmtDate = (ts?: Timestamp) => (ts?.toDate ? ts.toDate().toLocaleDateString() : '—');
 // DISPLAY ONLY: frozen at page load for the "order age" display line (avoids impure Date.now() in render).
 const PAGE_LOADED_AT = Date.now();
+
+const orderColumnHelper = createColumnHelper<SalesOrder>();
 
 /**
  * Client-side search predicate (display only). Movement `?search=` deep-links
@@ -86,6 +90,8 @@ export default function SalesOrdersPage() {
   const [deliveryQuantities, setDeliveryQuantities] = useState<Record<string, number>>({});
   const [shortCloseTarget, setShortCloseTarget] = useState<SalesOrder | null>(null);
   const [shortCloseReason, setShortCloseReason] = useState('');
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
 
   // G06: single exposure read for the open create-delivery dialog (shares the
   // customerExposure cache with the table lines) — feeds the dialog panel and
@@ -270,6 +276,212 @@ export default function SalesOrdersPage() {
 
   const mutationLoading = confirmSalesOrder.isPending || cancelSalesOrder.isPending || createDelivery.isPending || shortCloseOrder.isPending;
 
+  const columns = [
+    orderColumnHelper.accessor('soNumber', {
+      header: 'رقم الأمر',
+      cell: (info) => (
+        <span className="font-medium">
+          {info.getValue()}
+          {info.row.original.shortClosed && <span className="ms-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800">مغلق مختصراً</span>}
+        </span>
+      ),
+    }),
+    orderColumnHelper.accessor((o) => customerName(o.customerId), {
+      id: 'customer',
+      header: 'العميل',
+      cell: (info) => info.getValue(),
+    }),
+    orderColumnHelper.display({
+      id: 'quotation',
+      header: 'عرض السعر',
+      cell: (info) => {
+        const o = info.row.original;
+        return o.quotationId ? (
+          <div className="text-xs">
+            <Link to="/sales/quotations" className="text-primary hover:underline">
+              {quotationById.get(o.quotationId)?.quoteNumber ?? 'عرض السعر'}
+            </Link>
+            {quotationById.get(o.quotationId) && (
+              <div className="text-muted-foreground">
+                صالح حتى {fmtDate(quotationById.get(o.quotationId)?.validUntil)} • {fmtCurrency(quotationById.get(o.quotationId)?.total ?? 0)}
+              </div>
+            )}
+          </div>
+        ) : (
+          <span className="text-xs text-muted-foreground">-</span>
+        );
+      },
+    }),
+    orderColumnHelper.display({
+      id: 'deliveries',
+      header: 'التوصيلات',
+      cell: (info) => {
+        const o = info.row.original;
+        return (deliveryCountBySO.get(o.id) ?? 0) > 0 ? (
+          <div className="text-xs">
+            <Link to="/sales/deliveries" className="text-primary hover:underline">
+              {deliveryCountBySO.get(o.id)} توصيلات
+            </Link>
+            {(deliveriesBySO.get(o.id) ?? []).slice(0, 2).map((d) => (
+              <div key={d.id} className="text-muted-foreground">
+                {d.deliveryNumber} • {fmtDate(d.createdAt)}{d.status === 'completed' ? ' • مكتملة' : ''}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <span className="text-xs text-muted-foreground">-</span>
+        );
+      },
+    }),
+    orderColumnHelper.display({
+      id: 'items',
+      header: 'الأصناف',
+      cell: (info) => {
+        const o = info.row.original;
+        return (
+          <div className="text-xs">
+            {o.items.slice(0, 2).map((it) => (
+              <div key={it.productId} className="truncate">
+                {it.productName} × {it.quantity} {it.unit}
+              </div>
+            ))}
+            {o.items.length > 2 && (
+              <div className="text-muted-foreground">+{o.items.length - 2} أصناف أخرى</div>
+            )}
+          </div>
+        );
+      },
+    }),
+    orderColumnHelper.display({
+      id: 'progress',
+      header: 'مطلوب/مسلّم/متبقي',
+      cell: (info) => {
+        const p = progressOf(info.row.original);
+        return (
+          <div className="text-xs">
+            <span>مطلوب {p.ordered}</span>
+            <span className="text-muted-foreground"> • </span>
+            <span>مسلّم {p.delivered}</span>
+            <span className="text-muted-foreground"> • </span>
+            <span className={p.remaining > 0 ? 'font-medium' : 'text-muted-foreground'}>متبقي {p.remaining}</span>
+          </div>
+        );
+      },
+    }),
+    orderColumnHelper.accessor((o) => (o.warehouseId ? warehouseName(o.warehouseId) : ''), {
+      id: 'warehouse',
+      header: 'المستودع',
+      cell: (info) => <span className="text-xs text-muted-foreground">{info.getValue() || '—'}</span>,
+    }),
+    orderColumnHelper.accessor((o) => o.createdAt?.toDate?.().getTime() ?? 0, {
+      id: 'dates',
+      header: 'التواريخ',
+      cell: (info) => {
+        const o = info.row.original;
+        const age = ageDaysOf(o);
+        return (
+          <div className="text-xs">
+            <div>طلب {fmtDate(o.createdAt)}</div>
+            <div className="text-muted-foreground">مطلوب {o.deliveryDate ? fmtDate(o.deliveryDate) : '—'}</div>
+            {age != null && (
+              <div className="text-muted-foreground">العمر {age} يوم</div>
+            )}
+          </div>
+        );
+      },
+    }),
+    orderColumnHelper.display({
+      id: 'credit',
+      header: 'الائتمان',
+      cell: (info) => {
+        const o = info.row.original;
+        return creditLimitByCustomer.get(o.customerId) != null ? (
+          <div className="text-xs">
+            <div className="text-muted-foreground">الحد {fmtCurrency(creditLimitByCustomer.get(o.customerId) ?? 0)}</div>
+            <div>هذا الطلب {fmtCurrency(o.total)}</div>
+            {o.total > (creditLimitByCustomer.get(o.customerId) ?? 0) && (
+              <div className="font-medium text-red-600">يتجاوز الحد</div>
+            )}
+            <CreditExposureLine customerId={o.customerId} additional={o.total} />
+          </div>
+        ) : (
+          <span className="text-xs text-muted-foreground">—</span>
+        );
+      },
+    }),
+    orderColumnHelper.accessor('total', {
+      header: 'الإجمالي',
+      cell: (info) => {
+        const o = info.row.original;
+        return (
+          <span>{fmtCurrency(info.getValue())} {o.discountTotal ? <span className="text-xs text-muted-foreground">خصم {fmtCurrency(o.discountTotal)}</span> : null}</span>
+        );
+      },
+    }),
+    orderColumnHelper.accessor('status', {
+      header: 'الحالة',
+      cell: (info) => <StatusBadge status={info.getValue()} />,
+    }),
+    orderColumnHelper.display({
+      id: 'actions',
+      header: 'إجراءات',
+      cell: (info) => {
+        const o = info.row.original;
+        return (
+          <div className="flex flex-wrap items-center gap-2">
+            {canApprove && o.status === 'pending' && (
+              <button
+                onClick={() => handleConfirm(o)}
+                disabled={mutationLoading}
+                className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
+              >
+                تأكيد
+              </button>
+            )}
+            {canWrite && (o.status === 'pending' || o.status === 'approved') && (
+              <button
+                onClick={() => setCancelTarget(o)}
+                disabled={mutationLoading}
+                className="text-xs text-red-600 dark:text-red-400 hover:underline disabled:opacity-50"
+              >
+                إلغاء
+              </button>
+            )}
+            {canWrite && (o.status === 'approved' || o.status === 'partially_delivered') && !o.shortClosed && (
+              <>
+                <button
+                  onClick={() => openCreateDelivery(o)}
+                  disabled={mutationLoading}
+                  className="text-xs text-blue-600 hover:underline disabled:opacity-50"
+                >
+                  {o.status === 'partially_delivered' ? 'توصيل متبقي' : 'إنشاء توصيل'}
+                </button>
+                <button
+                  onClick={() => setShortCloseTarget(o)}
+                  disabled={mutationLoading}
+                  className="text-xs text-amber-700 hover:underline disabled:opacity-50"
+                >
+                  إغلاق مختصر
+                </button>
+              </>
+            )}
+          </div>
+        );
+      },
+    }),
+  ];
+
+  const table = useReactTable({
+    data: filteredOrders,
+    columns,
+    state: { sorting, pagination },
+    onSortingChange: setSorting,
+    onPaginationChange: setPagination,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+  });
+
   return (
     <EntityPageLayout
       title="أوامر البيع"
@@ -308,165 +520,21 @@ export default function SalesOrdersPage() {
         onSearchChange={handleSearch}
         searchPlaceholder="بحث في أوامر البيع..."
       />
-      {isLoading ? (
-        <LoadingState />
-      ) : filteredOrders.length > 0 ? (
-        <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b bg-muted/50">
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم الأمر</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">العميل</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">عرض السعر</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">التوصيلات</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">الأصناف</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">مطلوب/مسلّم/متبقي</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">المستودع</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">التواريخ</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">الائتمان</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">الإجمالي</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
-                <th className="px-4 py-2 text-start font-medium text-muted-foreground">إجراءات</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredOrders.map((o) => (
-                <tr key={o.id} className="border-b hover:bg-muted/30">
-                  <td className="px-4 py-2 font-medium">
-                    {o.soNumber}
-                    {o.shortClosed && <span className="ms-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800">مغلق مختصراً</span>}
-                  </td>
-                  <td className="px-4 py-2">{customerName(o.customerId)}</td>
-                  <td className="px-4 py-2">
-                    {o.quotationId ? (
-                      <div className="text-xs">
-                        <Link to="/sales/quotations" className="text-primary hover:underline">
-                          {quotationById.get(o.quotationId)?.quoteNumber ?? 'عرض السعر'}
-                        </Link>
-                        {quotationById.get(o.quotationId) && (
-                          <div className="text-muted-foreground">
-                            صالح حتى {fmtDate(quotationById.get(o.quotationId)?.validUntil)} • {fmtCurrency(quotationById.get(o.quotationId)?.total ?? 0)}
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">-</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2">
-                    {(deliveryCountBySO.get(o.id) ?? 0) > 0 ? (
-                      <div className="text-xs">
-                        <Link to="/sales/deliveries" className="text-primary hover:underline">
-                          {deliveryCountBySO.get(o.id)} توصيلات
-                        </Link>
-                        {(deliveriesBySO.get(o.id) ?? []).slice(0, 2).map((d) => (
-                          <div key={d.id} className="text-muted-foreground">
-                            {d.deliveryNumber} • {fmtDate(d.createdAt)}{d.status === 'completed' ? ' • مكتملة' : ''}
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">-</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2 text-xs">
-                    {o.items.slice(0, 2).map((it) => (
-                      <div key={it.productId} className="truncate">
-                        {it.productName} × {it.quantity} {it.unit}
-                      </div>
-                    ))}
-                    {o.items.length > 2 && (
-                      <div className="text-muted-foreground">+{o.items.length - 2} أصناف أخرى</div>
-                    )}
-                  </td>
-                  <td className="px-4 py-2 text-xs">
-                    {(() => {
-                      const p = progressOf(o);
-                      return (
-                        <div>
-                          <span>مطلوب {p.ordered}</span>
-                          <span className="text-muted-foreground"> • </span>
-                          <span>مسلّم {p.delivered}</span>
-                          <span className="text-muted-foreground"> • </span>
-                          <span className={p.remaining > 0 ? 'font-medium' : 'text-muted-foreground'}>متبقي {p.remaining}</span>
-                        </div>
-                      );
-                    })()}
-                  </td>
-                  <td className="px-4 py-2 text-xs text-muted-foreground">
-                    {o.warehouseId ? warehouseName(o.warehouseId) : '—'}
-                  </td>
-                  <td className="px-4 py-2 text-xs">
-                    <div>طلب {fmtDate(o.createdAt)}</div>
-                    <div className="text-muted-foreground">مطلوب {o.deliveryDate ? fmtDate(o.deliveryDate) : '—'}</div>
-                    {ageDaysOf(o) != null && (
-                      <div className="text-muted-foreground">العمر {ageDaysOf(o)} يوم</div>
-                    )}
-                  </td>
-                  <td className="px-4 py-2 text-xs">
-                    {creditLimitByCustomer.get(o.customerId) != null ? (
-                      <div>
-                        <div className="text-muted-foreground">الحد {fmtCurrency(creditLimitByCustomer.get(o.customerId) ?? 0)}</div>
-                        <div>هذا الطلب {fmtCurrency(o.total)}</div>
-                        {o.total > (creditLimitByCustomer.get(o.customerId) ?? 0) && (
-                          <div className="font-medium text-red-600">يتجاوز الحد</div>
-                        )}
-                        <CreditExposureLine customerId={o.customerId} additional={o.total} />
-                      </div>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2">{fmtCurrency(o.total)} {o.discountTotal ? <span className="text-xs text-muted-foreground">خصم {fmtCurrency(o.discountTotal)}</span> : null}</td>
-                  <td className="px-4 py-2"><StatusBadge status={o.status} /></td>
-                  <td className="px-4 py-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {canApprove && o.status === 'pending' && (
-                        <button
-                          onClick={() => handleConfirm(o)}
-                          disabled={mutationLoading}
-                          className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
-                        >
-                          تأكيد
-                        </button>
-                      )}
-                      {canWrite && (o.status === 'pending' || o.status === 'approved') && (
-                        <button
-                          onClick={() => setCancelTarget(o)}
-                          disabled={mutationLoading}
-                          className="text-xs text-red-600 dark:text-red-400 hover:underline disabled:opacity-50"
-                        >
-                          إلغاء
-                        </button>
-                      )}
-                      {canWrite && (o.status === 'approved' || o.status === 'partially_delivered') && !o.shortClosed && (
-                        <>
-                          <button
-                            onClick={() => openCreateDelivery(o)}
-                            disabled={mutationLoading}
-                            className="text-xs text-blue-600 hover:underline disabled:opacity-50"
-                          >
-                            {o.status === 'partially_delivered' ? 'توصيل متبقي' : 'إنشاء توصيل'}
-                          </button>
-                          <button
-                            onClick={() => setShortCloseTarget(o)}
-                            disabled={mutationLoading}
-                            className="text-xs text-amber-700 hover:underline disabled:opacity-50"
-                          >
-                            إغلاق مختصر
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="text-sm text-muted-foreground">{search ? 'لا توجد نتائج مطابقة للبحث.' : 'لا توجد أوامر بيع بعد. تُنشأ أوامر البيع بتحويل عرض سعر معتمد من صفحة عروض الأسعار.'}</p>
-      )}
+      <DataTable
+        table={table}
+        isLoading={isLoading}
+        ariaLabel="جدول أوامر البيع"
+        emptyMessage={search ? 'لا توجد نتائج مطابقة للبحث.' : 'لا توجد أوامر بيع بعد. تُنشأ أوامر البيع بتحويل عرض سعر معتمد من صفحة عروض الأسعار.'}
+        enableColumnResizing
+      />
+      <PaginationControls
+        pageIndex={table.getState().pagination.pageIndex}
+        pageCount={table.getPageCount()}
+        totalItems={filteredOrders.length}
+        pageSize={table.getState().pagination.pageSize}
+        onPageChange={(index) => table.setPageIndex(index)}
+        onPageSizeChange={(size) => table.setPageSize(size)}
+      />
 
       <ConfirmDialog
         open={!!cancelTarget}

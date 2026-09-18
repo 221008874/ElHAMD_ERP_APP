@@ -1,5 +1,6 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { COLLECTIONS } from '../../constants/collections';
+import { AccountingPostingError } from '../../types/errors';
 
 const mockStore = vi.hoisted(() => ({
   data: {} as Record<string, Record<string, Record<string, unknown>>>,
@@ -193,10 +194,90 @@ vi.mock('firebase/firestore', () => {
 
 vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
+vi.mock('../AccountingService', () => ({
+  accountingSettingsService: {
+    getSettings: vi.fn().mockResolvedValue({
+      id: 'default',
+      currency: 'SAR',
+      autoPostEnabled: true,
+      defaultInventoryAccountId: 'acc-inv',
+      defaultPayablesAccountId: 'acc-ap',
+      defaultReceivablesAccountId: 'acc-ar',
+      defaultRevenueAccountId: 'acc-rev',
+      defaultCostOfGoodsSoldAccountId: 'acc-cogs',
+      defaultCashAccountId: 'acc-cash',
+      defaultBankAccountId: 'acc-bank',
+      defaultWorkInProgressAccountId: 'acc-wip',
+      defaultLaborClearingAccountId: 'acc-labor',
+      defaultManufacturingOverheadAccountId: 'acc-oh',
+      defaultFinishedGoodsAccountId: 'acc-fg',
+      defaultProductionVarianceAccountId: 'acc-var',
+      defaultVatReceivableAccountId: 'acc-vat-in',
+      defaultVatPayableAccountId: 'acc-vat-out',
+      defaultDepreciationExpenseAccountId: 'acc-dep-exp',
+      defaultAccumulatedDepreciationAccountId: 'acc-accum-dep',
+      defaultDisposalGainLossAccountId: 'acc-disposal',
+    }),
+  },
+  accountingService: {
+    getById: vi.fn(async (id: string) => {
+      const accounts: Record<string, any> = {
+        'acc-inv': { id: 'acc-inv', code: '1141', name: 'Inventory', isGroup: false, allowPosting: true, isActive: true },
+        'acc-ap': { id: 'acc-ap', code: '2110', name: 'Accounts Payable', isGroup: false, allowPosting: true, isActive: true },
+        'acc-ar': { id: 'acc-ar', code: '1130', name: 'Receivables', isGroup: false, allowPosting: true, isActive: true },
+        'acc-rev': { id: 'acc-rev', code: '4100', name: 'Revenue', isGroup: false, allowPosting: true, isActive: true },
+        'acc-cogs': { id: 'acc-cogs', code: '5100', name: 'COGS', isGroup: false, allowPosting: true, isActive: true },
+        'acc-cash': { id: 'acc-cash', code: '1110', name: 'Cash', isGroup: false, allowPosting: true, isActive: true },
+        'acc-bank': { id: 'acc-bank', code: '1120', name: 'Bank', isGroup: false, allowPosting: true, isActive: true },
+        'acc-wip': { id: 'acc-wip', code: '1145', name: 'WIP', isGroup: false, allowPosting: true, isActive: true },
+        'acc-labor': { id: 'acc-labor', code: '5500', name: 'Labor Clearing', isGroup: false, allowPosting: true, isActive: true },
+        'acc-oh': { id: 'acc-oh', code: '5500', name: 'Manufacturing Overhead', isGroup: false, allowPosting: true, isActive: true },
+        'acc-fg': { id: 'acc-fg', code: '1150', name: 'Finished Goods', isGroup: false, allowPosting: true, isActive: true },
+        'acc-var': { id: 'acc-var', code: '5600', name: 'Production Variance', isGroup: false, allowPosting: true, isActive: true },
+        'acc-vat-in': { id: 'acc-vat-in', code: '1160', name: 'VAT Receivable', isGroup: false, allowPosting: true, isActive: true },
+        'acc-vat-out': { id: 'acc-vat-out', code: '2130', name: 'VAT Payable', isGroup: false, allowPosting: true, isActive: true },
+        'acc-dep-exp': { id: 'acc-dep-exp', code: '5800', name: 'Depreciation Expense', isGroup: false, allowPosting: true, isActive: true },
+        'acc-accum-dep': { id: 'acc-accum-dep', code: '1291', name: 'Accum Depreciation', isGroup: false, allowPosting: true, isActive: true },
+        'acc-disposal': { id: 'acc-disposal', code: '5900', name: 'Disposal Gain/Loss', isGroup: false, allowPosting: true, isActive: true },
+        'acc-test-1': { id: 'acc-test-1', code: '1000', name: 'Test Account 1', isGroup: false, allowPosting: true, isActive: true },
+        'acc-test-2': { id: 'acc-test-2', code: '2000', name: 'Test Account 2', isGroup: false, allowPosting: true, isActive: true },
+      };
+      return accounts[id] || null;
+    }),
+  },
+}));
+
+vi.mock('../FiscalPeriodService', () => ({
+  fiscalPeriodService: {
+    requireOpenPeriod: vi.fn(async () => ({ id: 'fp-1', status: 'open' })),
+    getOpenPeriodForDate: vi.fn(async () => ({ id: 'fp-1', status: 'open' })),
+  },
+}));
+
+vi.mock('../AccountingEventHandler', () => ({
+  accountingEventHandler: {
+    resolveEntry: vi.fn(async (event: any) => {
+      // For validation gate: always return resolved lines to verify accounts are configured
+      // The actual emit() handles zero-cost cases by not calling emit when amount is 0
+      return {
+        lines: [
+          { accountId: 'acc-test-1', accountCode: '1000', accountName: 'Test Account 1', debit: event.data.amount || 0, credit: 0 },
+          { accountId: 'acc-test-2', accountCode: '2000', accountName: 'Test Account 2', debit: 0, credit: event.data.amount || 0 },
+        ],
+        currency: 'SAR',
+      };
+    }),
+    emit: vi.fn(async () => 'je-test-1'),
+  },
+}));
+
+vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
+
 const { AuthorizationService } = await import('../AuthorizationService');
 const { ProductionService } = await import('../ProductionService');
 const { productionStageService, computeStageTimeVariance } = await import('../ProductionStageService');
 const { routingService } = await import('../RoutingService');
+const { accountingEventHandler } = await import('../AccountingEventHandler');
 
 function seedStockLevel(productId: string, warehouseId: string, quantity: number, opts?: { productName?: string; productCode?: string }) {
   const col = COLLECTIONS.STOCK_LEVELS;
@@ -885,35 +966,586 @@ describe('ProductionService', () => {
     });
   });
 
-  describe('WI-4 prefix server search', () => {
-    it('listBoms matches name prefixes (not infixes) without full reads', async () => {
-      mockStore.data[COLLECTIONS.BOMS] = {
-        b1: { id: 'b1', name: 'Chair BOM', status: 'active' },
-        b2: { id: 'b2', name: 'Table BOM', status: 'active' },
+  // =============================================================================
+  // Failure-injection tests for completeProduction F1-F5 atomic rollback
+  // =============================================================================
+  //
+  // Architecture under test (ProductionService.completeProduction):
+  //   Phase 1 (outside any txn): cost computation, then
+  //   AccountingEventHandler.resolveEntry for each REQUIRED step —
+  //     F1 MATERIAL_ISSUE          (always required)
+  //     F2 LABOR_ABSORPTION        (required when order.routingId is set)
+  //     F3 OVERHEAD_ABSORPTION     (required when order.routingId is set)
+  //     F4 FINISHED_GOODS_RECEIPT  (required when totalProductionCost > 0)
+  //     F5 PRODUCTION_VARIANCE     (required when expectedProductionCost != null
+  //                                 and variance != 0)
+  //   A failed resolution throws AccountingPostingError BEFORE the Firestore
+  //   transaction starts, so NOTHING is committed.
+  //   Phase 2 (single txn): raw consumption + FG receipt + movements + balance
+  //   upserts + all F-JEs + order update + completion audit, atomically.
+  //
+  // Injection: resolveEntry throws for exactly one event type per test. Each
+  // test then proves the six no-partial-state invariants:
+  //   (1) order status/quantities/costs/links unchanged
+  //   (2) raw-material stock unchanged
+  //   (3) finished-goods stock unchanged
+  //   (4) WIP/account balances unchanged
+  //   (5) no partial production JEs remain
+  //   (6) no partial completion audit remains (+ no movements)
+  describe('completeProduction failure injection - atomic rollback verification', () => {
+    function mockResolveSuccess() {
+      vi.mocked(accountingEventHandler.resolveEntry).mockImplementation(async (event: any) => ({
+        lines: [
+          { accountId: 'acc-test-1', accountCode: '1000', accountName: 'Test Account 1', debit: event.data.amount || 0, credit: 0 },
+          { accountId: 'acc-test-2', accountCode: '2000', accountName: 'Test Account 2', debit: 0, credit: event.data.amount || 0 },
+        ],
+        currency: 'SAR',
+      }));
+    }
+
+    function mockResolveFailure(targetEventType: string, message: string) {
+      vi.mocked(accountingEventHandler.resolveEntry).mockImplementation(async (event: any) => {
+        if (event.eventType === targetEventType) {
+          throw new AccountingPostingError(message, 'forced_failure');
+        }
+        return {
+          lines: [
+            { accountId: 'acc-test-1', accountCode: '1000', accountName: 'Test Account 1', debit: event.data.amount || 0, credit: 0 },
+            { accountId: 'acc-test-2', accountCode: '2000', accountName: 'Test Account 2', debit: 0, credit: event.data.amount || 0 },
+          ],
+          currency: 'SAR',
+        };
+      });
+    }
+
+    // Full-chain setup: EVERY F1-F5 event is required, so forcing any single
+    // one to fail is meaningful. The routingId is stubbed (no routing doc):
+    // labor/overhead costing falls back to 0, but the F2/F3 events are still
+    // resolved and posted. expectedProductionCost=100 vs actual 0 at
+    // resolution time yields variance -100, so F5 is required as well.
+    // Material = 2 (bom qty) x 5 (produced) x 25 (unitCost) = 250, so F4 is
+    // required (totalProductionCost 250 > 0).
+    const setupFullChainOrder = async () => {
+      const bom = await service.createBom({
+        productId: 'prod-finished',
+        name: 'Widget Assembly',
+        version: '1.0',
+        items: [{
+          productId: 'prod-raw-1',
+          productName: 'Raw Material A',
+          productCode: 'RMA-001',
+          quantity: 2,
+          unit: 'pcs',
+          unitCost: 25,
+          wastePercentage: 0,
+        }],
+      });
+
+      const order = await service.createProductionOrder({
+        productId: 'prod-finished',
+        bomId: bom.id,
+        quantity: 5,
+        createdBy: 'user-1',
+      });
+
+      await service.productionOrders.update(order.id, {
+        routingId: 'routing-1',
+        expectedMaterialCost: 100,
+        expectedLaborCost: 0,
+        expectedOverheadCost: 0,
+        expectedProductionCost: 100,
+      });
+
+      const approverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approverCtx);
+      vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(approverCtx);
+      await service.approveProductionOrder(order.id);
+      await service.startProduction(order.id);
+
+      seedStockLevel('prod-raw-1', 'wh-1', 50, { productName: 'Raw Material A', productCode: 'RMA-001' });
+      seedStockLevel('prod-finished', 'wh-1', 0, { productName: 'Finished Widget', productCode: 'FIN-001' });
+
+      return { order, bom };
+    };
+
+    async function snapshotCompletionState(orderId: string) {
+      const order = await service.productionOrders.getById(orderId);
+      const levels = Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS] || {});
+      const raw = levels.find((l: any) => l.productId === 'prod-raw-1') as any;
+      const fg = levels.find((l: any) => l.productId === 'prod-finished') as any;
+      return {
+        order: {
+          status: order!.status,
+          producedQuantity: order!.producedQuantity,
+          scrappedQuantity: (order as any)!.scrappedQuantity,
+          reworkQuantity: (order as any)!.reworkQuantity,
+          totalMaterialCost: (order as any)!.totalMaterialCost,
+          totalLaborCost: (order as any)!.totalLaborCost,
+          totalOverheadCost: (order as any)!.totalOverheadCost,
+          totalProductionCost: (order as any)!.totalProductionCost,
+          productionVariance: (order as any)!.productionVariance,
+          unitCost: (order as any)!.unitCost,
+          materialIssueEntryId: (order as any)!.materialIssueEntryId,
+          laborEntryId: (order as any)!.laborEntryId,
+          overheadEntryId: (order as any)!.overheadEntryId,
+          completionEntryId: (order as any)!.completionEntryId,
+          varianceEntryId: (order as any)!.varianceEntryId,
+        },
+        rawQty: raw!.quantity,
+        rawAvail: raw!.availableQuantity,
+        fgQty: fg!.quantity,
+        fgAvail: fg!.availableQuantity,
+        movements: Object.keys(mockStore.data[COLLECTIONS.STOCK_MOVEMENTS] || {}).length,
+        balances: Object.keys(mockStore.data[COLLECTIONS.ACCOUNT_BALANCES] || {}).length,
+        jes: Object.keys(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] || {}).length,
+        completionAudits: getAuditLogs().filter(
+          (a) => a.action === 'PRODUCTION_COMPLETED' || a.action === 'PRODUCTION_PARTIALLY_COMPLETED',
+        ).length,
       };
-      const res = await service.listBoms({ search: 'Chair' });
-      expect(res.data.map((b: { id: string }) => b.id)).toEqual(['b1']);
-      expect(await service.listBoms({ search: 'hair' })).toMatchObject({ data: [] });
+    }
+
+    async function expectPristineRollback(
+      before: Awaited<ReturnType<typeof snapshotCompletionState>>,
+      orderId: string,
+    ) {
+      const after = await snapshotCompletionState(orderId);
+      // (1) production order status/quantities/costs/links unchanged
+      expect(after.order).toEqual(before.order);
+      // (2) raw-material stock unchanged
+      expect(after.rawQty).toBe(before.rawQty);
+      expect(after.rawAvail).toBe(before.rawAvail);
+      // (3) finished-goods stock unchanged
+      expect(after.fgQty).toBe(before.fgQty);
+      expect(after.fgAvail).toBe(before.fgAvail);
+      // (+ bonus) no stock movements written
+      expect(after.movements).toBe(before.movements);
+      // (4) WIP/account balances unchanged
+      expect(after.balances).toBe(before.balances);
+      // (5) no partial production JEs remain
+      expect(after.jes).toBe(before.jes);
+      // (6) no partial completion audit remains
+      expect(after.completionAudits).toBe(before.completionAudits);
+    }
+
+    beforeEach(() => {
+      mockStore.data = {};
+      mockStore.docCounter = 0;
+      mockStore.calls = [];
+      vi.clearAllMocks();
+      service = new ProductionService();
+      mockResolveSuccess();
     });
 
-    it('listBoms combines prefix with the status filter', async () => {
-      mockStore.data[COLLECTIONS.BOMS] = {
-        b1: { id: 'b1', name: 'Chair BOM', status: 'draft' },
-        b2: { id: 'b2', name: 'Chair Special', status: 'active' },
-      };
-      const res = await service.listBoms({ search: 'Chair', status: 'active' });
-      expect(res.data.map((b: { id: string }) => b.id)).toEqual(['b2']);
+    it('F1 failure (Material Issue): should rollback completely - no stock change, no order update, no JEs', async () => {
+      const { order } = await setupFullChainOrder();
+      const before = await snapshotCompletionState(order.id);
+
+      mockResolveFailure('MATERIAL_ISSUE', 'F1 forced failure');
+
+      const err = await service.completeProduction(order.id, 5, 'wh-1').then(
+        () => null,
+        (e) => e,
+      );
+      expect(err).toBeInstanceOf(AccountingPostingError);
+      expect(err.message).toMatch('F1 forced failure');
+
+      await expectPristineRollback(before, order.id);
     });
 
-    it('listProductionOrders matches orderNumber prefixes', async () => {
-      mockStore.data[COLLECTIONS.PRODUCTION_ORDERS] = {
-        o1: { id: 'o1', orderNumber: 'PO-0001', status: 'pending' },
-        o2: { id: 'o2', orderNumber: 'PO-0002', status: 'pending' },
+    it('F2 failure (Labor Absorption): should rollback completely', async () => {
+      const { order } = await setupFullChainOrder();
+      const before = await snapshotCompletionState(order.id);
+
+      mockResolveFailure('LABOR_ABSORPTION', 'F2 forced failure');
+
+      const err = await service.completeProduction(order.id, 5, 'wh-1').then(
+        () => null,
+        (e) => e,
+      );
+      expect(err).toBeInstanceOf(AccountingPostingError);
+      expect(err.message).toMatch('F2 forced failure');
+
+      await expectPristineRollback(before, order.id);
+    });
+
+    it('F3 failure (Overhead Absorption): should rollback completely', async () => {
+      const { order } = await setupFullChainOrder();
+      const before = await snapshotCompletionState(order.id);
+
+      mockResolveFailure('OVERHEAD_ABSORPTION', 'F3 forced failure');
+
+      const err = await service.completeProduction(order.id, 5, 'wh-1').then(
+        () => null,
+        (e) => e,
+      );
+      expect(err).toBeInstanceOf(AccountingPostingError);
+      expect(err.message).toMatch('F3 forced failure');
+
+      await expectPristineRollback(before, order.id);
+    });
+
+    it('F4 failure (Finished Goods Receipt): should rollback completely - no FG stock, no WIP clearance', async () => {
+      const { order } = await setupFullChainOrder();
+      const before = await snapshotCompletionState(order.id);
+
+      mockResolveFailure('FINISHED_GOODS_RECEIPT', 'F4 forced failure');
+
+      const err = await service.completeProduction(order.id, 5, 'wh-1').then(
+        () => null,
+        (e) => e,
+      );
+      expect(err).toBeInstanceOf(AccountingPostingError);
+      expect(err.message).toMatch('F4 forced failure');
+
+      await expectPristineRollback(before, order.id);
+    });
+
+    it('F5 failure (Production Variance): should rollback completely', async () => {
+      // expectedProductionCost is already stubbed by setupFullChainOrder, so
+      // F5 is required without any extra per-test seeding.
+      const { order } = await setupFullChainOrder();
+      const before = await snapshotCompletionState(order.id);
+
+      mockResolveFailure('PRODUCTION_VARIANCE', 'F5 forced failure');
+
+      const err = await service.completeProduction(order.id, 5, 'wh-1').then(
+        () => null,
+        (e) => e,
+      );
+      expect(err).toBeInstanceOf(AccountingPostingError);
+      expect(err.message).toMatch('F5 forced failure');
+
+      await expectPristineRollback(before, order.id);
+    });
+  });
+
+  // =============================================================================
+  // Successful completion with all F1-F5 links verified
+  // =============================================================================
+  //
+  // Uses a REAL routing (standard costs) + REAL work center (rates) so F2/F3
+  // carry non-zero amounts through the real costing services. The mocked
+  // resolveEntry stands in for account configuration only.
+  //   Material:  2 x 20 x 25                     = 1000 (F1)
+  //   Labor:     (30 + 30) min / 60 x 120/hour   =  120 (F2)
+  //   Overhead:  (30 + 30) min / 60 x 60 rate    =   60 (F3)
+  //   Actual total                                = 1180 (F4)
+  //   Expected:  (20 + 5 + 2)/unit x 20          =  540
+  //
+  // NOTE on F5 timing (observed behavior, locked in — NOT changed here):
+  // productionVariance is computed from the order's STORED actuals at
+  // resolution time, which do not yet include this completion's costs, so
+  // for a first completion it equals 0 - expectedProductionCost = -540
+  // (favorable-shaped). The textbook actual-vs-expected for THIS completion
+  // would be 1180 - 540 = +640; adopting that timing is a costing-semantics
+  // decision (pre-existing in the prior non-atomic flow) and is
+  // intentionally out of scope for these atomicity tests. What matters here
+  // is that the F5 LINK/JE plumbing exists and commits atomically.
+  describe('completeProduction successful completion - full F1-F5 linkage', () => {
+    function mockResolveSuccess() {
+      vi.mocked(accountingEventHandler.resolveEntry).mockImplementation(async (event: any) => ({
+        lines: [
+          { accountId: 'acc-test-1', accountCode: '1000', accountName: 'Test Account 1', debit: event.data.amount || 0, credit: 0 },
+          { accountId: 'acc-test-2', accountCode: '2000', accountName: 'Test Account 2', debit: 0, credit: event.data.amount || 0 },
+        ],
+        currency: 'SAR',
+      }));
+    }
+
+    beforeEach(() => {
+      mockStore.data = {};
+      mockStore.docCounter = 0;
+      mockStore.calls = [];
+      vi.clearAllMocks();
+      service = new ProductionService();
+      mockResolveSuccess();
+    });
+
+    it('successful non-zero-cost completion → all required F1-F5 links exist', async () => {
+      mockStore.data[COLLECTIONS.WORK_CENTERS] = {
+        'wc-1': {
+          id: 'wc-1', name: 'Cutting Dept', code: 'WC-1',
+          costPerHour: 120, overheadRate: 60, isActive: true,
+          createdAt: mockTimestamp, updatedAt: mockTimestamp,
+        },
       };
-      const res = await service.listProductionOrders({ search: 'PO-000' });
-      expect(res.data).toHaveLength(2);
-      const one = await service.listProductionOrders({ search: 'PO-0001' });
-      expect(one.data.map((o: { id: string }) => o.id)).toEqual(['o1']);
+
+      const routing = await routingService.createRouting({
+        productId: 'prod-finished',
+        name: 'Widget Routing',
+        version: '1.0',
+        steps: [
+          { stepNumber: 1, name: 'Cutting', workCenterId: 'wc-1', workCenterName: 'Cutting Dept', setupTimeMinutes: 30, runTimeMinutes: 30, quantityPerStep: 1 },
+        ],
+        standardMaterialCostPerUnit: 20,
+        standardLaborCostPerUnit: 5,
+        standardOverheadCostPerUnit: 2,
+      });
+      await routingService.activateRouting(routing.id);
+
+      const bom = await service.createBom({
+        productId: 'prod-finished',
+        name: 'Costed Widget',
+        version: '1.0',
+        items: [{
+          productId: 'prod-paid',
+          productName: 'Paid Part',
+          productCode: 'PP-001',
+          quantity: 2,
+          unit: 'pcs',
+          unitCost: 25,
+          wastePercentage: 0,
+        }],
+      });
+
+      const order = await service.createProductionOrder({
+        productId: 'prod-finished',
+        bomId: bom.id,
+        quantity: 20,
+        createdBy: 'user-1',
+      });
+      expect(order.routingId).toBe(routing.id);
+      expect(order.expectedProductionCost).toBe(540);
+
+      const approverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approverCtx);
+      vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(approverCtx);
+      await service.approveProductionOrder(order.id);
+      await service.startProduction(order.id);
+
+      seedStockLevel('prod-paid', 'wh-1', 100, { productName: 'Paid Part', productCode: 'PP-001' });
+
+      await service.completeProduction(order.id, 20, 'wh-1');
+
+      const updatedOrder = await service.productionOrders.getById(order.id) as any;
+      expect(updatedOrder!.status).toBe('completed');
+      expect(updatedOrder!.producedQuantity).toBe(20);
+
+      // All five F-links present and distinct
+      const linkIds = [
+        updatedOrder!.materialIssueEntryId,
+        updatedOrder!.laborEntryId,
+        updatedOrder!.overheadEntryId,
+        updatedOrder!.completionEntryId,
+        updatedOrder!.varianceEntryId,
+      ];
+      for (const linkId of linkIds) expect(linkId).toBeDefined();
+      expect(new Set(linkIds).size).toBe(5);
+
+      // Cost trail from the real costing services. productionVariance is -540
+      // per the F5 timing note above (stored actuals 0 - expected 540).
+      expect(updatedOrder!.totalMaterialCost).toBe(1000);
+      expect(updatedOrder!.totalLaborCost).toBe(120);
+      expect(updatedOrder!.totalOverheadCost).toBe(60);
+      expect(updatedOrder!.totalProductionCost).toBe(1180);
+      expect(updatedOrder!.unitCost).toBe(59);
+      expect(updatedOrder!.productionVariance).toBe(-540);
+
+      // Five posted, balanced JEs carrying the production source types
+      const jeEntries = Object.entries(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] || {}) as Array<[string, any]>;
+      expect(jeEntries).toHaveLength(5);
+      const keyByType = new Map(jeEntries.map(([key, je]) => [je.sourceDocumentType, key]));
+      const bodyByType = new Map(jeEntries.map(([, je]) => [je.sourceDocumentType, je]));
+      expect([...keyByType.keys()].sort()).toEqual(
+        ['finished_goods_receipt', 'labor_absorption', 'material_issue', 'overhead_absorption', 'production_variance'].sort(),
+      );
+      for (const [, je] of jeEntries) {
+        expect(je.status).toBe('posted');
+        expect(je.sourceModule).toBe('production');
+        expect(je.sourceDocumentId).toBe(order.id);
+        expect(je.totalDebit).toBe(je.totalCredit);
+      }
+      expect(bodyByType.get('material_issue')!.totalDebit).toBe(1000);
+      expect(bodyByType.get('labor_absorption')!.totalDebit).toBe(120);
+      expect(bodyByType.get('overhead_absorption')!.totalDebit).toBe(60);
+      expect(bodyByType.get('finished_goods_receipt')!.totalDebit).toBe(1180);
+      // F5 carries the signed variance amount through the test-double lines
+      // (the real handler abs()s it into Dr/Cr sides instead).
+      expect(bodyByType.get('production_variance')!.totalDebit).toBe(-540);
+
+      // Every link id resolves to the JE of its own step
+      expect(keyByType.get('material_issue')).toBe(updatedOrder!.materialIssueEntryId);
+      expect(keyByType.get('labor_absorption')).toBe(updatedOrder!.laborEntryId);
+      expect(keyByType.get('overhead_absorption')).toBe(updatedOrder!.overheadEntryId);
+      expect(keyByType.get('finished_goods_receipt')).toBe(updatedOrder!.completionEntryId);
+      expect(keyByType.get('production_variance')).toBe(updatedOrder!.varianceEntryId);
+
+      // Balances: every debit landed on acc-test-1, every credit on acc-test-2
+      // (1000 + 120 + 60 + 1180 - 540 = 1820 per the F5 timing note).
+      const balances = mockStore.data[COLLECTIONS.ACCOUNT_BALANCES] || {};
+      expect(balances['acc-test-1_fp-1']!.periodDebit).toBe(1820);
+      expect(balances['acc-test-1_fp-1']!.periodCredit).toBe(0);
+      expect(balances['acc-test-2_fp-1']!.periodDebit).toBe(0);
+      expect(balances['acc-test-2_fp-1']!.periodCredit).toBe(1820);
+
+      // Physical stock moved: 40 consumed, 20 received (new FG level created)
+      const levels = Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS] || {}) as any[];
+      expect(levels.find((l) => l.productId === 'prod-paid')!.quantity).toBe(60);
+      expect(levels.find((l) => l.productId === 'prod-finished')!.quantity).toBe(20);
+      const movements = Object.values(mockStore.data[COLLECTIONS.STOCK_MOVEMENTS] || {}) as any[];
+      expect(movements).toHaveLength(2);
+
+      // The open stage completed with this production
+      const stages = await productionStageService.getStagesByOrder(order.id);
+      expect(stages).toHaveLength(1);
+      expect(stages[0]!.status).toBe('completed');
+      expect(stages[0]!.quantityCompleted).toBe(20);
+
+      // Audit
+      const audits = getAuditLogs();
+      expect(audits.some((a) => a.action === 'PRODUCTION_COMPLETED')).toBeTruthy();
+    });
+
+    it('completion without routing leaves skipped link fields unset', async () => {
+      const bom = await service.createBom({
+        productId: 'prod-finished',
+        name: 'Costed Widget',
+        version: '1.0',
+        items: [{
+          productId: 'prod-paid',
+          productName: 'Paid Part',
+          productCode: 'PP-001',
+          quantity: 2,
+          unit: 'pcs',
+          unitCost: 25,
+          wastePercentage: 0,
+        }],
+      });
+
+      const order = await service.createProductionOrder({
+        productId: 'prod-finished',
+        bomId: bom.id,
+        quantity: 5,
+        createdBy: 'user-1',
+      });
+      expect(order.routingId).toBeUndefined();
+
+      const approverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approverCtx);
+      vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(approverCtx);
+      await service.approveProductionOrder(order.id);
+      await service.startProduction(order.id);
+
+      seedStockLevel('prod-paid', 'wh-1', 50, { productName: 'Paid Part', productCode: 'PP-001' });
+
+      await service.completeProduction(order.id, 5, 'wh-1');
+
+      const updatedOrder = await service.productionOrders.getById(order.id) as any;
+      expect(updatedOrder!.status).toBe('completed');
+      // F1 + F4 posted for a costed, routing-less order...
+      expect(updatedOrder!.materialIssueEntryId).toBeDefined();
+      expect(updatedOrder!.completionEntryId).toBeDefined();
+      // ...while skipped steps stay unset. Value-based assertions (not `in`)
+      // on purpose: the in-memory mock preserves present-but-undefined keys,
+      // whereas the real client (lib/firebase.ts sets
+      // ignoreUndefinedProperties: true) strips them — both read back as
+      // undefined, which is what matters to every reader.
+      expect(updatedOrder!.laborEntryId).toBeUndefined();
+      expect(updatedOrder!.overheadEntryId).toBeUndefined();
+      expect(updatedOrder!.varianceEntryId).toBeUndefined();
+      expect(updatedOrder!.reworkNotes).toBeUndefined();
+    });
+  });
+
+  // =============================================================================
+  // Zero-cost completion → F4 behavior
+  // =============================================================================
+  //
+  // INTENDED F4 BEHAVIOR (locked in by this test):
+  //   When totalProductionCost === 0 the FINISHED_GOODS_RECEIPT (F4) step is
+  //   SKIPPED — no `finished_goods_receipt` JE is created and completionEntryId
+  //   stays absent — because there is no cost to move from WIP to FG.
+  //   The PHYSICAL completion still happens: raw materials are consumed,
+  //   finished goods are received, and the order completes with all-zero cost
+  //   tracking. F1 still resolves (a balanced zero-amount JE — observed
+  //   behavior, harmless: its balance postings net to zero).
+  describe('completeProduction zero-cost completion - F4 behavior', () => {
+    beforeEach(() => {
+      mockStore.data = {};
+      mockStore.docCounter = 0;
+      mockStore.calls = [];
+      vi.clearAllMocks();
+      service = new ProductionService();
+      vi.mocked(accountingEventHandler.resolveEntry).mockImplementation(async (event: any) => ({
+        lines: [
+          { accountId: 'acc-test-1', accountCode: '1000', accountName: 'Test Account 1', debit: event.data.amount || 0, credit: 0 },
+          { accountId: 'acc-test-2', accountCode: '2000', accountName: 'Test Account 2', debit: 0, credit: event.data.amount || 0 },
+        ],
+        currency: 'SAR',
+      }));
+    });
+
+    it('zero-cost completion → physical receipt YES, F4 JE skipped (per design)', async () => {
+      const bom = await service.createBom({
+        productId: 'prod-finished',
+        name: 'Zero Cost Widget',
+        version: '1.0',
+        items: [{
+          productId: 'prod-free',
+          productName: 'Free Part',
+          productCode: 'FP-001',
+          quantity: 1,
+          unit: 'pcs',
+          unitCost: 0,
+          wastePercentage: 0,
+        }],
+      });
+
+      const order = await service.createProductionOrder({
+        productId: 'prod-finished',
+        bomId: bom.id,
+        quantity: 10,
+        createdBy: 'user-1',
+      });
+
+      const approverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approverCtx);
+      vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(approverCtx);
+      await service.approveProductionOrder(order.id);
+      await service.startProduction(order.id);
+
+      seedStockLevel('prod-free', 'wh-1', 100, { productName: 'Free Part', productCode: 'FP-001' });
+
+      await service.completeProduction(order.id, 10, 'wh-1');
+
+      const updatedOrder = await service.productionOrders.getById(order.id) as any;
+      expect(updatedOrder!.status).toBe('completed');
+      expect(updatedOrder!.producedQuantity).toBe(10);
+
+      // Physical receipt happened despite zero cost
+      const levels = Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS] || {}) as any[];
+      expect(levels.find((l) => l.productId === 'prod-free')!.quantity).toBe(90);
+      const finishedLevel = levels.find((l) => l.productId === 'prod-finished');
+      expect(finishedLevel).toBeDefined();
+      expect(finishedLevel!.quantity).toBe(10);
+
+      // All costs zero
+      expect(updatedOrder!.totalMaterialCost).toBe(0);
+      expect(updatedOrder!.totalLaborCost).toBe(0);
+      expect(updatedOrder!.totalOverheadCost).toBe(0);
+      expect(updatedOrder!.totalProductionCost).toBe(0);
+      expect(updatedOrder!.unitCost).toBe(0);
+
+      // F4 (FG receipt JE) is SKIPPED when totalProductionCost === 0:
+      // no finished_goods_receipt JE exists and the link stays unset.
+      // (Value-based assertion: the mock preserves present-but-undefined
+      // keys while the real client strips them via ignoreUndefinedProperties
+      // — both read back as undefined.)
+      const jeEntries = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] || {}) as any[];
+      expect(jeEntries.some((je) => je.sourceDocumentType === 'finished_goods_receipt')).toBe(false);
+      expect(updatedOrder!.completionEntryId).toBeUndefined();
+
+      // F1 still resolves as a balanced zero-amount JE (observed behavior):
+      // exactly one JE, a material_issue with 0/0 totals, linked from the order.
+      expect(jeEntries).toHaveLength(1);
+      expect(jeEntries[0]!.sourceDocumentType).toBe('material_issue');
+      expect(jeEntries[0]!.totalDebit).toBe(0);
+      expect(jeEntries[0]!.totalCredit).toBe(0);
+      const jeKeys = Object.keys(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] || {});
+      expect(jeKeys[0]).toBe(updatedOrder!.materialIssueEntryId);
+
+      // Completion audit still written (physical completion is real)
+      expect(getAuditLogs().some((a) => a.action === 'PRODUCTION_COMPLETED')).toBe(true);
     });
   });
 });

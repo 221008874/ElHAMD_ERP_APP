@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useReactTable, getCoreRowModel, type ColumnDef } from '@tanstack/react-table';
+import { useReactTable, getCoreRowModel, getSortedRowModel, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { useRoutingList, useCreateRouting, useAvailableWorkCenters } from '../hooks/useProduction';
 import { useProductList } from '../../../hooks/useProducts';
 import { useReferenceData } from '../../../hooks/useReferenceData';
@@ -23,6 +23,7 @@ export default function RoutingsPage() {
   // from ?search= only; absent param keeps the default.
   const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
   const [page, setPage] = useState(0);
+  const [sorting, setSorting] = useState<SortingState>([]);
   const [, setPageCursors] = useState<Record<number, unknown>>({});
   const [formOpen, setFormOpen] = useState(false);
   const [stepsFormOpen, setStepsFormOpen] = useState(false);
@@ -211,7 +212,10 @@ export default function RoutingsPage() {
   const table = useReactTable({
     data: listData?.data ?? [],
     columns,
+    state: { sorting },
+    onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
     pageCount: listData?.hasMore ? -1 : 1,
     manualPagination: true,
   });

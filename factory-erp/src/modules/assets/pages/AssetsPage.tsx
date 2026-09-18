@@ -1,16 +1,23 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import { useAssetList, useCreateAsset, useUpdateAssetStatus } from '../hooks/useAsset';
+import { useCreateQueryParam } from '../../../hooks/useCreateQueryParam';
 import { useWorkOrderList } from '../hooks/useMaintenance';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
-import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { DataTable } from '../../../components/data-table/DataTable';
+import { PaginationControls } from '../../../components/data-table/PaginationControls';
+import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { nextCode } from '../../../lib/codeGenerator';
+import { useToast } from '../../../components/feedback/toast/Toast';
 import { useAuthStore } from '../../../stores/authStore';
 import type { Asset, AssetStatus, AssetCategory } from '../../../types/firebase';
+
+const assetColumnHelper = createColumnHelper<Asset>();
 
 const statusFilters = [
   { value: '', label: 'جميع الحالات' },
@@ -61,19 +68,23 @@ function AssetWorkOrdersCell({ assetId, assetTag }: { assetId: string; assetTag:
 export default function AssetsPage() {
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('assets:write');
+  const { toast } = useToast();
   const [searchParams] = useSearchParams();
   // URL-search-param support (navigation/display only): `?search=` seeds the
   // local search box, e.g. from the maintenance dashboard identity links.
   // Filtering is client-side over the loaded rows; no payload changes.
   const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
   const [statusFilter, setStatusFilter] = useState('');
-  const [formOpen, setFormOpen] = useState(false);
+  const [formOpen, setFormOpen] = useCreateQueryParam();
   const [form, setForm] = useState({
     assetTag: '', name: '', description: '', category: 'equipment' as AssetCategory,
     serialNumber: '', manufacturer: '', model: '', criticality: '3',
     location: '', warehouseName: '', purchaseCost: '', usefulLifeYears: '',
   });
   const [formError, setFormError] = useState('');
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
+  const [statusTarget, setStatusTarget] = useState<{ id: string; status: AssetStatus; assetTag: string } | null>(null);
 
   const { data: assets, isLoading } = useAssetList({ status: (statusFilter || undefined) as AssetStatus | undefined });
   const createMutation = useCreateAsset();
@@ -116,13 +127,125 @@ export default function AssetsPage() {
     } catch { setFormError('فشل في إنشاء الأصل'); }
   };
 
-  const handleStatusChange = (id: string, status: AssetStatus) => {
-    updateStatusMutation.mutate({ id, status });
+  const statusChangeCopy: Record<string, { title: string; description: string; confirmLabel: string; variant: 'default' | 'destructive' }> = {
+    maintenance: { title: 'إرسال الأصل للصيانة', description: `سيتم نقل الأصل "${statusTarget?.assetTag ?? ''}" إلى الصيانة ولن يكون متاحاً للإنتاج حتى استعادته.`, confirmLabel: 'إرسال للصيانة', variant: 'default' },
+    breakdown: { title: 'تسجيل عطل', description: `سيتم تسجيل عطل للأصل "${statusTarget?.assetTag ?? ''}". لن يكون متاحاً للإنتاج حتى إصلاحه.`, confirmLabel: 'تسجيل العطل', variant: 'destructive' },
+    active: { title: 'إعادة الأصل للخدمة', description: `سيتم إعادة الأصل "${statusTarget?.assetTag ?? ''}" إلى الخدمة وسيصبح متاحاً للإنتاج.`, confirmLabel: 'إعادة للخدمة', variant: 'default' },
+  };
+  const statusChange = statusTarget ? (statusChangeCopy[statusTarget.status] ?? { title: 'تغيير حالة الأصل', description: `سيتم تغيير حالة الأصل "${statusTarget.assetTag}".`, confirmLabel: 'تأكيد', variant: 'default' as const }) : null;
+
+  const handleConfirmStatusChange = async () => {
+    if (!statusTarget) return;
+    try {
+      await updateStatusMutation.mutateAsync({ id: statusTarget.id, status: statusTarget.status });
+      toast({ type: 'success', title: 'تم تحديث حالة الأصل', description: `تم "${statusChange?.title ?? ''}" للأصل "${statusTarget.assetTag}".` });
+      setStatusTarget(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل تحديث حالة الأصل.' });
+    }
   };
 
   const criticalityLabel = (c: number) => ['', 'منخفض جداً', 'منخفض', 'متوسط', 'مرتفع', 'حرج'][c] ?? 'غير معروف';
 
   const fmtMoney = (v?: number) => (v === undefined || v === null ? '—' : v.toLocaleString());
+
+  const columns = [
+    assetColumnHelper.accessor('assetTag', {
+      header: 'رمز الأصل',
+      cell: (info) => <span className="font-medium">{info.getValue()}</span>,
+    }),
+    assetColumnHelper.accessor('name', {
+      header: 'الاسم',
+      cell: (info) => info.getValue(),
+    }),
+    assetColumnHelper.accessor('category', {
+      header: 'الفئة',
+      cell: (info) => <span className="capitalize">{info.getValue()}</span>,
+    }),
+    assetColumnHelper.accessor((a) => a.manufacturer ?? '', {
+      id: 'manufacturer',
+      header: 'الشركة المصنعة',
+      cell: (info) => info.getValue() || '-',
+    }),
+    assetColumnHelper.accessor((a) => a.location ?? '', {
+      id: 'location',
+      header: 'الموقع',
+      cell: (info) => info.getValue() || '-',
+    }),
+    assetColumnHelper.accessor('criticality', {
+      header: 'الأولوية',
+      cell: (info) => {
+        const c = info.getValue();
+        return (
+          <span className={`text-xs font-medium ${c >= 4 ? 'text-red-600' : c >= 3 ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
+            {c} — {criticalityLabel(c)}
+          </span>
+        );
+      },
+    }),
+    assetColumnHelper.accessor('operatingHours', {
+      header: 'الساعات',
+      cell: (info) => info.getValue().toLocaleString(),
+    }),
+    assetColumnHelper.accessor('purchaseCost', {
+      header: 'تكلفة الشراء',
+      cell: (info) => fmtMoney(info.getValue()),
+    }),
+    assetColumnHelper.accessor('currentValue', {
+      header: 'القيمة الدفترية',
+      cell: (info) => fmtMoney(info.getValue()),
+    }),
+    assetColumnHelper.accessor('accumulatedDepreciation', {
+      header: 'الإهلاك المتراكم',
+      cell: (info) => fmtMoney(info.getValue()),
+    }),
+    assetColumnHelper.display({
+      id: 'workOrders',
+      header: 'أوامر العمل',
+      cell: (info) => {
+        const a = info.row.original;
+        return <AssetWorkOrdersCell assetId={a.id} assetTag={a.assetTag} />;
+      },
+    }),
+    assetColumnHelper.accessor('status', {
+      header: 'الحالة',
+      cell: (info) => <StatusBadge status={info.getValue()} />,
+    }),
+    assetColumnHelper.display({
+      id: 'actions',
+      header: 'الإجراءات',
+      cell: (info) => {
+        const a = info.row.original;
+        return canWrite && a.status !== 'retired' ? (
+          <div className="flex gap-2">
+            {a.status === 'active' && (
+              <button onClick={() => setStatusTarget({ id: a.id, status: 'maintenance', assetTag: a.assetTag })} className="text-xs text-amber-700 dark:text-amber-400 hover:underline">صيانة</button>
+            )}
+            {a.status === 'maintenance' && (
+              <button onClick={() => setStatusTarget({ id: a.id, status: 'active', assetTag: a.assetTag })} className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline">استعادة</button>
+            )}
+            {a.status === 'active' && (
+              <button onClick={() => setStatusTarget({ id: a.id, status: 'breakdown', assetTag: a.assetTag })} className="text-xs text-red-600 hover:underline">عطل</button>
+            )}
+            {(a.status === 'breakdown' || a.status === 'maintenance') && (
+              <button onClick={() => setStatusTarget({ id: a.id, status: 'active', assetTag: a.assetTag })} className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline">إصلاح</button>
+            )}
+          </div>
+        ) : null;
+      },
+    }),
+  ];
+
+  const table = useReactTable({
+    data: visibleAssets ?? [],
+    columns,
+    state: { sorting, pagination },
+    onSortingChange: setSorting,
+    onPaginationChange: setPagination,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+  });
 
   return (
     <EntityPageLayout
@@ -138,69 +261,21 @@ export default function AssetsPage() {
           <TextField value={search} onChange={(e) => setSearch(e.target.value)} placeholder="بحث بالرمز أو الاسم…" className="w-64" aria-label="بحث في الأصول" />
         </div>
 
-        {isLoading ? <LoadingState /> : visibleAssets && visibleAssets.length > 0 ? (
-          <div className="rounded-lg border overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b">
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">رمز الأصل</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الاسم</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الفئة</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الشركة المصنعة</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الموقع</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الأولوية</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الساعات</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">تكلفة الشراء</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">القيمة الدفترية</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الإهلاك المتراكم</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">أوامر العمل</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الإجراءات</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibleAssets.map((a: Asset) => (
-                  <tr key={a.id} className="border-b hover:bg-muted/50">
-                    <td className="px-4 py-2 font-medium">{a.assetTag}</td>
-                    <td className="px-4 py-2">{a.name}</td>
-                    <td className="px-4 py-2 capitalize">{a.category}</td>
-                    <td className="px-4 py-2">{a.manufacturer || '-'}</td>
-                    <td className="px-4 py-2">{a.location || '-'}</td>
-                    <td className="px-4 py-2">
-                      <span className={`text-xs font-medium ${a.criticality >= 4 ? 'text-red-600' : a.criticality >= 3 ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
-                        {a.criticality} — {criticalityLabel(a.criticality)}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2">{a.operatingHours.toLocaleString()}</td>
-                    <td className="px-4 py-2">{fmtMoney(a.purchaseCost)}</td>
-                    <td className="px-4 py-2">{fmtMoney(a.currentValue)}</td>
-                    <td className="px-4 py-2">{fmtMoney(a.accumulatedDepreciation)}</td>
-                    <td className="px-4 py-2"><AssetWorkOrdersCell assetId={a.id} assetTag={a.assetTag} /></td>
-                    <td className="px-4 py-2"><StatusBadge status={a.status} /></td>
-                    <td className="px-4 py-2">
-                      {canWrite && a.status !== 'retired' && (
-                        <div className="flex gap-2">
-                          {a.status === 'active' && (
-                            <button onClick={() => handleStatusChange(a.id, 'maintenance')} className="text-xs text-amber-700 dark:text-amber-400 hover:underline">صيانة</button>
-                          )}
-                          {a.status === 'maintenance' && (
-                            <button onClick={() => handleStatusChange(a.id, 'active')} className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline">استعادة</button>
-                          )}
-                          {a.status === 'active' && (
-                            <button onClick={() => handleStatusChange(a.id, 'breakdown')} className="text-xs text-red-600 hover:underline">عطل</button>
-                          )}
-                          {(a.status === 'breakdown' || a.status === 'maintenance') && (
-                            <button onClick={() => handleStatusChange(a.id, 'active')} className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline">إصلاح</button>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : <p className="text-sm text-muted-foreground">لم يتم العثور على أصول.</p>}
+        <DataTable
+          table={table}
+          isLoading={isLoading}
+          ariaLabel="جدول سجل الأصول"
+          emptyMessage="لم يتم العثور على أصول."
+          enableColumnResizing
+        />
+        <PaginationControls
+          pageIndex={table.getState().pagination.pageIndex}
+          pageCount={table.getPageCount()}
+          totalItems={(visibleAssets ?? []).length}
+          pageSize={table.getState().pagination.pageSize}
+          onPageChange={(index) => table.setPageIndex(index)}
+          onPageSizeChange={(size) => table.setPageSize(size)}
+        />
       </div>
 
       <FormDialog open={formOpen} onOpenChange={(open) => setFormOpen(open)} title="أصل جديد" onSave={handleCreate} saveLabel="إنشاء أصل" isLoading={createMutation.isPending} error={formError}>
@@ -216,6 +291,17 @@ export default function AssetsPage() {
         <TextField label="تكلفة الشراء" type="number" value={form.purchaseCost} onChange={(e) => setForm((f) => ({ ...f, purchaseCost: e.target.value }))} />
         <TextField label="العمر الإنتاجي (سنوات)" type="number" value={form.usefulLifeYears} onChange={(e) => setForm((f) => ({ ...f, usefulLifeYears: e.target.value }))} />
       </FormDialog>
+
+      <ConfirmDialog
+        open={statusTarget !== null}
+        onOpenChange={(open) => { if (!open) setStatusTarget(null); }}
+        title={statusChange?.title ?? ''}
+        description={statusChange?.description ?? ''}
+        confirmLabel={statusChange?.confirmLabel ?? 'تأكيد'}
+        variant={statusChange?.variant ?? 'default'}
+        onConfirm={handleConfirmStatusChange}
+        isLoading={updateStatusMutation.isPending}
+      />
     </EntityPageLayout>
   );
 }

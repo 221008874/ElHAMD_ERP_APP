@@ -1,9 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import { useInspectionList, useCreateInspection, useStartInspection, useCompleteInspection, useCancelInspection } from '../hooks/useQuality';
+import { useCreateQueryParam } from '../../../hooks/useCreateQueryParam';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
-import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { DataTable } from '../../../components/data-table/DataTable';
+import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
@@ -43,6 +46,8 @@ const statusFilters = [
   { value: 'cancelled', label: 'ملغي' },
 ];
 
+const inspectionColumnHelper = createColumnHelper<QualityInspection>();
+
 export default function InspectionsPage() {
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('quality:write');
@@ -58,7 +63,7 @@ export default function InspectionsPage() {
     const v = searchParams.get('type') ?? '';
     return inspectionTypeOptions.some((o) => o.value === v) ? v : '';
   });
-  const [formOpen, setFormOpen] = useState(false);
+  const [formOpen, setFormOpen] = useCreateQueryParam();
   const [form, setForm] = useState({
     inspectionType: 'incoming',
     referenceType: 'manual' as QualityInspection['referenceType'],
@@ -79,6 +84,8 @@ export default function InspectionsPage() {
   const [completeTarget, setCompleteTarget] = useState<{ inspection: QualityInspection; result: InspectionResult } | null>(null);
   const [completeNotes, setCompleteNotes] = useState('');
   const [cancelTarget, setCancelTarget] = useState<QualityInspection | null>(null);
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
 
   const { data: productList } = useProductList({ pageSize: 500 });
   const { data: userList } = useUserList({ pageSize: 500 });
@@ -219,6 +226,183 @@ export default function InspectionsPage() {
     }
   };
 
+  const columns = [
+    inspectionColumnHelper.accessor('inspectionNumber', {
+      header: 'رقم الفحص',
+      cell: (info) => <span className="font-medium">{info.getValue()}</span>,
+    }),
+    inspectionColumnHelper.accessor('inspectionType', {
+      header: 'النوع',
+      cell: (info) => <StatusBadge status={info.getValue()} />,
+    }),
+    inspectionColumnHelper.display({
+      id: 'product',
+      header: 'المنتج',
+      cell: (info) => {
+        const insp = info.row.original;
+        return (
+          <span>
+            {insp.productId ? (
+              <Link to={`/inventory/stock-levels?productId=${insp.productId}`} className="text-primary hover:underline">{insp.productName}</Link>
+            ) : (
+              insp.productName
+            )}
+            {insp.productCode && (
+              <span className="block text-xs text-muted-foreground">{insp.productCode}</span>
+            )}
+          </span>
+        );
+      },
+    }),
+    inspectionColumnHelper.display({
+      id: 'lotSerial',
+      header: 'الدفعة / التسلسلي',
+      cell: (info) => {
+        const insp = info.row.original;
+        return insp.lotNumber || insp.serialNumber ? (
+          <span className="text-xs">
+            {insp.lotNumber && <span className="block">دفعة: {insp.lotNumber}</span>}
+            {insp.serialNumber && <span className="block">تسلسلي: {insp.serialNumber}</span>}
+          </span>
+        ) : (
+          <span className="text-xs text-muted-foreground">-</span>
+        );
+      },
+    }),
+    inspectionColumnHelper.display({
+      id: 'reference',
+      header: 'المرجع',
+      cell: (info) => {
+        const insp = info.row.original;
+        return insp.referenceType === 'production_order' && insp.referenceId ? (
+          <span className="text-xs">
+            <Link to={`/production/orders/${insp.referenceId}`} className="text-primary hover:underline">
+              {referenceTypeLabel(insp.referenceType)}: {referenceDisplayById.get(insp.referenceId) ?? 'عرض'}
+            </Link>
+          </span>
+        ) : insp.referenceId ? (
+          <span className="text-xs">{referenceTypeLabel(insp.referenceType)}: {referenceDisplayById.get(insp.referenceId) ?? '—'}</span>
+        ) : (
+          <span className="text-xs text-muted-foreground">{referenceTypeLabel(insp.referenceType)}</span>
+        );
+      },
+    }),
+    inspectionColumnHelper.display({
+      id: 'checks',
+      header: 'المعايير',
+      cell: (info) => {
+        const insp = info.row.original;
+        return insp.checks.length > 0 ? (
+          <span className="text-xs" title={insp.checks.map((c) => `${c.parameter}: ${c.expectedValue}`).join('\n')}>
+            {insp.checks.length} {insp.checks.length === 1 ? 'معيار' : 'معايير'} · {insp.checks[0]?.parameter ?? ''}
+          </span>
+        ) : (
+          <span className="text-xs text-muted-foreground">-</span>
+        );
+      },
+    }),
+    inspectionColumnHelper.accessor('inspectorName', {
+      header: 'الفاحص',
+      cell: (info) => info.getValue(),
+    }),
+    inspectionColumnHelper.accessor((insp) => insp.scheduledDate.seconds * 1000, {
+      id: 'scheduledDate',
+      header: 'المجدول',
+      cell: (info) => (
+        <span>{new Date(info.getValue()).toLocaleDateString()}</span>
+      ),
+    }),
+    inspectionColumnHelper.accessor('status', {
+      header: 'الحالة',
+      cell: (info) => <StatusBadge status={info.getValue()} />,
+    }),
+    inspectionColumnHelper.accessor((insp) => insp.result ?? '', {
+      id: 'result',
+      header: 'النتيجة',
+      cell: (info) => {
+        const result = info.row.original.result;
+        return result ? <StatusBadge status={result} /> : '-';
+      },
+    }),
+    inspectionColumnHelper.accessor('inspectedQuantity', {
+      header: 'الكمية',
+      cell: (info) => {
+        const insp = info.row.original;
+        return (
+          <span>
+            <span className="font-medium">{info.getValue()}</span>
+            {insp.status === 'completed' && (
+              <span className="block text-xs text-muted-foreground">
+                ناجح {insp.passedQuantity} · راسب {insp.failedQuantity} · معلق {insp.holdQuantity}
+                {insp.inspectedQuantity > 0 && (
+                  <> · عيوب {((insp.failedQuantity / insp.inspectedQuantity) * 100).toFixed(1)}%</>
+                )}
+              </span>
+            )}
+          </span>
+        );
+      },
+    }),
+    inspectionColumnHelper.display({
+      id: 'actions',
+      header: 'الإجراءات',
+      cell: (info) => {
+        const insp = info.row.original;
+        return canWrite ? (
+          <div className="flex gap-2">
+            {insp.status === 'scheduled' && (
+              <button
+                onClick={() => startMutation.mutate(insp.id)}
+                disabled={startMutation.isPending}
+                className="text-xs text-blue-600 hover:underline disabled:opacity-50"
+              >
+                بدء
+              </button>
+            )}
+            {insp.status === 'in_progress' && (
+              <>
+                <button
+                  onClick={() => { setCompleteTarget({ inspection: insp, result: 'pass' }); setCompleteNotes(''); }}
+                  disabled={completeMutation.isPending}
+                  className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
+                >
+                  ناجح
+                </button>
+                <button
+                  onClick={() => { setCompleteTarget({ inspection: insp, result: 'fail' }); setCompleteNotes(''); }}
+                  disabled={completeMutation.isPending}
+                  className="text-xs text-red-600 hover:underline disabled:opacity-50"
+                >
+                  راسب
+                </button>
+              </>
+            )}
+            {(insp.status === 'scheduled' || insp.status === 'in_progress') && (
+              <button
+                onClick={() => setCancelTarget(insp)}
+                disabled={cancelMutation.isPending}
+                className="text-xs text-muted-foreground hover:underline disabled:opacity-50"
+              >
+                إلغاء
+              </button>
+            )}
+          </div>
+        ) : null;
+      },
+    }),
+  ];
+
+  const table = useReactTable({
+    data: inspections ?? [],
+    columns,
+    state: { sorting, pagination },
+    onSortingChange: setSorting,
+    onPaginationChange: setPagination,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+  });
+
   return (
     <EntityPageLayout
       title="فحوصات الجودة"
@@ -252,141 +436,21 @@ export default function InspectionsPage() {
         </div>
 
         {/* Table */}
-        {isLoading ? (
-          <LoadingState />
-        ) : inspections && inspections.length > 0 ? (
-          <div className="rounded-lg border overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b">
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم الفحص</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">النوع</th>
-                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">المنتج</th>
-                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">الدفعة / التسلسلي</th>
-                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">المرجع</th>
-                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">المعايير</th>
-                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">الفاحص</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">المجدول</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">النتيجة</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الكمية</th>
-                  <th className="px-4 py-2 text-start font-medium text-muted-foreground">الإجراءات</th>
-                </tr>
-              </thead>
-              <tbody>
-                {inspections.map((insp: QualityInspection) => (
-                  <tr key={insp.id} className="border-b hover:bg-muted/50">
-                    <td className="px-4 py-2 font-medium">{insp.inspectionNumber}</td>
-                    <td className="px-4 py-2"><StatusBadge status={insp.inspectionType} /></td>
-                    <td className="px-4 py-2">
-                      {insp.productId ? (
-                        <Link to={`/inventory/stock-levels?productId=${insp.productId}`} className="text-primary hover:underline">{insp.productName}</Link>
-                      ) : (
-                        insp.productName
-                      )}
-                      {insp.productCode && (
-                        <span className="block text-xs text-muted-foreground">{insp.productCode}</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2 text-xs">
-                      {insp.lotNumber || insp.serialNumber ? (
-                        <>
-                          {insp.lotNumber && <span className="block">دفعة: {insp.lotNumber}</span>}
-                          {insp.serialNumber && <span className="block">تسلسلي: {insp.serialNumber}</span>}
-                        </>
-                      ) : (
-                        <span className="text-muted-foreground">-</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2 text-xs">
-                      {insp.referenceType === 'production_order' && insp.referenceId ? (
-                        <Link to={`/production/orders/${insp.referenceId}`} className="text-primary hover:underline">
-                          {referenceTypeLabel(insp.referenceType)}: {referenceDisplayById.get(insp.referenceId) ?? 'عرض'}
-                        </Link>
-                      ) : insp.referenceId ? (
-                        <span>{referenceTypeLabel(insp.referenceType)}: {referenceDisplayById.get(insp.referenceId) ?? '—'}</span>
-                      ) : (
-                        <span className="text-muted-foreground">{referenceTypeLabel(insp.referenceType)}</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2 text-xs">
-                      {insp.checks.length > 0 ? (
-                        <span title={insp.checks.map((c) => `${c.parameter}: ${c.expectedValue}`).join('\n')}>
-                          {insp.checks.length} {insp.checks.length === 1 ? 'معيار' : 'معايير'} · {insp.checks[0]?.parameter ?? ''}
-                        </span>
-                      ) : (
-                        <span className="text-muted-foreground">-</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2">{insp.inspectorName}</td>
-                    <td className="px-4 py-2">
-                      {new Date(insp.scheduledDate.seconds * 1000).toLocaleDateString()}
-                    </td>
-                    <td className="px-4 py-2"><StatusBadge status={insp.status} /></td>
-                    <td className="px-4 py-2">
-                      {insp.result ? <StatusBadge status={insp.result} /> : '-'}
-                    </td>
-                    <td className="px-4 py-2">
-                      <span className="font-medium">{insp.inspectedQuantity}</span>
-                      {insp.status === 'completed' && (
-                        <span className="block text-xs text-muted-foreground">
-                          ناجح {insp.passedQuantity} · راسب {insp.failedQuantity} · معلق {insp.holdQuantity}
-                          {insp.inspectedQuantity > 0 && (
-                            <> · عيوب {((insp.failedQuantity / insp.inspectedQuantity) * 100).toFixed(1)}%</>
-                          )}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2">
-                      {canWrite && (
-                        <div className="flex gap-2">
-                          {insp.status === 'scheduled' && (
-                            <button
-                              onClick={() => startMutation.mutate(insp.id)}
-                              disabled={startMutation.isPending}
-                              className="text-xs text-blue-600 hover:underline disabled:opacity-50"
-                            >
-                              بدء
-                            </button>
-                          )}
-                          {insp.status === 'in_progress' && (
-                            <>
-                              <button
-                                onClick={() => { setCompleteTarget({ inspection: insp, result: 'pass' }); setCompleteNotes(''); }}
-                                disabled={completeMutation.isPending}
-                                className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
-                              >
-                                ناجح
-                              </button>
-                              <button
-                                onClick={() => { setCompleteTarget({ inspection: insp, result: 'fail' }); setCompleteNotes(''); }}
-                                disabled={completeMutation.isPending}
-                                className="text-xs text-red-600 hover:underline disabled:opacity-50"
-                              >
-                                راسب
-                              </button>
-                            </>
-                          )}
-                          {(insp.status === 'scheduled' || insp.status === 'in_progress') && (
-                            <button
-                              onClick={() => setCancelTarget(insp)}
-                              disabled={cancelMutation.isPending}
-                              className="text-xs text-muted-foreground hover:underline disabled:opacity-50"
-                            >
-                              إلغاء
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">لم يتم العثور على فحوصات.</p>
-        )}
+        <DataTable
+          table={table}
+          isLoading={isLoading}
+          ariaLabel="جدول فحوصات الجودة"
+          emptyMessage="لم يتم العثور على فحوصات."
+          enableColumnResizing
+        />
+        <PaginationControls
+          pageIndex={table.getState().pagination.pageIndex}
+          pageCount={table.getPageCount()}
+          totalItems={(inspections ?? []).length}
+          pageSize={table.getState().pagination.pageSize}
+          onPageChange={(index) => table.setPageIndex(index)}
+          onPageSizeChange={(size) => table.setPageSize(size)}
+        />
       </div>
 
       {/* Create Dialog */}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuthStore } from '../../../stores/authStore';
@@ -23,6 +24,8 @@ import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { DataTable } from '../../../components/data-table/DataTable';
+import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
 import { TextField } from '../../../components/forms/TextField';
@@ -83,6 +86,8 @@ const LINE_MATCH_LABELS: Record<string, string> = {
   mismatch: 'غير مطابق',
   pending: 'بانتظار',
 };
+
+const supplierInvoiceColumnHelper = createColumnHelper<SupplierInvoice>();
 
 interface InvoiceLineRowProps {
   line: SupplierInvoiceFormData['lines'][0];
@@ -151,6 +156,8 @@ export default function SupplierInvoicesPage() {
   const [matchId, setMatchId] = useState<string | null>(null);
   const [matchResult, setMatchResult] = useState<ThreeWayMatchResult | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
 
   const { data: invoices, isLoading, error, refetch } = useInvoices({ search: search || undefined, status: statusFilter || undefined });
   const { data: suppliers } = useSuppliers();
@@ -309,56 +316,126 @@ export default function SupplierInvoicesPage() {
     }
   };
 
-  const rows = useMemo(() => {
-    if (!invoices) return [];
-    const handleMatch = async (id: string) => {
-      try {
-        const result = await matchMutation.mutateAsync(id);
-        setMatchResult(result);
-        setMatchId(id);
-      } catch (e) {
-        const message = e instanceof Error ? e.message : 'فشل المطابقة';
-        setFormError(message);
-        toast({ type: 'error', title: 'خطأ', description: message });
-      }
-    };
-    let filtered = invoices;
+  const handleMatch = useCallback(async (id: string) => {
+    try {
+      const result = await matchMutation.mutateAsync(id);
+      setMatchResult(result);
+      setMatchId(id);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'فشل المطابقة';
+      setFormError(message);
+      toast({ type: 'error', title: 'خطأ', description: message });
+    }
+  }, [matchMutation, toast]);
+
+  const filteredInvoices = useMemo(() => {
+    let filtered = invoices ?? [];
     if (statusFilter) filtered = filtered.filter(i => i.status === statusFilter);
-    return filtered.map(inv => (
-      <div key={inv.id} className="flex items-center gap-2 border-b px-3 py-2 text-sm hover:bg-muted/40">
-        <span className="w-24 shrink-0 font-mono text-xs text-muted-foreground">{inv.invoiceNumber}</span>
-        <span className="min-w-0 flex-1 truncate">{inv.supplierName}</span>
-        <span className="w-20 shrink-0">{inv.supplierInvoiceNumber}</span>
-        <span className="w-28 shrink-0">{inv.invoiceDate.toDate().toLocaleDateString('ar-EG')}</span>
-        <span className="w-28 shrink-0">{inv.dueDate.toDate().toLocaleDateString('ar-EG')}</span>
-        <span className="w-24 shrink-0 text-right font-mono text-sm">{inv.total.toLocaleString()} {inv.currency}</span>
-        <span className="w-24 shrink-0 text-right font-mono text-sm" title={`المدفوع ${inv.paidAmount.toLocaleString()}`}>{inv.balance.toLocaleString()} {inv.currency}</span>
-        <span className="w-24 shrink-0 text-xs text-muted-foreground">{MATCH_STATUS_LABELS[inv.matchStatus ?? 'pending'] ?? inv.matchStatus ?? '-'}</span>
-        <span className="w-28 shrink-0 font-mono text-xs text-muted-foreground" title={`أمر الشراء: ${inv.purchaseOrderId ? (poNumberById.get(inv.purchaseOrderId) ?? inv.purchaseOrderNumber ?? inv.purchaseOrderId) : '-'} — الاستلامات: ${(inv.goodsReceiptIds ?? []).length > 0 ? inv.goodsReceiptIds.map((id) => grNumberById.get(id) ?? id).join('، ') : '-'}`}>
-          <span className="block truncate">{inv.purchaseOrderId ? (poNumberById.get(inv.purchaseOrderId) ?? inv.purchaseOrderNumber ?? '-') : '-'}</span>
-          <span className="block truncate text-[11px]">استلام: {(inv.goodsReceiptIds ?? []).length > 0 ? inv.goodsReceiptIds.map((id) => grNumberById.get(id) ?? id).join('، ') : '-'}</span>
-        </span>
-        <StatusBadge status={inv.status} />
-        <div className="flex shrink-0 justify-end gap-1">
-          <button onClick={() => setDetailsId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
-          {inv.status === 'draft' && (
-            <>
-              {canWrite && (
-                <>
-                  <button onClick={() => openEdit(inv)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">تعديل</button>
-                  <button onClick={() => handleMatch(inv.id)} disabled={matchMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-blue-600 hover:bg-blue-50">مطابقة</button>
-                  <button onClick={() => handleCancel(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">حذف</button>
-                </>
-              )}
-            </>
-          )}
-          {(inv.status === 'draft' || inv.status === 'matched') && canPost && (
-            <PostSupplierInvoiceButton inv={inv} />
-          )}
-        </div>
-      </div>
-    ));
-  }, [invoices, statusFilter, canWrite, canPost, openEdit, handleCancel, matchMutation, toast, poNumberById, grNumberById]);
+    return filtered;
+  }, [invoices, statusFilter]);
+
+  const columns = [
+    supplierInvoiceColumnHelper.accessor('invoiceNumber', {
+      header: 'رقم الفاتورة',
+      cell: (info) => <span className="font-mono text-xs text-muted-foreground">{info.getValue()}</span>,
+    }),
+    supplierInvoiceColumnHelper.accessor('supplierName', {
+      header: 'المورد',
+      cell: (info) => <span className="min-w-0 truncate">{info.getValue()}</span>,
+    }),
+    supplierInvoiceColumnHelper.accessor('supplierInvoiceNumber', {
+      header: 'فاتورة المورد',
+      cell: (info) => info.getValue(),
+    }),
+    supplierInvoiceColumnHelper.accessor((inv) => inv.invoiceDate.toDate().getTime(), {
+      id: 'invoiceDate',
+      header: 'التاريخ',
+      cell: (info) => info.row.original.invoiceDate.toDate().toLocaleDateString('ar-EG'),
+    }),
+    supplierInvoiceColumnHelper.accessor((inv) => inv.dueDate.toDate().getTime(), {
+      id: 'dueDate',
+      header: 'الاستحقاق',
+      cell: (info) => info.row.original.dueDate.toDate().toLocaleDateString('ar-EG'),
+    }),
+    supplierInvoiceColumnHelper.accessor('total', {
+      header: 'المجموع',
+      cell: (info) => {
+        const inv = info.row.original;
+        return <span className="font-mono text-sm">{info.getValue().toLocaleString()} {inv.currency}</span>;
+      },
+    }),
+    supplierInvoiceColumnHelper.accessor('balance', {
+      header: 'المتبقي',
+      cell: (info) => {
+        const inv = info.row.original;
+        return <span className="font-mono text-sm" title={`المدفوع ${inv.paidAmount.toLocaleString()}`}>{info.getValue().toLocaleString()} {inv.currency}</span>;
+      },
+    }),
+    supplierInvoiceColumnHelper.display({
+      id: 'matchStatus',
+      header: 'المطابقة',
+      cell: (info) => {
+        const inv = info.row.original;
+        return <span className="text-xs text-muted-foreground">{MATCH_STATUS_LABELS[inv.matchStatus ?? 'pending'] ?? inv.matchStatus ?? '-'}</span>;
+      },
+    }),
+    supplierInvoiceColumnHelper.display({
+      id: 'purchaseOrder',
+      header: 'أمر الشراء / الاستلام',
+      cell: (info) => {
+        const inv = info.row.original;
+        const poLabel = inv.purchaseOrderId ? (poNumberById.get(inv.purchaseOrderId) ?? inv.purchaseOrderNumber ?? inv.purchaseOrderId) : '-';
+        const grLabel = (inv.goodsReceiptIds ?? []).length > 0 ? inv.goodsReceiptIds.map((id) => grNumberById.get(id) ?? id).join('، ') : '-';
+        return (
+          <span className="font-mono text-xs text-muted-foreground" title={`أمر الشراء: ${poLabel} — الاستلامات: ${grLabel}`}>
+            <span className="block truncate">{inv.purchaseOrderId ? (poNumberById.get(inv.purchaseOrderId) ?? inv.purchaseOrderNumber ?? '-') : '-'}</span>
+            <span className="block truncate text-[11px]">استلام: {grLabel}</span>
+          </span>
+        );
+      },
+    }),
+    supplierInvoiceColumnHelper.accessor('status', {
+      header: 'الحالة',
+      cell: (info) => <StatusBadge status={info.getValue()} />,
+    }),
+    supplierInvoiceColumnHelper.display({
+      id: 'actions',
+      header: 'الإجراءات',
+      cell: (info) => {
+        const inv = info.row.original;
+        return (
+          <div className="flex shrink-0 justify-end gap-1">
+            <button onClick={() => setDetailsId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
+            {inv.status === 'draft' && (
+              <>
+                {canWrite && (
+                  <>
+                    <button onClick={() => openEdit(inv)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">تعديل</button>
+                    <button onClick={() => handleMatch(inv.id)} disabled={matchMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-blue-600 hover:bg-blue-50">مطابقة</button>
+                    <button onClick={() => handleCancel(inv.id)} disabled={cancelMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">حذف</button>
+                  </>
+                )}
+              </>
+            )}
+            {(inv.status === 'draft' || inv.status === 'matched') && canPost && (
+              <PostSupplierInvoiceButton inv={inv} />
+            )}
+          </div>
+        );
+      },
+    }),
+  ];
+
+  const table = useReactTable({
+    data: filteredInvoices,
+    columns,
+    state: { sorting, pagination },
+    onSortingChange: setSorting,
+    onPaginationChange: setPagination,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+  });
 
   const detailsInvoice = detailsId ? invoices?.find(i => i.id === detailsId) : undefined;
   const detailsFields: DetailField[] = detailsInvoice ? [
@@ -416,38 +493,23 @@ export default function SupplierInvoicesPage() {
         </select>
       </div>
 
-      <div className="overflow-hidden rounded-lg border bg-card">
-        {isLoading ? (
-          <div className="flex items-center justify-center py-16"><div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" /></div>
-        ) : error ? (
-          <div className="flex items-center justify-between gap-3 px-4 py-8">
-            <p className="text-sm text-destructive">{error instanceof Error ? error.message : 'فشل تحميل الفواتير'}</p>
-            <button onClick={() => refetch()} className="inline-flex h-8 items-center justify-center rounded-md border border-input bg-background px-3 text-sm font-medium hover:bg-accent">إعادة المحاولة</button>
-          </div>
-        ) : rows.length === 0 ? (
-          <div className="px-6 py-12 text-center">
-            <p className="text-lg font-semibold">لا توجد فواتير</p>
-            <p className="mt-1 text-sm text-muted-foreground">ابدأ بإضافة فاتورة مورد جديدة.</p>
-          </div>
-        ) : (
-          <div className="max-h-[70vh] overflow-y-auto">
-            <div className="grid grid-cols-[auto_1fr_auto_auto_auto_auto_auto_auto_auto_auto_auto_auto] gap-2 px-3 py-2 text-xs font-medium text-muted-foreground border-b bg-muted/50">
-              <span className="w-24">رقم الفاتورة</span>
-              <span>المورد</span>
-              <span className="w-20">فاتورة المورد</span>
-              <span className="w-28">التاريخ</span>
-              <span className="w-28">الاستحقاق</span>
-              <span className="w-24 text-right">المجموع</span>
-              <span className="w-24 text-right">المتبقي</span>
-              <span className="w-24">المطابقة</span>
-              <span className="w-28">أمر الشراء / الاستلام</span>
-              <span className="w-20">الحالة</span>
-              <span className="w-48">الإجراءات</span>
-            </div>
-            {rows}
-          </div>
-        )}
-      </div>
+      <DataTable
+        table={table}
+        isLoading={isLoading}
+        error={error instanceof Error ? error : null}
+        onRefresh={() => refetch()}
+        ariaLabel="جدول فواتير الموردين"
+        emptyMessage="لا توجد فواتير"
+        enableColumnResizing
+      />
+      <PaginationControls
+        pageIndex={table.getState().pagination.pageIndex}
+        pageCount={table.getPageCount()}
+        totalItems={filteredInvoices.length}
+        pageSize={table.getState().pagination.pageSize}
+        onPageChange={(index) => table.setPageIndex(index)}
+        onPageSizeChange={(size) => table.setPageSize(size)}
+      />
 
       <FormDialog open={formOpen} onOpenChange={open => { setFormOpen(open); if (!open) { setEditingId(null); setFormError(null); } }} title={editingId ? 'تعديل فاتورة' : 'إضافة فاتورة'} description="أدخل بيانات الفاتورة وأضف البنود. اختر أمر شراء لاستلام البضائع المرتبطين." onSave={handleSave} isLoading={createMutation.isPending} error={formError} size="lg">
         <div className="grid gap-4 sm:grid-cols-2">

@@ -60,14 +60,32 @@ export default function CapasPage() {
   const { hasPermission, user } = useAuthStore();
   const canWrite = hasPermission('quality:write');
   const { toast } = useToast();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   // Backwards-compatible deep-link reader: seed the existing status filter
   // from ?status= only; absent or unknown values keep the default.
   const [statusFilter, setStatusFilter] = useState(() => {
     const v = searchParams.get('status') ?? '';
     return statusFilters.some((o) => o.value === v) ? v : '';
   });
-  const [formOpen, setFormOpen] = useState('');
+  // ?create=1 (quick-create FAB) opens the create dialog; consumed on close.
+  // Openness derives from the param (no sync effect), so same-page FAB
+  // navigation — which remounts nothing — works too.
+  const createRequested = searchParams.get('create') === '1';
+  const [formOpen, setFormOpenState] = useState('');
+  const setFormOpen = (next: string) => {
+    setFormOpenState(next);
+    if (!next) {
+      setSearchParams(
+        (prev) => {
+          if (!prev.has('create')) return prev;
+          const cleaned = new URLSearchParams(prev);
+          cleaned.delete('create');
+          return cleaned;
+        },
+        { replace: true },
+      );
+    }
+  };
   const [form, setForm] = useState(() => {
     const now = Date.now();
     const ncrId = searchParams.get('ncrId') ?? '';
@@ -378,7 +396,7 @@ export default function CapasPage() {
       </div>
 
       {/* Create CAPA Dialog */}
-      <FormDialog open={formOpen === 'create'} onOpenChange={(open) => setFormOpen(open ? 'create' : '')} title="إجراء تصحيحي ووقائي جديد" onSave={handleCreate} saveLabel="إنشاء الإجراء" isLoading={createMutation.isPending} error={formError}>
+      <FormDialog open={formOpen === 'create' || createRequested} onOpenChange={(open) => setFormOpen(open ? 'create' : '')} title="إجراء تصحيحي ووقائي جديد" onSave={handleCreate} saveLabel="إنشاء الإجراء" isLoading={createMutation.isPending} error={formError}>
         <TextField label="العنوان" value={form.title} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} required />
         <TextAreaField label="الوصف" value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} required />
         <SelectField label="نوع الإجراء" value={form.capaType} onChange={(e) => setForm((f) => ({ ...f, capaType: e.target.value as CapaType }))} options={capaTypeOptions} />

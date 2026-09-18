@@ -6,6 +6,7 @@ import { useTransferList, useTransferById, useCreateTransfer, useApproveTransfer
 import { useProductList } from '../../../hooks/useProducts';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
 import { useUserList } from '../../../hooks/useUsers';
+import { useCreateQueryParam } from '../../../hooks/useCreateQueryParam';
 import { DataTable } from '../../../components/data-table/DataTable';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
@@ -48,7 +49,7 @@ export default function StockTransfersPage() {
   const [page, setPage] = useState(0);
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
   const [sorting, setSorting] = useState<SortingState>([]);
-  const [formOpen, setFormOpen] = useState(false);
+  const [formOpen, setFormOpen] = useCreateQueryParam();
   const [actionId, setActionId] = useState<string | null>(null);
   const [actionType, setActionType] = useState<'approve' | 'complete' | 'cancel' | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
@@ -182,7 +183,7 @@ export default function StockTransfersPage() {
     setFormQuantity(1);
     setFormNotes('');
     setFormOpen(true);
-  }, []);
+  }, [setFormOpen]);
 
   const handleCreate = useCallback(async () => {
     const product = productsData?.data?.find((p) => p.id === formProductId);
@@ -208,7 +209,7 @@ export default function StockTransfersPage() {
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء التحويل.' });
     }
-  }, [formProductId, formSourceWarehouse, formDestWarehouse, formQuantity, formNotes, user, createMutation, productsData, toast, warehouseName]);
+  }, [formProductId, formSourceWarehouse, formDestWarehouse, formQuantity, formNotes, user, createMutation, productsData, toast, warehouseName, setFormOpen]);
 
   const handleAction = useCallback(async () => {
     if (!actionId || !actionType) return;

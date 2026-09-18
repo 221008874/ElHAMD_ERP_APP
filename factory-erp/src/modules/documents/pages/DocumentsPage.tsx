@@ -2,6 +2,7 @@ import { useState, useCallback, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../../../stores/authStore';
 import { useDocumentList, useDocument } from '../hooks/useDocuments';
+import { useCreateQueryParam } from '../../../hooks/useCreateQueryParam';
 import { useProductList } from '../../../hooks/useProducts';
 import { useCustomerList } from '../../../hooks/useCustomers';
 import { useSupplierList } from '../../../hooks/useSuppliers';
@@ -62,7 +63,7 @@ export default function DocumentsPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
-  const [formOpen, setFormOpen] = useState(false);
+  const [formOpen, setFormOpen] = useCreateQueryParam();
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -197,7 +198,7 @@ export default function DocumentsPage() {
     setUploadError(null);
     setDownloadError(null);
     setFormOpen(true);
-  }, [setCurrentFile]);
+  }, [setCurrentFile, setFormOpen]);
 
   const handleUploadSubmit = useCallback(async () => {
     if (!currentFile) return;
@@ -224,7 +225,7 @@ export default function DocumentsPage() {
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'فشل رفع المستند.');
     }
-  }, [currentFile, uploadModule, uploadRefType, uploadRefId, user, uploadDocument, queryClient, clearCurrentFile]);
+  }, [currentFile, uploadModule, uploadRefType, uploadRefId, user, uploadDocument, queryClient, clearCurrentFile, setFormOpen]);
 
   const handleDownload = useCallback(async (doc: DocumentRecord) => {
     const userId = user?.id ?? '';
