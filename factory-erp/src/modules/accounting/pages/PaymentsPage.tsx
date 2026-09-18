@@ -1,6 +1,6 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
+import { useReactTable, getCoreRowModel, getSortedRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuthStore } from '../../../stores/authStore';
@@ -34,6 +34,7 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { registerNumber, toInputDate } from '../../../lib/formNumber';
 import { useAccountingSettings } from '../hooks/useAccounts';
 import { supplierOption, customerOption, accountOption, invoiceAllocationOption } from '../../../lib/selectLabels';
+import { toDateSafe } from '../../../lib/arLocale';
 import type { Payment, PaymentStatus, PaymentDirection, PaymentMethod } from '../../../types/firebase';
 
 const paymentColumnHelper = createColumnHelper<Payment>();
@@ -97,12 +98,14 @@ export default function PaymentsPage() {
   const canManage = hasPermission('accounting:write');
   const canPost = hasPermission('accounting:write') && hasPermission('accounting:post');
 
-  const [search, setSearch] = useState('');
+const [search, setSearch] = useState('');
   const [directionFilter, setDirectionFilter] = useState<PaymentDirection | ''>('payable');
   const [statusFilter, setStatusFilter] = useState<PaymentStatus | ''>('');
   const [sorting, setSorting] = useState<SortingState>([]);
-  const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
-  const [formOpen, setFormOpen] = useState(false);
+  const [page, setPage] = useState(0);
+const [pageSize, setPageSize] = useState(20);
+  const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
+const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
@@ -114,12 +117,21 @@ export default function PaymentsPage() {
   const [advanceAmount, setAdvanceAmount] = useState<number>(0);
   const [bouncedId, setBouncedId] = useState<string | null>(null);
   const [bouncedReason, setBouncedReason] = useState('');
-
-  const { data: payments, isLoading, error, refetch } = usePayments({
+  const { data: listData, isLoading, error, refetch } = usePayments({
     search: search || undefined,
     direction: directionFilter || undefined,
     status: statusFilter || undefined,
+    cursor: page > 0 ? pageCursors[page - 1] : undefined,
+    pageSize: 20,
   });
+  const payments = listData?.data;
+  const resetPaging = () => { setPage(0); setPageCursors({}); };
+
+  useEffect(() => {
+    if (listData?.nextCursor && !isLoading) {
+      setPageCursors((prev) => ({ ...prev, [page]: listData.nextCursor }));
+    }
+  }, [listData?.nextCursor, page, isLoading]);
   const { data: suppliers } = useSuppliers();
   const { data: customers } = useCustomers();
   const { data: postingAccounts } = usePostingAccounts();
@@ -151,7 +163,9 @@ export default function PaymentsPage() {
   [postingAccounts]);
 
   const payDirection = (form.watch('direction') ?? directionFilter ?? 'payable') as PaymentDirection;
-  const { data: outstandingInvoices } = useInvoicesForPayment(payDirection);
+  const { data: outstanding } = useInvoicesForPayment(payDirection);
+  const outstandingInvoices = outstanding?.invoices;
+  const outstandingTruncated = outstanding?.truncated ?? false;
   const pickedCounterpartyId = form.watch('counterpartyId') ?? '';
   const invoiceOptions = useMemo(() => {
     const list = (outstandingInvoices ?? []).filter(o => !pickedCounterpartyId || o.counterpartyId === pickedCounterpartyId);
@@ -169,7 +183,7 @@ export default function PaymentsPage() {
   const handlePickInvoice = useCallback((idx: number, invoiceId: string) => {
     const arr = [...(form.getValues('allocations') ?? [])];
     if (!invoiceId) {
-      arr[idx] = { ...arr[idx], invoiceId: '', invoiceNumber: '', supplierId: '', supplierName: '', amountAllocated: 0 };
+      arr[idx] = { ...arr[idx], invoiceId: '', invoiceNumber: '', counterpartyId: '', counterpartyName: '', amountAllocated: 0 };
       form.setValue('allocations', arr);
       return;
     }
@@ -183,8 +197,8 @@ export default function PaymentsPage() {
       ...arr[idx],
       invoiceId: inv.id,
       invoiceNumber: inv.invoiceNumber,
-      supplierId: inv.counterpartyId,
-      supplierName: inv.counterpartyName,
+      counterpartyId: inv.counterpartyId,
+      counterpartyName: inv.counterpartyName,
       amountAllocated: suggested,
     };
     form.setValue('allocations', arr);
@@ -216,8 +230,8 @@ export default function PaymentsPage() {
       allocations: payment.allocations.map(a => ({
         invoiceId: a.invoiceId,
         invoiceNumber: a.invoiceNumber,
-        supplierId: a.supplierId,
-        supplierName: a.supplierName,
+        counterpartyId: a.counterpartyId,
+        counterpartyName: a.counterpartyName,
         amountAllocated: a.amountAllocated,
       })),
     });
@@ -316,13 +330,6 @@ export default function PaymentsPage() {
     }
   };
 
-  const filteredPayments = useMemo(() => {
-    if (!payments) return [];
-    let filtered = payments;
-    if (statusFilter) filtered = filtered.filter(p => p.status === statusFilter);
-    return filtered;
-  }, [payments, statusFilter]);
-
   const columns = [
     paymentColumnHelper.accessor('paymentNumber', {
       header: 'رقم الدفعة',
@@ -356,10 +363,10 @@ export default function PaymentsPage() {
         return <span className="font-mono">{info.getValue().toLocaleString()} {p.currency}</span>;
       },
     }),
-    paymentColumnHelper.accessor((p) => p.paymentDate.toDate().getTime(), {
+    paymentColumnHelper.accessor((p) => toDateSafe(p.paymentDate)?.getTime() ?? 0, {
       id: 'paymentDate',
       header: 'التاريخ',
-      cell: (info) => info.row.original.paymentDate.toDate().toLocaleDateString('ar-EG'),
+      cell: (info) => toDateSafe(info.row.original.paymentDate)?.toLocaleDateString('ar-EG') ?? '—',
     }),
     paymentColumnHelper.accessor('status', {
       header: 'الحالة',
@@ -402,14 +409,14 @@ export default function PaymentsPage() {
   ];
 
   const table = useReactTable({
-    data: filteredPayments,
+    data: payments ?? [],
     columns,
-    state: { sorting, pagination },
+    state: { sorting },
     onSortingChange: setSorting,
-    onPaginationChange: setPagination,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
+    manualPagination: true,
+    pageCount: listData?.hasMore ? -1 : 1,
   });
 
   const detailsPayment = detailsId ? payments?.find(p => p.id === detailsId) : undefined;
@@ -444,8 +451,8 @@ export default function PaymentsPage() {
     { label: 'رقم الدفعة', value: detailsPayment.paymentNumber },
     { label: 'النوع', value: detailsPayment.direction === 'payable' ? 'دفع (مورد)' : 'قبض (عميل)' },
     { label: 'الطرف المقابل', value: detailsPayment.counterpartyName },
-    { label: 'تاريخ الدفعة', value: detailsPayment.paymentDate.toDate().toLocaleDateString('ar-EG') },
-    { label: 'تاريخ القيمة', value: detailsPayment.valueDate?.toDate().toLocaleDateString('ar-EG') ?? '-' },
+    { label: 'تاريخ الدفعة', value: toDateSafe(detailsPayment.paymentDate)?.toLocaleDateString('ar-EG') ?? '—' },
+    { label: 'تاريخ القيمة', value: toDateSafe(detailsPayment.valueDate)?.toLocaleDateString('ar-EG') ?? '-' },
     { label: 'طريقة الدفع', value: paymentMethods.find(m => m.value === detailsPayment.method)?.label ?? detailsPayment.method },
     { label: 'الحساب', value: `${detailsPayment.accountCode} — ${detailsPayment.accountName}` },
     { label: 'العملة', value: detailsPayment.currency },
@@ -486,12 +493,12 @@ export default function PaymentsPage() {
       }
     >
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="بحث برقم الدفعة أو الطرف المقابل..." className="h-9 w-64 rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
-        <select value={directionFilter} onChange={e => { setDirectionFilter(e.target.value as PaymentDirection); form.reset(emptyDefaults(e.target.value as PaymentDirection)); }} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
+        <input value={search} onChange={e => { setSearch(e.target.value); resetPaging(); }} placeholder="بحث برقم الدفعة أو الطرف المقابل..." className="h-9 w-64 rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
+        <select value={directionFilter} onChange={e => { setDirectionFilter(e.target.value as PaymentDirection); form.reset(emptyDefaults(e.target.value as PaymentDirection)); resetPaging(); }} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
           <option value="payable">دفع للموردين</option>
           <option value="receivable">قبض من العملاء</option>
         </select>
-        <select value={statusFilter} onChange={e => setStatusFilter(e.target.value as PaymentStatus)} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
+        <select value={statusFilter} onChange={e => { setStatusFilter(e.target.value as PaymentStatus); resetPaging(); }} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
           <option value="">جميع الحالات</option>
           <option value="draft">مسودة</option>
           <option value="posted">مرحل</option>
@@ -512,12 +519,12 @@ export default function PaymentsPage() {
         enableColumnResizing
       />
       <PaginationControls
-        pageIndex={table.getState().pagination.pageIndex}
-        pageCount={table.getPageCount()}
-        totalItems={filteredPayments.length}
-        pageSize={table.getState().pagination.pageSize}
-        onPageChange={(index) => table.setPageIndex(index)}
-        onPageSizeChange={(size) => table.setPageSize(size)}
+        pageIndex={page}
+        pageCount={listData?.hasMore ? -1 : 1}
+        totalItems={-1}
+        pageSize={pageSize}
+        onPageChange={setPage}
+        onPageSizeChange={(size) => { setPageSize(size); resetPaging(); }}
       />
 
       <FormDialog open={formOpen} onOpenChange={open => { setFormOpen(open); if (!open) { setEditingId(null); setFormError(null); } }} title={editingId ? 'تعديل دفعة' : 'إضافة دفعة'} description="أدخل بيانات الدفعة ووزعها على الفواتير المستحقة — اترك التوزيع فارغاً لإنشاء دفعة مقدمة" onSave={handleSave} isLoading={mutationLoading} error={formError} size="lg">
@@ -535,6 +542,11 @@ export default function PaymentsPage() {
         <div className="space-y-2">
           <label className="text-sm font-medium">توزيع الدفعة على الفواتير (اختياري للمقدمات)</label>
           <p className="text-sm text-muted-foreground">إن وُجد، يجب أن يساوي مجموع التوزيع مبلغ الدفعة: {form.watch('amount').toLocaleString()} {form.watch('currency')}</p>
+          {outstandingTruncated && (
+            <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+              تعرض القائمة أول 100 فاتورة مستحقة فقط — قد لا تظهر الفواتير الأقدم هنا.
+            </p>
+          )}
           <div className="space-y-2 max-h-60 overflow-y-auto">
             {(form.watch('allocations') ?? []).map((alloc, idx) => (
               <div key={alloc.invoiceId ?? idx} className="flex gap-2 p-2 border rounded">
@@ -553,7 +565,7 @@ export default function PaymentsPage() {
               </div>
             ))}
           </div>
-          <button type="button" className="mt-2 text-sm text-primary hover:underline" onClick={() => form.setValue('allocations', [...(form.getValues('allocations') ?? []), { invoiceId: '', invoiceNumber: '', supplierId: '', supplierName: '', amountAllocated: 0 }])}>إضافة توزيع</button>
+          <button type="button" className="mt-2 text-sm text-primary hover:underline" onClick={() => form.setValue('allocations', [...(form.getValues('allocations') ?? []), { invoiceId: '', invoiceNumber: '', counterpartyId: '', counterpartyName: '', amountAllocated: 0 }])}>إضافة توزيع</button>
         </div>
         <TextAreaField label="الوصف" {...form.register('description')} />
       </FormDialog>

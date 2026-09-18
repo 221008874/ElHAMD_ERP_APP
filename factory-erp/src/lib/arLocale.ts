@@ -89,6 +89,28 @@ export function fmtDateLong(d: Date | undefined | null): string {
 }
 
 /**
+ * Safely converts a Firestore Timestamp, JS Date, or missing value to a Date.
+ * Returns null for missing/invalid values instead of throwing — use it
+ * anywhere a document field may be absent (legacy docs) or Date-typed
+ * (mixed writes), especially inside table accessors where a throw unmounts
+ * the whole table.
+ */
+export function toDateSafe(value: unknown): Date | null {
+  if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  const maybeTs = value as { toDate?: unknown };
+  if (typeof maybeTs.toDate === 'function') {
+    try {
+      const d = (maybeTs as { toDate: () => Date }).toDate();
+      return d instanceof Date && !Number.isNaN(d.getTime()) ? d : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
  * Formats a Timestamp-like object (with toDate()) as short date.
  * @param ts Object with toDate() method (e.g., Firestore Timestamp)
  * @returns Formatted string or '—'

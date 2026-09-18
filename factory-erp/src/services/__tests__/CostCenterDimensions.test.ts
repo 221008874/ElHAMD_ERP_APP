@@ -54,8 +54,10 @@ vi.mock('../FiscalPeriodService', () => ({
 
 vi.mock('../JournalService', () => ({
   journalService: {
-    getPostedEntriesByDateRange: vi.fn(async () => []),
-    getPostedEntries: vi.fn(async () => []),
+    getPostedEntriesByDateRange: vi.fn(async () => ({ data: [], hasMore: false })),
+    getPostedEntriesByDateRangeSimple: vi.fn(async () => []),
+    getPostedEntries: vi.fn(async () => ({ data: [], hasMore: false })),
+    getPostedEntriesSimple: vi.fn(async () => []),
   },
 }));
 
@@ -174,8 +176,9 @@ describe('F2 — JE cost-center dimensions', () => {
       ],
       totalDebit: 200, totalCredit: 200,
     };
-    vi.mocked(journalService.getPostedEntriesByDateRange).mockResolvedValue([je1, je2] as never);
-    vi.mocked(journalService.getPostedEntries).mockResolvedValue([je1, je2] as never);
+    vi.mocked(journalService.getPostedEntriesByDateRange).mockResolvedValue({ data: [je1, je2], hasMore: false } as never);
+    vi.mocked(journalService.getPostedEntriesByDateRangeSimple).mockResolvedValue([je1, je2] as never);
+    vi.mocked(journalService.getPostedEntries).mockResolvedValue({ data: [je1, je2], hasMore: false } as never);
     vi.mocked(accountingService.getChart).mockResolvedValue([
       { id: 'acc-inv', code: 'INV', name: 'Inventory', accountType: 'asset', level: 3, isGroup: false, isActive: true, allowPosting: true },
       { id: 'acc-ap', code: 'AP', name: 'Payables', accountType: 'liability', level: 3, isGroup: false, isActive: true, allowPosting: true },

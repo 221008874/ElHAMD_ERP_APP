@@ -9,7 +9,7 @@ export interface Timestamps {
 
 export type Status = 'active' | 'inactive' | 'draft' | 'archived';
 
-export type OrderStatus = 'draft' | 'pending' | 'approved' | 'processing' | 'partially_delivered' | 'partially_completed' | 'shipped' | 'completed' | 'cancelled' | 'partial';
+export type OrderStatus = 'draft' | 'pending' | 'approved' | 'processing' | 'partially_delivered' | 'partially_completed' | 'shipped' | 'completed' | 'cancelled';
 
 export type TransferStatus = 'draft' | 'approved' | 'completed' | 'cancelled';
 

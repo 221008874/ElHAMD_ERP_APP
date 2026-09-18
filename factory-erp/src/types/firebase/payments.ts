@@ -35,8 +35,8 @@ export type PaymentDirection = 'payable' | 'receivable';
 export interface PaymentAllocation {
   invoiceId: string;
   invoiceNumber: string;
-  supplierId: string;
-  supplierName: string;
+  counterpartyId: string;
+  counterpartyName: string;
   amountAllocated: number;
   /** Currency of the invoice */
   invoiceCurrency: string;

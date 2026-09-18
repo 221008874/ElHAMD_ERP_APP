@@ -1,6 +1,6 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
+import { useReactTable, getCoreRowModel, getSortedRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -30,6 +30,7 @@ import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { registerNumber, toInputDate } from '../../../lib/formNumber';
 import { customerOption, productOption, deliveryOption } from '../../../lib/selectLabels';
+import { toDateSafe } from '../../../lib/arLocale';
 import type { CustomerInvoiceStatus, CustomerInvoiceLine, CustomerInvoice } from '../../../types/firebase/customer_invoices';
 
 const customerInvoiceColumnHelper = createColumnHelper<CustomerInvoice>();
@@ -124,7 +125,7 @@ function formatDate(ts: { toDate(): Date } | undefined): string {
 export default function CustomerInvoicesPage() {
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('sales:write');
-  const canPost = hasPermission('accounting:write');
+  const canPost = hasPermission('accounting:write') && hasPermission('accounting:post');
   const { toast } = useToast();
 
   const [search, setSearch] = useState('');
@@ -135,12 +136,25 @@ export default function CustomerInvoicesPage() {
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [sorting, setSorting] = useState<SortingState>([]);
-  const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(20);
+  const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
 
-  const { data: invoices, isLoading, error, refetch } = useCustomerInvoices({
+  const cursor = page > 0 ? pageCursors[page - 1] : undefined;
+  const { data: listData, isLoading, error, refetch } = useCustomerInvoices({
     search: search || undefined,
     status: statusFilter || undefined,
+    cursor,
+    pageSize,
   });
+  const invoices = listData?.data;
+  const resetPaging = () => { setPage(0); setPageCursors({}); };
+
+  useEffect(() => {
+    if (listData?.nextCursor && !isLoading) {
+      setPageCursors((prev) => ({ ...prev, [page]: listData.nextCursor }));
+    }
+  }, [listData?.nextCursor, page, isLoading]);
   const { data: customers } = useCustomers();
   const { data: deliveries } = useSalesDeliveries();
   const { data: productList } = useProductList({ pageSize: 500 });
@@ -311,12 +325,12 @@ export default function CustomerInvoicesPage() {
         return <span className="font-mono" title={`المدفوع ${inv.paidAmount.toLocaleString()}`}>{info.getValue().toLocaleString()} {inv.currency}</span>;
       },
     }),
-    customerInvoiceColumnHelper.accessor((inv) => inv.invoiceDate?.toDate().getTime() ?? 0, {
+    customerInvoiceColumnHelper.accessor((inv) => toDateSafe(inv.invoiceDate)?.getTime() ?? 0, {
       id: 'invoiceDate',
       header: 'التاريخ',
       cell: (info) => formatDate(info.row.original.invoiceDate),
     }),
-    customerInvoiceColumnHelper.accessor((inv) => inv.dueDate?.toDate().getTime() ?? 0, {
+    customerInvoiceColumnHelper.accessor((inv) => toDateSafe(inv.dueDate)?.getTime() ?? 0, {
       id: 'dueDate',
       header: 'الاستحقاق',
       cell: (info) => formatDate(info.row.original.dueDate),
@@ -368,12 +382,12 @@ export default function CustomerInvoicesPage() {
   const table = useReactTable({
     data: invoices ?? [],
     columns,
-    state: { sorting, pagination },
+    state: { sorting },
     onSortingChange: setSorting,
-    onPaginationChange: setPagination,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
+    manualPagination: true,
+    pageCount: listData?.hasMore ? -1 : 1,
   });
 
   const detailsInv = detailsId ? invoices?.find(i => i.id === detailsId) : undefined;
@@ -418,8 +432,8 @@ export default function CustomerInvoicesPage() {
       }
     >
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="بحث برقم الفاتورة أو اسم العميل..." className="h-9 w-64 rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
-        <select value={statusFilter} onChange={e => setStatusFilter(e.target.value as CustomerInvoiceStatus)} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
+        <input value={search} onChange={e => { setSearch(e.target.value); resetPaging(); }} placeholder="بحث برقم الفاتورة أو اسم العميل..." className="h-9 w-64 rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
+        <select value={statusFilter} onChange={e => { setStatusFilter(e.target.value as CustomerInvoiceStatus); resetPaging(); }} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
           <option value="">جميع الحالات</option>
           <option value="draft">مسودة</option>
           <option value="posted">مرحل</option>
@@ -439,12 +453,12 @@ export default function CustomerInvoicesPage() {
         enableColumnResizing
       />
       <PaginationControls
-        pageIndex={table.getState().pagination.pageIndex}
-        pageCount={table.getPageCount()}
-        totalItems={(invoices ?? []).length}
-        pageSize={table.getState().pagination.pageSize}
-        onPageChange={(index) => table.setPageIndex(index)}
-        onPageSizeChange={(size) => table.setPageSize(size)}
+        pageIndex={page}
+        pageCount={listData?.hasMore ? -1 : 1}
+        totalItems={-1}
+        pageSize={pageSize}
+        onPageChange={setPage}
+        onPageSizeChange={(size) => { setPageSize(size); resetPaging(); }}
       />
 
       <FormDialog open={formOpen} onOpenChange={open => { setFormOpen(open); if (!open) { setEditingId(null); setFormError(null); } }} title={editingId ? 'تعديل فاتورة' : 'إضافة فاتورة عملاء'} onSave={handleSave} isLoading={mutationLoading} error={formError} size="lg">

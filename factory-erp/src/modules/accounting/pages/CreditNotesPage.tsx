@@ -65,7 +65,7 @@ export default function CreditNotesPage() {
   const { data: supplierInvoices } = useInvoices();
   const { data: customerInvoices } = useCustomerInvoices();
   const invoiceOptions = useMemo(() => {
-    const list = direction === 'ap' ? supplierInvoices ?? [] : customerInvoices ?? [];
+    const list = direction === 'ap' ? supplierInvoices?.data ?? [] : customerInvoices?.data ?? [];
     return [
       { value: '', label: 'بدون فاتورة مرتبطة' },
       ...list

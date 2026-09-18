@@ -58,7 +58,7 @@ class AccountingReportService {
   static readonly GL_ROW_LIMIT = 2000;
 
   async getGeneralLedger(from: Date, to: Date, costCenterId?: string): Promise<{ rows: GeneralLedgerRow[]; truncated: boolean }> {
-    const entries = await journalService.getPostedEntriesByDateRange(from, to);
+    const entries = await journalService.getPostedEntriesByDateRangeSimple(from, to);
     const accounts = await accountingService.getChart();
     const accountMap = new Map<string, Account>();
     for (const a of accounts) accountMap.set(a.id, a);
@@ -105,7 +105,7 @@ class AccountingReportService {
     totalDebit: number;
     totalCredit: number;
   }> {
-    const entries = await journalService.getPostedEntriesByDateRange(from, to);
+    const entries = await journalService.getPostedEntriesByDateRangeSimple(from, to);
     const accounts = await accountingService.getChart();
     const postingAccounts = accounts.filter((a) => a.allowPosting && !a.isGroup);
 
@@ -144,7 +144,7 @@ class AccountingReportService {
 
   // ────────── Income Statement ──────────
   async getIncomeStatement(from: Date, to: Date, costCenterId?: string): Promise<IncomeStatementData> {
-    const entries = await journalService.getPostedEntriesByDateRange(from, to);
+    const entries = await journalService.getPostedEntriesByDateRangeSimple(from, to);
     const accounts = await accountingService.getChart();
 
     const revenueAccounts = accounts.filter((a) => a.accountType === 'revenue' && a.allowPosting);
@@ -203,7 +203,7 @@ class AccountingReportService {
   async getBalanceSheet(asOfDate: Date): Promise<BalanceSheetData> {
     // WI-5 (Spark): bound the read server-side — identical to the old
     // getPostedEntries() + client-side <= asOfDate filter.
-    const entries = await journalService.getPostedEntriesByDateRange(new Date(0), asOfDate);
+    const entries = (await journalService.getPostedEntriesByDateRange(new Date(0), asOfDate)).data;
     const accounts = await accountingService.getChart();
 
     const debitMap = new Map<string, number>();
@@ -268,7 +268,7 @@ class AccountingReportService {
 
   // ────────── Cash Flow ──────────
   async getCashFlow(from: Date, to: Date): Promise<CashFlowData> {
-    const entries = await journalService.getPostedEntriesByDateRange(from, to);
+    const entries = await journalService.getPostedEntriesByDateRangeSimple(from, to);
     const accounts = await accountingService.getChart();
 
     // debitMap/creditMap for the period
@@ -499,7 +499,7 @@ class AccountingReportService {
 
     // WI-5 (Spark): valuation is as-of-now — bound the read server-side.
     // (Excludes pathological future-dated entries the old full scan kept.)
-    const entries = await journalService.getPostedEntriesByDateRange(new Date(0), new Date());
+    const entries = (await journalService.getPostedEntriesByDateRange(new Date(0), new Date())).data;
     const debitMap = new Map<string, number>();
     const creditMap = new Map<string, number>();
     for (const entry of entries) {

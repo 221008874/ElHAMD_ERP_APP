@@ -248,8 +248,8 @@ export default function ProductsPage() {
           <TextField label="الباركود" error={form.formState.errors.barcode?.message} {...form.register('barcode')} />
         </div>
         <div className="grid grid-cols-2 gap-4">
-          <TextField label="حجم العبوة (بنفس وحدة المنتج — فارغ بدون عبوة)" type="number" min={0} step="any" error={form.formState.errors.packageSize?.message} {...form.register('packageSize', registerNumber)} />
-          <TextField label="اسم العبوة" placeholder="مثال: عبوة ٢٠٠ جرام" error={form.formState.errors.packageUnit?.message} {...form.register('packageUnit')} />
+          <TextField label="سعر الوحدة" type="number" min={0} step="any" error={form.formState.errors.unitPrice?.message} {...form.register('unitPrice', registerNumber)} />
+          <TextField label="تكلفة الوحدة" type="number" min={0} step="any" error={form.formState.errors.costPrice?.message} {...form.register('costPrice', registerNumber)} />
         </div>
         <SelectField
           label="فئة الجرد الدوري (ABC)"

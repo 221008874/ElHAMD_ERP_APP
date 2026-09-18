@@ -6,6 +6,7 @@ import { ProtectedRoute } from '../components/ProtectedRoute';
 import { RouteError } from '../components/RouteError';
 import { PageTransition } from '../../components/motion/PageTransition';
 import { useAuthStore } from '../../stores/authStore';
+import { Permissions } from '../../constants/permissions';
 import type { Permission } from '../../types/firebase/roles';
 
 const DashboardPage = lazy(() => import('../pages/DashboardPage'));
@@ -246,13 +247,13 @@ export const router = createBrowserRouter([
           { path: 'list', element: <AssetsPage /> },
           { path: 'work-orders', element: <WorkOrdersPage /> },
           { path: 'spare-parts', element: <SparePartsPage /> },
-          { path: 'depreciation', element: <ProtectedRouteConfig requiredPermissions={['accounting:read']}><DepreciationSchedulePage /></ProtectedRouteConfig> },
+          { path: 'depreciation', element: <ProtectedRouteConfig requiredPermissions={[Permissions.ACCOUNTING_READ]}><DepreciationSchedulePage /></ProtectedRouteConfig> },
         ],
       },
       { path: 'reports', element: <ProtectedRouteConfig requiredPermissions={['reports:read']}><ReportsPage /></ProtectedRouteConfig> },
       {
         path: 'accounting',
-        element: <ProtectedRouteConfig requiredPermissions={['accounting:read']}>
+        element: <ProtectedRouteConfig requiredPermissions={[Permissions.ACCOUNTING_READ]}>
           <LazyLoad><Outlet /></LazyLoad>
         </ProtectedRouteConfig>,
         children: [
@@ -260,11 +261,11 @@ export const router = createBrowserRouter([
           { path: 'chart-of-accounts', element: <ChartOfAccountsPage /> },
           { path: 'fiscal-periods', element: <FiscalPeriodsPage /> },
           { path: 'settings', element: <AccountingSettingsPage /> },
-          { path: 'supplier-invoices', element: <ProtectedRouteConfig requiredPermissions={['procurement:read']}><SupplierInvoicesPage /></ProtectedRouteConfig> },
-          { path: 'customer-invoices', element: <ProtectedRouteConfig requiredPermissions={['sales:write']}><CustomerInvoicesPage /></ProtectedRouteConfig> },
-          { path: 'credit-notes', element: <ProtectedRouteConfig requiredPermissions={['accounting:read']}><CreditNotesPage /></ProtectedRouteConfig> },
-          { path: 'masters', element: <ProtectedRouteConfig requiredPermissions={['accounting:read']}><FinancialMastersPage /></ProtectedRouteConfig> },
-          { path: 'payments', element: <ProtectedRouteConfig requiredPermissions={['procurement:write', 'sales:write']} requireAll={false}><PaymentsPage /></ProtectedRouteConfig> },
+          { path: 'supplier-invoices', element: <ProtectedRouteConfig requiredPermissions={[Permissions.PROCUREMENT_READ]}><SupplierInvoicesPage /></ProtectedRouteConfig> },
+          { path: 'customer-invoices', element: <ProtectedRouteConfig requiredPermissions={[Permissions.SALES_WRITE]}><CustomerInvoicesPage /></ProtectedRouteConfig> },
+          { path: 'credit-notes', element: <ProtectedRouteConfig requiredPermissions={[Permissions.ACCOUNTING_READ]}><CreditNotesPage /></ProtectedRouteConfig> },
+          { path: 'masters', element: <ProtectedRouteConfig requiredPermissions={[Permissions.ACCOUNTING_READ]}><FinancialMastersPage /></ProtectedRouteConfig> },
+          { path: 'payments', element: <ProtectedRouteConfig requiredPermissions={[Permissions.PROCUREMENT_WRITE, Permissions.SALES_WRITE]} requireAll={false}><PaymentsPage /></ProtectedRouteConfig> },
           { path: 'journal-entries', element: <JournalEntriesPage /> },
           { path: 'journal-entries/:id', element: <JournalEntryDetailPage /> },
           { path: 'reports', element: <AccountingReportsPage /> },

@@ -79,6 +79,8 @@ export default function InspectionsPage() {
     inspectedQuantity: '',
     checkParameter: '',
     checkExpected: '',
+    toleranceLower: '',
+    toleranceUpper: '',
   });
   const [formError, setFormError] = useState('');
   const [completeTarget, setCompleteTarget] = useState<{ inspection: QualityInspection; result: InspectionResult } | null>(null);
@@ -193,11 +195,16 @@ export default function InspectionsPage() {
         scheduledDate: new Date(form.scheduledDate),
         inspectedQuantity: Number(form.inspectedQuantity),
         checks: form.checkParameter
-          ? [{ parameter: form.checkParameter, expectedValue: form.checkExpected }]
+          ? [{
+              parameter: form.checkParameter,
+              expectedValue: form.checkExpected,
+              toleranceLower: form.toleranceLower ? Number(form.toleranceLower) : undefined,
+              toleranceUpper: form.toleranceUpper ? Number(form.toleranceUpper) : undefined,
+            }]
           : [],
       });
       setFormOpen(false);
-      setForm({ inspectionType: 'incoming', referenceType: 'manual', referenceId: '', productCode: '', productName: '', productId: '', lotNumber: '', serialNumber: '', inspectorName: '', inspectorId: '', scheduledDate: new Date().toISOString().slice(0, 10), inspectedQuantity: '', checkParameter: '', checkExpected: '' });
+      setForm({ inspectionType: 'incoming', referenceType: 'manual', referenceId: '', productCode: '', productName: '', productId: '', lotNumber: '', serialNumber: '', inspectorName: '', inspectorId: '', scheduledDate: new Date().toISOString().slice(0, 10), inspectedQuantity: '', checkParameter: '', checkExpected: '', toleranceLower: '', toleranceUpper: '' });
     } catch {
       setFormError('فشل في إنشاء الفحص');
     }
@@ -546,6 +553,24 @@ export default function InspectionsPage() {
           onChange={(e) => setForm((f) => ({ ...f, checkExpected: e.target.value }))}
           placeholder="مثال: 10 مم ± 0.5، أحمر، 7.0"
         />
+        <div className="grid grid-cols-2 gap-4">
+          <TextField
+            label="الحد الأدنى للتفاوت (toleranceLower)"
+            type="number"
+            step="any"
+            value={form.toleranceLower}
+            onChange={(e) => setForm((f) => ({ ...f, toleranceLower: e.target.value }))}
+            placeholder="مثال: 0.5"
+          />
+          <TextField
+            label="الحد الأقصى للتفاوت (toleranceUpper)"
+            type="number"
+            step="any"
+            value={form.toleranceUpper}
+            onChange={(e) => setForm((f) => ({ ...f, toleranceUpper: e.target.value }))}
+            placeholder="مثال: 0.5"
+          />
+        </div>
       </FormDialog>
 
       {/* Complete confirm: names the target + whole-qty consequence; notes optional (service accepts notes) */}

@@ -12,7 +12,6 @@ export function usePayments(params: PaymentListParams = {}) {
   return useQuery({
     queryKey: ['payments', params],
     queryFn: () => paymentService.listPayments(params),
-    select: (data) => data.data,
   });
 }
 
@@ -135,33 +134,39 @@ const OUTSTANDING = ['posted', 'partially_paid'] as const;
 export function useInvoicesForPayment(direction: PaymentDirection) {
   return useQuery({
     queryKey: ['invoices', 'forPayment', direction],
-    queryFn: async (): Promise<OutstandingInvoice[]> => {
+    queryFn: async (): Promise<{ invoices: OutstandingInvoice[]; truncated: boolean }> => {
       if (direction === 'receivable') {
         const result = await customerInvoiceService.listInvoices({ pageSize: 100 });
-        return result.data
+        return {
+          invoices: result.data
+            .filter(i => i.balance > 0.005 && (OUTSTANDING as readonly string[]).includes(i.status))
+            .map(i => ({
+              id: i.id,
+              invoiceNumber: i.invoiceNumber,
+              refNumber: i.invoiceNumber,
+              counterpartyId: i.customerId,
+              counterpartyName: i.customerName,
+              balance: i.balance,
+              currency: i.currency,
+            })),
+          truncated: result.hasMore,
+        };
+      }
+      const result = await invoiceService.listInvoices({ pageSize: 100 });
+      return {
+        invoices: result.data
           .filter(i => i.balance > 0.005 && (OUTSTANDING as readonly string[]).includes(i.status))
           .map(i => ({
             id: i.id,
             invoiceNumber: i.invoiceNumber,
-            refNumber: i.invoiceNumber,
-            counterpartyId: i.customerId,
-            counterpartyName: i.customerName,
+            refNumber: i.supplierInvoiceNumber || i.invoiceNumber,
+            counterpartyId: i.supplierId,
+            counterpartyName: i.supplierName,
             balance: i.balance,
             currency: i.currency,
-          }));
-      }
-      const result = await invoiceService.listInvoices({ pageSize: 100 });
-      return result.data
-        .filter(i => i.balance > 0.005 && (OUTSTANDING as readonly string[]).includes(i.status))
-        .map(i => ({
-          id: i.id,
-          invoiceNumber: i.invoiceNumber,
-          refNumber: i.supplierInvoiceNumber || i.invoiceNumber,
-          counterpartyId: i.supplierId,
-          counterpartyName: i.supplierName,
-          balance: i.balance,
-          currency: i.currency,
-        }));
+          })),
+        truncated: result.hasMore,
+      };
     },
   });
 }

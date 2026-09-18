@@ -21,6 +21,7 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 import { useAuthStore } from '../../../stores/authStore';
 import { useCostCenterList } from '../../../hooks/useCostCenters';
 import { customerOption, productOption, costCenterOption, warehouseOption } from '../../../lib/selectLabels';
+import { toDateSafe } from '../../../lib/arLocale';
 import { useFormatCurrency, useCurrencySymbol } from '../../../hooks/useCurrencySymbol';
 import type { Quotation } from '../../../types/firebase/quotations';
 import type { LineItem } from '../../../types/firebase/common';
@@ -366,7 +367,7 @@ export default function QuotationsPage() {
       header: 'الحالة',
       cell: (info) => <StatusBadge status={info.getValue()} />,
     }),
-    quotationColumnHelper.accessor((q) => q.validUntil?.toDate?.().getTime() ?? 0, {
+    quotationColumnHelper.accessor((q) => toDateSafe(q.validUntil)?.getTime() ?? 0, {
       id: 'validUntil',
       header: 'صالح حتى',
       cell: (info) => {
@@ -374,7 +375,7 @@ export default function QuotationsPage() {
         const validity = validityOf(q.validUntil);
         return (
           <span className="text-muted-foreground">
-            {q.validUntil?.toDate().toLocaleDateString('ar-EG') ?? '-'}
+            {toDateSafe(q.validUntil)?.toLocaleDateString('ar-EG') ?? '-'}
             {validity.state === 'expired' && (
               <span className="ms-2 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-medium text-red-800">منتهية الصلاحية</span>
             )}
@@ -684,7 +685,7 @@ export default function QuotationsPage() {
             )}
             <p><span className="text-muted-foreground">الإجمالي: </span><span className="font-semibold">{fmtCurrency(convertTarget.total)}</span></p>
             <p className="text-xs text-muted-foreground">
-              صالح حتى: {convertTarget.validUntil?.toDate().toLocaleDateString('ar-EG') ?? '-'}
+              صالح حتى: {toDateSafe(convertTarget.validUntil)?.toLocaleDateString('ar-EG') ?? '-'}
               {validityOf(convertTarget.validUntil).state === 'expired' && (
                 <span className="ms-2 font-medium text-red-600">تنبيه: العرض منتهي الصلاحية</span>
               )}

@@ -77,7 +77,7 @@ const invoices = vi.hoisted(() => [
 vi.mock('../hooks/useCustomerInvoices', () => {
   const mutation = () => ({ mutateAsync: async () => {}, isPending: false });
   return {
-    useCustomerInvoices: () => ({ data: invoices, isLoading: false, error: null, refetch: () => {} }),
+    useCustomerInvoices: () => ({ data: { data: invoices, hasMore: false }, isLoading: false, error: null, refetch: () => {} }),
     useCreateCustomerInvoice: mutation,
     usePostCustomerInvoice: mutation,
     useCancelCustomerInvoice: mutation,
@@ -140,8 +140,8 @@ describe('CustomerInvoicesPage DataTable migration', () => {
     expect(th).toHaveAttribute('aria-sort', 'ascending');
   });
 
-  test('pagination reports the real total', () => {
+  test('pagination controls render for server-paged data', () => {
     renderPage();
-    expect(screen.getByText(/من 2/)).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'التنقل بين الصفحات' })).toBeInTheDocument();
   });
 });

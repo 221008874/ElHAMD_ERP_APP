@@ -32,13 +32,25 @@ export class JournalService extends BaseEntityService<JournalEntry> {
     return JournalService.instance;
   }
 
-  /** Get all posted journal entries, ordered by entryDate desc. */
-  async getPostedEntries(): Promise<JournalEntry[]> {
-    return this.query({
+  /** Get all posted journal entries, ordered by entryDate desc. Supports cursor-based pagination. */
+  async getPostedEntries(params: { cursor?: unknown; pageSize?: number } = {}): Promise<{
+    data: JournalEntry[];
+    hasMore: boolean;
+    nextCursor?: unknown;
+  }> {
+    return this.queryPaginated({
       constraints: [where('status', '==', 'posted')],
       orderByField: 'entryDate',
       orderDirection: 'desc',
+      limitCount: params.pageSize ?? 20,
+      cursor: params.cursor,
     });
+  }
+
+  /** Get all posted journal entries (backward compatible - returns array directly). */
+  async getPostedEntriesSimple(): Promise<JournalEntry[]> {
+    const result = await this.getPostedEntries({ pageSize: 1000 });
+    return result.data;
   }
 
   /** Get draft journal entries. */
@@ -59,9 +71,13 @@ export class JournalService extends BaseEntityService<JournalEntry> {
     });
   }
 
-  /** Get all posted entries within a date range (inclusive). */
-  async getPostedEntriesByDateRange(from: Date, to: Date): Promise<JournalEntry[]> {
-    return this.query({
+  /** Get all posted entries within a date range (inclusive). Supports cursor-based pagination. */
+  async getPostedEntriesByDateRange(from: Date, to: Date, params: { cursor?: unknown; pageSize?: number } = {}): Promise<{
+    data: JournalEntry[];
+    hasMore: boolean;
+    nextCursor?: unknown;
+  }> {
+    return this.queryPaginated({
       constraints: [
         where('status', '==', 'posted'),
         where('entryDate', '>=', Timestamp.fromDate(from)),
@@ -69,7 +85,15 @@ export class JournalService extends BaseEntityService<JournalEntry> {
       ],
       orderByField: 'entryDate',
       orderDirection: 'asc',
+      limitCount: params.pageSize ?? 20,
+      cursor: params.cursor,
     });
+  }
+
+  /** Get all posted entries within a date range (backward compatible - returns array directly). */
+  async getPostedEntriesByDateRangeSimple(from: Date, to: Date): Promise<JournalEntry[]> {
+    const result = await this.getPostedEntriesByDateRange(from, to, { pageSize: 1000 });
+    return result.data;
   }
 
   /** Create a draft journal entry. */

@@ -153,7 +153,7 @@ export default function PurchaseOrdersPage() {
   // DISPLAY ONLY: supplier invoices grouped by PO (read-only link, no logic change).
   const invoicesByPO = useMemo(() => {
     const m = new Map<string, Array<{ invoiceNumber: string; status: string; balance: number }>>();
-    for (const inv of invoicesData ?? []) {
+    for (const inv of invoicesData?.data ?? []) {
       if (!inv.purchaseOrderId) continue;
       const list = m.get(inv.purchaseOrderId) ?? [];
       list.push({ invoiceNumber: inv.invoiceNumber, status: inv.status, balance: inv.balance });

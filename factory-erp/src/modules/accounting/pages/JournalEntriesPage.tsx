@@ -7,7 +7,8 @@ import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { TextField } from '../../../components/forms/TextField';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { resolveSourceDocument, sourceDocumentTypeLabel } from '../../../lib/sourceDocumentResolver';
-import type { JournalLine, JournalSourceModule } from '../../../types/firebase/journal_entries';
+import { PaginationControls } from '../../../components/data-table/PaginationControls';
+import type { JournalEntry, JournalLine, JournalSourceModule } from '../../../types/firebase/journal_entries';
 
 const SOURCE_MODULE_LABELS: Record<JournalSourceModule | 'all', string> = {
   all: 'جميع المصادر',
@@ -57,6 +58,8 @@ export default function JournalEntriesPage() {
   const { data: entries, isLoading, error } = useJournalEntries({
     status: statusFilter || undefined,
     sourceModule: sourceFilter || undefined,
+    cursor: undefined,
+    pageSize: 20,
   });
 
   const filteredEntries = useMemo(() => {
@@ -69,7 +72,7 @@ export default function JournalEntriesPage() {
     try {
       await postMutation.mutateAsync(id);
       toast({ type: 'success', title: 'تم الترحيل', description: 'تم ترحيل القيد.' });
-    } catch (e) {
+    } catch (e: unknown) {
       toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل ترحيل القيد' });
     }
   };
@@ -80,7 +83,7 @@ export default function JournalEntriesPage() {
       await reverseMutation.mutateAsync({ id: reverseId, reversalDate: new Date(reverseDate) });
       toast({ type: 'success', title: 'تم العكس', description: 'تم إنشاء القيد العكسي.' });
       setReverseId(null);
-    } catch (e) {
+    } catch (e: unknown) {
       toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل عكس القيد' });
     }
   };
@@ -148,15 +151,13 @@ export default function JournalEntriesPage() {
 
       {!isLoading && !error && filteredEntries.length > 0 && (
         <div className="space-y-2">
-          {filteredEntries.map((entry) => (
+          {filteredEntries.map((entry: JournalEntry) => (
             <div key={entry.id} className="rounded-lg border bg-card">
-              {/* div, not button: the row contains action buttons and button
-              nesting is invalid HTML (React hydration warning). */}
               <div
                 role="button"
                 tabIndex={0}
                 onClick={() => setExpandedId(expandedId === entry.id ? null : entry.id)}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpandedId(expandedId === entry.id ? null : entry.id); } }}
+                onKeyDown={(e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpandedId(expandedId === entry.id ? null : entry.id); } }}
                 className="flex w-full cursor-pointer items-center justify-between p-4 text-right hover:bg-muted/30 transition-colors"
               >
                 <div className="flex items-center gap-4">
@@ -169,7 +170,7 @@ export default function JournalEntriesPage() {
                     {entry.entryNumber}
                   </span>
                   <span className="text-sm">{formatDate(entry.entryDate)}</span>
-                  <span className="text-xs text-muted-foreground">{SOURCE_MODULE_LABELS[entry.sourceModule] ?? entry.sourceModule}</span>
+                  <span className="text-xs text-muted-foreground">{SOURCE_MODULE_LABELS[entry.sourceModule as JournalSourceModule] ?? entry.sourceModule}</span>
                   <span className="text-xs text-muted-foreground">{sourceDocumentTypeLabel(entry.sourceDocumentType)}</span>
                 </div>
                 <div className="flex items-center gap-4">
@@ -178,18 +179,20 @@ export default function JournalEntriesPage() {
                   <span className="text-sm font-mono">{formatMoney(entry.totalDebit)}</span>
                   <svg
                     className={`h-4 w-4 text-muted-foreground transition-transform ${expandedId === entry.id ? 'rotate-180' : ''}`}
-                    fill="none"
                     viewBox="0 0 24 24"
+                    fill="none"
                     stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
                   >
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
                   </svg>
                 </div>
               </div>
 
               {expandedId === entry.id && (
                 <div className="border-t px-4 pb-4">
-                  {/* Post / reverse actions */}
                   {canPost && (entry.status === 'draft' || entry.status === 'posted') && (
                     <div className="flex items-center gap-2 pt-3">
                       {entry.status === 'draft' && (
@@ -209,9 +212,14 @@ export default function JournalEntriesPage() {
                           عكس
                         </button>
                       )}
-                      <span className="text-xs text-muted-foreground">
-                        {entry.status === 'draft' ? 'الترحيل يعتمد القيد نهائياً.' : 'العكس ينشئ قيداً عكسياً بنفس المبلغ.'}
-                      </span>
+                      {entry.status === 'posted' && (
+                        <button
+                          onClick={(e) => { e.stopPropagation(); setReverseId(entry.id); }}
+                          className="inline-flex h-8 items-center justify-center rounded-md px-3 text-xs font-medium text-orange-600 hover:bg-orange-50"
+                        >
+                          إلغاء
+                        </button>
+                      )}
                     </div>
                   )}
                   {/* Source document link */}
@@ -266,6 +274,14 @@ export default function JournalEntriesPage() {
               )}
             </div>
           ))}
+          <PaginationControls
+            pageIndex={0}
+            pageCount={-1}
+            totalItems={-1}
+            pageSize={20}
+            onPageChange={() => {}}
+            onPageSizeChange={() => {}}
+          />
         </div>
       )}
 

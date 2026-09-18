@@ -76,6 +76,7 @@ export const Permissions = {
   DOCUMENTS_WRITE: 'documents:write' as const,
 
   // Accounting
+  ACCOUNTING_READ: 'accounting:read' as const,
   ACCOUNTING_WRITE: 'accounting:write' as const,
   ACCOUNTING_POST: 'accounting:post' as const,
 } as const;

@@ -8,7 +8,6 @@ export function useInvoices(params: SupplierInvoiceListParams = {}) {
   return useQuery({
     queryKey: ['supplierInvoices', params],
     queryFn: () => invoiceService.listInvoices(params),
-    select: (data) => data.data,
   });
 }
 

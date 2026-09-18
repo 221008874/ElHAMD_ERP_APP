@@ -6,6 +6,8 @@ export function useJournalEntries(params: {
   status?: 'draft' | 'posted' | 'reversed';
   sourceModule?: JournalSourceModule;
   search?: string;
+  cursor?: unknown;
+  pageSize?: number;
 } = {}) {
   return useQuery({
     queryKey: ['journalEntries', params],
@@ -13,17 +15,24 @@ export function useJournalEntries(params: {
       if (params.status === 'draft') {
         return journalService.getDraftEntries();
       }
-      return journalService.getPostedEntries();
+      return journalService.getPostedEntries({
+        cursor: params.cursor,
+        pageSize: params.pageSize,
+      });
     },
+    select: (data) => Array.isArray(data) ? data : data.data,
   });
 }
 
-export function useProductionJournalEntries() {
+export function useProductionJournalEntries(params: { cursor?: unknown; pageSize?: number } = {}) {
   return useQuery({
-    queryKey: ['journalEntries', 'production'],
+    queryKey: ['journalEntries', 'production', params],
     queryFn: async () => {
-      const all = await journalService.getPostedEntries();
-      return all.filter((e) => e.sourceModule === 'production');
+      const result = await journalService.getPostedEntries({
+        cursor: params.cursor,
+        pageSize: params.pageSize,
+      });
+      return result.data.filter((e) => e.sourceModule === 'production');
     },
   });
 }

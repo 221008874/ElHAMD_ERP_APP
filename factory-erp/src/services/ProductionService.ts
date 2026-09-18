@@ -259,7 +259,7 @@ export class ProductionService {
         if (firstPending) {
           ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, firstPending.id), {
             status: 'in_progress',
-            startedAt: new Date(),
+            startedAt: serverTimestamp(),
           });
         }
       },

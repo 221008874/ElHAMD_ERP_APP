@@ -56,7 +56,7 @@ const payments = vi.hoisted(() => [
 vi.mock('../hooks/usePayments', () => {
   const mutation = () => ({ mutateAsync: async () => {}, isPending: false });
   return {
-    usePayments: () => ({ data: payments, isLoading: false, error: null, refetch: () => {} }),
+    usePayments: () => ({ data: { data: payments, hasMore: false }, isLoading: false, error: null, refetch: () => {} }),
     useCreatePayment: mutation,
     usePostPayment: mutation,
     useCancelPayment: mutation,
@@ -121,8 +121,8 @@ describe('PaymentsPage DataTable migration', () => {
     expect(th).toHaveAttribute('aria-sort', 'ascending');
   });
 
-  test('pagination reports the real total', () => {
+  test('pagination controls render for server-paged data', () => {
     renderPage();
-    expect(screen.getByText(/من 2/)).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'التنقل بين الصفحات' })).toBeInTheDocument();
   });
 });

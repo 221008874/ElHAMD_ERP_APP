@@ -3,8 +3,8 @@ import { z } from 'zod';
 export const paymentAllocationSchema = z.object({
   invoiceId: z.string().optional(),
   invoiceNumber: z.string().optional(),
-  supplierId: z.string().optional(),
-  supplierName: z.string().optional(),
+  counterpartyId: z.string().optional(),
+  counterpartyName: z.string().optional(),
   amountAllocated: z.number({ message: 'الرجاء إدخال مبلغ تخصيص صحيح' }).min(0.01, 'المبلغ المخصص يجب أن يكون أكبر من صفر'),
 });
 

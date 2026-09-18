@@ -1,5 +1,5 @@
 import { Permissions } from '../constants/permissions';
-import { where, type QueryConstraint } from 'firebase/firestore';
+import { where, serverTimestamp, type QueryConstraint } from 'firebase/firestore';
 import { BaseService, type PaginatedResult } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction } from './TransactionContext';
@@ -98,9 +98,9 @@ export class ProductionStageService extends BaseService<ProductionStage> {
            throw new Error('Only pending stages can be started');
          }
 
-         ctx.update(ref, {
-           status: 'in_progress',
-           startedAt: new Date(),
+ctx.update(ref, {
+              status: 'in_progress',
+              startedAt: serverTimestamp() as unknown as Date,
            assignedTo,
            assignedToName,
            quantityStarted: quantityStarted ?? 0,

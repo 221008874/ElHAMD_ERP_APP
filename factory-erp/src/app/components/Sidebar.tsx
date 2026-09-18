@@ -4,6 +4,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { ThemeToggle } from '../../components/layout/ThemeToggle';
 import { useTranslation } from '../../i18n';
 import { cn } from '../../lib/utils';
+import { Permissions } from '../../constants/permissions';
 import type { Permission } from '../../types/firebase/roles';
 
 interface NavChild {
@@ -114,14 +115,14 @@ const navItems: NavItem[] = [
           { labelKey: 'sidebar.assetsList', to: '/assets/list' },
           { labelKey: 'sidebar.workOrders', to: '/assets/work-orders' },
           { labelKey: 'sidebar.spareParts', to: '/assets/spare-parts' },
-          { labelKey: 'sidebar.depreciationSchedule', to: '/assets/depreciation', permission: 'accounting:read' },
+          { labelKey: 'sidebar.depreciationSchedule', to: '/assets/depreciation', permission: Permissions.ACCOUNTING_READ },
         ],
       },
   {
     labelKey: 'nav.accounting',
     to: '/accounting/chart-of-accounts',
     icon: 'book-open',
-    permission: 'accounting:read',
+    permission: Permissions.ACCOUNTING_READ,
     children: [
       { labelKey: 'sidebar.chartOfAccounts', to: '/accounting/chart-of-accounts' },
       { labelKey: 'sidebar.fiscalPeriods', to: '/accounting/fiscal-periods' },

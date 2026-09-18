@@ -200,8 +200,8 @@ describe('AccountingReportService — metadata-driven classification (non-standa
     seedAccount({ id: 'acc-otherinc', code: 'OI9', name: 'Other Income', accountType: 'expense', level: 3, isGroup: false, isActive: true, allowPosting: true, category: 'other_income' } as Account);
     seedAccount({ id: 'acc-otherexp', code: 'OE9', name: 'Other Expense', accountType: 'expense', level: 3, isGroup: false, isActive: true, allowPosting: true, category: 'other_expense' } as Account);
 
-    vi.spyOn(journalService, 'getPostedEntries').mockImplementation(async () => seededEntries() as any);
-    vi.spyOn(journalService, 'getPostedEntriesByDateRange').mockImplementation(async () => seededEntries() as any);
+    vi.spyOn(journalService, 'getPostedEntries').mockImplementation(async () => ({ data: seededEntries(), hasMore: false }));
+    vi.spyOn(journalService, 'getPostedEntriesByDateRange').mockImplementation(async () => ({ data: seededEntries(), hasMore: false }));
   });
 
   it('Income Statement classifies revenue, cogs, operating, other by metadata', async () => {

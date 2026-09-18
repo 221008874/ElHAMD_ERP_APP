@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
+import { useReactTable, getCoreRowModel, getSortedRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuthStore } from '../../../stores/authStore';
@@ -36,6 +36,7 @@ import type { SupplierInvoice, SupplierInvoiceStatus, ThreeWayMatchResult } from
 import { useCostCenterList } from '../../../hooks/useCostCenters';
 import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
 import { supplierOption, costCenterOption, purchaseOrderOption, goodsReceiptOption, productOption } from '../../../lib/selectLabels';
+import { toDateSafe } from '../../../lib/arLocale';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { usePostingGate } from '../../../hooks/usePostingGate';
 
@@ -144,7 +145,7 @@ const emptyDefaults = (): SupplierInvoiceFormInput => ({
 export default function SupplierInvoicesPage() {
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('procurement:write');
-  const canPost = hasPermission('accounting:write');
+  const canPost = hasPermission('accounting:write') && hasPermission('accounting:post');
   const { toast } = useToast();
 
   const [search, setSearch] = useState('');
@@ -157,9 +158,20 @@ export default function SupplierInvoicesPage() {
   const [matchResult, setMatchResult] = useState<ThreeWayMatchResult | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [sorting, setSorting] = useState<SortingState>([]);
-  const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(20);
+  const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
 
-  const { data: invoices, isLoading, error, refetch } = useInvoices({ search: search || undefined, status: statusFilter || undefined });
+  const cursor = page > 0 ? pageCursors[page - 1] : undefined;
+  const { data: listData, isLoading, error, refetch } = useInvoices({ search: search || undefined, status: statusFilter || undefined, cursor, pageSize });
+  const invoices = listData?.data;
+  const resetPaging = () => { setPage(0); setPageCursors({}); };
+
+  useEffect(() => {
+    if (listData?.nextCursor && !isLoading) {
+      setPageCursors((prev) => ({ ...prev, [page]: listData.nextCursor }));
+    }
+  }, [listData?.nextCursor, page, isLoading]);
   const { data: suppliers } = useSuppliers();
   const { data: purchaseOrders } = usePurchaseOrders();
   const { data: goodsReceipts } = useGoodsReceipts();
@@ -328,12 +340,6 @@ export default function SupplierInvoicesPage() {
     }
   }, [matchMutation, toast]);
 
-  const filteredInvoices = useMemo(() => {
-    let filtered = invoices ?? [];
-    if (statusFilter) filtered = filtered.filter(i => i.status === statusFilter);
-    return filtered;
-  }, [invoices, statusFilter]);
-
   const columns = [
     supplierInvoiceColumnHelper.accessor('invoiceNumber', {
       header: 'رقم الفاتورة',
@@ -347,15 +353,15 @@ export default function SupplierInvoicesPage() {
       header: 'فاتورة المورد',
       cell: (info) => info.getValue(),
     }),
-    supplierInvoiceColumnHelper.accessor((inv) => inv.invoiceDate.toDate().getTime(), {
+    supplierInvoiceColumnHelper.accessor((inv) => toDateSafe(inv.invoiceDate)?.getTime() ?? 0, {
       id: 'invoiceDate',
       header: 'التاريخ',
-      cell: (info) => info.row.original.invoiceDate.toDate().toLocaleDateString('ar-EG'),
+      cell: (info) => toDateSafe(info.row.original.invoiceDate)?.toLocaleDateString('ar-EG') ?? '—',
     }),
-    supplierInvoiceColumnHelper.accessor((inv) => inv.dueDate.toDate().getTime(), {
+    supplierInvoiceColumnHelper.accessor((inv) => toDateSafe(inv.dueDate)?.getTime() ?? 0, {
       id: 'dueDate',
       header: 'الاستحقاق',
-      cell: (info) => info.row.original.dueDate.toDate().toLocaleDateString('ar-EG'),
+      cell: (info) => toDateSafe(info.row.original.dueDate)?.toLocaleDateString('ar-EG') ?? '—',
     }),
     supplierInvoiceColumnHelper.accessor('total', {
       header: 'المجموع',
@@ -427,14 +433,14 @@ export default function SupplierInvoicesPage() {
   ];
 
   const table = useReactTable({
-    data: filteredInvoices,
+    data: invoices ?? [],
     columns,
-    state: { sorting, pagination },
+    state: { sorting },
     onSortingChange: setSorting,
-    onPaginationChange: setPagination,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
+    manualPagination: true,
+    pageCount: listData?.hasMore ? -1 : 1,
   });
 
   const detailsInvoice = detailsId ? invoices?.find(i => i.id === detailsId) : undefined;
@@ -443,8 +449,8 @@ export default function SupplierInvoicesPage() {
     { label: 'فاتورة المورد', value: detailsInvoice.supplierInvoiceNumber },
     { label: 'المورد', value: detailsInvoice.supplierName },
     { label: 'الرقم الضريبي', value: detailsInvoice.supplierTaxId ?? '-' },
-    { label: 'تاريخ الفاتورة', value: detailsInvoice.invoiceDate.toDate().toLocaleDateString('ar-EG') },
-    { label: 'تاريخ الاستحقاق', value: detailsInvoice.dueDate.toDate().toLocaleDateString('ar-EG') },
+    { label: 'تاريخ الفاتورة', value: toDateSafe(detailsInvoice.invoiceDate)?.toLocaleDateString('ar-EG') ?? '—' },
+    { label: 'تاريخ الاستحقاق', value: toDateSafe(detailsInvoice.dueDate)?.toLocaleDateString('ar-EG') ?? '—' },
     { label: 'شروط الدفع', value: detailsInvoice.paymentTerms ?? '-' },
     { label: 'أمر الشراء', value: detailsInvoice.purchaseOrderNumber ?? (detailsInvoice.purchaseOrderId ? (poNumberById.get(detailsInvoice.purchaseOrderId) ?? detailsInvoice.purchaseOrderId) : '-') },
     { label: 'استلام البضائع', value: detailsInvoice.goodsReceiptIds.length > 0 ? detailsInvoice.goodsReceiptIds.map((id) => grNumberById.get(id) ?? id).join('، ') : '-' },
@@ -481,8 +487,8 @@ export default function SupplierInvoicesPage() {
       }
     >
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="بحث برقم الفاتورة أو المورد..." className="h-9 w-64 rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
-        <select value={statusFilter} onChange={e => setStatusFilter(e.target.value as SupplierInvoiceStatus)} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
+        <input value={search} onChange={e => { setSearch(e.target.value); resetPaging(); }} placeholder="بحث برقم الفاتورة أو المورد..." className="h-9 w-64 rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
+        <select value={statusFilter} onChange={e => { setStatusFilter(e.target.value as SupplierInvoiceStatus); resetPaging(); }} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
           <option value="">جميع الحالات</option>
           <option value="draft">مسودة</option>
           <option value="matched">مطابق</option>
@@ -503,12 +509,12 @@ export default function SupplierInvoicesPage() {
         enableColumnResizing
       />
       <PaginationControls
-        pageIndex={table.getState().pagination.pageIndex}
-        pageCount={table.getPageCount()}
-        totalItems={filteredInvoices.length}
-        pageSize={table.getState().pagination.pageSize}
-        onPageChange={(index) => table.setPageIndex(index)}
-        onPageSizeChange={(size) => table.setPageSize(size)}
+        pageIndex={page}
+        pageCount={listData?.hasMore ? -1 : 1}
+        totalItems={-1}
+        pageSize={pageSize}
+        onPageChange={setPage}
+        onPageSizeChange={(size) => { setPageSize(size); resetPaging(); }}
       />
 
       <FormDialog open={formOpen} onOpenChange={open => { setFormOpen(open); if (!open) { setEditingId(null); setFormError(null); } }} title={editingId ? 'تعديل فاتورة' : 'إضافة فاتورة'} description="أدخل بيانات الفاتورة وأضف البنود. اختر أمر شراء لاستلام البضائع المرتبطين." onSave={handleSave} isLoading={createMutation.isPending} error={formError} size="lg">

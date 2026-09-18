@@ -109,6 +109,65 @@ vi.mock('../AuthorizationService', () => ({
   AuthorizationService: { requirePermission: vi.fn().mockResolvedValue({ userId: 'u1', roleId: 'admin', permissions: [] }) },
 }));
 
+vi.mock('../JournalService', () => ({
+  journalService: {
+    getPostedEntriesByDateRange: vi.fn(async (from: Date, to: Date, params: { cursor?: unknown; pageSize?: number } = {}) => {
+      const entries = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] || {})
+        .filter((e: any) => e.status === 'posted')
+        .filter((e: any) => {
+          const entryDate = e.entryDate?.toDate?.() || e.entryDate;
+          if (!entryDate) return false;
+          return entryDate >= from && entryDate <= to;
+        })
+        .sort((a: any, b: any) => {
+          const ad = a.entryDate?.toDate?.()?.getTime() || 0;
+          const bd = b.entryDate?.toDate?.()?.getTime() || 0;
+          return ad - bd;
+        });
+      return {
+        data: entries,
+        hasMore: false,
+        nextCursor: undefined,
+      };
+    }),
+    getPostedEntriesByDateRangeSimple: vi.fn(async (from: Date, to: Date) => {
+      const entries = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] || {})
+        .filter((e: any) => e.status === 'posted')
+        .filter((e: any) => {
+          const entryDate = e.entryDate?.toDate?.() || e.entryDate;
+          if (!entryDate) return false;
+          return entryDate >= from && entryDate <= to;
+        })
+        .sort((a: any, b: any) => {
+          const ad = a.entryDate?.toDate?.()?.getTime() || 0;
+          const bd = b.entryDate?.toDate?.()?.getTime() || 0;
+          return ad - bd;
+        });
+      return entries;
+    }),
+    getPostedEntries: vi.fn(async (params: { cursor?: unknown; pageSize?: number } = {}) => {
+      const entries = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] || {})
+        .filter((e: any) => e.status === 'posted')
+        .sort((a: any, b: any) => {
+          const ad = a.entryDate?.toDate?.()?.getTime() || 0;
+          const bd = b.entryDate?.toDate?.()?.getTime() || 0;
+          return bd - ad;
+        });
+      return entries;
+    }),
+    getPostedEntriesSimple: vi.fn(async (params: { cursor?: unknown; pageSize?: number } = {}) => {
+      const entries = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] || {})
+        .filter((e: any) => e.status === 'posted')
+        .sort((a: any, b: any) => {
+          const ad = a.entryDate?.toDate?.()?.getTime() || 0;
+          const bd = b.entryDate?.toDate?.()?.getTime() || 0;
+          return bd - ad;
+        });
+      return entries;
+    }),
+  },
+}));
+
 // ─────────────────────────────────────────────────────────────
 // Fixture helpers
 // ─────────────────────────────────────────────────────────────

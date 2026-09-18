@@ -334,7 +334,7 @@ describe('VAT GL postings', () => {
     expect(vat.outputInvoices).toBe(1);
 
     // GL VAT payable balance reconciles to the report
-    const posted = await journalService.getPostedEntries();
+    const { data: posted } = await journalService.getPostedEntries();
     let vatOut = 0;
     for (const e of posted) {
       for (const l of e.lines) {
@@ -418,7 +418,7 @@ describe('VAT GL postings', () => {
     // VAT input report reconciles to the GL
     const vat = await accountingReportService.getVatSummary(new Date('2026-01-01'), new Date('2026-12-31'));
     expect(vat.inputVat).toBe(150);
-    const posted = await journalService.getPostedEntries();
+    const { data: posted } = await journalService.getPostedEntries();
     let vatIn = 0;
     for (const e of posted) {
       for (const l of e.lines) {

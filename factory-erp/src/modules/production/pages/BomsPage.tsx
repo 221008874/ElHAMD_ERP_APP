@@ -66,7 +66,10 @@ export default function BomsPage() {
 
   const handleCreate = async (data: BomFormData) => {
     if (!user) return;
-    const totalCost = data.items.reduce((s, i) => s + (i.unitCost * i.quantity), 0);
+    const totalCost = data.items.reduce(
+      (s, i) => s + i.unitCost * i.quantity * (1 + (i.wastePercentage || 0) / 100),
+      0,
+    );
     const prodById = new Map((productsData?.data ?? []).map((p) => [p.id, p]));
     try {
       await createMutation.mutateAsync({

@@ -15,7 +15,7 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { nextCode } from '../../../lib/codeGenerator';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { useAuthStore } from '../../../stores/authStore';
-import type { Asset, AssetStatus, AssetCategory } from '../../../types/firebase';
+import type { Asset, AssetStatus, AssetCategory, DepreciationMethod } from '../../../types/firebase';
 
 const assetColumnHelper = createColumnHelper<Asset>();
 
@@ -80,6 +80,8 @@ export default function AssetsPage() {
     assetTag: '', name: '', description: '', category: 'equipment' as AssetCategory,
     serialNumber: '', manufacturer: '', model: '', criticality: '3',
     location: '', warehouseName: '', purchaseCost: '', usefulLifeYears: '',
+    salvageValue: '', depreciationMethod: 'straight_line' as DepreciationMethod,
+    depreciationStartDate: '', linkedAccountId: '',
   });
   const [formError, setFormError] = useState('');
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -105,7 +107,7 @@ export default function AssetsPage() {
     // Tag from the loaded list only (see LotsPage.openCreate).
     if (isLoading || !assets) return;
     const autoTag = nextCode((assets ?? []).map((a) => a.assetTag), { prefix: 'AST' });
-    setForm({ assetTag: autoTag, name: '', description: '', category: 'equipment', serialNumber: '', manufacturer: '', model: '', criticality: '3', location: '', warehouseName: '', purchaseCost: '', usefulLifeYears: '' });
+    setForm({ assetTag: autoTag, name: '', description: '', category: 'equipment', serialNumber: '', manufacturer: '', model: '', criticality: '3', location: '', warehouseName: '', purchaseCost: '', usefulLifeYears: '', salvageValue: '', depreciationMethod: 'straight_line', depreciationStartDate: '', linkedAccountId: '' });
     setFormError('');
     setFormOpen(true);
   };
@@ -121,9 +123,13 @@ export default function AssetsPage() {
         warehouseName: form.warehouseName || undefined,
         purchaseCost: form.purchaseCost ? Number(form.purchaseCost) : undefined,
         usefulLifeYears: form.usefulLifeYears ? Number(form.usefulLifeYears) : undefined,
+        salvageValue: form.salvageValue ? Number(form.salvageValue) : undefined,
+        depreciationMethod: form.depreciationMethod || 'straight_line',
+        depreciationStartDate: form.depreciationStartDate ? new Date(form.depreciationStartDate) : undefined,
+        linkedAccountId: form.linkedAccountId || undefined,
       });
       setFormOpen(false);
-      setForm({ assetTag: '', name: '', description: '', category: 'equipment', serialNumber: '', manufacturer: '', model: '', criticality: '3', location: '', warehouseName: '', purchaseCost: '', usefulLifeYears: '' });
+      setForm({ assetTag: '', name: '', description: '', category: 'equipment', serialNumber: '', manufacturer: '', model: '', criticality: '3', location: '', warehouseName: '', purchaseCost: '', usefulLifeYears: '', salvageValue: '', depreciationMethod: 'straight_line', depreciationStartDate: '', linkedAccountId: '' });
     } catch { setFormError('فشل في إنشاء الأصل'); }
   };
 
@@ -290,6 +296,15 @@ export default function AssetsPage() {
         <TextField label="الموقع" value={form.location} onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))} />
         <TextField label="تكلفة الشراء" type="number" value={form.purchaseCost} onChange={(e) => setForm((f) => ({ ...f, purchaseCost: e.target.value }))} />
         <TextField label="العمر الإنتاجي (سنوات)" type="number" value={form.usefulLifeYears} onChange={(e) => setForm((f) => ({ ...f, usefulLifeYears: e.target.value }))} />
+        <TextField label="قيمة الخردة (Salvage Value)" type="number" value={form.salvageValue} onChange={(e) => setForm((f) => ({ ...f, salvageValue: e.target.value }))} />
+        <SelectField label="طريقة الإهلاك" value={form.depreciationMethod} onChange={(e) => setForm((f) => ({ ...f, depreciationMethod: e.target.value as DepreciationMethod }))} options={[
+          { value: 'straight_line', label: 'القسط الثابت' },
+          { value: 'declining_balance', label: 'القسط المتناقص' },
+          { value: 'sum_of_years_digits', label: 'مجموع أرقام السنين' },
+          { value: 'units_of_production', label: 'وحدات الإنتاج' },
+        ]} />
+        <TextField label="تاريخ بدء الإهلاك" type="date" value={form.depreciationStartDate} onChange={(e) => setForm((f) => ({ ...f, depreciationStartDate: e.target.value }))} />
+        <TextField label="الحساب المحاسبي المرتبط (Linked Account ID)" value={form.linkedAccountId} onChange={(e) => setForm((f) => ({ ...f, linkedAccountId: e.target.value }))} placeholder="مثال: 1210" />
       </FormDialog>
 
       <ConfirmDialog

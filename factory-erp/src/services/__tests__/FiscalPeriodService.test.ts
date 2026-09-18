@@ -35,7 +35,8 @@ vi.mock('../JournalService', () => {
   const journalEntries: Record<string, Record<string, unknown>> = {};
   return {
     journalService: {
-      getPostedEntriesByDateRange: vi.fn().mockResolvedValue([]),
+      getPostedEntriesByDateRange: vi.fn().mockResolvedValue({ data: [], hasMore: false }),
+      getPostedEntriesByDateRangeSimple: vi.fn().mockResolvedValue([]),
       createDraft: vi.fn().mockImplementation(async (data: any) => {
         const id = `je-${++mockStore.docCounter}`;
         journalEntries[id] = { id, ...data, status: 'draft' };
@@ -405,14 +406,16 @@ describe('FiscalPeriodService', () => {
     }
 
     function setupNetIncome(revenue: number, expense: number) {
-      vi.mocked(journalService.getPostedEntriesByDateRange).mockResolvedValue([
+      const entries = [
         seedPostedEntry('je-sales', [
           { accountId: 'rev-1', accountCode: '4100', accountName: 'إيرادات المبيعات', debit: 0, credit: revenue },
         ]),
         seedPostedEntry('je-exp', [
           { accountId: 'exp-1', accountCode: '5100', accountName: 'المصروفات', debit: expense, credit: 0 },
         ]),
-      ] as any);
+      ];
+      vi.mocked(journalService.getPostedEntriesByDateRange).mockResolvedValue({ data: entries, hasMore: false } as any);
+      vi.mocked(journalService.getPostedEntriesByDateRangeSimple).mockResolvedValue(entries as any);
     }
 
     it('uses the configured default retained earnings account metadata', async () => {

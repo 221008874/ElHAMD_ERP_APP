@@ -194,7 +194,7 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
     // Gather all posted journal entries for this period
     const from = (period.startDate as Timestamp).toDate();
     const to = (period.endDate as Timestamp).toDate();
-    const entries = await journalService.getPostedEntriesByDateRange(from, to);
+    const entries = await journalService.getPostedEntriesByDateRangeSimple(from, to);
 
     // Sum revenue and expense lines
     let totalRevenue = 0;
