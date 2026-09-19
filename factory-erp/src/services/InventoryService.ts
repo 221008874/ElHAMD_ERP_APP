@@ -7,6 +7,7 @@ import { InventoryTransactionService } from './InventoryTransactionService';
 import { settingsService } from './SettingsService';
 import { COLLECTIONS } from '../constants/collections';
 import { Permissions } from '../constants/permissions';
+import { notifyUsers } from './NotificationFanout';
 import type { StockLevel } from '../types/firebase/stock_levels';
 import type { Product } from '../types/firebase/products';
 import type { StockBinBalance, StockBinBalanceListParams } from '../types/firebase/stock_bin_balances';
@@ -1145,6 +1146,33 @@ export class InventoryService {
         resourceId: id,
         metadata: { takeNumber: take.takeNumber },
       },
+    });
+
+    // Fan out: the counter learns their count posted; accounting tracks adjustments.
+    await notifyUsers({
+      userIds: take.createdBy ? [take.createdBy] : [],
+      permissions: [Permissions.ACCOUNTING_WRITE],
+      title: 'تم اعتماد جرد',
+      message: `تم اعتماد الجرد ${take.takeNumber} وترحيل فروقات المخزون.`,
+      type: 'success',
+      link: '/inventory/stocktakes',
+    });
+  }
+
+  /** Paginated stocktake list, newest first, optionally filtered by status. */
+  async listStocktakes(options?: {
+    cursor?: unknown;
+    pageSize?: number;
+    status?: Stocktake['status'];
+  }): Promise<PaginatedResult<Stocktake>> {
+    const constraints: QueryConstraint[] = [];
+    if (options?.status) constraints.push(where('status', '==', options.status));
+    return this.stocktakes.queryPaginated({
+      constraints,
+      orderByField: 'createdAt',
+      orderDirection: 'desc',
+      limitCount: options?.pageSize ?? 20,
+      cursor: options?.cursor,
     });
   }
 

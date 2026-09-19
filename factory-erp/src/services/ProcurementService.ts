@@ -17,6 +17,7 @@ import type { Product } from '../types/firebase/products';
 import { convertQuantity } from './UomService';
 import { COLLECTIONS } from '../constants/collections';
 import { Permissions } from '../constants/permissions';
+import { notifyUsers } from './NotificationFanout';
 import type { LineItem } from '../types/firebase/common';
 import type { PurchaseRequisition, PurchaseRequisitionCreate } from '../types/firebase/purchase_requisitions';
 import type { BackorderLine, PurchaseOrder, PurchaseOrderCreate } from '../types/firebase/purchase_orders';
@@ -277,6 +278,16 @@ export class ProcurementService {
         metadata: { prNumber: req.prNumber, approvedBy: authCtx.userId },
       },
     });
+
+    await notifyUsers({
+      userIds: req.requestedBy ? [req.requestedBy] : [],
+      permissions: [Permissions.PROCUREMENT_APPROVE],
+      excludeUserIds: [authCtx.userId],
+      title: 'تم اعتماد طلب شراء',
+      message: `تم اعتماد طلب الشراء ${req.prNumber}.`,
+      type: 'success',
+      link: '/procurement/requisitions',
+    });
   }
 
   async rejectRequisition(id: string, reason?: string): Promise<void> {
@@ -310,6 +321,15 @@ export class ProcurementService {
         resourceId: id,
         metadata: { prNumber: req.prNumber, reason },
       },
+    });
+
+    await notifyUsers({
+      userIds: req.requestedBy ? [req.requestedBy] : [],
+      excludeUserIds: [authCtx.userId],
+      title: 'تم رفض طلب شراء',
+      message: `تم رفض طلب الشراء ${req.prNumber}.${reason ? ` السبب: ${reason}` : ''}`,
+      type: 'warning',
+      link: '/procurement/requisitions',
     });
   }
 
@@ -1106,6 +1126,15 @@ export class ProcurementService {
           inventoryUpdated: true,
         },
       },
+    });
+
+    // Fan out: receiving team sees every posted GR (stock has moved).
+    await notifyUsers({
+      permissions: [Permissions.INVENTORY_WRITE],
+      title: 'تم ترحيل استلام بضائع',
+      message: `تم ترحيل استلام البضائع ${gr.grNumber} وتحديث المخزون.`,
+      type: 'info',
+      link: '/procurement/goods-receipts',
     });
 
     // Best-effort: auto-create incoming inspections for items that have an active plan.

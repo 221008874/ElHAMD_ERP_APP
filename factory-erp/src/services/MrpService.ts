@@ -6,6 +6,7 @@ import { runBusinessBatch } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { COLLECTIONS } from '../constants/collections';
 import { db } from '../lib/firebase';
+import { notifyUsers } from './NotificationFanout';
 import type { Bom } from '../types/firebase/boms';
 import type { ProductionOrder } from '../types/firebase/production_orders';
 import type { StockLevel } from '../types/firebase/stock_levels';
@@ -462,6 +463,14 @@ export class MrpService {
         resource: COLLECTIONS.MRP_PLANNED_ORDERS,
         resourceId: () => id,
       },
+    });
+
+    await notifyUsers({
+      permissions: [Permissions.PROCUREMENT_APPROVE],
+      title: 'خطة MRP معتمدة',
+      message: `تم اعتماد أمر مخطط (${id}) — جاهز للتحويل إلى طلب شراء.`,
+      type: 'info',
+      link: '/production/mrp',
     });
   }
 

@@ -14,6 +14,7 @@ import { ProductsService } from './ProductsService';
 import { AccountingPostingError } from '../types/errors';
 import { customerInvoiceService } from './CustomerInvoiceService';
 import { COLLECTIONS } from '../constants/collections';
+import { notifyUsers } from './NotificationFanout';
 import { Permissions } from '../constants/permissions';
 import type { Customer } from '../types/firebase/customers';
 import type { Quotation, QuotationCreate } from '../types/firebase/quotations';
@@ -568,6 +569,17 @@ export class SalesService {
           creditOverrideReason: creditOverrideReason ?? null,
         },
       },
+    });
+
+    // Fan out: sales approvers see new confirmations for oversight; the
+    // AR/credit team cares because exposure just committed.
+    await notifyUsers({
+      permissions: [Permissions.SALES_APPROVE, Permissions.ACCOUNTING_WRITE],
+      excludeUserIds: [],
+      title: 'تم تأكيد أمر بيع',
+      message: `تم تأكيد أمر البيع ${order.soNumber} وحجز المخزون المرتبط به.`,
+      type: 'success',
+      link: '/sales/orders',
     });
   }
 

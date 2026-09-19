@@ -7,6 +7,7 @@ import { journalService } from './JournalService';
 import { accountingService, accountingSettingsService } from './AccountingService';
 import { COLLECTIONS } from '../constants/collections';
 import type { TransactionContext } from './TransactionContext';
+import { notifyUsers } from './NotificationFanout';
 import type {
   FiscalPeriod,
   FiscalPeriodCreate,
@@ -316,6 +317,16 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
       closedBy: userId,
       closedAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
+    });
+
+    // Fan out: accountants must know postings to this period are now blocked.
+    await notifyUsers({
+      permissions: [Permissions.ACCOUNTING_WRITE, Permissions.ACCOUNTING_POST],
+      excludeUserIds: [userId],
+      title: 'تم إقفال فترة محاسبية',
+      message: `أُقفلت الفترة المحاسبية ${period.name ?? id} ونُشر قيد الإقفال. لن يُقبل ترحيل جديد عليها.`,
+      type: 'warning',
+      link: '/accounting/fiscal-periods',
     });
 
     return posted.entry.id;

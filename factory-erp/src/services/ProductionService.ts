@@ -12,6 +12,7 @@ import { materialCostingService } from './MaterialCostingService';
 import { laborCostingService } from './LaborCostingService';
 import { overheadAllocationService } from './OverheadAllocationService';
 import { productionVarianceService } from './ProductionVarianceService';
+import { notifyUsers } from './NotificationFanout';
 import { productionStageService } from './ProductionStageService';
 import { routingService } from './RoutingService';
 import { COLLECTIONS } from '../constants/collections';
@@ -702,6 +703,21 @@ async completeProduction(
           })),
         },
       },
+    });
+
+    // Fan out: production completion moves stock into the finished-goods
+    // warehouse — inventory keepers track the receipt, the creator tracks progress.
+    // (isFinal recomputed from the pre-transaction read: notification only.)
+    const isFinalCompletion = priorProduced + producedQuantity - (order.quantity ?? 0) >= -1e-9;
+    await notifyUsers({
+      permissions: [Permissions.INVENTORY_WRITE],
+      userIds: order.createdBy ? [order.createdBy] : [],
+      title: isFinalCompletion ? 'اكتمل أمر إنتاج' : 'إتمام جزئي لأمر إنتاج',
+      message: isFinalCompletion
+        ? `اكتمل أمر الإنتاج ${order.orderNumber} بكمية ${producedQuantity} وتمت إضافتها للمخزون.`
+        : `تم إنجاز ${producedQuantity} من أمر الإنتاج ${order.orderNumber}.`,
+      type: 'info',
+      link: '/production/orders',
     });
   }
 
