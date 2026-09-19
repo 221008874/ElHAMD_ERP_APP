@@ -50,6 +50,7 @@ const navItems: NavItem[] = [
           { labelKey: 'sidebar.lots', to: '/inventory/lots' },
           { labelKey: 'sidebar.serialNumbers', to: '/inventory/serial-numbers' },
           { labelKey: 'sidebar.warehouseLayout', to: '/inventory/warehouse-layout' },
+          { labelKey: 'sidebar.stocktakes', to: '/inventory/stocktakes' },
         ],
       },
   {
@@ -126,6 +127,7 @@ const navItems: NavItem[] = [
     children: [
       { labelKey: 'sidebar.chartOfAccounts', to: '/accounting/chart-of-accounts' },
       { labelKey: 'sidebar.fiscalPeriods', to: '/accounting/fiscal-periods' },
+      { labelKey: 'sidebar.bankReconciliation', to: '/accounting/bank-reconciliation', permission: 'accounting:write' },
       { labelKey: 'sidebar.accountingSettings', to: '/accounting/settings' },
       { labelKey: 'sidebar.supplierInvoices', to: '/accounting/supplier-invoices', permission: 'procurement:read' },
       { labelKey: 'sidebar.payments', to: '/accounting/payments', permissions: ['procurement:write', 'sales:write'], requireAll: false },

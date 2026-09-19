@@ -26,6 +26,7 @@ const StockAdjustmentsPage = lazy(() => import('../../modules/inventory/pages/St
 const LotsPage = lazy(() => import('../../modules/inventory/pages/LotsPage'));
 const SerialNumbersPage = lazy(() => import('../../modules/inventory/pages/SerialNumbersPage'));
 const WarehouseLayoutPage = lazy(() => import('../../modules/inventory/pages/WarehouseLayoutPage'));
+const StocktakesPage = lazy(() => import('../../modules/inventory/pages/StocktakesPage'));
 const ProcurementDashboardPage = lazy(() => import('../../modules/procurement/pages/ProcurementDashboardPage'));
 const RequisitionsPage = lazy(() => import('../../modules/procurement/pages/RequisitionsPage'));
 const PurchaseOrdersPage = lazy(() => import('../../modules/procurement/pages/PurchaseOrdersPage'));
@@ -68,6 +69,7 @@ const CustomerInvoicesPage = lazy(() => import('../../modules/accounting/pages/C
 const CreditNotesPage = lazy(() => import('../../modules/accounting/pages/CreditNotesPage'));
 const FinancialMastersPage = lazy(() => import('../../modules/accounting/pages/FinancialMastersPage'));
 const AccountingReportsPage = lazy(() => import('../../modules/accounting/pages/AccountingReportsPage'));
+const BankReconciliationPage = lazy(() => import('../../modules/accounting/pages/BankReconciliationPage'));
 const DepreciationSchedulePage = lazy(() => import('../../modules/assets/pages/DepreciationSchedulePage'));
 const DocumentsPage = lazy(() => import('../../modules/documents/pages/DocumentsPage'));
 const UsersPage = lazy(() => import('../../modules/admin/pages/UsersPage'));
@@ -178,6 +180,7 @@ export const router = createBrowserRouter([
           { path: 'lots', element: <LotsPage /> },
           { path: 'serial-numbers', element: <SerialNumbersPage /> },
           { path: 'warehouse-layout', element: <WarehouseLayoutPage /> },
+          { path: 'stocktakes', element: <StocktakesPage /> },
         ],
       },
       {
@@ -269,6 +272,7 @@ export const router = createBrowserRouter([
           { path: 'journal-entries', element: <JournalEntriesPage /> },
           { path: 'journal-entries/:id', element: <JournalEntryDetailPage /> },
           { path: 'reports', element: <AccountingReportsPage /> },
+          { path: 'bank-reconciliation', element: <ProtectedRouteConfig requiredPermissions={[Permissions.ACCOUNTING_WRITE]}><BankReconciliationPage /></ProtectedRouteConfig> },
         ],
       },
       { path: 'user-manual', element: <UserManualPage /> },

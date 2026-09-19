@@ -72,6 +72,7 @@ export const ar = {
     lots: 'الدفعات',
     serialNumbers: 'الأرقام التسلسلية',
     warehouseLayout: 'خريطة المستودع',
+    stocktakes: 'الجرد الفعلي',
     procurementDashboard: 'ملخص المشتريات',
     requisitions: 'طلبات الشراء',
     purchaseOrders: 'أوامر الشراء',
@@ -107,6 +108,7 @@ export const ar = {
     financialMasters: 'البيانات المالية الأساسية',
     accountingReports: 'التقارير المالية',
     fiscalPeriods: 'الفترات المالية',
+    bankReconciliation: 'تسوية البنك',
   },
 
   // Common — صياغة قصيرة وواضحة
