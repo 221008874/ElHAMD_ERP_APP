@@ -10,6 +10,7 @@ import { DataTable } from '../../../components/data-table/DataTable';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
+import { DocPrintDialog, type DocLine } from '../../../components/feedback/DocPrintDialog';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { useAuthStore } from '../../../stores/authStore';
 import { exportToCsv } from '../../../lib/exportCsv';
@@ -70,6 +71,7 @@ export default function DeliveriesPage() {
   const [returnQuantities, setReturnQuantities] = useState<Record<string, number>>({});
   const [returnNcrId, setReturnNcrId] = useState('');
   const [sorting, setSorting] = useState<SortingState>([]);
+  const [printId, setPrintId] = useState<string | null>(null);
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
   const { data: returnNcrs } = useOpenNcrsForProducts(returnTarget ? returnTarget.items.map((i) => i.productId) : []);
   const today = useMemo(() => new Date(), []);
@@ -204,6 +206,14 @@ export default function DeliveriesPage() {
         const d = info.row.original;
         return (
           <div className="flex flex-wrap items-center gap-2">
+            {(
+              <button
+                onClick={() => setPrintId(d.id)}
+                className="text-xs text-muted-foreground hover:underline"
+              >
+                طباعة
+              </button>
+            )}
             {canWrite && d.status === 'pending' && (
               <button
                 onClick={() => { setShipTarget(d); setCarrier(d.carrier ?? ''); setTrackingNumber(d.trackingNumber ?? ''); }}
@@ -257,6 +267,27 @@ export default function DeliveriesPage() {
     });
     return { order, lines };
   }, [completeTarget, orderById, completedBySO]);
+
+  // Print (delivery note) — derived from the row being printed.
+  const printTarget = printId ? (deliveries ?? []).find((d) => d.id === printId) : undefined;
+  const printLines: DocLine[] = (printTarget?.items ?? []).map((it) => ({
+    code: it.productCode,
+    name: it.productName,
+    quantity: String(it.quantity),
+    unit: it.unit,
+    total: '',
+  }));
+  const printFields = printTarget
+    ? [
+        { label: 'العميل', value: customerName(printTarget.customerId) },
+        { label: 'المستودع', value: warehouseName(printTarget.warehouseId) },
+        { label: 'أمر البيع', value: orderById.get(printTarget.salesOrderId)?.soNumber ?? printTarget.salesOrderId },
+        { label: 'المستلم', value: printTarget.recipient ?? '-' },
+        { label: 'العنوان', value: printTarget.deliveryAddress ?? '-' },
+        ...(printTarget.carrier ? [{ label: 'الناقل', value: printTarget.carrier }] : []),
+        ...(printTarget.trackingNumber ? [{ label: 'رقم التتبع', value: printTarget.trackingNumber }] : []),
+      ]
+    : [];
 
   const { data: completeNcrs } = useOpenNcrsForProducts(completeTarget ? completeTarget.items.map((i) => i.productId) : []);
 
@@ -518,6 +549,16 @@ export default function DeliveriesPage() {
           )}
         </div>
       </ConfirmDialog>
+
+      <DocPrintDialog
+        open={!!printTarget}
+        onClose={() => setPrintId(null)}
+        title="سند تسليم"
+        docNumber={`رقم التسليم: ${printTarget?.deliveryNumber ?? ''}`}
+        fields={printFields}
+        lines={printLines}
+        notes={printTarget?.notes}
+      />
     </EntityPageLayout>
   );
 }

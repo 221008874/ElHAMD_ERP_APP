@@ -9,6 +9,7 @@ import { DataTable } from '../../../components/data-table/DataTable';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
+import { DocPrintDialog, type DocLine } from '../../../components/feedback/DocPrintDialog';
 import { SelectField } from '../../../components/forms/SelectField';
 import { warehouseOption } from '../../../lib/selectLabels';
 import { useToast } from '../../../components/feedback/toast/Toast';
@@ -92,6 +93,7 @@ export default function SalesOrdersPage() {
   const [shortCloseReason, setShortCloseReason] = useState('');
   const [sorting, setSorting] = useState<SortingState>([]);
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
+  const [printId, setPrintId] = useState<string | null>(null);
 
   // G06: single exposure read for the open create-delivery dialog (shares the
   // customerExposure cache with the table lines) — feeds the dialog panel and
@@ -99,6 +101,33 @@ export default function SalesOrdersPage() {
   const { data: deliveryTargetExposure } = useCustomerExposure(createDeliveryTarget?.customerId);
 
   const handleSearch = useCallback((value: string) => setSearch(value), []);
+
+  // Print (sales order) — derived from the row being printed.
+  const printTarget = printId ? (orders ?? []).find((o) => o.id === printId) : undefined;
+  const printLines: DocLine[] = (printTarget?.items ?? []).map((it) => ({
+    code: it.productCode,
+    name: it.productName,
+    quantity: String(it.quantity),
+    unit: it.unit,
+    unitPrice: fmtCurrency(it.unitPrice),
+    total: fmtCurrency(it.totalPrice),
+  }));
+  const printTotals = printTarget
+    ? [
+        ...(printTarget.discountTotal && printTarget.discountTotal > 0
+          ? [{ label: 'الخصم', value: fmtCurrency(printTarget.discountTotal) }]
+          : []),
+        { label: 'الضريبة', value: fmtCurrency(printTarget.tax) },
+        { label: 'الإجمالي', value: fmtCurrency(printTarget.total), strong: true },
+      ]
+    : [];
+  const printFields = printTarget
+    ? [
+        { label: 'العميل', value: customerName(printTarget.customerId) },
+        ...(printTarget.warehouseId ? [{ label: 'المستودع', value: warehouseName(printTarget.warehouseId) }] : []),
+        ...(printTarget.deliveryDate ? [{ label: 'تاريخ التسليم المطلوب', value: printTarget.deliveryDate.toDate().toLocaleDateString('ar-EG') }] : []),
+      ]
+    : [];
 
   const deliveryCountBySO = useMemo(() => {
     const m = new Map<string, number>();
@@ -429,6 +458,14 @@ export default function SalesOrdersPage() {
         const o = info.row.original;
         return (
           <div className="flex flex-wrap items-center gap-2">
+            {(
+              <button
+                onClick={() => setPrintId(o.id)}
+                className="text-xs text-muted-foreground hover:underline"
+              >
+                طباعة
+              </button>
+            )}
             {canApprove && o.status === 'pending' && (
               <button
                 onClick={() => handleConfirm(o)}
@@ -670,6 +707,17 @@ export default function SalesOrdersPage() {
           </div>
         </div>
       </ConfirmDialog>
+
+      <DocPrintDialog
+        open={!!printTarget}
+        onClose={() => setPrintId(null)}
+        title="أمر بيع"
+        docNumber={`رقم الأمر: ${printTarget?.soNumber ?? ''}`}
+        fields={printFields}
+        lines={printLines}
+        totals={printTotals}
+        notes={printTarget?.notes}
+      />
     </EntityPageLayout>
   );
 }

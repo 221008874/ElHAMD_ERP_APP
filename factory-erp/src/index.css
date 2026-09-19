@@ -168,3 +168,21 @@ html[dir="ltr"] body {
 .dashboard-header {
   background: linear-gradient(135deg, oklch(0.55 0.24 293 / 0.05) 0%, oklch(0.765 0.139 236.3 / 0.07) 100%);
 }
+
+/* ===== Printable documents (DocPrintDialog) ===== */
+@media print {
+  /* While a print document is open, hide the whole app; the dialog portal
+     (appended to body) is the only visible surface. */
+  body.print-doc-open > #root {
+    display: none !important;
+  }
+
+  body.print-doc-open #print-root {
+    position: static !important;
+  }
+
+  /* Neutralize shadows/backgrounds so tables print cleanly */
+  body.print-doc-open table {
+    border-collapse: collapse !important;
+  }
+}

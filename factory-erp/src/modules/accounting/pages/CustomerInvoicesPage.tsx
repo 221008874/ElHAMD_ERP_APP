@@ -25,6 +25,7 @@ import { DataTable } from '../../../components/data-table/DataTable';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
+import { DocPrintDialog, type DocLine } from '../../../components/feedback/DocPrintDialog';
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
@@ -134,6 +135,7 @@ export default function CustomerInvoicesPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
+  const [printId, setPrintId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [sorting, setSorting] = useState<SortingState>([]);
   const [page, setPage] = useState(0);
@@ -360,6 +362,7 @@ export default function CustomerInvoicesPage() {
         return (
           <div className="flex shrink-0 justify-end gap-1">
             <button onClick={() => setDetailsId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
+            <button onClick={() => setPrintId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">طباعة</button>
             {inv.status === 'draft' && (
               <>
                 {canWrite && (
@@ -414,6 +417,37 @@ export default function CustomerInvoicesPage() {
     { label: 'الأصناف', value: detailsInv.lines.map(l => `${l.productName} ×${l.quantity} بسعر ${l.unitPrice.toLocaleString()} = ${l.totalPrice.toLocaleString()}${(l.discountAmount ?? 0) > 0 ? ` (خصم ${l.discountAmount!.toLocaleString()})` : ''}${(l.taxAmount ?? 0) > 0 ? ` (ضريبة ${l.taxAmount!.toLocaleString()})` : ''}`).join('؛ ') || '-' },
     { label: 'ملاحظات', value: detailsInv.notes ?? '-' },
   ] : [];
+
+  const printInv = printId ? invoices?.find((i) => i.id === printId) : undefined;
+  const fmtMoney = (n: number) => `${n.toLocaleString()} ${printInv?.currency ?? ''}`.trim();
+  const printLines: DocLine[] = (printInv?.lines ?? []).map((l) => ({
+    code: l.productCode,
+    name: l.productName,
+    quantity: String(l.quantity),
+    unit: l.unit,
+    unitPrice: l.unitPrice.toLocaleString(),
+    total: l.totalPrice.toLocaleString(),
+  }));
+  const printTotals = printInv
+    ? [
+        ...(printInv.discountTotal > 0 ? [{ label: 'الخصم', value: fmtMoney(printInv.discountTotal) }] : []),
+        { label: 'الضريبة', value: fmtMoney(printInv.taxTotal) },
+        { label: 'الإجمالي', value: fmtMoney(printInv.total), strong: true },
+        ...(printInv.paidAmount > 0 ? [{ label: 'المدفوع', value: fmtMoney(printInv.paidAmount) }] : []),
+        ...(printInv.balance > 0 ? [{ label: 'المتبقي', value: fmtMoney(printInv.balance) }] : []),
+      ]
+    : [];
+  const printFields = printInv
+    ? [
+        { label: 'العميل', value: printInv.customerName },
+        { label: 'الرقم الضريبي', value: printInv.customerTaxId ?? '-' },
+        { label: 'تاريخ الفاتورة', value: formatDate(printInv.invoiceDate) },
+        { label: 'تاريخ الاستحقاق', value: formatDate(printInv.dueDate) },
+        { label: 'شروط الدفع', value: printInv.paymentTerms ?? '-' },
+        ...(printInv.salesOrderNumber ? [{ label: 'أمر البيع', value: printInv.salesOrderNumber }] : []),
+        ...(printInv.deliveryNumber ? [{ label: 'أمر التسليم', value: printInv.deliveryNumber }] : []),
+      ]
+    : [];
 
   const mutationLoading = createMutation.isPending || postMutation.isPending || cancelMutation.isPending;
 
@@ -501,6 +535,16 @@ export default function CustomerInvoicesPage() {
       <ConfirmDialog open={!!cancelId} onOpenChange={() => setCancelId(null)} title="إلغاء الفاتورة" description={cancelDescription} confirmLabel="تأكيد الإلغاء" variant="destructive" onConfirm={handleConfirmCancel} isLoading={cancelMutation.isPending} />
 
       <DetailsDrawer open={!!detailsId} onOpenChange={() => setDetailsId(null)} title={detailsInv?.invoiceNumber ?? 'تفاصيل الفاتورة'} fields={detailsFields} />
+      <DocPrintDialog
+        open={!!printInv}
+        onClose={() => setPrintId(null)}
+        title="فاتورة ضريبية"
+        docNumber={`رقم الفاتورة: ${printInv?.invoiceNumber ?? ''}`}
+        fields={printFields}
+        lines={printLines}
+        totals={printTotals}
+        notes={printInv?.notes}
+      />
     </EntityPageLayout>
   );
 }
