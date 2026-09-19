@@ -11,6 +11,7 @@ import {
   orderBy,
   limit,
   startAfter,
+  getCountFromServer,
   type Firestore,
   type QueryConstraint,
   type OrderByDirection,
@@ -141,12 +142,21 @@ export class BaseService<T extends { id: string }> {
   }
 
   async count(constraints?: QueryConstraint[]): Promise<number> {
-    if (constraints && constraints.length > 0) {
-      const q = query(this.getCollectionRef(), ...constraints);
-      const snapshot = await getDocs(q);
-      return snapshot.size;
+    const q = query(this.getCollectionRef(), ...(constraints ?? []));
+
+    // Server-side aggregation: counts without downloading documents. The dashboard
+    // fires ~8 of these per load; the previous implementation fetched every
+    // matching document just to read snapshot.size.
+    //
+    // Feature-detected: test mocks build firebase/firestore by hand and omit
+    // getCountFromServer, so fall back to the historical snapshot-size behavior
+    // there (identical semantics, different cost profile).
+    if (typeof getCountFromServer === 'function') {
+      const snapshot = await getCountFromServer(q);
+      return snapshot.data().count;
     }
-    const snapshot = await getDocs(this.getCollectionRef());
+
+    const snapshot = await getDocs(q);
     return snapshot.size;
   }
 

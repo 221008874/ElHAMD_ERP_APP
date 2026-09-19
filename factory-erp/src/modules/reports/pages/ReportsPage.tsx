@@ -66,61 +66,75 @@ function OverviewTab({ kpis, isLoading }: { kpis: ReturnType<typeof useFactoryKp
   if (isLoading) return <LoadingState />;
   if (!kpis) return null;
 
+  // Domains the account cannot read arrive as null (see AnalyticsService);
+  // their sections are omitted rather than rendered as misleading zeros.
   const sections = [
-    {
-      title: 'المخزون',
-      items: [
-        { label: 'إجمالي المنتجات', value: kpis.inventory.totalProducts },
-        { label: 'عناصر المخزون', value: kpis.inventory.totalItems.toLocaleString() },
-        { label: 'مخزون منخفض', value: kpis.inventory.lowStockCount },
-        { label: 'مخزون سالب', value: kpis.inventory.negativeStockCount },
-      ],
-    },
-    {
-      title: 'الإنتاج',
-      items: [
-        { label: 'قوائم مواد نشطة', value: kpis.production.activeBoms },
-        { label: 'أوامر معلقة', value: kpis.production.pendingOrders },
-        { label: 'قيد التنفيذ', value: kpis.production.processingOrders },
-        { label: 'مكتملة اليوم', value: kpis.production.completedToday },
-      ],
-    },
-    {
-      title: 'المشتريات',
-      items: [
-        { label: 'طلبات مفتوحة', value: kpis.procurement.openRequisitions },
-        { label: 'بانتظار الموافقة', value: kpis.procurement.pendingApprovals },
-        { label: 'أوامر شراء مفتوحة', value: kpis.procurement.openPurchaseOrders },
-        { label: 'بانتظار الاستلام', value: kpis.procurement.pendingReceipts },
-      ],
-    },
-    {
-      title: 'الجودة',
-      items: [
-        { label: 'NCRs مفتوحة', value: kpis.quality.openNcrs },
-        { label: 'NCRs حرجة', value: kpis.quality.criticalNcrs },
-        { label: 'CAPAs مفتوحة', value: kpis.quality.openCapas },
-        { label: 'CAPAs متأخرة', value: kpis.quality.overdueCapas },
-        { label: 'معدل المرور الأول', value: `${kpis.quality.currentYield}%` },
-      ],
-    },
-    {
-      title: 'الصيانة',
-      items: [
-        { label: 'أوامر صيانة مفتوحة', value: kpis.maintenance.openWorkOrders },
-        { label: 'أوامر متأخرة', value: kpis.maintenance.overdueWorkOrders },
-        { label: 'معدل التوفر', value: `${kpis.maintenance.availability}%` },
-        { label: 'نسبة الوقاية', value: `${kpis.maintenance.preventiveRatio}%` },
-      ],
-    },
-    {
-      title: 'تخطيط المتطلبات',
-      items: [
-        { label: 'عدد تشغيلات MRP', value: kpis.mrp.totalRuns },
-        { label: 'أوامر مخططة معلقة', value: kpis.mrp.pendingPlannedOrders },
-        { label: 'عناصر مخزون منخفضة', value: kpis.mrp.lowStockItems },
-      ],
-    },
+    ...(kpis.inventory
+      ? [{
+          title: 'المخزون',
+          items: [
+            { label: 'إجمالي المنتجات', value: kpis.inventory.totalProducts },
+            { label: 'عناصر المخزون', value: kpis.inventory.totalItems.toLocaleString() },
+            { label: 'مخزون منخفض', value: kpis.inventory.lowStockCount },
+            { label: 'مخزون سالب', value: kpis.inventory.negativeStockCount },
+          ],
+        }]
+      : []),
+    ...(kpis.production
+      ? [{
+          title: 'الإنتاج',
+          items: [
+            { label: 'قوائم مواد نشطة', value: kpis.production.activeBoms },
+            { label: 'أوامر معلقة', value: kpis.production.pendingOrders },
+            { label: 'قيد التنفيذ', value: kpis.production.processingOrders },
+            { label: 'مكتملة اليوم', value: kpis.production.completedToday },
+          ],
+        }]
+      : []),
+    ...(kpis.procurement
+      ? [{
+          title: 'المشتريات',
+          items: [
+            { label: 'طلبات مفتوحة', value: kpis.procurement.openRequisitions },
+            { label: 'بانتظار الموافقة', value: kpis.procurement.pendingApprovals },
+            { label: 'أوامر شراء مفتوحة', value: kpis.procurement.openPurchaseOrders },
+            { label: 'بانتظار الاستلام', value: kpis.procurement.pendingReceipts },
+          ],
+        }]
+      : []),
+    ...(kpis.quality
+      ? [{
+          title: 'الجودة',
+          items: [
+            { label: 'NCRs مفتوحة', value: kpis.quality.openNcrs },
+            { label: 'NCRs حرجة', value: kpis.quality.criticalNcrs },
+            { label: 'CAPAs مفتوحة', value: kpis.quality.openCapas },
+            { label: 'CAPAs متأخرة', value: kpis.quality.overdueCapas },
+            { label: 'معدل المرور الأول', value: `${kpis.quality.currentYield}%` },
+          ],
+        }]
+      : []),
+    ...(kpis.maintenance
+      ? [{
+          title: 'الصيانة',
+          items: [
+            { label: 'أوامر صيانة مفتوحة', value: kpis.maintenance.openWorkOrders },
+            { label: 'أوامر متأخرة', value: kpis.maintenance.overdueWorkOrders },
+            { label: 'معدل التوفر', value: `${kpis.maintenance.availability}%` },
+            { label: 'نسبة الوقاية', value: `${kpis.maintenance.preventiveRatio}%` },
+          ],
+        }]
+      : []),
+    ...(kpis.mrp
+      ? [{
+          title: 'تخطيط المتطلبات',
+          items: [
+            { label: 'عدد تشغيلات MRP', value: kpis.mrp.totalRuns },
+            { label: 'أوامر مخططة معلقة', value: kpis.mrp.pendingPlannedOrders },
+            { label: 'عناصر مخزون منخفضة', value: kpis.mrp.lowStockItems },
+          ],
+        }]
+      : []),
   ];
 
   return (

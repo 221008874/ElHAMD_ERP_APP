@@ -29,12 +29,47 @@ const MODULE_LINKS: ModuleLink[] = [
   { label: 'دليل الاستخدام', description: 'شرح خطوة بخطوة لكل شاشات النظام', to: '/user-manual', color: 'bg-linear-to-br from-stone-400 to-stone-500' },
 ];
 
+/**
+ * Names the real reason the KPI query failed. The previous copy told every user
+ * to "check your connection then refresh", which sent people chasing the wrong
+ * problem: permission-denied (a module permission the account lacks) and
+ * failed-precondition (a missing Firestore index) are not connectivity faults
+ * and never resolve on refresh.
+ */
+function kpiErrorMessage(error: unknown): string {
+  const code =
+    error && typeof error === 'object' && typeof (error as { code?: unknown }).code === 'string'
+      ? (error as { code: string }).code
+      : '';
+
+  if (code.includes('permission-denied')) {
+    return 'لا تملك صلاحية الوصول إلى بيانات بعض مؤشرات الأداء. تواصل مع مدير النظام لمنحك صلاحيات الوحدات المطلوبة.';
+  }
+  if (code.includes('failed-precondition')) {
+    return 'تعذر تنفيذ أحد استعلامات مؤشرات الأداء — قد يكون فهرس Firestore مطلوباً مفقوداً. تواصل مع مدير النظام.';
+  }
+  if (code.includes('unavailable') || code.includes('deadline-exceeded')) {
+    return 'تعذر الاتصال بخدمة البيانات. تحقق من الاتصال ثم أعد المحاولة.';
+  }
+  return 'تعذر تحميل مؤشرات الأداء. أعد المحاولة، وإذا استمرت المشكلة تواصل مع مدير النظام.';
+}
+
+/** Arabic names for KPI domains, used to explain hidden cards. */
+const KPI_DOMAIN_LABELS: Record<string, string> = {
+  inventory: 'المخزون',
+  procurement: 'المشتريات',
+  production: 'الإنتاج',
+  quality: 'الجودة',
+  maintenance: 'الأصول والصيانة',
+  mrp: 'تخطيط المتطلبات (MRP)',
+};
+
 export default function DashboardPage() {
   const { user, hasPermission } = useAuthStore();
   const navigate = useNavigate();
   const location = useLocation();
   const { toast } = useToast();
-  const { data: kpis, isLoading } = useFactoryKpis();
+  const { data: kpis, isLoading, error, refetch, isFetching } = useFactoryKpis();
 
   // Explain silent permission redirects: ProtectedRoute sends unauthorized
   // deep links here with { accessDenied: <path> } instead of dropping them.
@@ -53,20 +88,48 @@ export default function DashboardPage() {
 
   const kpiCards = kpis
     ? [
-        { label: 'إجمالي المنتجات', value: kpis.inventory.totalProducts, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950' },
-        { label: 'عناصر المخزون', value: kpis.inventory.totalItems.toLocaleString(), color: 'text-emerald-700 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-950' },
-        { label: 'مخزون منخفض', value: kpis.inventory.lowStockCount, color: 'text-amber-700 dark:text-amber-400', bg: 'bg-amber-50 dark:bg-amber-950', alert: kpis.inventory.lowStockCount > 0 },
-        { label: 'مخزون سالب', value: kpis.inventory.negativeStockCount, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', alert: kpis.inventory.negativeStockCount > 0 },
-        { label: 'أوامر الإنتاج قيد التنفيذ', value: kpis.production.processingOrders, color: 'text-purple-600 dark:text-purple-400', bg: 'bg-purple-50 dark:bg-purple-950' },
-        { label: 'أوامر إنتاج معلقة', value: kpis.production.pendingOrders, color: 'text-amber-700 dark:text-amber-400', bg: 'bg-amber-50 dark:bg-amber-950' },
-        { label: 'طلبات شراء مفتوحة', value: kpis.procurement.openRequisitions, color: 'text-cyan-600 dark:text-cyan-400', bg: 'bg-cyan-50 dark:bg-cyan-950' },
-        { label: 'NCRs مفتوحة', value: kpis.quality.openNcrs, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', alert: kpis.quality.openNcrs > 0 },
-        { label: 'CAPAs متأخرة', value: kpis.quality.overdueCapas, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', alert: kpis.quality.overdueCapas > 0 },
-        { label: 'أوامر صيانة متأخرة', value: kpis.maintenance.overdueWorkOrders, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', alert: kpis.maintenance.overdueWorkOrders > 0 },
-        { label: 'معدل التوفر', value: kpis.maintenance.availability > 0 ? `${kpis.maintenance.availability}%` : '--', color: 'text-emerald-700 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-950' },
-        { label: 'عناصر مخططة (MRP)', value: kpis.mrp.pendingPlannedOrders, color: 'text-indigo-600 dark:text-indigo-400', bg: 'bg-indigo-50 dark:bg-indigo-950' },
+        ...(kpis.inventory
+          ? [
+              { label: 'إجمالي المنتجات', value: kpis.inventory.totalProducts, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950' },
+              { label: 'عناصر المخزون', value: kpis.inventory.totalItems.toLocaleString(), color: 'text-emerald-700 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-950' },
+              { label: 'مخزون منخفض', value: kpis.inventory.lowStockCount, color: 'text-amber-700 dark:text-amber-400', bg: 'bg-amber-50 dark:bg-amber-950', alert: kpis.inventory.lowStockCount > 0 },
+              { label: 'مخزون سالب', value: kpis.inventory.negativeStockCount, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', alert: kpis.inventory.negativeStockCount > 0 },
+            ]
+          : []),
+        ...(kpis.production
+          ? [
+              { label: 'أوامر الإنتاج قيد التنفيذ', value: kpis.production.processingOrders, color: 'text-purple-600 dark:text-purple-400', bg: 'bg-purple-50 dark:bg-purple-950' },
+              { label: 'أوامر إنتاج معلقة', value: kpis.production.pendingOrders, color: 'text-amber-700 dark:text-amber-400', bg: 'bg-amber-50 dark:bg-amber-950' },
+            ]
+          : []),
+        ...(kpis.procurement
+          ? [
+              { label: 'طلبات شراء مفتوحة', value: kpis.procurement.openRequisitions, color: 'text-cyan-600 dark:text-cyan-400', bg: 'bg-cyan-50 dark:bg-cyan-950' },
+            ]
+          : []),
+        ...(kpis.quality
+          ? [
+              { label: 'NCRs مفتوحة', value: kpis.quality.openNcrs, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', alert: kpis.quality.openNcrs > 0 },
+              { label: 'CAPAs متأخرة', value: kpis.quality.overdueCapas, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', alert: kpis.quality.overdueCapas > 0 },
+            ]
+          : []),
+        ...(kpis.maintenance
+          ? [
+              { label: 'أوامر صيانة متأخرة', value: kpis.maintenance.overdueWorkOrders, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', alert: kpis.maintenance.overdueWorkOrders > 0 },
+              { label: 'معدل التوفر', value: kpis.maintenance.availability > 0 ? `${kpis.maintenance.availability}%` : '--', color: 'text-emerald-700 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-950' },
+            ]
+          : []),
+        ...(kpis.mrp
+          ? [
+              { label: 'عناصر مخططة (MRP)', value: kpis.mrp.pendingPlannedOrders, color: 'text-indigo-600 dark:text-indigo-400', bg: 'bg-indigo-50 dark:bg-indigo-950' },
+            ]
+          : []),
       ]
     : [];
+
+  const skippedDomainLabels = (kpis?.skippedDomains ?? [])
+    .map((d) => KPI_DOMAIN_LABELS[d] ?? d)
+    .join('، ');
 
   const visibleModules = MODULE_LINKS.filter((m) => !m.permission || hasPermission(m.permission as never));
 
@@ -99,8 +162,21 @@ export default function DashboardPage() {
                 ))}
               </div>
             ) : (
-              <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
-                تعذر تحميل مؤشرات الأداء. تحقق من الاتصال ثم حدّث الصفحة.
+              <div className="rounded-lg border border-dashed p-6 text-center">
+                <p className="text-sm font-medium text-muted-foreground">{kpiErrorMessage(error)}</p>
+                <button
+                  onClick={() => refetch()}
+                  disabled={isFetching}
+                  className="mt-3 inline-flex h-9 items-center justify-center rounded-md border bg-background px-4 text-sm font-medium hover:bg-accent disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {isFetching ? 'جارٍ إعادة المحاولة…' : 'إعادة المحاولة'}
+                </button>
+              </div>
+            )}
+
+            {skippedDomainLabels && (
+              <p className="rounded-lg border border-dashed p-3 text-center text-xs text-muted-foreground">
+                بعض المؤشرات مخفية لأن حسابك لا يملك صلاحية قراءة الوحدات: {skippedDomainLabels}.
               </p>
             )}
 

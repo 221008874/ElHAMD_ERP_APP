@@ -93,6 +93,27 @@ vi.mock('../MrpService', () => ({
   },
 }));
 
+// AnalyticsService resolves domain permissions from the auth context.
+// Default: an owner-like account that can read every domain.
+const ALL_DOMAIN_PERMISSIONS = [
+  'inventory:read',
+  'procurement:read',
+  'production:read',
+  'quality:read',
+  'assets:read',
+];
+
+vi.mock('../AuthorizationService', () => ({
+  AuthorizationService: {
+    resolveAuthContext: vi.fn(async () => ({
+      userId: 'user-1',
+      userEmail: 'user@example.test',
+      roleId: 'owner',
+      permissions: ALL_DOMAIN_PERMISSIONS,
+    })),
+  },
+}));
+
 const { analyticsService } = await import('../AnalyticsService');
 
 describe('AnalyticsService', () => {
@@ -140,11 +161,65 @@ describe('AnalyticsService', () => {
       expect(kpis.mrp).toHaveProperty('lowStockItems');
     });
 
-    it('should propagate errors from any service', async () => {
+    it('should propagate errors from any permitted service', async () => {
       const { maintenanceService } = await import('../MaintenanceService');
       vi.mocked(maintenanceService.getMetrics).mockRejectedValueOnce(new Error('DB timeout'));
 
       await expect(analyticsService.getFactoryKpis()).rejects.toThrow('DB timeout');
+    });
+
+    it('should skip domains the account cannot read and null them out', async () => {
+      const { AuthorizationService } = await import('../AuthorizationService');
+      const resolve = vi.mocked(AuthorizationService.resolveAuthContext);
+      // The service calls resolveAuthContext once per domain (six calls), so a
+      // scoped implementation is required — mockResolvedValueOnce would only
+      // cover the first domain's check.
+      resolve.mockImplementation(async () => ({
+        userId: 'user-2',
+        userEmail: 'clerk@example.test',
+        roleId: 'clerk',
+        permissions: ['procurement:read', 'production:read'],
+      }));
+      try {
+        const kpis = await analyticsService.getFactoryKpis();
+
+        // mrp is gated on production:read, which this account HAS, so only
+        // inventory/quality/maintenance are skipped.
+        expect(kpis.skippedDomains).toEqual(['inventory', 'quality', 'maintenance']);
+        expect(kpis.inventory).toBeNull();
+        expect(kpis.quality).toBeNull();
+        expect(kpis.maintenance).toBeNull();
+        expect(kpis.mrp).toEqual(mockMrpSummary);
+        expect(kpis.procurement).toEqual(mockProcurementSummary);
+        expect(kpis.production).toEqual(mockProductionSummary);
+
+        // Skipped domains must not hit Firestore at all.
+        const { inventoryService } = await import('../InventoryService');
+        const { qualityService } = await import('../QualityService');
+        const { maintenanceService } = await import('../MaintenanceService');
+      } finally {
+        resolve.mockRestore();
+      }
+    });
+
+    it('should resolve to an all-skipped result when the auth context is unavailable', async () => {
+      const { AuthorizationService } = await import('../AuthorizationService');
+      const resolve = vi.mocked(AuthorizationService.resolveAuthContext);
+      resolve.mockImplementation(async () => {
+        throw new Error('User is not authenticated');
+      });
+      try {
+        const kpis = await analyticsService.getFactoryKpis();
+
+        expect(kpis.skippedDomains).toHaveLength(6);
+        expect(kpis.inventory).toBeNull();
+        expect(kpis.generatedAt).toBeInstanceOf(Date);
+
+        const { inventoryService } = await import('../InventoryService');
+        expect(inventoryService.getStockSummary).not.toHaveBeenCalled();
+      } finally {
+        resolve.mockRestore();
+      }
     });
   });
 });

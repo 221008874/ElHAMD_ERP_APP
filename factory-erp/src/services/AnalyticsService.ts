@@ -6,6 +6,8 @@ import type { QualityDashboardSummary } from '../types/firebase/quality_metrics'
 import { maintenanceService } from './MaintenanceService';
 import type { MaintenanceMetrics } from '../types/firebase/maintenance';
 import { mrpService } from './MrpService';
+import { AuthorizationService } from './AuthorizationService';
+import type { Permission } from '../types/firebase/roles';
 
 export interface MrpDashboardSummary {
   totalRuns: number;
@@ -14,42 +16,142 @@ export interface MrpDashboardSummary {
   lowStockItems: number;
 }
 
+/**
+ * Firestore rule required to read each domain (see firestore.rules). The
+ * dashboard previously fired all six domains unconditionally under one
+ * Promise.all, so a single permission-denied rejected the whole aggregate and
+ * blanked every KPI card for restricted accounts.
+ */
+const KPI_DOMAIN_PERMISSIONS = {
+  inventory: 'inventory:read',
+  procurement: 'procurement:read',
+  production: 'production:read',
+  quality: 'quality:read',
+  maintenance: 'assets:read',
+  mrp: 'production:read',
+} as const satisfies Record<keyof Omit<FactoryKpis, 'generatedAt' | 'skippedDomains'>, Permission>;
+
+function zeroInventory(): InventorySummary {
+  return { totalProducts: 0, totalItems: 0, lowStockCount: 0, negativeStockCount: 0, cycleDueCount: 0, cycleOverdueCount: 0 };
+}
+
+function zeroProcurement(): ProcurementDashboardSummary {
+  return { openRequisitions: 0, pendingApprovals: 0, openPurchaseOrders: 0, pendingReceipts: 0 };
+}
+
+function zeroProduction(): ProductionDashboardSummary {
+  return { activeBoms: 0, pendingOrders: 0, processingOrders: 0, completedToday: 0 };
+}
+
+function zeroQuality(): QualityDashboardSummary {
+  return {
+    openNcrs: 0,
+    openCapas: 0,
+    overdueCapas: 0,
+    scheduledThisWeek: 0,
+    pendingInspections: 0,
+    currentYield: 0,
+    yieldNumerator: 0,
+    yieldDenominator: 0,
+    criticalNcrs: 0,
+    ncrTrend: [],
+  };
+}
+
+function zeroMaintenance(): MaintenanceMetrics {
+  return {
+    totalAssets: 0,
+    activeAssets: 0,
+    assetsInMaintenance: 0,
+    assetsDown: 0,
+    openWorkOrders: 0,
+    overdueWorkOrders: 0,
+    completedThisMonth: 0,
+    mtbf: 0,
+    mttr: 0,
+    availability: 0,
+    monthlyCost: 0,
+    preventiveRatio: 0,
+    downAssets: [],
+    openWorkOrderItems: [],
+    overdueWorkOrderItems: [],
+    costCurrency: 'SAR',
+    costPeriod: '',
+  };
+}
+
+function zeroMrp(): MrpDashboardSummary {
+  return { totalRuns: 0, pendingPlannedOrders: 0, totalShortageCost: 0, lowStockItems: 0 };
+}
+
 export interface FactoryKpis {
-  inventory: InventorySummary;
-  procurement: ProcurementDashboardSummary;
-  production: ProductionDashboardSummary;
-  quality: QualityDashboardSummary;
-  maintenance: MaintenanceMetrics;
-  mrp: MrpDashboardSummary;
+  /** null when the account lacks the domain's read permission (see skippedDomains). */
+  inventory: InventorySummary | null;
+  procurement: ProcurementDashboardSummary | null;
+  production: ProductionDashboardSummary | null;
+  quality: QualityDashboardSummary | null;
+  maintenance: MaintenanceMetrics | null;
+  mrp: MrpDashboardSummary | null;
   generatedAt: Date;
+  /** Domains omitted because the account lacks their read permission. */
+  skippedDomains: string[];
 }
 
 export class AnalyticsService {
+  private static async hasDomainPermission(permission: Permission): Promise<boolean> {
+    const ctx = await AuthorizationService.resolveAuthContext().catch(() => null);
+    if (!ctx) return false;
+    return ctx.permissions.includes(permission);
+  }
+
   async getFactoryKpis(): Promise<FactoryKpis> {
-    const [inventory, procurement, production, quality, maintenance, mrpRaw] = await Promise.all([
-      inventoryService.getStockSummary(),
-      procurementService.getDashboardSummary(),
-      productionService.getDashboardSummary(),
-      qualityService.getDashboardSummary(),
-      maintenanceService.getMetrics(),
-      mrpService.getDashboardSummary(),
+    // Resolve permissions once, up front: six resolveAuthContext calls would
+    // each hit getIdTokenResult. When the context cannot be resolved at all
+    // (e.g. the session expired mid-refresh) every domain is skipped and the
+    // error surfaces through skippedDomains rather than a rejected query.
+    const permitted = async (domain: keyof typeof KPI_DOMAIN_PERMISSIONS): Promise<boolean> =>
+      AnalyticsService.hasDomainPermission(KPI_DOMAIN_PERMISSIONS[domain]);
+
+    const [inv, prc, prod, qual, mnt, mrpPerm] = await Promise.all([
+      permitted('inventory'),
+      permitted('procurement'),
+      permitted('production'),
+      permitted('quality'),
+      permitted('maintenance'),
+      permitted('mrp'),
     ]);
 
-    const mrp: MrpDashboardSummary = {
-      totalRuns: mrpRaw.totalRuns,
-      pendingPlannedOrders: mrpRaw.pendingPlannedOrders,
-      totalShortageCost: mrpRaw.totalShortageCost,
-      lowStockItems: mrpRaw.lowStockItems,
-    };
+    const allowed = { inventory: inv, procurement: prc, production: prod, quality: qual, maintenance: mnt, mrp: mrpPerm };
+
+    const skippedDomains = (Object.keys(allowed) as Array<keyof typeof allowed>).filter((d) => !allowed[d]);
+
+    const [inventory, procurement, production, quality, maintenance, mrpRaw] = await Promise.all([
+      allowed.inventory ? inventoryService.getStockSummary() : Promise.resolve(zeroInventory()),
+      allowed.procurement ? procurementService.getDashboardSummary() : Promise.resolve(zeroProcurement()),
+      allowed.production ? productionService.getDashboardSummary() : Promise.resolve(zeroProduction()),
+      allowed.quality ? qualityService.getDashboardSummary() : Promise.resolve(zeroQuality()),
+      allowed.maintenance ? maintenanceService.getMetrics() : Promise.resolve(zeroMaintenance()),
+      allowed.mrp ? mrpService.getDashboardSummary() : Promise.resolve(zeroMrp()),
+    ]);
+
+    const mrp: MrpDashboardSummary = allowed.mrp
+      ? {
+          totalRuns: mrpRaw.totalRuns,
+          pendingPlannedOrders: mrpRaw.pendingPlannedOrders,
+          totalShortageCost: mrpRaw.totalShortageCost,
+          lowStockItems: mrpRaw.lowStockItems,
+        }
+      : zeroMrp();
 
     return {
-      inventory,
-      procurement,
-      production,
-      quality,
-      maintenance,
+      inventory: allowed.inventory ? inventory : null,
+      procurement: allowed.procurement ? procurement : null,
+      production: allowed.production ? production : null,
+      quality: allowed.quality ? quality : null,
+      maintenance: allowed.maintenance ? maintenance : null,
       mrp,
       generatedAt: new Date(),
+      skippedDomains,
     };
   }
 }
