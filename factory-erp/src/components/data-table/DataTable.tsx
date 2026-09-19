@@ -2,7 +2,12 @@ import { flexRender, type Table as TanStackTable } from '@tanstack/react-table';
 import { cn } from '../../lib/utils';
 import { TableSkeleton } from '../feedback/Skeleton';
 import { EmptyState } from '../feedback/EmptyState';
-import { useEffect } from 'react';
+import { useEffect, type DOMAttributes } from 'react';
+
+interface ColumnResizeApi {
+  getColumnResizeState?: () => Record<string, number>;
+  getColumnResizeHandlers?: () => { headerResizeHandle: Record<string, DOMAttributes<HTMLDivElement>> };
+}
 
 interface DataTableProps<TData> {
   table: TanStackTable<TData>;
@@ -27,8 +32,9 @@ export function DataTable<TData>({
   onColumnResizingChange,
 }: DataTableProps<TData>) {
   // Column resizing state (only initialized when enabled)
-  const columnResizeState = enableColumnResizing && typeof (table as any).getColumnResizeState === 'function' ? (table as any).getColumnResizeState() : undefined;
-  const columnResizeHandlers = enableColumnResizing && typeof (table as any).getColumnResizeHandlers === 'function' ? (table as any).getColumnResizeHandlers() : undefined;
+  const resizeTable = table as unknown as ColumnResizeApi;
+  const columnResizeState = enableColumnResizing && typeof resizeTable.getColumnResizeState === 'function' ? resizeTable.getColumnResizeState() : undefined;
+  const columnResizeHandlers = enableColumnResizing && typeof resizeTable.getColumnResizeHandlers === 'function' ? resizeTable.getColumnResizeHandlers() : undefined;
 
   // Sync column resizing changes to parent
   useEffect(() => {
