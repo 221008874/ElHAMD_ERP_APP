@@ -4,6 +4,16 @@ import { lotService } from '../../../services/LotService';
 import { serialNumberService } from '../../../services/SerialNumberService';
 import { warehouseZoneService, warehouseBinService } from '../../../services/WarehouseLayoutService';
 import type { TransferStatus } from '../../../types/firebase/common';
+import type { Stocktake } from '../../../types/firebase/stocktakes';
+import { useToast } from '../../../components/feedback/toast/Toast';
+
+// Stock-level mutations are fired fire-and-forget from dialogs, so the hook
+// surfaces failures itself. useToast no-ops outside the provider.
+function useMutationErrorToast() {
+  const { toast } = useToast();
+  return (e: unknown) =>
+    toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'حدث خطأ غير متوقع' });
+}
 import type { StockLotListParams, SerialNumberListParams, WarehouseZoneListParams, WarehouseBinListParams } from '../../../types/firebase';
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
 
@@ -188,6 +198,7 @@ export function useCreateAdjustment() {
 
 export function useUpdateStockMinimum() {
   const queryClient = useQueryClient();
+  const onError = useMutationErrorToast();
   return useMutation({
     mutationFn: (input: { id: string; minimum: number }) =>
       inventoryService.setMinimumStockLevel(input.id, input.minimum),
@@ -195,6 +206,7 @@ export function useUpdateStockMinimum() {
       queryClient.invalidateQueries({ queryKey: ['stockLevels'] });
       queryClient.invalidateQueries({ queryKey: ['inventory'] });
     },
+    onError,
   });
 }
 
@@ -433,6 +445,95 @@ export function useUpdateWarehouseBin() {
       warehouseBinService.updateBin(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['warehouseBins'] });
+    },
+  });
+}
+
+// ── Stocktakes (physical count) ─────────────────────────────────────
+
+export function useStocktakeList(params: { cursor?: unknown; pageSize?: number; status?: Stocktake['status'] } = {}) {
+  return useQuery({
+    queryKey: ['stocktakes', 'list', params],
+    queryFn: () => inventoryService.listStocktakes(params),
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useCreateStocktake() {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  return useMutation({
+    mutationFn: (input: { data: Parameters<typeof inventoryService.createStocktake>[0] }) =>
+      inventoryService.createStocktake(input.data),
+    onSuccess: (take) => {
+      queryClient.invalidateQueries({ queryKey: ['stocktakes'] });
+      toast({ type: 'success', title: 'تم إنشاء الجرد', description: `أُنشئ الجرد ${take.takeNumber} كمسودة — جمّد ثم سجّل العدّ.` });
+    },
+    onError: (e) => {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء الجرد' });
+    },
+  });
+}
+
+export function useFreezeStocktake() {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  return useMutation({
+    mutationFn: (id: string) => inventoryService.freezeStocktake(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['stocktakes'] });
+      toast({ type: 'success', title: 'تم التجميد', description: 'تم تثبيت الكميات وقت التجميد كخط أساس للعد.' });
+    },
+    onError: (e) => {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل تجميد الجرد' });
+    },
+  });
+}
+
+export function useRecordStocktakeCounts() {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  return useMutation({
+    mutationFn: (input: { id: string; counts: Parameters<typeof inventoryService.recordStocktakeCounts>[1] }) =>
+      inventoryService.recordStocktakeCounts(input.id, input.counts),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['stocktakes'] });
+      toast({ type: 'success', title: 'تم تسجيل العدّ', description: 'حُسبت الفروقات مقابل الكميات المجمّدة.' });
+    },
+    onError: (e) => {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل تسجيل العدّ' });
+    },
+  });
+}
+
+export function useApproveStocktake() {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  return useMutation({
+    mutationFn: (id: string) => inventoryService.approveStocktake(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['stocktakes'] });
+      queryClient.invalidateQueries({ queryKey: ['stockLevels'] });
+      queryClient.invalidateQueries({ queryKey: ['stockMovements'] });
+      toast({ type: 'success', title: 'تم اعتماد الجرد', description: 'رُحّلت الفروقات كتسويات مخزون.' });
+    },
+    onError: (e) => {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل اعتماد الجرد' });
+    },
+  });
+}
+
+export function useCancelStocktake() {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  return useMutation({
+    mutationFn: (id: string) => inventoryService.cancelStocktake(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['stocktakes'] });
+      toast({ type: 'info', title: 'تم إلغاء الجرد' });
+    },
+    onError: (e) => {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إلغاء الجرد' });
     },
   });
 }
