@@ -1,14 +1,7 @@
 import { AlertCircleIcon, InfoIcon, AlertTriangleIcon } from './icons';
 import { cn } from '../../lib/utils';
-
-export interface ErrorContext {
-  code: string;
-  message: string;
-  details?: Record<string, any>;
-  recoverable?: boolean;
-  retryAction?: () => Promise<void>;
-  helpUrl?: string;
-}
+import { normalizeError } from '../../hooks/useErrorHandler';
+import type { ErrorContext } from '../../types/error';
 
 interface ContextualErrorProps {
   error: Error | ErrorContext | string | null;
@@ -86,23 +79,6 @@ export function ContextualError({ error, onRetry, onDismiss, showDetails = true,
       </div>
     </div>
   );
-}
-
-function normalizeError(error: Error | ErrorContext | string | null): ErrorContext {
-  if (!error) return { code: 'UNKNOWN', message: 'خطأ غير معروف' };
-  if (typeof error === 'string') return { code: 'UNKNOWN', message: error };
-  if ('code' in error && 'message' in error) return error as ErrorContext;
-  return { code: 'EXCEPTION', message: error.message || 'خطأ غير معروف', details: { stack: error.stack } };
-}
-
-export function useErrorHandler() {
-  return (error: unknown, context?: string) => {
-    const normalized = normalizeError(error as Error | string);
-    if (context) {
-      normalized.details = { ...normalized.details, context };
-    }
-    return normalized;
-  };
 }
 
 interface InlineErrorProps {
