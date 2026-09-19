@@ -1,14 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { URL } from 'node:url';
 import { requirePermission } from '../lib/auth.js';
+import { isValidDocumentPath } from '../lib/document-path.js';
 
 function respond(res: ServerResponse, status: number, data: unknown): void {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json');
   res.end(JSON.stringify(data));
 }
-
-const SAFE_PATH_REGEX = /^[a-zA-Z0-9_/.-]{1,500}$/;
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method !== 'GET') {
@@ -50,12 +49,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  if (!SAFE_PATH_REGEX.test(path)) {
-    respond(res, 400, { error: 'Invalid path' });
-    return;
-  }
-
-  if (path.includes('..')) {
+  if (!isValidDocumentPath(path)) {
     respond(res, 400, { error: 'Invalid path' });
     return;
   }

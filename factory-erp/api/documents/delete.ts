@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { requirePermission } from '../lib/auth.js';
+import { isValidDocumentPath } from '../lib/document-path.js';
 
 interface DeleteBody {
   repositoryPath: string;
@@ -19,8 +20,6 @@ function respond(res: ServerResponse, status: number, data: unknown): void {
   res.setHeader('Content-Type', 'application/json');
   res.end(JSON.stringify(data));
 }
-
-const SAFE_PATH_REGEX = /^[a-zA-Z0-9_/.-]{1,500}$/;
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method !== 'POST') {
@@ -60,7 +59,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  if (!SAFE_PATH_REGEX.test(repositoryPath) || repositoryPath.includes('..')) {
+  if (!isValidDocumentPath(repositoryPath)) {
     respond(res, 400, { error: 'Invalid path' });
     return;
   }
