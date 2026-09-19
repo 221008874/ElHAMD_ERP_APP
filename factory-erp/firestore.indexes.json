@@ -1105,6 +1105,20 @@
     },
     {
       "collectionGroup": "maintenance_work_orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "scheduledDate",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "maintenance_work_orders",
       "fields": [
         {
           "fieldPath": "assetId",
