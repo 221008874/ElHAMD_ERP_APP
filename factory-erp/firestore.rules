@@ -28,6 +28,14 @@ service cloud.firestore {
       return isAuth() && (roleId() == 'owner' || (roleDoc() != null && roleDoc().permissions.hasAll(perms)));
     }
 
+    // Posting a financial document (resulting status == 'posted') changes amounts
+    // on the ledger and must require the posting permission, not just a write
+    // permission. Mirrors the service layer's ACCOUNTING_POST requirement and the
+    // fx_revaluations rule (hasAllPerms(['accounting:write','accounting:post'])).
+    function postedRequiresPostPerm() {
+      return request.resource.data.status != 'posted' || hasPerm('accounting:post');
+    }
+
     function isOwner(userIdField) {
       return isAuth() && request.auth.uid == resource.data[userIdField];
     }
@@ -829,8 +837,8 @@ service cloud.firestore {
 
     match /journal_entries/{entryId} {
       allow read: if hasPerm('accounting:read');
-      allow create: if hasPerm('accounting:write') && postedRequiresOpenPeriod();
-      allow update: if hasPerm('accounting:write') && (
+      allow create: if hasPerm('accounting:write') && postedRequiresPostPerm() && postedRequiresOpenPeriod();
+      allow update: if hasPerm('accounting:write') && postedRequiresPostPerm() && (
         resource.data.status == request.resource.data.status
         || (resource.data.status == 'draft' && request.resource.data.status == 'posted' && postedRequiresOpenPeriod())
         || (resource.data.status == 'posted' && request.resource.data.status == 'reversed')
@@ -860,8 +868,8 @@ service cloud.firestore {
 
     match /supplier_invoices/{invoiceId} {
       allow read: if hasPerm('accounting:read') || hasPerm('procurement:read');
-      allow create: if hasPerm('accounting:write') || hasPerm('procurement:write');
-      allow update: if hasPerm('accounting:write') || hasPerm('procurement:write');
+      allow create: if (hasPerm('accounting:write') || hasPerm('procurement:write')) && postedRequiresPostPerm();
+      allow update: if (hasPerm('accounting:write') || hasPerm('procurement:write')) && postedRequiresPostPerm();
       allow delete: if false;
     }
 
@@ -869,8 +877,8 @@ service cloud.firestore {
 
     match /customer_invoices/{invoiceId} {
       allow read: if hasPerm('accounting:read') || hasPerm('sales:read');
-      allow create: if hasPerm('accounting:write') || hasPerm('sales:write');
-      allow update: if hasPerm('accounting:write') || hasPerm('sales:write');
+      allow create: if (hasPerm('accounting:write') || hasPerm('sales:write')) && postedRequiresPostPerm();
+      allow update: if (hasPerm('accounting:write') || hasPerm('sales:write')) && postedRequiresPostPerm();
       allow delete: if false;
     }
 
@@ -878,8 +886,8 @@ service cloud.firestore {
 
     match /payments/{paymentId} {
       allow read: if hasPerm('accounting:read') || hasPerm('sales:read') || hasPerm('procurement:read');
-      allow create: if hasPerm('accounting:write') || hasPerm('sales:write') || hasPerm('procurement:write');
-      allow update: if hasPerm('accounting:write');
+      allow create: if (hasPerm('accounting:write') || hasPerm('sales:write') || hasPerm('procurement:write')) && postedRequiresPostPerm();
+      allow update: if hasPerm('accounting:write') && postedRequiresPostPerm();
       allow delete: if false;
     }
 
@@ -954,8 +962,13 @@ service cloud.firestore {
     // Single-document atomic counters that produce sequential document numbers.
     // Writes are gated by the calling business service's own permission checks,
     // so any authenticated user may touch the counter itself; delete is denied.
+    // The value can only ever be created at 1 and incremented by exactly 1 (the
+    // DocumentNumberService invariant), so a malicious client cannot rewind the
+    // sequence or manufacture arbitrary numbers.
     match /document_counters/{counterId} {
-      allow read, create, update: if isAuth();
+      allow read: if isAuth();
+      allow create: if isAuth() && request.resource.data.value == 1;
+      allow update: if isAuth() && request.resource.data.value == resource.data.value + 1;
       allow delete: if false;
     }
 
