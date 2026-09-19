@@ -51,7 +51,7 @@ vi.mock('../AuthorizationService', () => ({
   AuthorizationService: { requirePermission: vi.fn().mockResolvedValue({}), requireAllPermissions: vi.fn().mockResolvedValue({}) },
 }));
 vi.mock('../DocumentNumberService', () => ({ documentNumberService: { next: vi.fn(async () => 'JE-0001') } }));
-vi.mock('../FiscalPeriodService', () => ({ fiscalPeriodService: { requireOpenPeriod: vi.fn(async () => ({ id: 'fp-1' })) } }));
+vi.mock('../FiscalPeriodService', () => ({ fiscalPeriodService: { requireOpenPeriod: vi.fn(async () => ({ id: 'fp-1' })), requireOpenPeriodInTxn: vi.fn(async () => ({ id: 'fp-1', status: 'open' })) } }));
 vi.mock('../AccountingService', () => ({
   accountingService: { getById: vi.fn(async (id: string) => ({ id, code: id, name: id, accountType: 'asset', isGroup: false, allowPosting: true, isActive: true } as never)) },
   accountingSettingsService: { getSettings: vi.fn(async () => ({ currency: 'SAR', autoPostEnabled: true, defaultPayablesAccountId: 'acc-ap', defaultReceivablesAccountId: 'acc-ar', defaultCashAccountId: 'acc-cash', defaultBankAccountId: 'acc-bank' } as never)) },

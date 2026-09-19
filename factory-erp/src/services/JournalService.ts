@@ -228,6 +228,11 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         if (!fresh) throw new Error('Journal entry not found');
         if (fresh.status !== 'draft') throw new Error('Only draft entries can be posted');
 
+        // Period race: re-validate the period doc inside this transaction
+        // before any write, so a period closed between the pre-check and now
+        // rolls the posting back instead of landing in a closed period.
+        await fiscalPeriodService.requireOpenPeriodInTxn(ctx, period, entryDate);
+
         // Upsert account balances within the same transaction FIRST — the
         // balance docs are read via ctx.get then written. All transaction
         // reads must precede all transaction writes, so the balance update
@@ -367,6 +372,14 @@ export class JournalService extends BaseEntityService<JournalEntry> {
     // 'posted' outside; only the first commits 'reversed'). Each item is
     // paired with its period + reversal metadata so later phases need no
     // cross-indexing.
+    // Period race: re-validate every reversal's period inside the caller's
+    // transaction before any write — covers reverseEntry/reverseEntries and
+    // every business flow that reverses accruals while posting.
+    await Promise.all(
+      items.map((item, i) =>
+        fiscalPeriodService.requireOpenPeriodInTxn(ctx, periods[i]!, item.reversalDate)
+      ),
+    );
     const reversals = await Promise.all(
       items.map(async (item, i) => {
         const ref = ctx.docRef(COLLECTIONS.JOURNAL_ENTRIES, item.id);

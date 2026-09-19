@@ -206,6 +206,36 @@ describe('customer credit-limit enforcement', () => {
     await expect(sales.confirmSalesOrder('so-new')).rejects.toThrow(/orders open 400/);
   });
 
+  it('counts the delivered pool once across duplicate product lines', async () => {
+    seedCustomer(10000);
+    // Same product on two lines: 5 + 5 = 10 units ordered. One delivery of 6
+    // completed. The delivered pool must be consumed FIFO across lines
+    // (5 from line 1, 1 from line 2) → remainder 4 units = 400, NOT the
+    // per-line sum 5 + 5 = 1000 the old double-count produced.
+    if (!mockStore.data[COLLECTIONS.SALES_ORDERS]) mockStore.data[COLLECTIONS.SALES_ORDERS] = {};
+    mockStore.data[COLLECTIONS.SALES_ORDERS]!['so-dup'] = {
+      id: 'so-dup', soNumber: 'SO-DUP', customerId: 'cust-1', status: 'approved',
+      items: [
+        { productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', quantity: 5, unit: 'pcs', unitPrice: 100, totalPrice: 500 },
+        { productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', quantity: 5, unit: 'pcs', unitPrice: 100, totalPrice: 500 },
+      ],
+      subtotal: 1000, tax: 0, total: 1000, orderedBy: 'u', warehouseId: 'wh-1',
+      createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    };
+    if (!mockStore.data[COLLECTIONS.DELIVERIES]) mockStore.data[COLLECTIONS.DELIVERIES] = {};
+    mockStore.data[COLLECTIONS.DELIVERIES]!['del-dup'] = {
+      id: 'del-dup', deliveryNumber: 'DLV-DUP', salesOrderId: 'so-dup', customerId: 'cust-1',
+      status: 'completed',
+      items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', quantity: 6, unit: 'pcs', unitPrice: 100, totalPrice: 600 }],
+      deliveredBy: 'u', warehouseId: 'wh-1', createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    };
+    // ordersOpen 400 + new order 500 = 900 ≤ 10000 → confirms; assert exposure.
+    seedOrder('so-check', 'pending', 500);
+    await sales.confirmSalesOrder('so-check');
+    await expect(customerInvoiceService.getCustomerExposure('cust-1'))
+      .resolves.toMatchObject({ limit: 10000, arOpen: 0, ordersOpen: 900, total: 900 });
+  });
+
   it('blocks invoice posting over the limit, with override path', async () => {
     seedCustomer(500);
     seedInvoice('draft-1', 'draft', 600, 0, 600);

@@ -483,6 +483,10 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
           throw new Error('This invoice has already been posted');
         }
 
+        // Period race: re-validate inside the transaction before any write —
+        // covers the accrual reversals and the invoice JE as one unit.
+        await fiscalPeriodService.requireOpenPeriodInTxn(ctx, invoicePeriod, invoice.invoiceDate.toDate());
+
         // Reverse the linked GR accruals AND upsert the supplier-invoice
         // balances inside the same transaction, in one read-then-write phase.
         // If any piece fails the whole operation (accrual reversals included)

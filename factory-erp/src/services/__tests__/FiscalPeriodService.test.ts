@@ -388,6 +388,61 @@ describe('FiscalPeriodService', () => {
     });
   });
 
+  describe('requireOpenPeriodInTxn', () => {
+    function makeCtx() {
+      return {
+        docRef: (col: string, id: string) => ({ col, id }),
+        get: async (ref: { col: string; id: string }) => {
+          const d = mockStore.data[ref.col]?.[ref.id];
+          if (!d) return { exists: () => false, data: () => undefined };
+          return { exists: () => true, data: () => ({ ...d }) };
+        },
+      } as any;
+    }
+
+    it('passes when the period is still open inside the transaction', async () => {
+      seedPeriod('p1', {
+        startDate: new Date('2026-01-01'),
+        endDate: new Date('2026-01-31'),
+        status: 'open',
+      });
+
+      await expect(
+        service.requireOpenPeriodInTxn(makeCtx(), { id: 'p1' }, new Date('2026-01-15')),
+      ).resolves.toBeUndefined();
+    });
+
+    it('throws when the period was closed between the pre-check and the transaction', async () => {
+      seedPeriod('p1', {
+        startDate: new Date('2026-01-01'),
+        endDate: new Date('2026-01-31'),
+        status: 'closed',
+      });
+
+      await expect(
+        service.requireOpenPeriodInTxn(makeCtx(), { id: 'p1' }, new Date('2026-01-15')),
+      ).rejects.toThrow(/was just closed\/locked/);
+    });
+
+    it('throws when the period no longer exists', async () => {
+      await expect(
+        service.requireOpenPeriodInTxn(makeCtx(), { id: 'gone' }, new Date('2026-01-15')),
+      ).rejects.toThrow(/no longer exists/);
+    });
+
+    it('throws when the period no longer covers the posting date', async () => {
+      seedPeriod('p1', {
+        startDate: new Date('2026-02-01'),
+        endDate: new Date('2026-02-28'),
+        status: 'open',
+      });
+
+      await expect(
+        service.requireOpenPeriodInTxn(makeCtx(), { id: 'p1' }, new Date('2026-01-15')),
+      ).rejects.toThrow(/no longer covers/);
+    });
+  });
+
   describe('closePeriod', () => {
     const journalLines = (entry: any) => (entry as any).lines;
 

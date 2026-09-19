@@ -50,7 +50,7 @@ vi.mock('firebase/firestore', () => {
 vi.mock('../../lib/firebase', () => ({ db: {} }));
 vi.mock('../AuthorizationService', () => ({ AuthorizationService: { requirePermission: vi.fn().mockResolvedValue(undefined), requireAllPermissions: vi.fn().mockResolvedValue(undefined) } }));
 vi.mock('../DocumentNumberService', () => ({ documentNumberService: { next: vi.fn(async (p: string) => p + '-0001') } }));
-vi.mock('../FiscalPeriodService', () => ({ fiscalPeriodService: { requireOpenPeriod: vi.fn(async () => ({ id: 'fp-1' })), getOpenPeriodForDate: vi.fn(async () => ({ id: 'fp-1' })) } }));
+vi.mock('../FiscalPeriodService', () => ({ fiscalPeriodService: { requireOpenPeriod: vi.fn(async () => ({ id: 'fp-1' })), requireOpenPeriodInTxn: vi.fn(async () => ({ id: 'fp-1', status: 'open' })), getOpenPeriodForDate: vi.fn(async () => ({ id: 'fp-1' })) } }));
 
 vi.mock('../TransactionContext', async () => {
   const actual = await vi.importActual<typeof import('../TransactionContext')>('../TransactionContext');

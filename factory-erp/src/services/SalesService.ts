@@ -408,6 +408,29 @@ export class SalesService {
     if (order.shortClosed) throw new Error('Sales order is already short-closed');
     await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
 
+    // Short-closing abandons the undelivered remainder, so its stock
+    // reservation must be released back to availability — exactly what
+    // cancelSalesOrder does for the full order. Reserved-only (never
+    // reserved-by-product? same thing): release per product, capped by the
+    // undelivered remainder so partially delivered lines don't release
+    // more than they still hold.
+    const delivered = await this.getDeliveredByProduct(id);
+    const remainingByProduct = new Map<string, number>();
+    for (const line of order.items) {
+      const remaining = Math.max(0, line.quantity - (delivered.get(line.productId) ?? 0));
+      if (remaining > 0) remainingByProduct.set(line.productId, (remainingByProduct.get(line.productId) ?? 0) + remaining);
+    }
+    const preFetched = order.warehouseId && remainingByProduct.size > 0
+      ? await Promise.all(
+          [...remainingByProduct.entries()].map(async ([productId, remaining]) => {
+            const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(
+              productId, order.warehouseId!,
+            );
+            return { productId, remaining, stockLevelId };
+          }),
+        )
+      : [];
+
     await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.SALES_ORDERS, id);
@@ -418,6 +441,31 @@ export class SalesService {
           throw new Error('Only approved or partially delivered sales orders can be short-closed');
         }
         if (data.shortClosed) throw new Error('Sales order is already short-closed');
+
+        // READ phase: release reads every stock level before any write.
+        const stockReads = preFetched.length > 0
+          ? await Promise.all(
+              preFetched.map(async (item) => ({
+                item,
+                snap: await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId)),
+              })),
+            )
+          : [];
+        for (const { item, snap: stockSnap } of stockReads) {
+          const stockData = stockSnap.data() as StockLevel | null;
+          if (!stockData) continue;
+          const quantityNow = InventoryTransactionService.num(stockData.quantity);
+          const reservedNow = InventoryTransactionService.num(stockData.reservedQuantity);
+          const heldNow = InventoryTransactionService.num(stockData.quarantinedQuantity) + InventoryTransactionService.num(stockData.blockedQuantity);
+          // Release at most what is reserved for this product (never dip below 0).
+          const releaseQty = Math.min(item.remaining, reservedNow);
+          const reservedQuantity = Math.max(0, reservedNow - releaseQty);
+          ctx.update(ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId), {
+            reservedQuantity,
+            availableQuantity: quantityNow - reservedQuantity - heldNow,
+          });
+        }
+
         ctx.update(ref, {
           status: 'completed',
           shortClosed: true,
@@ -431,7 +479,11 @@ export class SalesService {
         action: 'SO_SHORT_CLOSED',
         resource: COLLECTIONS.SALES_ORDERS,
         resourceId: id,
-        metadata: { soNumber: order.soNumber, reason: reason.trim() },
+        metadata: {
+          soNumber: order.soNumber,
+          reason: reason.trim(),
+          releasedReservations: preFetched.map((item) => ({ productId: item.productId, quantity: item.remaining })),
+        },
       },
     });
   }
@@ -745,6 +797,9 @@ export class SalesService {
         if (deliveryData.status !== 'pending' && deliveryData.status !== 'shipped') {
           throw new Error('Only pending or shipped deliveries can be completed');
         }
+
+        // Period race: re-validate inside the transaction before any write.
+        await fiscalPeriodService.requireOpenPeriodInTxn(ctx, period, entryDate);
 
         // Pre-read every affected stock level (sufficiency + current balances)
         // so the inventory phase below is writes-only.
@@ -1275,6 +1330,9 @@ export class SalesService {
         if (delSnap.data()?.status !== 'completed') {
           throw new Error('Sales returns can only be posted against a completed delivery');
         }
+
+        // Period race: re-validate inside the transaction before any write.
+        await fiscalPeriodService.requireOpenPeriodInTxn(ctx, period, entryDate);
 
         const stockReads = await Promise.all(
           preFetched.map(async (item) => {

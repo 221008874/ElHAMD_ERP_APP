@@ -645,9 +645,16 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
           deliveredByProduct.set(item.productId, (deliveredByProduct.get(item.productId) ?? 0) + item.quantity);
         }
       }
+      // Consume the delivered pool across the product's lines in document
+      // order (FIFO), then price each line's own remainder. Computing the
+      // remainder per line independently would double-count the delivered
+      // pool for orders with duplicate product lines.
+      const deliveredLeft = new Map(deliveredByProduct);
       for (const line of order.items ?? []) {
-        const remaining = Math.max(0, line.quantity - (deliveredByProduct.get(line.productId) ?? 0));
-        ordersOpen += remaining * line.unitPrice;
+        const left = deliveredLeft.get(line.productId) ?? 0;
+        const consumed = Math.min(left, line.quantity);
+        deliveredLeft.set(line.productId, left - consumed);
+        ordersOpen += (line.quantity - consumed) * line.unitPrice;
       }
     }
 

@@ -54,6 +54,37 @@ vi.mock('firebase/firestore', () => {
     return true;
   }
 
+  // Shared by getDocs and getCountFromServer (aggregation API used by
+  // BaseService.count) so both exercise the same filtering logic.
+  const runDocsQuery = vi.fn(async (q: unknown) => {
+    activeConstraints = [];
+    const qObj = q as Record<string, unknown>;
+    const colName = (qObj.col as string) || (qObj.collectionName as string);
+    if (qObj.constraints && Array.isArray(qObj.constraints)) {
+      activeConstraints = qObj.constraints as { field: string; op: string; value: unknown }[];
+    }
+    const colData = mockStore.data[colName];
+    if (!colData) return { docs: [], size: 0 };
+    let entries = Object.entries(colData);
+    if (activeConstraints.length > 0) {
+      entries = entries.filter(([, d]) => matchesConstraints(d as Record<string, unknown>));
+    }
+    if (cursorStack.length > 0) {
+      const cursorIdx = entries.findIndex(([, v]) => v === cursorStack[cursorStack.length - 1]);
+      if (cursorIdx >= 0) entries = entries.slice(cursorIdx + 1);
+    }
+    return {
+      docs: entries.map(([id, d]) => ({
+        id,
+        data: () => {
+          const { id: _id, ...rest } = d;
+          return rest;
+        },
+      })),
+      size: entries.length,
+    };
+  });
+
   return {
     collection: (_db: unknown, name: string) => {
       if (!mockStore.data[name]) mockStore.data[name] = {};
@@ -75,33 +106,10 @@ vi.mock('firebase/firestore', () => {
       if (!docData) return { id: ref.id, exists: () => false, data: () => undefined };
       return { id: ref.id, exists: () => true, data: () => ({ ...docData }) };
     }),
-    getDocs: vi.fn(async (q: unknown) => {
-      activeConstraints = [];
-      const qObj = q as Record<string, unknown>;
-      const colName = (qObj.col as string) || (qObj.collectionName as string);
-      if (qObj.constraints && Array.isArray(qObj.constraints)) {
-        activeConstraints = qObj.constraints as { field: string; op: string; value: unknown }[];
-      }
-      const colData = mockStore.data[colName];
-      if (!colData) return { docs: [], size: 0 };
-      let entries = Object.entries(colData);
-      if (activeConstraints.length > 0) {
-        entries = entries.filter(([, d]) => matchesConstraints(d as Record<string, unknown>));
-      }
-      if (cursorStack.length > 0) {
-        const cursorIdx = entries.findIndex(([, v]) => v === cursorStack[cursorStack.length - 1]);
-        if (cursorIdx >= 0) entries = entries.slice(cursorIdx + 1);
-      }
-      return {
-        docs: entries.map(([id, d]) => ({
-          id,
-          data: () => {
-            const { id: _id, ...rest } = d;
-            return rest;
-          },
-        })),
-        size: entries.length,
-      };
+    getDocs: runDocsQuery,
+    getCountFromServer: vi.fn(async (q: unknown) => {
+      const snap = await runDocsQuery(q);
+      return { data: () => ({ count: snap.size }) };
     }),
     addDoc: vi.fn(async (colRef: { id: string }, data: Record<string, unknown>) => {
       const id = genId();
@@ -250,6 +258,7 @@ vi.mock('../AccountingService', () => ({
 vi.mock('../FiscalPeriodService', () => ({
   fiscalPeriodService: {
     requireOpenPeriod: vi.fn(async () => ({ id: 'fp-1', status: 'open' })),
+    requireOpenPeriodInTxn: vi.fn(async () => ({ id: 'fp-1', status: 'open' })),
     getOpenPeriodForDate: vi.fn(async () => ({ id: 'fp-1', status: 'open' })),
   },
 }));
@@ -278,6 +287,9 @@ const { ProductionService } = await import('../ProductionService');
 const { productionStageService, computeStageTimeVariance } = await import('../ProductionStageService');
 const { routingService } = await import('../RoutingService');
 const { accountingEventHandler } = await import('../AccountingEventHandler');
+const { materialCostingService } = await import('../MaterialCostingService');
+const { laborCostingService } = await import('../LaborCostingService');
+const { productionVarianceService } = await import('../ProductionVarianceService');
 
 function seedStockLevel(productId: string, warehouseId: string, quantity: number, opts?: { productName?: string; productCode?: string }) {
   const col = COLLECTIONS.STOCK_LEVELS;
@@ -1048,6 +1060,17 @@ describe('ProductionService', () => {
         createdBy: 'user-1',
       });
 
+      // Seed a real (stageless) routing: costing failures now abort
+      // completions of orders carrying an expectedProductionCost anchor, so
+      // the stubbed routingId must point at an existing routing doc. Empty
+      // steps → labor/overhead cost 0, and F2/F3 stay required via routingId.
+      if (!mockStore.data[COLLECTIONS.PRODUCTION_ROUTINGS]) mockStore.data[COLLECTIONS.PRODUCTION_ROUTINGS] = {};
+      mockStore.data[COLLECTIONS.PRODUCTION_ROUTINGS]!['routing-1'] = {
+        id: 'routing-1', productId: 'prod-finished', name: 'Test Routing', version: '1.0',
+        status: 'active', steps: [], totalSetupTime: 0, totalRunTime: 0, totalLeadTime: 0,
+        estimatedCostPerUnit: 0, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      };
+
       await service.productionOrders.update(order.id, {
         routingId: 'routing-1',
         expectedMaterialCost: 100,
@@ -1546,6 +1569,130 @@ describe('ProductionService', () => {
 
       // Completion audit still written (physical completion is real)
       expect(getAuditLogs().some((a) => a.action === 'PRODUCTION_COMPLETED')).toBe(true);
+    });
+  });
+
+  // ============================================================================
+  // Costing-failure policy: a failed cost computation must never yield a
+  // finished-goods receipt at cost 0 while materials are consumed for real.
+  // Material costing always aborts; labor/overhead abort when the order
+  // carries an expectedProductionCost anchor; variance failure always aborts
+  // when the anchor exists.
+  // ============================================================================
+  describe('completeProduction costing failures fail loud', () => {
+    function rmQtyLocal(): number {
+      const levels = Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS] ?? {}) as Record<string, unknown>[];
+      const raw = levels.find((l) => l.productId === 'prod-raw-1');
+      return (raw?.quantity as number) ?? 0;
+    }
+    function fgQtyLocal(): number {
+      const levels = Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS] ?? {}) as Record<string, unknown>[];
+      const fg = levels.find((l) => l.productId === 'prod-finished');
+      return (fg?.quantity as number) ?? 0;
+    }
+
+    const setupCostedOrder = async (opts: { withExpectedCost: boolean }) => {
+      const bom = await service.createBom({
+        productId: 'prod-finished',
+        name: 'Widget Assembly',
+        version: '1.0',
+        items: [{
+          productId: 'prod-raw-1',
+          productName: 'Raw Material A',
+          productCode: 'RMA-001',
+          quantity: 2,
+          unit: 'pcs',
+          unitCost: 25,
+          wastePercentage: 0,
+        }],
+      });
+
+      const order = await service.createProductionOrder({
+        productId: 'prod-finished',
+        bomId: bom.id,
+        quantity: 5,
+        createdBy: 'user-1',
+      });
+
+      const updates: Record<string, unknown> = {
+        expectedMaterialCost: 100,
+        expectedLaborCost: 0,
+        expectedOverheadCost: 0,
+      };
+      if (opts.withExpectedCost) {
+        updates.expectedProductionCost = 100;
+      }
+      await service.productionOrders.update(order.id, updates);
+
+      const approverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approverCtx);
+      vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(approverCtx);
+      await service.approveProductionOrder(order.id);
+      await service.startProduction(order.id);
+
+      seedStockLevel('prod-raw-1', 'wh-1', 50, { productName: 'Raw Material A', productCode: 'RMA-001' });
+      seedStockLevel('prod-finished', 'wh-1', 0, { productName: 'Finished Widget', productCode: 'FIN-001' });
+
+      return { order, bom };
+    };
+
+    it('aborts completion when material costing fails, consuming nothing', async () => {
+      const { order } = await setupCostedOrder({ withExpectedCost: true });
+      const matSpy = vi.spyOn(materialCostingService, 'computeMaterialCost')
+        .mockRejectedValueOnce(new Error('BOM cost broken'));
+
+      await expect(service.completeProduction(order.id, 5, 'wh-1'))
+        .rejects.toThrow(/Material costing failed.*BOM cost broken/);
+
+      // Nothing moved: no consumption, no FG receipt, no journal entries.
+      expect(rmQtyLocal()).toBe(50);
+      expect(fgQtyLocal()).toBe(0);
+      expect(Object.keys(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {})).toHaveLength(0);
+      expect(Object.keys(mockStore.data[COLLECTIONS.STOCK_MOVEMENTS] ?? {})).toHaveLength(0);
+      const updated = await service.productionOrders.getById(order.id);
+      expect(updated!.status).toBe('processing');
+      matSpy.mockRestore();
+    });
+
+    it('aborts when labor costing fails on an order with an expected-cost anchor', async () => {
+      const { order } = await setupCostedOrder({ withExpectedCost: true });
+      // Give the order a routingId with no routing doc → computeLaborCost throws.
+      await service.productionOrders.update(order.id, { routingId: 'routing-missing' });
+
+      await expect(service.completeProduction(order.id, 5, 'wh-1'))
+        .rejects.toThrow(/Labor costing failed.*Routing not found/);
+
+      expect(rmQtyLocal()).toBe(50);
+      expect(fgQtyLocal()).toBe(0);
+      const updated = await service.productionOrders.getById(order.id);
+      expect(updated!.status).toBe('processing');
+    });
+
+    it('degrades labor costing failure to 0 when no expected-cost anchor exists', async () => {
+      const { order } = await setupCostedOrder({ withExpectedCost: false });
+      await service.productionOrders.update(order.id, { routingId: 'routing-missing' });
+
+      // F2/F3 still resolve (routingId set) — mocked resolveEntry returns lines.
+      await service.completeProduction(order.id, 5, 'wh-1');
+
+      const updated = await service.productionOrders.getById(order.id);
+      expect(updated!.status).toBe('completed');
+      expect(updated!.totalLaborCost).toBe(0);
+      expect(updated!.totalMaterialCost).toBe(250); // 2 x 5 x 25
+    });
+
+    it('aborts when variance computation fails on an order with an anchor', async () => {
+      const { order } = await setupCostedOrder({ withExpectedCost: true });
+      const varSpy = vi.spyOn(productionVarianceService, 'computeProductionVariance')
+        .mockRejectedValueOnce(new Error('variance engine down'));
+
+      await expect(service.completeProduction(order.id, 5, 'wh-1'))
+        .rejects.toThrow(/Production variance computation failed.*variance engine down/);
+
+      expect(rmQtyLocal()).toBe(50);
+      expect(fgQtyLocal()).toBe(0);
+      expect(Object.keys(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {})).toHaveLength(0);
+      varSpy.mockRestore();
     });
   });
 });

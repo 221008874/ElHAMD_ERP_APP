@@ -977,6 +977,9 @@ export class ProcurementService {
         const grSnap = await ctx.get(grRef);
         if (grSnap.data()?.status !== 'draft') throw new Error('Only draft goods receipts can be posted');
 
+        // Period race: re-validate inside the transaction before any write.
+        await fiscalPeriodService.requireOpenPeriodInTxn(ctx, period, entryDate);
+
         // Pre-read every affected stock level so the inventory phase below is
         // writes-only (ensureAndUpdateStock reads inside the txn; here the
         // same math is applied against the pre-fetched snapshot).
@@ -1384,6 +1387,9 @@ export class ProcurementService {
         if (grSnap.data()?.status !== 'posted') {
           throw new Error('Purchase returns can only be posted against a posted goods receipt');
         }
+
+        // Period race: re-validate inside the transaction before any write.
+        await fiscalPeriodService.requireOpenPeriodInTxn(ctx, period, entryDate);
 
         const stockReads = await Promise.all(
           preFetched.map(async (item) => {

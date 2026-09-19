@@ -373,6 +373,9 @@ export class PaymentService extends BaseEntityService<Payment> {
           throw new Error('Only draft payments can be posted');
         }
 
+        // Period race: re-validate inside the transaction before any write.
+        await fiscalPeriodService.requireOpenPeriodInTxn(ctx, period, freshPayment.paymentDate.toDate());
+
         const invReads = await Promise.all(
           payment.allocations.map(async (alloc) => {
             const invRef = ctx.docRef(invCollection, alloc.invoiceId);

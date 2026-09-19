@@ -87,6 +87,9 @@ export class FxRevaluationService extends BaseService<FxRevaluation> {
 
     return runBusinessTransaction({
       operation: async (ctx) => {
+        // Period race: re-validate inside the transaction before any write.
+        await fiscalPeriodService.requireOpenPeriodInTxn(ctx, period, asOfDate);
+
         await accountBalanceService.upsertBalances(period.id, lines, accounts, ctx);
 
         const jeRef = doc(ctx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));

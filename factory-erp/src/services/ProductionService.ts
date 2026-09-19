@@ -338,12 +338,24 @@ async completeProduction(
     let totalOverheadCost = 0;
     let productionVariance = 0;
 
+    // Costing failures used to be swallowed to console.error and the completion
+    // proceeded with cost 0 — silently misstating inventory value and COGS
+    // while materials were consumed for real. Policy now:
+    //   - Material costing failure: always abort. Cost of goods consumed is
+    //     a hard requirement for a valid FG receipt.
+    //   - Labor/overhead failure: abort when the order carries an expected
+    //     production cost (an explicit variance anchor — the ledger cares
+    //     about this order's cost). Otherwise degrade to 0 with a warning,
+    //     since no accounting figure depends on it.
     let costResult: Awaited<ReturnType<typeof materialCostingService.computeMaterialCost>> | undefined;
     try {
       costResult = await materialCostingService.computeMaterialCost(id, producedQuantity);
       totalMaterialCost = costResult.totalMaterialCost;
     } catch (matErr) {
-      console.error(`Material costing failed for order ${order.orderNumber}:`, matErr);
+      throw new Error(
+        `Material costing failed for order ${order.orderNumber} — completion aborted so FG is not received at cost 0. Fix the BOM/costing configuration and retry. Cause: ${matErr instanceof Error ? matErr.message : String(matErr)}`,
+        { cause: matErr },
+      );
     }
 
     if (order.routingId) {
@@ -351,6 +363,12 @@ async completeProduction(
         const laborResult = await laborCostingService.computeLaborCost(id);
         totalLaborCost = laborResult.totalLaborCost;
       } catch (laborErr) {
+        if (order.expectedProductionCost != null) {
+          throw new Error(
+            `Labor costing failed for order ${order.orderNumber} — completion aborted (order has an expected cost to differ from). Fix the routing configuration and retry. Cause: ${laborErr instanceof Error ? laborErr.message : String(laborErr)}`,
+            { cause: laborErr },
+          );
+        }
         console.error(`Labor costing failed for order ${order.orderNumber}:`, laborErr);
       }
     }
@@ -360,6 +378,12 @@ async completeProduction(
         const overheadResult = await overheadAllocationService.computeOverheadCost(id);
         totalOverheadCost = overheadResult.totalOverheadCost;
       } catch (ohErr) {
+        if (order.expectedProductionCost != null) {
+          throw new Error(
+            `Overhead allocation failed for order ${order.orderNumber} — completion aborted (order has an expected cost to differ from). Fix the work-center configuration and retry. Cause: ${ohErr instanceof Error ? ohErr.message : String(ohErr)}`,
+            { cause: ohErr },
+          );
+        }
         console.error(`Overhead allocation failed for order ${order.orderNumber}:`, ohErr);
       }
     }
@@ -373,7 +397,10 @@ async completeProduction(
           productionVariance = varianceResult.variance;
         }
       } catch (varErr) {
-        console.error(`Production variance failed for order ${order.orderNumber}:`, varErr);
+        throw new Error(
+          `Production variance computation failed for order ${order.orderNumber} — completion aborted so the variance is not silently skipped. Cause: ${varErr instanceof Error ? varErr.message : String(varErr)}`,
+          { cause: varErr },
+        );
       }
     }
 
@@ -441,6 +468,7 @@ async completeProduction(
         // transaction). ensureAndUpdateStock reads the finished-goods level
         // internally, so its snapshot is pre-read here instead of letting it
         // read after the consumption updates below.
+        await fiscalPeriodService.requireOpenPeriodInTxn(ctx, period, completionDate);
         const orderSnap = await ctx.get(orderRef);
         const orderData = orderSnap.data() as {
           status?: string; shortClosed?: boolean; producedQuantity?: number;

@@ -142,6 +142,9 @@ export class CreditNoteService extends BaseService<CreditNote> {
         if (!fresh) throw new Error('Credit note not found');
         if (fresh.status !== 'draft') throw new Error('Only draft credit notes can be posted');
 
+        // Period race: re-validate inside the transaction before any write.
+        await fiscalPeriodService.requireOpenPeriodInTxn(ctx, period, entryDate);
+
         // READ invoice if linked, before any writes
         let invoiceRef: ReturnType<typeof ctx.docRef> | null = null;
         let invoiceSnap: Awaited<ReturnType<typeof ctx.get>> | null = null;

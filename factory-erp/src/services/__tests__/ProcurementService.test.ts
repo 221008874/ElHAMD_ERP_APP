@@ -55,6 +55,37 @@ vi.mock('firebase/firestore', () => {
     return true;
   }
 
+  // Shared by getDocs and getCountFromServer (aggregation API used by
+  // BaseService.count) so both exercise the same filtering logic.
+  const runDocsQuery = vi.fn(async (q: unknown) => {
+    activeConstraints = [];
+    const qObj = q as Record<string, unknown>;
+    const colName = (qObj.col as string) || (qObj.collectionName as string);
+    if (qObj.constraints && Array.isArray(qObj.constraints)) {
+      activeConstraints = qObj.constraints as { field: string; op: string; value: unknown }[];
+    }
+    const colData = mockStore.data[colName];
+    if (!colData) return { docs: [], size: 0 };
+    let entries = Object.entries(colData);
+    if (activeConstraints.length > 0) {
+      entries = entries.filter(([, d]) => matchesConstraints(d as Record<string, unknown>));
+    }
+    if (cursorStack.length > 0) {
+      const cursorIdx = entries.findIndex(([, v]) => v === cursorStack[cursorStack.length - 1]);
+      if (cursorIdx >= 0) entries = entries.slice(cursorIdx + 1);
+    }
+    return {
+      docs: entries.map(([id, d]) => ({
+        id,
+        data: () => {
+          const { id: _id, ...rest } = d;
+          return rest;
+        },
+      })),
+      size: entries.length,
+    };
+  });
+
   return {
     collection: (_db: unknown, name: string) => {
       if (!mockStore.data[name]) mockStore.data[name] = {};
@@ -76,33 +107,10 @@ vi.mock('firebase/firestore', () => {
       if (!docData) return { id: ref.id, exists: () => false, data: () => undefined };
       return { id: ref.id, exists: () => true, data: () => ({ ...docData }) };
     }),
-    getDocs: vi.fn(async (q: unknown) => {
-      activeConstraints = [];
-      const qObj = q as Record<string, unknown>;
-      const colName = (qObj.col as string) || (qObj.collectionName as string);
-      if (qObj.constraints && Array.isArray(qObj.constraints)) {
-        activeConstraints = qObj.constraints as { field: string; op: string; value: unknown }[];
-      }
-      const colData = mockStore.data[colName];
-      if (!colData) return { docs: [], size: 0 };
-      let entries = Object.entries(colData);
-      if (activeConstraints.length > 0) {
-        entries = entries.filter(([, d]) => matchesConstraints(d as Record<string, unknown>));
-      }
-      if (cursorStack.length > 0) {
-        const cursorIdx = entries.findIndex(([, v]) => v === cursorStack[cursorStack.length - 1]);
-        if (cursorIdx >= 0) entries = entries.slice(cursorIdx + 1);
-      }
-      return {
-        docs: entries.map(([id, d]) => ({
-          id,
-          data: () => {
-            const { id: _id, ...rest } = d;
-            return rest;
-          },
-        })),
-        size: entries.length,
-      };
+    getDocs: runDocsQuery,
+    getCountFromServer: vi.fn(async (q: unknown) => {
+      const snap = await runDocsQuery(q);
+      return { data: () => ({ count: snap.size }) };
     }),
     addDoc: vi.fn(async (colRef: { id: string }, data: Record<string, unknown>) => {
       const id = genId();

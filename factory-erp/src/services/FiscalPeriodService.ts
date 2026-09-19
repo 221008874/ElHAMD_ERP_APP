@@ -6,6 +6,7 @@ import { documentNumberService } from './DocumentNumberService';
 import { journalService } from './JournalService';
 import { accountingService, accountingSettingsService } from './AccountingService';
 import { COLLECTIONS } from '../constants/collections';
+import type { TransactionContext } from './TransactionContext';
 import type {
   FiscalPeriod,
   FiscalPeriodCreate,
@@ -348,6 +349,58 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
       );
     }
     return period;
+  }
+
+  /**
+   * In-transaction re-validation of a posting gate. `requireOpenPeriod` runs
+   * BEFORE the business transaction (queries can't run inside one), so a
+   * period can be closed between that check and the journal write — most
+   * plausible exactly at month-end when closing is happening. Callers pass
+   * the ctx plus the period/date resolved earlier; this re-reads the period
+   * doc inside the caller's transaction and throws if it is no longer open
+   * for that date, rolling the whole business operation back.
+   *
+   * Read-before-write discipline: call this in the READ phase, before the
+   * first write and before upsertBalances.
+   */
+  async requireOpenPeriodInTxn(
+    ctx: TransactionContext,
+    period: Pick<FiscalPeriod, 'id'>,
+    date: Date,
+  ): Promise<void> {
+    const snap = await ctx.get(ctx.docRef(COLLECTIONS.FISCAL_PERIODS, period.id));
+    const fresh = snap.data() as FiscalPeriod | undefined;
+    if (!fresh) {
+      throw new Error(`Fiscal period ${period.id} no longer exists — posting aborted`);
+    }
+    if (fresh.status !== 'open') {
+      throw new Error(
+        `Fiscal period ${fresh.name ?? period.id} was just closed/locked (status: ${fresh.status}) — posting aborted. Retry after the period is reopened.`
+      );
+    }
+    const ts = Timestamp.fromDate(date);
+    // Firestore Timestamps expose toMillis(); test doubles often only carry
+    // toDate()/valueOf(). Resolve millis defensively so the range check
+    // works against both.
+    const ms = (x: unknown): number | null => {
+      if (x && typeof x === 'object') {
+        const o = x as { toMillis?: unknown; valueOf?: unknown };
+        if (typeof o.toMillis === 'function') return (o.toMillis as () => number).call(x);
+        if (typeof o.valueOf === 'function') return (o.valueOf as () => number).call(x);
+      }
+      return typeof x === 'number' ? x : null;
+    };
+    const tMs = ms(ts);
+    const startMs = ms(fresh.startDate);
+    const endMs = ms(fresh.endDate);
+    if (tMs == null || startMs == null || endMs == null) {
+      throw new Error(`Fiscal period ${fresh.name ?? period.id} has malformed start/end dates — posting aborted`);
+    }
+    if (tMs < startMs || tMs > endMs) {
+      throw new Error(
+        `Fiscal period ${fresh.name ?? period.id} no longer covers ${date.toISOString().slice(0, 10)} — posting aborted`
+      );
+    }
   }
 
   // ── Private helpers ────────────────────────────────────────

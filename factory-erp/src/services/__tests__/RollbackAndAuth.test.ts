@@ -231,6 +231,7 @@ vi.mock('../AccountingService', () => ({
 vi.mock('../FiscalPeriodService', () => ({
   fiscalPeriodService: {
     requireOpenPeriod: vi.fn(async () => ({ id: 'fp-1', status: 'open' })),
+    requireOpenPeriodInTxn: vi.fn(async () => ({ id: 'fp-1', status: 'open' })),
     getOpenPeriodForDate: vi.fn(async () => ({ id: 'fp-1', status: 'open' })),
   },
 }));

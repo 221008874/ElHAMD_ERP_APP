@@ -71,6 +71,10 @@ vi.mock('../FiscalPeriodService', () => ({
       if (date.toDateString() === closedDate.toDateString()) throw new Error('لا توجد فترة محاسبية مفتوحة لهذا التاريخ. يرجى إنشاء فترة أو فتح فترة موجودة.');
       return { id: 'fp-open' };
     }),
+    requireOpenPeriodInTxn: vi.fn(async (_ctx: unknown, period: { id: string }, date: Date) => {
+      if (date.toDateString() === closedDate.toDateString()) throw new Error('Fiscal period was just closed/locked — posting aborted');
+      return { id: period.id, status: 'open' };
+    }),
     getOpenPeriodForDate: vi.fn(async (date: Date) => {
       if (date.toDateString() === closedDate.toDateString()) return null;
       return { id: 'fp-open', status: 'open' };

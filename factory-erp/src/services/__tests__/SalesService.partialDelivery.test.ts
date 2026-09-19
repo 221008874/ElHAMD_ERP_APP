@@ -262,6 +262,41 @@ describe('partial delivery + backorder + short-close + ship', () => {
     await expect(service.shortCloseSalesOrder('missing', 'x')).rejects.toThrow(/not found/);
   });
 
+  it('short-close releases the undelivered reservation back to availability', async () => {
+    seedOrder('approved');
+    // Simulate confirmSalesOrder's reservation of the undelivered remainder:
+    // 4 of 10 units reserved (6 already delivered in real flow).
+    const sl = mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-1'] as Record<string, unknown>;
+    sl.quantity = 10;
+    sl.reservedQuantity = 4;
+    sl.availableQuantity = 6;
+
+    await service.shortCloseSalesOrder('so-1', 'customer cancelled remainder');
+
+    const after = mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-1'] as Record<string, unknown>;
+    expect(after.reservedQuantity).toBe(0);
+    expect(after.availableQuantity).toBe(10); // quantity 10 − reserved 0 − held 0
+    const so = await service.salesOrders.getById('so-1');
+    expect(so!.status).toBe('completed');
+    expect(so!.shortClosed).toBe(true);
+  });
+
+  it('short-close never releases more than is actually reserved', async () => {
+    seedOrder('approved');
+    // Reserved dropped to 1 (e.g. concurrent partial delivery released the
+    // rest) — releasing the full 10-unit remainder would corrupt availability.
+    const sl = mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-1'] as Record<string, unknown>;
+    sl.quantity = 10;
+    sl.reservedQuantity = 1;
+    sl.availableQuantity = 9;
+
+    await service.shortCloseSalesOrder('so-1', 'customer cancelled remainder');
+
+    const after = mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-1'] as Record<string, unknown>;
+    expect(after.reservedQuantity).toBe(0);
+    expect(after.availableQuantity).toBe(10);
+  });
+
   it('ships before completing and records carrier info', async () => {
     seedOrder('approved');
     const d = await service.createDelivery({
