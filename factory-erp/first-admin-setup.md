@@ -190,7 +190,7 @@ Set these in Vercel dashboard → Project → Settings → Environment Variables
 
 | Variable | Value |
 |----------|-------|
-| `VITE_FIREBASE_API_KEY` | `AIzaSyCUYx8GBed0qRDjpHG-54FFeL7JZiliFE4` |
+| `VITE_FIREBASE_API_KEY` | (your project web API key — from Firebase Console → Project settings → General; don't commit the live value) |
 | `VITE_FIREBASE_AUTH_DOMAIN` | `elhamd-erp-b755a.firebaseapp.com` |
 | `VITE_FIREBASE_PROJECT_ID` | `elhamd-erp-b755a` |
 | `VITE_FIREBASE_STORAGE_BUCKET` | `elhamd-erp-b755a.firebasestorage.app` |

@@ -36,3 +36,8 @@ test-results/
 # Service account keys
 scripts/service-account.json
 scripts/fake-service-account.json
+
+# Firestore data dumps (production data — never commit)
+scripts/*-backup*.json
+backup-*.json
+*.firestore-dump.json

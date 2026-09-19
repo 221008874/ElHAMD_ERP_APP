@@ -7048,7 +7048,6 @@ async function m_flow_close() {
     const r = await page.evaluate(async () => {
       try {
         const m = await import('/src/services/AccountingReportService.ts');
-        // eslint-disable-next-line no-underscore-dangle
         const tb = await m.accountingReportService.getTrialBalance(new Date('2026-01-01'), new Date());
         return { ok: true, debit: tb.totalDebit, credit: tb.totalCredit };
       } catch (e) {
