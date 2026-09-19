@@ -57,6 +57,7 @@ export default function FinancialMastersPage() {
   const toggleTax = useMutation({
     mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) => taxCodeService.update(id, { isActive } as Parameters<typeof taxCodeService.update>[1]),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['taxCodes'] }),
+    onError: (e) => toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل التغيير' }),
   });
   const createCc = useMutation({
     mutationFn: () => {
@@ -69,6 +70,7 @@ export default function FinancialMastersPage() {
   const toggleCc = useMutation({
     mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) => costCenterService.update(id, { isActive } as Parameters<typeof costCenterService.update>[1]),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['costCenters'] }),
+    onError: (e) => toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل التغيير' }),
   });
   const createFx = useMutation({
     mutationFn: () => {

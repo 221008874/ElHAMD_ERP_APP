@@ -1,6 +1,15 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { assetService } from '../../../services/AssetService';
 import type { AssetStatus, AssetCategory } from '../../../types/firebase';
+import { useToast } from '../../../components/feedback/toast/Toast';
+
+// Asset status changes are fired fire-and-forget from a confirm dialog, so
+// the hook surfaces failures itself. useToast no-ops outside the provider.
+function useMutationErrorToast() {
+  const { toast } = useToast();
+  return (e: unknown) =>
+    toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'حدث خطأ غير متوقع' });
+}
 
 export function useAssetList(filters: {
   status?: AssetStatus;
@@ -48,12 +57,14 @@ export function useUpdateAsset() {
 
 export function useUpdateAssetStatus() {
   const qc = useQueryClient();
+  const onError = useMutationErrorToast();
   return useMutation({
     mutationFn: (params: { id: string; status: AssetStatus }) =>
       assetService.updateAssetStatus(params.id, params.status),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['assets'] });
     },
+    onError,
   });
 }
 

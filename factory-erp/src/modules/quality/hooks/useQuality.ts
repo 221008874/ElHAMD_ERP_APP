@@ -1,6 +1,16 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { qualityService } from '../../../services/QualityService';
 import type { InspectionResult, Ncr, Capa } from '../../../types/firebase';
+import { useToast } from '../../../components/feedback/toast/Toast';
+
+// Quality mutations are fired fire-and-forget from confirm dialogs and inline
+// buttons, so the hook surfaces failures itself. useToast no-ops outside the
+// provider.
+function useMutationErrorToast() {
+  const { toast } = useToast();
+  return (e: unknown) =>
+    toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'حدث خطأ غير متوقع' });
+}
 
 export function useQualityDashboard() {
   return useQuery({
@@ -46,12 +56,14 @@ export function useCreateInspection() {
 
 export function useStartInspection() {
   const qc = useQueryClient();
+  const onError = useMutationErrorToast();
   return useMutation({
     mutationFn: (id: string) => qualityService.startInspection(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['quality', 'inspections'] });
       qc.invalidateQueries({ queryKey: ['quality', 'dashboard'] });
     },
+    onError,
   });
 }
 
@@ -172,6 +184,7 @@ export function useDispositionNcr() {
 
 export function useCloseNcr() {
   const qc = useQueryClient();
+  const onError = useMutationErrorToast();
   return useMutation({
     mutationFn: (params: { id: string; actualCost?: number }) =>
       qualityService.closeNcr(params.id, params.actualCost),
@@ -179,6 +192,7 @@ export function useCloseNcr() {
       qc.invalidateQueries({ queryKey: ['quality', 'ncrs'] });
       qc.invalidateQueries({ queryKey: ['quality', 'dashboard'] });
     },
+    onError,
   });
 }
 
@@ -253,6 +267,7 @@ export function useVerifyCapa() {
 
 export function useUpdateCapaStatus() {
   const qc = useQueryClient();
+  const onError = useMutationErrorToast();
   return useMutation({
     mutationFn: (params: { id: string; status: Capa['status'] }) =>
       qualityService.updateCapaStatus(params.id, params.status),
@@ -260,5 +275,6 @@ export function useUpdateCapaStatus() {
       qc.invalidateQueries({ queryKey: ['quality', 'capas'] });
       qc.invalidateQueries({ queryKey: ['quality', 'dashboard'] });
     },
+    onError,
   });
 }

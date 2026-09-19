@@ -3,6 +3,17 @@ import { mrpService, type MrpRunOptions } from '../../../services/MrpService';
 import { productionService } from '../../../services/ProductionService';
 import { inventoryService } from '../../../services/InventoryService';
 import { procurementService } from '../../../services/ProcurementService';
+import { useToast } from '../../../components/feedback/toast/Toast';
+
+// These mutations are fired fire-and-forget from confirm dialogs (mutate +
+// close), so the hook itself must surface failures — the dialog is already
+// gone when the error happens. useToast no-ops outside the provider, keeping
+// hook tests silent.
+function useMutationErrorToast() {
+  const { toast } = useToast();
+  return (e: unknown) =>
+    toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'حدث خطأ غير متوقع' });
+}
 
 export function useMrpDashboard() {
   return useQuery({
@@ -63,26 +74,31 @@ export function useRunMrp() {
 
 export function useApprovePlannedOrder() {
   const queryClient = useQueryClient();
+  const onError = useMutationErrorToast();
   return useMutation({
     mutationFn: (id: string) => mrpService.approvePlannedOrder(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['mrp'] });
     },
+    onError,
   });
 }
 
 export function useCancelPlannedOrder() {
   const queryClient = useQueryClient();
+  const onError = useMutationErrorToast();
   return useMutation({
     mutationFn: (id: string) => mrpService.cancelPlannedOrder(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['mrp'] });
     },
+    onError,
   });
 }
 
 export function useConvertToRequisition() {
   const queryClient = useQueryClient();
+  const onError = useMutationErrorToast();
   return useMutation({
     mutationFn: (plannedOrderId: string) =>
       mrpService.convertToRequisition(plannedOrderId, procurementService),
@@ -90,5 +106,6 @@ export function useConvertToRequisition() {
       queryClient.invalidateQueries({ queryKey: ['mrp'] });
       queryClient.invalidateQueries({ queryKey: ['procurement'] });
     },
+    onError,
   });
 }

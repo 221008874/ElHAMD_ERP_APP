@@ -1,6 +1,15 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { maintenanceService } from '../../../services/MaintenanceService';
 import type { MaintenanceStatus, MaintenanceType, MaintenancePriority } from '../../../types/firebase';
+import { useToast } from '../../../components/feedback/toast/Toast';
+
+// Work-order mutations are fired fire-and-forget from confirm dialogs, so the
+// hook surfaces failures itself. useToast no-ops outside the provider.
+function useMutationErrorToast() {
+  const { toast } = useToast();
+  return (e: unknown) =>
+    toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'حدث خطأ غير متوقع' });
+}
 
 export function useMaintenanceMetrics() {
   return useQuery({
@@ -108,11 +117,13 @@ export function useCreateWorkOrder() {
 
 export function useStartWorkOrder() {
   const qc = useQueryClient();
+  const onError = useMutationErrorToast();
   return useMutation({
     mutationFn: (id: string) => maintenanceService.startWorkOrder(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['maintenance'] });
     },
+    onError,
   });
 }
 
@@ -135,10 +146,12 @@ export function useCompleteWorkOrder() {
 
 export function useCancelWorkOrder() {
   const qc = useQueryClient();
+  const onError = useMutationErrorToast();
   return useMutation({
     mutationFn: (id: string) => maintenanceService.cancelWorkOrder(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['maintenance'] });
     },
+    onError,
   });
 }
