@@ -3,7 +3,6 @@ import { useSupplierList } from '../hooks/useSuppliers';
 import { useCustomerList } from '../hooks/useCustomers';
 import { useProductList } from '../hooks/useProducts';
 import { useAccountingSettings } from '../hooks/useAccountingSettings';
-import { useMemo } from 'react';
 
 export interface SmartDefaults {
   warehouseId?: string;
@@ -30,32 +29,13 @@ export function useSmartDefaults(): SmartDefaults {
   const { data: productsData } = useProductList({ pageSize: 500 });
   const { data: settings } = useAccountingSettings();
 
-  const today = new Date();
-  const tomorrow = new Date(today);
-  tomorrow.setDate(tomorrow.getDate() + 1);
+  const warehouseId = warehousesData?.data?.[0]?.id;
 
-  const thirtyDaysLater = new Date(today);
-  thirtyDaysLater.setDate(thirtyDaysLater.getDate() + 30);
+  const supplierId = suppliersData?.data?.[0]?.id;
 
-  const warehouseId = useMemo(() => {
-    if (warehousesData?.data?.[0]?.id) return warehousesData.data[0].id;
-    return undefined;
-  }, [warehousesData?.data?.[0]?.id]);
+  const customerId = customersData?.data?.[0]?.id;
 
-  const supplierId = useMemo(() => {
-    if (suppliersData?.data?.[0]?.id) return suppliersData.data[0].id;
-    return undefined;
-  }, [suppliersData?.data?.[0]?.id]);
-
-  const customerId = useMemo(() => {
-    if (customersData?.data?.[0]?.id) return customersData.data[0].id;
-    return undefined;
-  }, [customersData?.data?.[0]?.id]);
-
-  const productId = useMemo(() => {
-    if (productsData?.data?.[0]?.id) return productsData.data[0].id;
-    return undefined;
-  }, [productsData?.data?.[0]?.id]);
+  const productId = productsData?.data?.[0]?.id;
 
   const entryDate = new Date();
   const dueDate = new Date();
@@ -135,7 +115,29 @@ export function getSmartDefaultForPayment(smart: SmartDefaults, direction: 'paya
   };
 }
 
-export function getSmartDefaultForGRFromPO(purchaseOrder: { id: string; supplierId: string; warehouseId?: string; items: any[] }) {
+export interface SmartDefaultLineItem {
+  productId?: string;
+  productCode?: string;
+  productName?: string;
+  quantity: number;
+  unit?: string;
+  unitPrice: number;
+  totalPrice: number;
+  taxAmount?: number;
+  discountAmount?: number;
+}
+
+export interface SmartDefaultSourceItem {
+  productId?: string;
+  productCode?: string;
+  productName?: string;
+  quantity: number;
+  unit?: string;
+  unitPrice: number;
+  totalPrice: number;
+}
+
+export function getSmartDefaultForGRFromPO(purchaseOrder: { id: string; supplierId: string; warehouseId?: string; items: SmartDefaultSourceItem[] }) {
   const today = new Date();
   return {
     purchaseOrderId: purchaseOrder.id,
@@ -155,7 +157,7 @@ export function getSmartDefaultForGRFromPO(purchaseOrder: { id: string; supplier
   };
 }
 
-export function getSmartDefaultForDeliveryFromSO(salesOrder: { id: string; customerId: string; warehouseId?: string; items: any[] }) {
+export function getSmartDefaultForDeliveryFromSO(salesOrder: { id: string; customerId: string; warehouseId?: string; items: SmartDefaultSourceItem[] }) {
   const today = new Date();
   return {
     salesOrderId: salesOrder.id,
@@ -175,7 +177,7 @@ export function getSmartDefaultForDeliveryFromSO(salesOrder: { id: string; custo
   };
 }
 
-export function getSmartDefaultForInvoiceFromGR(goodsReceipt: { id: string; supplierId: string; purchaseOrderId?: string; items: any[] }) {
+export function getSmartDefaultForInvoiceFromGR(goodsReceipt: { id: string; supplierId: string; purchaseOrderId?: string; items: SmartDefaultSourceItem[] }) {
   const today = new Date();
   const dueDate = new Date(today);
   dueDate.setDate(dueDate.getDate() + 30);
@@ -198,7 +200,7 @@ export function getSmartDefaultForInvoiceFromGR(goodsReceipt: { id: string; supp
   };
 }
 
-export function getSmartDefaultForInvoiceFromDelivery(delivery: { id: string; customerId: string; salesOrderId?: string; items: any[] }) {
+export function getSmartDefaultForInvoiceFromDelivery(delivery: { id: string; customerId: string; salesOrderId?: string; items: SmartDefaultSourceItem[] }) {
   const today = new Date();
   const dueDate = new Date(today);
   dueDate.setDate(dueDate.getDate() + 30);
