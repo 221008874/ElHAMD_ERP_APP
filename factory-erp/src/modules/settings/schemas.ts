@@ -29,7 +29,6 @@ export const generalSettingsSchema = z.object({
   companyName: z.string().min(2, 'يجب إدخال اسم الشركة'),
   companyNameEn: optionalString,
   taxId: optionalString,
-  currency: z.string().min(3, 'رمز العملة مطلوب (مثل SAR)').max(5),
   defaultWarehouseId: optionalString,
   contactEmail: optionalString,
   contactPhone: optionalString,

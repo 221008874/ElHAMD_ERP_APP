@@ -6,7 +6,7 @@ import { useGeneralSettings, useUpdateGeneralSettings } from '../hooks/useSettin
 import { generalSettingsSchema, type GeneralSettingsFormData } from '../schemas';
 import { registerNumber } from '../../../lib/formNumber';
 import { SelectField } from '../../../components/forms/SelectField';
-import { warehouseOption, currencyOptions } from '../../../lib/selectLabels';
+import { warehouseOption } from '../../../lib/selectLabels';
 
 const inputCls =
   'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
@@ -48,7 +48,6 @@ export default function GeneralSettingsPage() {
       companyName: settings?.companyName ?? '',
       companyNameEn: settings?.companyNameEn ?? '',
       taxId: settings?.taxId ?? '',
-      currency: settings?.currency ?? 'SAR',
       defaultWarehouseId: settings?.defaultWarehouseId ?? '',
       contactEmail: settings?.contactEmail ?? '',
       contactPhone: settings?.contactPhone ?? '',
@@ -61,8 +60,6 @@ export default function GeneralSettingsPage() {
     }),
     [settings],
   );
-
-  const currencyOptionsList = useMemo(() => currencyOptions(defaults.currency), [defaults.currency]);
 
   const {
     register,
@@ -85,7 +82,6 @@ export default function GeneralSettingsPage() {
         companyName: data.companyName,
         companyNameEn: data.companyNameEn || undefined,
         taxId: data.taxId || undefined,
-        currency: data.currency,
         defaultWarehouseId: data.defaultWarehouseId || undefined,
         contactEmail: data.contactEmail || undefined,
         contactPhone: data.contactPhone || undefined,
@@ -124,7 +120,7 @@ export default function GeneralSettingsPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">الإعدادات العامة</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          إعدادات النظام: بيانات الشركة، العملة، والمخزن الافتراضي
+          إعدادات النظام: بيانات الشركة والمخزن الافتراضي — والعمليات المالية تُضبط من إعدادات المحاسبة
         </p>
       </div>
 
@@ -170,7 +166,7 @@ export default function GeneralSettingsPage() {
                 </Field>
               </div>
               <p className="text-xs text-muted-foreground sm:col-span-2">
-                تُضبط بداية السنة المالية من إعدادات المحاسبة — لا يوجد حقل سنة مالية مستقل هنا.
+                تُضبط العملة وبداية السنة المالية والحسابات المحاسبية من إعدادات المحاسبة — لا توجد حقول مالية مستقلة هنا.
               </p>
             </div>
           </div>
@@ -178,24 +174,11 @@ export default function GeneralSettingsPage() {
 
         <div className="rounded-lg border bg-card">
           <div className="p-6">
-            <h2 className="text-lg font-semibold">العملة والمخزون</h2>
+            <h2 className="text-lg font-semibold">المخزون</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              القيم الافتراضية للمعاملات والتنبيهات
+              القيم الافتراضية للمخازن والتنبيهات — وعلى أن العملة تُضبط من إعدادات المحاسبة
             </p>
             <div className="mt-6 grid gap-4 sm:grid-cols-2">
-              <Field
-                id="currency"
-                label="رمز العملة"
-                error={errors.currency?.message}
-              >
-                <SelectField
-                  id="currency"
-                  className={inputCls}
-                  options={currencyOptionsList}
-                  placeholder="اختر رمز العملة"
-                  {...register('currency')}
-                />
-              </Field>
               <Field
                 id="defaultWarehouseId"
                 label="المخزن الافتراضي"
