@@ -3,6 +3,7 @@ import { useReactTable, getCoreRowModel, getSortedRowModel, type ColumnDef, type
 import { useLotList, useCreateLot, useUpdateLot } from '../hooks/useInventory';
 import { useProductList } from '../../../hooks/useProducts';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
+import { useDefaultWarehouseId } from '../../../hooks/useGeneralSettings';
 import { DataTable } from '../../../components/data-table/DataTable';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
@@ -60,6 +61,7 @@ export default function LotsPage() {
 
   const { data: productsData } = useProductList({ pageSize: 500 });
   const { data: warehousesData } = useWarehouseList({ pageSize: 500 });
+  const defaultWarehouseId = useDefaultWarehouseId();
 
   const createLotMutation = useCreateLot();
   const updateLotMutation = useUpdateLot();
@@ -121,7 +123,7 @@ export default function LotsPage() {
     // (empty) list duplicates the last code across runs.
     if (isLoading || !listData) return;
     const autoNumber = nextCode((listData?.data ?? []).map((l) => l.lotNumber), { prefix: 'LOT' });
-    setForm({ lotNumber: autoNumber, productId: '', warehouseId: '', quantity: '', expiryDate: '' });
+    setForm({ lotNumber: autoNumber, productId: '', warehouseId: defaultWarehouseId ?? '', quantity: '', expiryDate: '' });
     setFormError('');
     setFormOpen(true);
   };

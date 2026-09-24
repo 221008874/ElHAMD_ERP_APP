@@ -20,6 +20,31 @@ vi.mock('../../../components/feedback/toast/Toast', () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
 
+vi.mock('../../../hooks/useGeneralSettings', () => ({
+  useDefaultWarehouseId: () => undefined,
+  useExpiryAlertDays: () => 30,
+  DEFAULT_EXPIRY_ALERT_DAYS: 30,
+}));
+
+vi.mock('../../../hooks/useCurrencySymbol', () => ({
+  useFormatCurrency: () => (n: number) => `${n}`,
+  useCurrencySymbol: () => 'ر.س',
+}));
+
+vi.mock('../../../hooks/useReferenceData', () => ({
+  // OperationDocument resolves party names through the shared reference data.
+  useReferenceData: () => ({
+    customersMap: new Map(),
+    suppliersMap: new Map(),
+    warehousesMap: new Map(),
+    productsMap: new Map(),
+    customerName: (id: string) => id,
+    supplierName: (id: string) => id,
+    warehouseName: (id: string) => id,
+    productName: (id: string) => id,
+  }),
+}));
+
 vi.mock('../hooks/useInventory', () => {
   const mutation = () => ({ mutateAsync: async () => {}, isPending: false });
   const deepTransfer = {

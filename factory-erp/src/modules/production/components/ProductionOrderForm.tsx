@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
@@ -12,6 +12,7 @@ import { inventoryService } from '../../../services/InventoryService';
 import { useRoutingsByProduct } from '../hooks/useProduction';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
+import { useDefaultWarehouseId } from '../../../hooks/useGeneralSettings';
 import type { Bom, BomItem } from '../../../types/firebase/boms';
 
 export interface MaterialAvailabilityRow {
@@ -68,12 +69,14 @@ interface ProductionOrderFormProps {
 }
 
 export function ProductionOrderForm({ defaultValues, onSave, isLoading, productOptions, bomOptions, boms = [], warehouseOptions }: ProductionOrderFormProps) {
-  const { register, handleSubmit, control, formState: { errors } } = useForm<ProductionOrderFormData>({
+  const defaultWarehouseId = useDefaultWarehouseId();
+  const { register, handleSubmit, control, setValue, getValues, formState: { errors } } = useForm<ProductionOrderFormData>({
     resolver: zodResolver(productionOrderFormSchema),
     defaultValues: {
       productId: '',
       costCenterId: '',
-      warehouseId: '',
+      // System default warehouse (General Settings); explicit props still win.
+      warehouseId: defaultWarehouseId ?? '',
       bomId: '',
       quantity: 1,
       startDate: '',
@@ -82,6 +85,13 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
       ...defaultValues,
     },
   });
+
+  // Settings may resolve after mount — prefill once known, never overriding a choice.
+  useEffect(() => {
+    if (defaultWarehouseId && !getValues('warehouseId')) {
+      setValue('warehouseId', defaultWarehouseId);
+    }
+  }, [defaultWarehouseId, getValues, setValue]);
 
   const { data: userList } = useUserList({ pageSize: 500 });
   const userOptions = [{ value: '', label: 'اختياري' }, ...((userList?.data ?? []).map((u) => ({ value: u.displayName, label: u.displayName })))]

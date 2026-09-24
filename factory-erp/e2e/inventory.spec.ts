@@ -24,11 +24,29 @@ test.describe('Inventory', () => {
     const refId = `PO-E2E-${uniqueSuffix()}`;
     await page.getByRole('button', { name: 'تسجيل حركة' }).click();
     const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('رقم المنتج').fill('SS-001');
-    await dialog.getByLabel('رقم المستودع').fill('WH-001');
-    await dialog.getByLabel('نوع الحركة').selectOption('in');
+
+    // المنتج / المستودع / نوع الحركة / نوع المرجع are SelectField comboboxes.
+    await dialog.getByLabel('المنتج', { exact: true }).click();
+    await page.getByRole('option', { name: 'Steel Sheet A' }).click();
+
+    // المستودع is prefilled from General Settings' default warehouse —
+    // verify that live, and only pick manually if no default is configured.
+    const whTrigger = dialog.getByLabel('المستودع', { exact: true });
+    const triggerText = await whTrigger.innerText();
+    if (!triggerText.includes('Main Warehouse')) {
+      await whTrigger.click();
+      await page.getByRole('option', { name: 'Main Warehouse' }).click();
+    }
+
+    await dialog.getByLabel('نوع الحركة', { exact: true }).click();
+    // 'وارد' also prefixes 'تحويل وارد' — match the exact option name.
+    await page.getByRole('option', { name: 'وارد', exact: true }).click();
+
     await dialog.getByLabel('الكمية').fill('5');
-    await dialog.getByLabel('نوع المرجع').fill('purchase_order');
+
+    await dialog.getByLabel('نوع المرجع', { exact: true }).click();
+    await page.getByRole('option', { name: 'أمر شراء', exact: true }).click();
+
     await dialog.getByLabel('رقم المرجع').fill(refId);
     await dialog.getByLabel('ملاحظات').fill('Movement created by Playwright E2E');
     await dialog.getByRole('button', { name: 'حفظ' }).click();

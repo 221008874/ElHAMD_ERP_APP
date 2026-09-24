@@ -1,7 +1,9 @@
-import { useStockSummary, useLowStock, useNegativeStock } from '../hooks/useInventory';
+import { useStockSummary, useLowStock, useNegativeStock, useExpiringLots } from '../hooks/useInventory';
 import { useReferenceData } from '../../../hooks/useReferenceData';
+import { useExpiryAlertDays } from '../../../hooks/useGeneralSettings';
 import { InventorySummaryCards } from '../components/InventorySummaryCards';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
+import { toDateSafe } from '../../../lib/arLocale';
 import { Link } from 'react-router-dom';
 import { cn } from '../../../lib/utils';
 
@@ -9,6 +11,10 @@ export default function InventoryDashboardPage() {
   const { data: summary, isLoading: summaryLoading } = useStockSummary();
   const { data: lowStock } = useLowStock();
   const { data: negativeStock } = useNegativeStock();
+  // Near-expiry window comes from General Settings (expiryAlertDays), so the
+  // dashboard warning honors the configured grace period instead of a constant.
+  const expiryAlertDays = useExpiryAlertDays();
+  const { data: expiringLots } = useExpiringLots(expiryAlertDays);
   const { productsMap, warehousesMap } = useReferenceData();
 
   return (
@@ -19,7 +25,7 @@ export default function InventoryDashboardPage() {
       <div className="space-y-6">
         <InventorySummaryCards summary={summary} isLoading={summaryLoading} />
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
             <h3 className="mb-3 text-sm font-medium">منتجات منخفضة المخزون</h3>
             {!lowStock || lowStock.length === 0 ? (
@@ -83,6 +89,43 @@ export default function InventoryDashboardPage() {
                 {negativeStock.length > 5 && (
                   <Link to="/inventory/stock-levels" className="block text-xs text-primary hover:underline">
                     عرض كل {negativeStock.length} منتج
+                  </Link>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
+            <h3 className="mb-3 text-sm font-medium">دفعات قاربت على الانتهاء</h3>
+            <p className="mb-2 text-xs text-muted-foreground">خلال {expiryAlertDays} يوماً حسب الإعدادات العامة</p>
+            {!expiringLots || expiringLots.length === 0 ? (
+              <p className="text-sm text-muted-foreground">لا توجد دفعات قاربت على الانتهاء</p>
+            ) : (
+              <div className="space-y-2">
+                {expiringLots.slice(0, 5).map((lot) => (
+                  <div key={lot.id} className="flex items-center justify-between gap-2 text-sm">
+                    <div className="min-w-0">
+                      <Link
+                        to="/inventory/lots"
+                        className="block truncate font-medium text-primary hover:underline"
+                        title={lot.lotNumber}
+                      >
+                        {lot.lotNumber}
+                      </Link>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {lot.productName || productsMap.get(lot.productId) || lot.productId}
+                        {' • '}
+                        {warehousesMap.get(lot.warehouseId)?.name ?? '—'}
+                      </span>
+                    </div>
+                    <span className="shrink-0 tabular-nums font-medium text-amber-700 dark:text-amber-400">
+                      {toDateSafe(lot.expiryDate)?.toLocaleDateString('ar-EG') ?? '—'}
+                    </span>
+                  </div>
+                ))}
+                {expiringLots.length > 5 && (
+                  <Link to="/inventory/lots" className="block text-xs text-primary hover:underline">
+                    عرض كل {expiringLots.length} دفعة
                   </Link>
                 )}
               </div>

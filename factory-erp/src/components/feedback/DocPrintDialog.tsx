@@ -1,5 +1,8 @@
 import { createPortal } from 'react-dom';
-import { useEffect, useId } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
+import { CompanyIdentityHeader } from '../layout/CompanyIdentityHeader';
+import { useAuthStore } from '../../stores/authStore';
+import { buildDocumentVerification, logExport, type DocumentVerification } from '../../lib/documentVerification';
 
 /**
  * Printable business document.
@@ -8,6 +11,10 @@ import { useEffect, useId } from 'react';
  * hides the app chrome (see index.css `@media print` block); the browser print
  * dialog then prints only this document. "Print" triggers window.print(),
  * "Close" unmounts the portal.
+ *
+ * Every printed document carries a governance footer: who generated it, when,
+ * a unique export id and an integrity hash recorded in the audit trail, so
+ * management can verify any circulated copy against the trail.
  */
 export interface DocPrintProps {
   open: boolean;
@@ -22,6 +29,8 @@ export interface DocPrintProps {
   totals?: Array<{ label: string; value: string; strong?: boolean }>;
   notes?: string;
   footerLabel?: string;
+  /** Stable machine code for audit cross-reference (defaults to the title). */
+  reportCode?: string;
 }
 
 export interface DocLine {
@@ -31,6 +40,77 @@ export interface DocLine {
   unit?: string;
   unitPrice?: string;
   total: string;
+}
+
+/**
+ * Loads verification on mount (mounted fresh per open — the parent portal
+ * unmounts when closed) and renders the governance footer once ready. The
+ * async build also writes the audit-trail entry — one log per open.
+ */
+function VerificationFooter({
+  v,
+  title,
+  reportCode,
+  user,
+  payload,
+  rowCount,
+}: {
+  v: { current: DocumentVerification | null };
+  title: string;
+  reportCode?: string;
+  user: ReturnType<typeof useAuthStore.getState>['user'];
+  payload: string[];
+  rowCount: number;
+}) {
+  const [loaded, setLoaded] = useState<DocumentVerification | null>(v.current);
+
+  useEffect(() => {
+    let cancelled = false;
+    buildDocumentVerification({
+      reportName: title,
+      reportCode: reportCode ?? title,
+      payloadLines: payload,
+      user: user ? { id: user.id, displayName: user.displayName, email: user.email, role: user.roleId } : undefined,
+    })
+      .then((ver) => {
+        if (cancelled) return;
+        v.current = ver;
+        setLoaded(ver);
+        logExport(ver, {
+          reportName: title,
+          reportCode: reportCode ?? title,
+          exportFormat: 'print',
+          rowCount,
+        });
+      })
+      .catch(() => {
+        /* verification is best-effort: the document still prints */
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Runs once per open (parent re-keys this component each time).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (!loaded) return null;
+  return (
+    <div className="mt-4 border-t pt-2 text-[10px] leading-4 text-muted-foreground" dir="rtl">
+      <div className="flex flex-wrap justify-between gap-x-4">
+        <span>
+          أُنشئ بواسطة: <span className="font-medium">{loaded.user ? `${loaded.user.displayName} (${loaded.user.email})` : 'النظام'}</span>
+        </span>
+        <span>
+          رقم التصدير: <span className="font-mono">{loaded.exportId}</span>
+        </span>
+      </div>
+      <div className="flex flex-wrap justify-between gap-x-4">
+        <span>تاريخ الإنشاء: {loaded.generatedAt} (UTC)</span>
+        <span className="font-mono break-all">SHA-256: {loaded.sha256}</span>
+      </div>
+      <p className="mt-1">هذا المستند مُدقَّق في سجل التدقيق — لا يُعتبر صحيحاً ما لم يطابق رقم التصدير و hash سجل التدقيق.</p>
+    </div>
+  );
 }
 
 export function DocPrintDialog({
@@ -43,9 +123,25 @@ export function DocPrintDialog({
   totals = [],
   notes,
   footerLabel = 'التوقيع / الختم',
+  reportCode,
 }: DocPrintProps) {
   const uid = useId();
   const titleId = `doc-print-title-${uid}`;
+  const user = useAuthStore((s) => s.user);
+
+  // The hash must cover the final payload exactly: the rendered line tuples.
+  const payload = useMemo(
+    () =>
+      lines.map((l) =>
+        [l.code ?? '', l.name, l.quantity, l.unit ?? '', l.unitPrice ?? '', l.total].join('|'),
+      ),
+    [lines],
+  );
+
+  // The footer child loads identity (time/export id/hash) per open. The
+  // portal unmounts when closed (`if (!open) return null`), so the child
+  // remounts and regenerates fresh identity on every open — no token needed.
+  const [verification] = useState({ current: null as DocumentVerification | null });
 
   useEffect(() => {
     if (!open) return;
@@ -90,6 +186,8 @@ export function DocPrintDialog({
         </div>
 
         <div id="print-root" className="p-6 print:p-0" dir="rtl">
+          {/* Company letterhead from General Settings; mounted only while open. */}
+          <CompanyIdentityHeader className="mb-5" />
           <header className="mb-6 text-center">
             <h1 className="text-lg font-bold">{title}</h1>
             <p className="mt-1 text-sm text-muted-foreground">{docNumber}</p>
@@ -160,6 +258,9 @@ export function DocPrintDialog({
             <span>{footerLabel}: ....................</span>
             <span>التاريخ: ....................</span>
           </footer>
+
+          {/* Governance block: prints with the document; remounts per open. */}
+          <VerificationFooter v={verification} title={title} reportCode={reportCode} user={user} payload={payload} rowCount={lines.length} />
         </div>
       </div>
     </div>,

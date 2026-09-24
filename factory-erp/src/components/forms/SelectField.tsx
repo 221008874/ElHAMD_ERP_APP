@@ -62,11 +62,36 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
     const listboxId = `${selectId}-listbox`;
     const searchLabelId = `${selectId}-search-label`;
 
-    const isControlled = value !== undefined;
-    const [internalValue, setInternalValue] = useState<string>(
-      (value as string | undefined) ?? (defaultValue as string | undefined) ?? '',
-    );
-    const currentValue = (isControlled ? (value as string | undefined) : internalValue) ?? '';
+  const isControlled = value !== undefined;
+  const [internalValue, setInternalValue] = useState<string>(
+    (value as string | undefined) ?? (defaultValue as string | undefined) ?? '',
+  );
+  const currentValue = (isControlled ? (value as string | undefined) : internalValue) ?? '';
+
+  // Programmatic form prefill (e.g. default-warehouse via form.reset) lands in
+  // react-hook-form state; RHF then writes it to the hidden native select's DOM
+  // value shortly after registration — but this component's display state never
+  // learns of it, leaving the trigger on the placeholder while the form holds a
+  // value. Poll a few frames after mount and adopt the registered element's
+  // value once it appears; a user's own choice (internalValue) always wins.
+  // The hidden select is looked up inside our own container because register()
+  // may hand us a callback ref, so ref.current is not reliably reachable.
+  useEffect(() => {
+    if (isControlled) return;
+    let frames = 0;
+    let raf = 0;
+    const tick = () => {
+      const el = containerRef.current?.querySelector('select') ?? null;
+      const domVal = el ? el.value : '';
+      if (domVal) {
+        setInternalValue((prev) => prev || domVal);
+        return;
+      }
+      if (frames++ < 20) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [isControlled]);
 
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');

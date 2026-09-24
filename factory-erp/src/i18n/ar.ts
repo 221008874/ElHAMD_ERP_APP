@@ -108,7 +108,6 @@ export const ar = {
     financialMasters: 'البيانات المالية الأساسية',
     accountingReports: 'التقارير المالية',
     fiscalPeriods: 'الفترات المالية',
-    bankReconciliation: 'تسوية البنك',
   },
 
   // Common — صياغة قصيرة وواضحة

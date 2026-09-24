@@ -9,6 +9,7 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useAuthStore } from '../../../stores/authStore';
 import { useWarehousesMap } from '../../../hooks/useReferenceData';
+import { useDefaultWarehouseId } from '../../../hooks/useGeneralSettings';
 import { toDateSafe } from '../../../lib/arLocale';
 import {
   useStocktakeList,
@@ -68,6 +69,14 @@ export default function StocktakesPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [createWarehouseId, setCreateWarehouseId] = useState('');
   const [createNotes, setCreateNotes] = useState('');
+  const defaultWarehouseId = useDefaultWarehouseId();
+
+  // Prefill the configured default warehouse (General Settings) on every open.
+  const openCreate = () => {
+    setCreateWarehouseId(defaultWarehouseId ?? '');
+    setCreateNotes('');
+    setCreateOpen(true);
+  };
 
   const [countTarget, setCountTarget] = useState<Stocktake | null>(null);
   const [countInputs, setCountInputs] = useState<Record<string, string>>({});
@@ -224,7 +233,7 @@ export default function StocktakesPage() {
       actions={
         canWrite ? (
           <button
-            onClick={() => setCreateOpen(true)}
+            onClick={openCreate}
             className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
           >
             جرد جديد

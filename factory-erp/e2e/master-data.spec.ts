@@ -66,18 +66,34 @@ test.describe('Master data', () => {
     await page.goto('/master-data/products');
     await expectHeading(page, 'المنتجات');
 
-    const code = `E2E-${uniqueSuffix()}`;
+    const name = `E2E Product ${uniqueSuffix()}`;
     await page.getByRole('button', { name: 'إضافة منتج' }).click();
     const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('الكود (SKU)').fill(code);
-    await dialog.getByLabel('الفئة').selectOption('RAW');
-    await dialog.getByLabel('الاسم').fill(`E2E Product ${code}`);
-    await dialog.getByLabel('الوحدة').fill('pcs');
+
+    // SKU (الكود) is auto-generated and disabled — assert it was prefilled
+    // with the next code (PRD-…) instead of filling it.
+    const sku = dialog.getByLabel('الكود (SKU)');
+    await expect(sku).toBeDisabled();
+    await expect(sku).not.toHaveValue('');
+
+    // الفئة and الوحدة are SelectField comboboxes: click the trigger, pick from the listbox.
+    await dialog.getByLabel('الفئة').click();
+    await page.getByRole('option').filter({ hasText: 'Raw Materials' }).click();
+
+    await dialog.getByLabel('الاسم').fill(name);
+
+    await dialog.getByLabel('الوحدة', { exact: true }).click();
+    await page.getByRole('option', { name: 'قطعة', exact: true }).click();
+
+    // السعر والتكلفة numeric fields — schema requires unitPrice >= 0.
+    await dialog.getByLabel('سعر الوحدة').fill('45');
+    await dialog.getByLabel('تكلفة الوحدة').fill('22');
+
     await dialog.getByRole('button', { name: 'حفظ' }).click();
 
     await expect(page.getByText('تم إضافة المنتج بنجاح.').first()).toBeVisible();
 
-    await page.getByPlaceholder('بحث في المنتجات...').fill(code);
-    await expect(page.getByText(code).first()).toBeVisible();
+    await page.getByPlaceholder('بحث في المنتجات...').fill(name);
+    await expect(page.getByText(name).first()).toBeVisible();
   });
 });

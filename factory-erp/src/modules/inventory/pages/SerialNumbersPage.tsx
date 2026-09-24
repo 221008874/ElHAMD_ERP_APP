@@ -3,6 +3,7 @@ import { useReactTable, getCoreRowModel, getSortedRowModel, type ColumnDef, type
 import { useSerialNumberList, useCreateSerialNumber, useLotList } from '../hooks/useInventory';
 import { useProductList } from '../../../hooks/useProducts';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
+import { useDefaultWarehouseId } from '../../../hooks/useGeneralSettings';
 import { DataTable } from '../../../components/data-table/DataTable';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
@@ -44,6 +45,7 @@ export default function SerialNumbersPage() {
   const { data: productsData } = useProductList({ pageSize: 500 });
   const { data: warehousesData } = useWarehouseList({ pageSize: 500 });
   const { data: lotsData } = useLotList({ limit: 500 });
+  const defaultWarehouseId = useDefaultWarehouseId();
 
   const createSerialMutation = useCreateSerialNumber();
 
@@ -139,7 +141,7 @@ export default function SerialNumbersPage() {
         <button onClick={() => {
           if (isLoading || !listData) return;
           const autoSn = nextCode((listData?.data ?? []).map((s) => s.serialNumber), { prefix: 'SN' });
-          setForm({ serialNumber: autoSn, productId: '', warehouseId: '', lotNumber: '' });
+          setForm({ serialNumber: autoSn, productId: '', warehouseId: defaultWarehouseId ?? '', lotNumber: '' });
           setFormError('');
           setFormOpen(true);
         }} disabled={isLoading} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50">

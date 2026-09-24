@@ -11,6 +11,7 @@ import { PageTemplate } from '../../../components/page/PageTemplate';
 import { ActionsMenu } from '../../../components/data-table/ActionsMenu';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { PurchaseOrderForm } from '../components/PurchaseOrderForm';
+import { OperationDocument, type OperationDocInput } from '../../operations/components/OperationDocuments';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
@@ -38,6 +39,8 @@ export default function PurchaseOrdersPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [approveId, setApproveId] = useState<string | null>(null);
   const [sendId, setSendId] = useState<string | null>(null);
+  // Stakeholder-facing verification document for the selected PO.
+  const [printDoc, setPrintDoc] = useState<OperationDocInput | null>(null);
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('');
 
@@ -440,6 +443,8 @@ export default function PurchaseOrdersPage() {
       cell: (info) => {
         const row = info.row.original;
         const items: Array<{ label: string; onClick: () => void; variant?: 'default' | 'destructive'; disabled?: boolean }> = [];
+        // Stakeholder document: printable, verification-stamped PO.
+        items.push({ label: 'مستند أمر الشراء', onClick: () => setPrintDoc({ kind: 'purchase-order', po: row }) });
         if (row.status === 'draft' && canWrite) {
           items.push({ label: 'موافقة', onClick: () => setApproveId(row.id), disabled: !canApprove });
           items.push({ label: 'إلغاء', onClick: () => setCancelId(row.id), variant: 'destructive' });
@@ -553,6 +558,9 @@ export default function PurchaseOrdersPage() {
       pageCount={pageCount}
       pageSize={20}
       onPageChange={setPage}
+      extra={
+        <OperationDocument open={!!printDoc} onClose={() => setPrintDoc(null)} doc={printDoc} />
+      }
     />
   );
 }

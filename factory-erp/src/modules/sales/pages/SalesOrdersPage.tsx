@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import { useSalesOrders, useSalesDeliveries, useSalesQuotations, useSalesCustomers, useConfirmSalesOrder, useCancelSalesOrder, useCreateDelivery, useShortCloseSalesOrder, useCustomerExposure } from '../hooks/useSales';
 import { useReferenceData } from '../../../hooks/useReferenceData';
+import { useDefaultWarehouseId } from '../../../hooks/useGeneralSettings';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { DataTable } from '../../../components/data-table/DataTable';
@@ -77,6 +78,7 @@ export default function SalesOrdersPage() {
   const { customerName, warehousesMap, warehouseName } = useReferenceData();
   const { toast } = useToast();
   const fmtCurrency = useFormatCurrency();
+  const defaultWarehouseId = useDefaultWarehouseId();
 
   const [searchParams] = useSearchParams();
   // Backwards-compatible deep-link reader: seed the existing search state
@@ -217,7 +219,9 @@ export default function SalesOrdersPage() {
 
   const openCreateDelivery = (o: SalesOrder) => {
     setCreateDeliveryTarget(o);
-    setDeliveryWarehouseId(o.warehouseId ?? '');
+    // The order's warehouse wins; otherwise fall back to the configured
+    // system default (General Settings).
+    setDeliveryWarehouseId(o.warehouseId || defaultWarehouseId || '');
     const q: Record<string, number> = {};
     for (const it of o.items) q[it.productId] = it.quantity;
     setDeliveryQuantities(q);
@@ -543,6 +547,7 @@ export default function SalesOrdersPage() {
                   { key: 'orderedBy', label: 'تم الطلب بواسطة' },
                 ],
                 'sales-orders',
+                { reportName: 'تقرير أوامر البيع' },
               )
             }
             className="rounded-md border bg-card px-3 py-1.5 text-sm font-medium hover:bg-accent"

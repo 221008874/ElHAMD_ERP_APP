@@ -12,6 +12,7 @@ import type { FiscalPeriodStatus } from '../../../types/firebase/fiscal_periods'
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
+import { currentFiscalYearRange, fiscalYearLabel } from '../../../lib/fiscalYear';
 
 const STATUS_LABELS: Record<FiscalPeriodStatus | 'all', string> = {
   all: 'جميع الحالات',
@@ -41,6 +42,16 @@ function formatDate(ts: { toDate(): Date } | undefined): string {
   }
 }
 
+/** yyyy-mm-dd for `<input type="date">` (the form boundary carries strings). */
+function toInputDate(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Parse a form-boundary yyyy-mm-dd string into a local midnight Date. */
+function parseInputDate(value: string): Date {
+  return new Date(`${value}T00:00:00`);
+}
+
 export default function FiscalPeriodsPage() {
   const [statusFilter, setStatusFilter] = useState<FiscalPeriodStatus | 'all'>('all');
   const [showCreate, setShowCreate] = useState(false);
@@ -50,6 +61,9 @@ export default function FiscalPeriodsPage() {
   const { data: periods, isLoading, error } = useFiscalPeriods();
   const { data: settings } = useAccountingSettings();
   const { data: postingAccounts } = usePostingAccounts();
+  // Fiscal year comes from Accounting Settings (`fiscalYearStartMonth`) — the
+  // single source of truth; General Settings no longer has its own field.
+  const fiscalRange = currentFiscalYearRange(settings?.fiscalYearStartMonth);
   const createMutation = useCreateFiscalPeriod();
   const closeMutation = useCloseFiscalPeriod();
   const lockMutation = useLockFiscalPeriod();
@@ -61,35 +75,52 @@ export default function FiscalPeriodsPage() {
 
   const loading = isLoading || createMutation.isPending || closeMutation.isPending || lockMutation.isPending;
 
-  // Form for creating new period
+  // Form for creating new period. Date inputs carry yyyy-mm-dd STRINGS —
+  // `FiscalPeriodCreate` needs real Dates, so handleCreateSubmit converts at
+  // the boundary (a string passed through would crash the service with
+  // "getTime is not a function").
   const form = useForm<{
     name: string;
-    startDate: Date;
-    endDate: Date;
+    startDate: string;
+    endDate: string;
     granularity: 'monthly' | 'quarterly' | 'yearly';
   }>({
     defaultValues: {
       name: '',
-      startDate: new Date(),
-      endDate: new Date(),
+      startDate: toInputDate(new Date()),
+      endDate: toInputDate(new Date()),
       granularity: 'monthly',
     },
   });
 
   const handleCreateSubmit = async (formData: {
     name: string;
-    startDate: Date;
-    endDate: Date;
+    startDate: string;
+    endDate: string;
     granularity: 'monthly' | 'quarterly' | 'yearly';
   }) => {
-    await createMutation.mutateAsync(formData);
-    setShowCreate(false);
-    form.reset({
-      name: '',
-      startDate: new Date(),
-      endDate: new Date(),
-      granularity: 'monthly',
-    });
+    const startDate = parseInputDate(formData.startDate);
+    const endDate = parseInputDate(formData.endDate);
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+      toast({ type: 'error', title: 'خطأ', description: 'يرجى إدخال تاريخي بداية ونهاية صحيحين.' });
+      return;
+    }
+    if (endDate.getTime() < startDate.getTime()) {
+      toast({ type: 'error', title: 'خطأ', description: 'تاريخ النهاية يجب أن يكون بعد تاريخ البداية' });
+      return;
+    }
+    try {
+      await createMutation.mutateAsync({ ...formData, startDate, endDate });
+      setShowCreate(false);
+      form.reset({
+        name: '',
+        startDate: toInputDate(new Date()),
+        endDate: toInputDate(new Date()),
+        granularity: 'monthly',
+      });
+    } catch {
+      // error surfaced by the mutation state / toast hook
+    }
   };
 
   // Close-dialog amounts — display only, from existing read hooks.
@@ -133,6 +164,15 @@ export default function FiscalPeriodsPage() {
         </button>
       }
     >
+      {/* Fiscal year derived from the configured start month */}
+      <p className="mb-4 text-xs text-muted-foreground">
+        السنة المالية الحالية: <span className="font-medium text-foreground">{fiscalYearLabel(fiscalRange)}</span>
+        {' '}({fiscalRange.start.toLocaleDateString('ar-EG')} - {fiscalRange.end.toLocaleDateString('ar-EG')}) —{' '}
+        <Link to="/accounting/settings" className="text-primary hover:underline">
+          تعديل بداية السنة من إعدادات المحاسبة
+        </Link>
+      </p>
+
       {/* Status filter chips */}
       <div className="mb-4 flex flex-wrap gap-2">
         {(Object.keys(STATUS_LABELS) as Array<FiscalPeriodStatus | 'all'>).map((s) => (
@@ -301,7 +341,17 @@ export default function FiscalPeriodsPage() {
             label="النوع"
             options={GRANULARITY_OPTIONS}
             value={form.watch('granularity')}
-            onChange={(e) => form.setValue('granularity', e.target.value as 'monthly' | 'quarterly' | 'yearly')}
+            onChange={(e) => {
+              const g = e.target.value as 'monthly' | 'quarterly' | 'yearly';
+              form.setValue('granularity', g);
+              // A yearly period starts on the configured fiscal year — the
+              // single source of truth for when the accounting year begins.
+              // Inputs carry yyyy-mm-dd strings, so convert before setting.
+              if (g === 'yearly') {
+                form.setValue('startDate', toInputDate(fiscalRange.start));
+                form.setValue('endDate', toInputDate(fiscalRange.end));
+              }
+            }}
             error={form.formState.errors.granularity?.message}
           />
         </FormDialog>

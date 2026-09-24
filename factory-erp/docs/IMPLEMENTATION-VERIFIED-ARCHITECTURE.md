@@ -161,8 +161,8 @@ Note: There is **no `reopenPeriod()` method**. Closed periods can only be reopen
 ### UI
 
 **No dedicated fiscal period management page or route exists.** Fiscal period configuration is limited to:
-- `AccountingSettingsPage`: `fiscalYearStartMonth` dropdown (which month the year starts)
-- `GeneralSettingsPage`: `fiscalYear` text input (label like "2026")
+- `AccountingSettingsPage`: `fiscalYearStartMonth` dropdown (which month the year starts) — the single source of truth for the fiscal year
+- `GeneralSettingsPage`: no fiscal-year field; the year is derived from `fiscalYearStartMonth` above
 
 ### Impact on Posting
 

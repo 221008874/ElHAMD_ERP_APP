@@ -183,6 +183,7 @@ export function GeneralLedgerTab({ canExport }: { canExport: boolean }) {
             filtered.map((r) => ({ accountCode: r.accountCode, accountName: r.accountName, entryNumber: r.entryNumber, entryDate: r.entryDate.toISOString().slice(0, 10), description: r.description, sourceModule: r.sourceModule, sourceDocumentType: r.sourceDocumentType, debit: r.debit, credit: r.credit, balance: r.balance })),
             [{ key: 'accountCode', label: 'رقم الحساب' }, { key: 'accountName', label: 'الحساب' }, { key: 'entryNumber', label: 'رقم القيد' }, { key: 'entryDate', label: 'التاريخ' }, { key: 'description', label: 'البيان' }, { key: 'sourceModule', label: 'المصدر' }, { key: 'sourceDocumentType', label: 'نوع المستند' }, { key: 'debit', label: 'مدين' }, { key: 'credit', label: 'دائن' }, { key: 'balance', label: 'الرصيد' }],
             'general-ledger',
+            { reportName: 'دفتر الأستاذ العام' },
           )} />
         </div>
       </div>
@@ -272,6 +273,7 @@ export function TrialBalanceTab({ canExport }: { canExport: boolean }) {
             data.rows.map((r) => ({ accountCode: r.accountCode, accountName: r.accountName, accountType: r.accountType, totalDebit: r.totalDebit, totalCredit: r.totalCredit, balance: r.balance, balanceSide: r.balanceSide })),
             [{ key: 'accountCode', label: 'رقم الحساب' }, { key: 'accountName', label: 'الحساب' }, { key: 'accountType', label: 'النوع' }, { key: 'totalDebit', label: 'ال.debit' }, { key: 'totalCredit', label: 'الدائن' }, { key: 'balance', label: 'الرصيد' }, { key: 'balanceSide', label: 'الجهة' }],
             'trial-balance',
+            { reportName: 'ميزان المراجعة' },
           )} />
         </div>
       </div>
@@ -343,6 +345,7 @@ export function IncomeStatementTab({ canExport }: { canExport: boolean }) {
             ],
             [{ key: 'section', label: 'القسم' }, { key: 'accountCode', label: 'رقم الحساب' }, { key: 'accountName', label: 'الحساب' }, { key: 'amount', label: 'المبلغ' }],
             'income-statement',
+            { reportName: 'قائمة الدخل' },
           )} />
         </div>
       </div>
@@ -392,6 +395,7 @@ export function BalanceSheetTab({ canExport }: { canExport: boolean }) {
             ],
             [{ key: 'section', label: 'القسم' }, { key: 'accountCode', label: 'رقم الحساب' }, { key: 'accountName', label: 'الحساب' }, { key: 'amount', label: 'المبلغ' }],
             'balance-sheet',
+            { reportName: 'الميزانية العمومية' },
           )} />
         </div>
       </div>
@@ -451,6 +455,7 @@ export function CashFlowTab({ canExport }: { canExport: boolean }) {
             ],
             [{ key: 'section', label: 'القسم' }, { key: 'accountCode', label: 'رقم الحساب' }, { key: 'accountName', label: 'الحساب' }, { key: 'amount', label: 'المبلغ' }],
             'cash-flow',
+            { reportName: 'قائمة التدفقات النقدية' },
           )} />
         </div>
       </div>
@@ -547,6 +552,7 @@ export function ArAgingTab({ canExport }: { canExport: boolean }) {
             data.map((r) => ({ counterpartyName: r.counterpartyName, current: r.current, days1_30: r.days1_30, days31_60: r.days31_60, days61_90: r.days61_90, days90_plus: r.days90_plus, total: r.total })),
             [{ key: 'counterpartyName', label: 'العميل' }, { key: 'current', label: 'Current' }, { key: 'days1_30', label: '1-30 يوم' }, { key: 'days31_60', label: '31-60 يوم' }, { key: 'days61_90', label: '61-90 يوم' }, { key: 'days90_plus', label: 'أكثر من 90' }, { key: 'total', label: 'الإجمالي' }],
             'ar-aging',
+            { reportName: 'أعمار الذمم المدينة' },
           )} />
         </div>
       </div>
@@ -650,6 +656,7 @@ export function ApAgingTab({ canExport }: { canExport: boolean }) {
             data.map((r) => ({ counterpartyName: r.counterpartyName, current: r.current, days1_30: r.days1_30, days31_60: r.days31_60, days61_90: r.days61_90, days90_plus: r.days90_plus, total: r.total })),
             [{ key: 'counterpartyName', label: 'المورد' }, { key: 'current', label: 'Current' }, { key: 'days1_30', label: '1-30 يوم' }, { key: 'days31_60', label: '31-60 يوم' }, { key: 'days61_90', label: '61-90 يوم' }, { key: 'days90_plus', label: 'أكثر من 90' }, { key: 'total', label: 'الإجمالي' }],
             'ap-aging',
+            { reportName: 'أعمار الذمم الدائنة' },
           )} />
         </div>
       </div>
@@ -738,6 +745,7 @@ export function InventoryValuationTab({ canExport }: { canExport: boolean }) {
           data.map((r) => ({ accountCode: r.accountCode, accountName: r.accountName, totalValue: r.totalValue })),
           [{ key: 'accountCode', label: 'رقم الحساب' }, { key: 'accountName', label: 'الحساب' }, { key: 'totalValue', label: 'القيمة' }],
           'inventory-valuation',
+          { reportName: 'تقييم المخزون' },
         )} />
       </div>
       <BasisNote text="القيود المرحّلة (posted) فقط على حسابات المخزون — تُستبعد المسودات والمعكوسة." />
@@ -798,6 +806,7 @@ export function VatSummaryTab({ canExport }: { canExport: boolean }) {
             ],
             [{ key: 'item', label: 'البند' }, { key: 'invoices', label: 'عدد الفواتير' }, { key: 'amount', label: 'المبلغ' }],
             'vat-summary',
+            { reportName: 'ملخص ضريبة القيمة المضافة' },
           )} />
         </div>
       </div>
@@ -861,6 +870,7 @@ export function DunningTab({ canExport }: { canExport: boolean }) {
             data.map((r) => ({ invoiceNumber: r.invoiceNumber, customerName: r.customerName, daysOverdue: r.daysOverdue, balance: r.balance, currency: r.currency, level: r.level })),
             [{ key: 'invoiceNumber', label: 'الفاتورة' }, { key: 'customerName', label: 'العميل' }, { key: 'daysOverdue', label: 'أيام التأخير' }, { key: 'balance', label: 'الرصيد' }, { key: 'currency', label: 'العملة' }, { key: 'level', label: 'المستوى' }],
             'dunning',
+            { reportName: 'تقرير المطالبة بالديون' },
           )} />
         </div>
       </div>
@@ -983,6 +993,7 @@ export function FxExposureTab({ canExport }: { canExport: boolean }) {
             data.map((r) => ({ kind: r.kind, invoiceNumber: r.invoiceNumber, counterpartyName: r.counterpartyName, currency: r.currency, foreignBalance: r.foreignBalance, bookedRate: r.bookedRate, currentRate: r.currentRate ?? '', bookedBase: r.bookedBase, currentBase: r.currentBase ?? '', unrealized: r.unrealized ?? '' })),
             [{ key: 'kind', label: 'النوع' }, { key: 'invoiceNumber', label: 'الفاتورة' }, { key: 'counterpartyName', label: 'الطرف' }, { key: 'currency', label: 'العملة' }, { key: 'foreignBalance', label: 'الرصيد الأجنبي' }, { key: 'bookedRate', label: 'السعر المحجوز' }, { key: 'currentRate', label: 'السعر الحالي' }, { key: 'bookedBase', label: 'الأساس المحجوز' }, { key: 'currentBase', label: 'الأساس الحالي' }, { key: 'unrealized', label: 'غير المحقق' }],
             'fx-exposure',
+            { reportName: 'تقرير التعرض للعملات' },
           )} />
         </div>
       </div>

@@ -8,6 +8,7 @@ import { useAuthStore } from '../../../stores/authStore';
 import { useMovementList, useCreateMovement } from '../hooks/useInventory';
 import { useProductList } from '../../../hooks/useProducts';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
+import { useDefaultWarehouseId } from '../../../hooks/useGeneralSettings';
 import { useReferenceData } from '../../../hooks/useReferenceData';
 import { productOption, warehouseOption } from '../../../lib/selectLabels';
 import { DataTable } from '../../../components/data-table/DataTable';
@@ -109,6 +110,7 @@ export default function StockMovementsPage() {
   const { productName, warehouseName } = useReferenceData();
   const { data: productsData } = useProductList({ pageSize: 500 });
   const { data: warehousesData } = useWarehouseList({ pageSize: 500 });
+  const defaultWarehouseId = useDefaultWarehouseId();
 
   useEffect(() => {
     if (listData?.lastCursor && !isLoading) {
@@ -131,6 +133,15 @@ export default function StockMovementsPage() {
   });
 
   const { toast } = useToast();
+
+  // Prefill the configured default warehouse (General Settings) on every open.
+  const openForm = useCallback(() => {
+    form.reset({
+      productId: '', warehouseId: defaultWarehouseId ?? '', movementType: 'in', quantity: 1,
+      referenceType: '', referenceId: '', notes: '',
+    });
+    setFormOpen(true);
+  }, [form, defaultWarehouseId]);
 
     const handleSave = useCallback(async () => {
     const values = form.getValues();
@@ -255,7 +266,7 @@ export default function StockMovementsPage() {
       title="حركات المخزون"
       description="تتبع سجل حركات المخزون"
       actions={canWrite ? (
-        <button onClick={() => setFormOpen(true)} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+        <button onClick={openForm} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
           تسجيل حركة
         </button>
       ) : undefined}

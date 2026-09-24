@@ -34,9 +34,12 @@ export const generalSettingsSchema = z.object({
   contactEmail: optionalString,
   contactPhone: optionalString,
   address: optionalString,
-  fiscalYear: optionalString,
   allowNegativeStock: z.boolean().optional(),
   expiryAlertDays: z.number({ message: 'الرجاء إدخال عدد أيام صحيح' }).min(0).max(365).optional(),
+  // Cycle-count frequency (days) per ABC class — consumed by the due-count engine.
+  cycleCountDaysA: z.number({ message: 'الرجاء إدخال عدد أيام صحيح' }).min(1, 'يوم واحد على الأقل').max(3650).optional(),
+  cycleCountDaysB: z.number({ message: 'الرجاء إدخال عدد أيام صحيح' }).min(1, 'يوم واحد على الأقل').max(3650).optional(),
+  cycleCountDaysC: z.number({ message: 'الرجاء إدخال عدد أيام صحيح' }).min(1, 'يوم واحد على الأقل').max(3650).optional(),
 });
 
 export type GeneralSettingsFormData = z.infer<typeof generalSettingsSchema>;

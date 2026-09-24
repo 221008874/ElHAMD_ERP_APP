@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useAuthStore } from '../../../stores/authStore';
 import { GeneralLedgerTab, TrialBalanceTab, IncomeStatementTab, BalanceSheetTab, CashFlowTab, ArAgingTab, ApAgingTab, InventoryValuationTab, VatSummaryTab, DunningTab, FxExposureTab } from '../../reports/components/AccountingReportComponents';
 import { ACCOUNTING_SUB_TABS } from '../../reports/components/accountingReportConstants';
+import { CompanyIdentityHeader } from '../../../components/layout/CompanyIdentityHeader';
 import type { AccountingSubTab } from '../../reports/components/accountingReportConstants';
 
 const TAB_COMPONENTS: Record<AccountingSubTab, React.FC<{ canExport: boolean }>> = {
@@ -27,6 +28,8 @@ export default function AccountingReportsPage() {
 
   return (
     <div className="space-y-6">
+      {/* Company letterhead from General Settings — prints with the report. */}
+      <CompanyIdentityHeader bordered={false} />
       <div>
         <h1 className="text-2xl font-bold tracking-tight">التقارير المحاسبية</h1>
         <p className="text-muted-foreground">عرض التقارير المالية والمحاسبية.</p>

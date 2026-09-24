@@ -8,6 +8,7 @@ import { useAuthStore } from '../../../stores/authStore';
 import { useMovementList, useCreateAdjustment, useStockLevel } from '../hooks/useInventory';
 import { useProductList } from '../../../hooks/useProducts';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
+import { useDefaultWarehouseId } from '../../../hooks/useGeneralSettings';
 import { useUserList } from '../../../hooks/useUsers';
 import { DataTable } from '../../../components/data-table/DataTable';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
@@ -65,6 +66,7 @@ export default function StockAdjustmentsPage() {
   const { data: productsData } = useProductList({ pageSize: 500 });
   const { data: warehousesData } = useWarehouseList({ pageSize: 500 });
   const { data: userList } = useUserList({ pageSize: 500 });
+  const defaultWarehouseId = useDefaultWarehouseId();
 
   useEffect(() => {
     if (listData?.lastCursor && !isLoading) {
@@ -94,6 +96,12 @@ export default function StockAdjustmentsPage() {
   });
 
   const { toast } = useToast();
+
+  // Prefill the configured default warehouse (General Settings) on every open.
+  const openForm = useCallback(() => {
+    form.reset({ productId: '', warehouseId: defaultWarehouseId ?? '', newQuantity: 0, reason: 'COUNT_CORRECTION', notes: '' });
+    setFormOpen(true);
+  }, [form, defaultWarehouseId]);
 
     const handleSave = useCallback(async () => {
     const valid = await form.trigger();
@@ -268,7 +276,7 @@ export default function StockAdjustmentsPage() {
       title="تعديلات المخزون"
       description="تصحيح كميات المخزون"
       actions={canWrite ? (
-        <button onClick={() => setFormOpen(true)} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+        <button onClick={openForm} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
           تعديل جديد
         </button>
       ) : undefined}

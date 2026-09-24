@@ -406,6 +406,7 @@ export default function DeliveriesPage() {
                   { key: 'deliveredBy', label: 'تم التوصيل بواسطة' },
                 ],
                 'deliveries',
+                { reportName: 'تقرير التوصيلات' },
               )
             }
             className="rounded-md border bg-card px-3 py-1.5 text-sm font-medium hover:bg-accent"

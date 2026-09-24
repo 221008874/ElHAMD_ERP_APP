@@ -25,6 +25,7 @@ import type { GoodsReceiptFormData } from '../../../schemas/goodsReceiptSchema';
 import { purchaseOrderOption, warehouseOption, productOption, supplierOption } from '../../../lib/selectLabels';
 import { usePostingGate } from '../../../hooks/usePostingGate';
 import { PostingGateAlert } from '../../../components/forms/PostingGateAlert';
+import { OperationDocument, type OperationDocInput } from '../../operations/components/OperationDocuments';
 
 const columnHelper = createColumnHelper<GoodsReceipt>();
 
@@ -160,6 +161,8 @@ export default function GoodsReceiptsPage() {
   const [postId, setPostId] = useState<string | null>(null);
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
+  // Stakeholder-facing verification document for the selected receipt.
+  const [printDoc, setPrintDoc] = useState<OperationDocInput | null>(null);
   const [returnTarget, setReturnTarget] = useState<GoodsReceipt | null>(null);
   const [returnQuantities, setReturnQuantities] = useState<Record<string, number>>({});
   const [returnReason, setReturnReason] = useState('');
@@ -575,6 +578,7 @@ export default function GoodsReceiptsPage() {
         return (
           <div className="flex gap-2">
             <button onClick={() => setDetailsId(row.id)} className="text-xs text-gray-600 hover:underline">عرض</button>
+            <button onClick={() => setPrintDoc({ kind: 'goods-receipt', gr: row, poNumber: poNumberMap.get(row.purchaseOrderId) })} className="text-xs text-gray-600 hover:underline">مستند</button>
             {row.status === 'draft' && canWrite && (
               <button onClick={() => setPostId(row.id)} className="text-xs text-green-700 dark:text-green-400 hover:underline">ترحيل</button>
             )}
@@ -757,6 +761,8 @@ export default function GoodsReceiptsPage() {
       onPageChange={setPage}
       extra={
         <>
+          {/* Stakeholder-facing verification document for the selected receipt. */}
+          <OperationDocument open={!!printDoc} onClose={() => setPrintDoc(null)} doc={printDoc} />
           <DetailsDrawer
             open={!!detailsId}
             onOpenChange={() => setDetailsId(null)}

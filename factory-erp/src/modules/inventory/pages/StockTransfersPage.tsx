@@ -5,12 +5,14 @@ import { useAuthStore } from '../../../stores/authStore';
 import { useTransferList, useTransferById, useCreateTransfer, useApproveTransfer, useCompleteTransfer, useCancelTransfer } from '../hooks/useInventory';
 import { useProductList } from '../../../hooks/useProducts';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
+import { useDefaultWarehouseId } from '../../../hooks/useGeneralSettings';
 import { useUserList } from '../../../hooks/useUsers';
 import { useCreateQueryParam } from '../../../hooks/useCreateQueryParam';
 import { DataTable } from '../../../components/data-table/DataTable';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { ActionsMenu } from '../../../components/data-table/ActionsMenu';
+import { OperationDocument, type OperationDocInput } from '../../operations/components/OperationDocuments';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
@@ -53,6 +55,8 @@ export default function StockTransfersPage() {
   const [actionId, setActionId] = useState<string | null>(null);
   const [actionType, setActionType] = useState<'approve' | 'complete' | 'cancel' | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
+  // Stakeholder-facing verification document for the selected transfer.
+  const [printDoc, setPrintDoc] = useState<OperationDocInput | null>(null);
 
   const pageSize = 20;
   const { user, hasPermission } = useAuthStore();
@@ -176,14 +180,16 @@ export default function StockTransfersPage() {
   const [formQuantity, setFormQuantity] = useState(1);
   const [formNotes, setFormNotes] = useState('');
 
+  const defaultWarehouseId = useDefaultWarehouseId();
+
   const openCreate = useCallback(() => {
     setFormProductId('');
-    setFormSourceWarehouse('');
+    setFormSourceWarehouse(defaultWarehouseId ?? '');
     setFormDestWarehouse('');
     setFormQuantity(1);
     setFormNotes('');
     setFormOpen(true);
-  }, [setFormOpen]);
+  }, [setFormOpen, defaultWarehouseId]);
 
   const handleCreate = useCallback(async () => {
     const product = productsData?.data?.find((p) => p.id === formProductId);
@@ -312,6 +318,8 @@ export default function StockTransfersPage() {
         const transfer = row.original;
         const items: Array<{ label: string; onClick: () => void; variant?: 'default' | 'destructive'; disabled?: boolean }> = [
           { label: 'عرض', onClick: () => setDetailsId(transfer.id) },
+          // Stakeholder document: printable, verification-stamped transfer slip.
+          { label: 'مستند', onClick: () => setPrintDoc({ kind: 'stock-transfer', transfer }) },
         ];
         if (transfer.status === 'draft' && canWrite) {
           items.push({ label: 'موافقة', onClick: () => triggerAction(transfer.id, 'approve') });
@@ -402,6 +410,8 @@ export default function StockTransfersPage() {
         title={detailsTransfer ? `تحويل ${identityOf(detailsTransfer)}` : 'تفاصيل التحويل'}
         fields={detailsFields}
       />
+
+      <OperationDocument open={!!printDoc} onClose={() => setPrintDoc(null)} doc={printDoc} />
     </EntityPageLayout>
   );
 }

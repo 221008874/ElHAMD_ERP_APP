@@ -20,6 +20,12 @@ vi.mock('../../../components/feedback/toast/Toast', () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
 
+vi.mock('../../../hooks/useGeneralSettings', () => ({
+  useDefaultWarehouseId: () => undefined,
+  useExpiryAlertDays: () => 30,
+  DEFAULT_EXPIRY_ALERT_DAYS: 30,
+}));
+
 const snapshotMovement = {
   id: 'mv-new',
   productId: 'p-1',

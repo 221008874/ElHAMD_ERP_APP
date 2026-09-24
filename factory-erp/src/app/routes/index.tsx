@@ -69,7 +69,6 @@ const CustomerInvoicesPage = lazy(() => import('../../modules/accounting/pages/C
 const CreditNotesPage = lazy(() => import('../../modules/accounting/pages/CreditNotesPage'));
 const FinancialMastersPage = lazy(() => import('../../modules/accounting/pages/FinancialMastersPage'));
 const AccountingReportsPage = lazy(() => import('../../modules/accounting/pages/AccountingReportsPage'));
-const BankReconciliationPage = lazy(() => import('../../modules/accounting/pages/BankReconciliationPage'));
 const DepreciationSchedulePage = lazy(() => import('../../modules/assets/pages/DepreciationSchedulePage'));
 const DocumentsPage = lazy(() => import('../../modules/documents/pages/DocumentsPage'));
 const UsersPage = lazy(() => import('../../modules/admin/pages/UsersPage'));
@@ -272,7 +271,6 @@ export const router = createBrowserRouter([
           { path: 'journal-entries', element: <JournalEntriesPage /> },
           { path: 'journal-entries/:id', element: <JournalEntryDetailPage /> },
           { path: 'reports', element: <AccountingReportsPage /> },
-          { path: 'bank-reconciliation', element: <ProtectedRouteConfig requiredPermissions={[Permissions.ACCOUNTING_WRITE]}><BankReconciliationPage /></ProtectedRouteConfig> },
         ],
       },
       { path: 'user-manual', element: <UserManualPage /> },

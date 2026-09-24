@@ -8,6 +8,7 @@ import { useProductList } from '../../../hooks/useProducts';
 import { useStockLevelList } from '../../inventory/hooks/useInventory';
 import { usePriceLists } from '../hooks/usePriceLists';
 import { useReferenceData, useWarehousesMap } from '../../../hooks/useReferenceData';
+import { useDefaultWarehouseId } from '../../../hooks/useGeneralSettings';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { DataTable } from '../../../components/data-table/DataTable';
@@ -76,6 +77,7 @@ export default function QuotationsPage() {
   const { data: productsData } = useProductList({ pageSize: 500 });
   const { customerName } = useReferenceData();
   const warehousesMap = useWarehousesMap();
+  const defaultWarehouseId = useDefaultWarehouseId();
   const [convertWarehouseId, setConvertWarehouseId] = useState('');
   const [convertCostCenterId, setConvertCostCenterId] = useState('');
   const { data: costCenterList } = useCostCenterList({ pageSize: 200 });
@@ -410,7 +412,8 @@ export default function QuotationsPage() {
               onClick={() => {
                 setConvertTarget(q);
                 setConvertError(null);
-                setConvertWarehouseId('');
+                // Prefill the configured default warehouse (General Settings).
+                setConvertWarehouseId(defaultWarehouseId ?? '');
                 setConvertCostCenterId('');
               }}
               className="text-xs text-blue-600 hover:underline"

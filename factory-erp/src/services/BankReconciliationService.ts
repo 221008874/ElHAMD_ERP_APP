@@ -113,15 +113,6 @@ class BankReconciliationService {
     return this.statements.getById(id);
   }
 
-  /** All imported statements, newest first (bank reconciliation page list). */
-  async listStatements(): Promise<BankStatement[]> {
-    return this.statements.query({
-      constraints: [],
-      orderByField: 'statementDate',
-      orderDirection: 'desc',
-    });
-  }
-
   async getTransactions(statementId: string): Promise<BankTransaction[]> {
     return this.transactions.query({
       constraints: [where('statementId', '==', statementId)],

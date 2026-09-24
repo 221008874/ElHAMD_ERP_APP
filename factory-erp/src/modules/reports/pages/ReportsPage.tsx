@@ -10,6 +10,7 @@ import { exportToCsv } from '../../../lib/exportCsv';
 import { useAuthStore } from '../../../stores/authStore';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { CompanyIdentityHeader } from '../../../components/layout/CompanyIdentityHeader';
 import { AccountingReportsTab, ExportCsvButton } from '../components/AccountingReportComponents';
 
 type ReportTab = 'overview' | 'stock' | 'production' | 'quality' | 'procurement' | 'accounting';
@@ -31,6 +32,8 @@ export default function ReportsPage() {
 
   return (
     <div className="space-y-6">
+      {/* Company letterhead from General Settings — prints with the report. */}
+      <CompanyIdentityHeader bordered={false} />
       <div>
         <h1 className="text-2xl font-bold tracking-tight">التقارير</h1>
         <p className="text-muted-foreground">عرض تقارير النظام وتحليلاته.</p>
@@ -198,6 +201,7 @@ function StockTab({ canExport }: { canExport: boolean }) {
                 { key: 'expiryDate', label: 'الانتهاء' },
               ],
               'stock-levels-report',
+              { reportName: 'تقرير مستويات المخزون' },
             )
           }
         />
@@ -286,6 +290,7 @@ function ProductionTab({ canExport }: { canExport: boolean }) {
                 { key: 'createdBy', label: 'أنشئ بواسطة' },
               ],
               'production-orders-report',
+              { reportName: 'تقرير أوامر الإنتاج' },
             )
           }
         />
@@ -374,6 +379,7 @@ function QualityTab({ canExport }: { canExport: boolean }) {
                   { key: 'performedDate', label: 'المكتمل' },
                 ],
                 'quality-inspections-report',
+                { reportName: 'تقرير الفحوصات' },
               )
             }
           />
@@ -434,6 +440,7 @@ function QualityTab({ canExport }: { canExport: boolean }) {
                   { key: 'disposition', label: 'الإجراء' },
                 ],
                 'quality-ncrs-report',
+                { reportName: 'تقرير حالات عدم المطابقة' },
               )
             }
           />
@@ -502,6 +509,7 @@ function ProcurementTab({ canExport }: { canExport: boolean }) {
                 { key: 'createdBy', label: 'أنشئ بواسطة' },
               ],
               'purchase-orders-report',
+              { reportName: 'تقرير أوامر الشراء' },
             )
           }
         />

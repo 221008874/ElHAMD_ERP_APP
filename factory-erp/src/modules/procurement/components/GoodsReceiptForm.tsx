@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, useEffect } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { TextField, SelectField, TextAreaField } from '../../../components/forms';
@@ -10,6 +10,7 @@ import type { Product } from '../../../types/firebase/products';
 import { useCostCenterList } from '../../../hooks/useCostCenters';
 import { costCenterOption } from '../../../lib/selectLabels';
 import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
+import { useDefaultWarehouseId } from '../../../hooks/useGeneralSettings';
 
 /** Display-only PO context for the receipt form (no payload effect). */
 export interface PoLineHint {
@@ -40,17 +41,26 @@ interface GoodsReceiptFormProps {
 }
 
 export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrderOptions, warehouseOptions, productOptions, products, inheritedCostCenterFrom, poHints }: GoodsReceiptFormProps) {
-  const { register, handleSubmit, control, watch, setValue, formState: { errors } } = useForm<GoodsReceiptFormData>({
+  const defaultWarehouseId = useDefaultWarehouseId();
+  const { register, handleSubmit, control, watch, setValue, getValues, formState: { errors } } = useForm<GoodsReceiptFormData>({
     resolver: zodResolver(goodsReceiptFormSchema),
     defaultValues: {
       purchaseOrderId: '',
-      warehouseId: '',
+      // System default warehouse (General Settings); explicit props still win.
+      warehouseId: defaultWarehouseId ?? '',
       costCenterId: '',
       notes: '',
       items: [],
       ...defaultValues,
     },
   });
+
+  // Settings may resolve after mount — prefill once known, never overriding a choice.
+  useEffect(() => {
+    if (defaultWarehouseId && !getValues('warehouseId')) {
+      setValue('warehouseId', defaultWarehouseId);
+    }
+  }, [defaultWarehouseId, getValues, setValue]);
 
   const { data: costCenters } = useCostCenterList({ pageSize: 200 });
   const costCenterOptions = (costCenters?.data ?? []).filter(c => c.isActive).map((c) => costCenterOption(c));

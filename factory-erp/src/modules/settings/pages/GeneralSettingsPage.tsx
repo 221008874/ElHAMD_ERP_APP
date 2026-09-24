@@ -53,9 +53,11 @@ export default function GeneralSettingsPage() {
       contactEmail: settings?.contactEmail ?? '',
       contactPhone: settings?.contactPhone ?? '',
       address: settings?.address ?? '',
-      fiscalYear: settings?.fiscalYear ?? new Date().getFullYear().toString(),
       allowNegativeStock: settings?.allowNegativeStock ?? false,
       expiryAlertDays: settings?.expiryAlertDays ?? 30,
+      cycleCountDaysA: settings?.cycleCountDays?.A ?? 30,
+      cycleCountDaysB: settings?.cycleCountDays?.B ?? 90,
+      cycleCountDaysC: settings?.cycleCountDays?.C ?? 180,
     }),
     [settings],
   );
@@ -88,9 +90,13 @@ export default function GeneralSettingsPage() {
         contactEmail: data.contactEmail || undefined,
         contactPhone: data.contactPhone || undefined,
         address: data.address || undefined,
-        fiscalYear: data.fiscalYear || undefined,
         allowNegativeStock: data.allowNegativeStock,
         expiryAlertDays: data.expiryAlertDays ?? undefined,
+        cycleCountDays: {
+          A: data.cycleCountDaysA ?? 30,
+          B: data.cycleCountDaysB ?? 90,
+          C: data.cycleCountDaysC ?? 180,
+        },
       });
     } catch {
       // error handled by mutation state
@@ -152,9 +158,6 @@ export default function GeneralSettingsPage() {
               <Field id="taxId" label="السجل التجاري / الرقم الضريبي" error={errors.taxId?.message}>
                 <input id="taxId" className={inputCls} {...register('taxId')} />
               </Field>
-              <Field id="fiscalYear" label="السنة المالية" error={errors.fiscalYear?.message}>
-                <input id="fiscalYear" className={inputCls} {...register('fiscalYear')} />
-              </Field>
               <Field id="contactEmail" label="البريد الإلكتروني" error={errors.contactEmail?.message}>
                 <input id="contactEmail" type="email" className={inputCls} {...register('contactEmail')} />
               </Field>
@@ -166,6 +169,9 @@ export default function GeneralSettingsPage() {
                   <input id="address" className={inputCls} {...register('address')} />
                 </Field>
               </div>
+              <p className="text-xs text-muted-foreground sm:col-span-2">
+                تُضبط بداية السنة المالية من إعدادات المحاسبة — لا يوجد حقل سنة مالية مستقل هنا.
+              </p>
             </div>
           </div>
         </div>
@@ -230,6 +236,59 @@ export default function GeneralSettingsPage() {
               <p className="text-xs text-amber-600 dark:text-amber-400 sm:col-span-2">
                 تحذير: تفعيل هذا الخيار يبيح البيع بالزيادة وظهور أرصدة سالبة في المخزون — راجع الحركات قبل التفعيل.
               </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-lg border bg-card">
+          <div className="p-6">
+            <h2 className="text-lg font-semibold">الجرد الدوري (تصنيف ABC)</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              عدد الأيام بين كل جرد فعلي حسب تصنيف الصنف — يُستخدم في جدول الجرد المستحق
+            </p>
+            <div className="mt-6 grid gap-4 sm:grid-cols-3">
+              <Field
+                id="cycleCountDaysA"
+                label="الفئة A (أيام)"
+                error={errors.cycleCountDaysA?.message}
+              >
+                <input
+                  id="cycleCountDaysA"
+                  type="number"
+                  min={1}
+                  max={3650}
+                  className={inputCls}
+                  {...register('cycleCountDaysA', registerNumber)}
+                />
+              </Field>
+              <Field
+                id="cycleCountDaysB"
+                label="الفئة B (أيام)"
+                error={errors.cycleCountDaysB?.message}
+              >
+                <input
+                  id="cycleCountDaysB"
+                  type="number"
+                  min={1}
+                  max={3650}
+                  className={inputCls}
+                  {...register('cycleCountDaysB', registerNumber)}
+                />
+              </Field>
+              <Field
+                id="cycleCountDaysC"
+                label="الفئة C (أيام)"
+                error={errors.cycleCountDaysC?.message}
+              >
+                <input
+                  id="cycleCountDaysC"
+                  type="number"
+                  min={1}
+                  max={3650}
+                  className={inputCls}
+                  {...register('cycleCountDaysC', registerNumber)}
+                />
+              </Field>
             </div>
           </div>
         </div>

@@ -22,8 +22,6 @@ export interface GeneralSettings extends Timestamps {
   contactPhone?: string;
   /** Company address */
   address?: string;
-  /** Active fiscal year, e.g. "2026" */
-  fiscalYear?: string;
   /** Whether the system allows negative stock */
   allowNegativeStock?: boolean;
   /** Cycle-count frequency in days per ABC class (defaults A:30, B:90, C:180). */
@@ -43,7 +41,6 @@ export interface GeneralSettingsUpdate {
   contactEmail?: string;
   contactPhone?: string;
   address?: string;
-  fiscalYear?: string;
   allowNegativeStock?: boolean;
   cycleCountDays?: { A?: number; B?: number; C?: number };
   expiryAlertDays?: number;

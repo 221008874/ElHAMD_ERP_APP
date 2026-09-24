@@ -75,6 +75,17 @@ vi.mock('../../../hooks/useProducts', () => ({
 
 vi.mock('../../../hooks/useReferenceData', () => ({
   useWarehousesMap: () => new Map(),
+  // OperationDocument resolves party names through the shared reference data.
+  useReferenceData: () => ({
+    customersMap: new Map(),
+    suppliersMap: new Map(),
+    warehousesMap: new Map(),
+    productsMap: new Map(),
+    customerName: (id: string) => id,
+    supplierName: (id: string) => id,
+    warehouseName: (id: string) => id,
+    productName: (id: string) => id,
+  }),
 }));
 
 vi.mock('../../../hooks/useCostCenters', () => ({
