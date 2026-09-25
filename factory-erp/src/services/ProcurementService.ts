@@ -1039,6 +1039,7 @@ export class ProcurementService {
         ctx.set(jeRef, {
           entryNumber,
           entryDate: Timestamp.fromDate(entryDate),
+          periodId: period.id,
           status: 'posted' as JournalEntryStatus,
           sourceModule: 'procurement',
           sourceDocumentId: id,
@@ -1464,6 +1465,7 @@ export class ProcurementService {
         ctx.set(jeRef, {
           entryNumber,
           entryDate: Timestamp.fromDate(entryDate),
+          periodId: period.id,
           status: 'posted' as JournalEntryStatus,
           sourceModule: 'procurement',
           sourceDocumentId: id,

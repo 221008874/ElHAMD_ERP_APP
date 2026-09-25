@@ -1036,6 +1036,9 @@ export class InventoryService {
         throw new Error(`Invalid counted quantity for ${pid}: must be a non-negative number`);
       }
     }
+    if (take.lines.some((line) => !countByProduct.has(line.productId))) {
+      throw new Error('All stocktake lines must be counted before status can become counted');
+    }
 
     await runBusinessTransaction({
       operation: async (ctx) => {
@@ -1044,11 +1047,15 @@ export class InventoryService {
         const data = snap.data() as Stocktake | undefined;
         if (!data) throw new Error('Stocktake not found');
         if (data.status !== 'frozen') throw new Error('Counts can only be recorded on a frozen stocktake');
+        if (data.lines.some((line) => !countByProduct.has(line.productId))) {
+          throw new Error('All stocktake lines must be counted before status can become counted');
+        }
         const lines = data.lines.map((line) => {
           const countedQty = countByProduct.get(line.productId);
-          return countedQty === undefined
-            ? line
-            : { ...line, countedQty, variance: countedQty - line.frozenQty };
+          if (countedQty === undefined) {
+            throw new Error('All stocktake lines must be counted before status can become counted');
+          }
+          return { ...line, countedQty, variance: countedQty - line.frozenQty };
         });
         ctx.update(ref, { lines, status: 'counted', countedAt: serverTimestamp(), updatedAt: serverTimestamp() });
       },
@@ -1066,17 +1073,22 @@ export class InventoryService {
     const take = await this.stocktakes.getById(id);
     if (!take) throw new Error('Stocktake not found');
     if (take.status !== 'counted') throw new Error('Only counted stocktakes can be approved');
+    if (take.lines.some((line) => line.countedQty === undefined)) {
+      throw new Error('All stocktake lines must have counted quantities before approval');
+    }
     const authCtx = await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
 
     if (take.createdBy && take.createdBy === authCtx.userId) {
       throw new Error('Cannot approve your own stocktake');
     }
 
-    const preFetched = await Promise.all(
-      take.lines.map(async (line) => {
-        const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(line.productId, take.warehouseId);
-        return { ...line, stockLevelId };
-      }),
+    const stockLevelIds = new Map(
+      await Promise.all(
+        take.lines.map(async (line) => {
+          const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(line.productId, take.warehouseId);
+          return [line.productId, stockLevelId] as const;
+        }),
+      ),
     );
 
     await runBusinessTransaction({
@@ -1086,27 +1098,29 @@ export class InventoryService {
         const data = snap.data() as Stocktake | undefined;
         if (!data) throw new Error('Stocktake not found');
         if (data.status !== 'counted') throw new Error('Only counted stocktakes can be approved');
+        if (data.lines.some((line) => line.countedQty === undefined)) {
+          throw new Error('All stocktake lines must have counted quantities before approval');
+        }
 
         const reads = await Promise.all(
-          preFetched.map(async (line) => ({
-            line,
-            levelSnap: await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LEVELS, line.stockLevelId)),
-          })),
+          data.lines.map(async (line) => {
+            const stockLevelId = stockLevelIds.get(line.productId);
+            if (!stockLevelId) throw new Error('Stocktake scope changed after counting');
+            const level = (await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId))).data() as StockLevel | undefined;
+            return { line, stockLevelId, level };
+          }),
         );
 
-        for (const { line, levelSnap } of reads) {
-          const variance = line.variance ?? (line.countedQty !== undefined ? line.countedQty - line.frozenQty : 0);
-          const countedQty = line.countedQty ?? line.frozenQty + variance;
-          const level = levelSnap.data() as StockLevel | undefined;
-          // Every counted line refreshes its blind-count timestamp, even
-          // when the variance is zero (it was still physically verified).
-          if (!variance) {
-            if (level) {
-              ctx.update(ctx.docRef(COLLECTIONS.STOCK_LEVELS, line.stockLevelId), {
-                lastCountedAt: Timestamp.now(),
-              });
-            }
-            continue;
+        const adjustments = reads.map(({ line, stockLevelId, level }) => {
+          const countedQty = line.countedQty;
+          if (countedQty === undefined) {
+            throw new Error('All stocktake lines must have counted quantities before approval');
+          }
+          const currentQty = InventoryTransactionService.num(level?.quantity);
+          if (currentQty !== line.frozenQty) {
+            throw new Error(
+              `Cannot approve stocktake: stock changed after freeze for ${line.productName ?? line.productId}: frozen ${line.frozenQty}, current ${currentQty}`,
+            );
           }
           const reservedNow = InventoryTransactionService.num(level?.reservedQuantity);
           const heldNow = InventoryTransactionService.num(level?.quarantinedQuantity) + InventoryTransactionService.num(level?.blockedQuantity);
@@ -1115,7 +1129,19 @@ export class InventoryService {
               `Cannot approve count for ${line.productName ?? line.productId}: counted ${countedQty} is below committed ${reservedNow + heldNow}`,
             );
           }
-          const levelRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, line.stockLevelId);
+          return { line, stockLevelId, level, countedQty, currentQty, variance: countedQty - currentQty, reservedNow, heldNow };
+        });
+
+        for (const { line, stockLevelId, level, countedQty, currentQty, variance, reservedNow, heldNow } of adjustments) {
+          if (!variance) {
+            if (level) {
+              ctx.update(ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId), {
+                lastCountedAt: Timestamp.now(),
+              });
+            }
+            continue;
+          }
+          const levelRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId);
           if (!level) {
             ctx.set(levelRef, {
               productId: line.productId,
@@ -1144,8 +1170,8 @@ export class InventoryService {
             quantity: variance,
             referenceType: 'stocktake',
             referenceId: id,
-            notes: `Stocktake ${data.takeNumber}: counted ${countedQty} vs frozen ${line.frozenQty}`,
-            oldQuantity: level ? (level.quantity as number) : line.frozenQty,
+            notes: `Stocktake ${data.takeNumber}: counted ${countedQty} vs current ${currentQty}`,
+            oldQuantity: currentQty,
             newQuantity: countedQty,
           });
         }

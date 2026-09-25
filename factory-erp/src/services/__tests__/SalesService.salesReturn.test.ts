@@ -246,6 +246,7 @@ describe('sales returns', () => {
     const jes = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {});
     const retJe = jes.find((j) => (j as any).sourceDocumentType === 'sales_return');
     expect(retJe).toBeDefined();
+    expect((retJe as any).periodId).toBe('fp-1');
     const lines = (retJe as any).lines;
     expect(lines.find((l: any) => l.accountId === 'acc-rev').debit).toBe(400);
     expect(lines.find((l: any) => l.accountId === 'acc-ar').credit).toBe(400);

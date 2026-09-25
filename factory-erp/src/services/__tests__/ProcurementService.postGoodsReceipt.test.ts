@@ -403,6 +403,7 @@ describe('ProcurementService.postGoodsReceipt', () => {
     expect(grJe).toBeDefined();
     expect((grJe as any).sourceDocumentId).toBe(gr.id);
     expect((grJe as any).entryNumber).toBe('JE-000001');
+    expect((grJe as any).periodId).toBe('fp-1');
     expect((grJe as any).status).toBe('posted');
     expect((grJe as any).totalDebit).toBe(50);
     expect((grJe as any).totalCredit).toBe(50);

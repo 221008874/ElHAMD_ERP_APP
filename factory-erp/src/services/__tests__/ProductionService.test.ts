@@ -1,6 +1,7 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { COLLECTIONS } from '../../constants/collections';
 import { AccountingPostingError } from '../../types/errors';
+import { Permissions } from '../../constants/permissions';
 
 const mockStore = vi.hoisted(() => ({
   data: {} as Record<string, Record<string, Record<string, unknown>>>,
@@ -20,6 +21,7 @@ const mockAuthCtx = vi.hoisted(() => ({
 vi.mock('../AuthorizationService', () => ({
   AuthorizationService: {
     requirePermission: vi.fn().mockResolvedValue(mockAuthCtx),
+    requireAllPermissions: vi.fn().mockResolvedValue(mockAuthCtx),
     resolveAuthContext: vi.fn().mockResolvedValue(mockAuthCtx),
   },
 }));
@@ -152,23 +154,28 @@ vi.mock('firebase/firestore', () => {
       fromDate: vi.fn((date: Date) => ({ toDate: () => date, valueOf: () => date.getTime() })),
     },
     runTransaction: vi.fn(async (_db: unknown, callback: (txn: { get: Function; set: Function; update: Function; delete: Function }) => Promise<unknown>) => {
+      let hasWritten = false;
       const txn = {
         get: async (ref: { col: string; id: string }) => {
+          if (hasWritten) throw new Error(`transaction read-after-write: ${ref.col}/${ref.id}`);
           const colData = mockStore.data[ref.col];
           const docData = colData?.[ref.id];
           if (!docData) return { id: ref.id, exists: () => false, data: () => undefined };
           return { id: ref.id, exists: () => true, data: () => ({ ...docData }) };
         },
         set: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          hasWritten = true;
           if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {};
           mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
         },
         update: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          hasWritten = true;
           if (mockStore.data[ref.col]?.[ref.id]) {
             mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp };
           }
         },
         delete: (ref: { col: string; id: string }) => {
+          hasWritten = true;
           delete mockStore.data[ref.col]?.[ref.id];
         },
       };
@@ -489,6 +496,13 @@ describe('ProductionService', () => {
       seedStockLevel('prod-raw-1', 'wh-1', 50, { productName: 'Raw Material A', productCode: 'RMA-001' });
 
       await service.completeProduction(order.id, 5, 'wh-1');
+
+      expect(AuthorizationService.requireAllPermissions).toHaveBeenCalledWith([
+        Permissions.PRODUCTION_WRITE,
+        Permissions.INVENTORY_WRITE,
+        Permissions.ACCOUNTING_WRITE,
+        Permissions.ACCOUNTING_POST,
+      ]);
 
       const updatedOrder = await service.productionOrders.getById(order.id);
       expect(updatedOrder!.status).toBe('completed');

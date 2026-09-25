@@ -208,9 +208,57 @@ describe('stocktake workflow', () => {
   it('rejects approve by the creator (self-approval)', async () => {
     const take = await service.createStocktake({ warehouseId: 'wh-1' });
     await service.freezeStocktake(take.id);
-    await service.recordStocktakeCounts(take.id, [{ productId: 'prod-1', countedQty: 9 }]);
+    await service.recordStocktakeCounts(take.id, [
+      { productId: 'prod-1', countedQty: 9 },
+      { productId: 'prod-2', countedQty: 5 },
+    ]);
     await expect(service.approveStocktake(take.id)).rejects.toThrow(/own stocktake/);
     expect((await service.stocktakes.getById(take.id))!.status).toBe('counted');
+  });
+
+  it('rejects partial counts without changing frozen status', async () => {
+    const take = await service.createStocktake({ warehouseId: 'wh-1' });
+    await service.freezeStocktake(take.id);
+
+    await expect(
+      service.recordStocktakeCounts(take.id, [{ productId: 'prod-1', countedQty: 8 }]),
+    ).rejects.toThrow(/all stocktake lines must be counted/i);
+
+    const frozen = await service.stocktakes.getById(take.id);
+    expect(frozen!.status).toBe('frozen');
+    expect(frozen!.lines.every((line) => line.countedQty === undefined)).toBe(true);
+  });
+
+  it('rejects approval when any line lacks a counted quantity', async () => {
+    const take = await service.createStocktake({ warehouseId: 'wh-1' });
+    await service.freezeStocktake(take.id);
+    const stored = mockStore.data[COLLECTIONS.STOCKTAKES]![take.id] as Record<string, unknown>;
+    stored.status = 'counted';
+    stored.lines = [
+      { productId: 'prod-1', productName: 'Widget', productCode: 'PC-1', frozenQty: 10, countedQty: 8 },
+      { productId: 'prod-2', productName: 'Gadget', productCode: 'PC-2', frozenQty: 5 },
+    ];
+
+    await expect(service.approveStocktake(take.id)).rejects.toThrow(/all stocktake lines must have counted quantities/i);
+
+    expect((await service.stocktakes.getById(take.id))!.status).toBe('counted');
+  });
+
+  it('rejects approval when scoped stock changed after freeze', async () => {
+    const take = await service.createStocktake({ warehouseId: 'wh-1', productIds: ['prod-1'] });
+    await service.freezeStocktake(take.id);
+    await service.recordStocktakeCounts(take.id, [{ productId: 'prod-1', countedQty: 8 }]);
+    const level = mockStore.data[COLLECTIONS.STOCK_LEVELS]!['lvl-1'] as Record<string, unknown>;
+    level.quantity = 12;
+    level.availableQuantity = 12;
+    const approver = { ...mockAuthCtx, userId: 'user-2', userEmail: 'u2@t.com' };
+    vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approver);
+
+    await expect(service.approveStocktake(take.id)).rejects.toThrow(/stock changed after freeze/i);
+
+    expect((mockStore.data[COLLECTIONS.STOCK_LEVELS]!['lvl-1'] as Record<string, unknown>).quantity).toBe(12);
+    expect((await service.stocktakes.getById(take.id))!.status).toBe('counted');
+    expect(Object.values(mockStore.data[COLLECTIONS.STOCK_MOVEMENTS] ?? {})).toHaveLength(0);
   });
 
   it('rejects counts for out-of-scope products and negative counts', async () => {

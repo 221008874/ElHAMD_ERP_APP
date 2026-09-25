@@ -337,6 +337,39 @@ describe('AccountBalanceService', () => {
       const updated = await service.getByAccountAndPeriod('acc-1', 'period-1');
       expect(updated!.periodDebit).toBe(1100);
     });
+
+    it('uses preloaded transaction snapshots without reading after the caller writes', async () => {
+      seedBalance('acc-1_period-1', {
+        periodDebit: 1000,
+        periodCredit: 0,
+        closingDebit: 1000,
+        closingCredit: 0,
+        netBalance: 1000,
+      });
+
+      const ctx = makeCtx();
+      const initialSnapshot = await ctx.get({
+        col: COLLECTIONS.ACCOUNT_BALANCES,
+        id: 'acc-1_period-1',
+      });
+      const getSpy = vi.fn(async () => {
+        throw new Error('transaction read-after-write');
+      });
+      ctx.get = getSpy;
+
+      await service.upsertBalancesBatch(
+        [{ periodId: 'period-1', lines: [
+          { accountId: 'acc-1', accountCode: '1110', accountName: 'النقدية', debit: 100, credit: 0, id: 'l1' } as any,
+        ] }],
+        [{ id: 'acc-1', code: '1110', name: 'النقدية' } as any],
+        ctx,
+        new Map([['acc-1_period-1', initialSnapshot]]),
+      );
+
+      expect(getSpy).not.toHaveBeenCalled();
+      const updated = await service.getByAccountAndPeriod('acc-1', 'period-1');
+      expect(updated!.periodDebit).toBe(1100);
+    });
   });
 
   describe('getByAccountAndPeriod', () => {

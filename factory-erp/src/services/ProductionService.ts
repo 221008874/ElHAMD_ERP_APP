@@ -290,6 +290,13 @@ async completeProduction(
     warehouseId: string,
     opts: { scrapQuantity?: number; scrapReason?: string; reworkQuantity?: number; reworkNotes?: string } = {},
   ): Promise<void> {
+    await AuthorizationService.requireAllPermissions([
+      Permissions.PRODUCTION_WRITE,
+      Permissions.INVENTORY_WRITE,
+      Permissions.ACCOUNTING_WRITE,
+      Permissions.ACCOUNTING_POST,
+    ]);
+
     const order = await this.productionOrders.getById(id);
     if (!order) throw new Error('Production order not found');
     if (order.status !== 'processing' && order.status !== 'partially_completed') {
@@ -313,8 +320,6 @@ async completeProduction(
 
     const bom = await this.boms.getById(order.bomId);
     if (!bom) throw new Error('Associated BOM not found');
-
-    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
 
     const stages = await productionStageService.getStagesByOrder(id);
     const openStages = stages.filter((s) => s.status === 'pending' || s.status === 'in_progress');
@@ -461,6 +466,7 @@ async completeProduction(
     // 5. Resolve all unique account IDs for balance upsert
     const allAccountIds = [...new Set(resolvedEntries.flatMap((e) => e.lines.map((l) => l.accountId)))];
     const accounts = await Promise.all(allAccountIds.map((aid) => accountingService.getById(aid)));
+    const allowNegativeStock = await InventoryTransactionService.resolveNegativeStockAllowed(warehouseId);
 
     // ─────────────────────────────────────────────────────────────────────
     // ATOMIC TRANSACTION (stock + all F1-F5 JEs)
@@ -501,8 +507,6 @@ async completeProduction(
         }
         const isFinal = newProducedTotal - (orderData.quantity ?? 0) >= -1e-9;
 
-        const allowNegativeStock = await InventoryTransactionService.resolveNegativeStockAllowed(warehouseId);
-
         const reads = await Promise.all(
           preFetchedLevels.map(async (item) => ({
             item,
@@ -512,12 +516,19 @@ async completeProduction(
         const finishedSnap = await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LEVELS, finishedStockLevelId));
 
         // READ phase: pre-read all balance docs that will be updated by F1-F5
-        const balanceRefs = await Promise.all(
+        const balanceKeys = [...new Set(
           resolvedEntries.flatMap((e) =>
-            e.lines.map((l) => ctx.docRef(COLLECTIONS.ACCOUNT_BALANCES, `${l.accountId}_${period.id}`))
+            e.lines.map((l) => `${l.accountId}_${period.id}`)
           )
-        );
-        await Promise.all(balanceRefs.map((ref) => ctx.get(ref)));
+        )];
+        const balanceSnapshots = new Map(await Promise.all(
+          balanceKeys.map(async (key) => {
+            const snapshot = await ctx.get(
+              ctx.docRef(COLLECTIONS.ACCOUNT_BALANCES, key)
+            );
+            return [key, snapshot] as const;
+          })
+        ));
 
         // WRITE phase — no ctx.get beyond this point.
 
@@ -607,7 +618,8 @@ async completeProduction(
             },
           ],
           accounts,
-          ctx
+          ctx,
+          balanceSnapshots,
         );
 
         // 3. Create all F1-F5 journal entries inline
@@ -642,9 +654,6 @@ async completeProduction(
         }
 
         // 4. Update production order status and cost tracking
-        const freshOrder = await this.productionOrders.getById(id);
-        const cumulativeProduced = (freshOrder?.producedQuantity ?? 0) + producedQuantity;
-
         const entryIdMap: Record<string, string | undefined> = {};
         resolvedEntries.forEach((e, i) => {
           if (e.name === 'Material Issue (F1)') entryIdMap.materialIssueEntryId = entryIds[i];
@@ -654,7 +663,7 @@ async completeProduction(
           else if (e.name === 'Production Variance (F5)') entryIdMap.varianceEntryId = entryIds[i];
         });
 
-        ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id), {
+        ctx.update(orderRef, {
           status: isFinal ? 'completed' : 'partially_completed',
           producedQuantity: newProducedTotal,
           scrappedQuantity: (orderData.scrappedQuantity ?? 0) + scrapQty,
@@ -664,7 +673,7 @@ async completeProduction(
           totalLaborCost: (orderData.totalLaborCost ?? 0) + totalLaborCost,
           totalOverheadCost: (orderData.totalOverheadCost ?? 0) + totalOverheadCost,
           totalProductionCost: (orderData.totalProductionCost ?? 0) + (totalMaterialCost + totalLaborCost + totalOverheadCost),
-          unitCost: cumulativeProduced > 0 ? ((orderData.totalProductionCost ?? 0) + (totalMaterialCost + totalLaborCost + totalOverheadCost)) / cumulativeProduced : 0,
+          unitCost: newProducedTotal > 0 ? ((orderData.totalProductionCost ?? 0) + (totalMaterialCost + totalLaborCost + totalOverheadCost)) / newProducedTotal : 0,
           productionVariance: (orderData.productionVariance ?? 0) + productionVariance,
           materialIssueEntryId: entryIdMap.materialIssueEntryId,
           laborEntryId: entryIdMap.laborEntryId,

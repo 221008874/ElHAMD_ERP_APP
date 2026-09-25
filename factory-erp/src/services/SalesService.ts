@@ -884,6 +884,7 @@ export class SalesService {
         ctx.set(jeRef, {
           entryNumber,
           entryDate: Timestamp.fromDate(entryDate),
+          periodId: period.id,
           status: 'posted' as JournalEntryStatus,
           sourceModule: 'sales',
           sourceDocumentId: id,
@@ -1391,6 +1392,7 @@ export class SalesService {
         ctx.set(jeRef, {
           entryNumber,
           entryDate: Timestamp.fromDate(entryDate),
+          periodId: period.id,
           status: 'posted' as JournalEntryStatus,
           sourceModule: 'sales',
           sourceDocumentId: id,

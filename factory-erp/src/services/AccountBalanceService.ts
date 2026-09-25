@@ -1,4 +1,4 @@
-import { where, doc } from 'firebase/firestore';
+import { where, doc, type DocumentSnapshot } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
 import { db } from '../lib/firebase';
@@ -83,6 +83,7 @@ export class AccountBalanceService extends BaseService<AccountBalance> {
     groups: Array<{ periodId: string; lines: JournalLine[] }>,
     accounts: (Account | null)[],
     ctx: TransactionContext,
+    preloadedSnapshots?: ReadonlyMap<string, DocumentSnapshot<unknown>>,
   ): Promise<void> {
     const accountMap = new Map<string, Account>();
     for (const acc of accounts) {
@@ -110,7 +111,7 @@ export class AccountBalanceService extends BaseService<AccountBalance> {
     const reads = await Promise.all(
       [...aggMap.entries()].map(async ([key, agg]) => {
         const balanceRef = doc(db, COLLECTIONS.ACCOUNT_BALANCES, key);
-        const snapshot = await ctx.get(balanceRef);
+        const snapshot = preloadedSnapshots?.get(key) ?? await ctx.get(balanceRef);
         return { key, agg, balanceRef, snapshot };
       }),
     );

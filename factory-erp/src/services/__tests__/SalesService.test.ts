@@ -636,6 +636,7 @@ describe('SalesService', () => {
       expect(salesJe).toBeTruthy();
       expect((salesJe as Record<string, unknown>).sourceDocumentId).toBe(delivery.id);
       expect((salesJe as Record<string, unknown>).entryNumber).toMatch(/^JE-/);
+      expect((salesJe as Record<string, unknown>).periodId).toBe('fp-1');
       expect((salesJe as Record<string, unknown>).status).toBe('posted');
       expect((salesJe as Record<string, unknown>).lines).toHaveLength(2);
 

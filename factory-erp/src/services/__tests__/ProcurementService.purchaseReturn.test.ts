@@ -243,6 +243,7 @@ describe('purchase returns (supplier debit memo)', () => {
     const retJe = jes.find((j) => (j as any).sourceDocumentType === 'purchase_return');
     expect(retJe).toBeDefined();
     expect((retJe as any).sourceDocumentId).toBe(ret.id);
+    expect((retJe as any).periodId).toBe('fp-1');
     expect((retJe as any).status).toBe('posted');
     const lines = (retJe as any).lines;
     expect(lines.find((l: any) => l.accountId === 'acc-ap').debit).toBe(20);
