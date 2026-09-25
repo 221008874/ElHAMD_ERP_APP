@@ -393,7 +393,11 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
     if (invoice.status === 'posted' || invoice.status === 'partially_paid' || invoice.status === 'paid') {
       throw new Error('This invoice has already been posted');
     }
-    if (invoice.status !== 'matched' && invoice.status !== 'draft') {
+    if (
+      invoice.status !== 'matched' ||
+      invoice.matchStatus === 'mismatch' ||
+      invoice.matchStatus === 'pending'
+    ) {
       throw new Error('Only matched invoices can be posted');
     }
 
@@ -477,10 +481,17 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
         // needed here — reverseEntries performs its own reads before its writes.
         const ref = ctx.docRef(COLLECTIONS.SUPPLIER_INVOICES, id);
         const snap = await ctx.get(ref);
-        const fresh = snap.data();
+        const fresh = snap.data() as SupplierInvoice | undefined;
         if (!fresh) throw new Error('Invoice not found');
         if (fresh.status === 'posted' || fresh.status === 'partially_paid' || fresh.status === 'paid') {
           throw new Error('This invoice has already been posted');
+        }
+        if (
+          fresh.status !== 'matched' ||
+          fresh.matchStatus === 'mismatch' ||
+          fresh.matchStatus === 'pending'
+        ) {
+          throw new Error('Only matched invoices can be posted');
         }
         const postedAt = Timestamp.now();
 
@@ -507,6 +518,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
           entryNumber,
           entryDate: Timestamp.fromDate(invoice.invoiceDate.toDate()),
           status: 'posted' as JournalEntryStatus,
+          periodId: invoicePeriod.id,
           postedBy: ctx.userId,
           postedAt,
           sourceModule: 'procurement',

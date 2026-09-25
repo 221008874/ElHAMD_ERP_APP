@@ -318,6 +318,76 @@ describe('PaymentService.reversePayment — status types + atomic reversal', () 
     expect(getPayment().status).toBe('draft');
   });
 
+  it('uses fresh direction, allocations, and postedEntryId for the reversal', async () => {
+    seedPayment({
+      amount: 30,
+      allocations: [{ invoiceId: 'inv-supplier', invoiceNumber: 'SUP-1', amountAllocated: 30 }],
+      postedEntryId: 'JE-stale',
+    });
+    const stalePayment = { ...getPayment() };
+    seedPayment({
+      direction: 'receivable',
+      counterpartyType: 'customer',
+      amount: 30,
+      allocations: [{ invoiceId: 'cinv-1', invoiceNumber: 'CINV-1', amountAllocated: 30 }],
+      postedEntryId: 'JE-fresh',
+    });
+    seedInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-supplier', { total: 100, paidAmount: 30, status: 'partially_paid' });
+    seedInvoice(COLLECTIONS.CUSTOMER_INVOICES, 'cinv-1', { total: 100, paidAmount: 30, status: 'partially_paid' });
+    vi.spyOn(service, 'getById').mockResolvedValueOnce(stalePayment as never);
+
+    await service.reversePayment('py-1', reversalDate, 'user-1', 'user@test.com');
+
+    expect(reverseEntrySpy).toHaveBeenCalledWith(
+      'JE-fresh',
+      reversalDate,
+      expect.objectContaining({ userId: 'user-1' }),
+      undefined,
+    );
+    expect(getInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-supplier').paidAmount).toBe(30);
+    expect(getInvoice(COLLECTIONS.CUSTOMER_INVOICES, 'cinv-1').paidAmount).toBe(0);
+  });
+
+  it('fails closed when the fresh posted payment has no journal entry', async () => {
+    seedPayment({ postedEntryId: undefined });
+
+    await expect(
+      service.reversePayment('py-1', reversalDate, 'user-1', 'user@test.com'),
+    ).rejects.toThrow('Posted payment has no journal entry to reverse');
+
+    expect(reverseEntrySpy).not.toHaveBeenCalled();
+    expect(getPayment().status).toBe('posted');
+  });
+
+  it('fails closed when a fresh allocation invoice is missing', async () => {
+    seedPayment({
+      allocations: [{ invoiceId: 'missing-invoice', invoiceNumber: 'INV-9', amountAllocated: 30 }],
+    });
+
+    await expect(
+      service.reversePayment('py-1', reversalDate, 'user-1', 'user@test.com'),
+    ).rejects.toThrow('Invoice not found: missing-invoice');
+
+    expect(reverseEntrySpy).not.toHaveBeenCalled();
+    expect(getPayment().status).toBe('posted');
+  });
+
+  it('rejects an allocation greater than the fresh invoice paid amount', async () => {
+    seedPayment({
+      amount: 30,
+      allocations: [{ invoiceId: 'inv-1', invoiceNumber: 'INV-1', amountAllocated: 30 }],
+    });
+    seedInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1', { total: 100, paidAmount: 20, status: 'partially_paid' });
+
+    await expect(
+      service.reversePayment('py-1', reversalDate, 'user-1', 'user@test.com'),
+    ).rejects.toThrow('Payment allocation exceeds invoice paid amount for inv-1');
+
+    expect(reverseEntrySpy).not.toHaveBeenCalled();
+    expect(getInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1').paidAmount).toBe(20);
+    expect(getPayment().status).toBe('posted');
+  });
+
   it('G10: PAYMENT_REVERSED audits carry before/after snapshots incl. per-invoice changes', async () => {
     seedPayment({
       amount: 100, baseAmount: 100, totalAllocated: 100,

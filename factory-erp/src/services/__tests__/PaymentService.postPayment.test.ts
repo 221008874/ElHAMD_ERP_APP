@@ -311,6 +311,7 @@ describe('PaymentService.postPayment — atomic posting', () => {
     expect(je.sourceDocumentType).toBe('payment_payable');
     expect(je.currency).toBe('SAR');
     expect(je.entryNumber).toMatch(/^JE-\d+$/);
+    expect(je.periodId).toBe('fp-1');
     expect(je.postedBy).toBe('user-1');
     expect(je.postedAt).toBeDefined();
     const lines = je.lines as Array<{ id: string; accountId: string; debit: number; credit: number }>;

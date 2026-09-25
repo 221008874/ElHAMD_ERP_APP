@@ -395,6 +395,7 @@ export class PaymentService extends BaseEntityService<Payment> {
           entryNumber,
           entryDate: Timestamp.fromDate(payment.paymentDate.toDate()),
           status: 'posted' as const,
+          periodId: period.id,
           postedBy: ctx.userId,
           postedAt: Timestamp.now(),
           sourceModule,
@@ -750,29 +751,36 @@ export class PaymentService extends BaseEntityService<Payment> {
 
         // READ phase: all allocation invoice docs BEFORE the journal reversal
         // (which itself performs transaction reads before its writes).
-        const invCollection = payment.direction === 'payable' ? COLLECTIONS.SUPPLIER_INVOICES : COLLECTIONS.CUSTOMER_INVOICES;
+        if (!freshPayment.postedEntryId) {
+          throw new Error('Posted payment has no journal entry to reverse');
+        }
+        const invCollection = freshPayment.direction === 'payable' ? COLLECTIONS.SUPPLIER_INVOICES : COLLECTIONS.CUSTOMER_INVOICES;
         const invReads = await Promise.all(
-          payment.allocations.map(async (alloc) => {
+          freshPayment.allocations.map(async (alloc) => {
             const invRef = ctx.docRef(invCollection, alloc.invoiceId);
             const invSnap = await ctx.get(invRef);
             return { invRef, invSnap, alloc };
           }),
         );
+        for (const { invRef, invSnap, alloc } of invReads) {
+          if (!invSnap.exists()) throw new Error('Invoice not found: ' + invRef.id);
+          const inv = invSnap.data() as { paidAmount: number };
+          if (alloc.amountAllocated > inv.paidAmount) {
+            throw new Error(`Payment allocation exceeds invoice paid amount for ${invRef.id}`);
+          }
+        }
 
         // Reverse the journal entry for this payment next (its own read phase
         // then its writes). Runs inside THIS transaction via ctx so a failure
         // anywhere rolls back the reversal too.
-        if (payment.postedEntryId) {
-          await journalService.reverseEntry(payment.postedEntryId, reversalDate, ctx, reason);
-        }
+        await journalService.reverseEntry(freshPayment.postedEntryId, reversalDate, ctx, reason);
 
         // WRITE phase: recalculate each invoice's paid amount, balance, status.
         // G10: per-invoice unwind snapshots (no new audited actions).
         const invoiceChanges: Record<string, { before: Record<string, unknown>; after: Record<string, unknown> }> = {};
         for (const { invRef, invSnap, alloc } of invReads) {
-          if (!invSnap.exists()) continue;
           const inv = invSnap.data() as { paidAmount: number; total: number; balance: number; status: string };
-          const newPaidAmount = Math.max(0, inv.paidAmount - alloc.amountAllocated);
+          const newPaidAmount = inv.paidAmount - alloc.amountAllocated;
           const newBalance = inv.total - newPaidAmount;
           let newStatus: SupplierInvoiceStatus | CustomerInvoiceStatus;
           if (newBalance <= 0.005) {
@@ -809,14 +817,14 @@ export class PaymentService extends BaseEntityService<Payment> {
         ctx.addAuditEntry('PAYMENT_REVERSED', COLLECTIONS.PAYMENTS, id, {
           paymentNumber: payment.paymentNumber,
           amount: payment.amount,
-          allocations: payment.allocations.length,
+          allocations: freshPayment.allocations.length,
           reason,
           before: { status: freshPayment.status },
           after: { status: 'reversed' as PaymentStatus },
           invoices: invoiceChanges,
         });
 
-        return { ...payment, status: 'reversed' as PaymentStatus, prevStatus: freshPayment.status, invoiceChanges };
+        return { ...freshPayment, status: 'reversed' as PaymentStatus, prevStatus: freshPayment.status, invoiceChanges };
       },
       audit: {
         action: 'PAYMENT_REVERSED',

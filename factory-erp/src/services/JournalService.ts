@@ -448,6 +448,7 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         entryNumber: r.reversalNumber,
         entryDate: Timestamp.fromDate(r.reversalDate),
         status: 'posted' as JournalEntryStatus,
+        periodId: r.periodId,
         postedBy: ctx.userId,
         postedAt: Timestamp.now(),
         reversalOfId: r.original.id,

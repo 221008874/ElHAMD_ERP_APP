@@ -241,10 +241,10 @@ function postedEntries() {
   );
 }
 
-function seedInvoice(status = 'matched') {
+function seedInvoice(status = 'matched', matchStatus?: 'fully_matched' | 'partial_match' | 'mismatch' | 'pending') {
   if (!mockStore.data[COLLECTIONS.SUPPLIER_INVOICES]) mockStore.data[COLLECTIONS.SUPPLIER_INVOICES] = {};
   mockStore.data[COLLECTIONS.SUPPLIER_INVOICES]['inv-1'] = {
-    id: 'inv-1', invoiceNumber: 'SI-001', status,
+    id: 'inv-1', invoiceNumber: 'SI-001', status, matchStatus,
     supplierId: 'sup-1', supplierName: 'Test Supplier',
     total: 100, goodsReceiptIds: ['gr-1'],
     invoiceDate: { toDate: () => new Date('2026-06-21'), valueOf: () => new Date('2026-06-21').getTime() },
@@ -305,6 +305,7 @@ describe('InvoiceService.postInvoice — atomic supplier-invoice posting', () =>
     expect(je.sourceDocumentType).toBe('supplier_invoice');
     expect(je.currency).toBe('SAR');
     expect(je.entryNumber).toBe('JE-0001');
+    expect(je.periodId).toBe('fp-1');
     expect(je.postedBy).toBe('user-1');
     expect(je.postedAt).toBeDefined();
     expect((je.lines as Array<{ id: string; accountId: string; debit: number; credit: number }>).map(l => l.id)).toEqual(['line-1', 'line-2']);
@@ -329,6 +330,7 @@ describe('InvoiceService.postInvoice — atomic supplier-invoice posting', () =>
     expect(revEntry!.sourceDocumentId).toBe('gr-1');
     expect(revEntry!.sourceDocumentType).toBe('purchase_receipt');
     expect(revEntry!.reversesEntryId).toBe('accrued-1');
+    expect(revEntry!.periodId).toBe('fp-1');
     const revLine = (revEntry!.lines as Array<{ id: string; debit: number; credit: number }>)[0];
     expect(revLine.id).toBe('rev-line-1');
     expect(revLine.debit).toBe(0);
@@ -442,6 +444,45 @@ describe('InvoiceService.postInvoice — atomic supplier-invoice posting', () =>
     // No further mutations (no resolveEntry, no reverseEntries, no status change).
     expect(resolveSpy).not.toHaveBeenCalled();
     expect(reverseSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects a draft discovered by the fresh transactional read', async () => {
+    seedInvoice('draft', 'pending');
+    const staleMatchedInvoice = {
+      ...mockStore.data[COLLECTIONS.SUPPLIER_INVOICES]!['inv-1'],
+      status: 'matched',
+      matchStatus: 'fully_matched',
+    };
+    vi.spyOn(service, 'getById').mockResolvedValue(staleMatchedInvoice as never);
+    const reverseSpy = vi.spyOn(journalService, 'reverseEntries');
+
+    await expect(service.postInvoice('inv-1', 'user-1', 'user@test.com')).rejects.toThrow(
+      'Only matched invoices can be posted',
+    );
+
+    expect(reverseSpy).not.toHaveBeenCalled();
+    expect(getJournalEntries()).toHaveLength(1);
+    expect(mockStore.data[COLLECTIONS.SUPPLIER_INVOICES]!['inv-1'].status).toBe('draft');
+    expect(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES]!['accrued-1'].status).toBe('posted');
+  });
+
+  it.each([
+    ['cancelled', undefined],
+    ['matched', 'pending'],
+    ['matched', 'mismatch'],
+  ] as const)('rejects invoice state %s/%s without posting', async (status, matchStatus) => {
+    seedInvoice(status, matchStatus);
+    const resolveSpy = vi.spyOn(accountingEventHandler, 'resolveEntry');
+    const reverseSpy = vi.spyOn(journalService, 'reverseEntries');
+
+    await expect(service.postInvoice('inv-1', 'user-1', 'user@test.com')).rejects.toThrow(
+      'Only matched invoices can be posted',
+    );
+
+    expect(resolveSpy).not.toHaveBeenCalled();
+    expect(reverseSpy).not.toHaveBeenCalled();
+    expect(postedEntries()).toHaveLength(0);
+    expect(mockStore.data[COLLECTIONS.SUPPLIER_INVOICES]!['inv-1'].status).toBe(status);
   });
 
   it('G10: invoice + reversal audits carry before/after field snapshots (action names unchanged)', async () => {
