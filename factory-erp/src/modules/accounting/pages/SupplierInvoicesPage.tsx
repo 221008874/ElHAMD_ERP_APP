@@ -28,6 +28,7 @@ import { DataTable } from '../../../components/data-table/DataTable';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
+import { DocPrintDialog, type DocLine } from '../../../components/feedback/DocPrintDialog';
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
@@ -39,6 +40,7 @@ import { supplierOption, costCenterOption, purchaseOrderOption, goodsReceiptOpti
 import { toDateSafe } from '../../../lib/arLocale';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { usePostingGate } from '../../../hooks/usePostingGate';
+import { DocumentChain } from '../../../components/documents/DocumentChain';
 
 /** Row-level post button with WI-2 pre-checks (server posts on invoiceDate). */
 function PostSupplierInvoiceButton({ inv }: { inv: SupplierInvoice }) {
@@ -154,6 +156,7 @@ export default function SupplierInvoicesPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
+  const [printId, setPrintId] = useState<string | null>(null);
   const [matchId, setMatchId] = useState<string | null>(null);
   const [matchResult, setMatchResult] = useState<ThreeWayMatchResult | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -411,8 +414,9 @@ export default function SupplierInvoicesPage() {
         const inv = info.row.original;
         return (
           <div className="flex shrink-0 justify-end gap-1">
-            <button onClick={() => setDetailsId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
-            {inv.status === 'draft' && (
+             <button onClick={() => setDetailsId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
+             <button onClick={() => setPrintId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">طباعة</button>
+             {inv.status === 'draft' && (
               <>
                 {canWrite && (
                   <>
@@ -463,11 +467,38 @@ export default function SupplierInvoicesPage() {
     { label: 'المدفوع', value: `${detailsInvoice.paidAmount.toLocaleString()} ${detailsInvoice.currency}` },
     { label: 'الرصيد', value: `${detailsInvoice.balance.toLocaleString()} ${detailsInvoice.currency}` },
     { label: 'البنود', value: detailsInvoice.lines.map((l) => `${l.productName} ×${l.quantity} بسعر ${l.unitPrice.toLocaleString()} = ${l.totalPrice.toLocaleString()}`).join('؛ ') || '-' },
-    { label: 'الملاحظات', value: detailsInvoice.notes ?? '-' },
-  ] : [];
+     { label: 'الملاحظات', value: detailsInvoice.notes ?? '-' },
+     { label: 'سلسلة المستندات', value: <DocumentChain documentId={detailsInvoice.id} documentType="supplier_invoice" /> },
+   ] : [];
 
   const deleteInvoice = deleteId ? invoices?.find((i) => i.id === deleteId) : undefined;
   const matchInvoice = matchId ? invoices?.find((i) => i.id === matchId) : undefined;
+  const printInvoice = printId ? invoices?.find((i) => i.id === printId) : undefined;
+  const printLines: DocLine[] = (printInvoice?.lines ?? []).map((line) => ({
+    code: line.productCode,
+    name: line.productName,
+    quantity: String(line.quantity),
+    unit: line.unit,
+    unitPrice: line.unitPrice.toLocaleString(),
+    total: line.totalPrice.toLocaleString(),
+  }));
+  const printFields = printInvoice
+    ? [
+        { label: 'المورد', value: printInvoice.supplierName },
+        { label: 'فاتورة المورد', value: printInvoice.supplierInvoiceNumber },
+        { label: 'أمر الشراء', value: printInvoice.purchaseOrderNumber ?? printInvoice.purchaseOrderId ?? '-' },
+        { label: 'تاريخ الفاتورة', value: toDateSafe(printInvoice.invoiceDate)?.toLocaleDateString('ar-EG') ?? '-' },
+        { label: 'تاريخ الاستحقاق', value: toDateSafe(printInvoice.dueDate)?.toLocaleDateString('ar-EG') ?? '-' },
+        { label: 'الحالة', value: printInvoice.status },
+      ]
+    : [];
+  const printTotals = printInvoice
+    ? [
+        { label: 'الصافي قبل الضريبة', value: `${printInvoice.subtotal.toLocaleString()} ${printInvoice.currency}` },
+        { label: 'الضريبة', value: `${printInvoice.taxTotal.toLocaleString()} ${printInvoice.currency}` },
+        { label: 'الإجمالي', value: `${printInvoice.total.toLocaleString()} ${printInvoice.currency}`, strong: true },
+      ]
+    : [];
 
   return (
     <EntityPageLayout
@@ -576,6 +607,17 @@ export default function SupplierInvoicesPage() {
       )}
 
       <DetailsDrawer open={!!detailsId} onOpenChange={() => setDetailsId(null)} title={detailsInvoice?.supplierInvoiceNumber ?? 'تفاصيل الفاتورة'} fields={detailsFields} />
+      <DocPrintDialog
+        open={!!printId}
+        onClose={() => setPrintId(null)}
+        title="فاتورة مورد"
+        docNumber={`رقم الفاتورة: ${printInvoice?.invoiceNumber ?? ''}`}
+        reportCode="supplier-invoice-print"
+        fields={printFields}
+        lines={printLines}
+        totals={printTotals}
+        notes={printInvoice?.notes}
+      />
     </EntityPageLayout>
   );
 }

@@ -342,7 +342,12 @@ export class InventoryService {
         if (!data) throw new Error('Transfer not found');
         if (data.status !== 'draft') throw new Error('Only draft transfers can be approved');
 
-        ctx.update(ref, { status: 'approved', approvedBy: ctx.userId, updatedAt: serverTimestamp() });
+        ctx.update(ref, {
+          status: 'approved',
+          approvedBy: ctx.userId,
+          approvedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
       },
       audit: {
         action: 'TRANSFER_APPROVED',
@@ -474,6 +479,7 @@ export class InventoryService {
         ctx.update(ctx.docRef(COLLECTIONS.STOCK_TRANSFERS, id), {
           status: 'completed',
           completedBy: ctx.userId,
+          completedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
       },
@@ -486,7 +492,7 @@ export class InventoryService {
     });
   }
 
-  async cancelTransfer(id: string): Promise<void> {
+  async cancelTransfer(id: string, reason?: string): Promise<void> {
     const transfer = await this.stockTransfers.getById(id);
     if (!transfer) throw new Error('Transfer not found');
     if (transfer.status === 'completed') throw new Error('Cannot cancel completed transfer');
@@ -500,7 +506,13 @@ export class InventoryService {
         const data = snap.data();
         if (!data) throw new Error('Transfer not found');
 
-        ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
+        ctx.update(ref, {
+          status: 'cancelled',
+          ...(reason !== undefined ? { cancelReason: reason } : {}),
+          cancelledBy: ctx.userId,
+          cancelledAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
       },
       audit: {
         action: 'TRANSFER_CANCELLED',
@@ -1176,7 +1188,7 @@ export class InventoryService {
     });
   }
 
-  async cancelStocktake(id: string): Promise<void> {
+  async cancelStocktake(id: string, reason?: string): Promise<void> {
     const take = await this.stocktakes.getById(id);
     if (!take) throw new Error('Stocktake not found');
     if (take.status === 'approved') throw new Error('Cannot cancel an approved stocktake');
@@ -1192,7 +1204,13 @@ export class InventoryService {
         if (data.status === 'approved' || data.status === 'cancelled') {
           throw new Error('Cannot cancel an approved or already-cancelled stocktake');
         }
-        ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
+        ctx.update(ref, {
+          status: 'cancelled',
+          ...(reason !== undefined ? { cancelReason: reason } : {}),
+          cancelledBy: ctx.userId,
+          cancelledAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
       },
       audit: {
         action: 'STOCKTAKE_CANCELLED',

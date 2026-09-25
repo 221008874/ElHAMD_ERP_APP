@@ -240,6 +240,8 @@ describe('JournalService G10 — audit before/after snapshots', () => {
     await service.postEntry('je-1');
 
     expect(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES]!['je-1']!.status).toBe('posted');
+    expect(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES]!['je-1']!.postedBy).toBe('user-1');
+    expect(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES]!['je-1']!.postedAt).toBeDefined();
 
     const posted = getAudits().filter((a) => a.action === 'JOURNAL_ENTRY_POSTED');
     expect(posted).toHaveLength(1);
@@ -255,13 +257,19 @@ describe('JournalService G10 — audit before/after snapshots', () => {
 
   it('reverseEntry: JOURNAL_ENTRY_REVERSED carries posted → reversed (+ reversedByEntryId)', async () => {
     await service.postEntry('je-1');
-    const reversal = await service.reverseEntry('je-1', new Date('2026-06-22'));
+    const reversal = await service.reverseEntry('je-1', new Date('2026-06-22'), undefined, 'Duplicate entry');
 
     // Original marked reversed and linked; reversal lines swapped.
     const original = mockStore.data[COLLECTIONS.JOURNAL_ENTRIES]!['je-1']!;
     expect(original.status).toBe('reversed');
     expect(original.reversedByEntryId).toBe(reversal.id);
+    expect(original.reversedBy).toBe('user-1');
+    expect(original.reversedAt).toBeDefined();
+    expect(original.reversalReason).toBe('Duplicate entry');
     expect(reversal.reversesEntryId).toBe('je-1');
+    expect(reversal.postedBy).toBe('user-1');
+    expect(reversal.postedAt).toBeDefined();
+    expect(reversal.reversalReason).toBe('Duplicate entry');
     expect(reversal.lines[0]).toMatchObject({ debit: 0, credit: 100 });
 
     const reversed = getAudits().filter((a) => a.action === 'JOURNAL_ENTRY_REVERSED');

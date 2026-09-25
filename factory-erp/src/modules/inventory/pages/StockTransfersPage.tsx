@@ -13,6 +13,7 @@ import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { ActionsMenu } from '../../../components/data-table/ActionsMenu';
 import { OperationDocument, type OperationDocInput } from '../../operations/components/OperationDocuments';
+import { DocumentChain } from '../../../components/documents/DocumentChain';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
@@ -286,8 +287,9 @@ export default function StockTransfersPage() {
     { label: 'أنشئ بواسطة', value: resolveUserDisplay(detailsTransfer.createdBy) },
     { label: 'التاريخ', value: formatTransferDate(detailsTransfer.createdAt) },
     ...(detailsTransfer.approvedBy ? [{ label: 'اعتُمد بواسطة', value: resolveUserDisplay(detailsTransfer.approvedBy) }] : []),
-    ...(detailsTransfer.completedBy ? [{ label: 'أُكمل بواسطة', value: resolveUserDisplay(detailsTransfer.completedBy) }] : []),
-  ] : [];
+     ...(detailsTransfer.completedBy ? [{ label: 'أُكمل بواسطة', value: resolveUserDisplay(detailsTransfer.completedBy) }] : []),
+     { label: 'سلسلة المستندات', value: <DocumentChain documentId={detailsTransfer.id} documentType="stock_transfer" /> },
+   ] : [];
 
   const columns = useMemo<ColumnDef<StockTransfer>[]>(() => [
     { accessorKey: 'transferNumber', header: 'رقم التحويل', enableSorting: true, cell: ({ row }) => transferDisplayLabel(row.original.transferNumber, routeOf(row.original)) },

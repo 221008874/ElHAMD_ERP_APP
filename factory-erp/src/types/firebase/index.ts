@@ -1,3 +1,16 @@
+export type {
+  BusinessDocument,
+  BusinessDocumentAudit,
+  BusinessDocumentRef,
+} from './business_document';
+export {
+  TERMINAL_DOCUMENT_STATUSES,
+  TRANSACTIONAL_COLLECTIONS,
+  assertDocumentMutable,
+  assertHardDeleteForbidden,
+  isTerminalDocumentStatus,
+  isTransactionalCollection,
+} from './business_document';
 export type { User, UserCreate, UserUpdate } from './users';
 export type { Role } from './roles';
 export type { Product, ProductCreate, ProductUpdate, UomConversion } from './products';

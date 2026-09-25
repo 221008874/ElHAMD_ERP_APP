@@ -1,8 +1,16 @@
+import { QRCodeSVG } from 'qrcode.react';
 import { createPortal } from 'react-dom';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { CompanyIdentityHeader } from '../layout/CompanyIdentityHeader';
 import { useAuthStore } from '../../stores/authStore';
-import { buildDocumentVerification, logExport, type DocumentVerification } from '../../lib/documentVerification';
+import {
+  buildDocumentVerification,
+  getCompanyIdentity,
+  logExport,
+  type DocumentCompany,
+  type DocumentUser,
+  type DocumentVerification,
+} from '../../lib/documentVerification';
 
 /**
  * Printable business document.
@@ -42,6 +50,42 @@ export interface DocLine {
   total: string;
 }
 
+function buildPrintVerificationPayload(
+  input: Omit<DocPrintProps, 'open' | 'onClose'> & {
+    company?: DocumentCompany;
+    user?: DocumentUser;
+  },
+): string {
+  return JSON.stringify({
+    version: 1,
+    document: {
+      title: input.title,
+      docNumber: input.docNumber,
+      reportCode: input.reportCode ?? input.title,
+    },
+    identity: {
+      company: input.company ?? null,
+      user: input.user ?? null,
+    },
+    fields: input.fields ?? [],
+    lines: input.lines,
+    totals: input.totals ?? [],
+    notes: input.notes ?? null,
+    footerLabel: input.footerLabel ?? 'التوقيع / الختم',
+  });
+}
+
+function buildVerificationQrValue(
+  verification: Pick<DocumentVerification, 'exportId' | 'sha256'>,
+): string {
+  return JSON.stringify({
+    type: 'factory-erp-document-verification',
+    version: 1,
+    exportId: verification.exportId,
+    sha256: verification.sha256,
+  });
+}
+
 /**
  * Loads verification on mount (mounted fresh per open — the parent portal
  * unmounts when closed) and renders the governance footer once ready. The
@@ -49,38 +93,39 @@ export interface DocLine {
  */
 function VerificationFooter({
   v,
-  title,
-  reportCode,
+  documentData,
   user,
-  payload,
-  rowCount,
 }: {
   v: { current: DocumentVerification | null };
-  title: string;
-  reportCode?: string;
+  documentData: Omit<DocPrintProps, 'open' | 'onClose'>;
   user: ReturnType<typeof useAuthStore.getState>['user'];
-  payload: string[];
-  rowCount: number;
 }) {
   const [loaded, setLoaded] = useState<DocumentVerification | null>(v.current);
 
   useEffect(() => {
     let cancelled = false;
-    buildDocumentVerification({
-      reportName: title,
-      reportCode: reportCode ?? title,
-      payloadLines: payload,
-      user: user ? { id: user.id, displayName: user.displayName, email: user.email, role: user.roleId } : undefined,
-    })
+    const generator = user
+      ? { id: user.id, displayName: user.displayName, email: user.email, role: user.roleId }
+      : undefined;
+    getCompanyIdentity()
+      .then((company) =>
+        buildDocumentVerification({
+          reportName: documentData.title,
+          reportCode: documentData.reportCode ?? documentData.title,
+          company,
+          user: generator,
+          payloadLines: [buildPrintVerificationPayload({ ...documentData, company, user: generator })],
+        }),
+      )
       .then((ver) => {
         if (cancelled) return;
         v.current = ver;
         setLoaded(ver);
         logExport(ver, {
-          reportName: title,
-          reportCode: reportCode ?? title,
+          reportName: documentData.title,
+          reportCode: documentData.reportCode ?? documentData.title,
           exportFormat: 'print',
-          rowCount,
+          rowCount: documentData.lines.length,
         });
       })
       .catch(() => {
@@ -95,20 +140,43 @@ function VerificationFooter({
 
   if (!loaded) return null;
   return (
-    <div className="mt-4 border-t pt-2 text-[10px] leading-4 text-muted-foreground" dir="rtl">
-      <div className="flex flex-wrap justify-between gap-x-4">
-        <span>
-          أُنشئ بواسطة: <span className="font-medium">{loaded.user ? `${loaded.user.displayName} (${loaded.user.email})` : 'النظام'}</span>
-        </span>
-        <span>
-          رقم التصدير: <span className="font-mono">{loaded.exportId}</span>
-        </span>
+    <div
+      className="mt-4 flex items-start justify-between gap-4 border-t pt-3 text-[10px] leading-4 text-muted-foreground print:break-inside-avoid"
+      dir="rtl"
+    >
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap justify-between gap-x-4">
+          <span>
+            أُنشئ بواسطة:{' '}
+            <span className="font-medium">
+              {loaded.user ? `${loaded.user.displayName} (${loaded.user.email})` : 'النظام'}
+            </span>
+          </span>
+          <span>
+            رقم التصدير: <span className="font-mono">{loaded.exportId}</span>
+          </span>
+        </div>
+        <div className="mt-1 flex flex-wrap justify-between gap-x-4">
+          <span>تاريخ الإنشاء: {loaded.generatedAt} (UTC)</span>
+          <span className="font-mono break-all">SHA-256: {loaded.sha256}</span>
+        </div>
+        <p className="mt-1">
+          هذا المستند مُدقَّق في سجل التدقيق — لا يُعتبر صحيحاً ما لم يطابق رقم التصدير و hash سجل التدقيق.
+        </p>
       </div>
-      <div className="flex flex-wrap justify-between gap-x-4">
-        <span>تاريخ الإنشاء: {loaded.generatedAt} (UTC)</span>
-        <span className="font-mono break-all">SHA-256: {loaded.sha256}</span>
+      <div className="flex shrink-0 flex-col items-center gap-1 rounded border border-black/30 bg-white p-2 text-black">
+        <QRCodeSVG
+          value={buildVerificationQrValue(loaded)}
+          size={112}
+          level="Q"
+          marginSize={4}
+          boostLevel={false}
+          bgColor="#ffffff"
+          fgColor="#000000"
+          title="رمز التحقق من المستند"
+        />
+        <span className="text-center text-[9px] font-medium">امسح الرمز للتحقق</span>
       </div>
-      <p className="mt-1">هذا المستند مُدقَّق في سجل التدقيق — لا يُعتبر صحيحاً ما لم يطابق رقم التصدير و hash سجل التدقيق.</p>
     </div>
   );
 }
@@ -128,19 +196,16 @@ export function DocPrintDialog({
   const uid = useId();
   const titleId = `doc-print-title-${uid}`;
   const user = useAuthStore((s) => s.user);
-
-  // The hash must cover the final payload exactly: the rendered line tuples.
-  const payload = useMemo(
-    () =>
-      lines.map((l) =>
-        [l.code ?? '', l.name, l.quantity, l.unit ?? '', l.unitPrice ?? '', l.total].join('|'),
-      ),
-    [lines],
-  );
-
-  // The footer child loads identity (time/export id/hash) per open. The
-  // portal unmounts when closed (`if (!open) return null`), so the child
-  // remounts and regenerates fresh identity on every open — no token needed.
+  const documentData: Omit<DocPrintProps, 'open' | 'onClose'> = {
+    title,
+    docNumber,
+    fields,
+    lines,
+    totals,
+    notes,
+    footerLabel,
+    reportCode,
+  };
   const [verification] = useState({ current: null as DocumentVerification | null });
 
   useEffect(() => {
@@ -259,8 +324,7 @@ export function DocPrintDialog({
             <span>التاريخ: ....................</span>
           </footer>
 
-          {/* Governance block: prints with the document; remounts per open. */}
-          <VerificationFooter v={verification} title={title} reportCode={reportCode} user={user} payload={payload} rowCount={lines.length} />
+          <VerificationFooter v={verification} documentData={documentData} user={user} />
         </div>
       </div>
     </div>,

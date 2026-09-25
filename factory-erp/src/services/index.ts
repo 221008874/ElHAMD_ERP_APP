@@ -34,6 +34,7 @@ export type { FactoryKpis, MrpDashboardSummary } from './AnalyticsService';
 export { SalesService, salesService } from './SalesService';
 export { InventoryTransactionService } from './InventoryTransactionService';
 export { DocumentService, documentService } from './DocumentService';
+export { DocumentChainService, documentChainService } from './DocumentChainService';
 export { NotificationService, notificationService } from './NotificationService';
 export { SettingsService, settingsService } from './SettingsService';
 export { AuthorizationService } from './AuthorizationService';

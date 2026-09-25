@@ -175,6 +175,8 @@ class BankReconciliationService {
         ctx.update(payRef, {
           status: 'cleared',
           clearedAt: Timestamp.now(),
+          clearedBy: ctx.userId,
+          updatedBy: ctx.userId,
           updatedAt: Timestamp.now(),
         });
         ctx.addAuditEntry('BANK_TRANSACTION_MATCHED', COLLECTIONS.BANK_TRANSACTIONS, bankTransactionId, {
@@ -248,6 +250,7 @@ class BankReconciliationService {
           status: 'reconciled',
           reconciledAt: Timestamp.now(),
           reconciledBy,
+          updatedBy: ctx.userId,
           updatedAt: Timestamp.now(),
         });
         ctx.addAuditEntry('BANK_TRANSACTION_RECONCILED', COLLECTIONS.BANK_TRANSACTIONS, bankTransactionId, {

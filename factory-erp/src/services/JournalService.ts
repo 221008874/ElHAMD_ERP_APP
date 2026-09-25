@@ -217,7 +217,7 @@ export class JournalService extends BaseEntityService<JournalEntry> {
       };
     });
 
-    await runBusinessTransaction({
+    const posted = await runBusinessTransaction({
       operation: async (ctx) => {
         // Re-read inside the transaction: concurrent post calls both see
         // 'draft' outside, but only the first commits 'posted'. The second
@@ -245,14 +245,17 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         );
 
         // Mark entry as posted — include periodId so Firestore rules can verify open period
+        const postedAt = Timestamp.now();
         ctx.update(ref, {
           status: 'posted',
           periodId: period.id,
+          postedBy: ctx.userId,
+          postedAt,
           updatedAt: Timestamp.now(),
         });
 
         // G10: in-transaction before value for the drawer diff.
-        return { prevStatus: fresh.status };
+        return { prevStatus: fresh.status, postedBy: ctx.userId, postedAt };
       },
       audit: {
         action: 'JOURNAL_ENTRY_POSTED',
@@ -275,7 +278,12 @@ export class JournalService extends BaseEntityService<JournalEntry> {
     });
 
     return {
-      entry: { ...existing, status: 'posted' },
+      entry: {
+        ...existing,
+        status: 'posted',
+        postedBy: posted.postedBy,
+        postedAt: posted.postedAt,
+      },
       affectedAccounts,
     };
   }
@@ -289,7 +297,12 @@ export class JournalService extends BaseEntityService<JournalEntry> {
    * transaction (`reversePayment`, `postInvoice`) is fully atomic. Without
    * `ctx` the reversal runs in its own transaction.
    */
-  async reverseEntry(id: string, reversalDate: Date, ctx?: TransactionContext): Promise<JournalEntry> {
+  async reverseEntry(
+    id: string,
+    reversalDate: Date,
+    ctx?: TransactionContext,
+    reason?: string,
+  ): Promise<JournalEntry> {
     const original = await this.getById(id);
     if (!original) throw new Error('Journal entry not found');
     if (original.status !== 'posted') throw new Error('Only posted entries can be reversed');
@@ -302,7 +315,7 @@ export class JournalService extends BaseEntityService<JournalEntry> {
 
     const reversalNumber = await documentNumberService.next('JE');
 
-    const items = [{ id, reversalDate, reversalNumber }];
+    const items = [{ id, reversalDate, reversalNumber, reason }];
     const created = ctx
       ? await this.doReverseEntries(items, ctx)
       : await runBusinessTransaction({
@@ -335,7 +348,7 @@ export class JournalService extends BaseEntityService<JournalEntry> {
    * @returns the created reversing journal entries
    */
   async reverseEntries(
-    items: Array<{ id: string; reversalDate: Date; reversalNumber: string }>,
+    items: Array<{ id: string; reversalDate: Date; reversalNumber: string; reason?: string }>,
     ctx: TransactionContext,
     extraBalanceGroups: Array<{ periodId: string; lines: JournalLine[] }> = [],
   ): Promise<JournalEntry[]> {
@@ -357,7 +370,7 @@ export class JournalService extends BaseEntityService<JournalEntry> {
    * groups are updated in a single upsertBalancesBatch call.
    */
   private async doReverseEntries(
-    items: Array<{ id: string; reversalDate: Date; reversalNumber: string }>,
+    items: Array<{ id: string; reversalDate: Date; reversalNumber: string; reason?: string }>,
     ctx: TransactionContext,
     extraBalanceGroups: Array<{ periodId: string; lines: JournalLine[] }> = [],
   ): Promise<JournalEntry[]> {
@@ -406,6 +419,7 @@ export class JournalService extends BaseEntityService<JournalEntry> {
           periodId: period.id,
           reversalDate: item.reversalDate,
           reversalNumber: item.reversalNumber,
+          reason: item.reason,
         };
       }),
     );
@@ -434,10 +448,14 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         entryNumber: r.reversalNumber,
         entryDate: Timestamp.fromDate(r.reversalDate),
         status: 'posted' as JournalEntryStatus,
+        postedBy: ctx.userId,
+        postedAt: Timestamp.now(),
+        reversalOfId: r.original.id,
         sourceModule: r.original.sourceModule,
         sourceDocumentId: r.original.sourceDocumentId,
         sourceDocumentType: r.original.sourceDocumentType,
         description: `Reversal of ${r.original.entryNumber}: ${r.original.description}`,
+        ...(r.reason !== undefined ? { reversalReason: r.reason } : {}),
         currency: r.original.currency,
         lines: r.lines,
         totalDebit: r.original.totalCredit,
@@ -452,13 +470,19 @@ export class JournalService extends BaseEntityService<JournalEntry> {
       // Mark original as reversed
       ctx.update(r.ref, {
         reversedByEntryId: ref.id,
+        reversedById: ref.id,
+        reversedBy: ctx.userId,
+        reversedAt: Timestamp.now(),
+        ...(r.reason !== undefined ? { reversalReason: r.reason } : {}),
         status: 'reversed',
+        updatedBy: ctx.userId,
         updatedAt: Timestamp.now(),
       });
 
       ctx.addAuditEntry('JOURNAL_ENTRY_REVERSED', COLLECTIONS.JOURNAL_ENTRIES, ref.id, {
         originalEntryNumber: r.original.entryNumber,
         reversalEntryNumber: r.reversalNumber,
+        reason: r.reason,
         // G10: before = original status read in-transaction; after = values
         // written to the original (additive only).
         before: { status: r.original.status },

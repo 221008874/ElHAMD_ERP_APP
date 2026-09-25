@@ -1,3 +1,4 @@
+import type { BusinessDocumentAudit } from './business_document';
 import type { Timestamps, TransferStatus } from './common';
 
 export interface TransferItem {
@@ -6,7 +7,7 @@ export interface TransferItem {
   quantity: number;
 }
 
-export interface StockTransfer extends Timestamps {
+export interface StockTransfer extends Timestamps, BusinessDocumentAudit {
   id: string;
   /** Sequential human number issued at create via DocumentNumberService (e.g. `TRF-000001`). Optional: legacy docs predate it. */
   transferNumber?: string;
@@ -16,8 +17,6 @@ export interface StockTransfer extends Timestamps {
   status: TransferStatus;
   notes: string;
   createdBy: string;
-  approvedBy?: string;
-  completedBy?: string;
 }
 
 export interface StockTransferCreate {

@@ -1,4 +1,5 @@
 import type { Timestamps, LineItem, GoodsReceiptStatus } from './common';
+import type { BusinessDocumentAudit } from './business_document';
 import type { Timestamp } from 'firebase/firestore';
 
 export type LandedCostChargeType = 'freight' | 'customs' | 'insurance' | 'other';
@@ -11,7 +12,7 @@ export interface LandedCostCharge {
 
 export type LandedCostAllocation = 'by_value' | 'by_quantity';
 
-export interface GoodsReceipt extends Timestamps {
+export interface GoodsReceipt extends Timestamps, BusinessDocumentAudit {
   id: string;
   grNumber: string;
   purchaseOrderId: string;

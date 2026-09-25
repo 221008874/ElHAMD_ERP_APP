@@ -1,9 +1,10 @@
 import type { Timestamp } from 'firebase/firestore';
 import type { Timestamps, LineItem } from './common';
+import type { BusinessDocumentAudit } from './business_document';
 
-export type QuotationStatus = 'draft' | 'approved';
+export type QuotationStatus = 'draft' | 'approved' | 'converted' | 'expired' | 'cancelled';
 
-export interface Quotation extends Timestamps {
+export interface Quotation extends Timestamps, BusinessDocumentAudit {
   id: string;
   quoteNumber: string;
   customerId: string;
@@ -16,6 +17,10 @@ export interface Quotation extends Timestamps {
   tax: number;
   total: number;
   createdBy: string;
+  salesOrderId?: string;
+  salesOrderNumber?: string;
+  convertedBy?: string;
+  convertedAt?: Timestamp;
   notes?: string;
 }
 

@@ -5,6 +5,12 @@ export interface Timestamps {
   updatedAt: Timestamp;
   deletedAt?: Timestamp;
   createdBy?: string | null;
+  /**
+   * S1b — last editor (user id). Stamped by `updateWithAudit` on every
+   * audited edit so the Audit Trail answers "who" without joining audit
+   * logs. Optional so pre-S1b documents keep working.
+   */
+  updatedBy?: string | null;
 }
 
 export type Status = 'active' | 'inactive' | 'draft' | 'archived';

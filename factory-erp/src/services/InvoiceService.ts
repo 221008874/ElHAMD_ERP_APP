@@ -482,6 +482,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
         if (fresh.status === 'posted' || fresh.status === 'partially_paid' || fresh.status === 'paid') {
           throw new Error('This invoice has already been posted');
         }
+        const postedAt = Timestamp.now();
 
         // Period race: re-validate inside the transaction before any write —
         // covers the accrual reversals and the invoice JE as one unit.
@@ -506,6 +507,8 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
           entryNumber,
           entryDate: Timestamp.fromDate(invoice.invoiceDate.toDate()),
           status: 'posted' as JournalEntryStatus,
+          postedBy: ctx.userId,
+          postedAt,
           sourceModule: 'procurement',
           sourceDocumentId: id,
           sourceDocumentType: 'supplier_invoice',
@@ -523,6 +526,8 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
         ctx.update(ref, {
           status: 'posted' as SupplierInvoiceStatus,
           postedEntryId: jeRef.id,
+          postedBy: ctx.userId,
+          postedAt,
           updatedAt: serverTimestamp(),
         });
 
@@ -537,7 +542,15 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
           after: { status: 'posted' as SupplierInvoiceStatus, postedEntryId: jeRef.id },
         });
 
-        return { ...invoice, id, status: 'posted' as SupplierInvoiceStatus, postedEntryId: jeRef.id, prevStatus };
+        return {
+          ...invoice,
+          id,
+          status: 'posted' as SupplierInvoiceStatus,
+          postedEntryId: jeRef.id,
+          postedBy: ctx.userId,
+          postedAt,
+          prevStatus,
+        };
       },
       audit: {
         action: 'INVOICE_POSTED',
@@ -558,7 +571,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
   }
 
   /** Cancel an invoice (only draft or matched). */
-  async cancelInvoice(id: string, userId: string, userEmail: string): Promise<void> {
+  async cancelInvoice(id: string, userId: string, userEmail: string, reason?: string): Promise<void> {
     const invoice = await this.getById(id);
     if (!invoice) throw new Error('Invoice not found');
     if (invoice.status === 'posted' || invoice.status === 'partially_paid' || invoice.status === 'paid') {
@@ -570,6 +583,9 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
 
     await this.updateWithAudit(id, {
       status: 'cancelled' as SupplierInvoiceStatus,
+      ...(reason !== undefined ? { cancelReason: reason } : {}),
+      cancelledBy: userId,
+      cancelledAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
     }, userId, userEmail);
   }

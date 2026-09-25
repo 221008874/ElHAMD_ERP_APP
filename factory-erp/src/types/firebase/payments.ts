@@ -1,4 +1,5 @@
 import type { Timestamps } from './common';
+import type { BusinessDocumentAudit } from './business_document';
 import type { Timestamp } from 'firebase/firestore';
 
 /**
@@ -48,7 +49,7 @@ export interface PaymentAllocation {
  * Payment - outgoing (to supplier) or incoming (from customer).
  * Can allocate to multiple invoices.
  */
-export interface Payment extends Timestamps {
+export interface Payment extends Timestamps, BusinessDocumentAudit {
   id: string;
   /** Sequential payment number (e.g., PY-2026-0001) */
   paymentNumber: string;

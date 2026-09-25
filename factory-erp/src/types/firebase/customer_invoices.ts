@@ -1,4 +1,5 @@
 import type { Timestamps } from './common';
+import type { BusinessDocumentAudit } from './business_document';
 import type { Timestamp } from 'firebase/firestore';
 
 /**
@@ -40,7 +41,7 @@ export interface CustomerInvoiceLine {
  * Customer Invoice — the commercial document sent to customer requesting payment.
  * Mirrors SupplierInvoice but for AR (receivables).
  */
-export interface CustomerInvoice extends Timestamps {
+export interface CustomerInvoice extends Timestamps, BusinessDocumentAudit {
   id: string;
   /** Sequential invoice number (e.g., CIN-2026-0001) */
   invoiceNumber: string;

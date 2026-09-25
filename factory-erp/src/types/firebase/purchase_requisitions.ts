@@ -1,7 +1,8 @@
 import type { Timestamp } from 'firebase/firestore';
+import type { BusinessDocumentAudit } from './business_document';
 import type { Timestamps, LineItem, RequisitionStatus } from './common';
 
-export interface PurchaseRequisition extends Timestamps {
+export interface PurchaseRequisition extends Timestamps, BusinessDocumentAudit {
   id: string;
   prNumber: string;
   requestedBy: string;
@@ -9,8 +10,8 @@ export interface PurchaseRequisition extends Timestamps {
   status: RequisitionStatus;
   items: LineItem[];
   notes?: string;
-  approvedBy?: string;
-  approvedAt?: Timestamp;
+  submittedBy?: string;
+  submittedAt?: Timestamp;
   rejectedBy?: string;
   rejectedAt?: Timestamp;
   rejectionReason?: string;

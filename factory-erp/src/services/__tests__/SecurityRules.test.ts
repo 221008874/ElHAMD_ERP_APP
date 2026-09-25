@@ -293,9 +293,10 @@ afterAll(async () => {
     await assertSucceeds(deleteDoc(doc(db(), 'boms', 'bom-1')));
   });
 
-  it('should read, create, and delete quotations', async () => {
+  it('should read and create quotations but not delete them', async () => {
     await assertSucceeds(setDoc(doc(db(), 'quotations', 'qte-1'), { status: 'draft' }));
-    await assertSucceeds(deleteDoc(doc(db(), 'quotations', 'qte-1')));
+    await assertFails(setDoc(doc(db(), 'quotations', 'qte-invalid'), { status: 'converted' }));
+    await assertFails(deleteDoc(doc(db(), 'quotations', 'qte-1')));
   });
 
   it('should read and write sales orders', async () => {
@@ -707,6 +708,32 @@ afterAll(async () => {
 
     it('should deny approved → draft (reverse)', async () => {
       await assertFails(updateDoc(doc(adminDb(), 'quotations', 'qte-v1'), { status: 'draft' }));
+    });
+
+    it('should allow approved → converted', async () => {
+      await assertSucceeds(updateDoc(doc(adminDb(), 'quotations', 'qte-v1'), { status: 'converted' }));
+    });
+
+    it('should allow draft → converted for the existing conversion API', async () => {
+      await setDoc(doc(adminDb(), 'quotations', 'qte-direct-converted'), { status: 'draft' });
+      await assertSucceeds(updateDoc(doc(adminDb(), 'quotations', 'qte-direct-converted'), { status: 'converted' }));
+    });
+
+    it('should deny converted → cancelled', async () => {
+      await assertFails(updateDoc(doc(adminDb(), 'quotations', 'qte-v1'), { status: 'cancelled' }));
+    });
+
+    it('should allow draft and approved quotations to expire or cancel', async () => {
+      await setDoc(doc(adminDb(), 'quotations', 'qte-draft-expired'), { status: 'draft' });
+      await setDoc(doc(adminDb(), 'quotations', 'qte-draft-cancelled'), { status: 'draft' });
+      await setDoc(doc(adminDb(), 'quotations', 'qte-approved-expired'), { status: 'draft' });
+      await setDoc(doc(adminDb(), 'quotations', 'qte-approved-cancelled'), { status: 'draft' });
+      await assertSucceeds(updateDoc(doc(adminDb(), 'quotations', 'qte-approved-expired'), { status: 'approved' }));
+      await assertSucceeds(updateDoc(doc(adminDb(), 'quotations', 'qte-approved-cancelled'), { status: 'approved' }));
+      await assertSucceeds(updateDoc(doc(adminDb(), 'quotations', 'qte-draft-expired'), { status: 'expired' }));
+      await assertSucceeds(updateDoc(doc(adminDb(), 'quotations', 'qte-draft-cancelled'), { status: 'cancelled' }));
+      await assertSucceeds(updateDoc(doc(adminDb(), 'quotations', 'qte-approved-expired'), { status: 'expired' }));
+      await assertSucceeds(updateDoc(doc(adminDb(), 'quotations', 'qte-approved-cancelled'), { status: 'cancelled' }));
     });
   });
 

@@ -314,6 +314,8 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
     await this.updateWithAudit(id, {
       status: 'posted' as CustomerInvoiceStatus,
       postedEntryId,
+      postedBy: userId,
+      postedAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
     }, userId, userEmail);
 
@@ -338,7 +340,7 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
   }
 
   /** Cancel an invoice (only draft). */
-  async cancelInvoice(id: string, userId: string, userEmail: string): Promise<void> {
+  async cancelInvoice(id: string, userId: string, userEmail: string, reason?: string): Promise<void> {
     const invoice = await this.getById(id);
     if (!invoice) throw new Error('Invoice not found');
     if (invoice.status === 'posted' || invoice.status === 'partially_paid' || invoice.status === 'paid') {
@@ -350,6 +352,9 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
 
     await this.updateWithAudit(id, {
       status: 'cancelled' as CustomerInvoiceStatus,
+      ...(reason !== undefined ? { cancelReason: reason } : {}),
+      cancelledBy: userId,
+      cancelledAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
     }, userId, userEmail);
   }

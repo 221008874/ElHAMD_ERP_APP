@@ -293,6 +293,8 @@ describe('InvoiceService.postInvoice — atomic supplier-invoice posting', () =>
 
     expect(result.status).toBe('posted');
     expect(result.postedEntryId).toMatch(/^mock-\d+$/);
+    expect(result.postedBy).toBe('user-1');
+    expect(result.postedAt).toBeDefined();
 
     // Exactly one posted supplier-invoice journal entry (sourceDocumentId
     // 'inv-1'); the reversal was for the GR accrual (sourceDocumentId 'gr-1').
@@ -303,6 +305,8 @@ describe('InvoiceService.postInvoice — atomic supplier-invoice posting', () =>
     expect(je.sourceDocumentType).toBe('supplier_invoice');
     expect(je.currency).toBe('SAR');
     expect(je.entryNumber).toBe('JE-0001');
+    expect(je.postedBy).toBe('user-1');
+    expect(je.postedAt).toBeDefined();
     expect((je.lines as Array<{ id: string; accountId: string; debit: number; credit: number }>).map(l => l.id)).toEqual(['line-1', 'line-2']);
     expect(je.totalDebit).toBe(100);
     expect(je.totalCredit).toBe(100);
@@ -345,6 +349,18 @@ describe('InvoiceService.postInvoice — atomic supplier-invoice posting', () =>
     const audits = Object.values(mockStore.data[COLLECTIONS.AUDIT_LOGS] ?? {});
     expect(audits.some((a) => a.action === 'INVOICE_POSTED')).toBe(true);
     expect(audits.some((a) => a.action === 'JOURNAL_ENTRY_REVERSED')).toBe(true);
+  });
+
+  it('cancels a draft invoice with reason and audit metadata', async () => {
+    seedInvoice('draft');
+
+    await service.cancelInvoice('inv-1', 'user-1', 'user@test.com', 'Supplier duplicate');
+
+    const invoice = mockStore.data[COLLECTIONS.SUPPLIER_INVOICES]!['inv-1'];
+    expect(invoice.status).toBe('cancelled');
+    expect(invoice.cancelledBy).toBe('user-1');
+    expect(invoice.cancelledAt).toBeDefined();
+    expect(invoice.cancelReason).toBe('Supplier duplicate');
   });
 
   it('failure when resolveEntry yields no posting → AccountingPostingError, nothing committed', async () => {

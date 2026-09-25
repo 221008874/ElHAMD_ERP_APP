@@ -1,4 +1,5 @@
 import type { Timestamps } from './common';
+import type { BusinessDocumentAudit } from './business_document';
 import type { Timestamp } from 'firebase/firestore';
 
 /**
@@ -48,7 +49,7 @@ export interface JournalLine {
  * A journal entry representing a balanced double-entry posting.
  * All amounts in the entry currency (from AccountingSettings.currency).
  */
-export interface JournalEntry extends Timestamps {
+export interface JournalEntry extends Timestamps, BusinessDocumentAudit {
   id: string;
   /** Sequential entry number (per fiscal year or global). */
   entryNumber: string;

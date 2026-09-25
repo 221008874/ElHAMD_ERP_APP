@@ -1,7 +1,8 @@
 import type { Timestamp } from 'firebase/firestore';
 import type { Timestamps, OrderStatus, LineItem } from './common';
+import type { BusinessDocumentAudit } from './business_document';
 
-export interface SalesOrder extends Timestamps {
+export interface SalesOrder extends Timestamps, BusinessDocumentAudit {
   id: string;
   soNumber: string;
   customerId: string;
@@ -14,6 +15,7 @@ export interface SalesOrder extends Timestamps {
   total: number;
   orderedBy: string;
   approvedBy?: string;
+  approvedAt?: Timestamp;
   warehouseId?: string;
   deliveryDate?: Timestamp;
   notes?: string;
@@ -58,6 +60,7 @@ export interface SalesOrderUpdate {
   tax?: number;
   total?: number;
   approvedBy?: string;
+  approvedAt?: Timestamp;
   deliveryDate?: Timestamp;
   notes?: string;
   costCenterId?: string;

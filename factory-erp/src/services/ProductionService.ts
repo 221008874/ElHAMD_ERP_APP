@@ -221,7 +221,12 @@ export class ProductionService {
         if (!data) throw new Error('Production order not found');
         if (data.status !== 'pending') throw new Error('Only pending orders can be approved');
 
-        ctx.update(ref, { status: 'approved', updatedAt: serverTimestamp() });
+        ctx.update(ref, {
+          status: 'approved',
+          approvedBy: ctx.userId,
+          approvedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
       },
       audit: {
         action: 'APPROVED',
@@ -253,6 +258,8 @@ export class ProductionService {
 
         ctx.update(ref, {
           status: 'processing',
+          startedBy: ctx.userId,
+          startedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
           updatedBy: ctx.userId,
         });
@@ -664,7 +671,11 @@ async completeProduction(
           overheadEntryId: entryIdMap.overheadEntryId,
           completionEntryId: entryIdMap.completionEntryId,
           varianceEntryId: entryIdMap.varianceEntryId,
-          ...(isFinal ? { endDate: serverTimestamp() } : {}),
+          ...(isFinal ? {
+            completedBy: ctx.userId,
+            completedAt: serverTimestamp(),
+            endDate: serverTimestamp(),
+          } : {}),
           updatedAt: serverTimestamp(),
           updatedBy: ctx.userId,
         });
@@ -863,7 +874,7 @@ async completeProduction(
     });
   }
 
-  async cancelProductionOrder(id: string): Promise<void> {
+  async cancelProductionOrder(id: string, reason?: string): Promise<void> {
     const order = await this.productionOrders.getById(id);
     if (!order) throw new Error('Production order not found');
     if (order.status === 'completed' || order.status === 'cancelled') {
@@ -881,11 +892,17 @@ async completeProduction(
          const snap = await ctx.get(ref);
          const data = snap.data();
          if (!data) throw new Error('Production order not found');
-         if (data.status === 'completed' || data.status === 'cancelled') {
-           throw new Error('Cannot cancel a completed or already cancelled order');
-         }
+          if (data.status === 'completed' || data.status === 'cancelled') {
+            throw new Error('Cannot cancel a completed or already cancelled order');
+          }
 
-         ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
+          ctx.update(ref, {
+            status: 'cancelled',
+            ...(reason !== undefined ? { cancelReason: reason } : {}),
+            cancelledBy: ctx.userId,
+            cancelledAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
 
          for (const stage of openStages) {
            ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, stage.id), {

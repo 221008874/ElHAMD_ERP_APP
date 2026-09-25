@@ -297,7 +297,11 @@ describe('PaymentService.postPayment — atomic posting', () => {
     // Payment posted with its journal entry id.
     expect(result.status).toBe('posted');
     expect(result.postedEntryId).toMatch(/^mock-\d+$/);
+    expect(result.postedBy).toBe('user-1');
+    expect(result.postedAt).toBeDefined();
     expect(getPayment().status).toBe('posted');
+    expect(getPayment().postedBy).toBe('user-1');
+    expect(getPayment().postedAt).toBeDefined();
     expect(getPayment().unallocatedAmount).toBe(0);
 
     // Exactly one posted payment journal entry.
@@ -307,6 +311,8 @@ describe('PaymentService.postPayment — atomic posting', () => {
     expect(je.sourceDocumentType).toBe('payment_payable');
     expect(je.currency).toBe('SAR');
     expect(je.entryNumber).toMatch(/^JE-\d+$/);
+    expect(je.postedBy).toBe('user-1');
+    expect(je.postedAt).toBeDefined();
     const lines = je.lines as Array<{ id: string; accountId: string; debit: number; credit: number }>;
     expect(lines.map((l) => l.id)).toEqual(['line-1', 'line-2']);
     const apLine = lines.find((l) => l.accountId === 'acc-ap')!;
@@ -332,6 +338,18 @@ describe('PaymentService.postPayment — atomic posting', () => {
     // Audit recorded inside the transaction.
     const audits = Object.values(mockStore.data[COLLECTIONS.AUDIT_LOGS] ?? {});
     expect(audits.some((a) => a.action === 'PAYMENT_POSTED')).toBe(true);
+  });
+
+  it('cancels a draft payment with reason and audit metadata', async () => {
+    seedPayment();
+
+    await service.cancelPayment('py-1', 'user-1', 'user@test.com', 'Duplicate payment');
+
+    const payment = getPayment();
+    expect(payment.status).toBe('cancelled');
+    expect(payment.cancelledBy).toBe('user-1');
+    expect(payment.cancelledAt).toBeDefined();
+    expect(payment.cancelReason).toBe('Duplicate payment');
   });
 
   it('posts a partially allocated payment: invoice stays partially_paid', async () => {

@@ -285,7 +285,55 @@ describe('SalesService', () => {
   });
 
   describe('convertToOrder', () => {
-    it('should convert a quotation to a sales order and mark quotation approved', async () => {
+    it('should convert a quotation using quote commercial data and link both documents', async () => {
+      const qte = await service.createQuotation({
+        customerId: 'cust-1',
+        validUntil: new Date('2026-07-21'),
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 5, unit: 'pcs', unitPrice: 100, totalPrice: 500 }],
+        subtotal: 500,
+        tax: 0,
+        total: 500,
+        notes: 'Quoted commercial terms',
+      });
+
+      const order = await service.convertToOrder(qte.id, {
+        customerId: 'wrong-customer',
+        quotationId: 'wrong-quotation',
+        items: [{ productId: 'wrong-product', productName: 'Wrong', quantity: 1, unit: 'pcs', unitPrice: 1, totalPrice: 1 }],
+        subtotal: 1,
+        tax: 2,
+        total: 3,
+        notes: 'Wrong terms',
+        warehouseId: 'wh-1',
+        costCenterId: 'cc-1',
+        deliveryDate: new Date('2026-07-25'),
+      });
+
+      expect(order.status).toBe('pending');
+      expect(order.soNumber).toMatch(/^SO-/);
+      expect(order.customerId).toBe('cust-1');
+      expect(order.quotationId).toBe(qte.id);
+      expect(order.items).toEqual(qte.items);
+      expect(order.subtotal).toBe(500);
+      expect(order.tax).toBe(0);
+      expect(order.total).toBe(500);
+      expect(order.notes).toBe('Quoted commercial terms');
+      expect(order.warehouseId).toBe('wh-1');
+      expect(order.costCenterId).toBe('cc-1');
+      expect(order.deliveryDate).toEqual(new Date('2026-07-25'));
+
+      const updatedQuote = await service.quotations.getById(qte.id);
+      expect(updatedQuote!.status).toBe('converted');
+      expect(updatedQuote!.salesOrderId).toBe(order.id);
+      expect(updatedQuote!.salesOrderNumber).toBe(order.soNumber);
+      expect(updatedQuote!.convertedBy).toBe('user-1');
+      expect(updatedQuote!.convertedAt).toBe(mockTimestamp);
+
+      const audits = getAuditLogs();
+      expect(audits.some((a) => a.action === 'create')).toBeTruthy();
+    });
+
+    it('should convert an approved quotation', async () => {
       const qte = await service.createQuotation({
         customerId: 'cust-1',
         validUntil: new Date('2026-07-21'),
@@ -294,23 +342,19 @@ describe('SalesService', () => {
         tax: 0,
         total: 500,
       });
+      mockStore.data[COLLECTIONS.QUOTATIONS]![qte.id]!.status = 'approved';
 
       const order = await service.convertToOrder(qte.id, {
-        customerId: 'cust-1',
+        customerId: qte.customerId,
         items: qte.items,
         subtotal: qte.subtotal,
         tax: qte.tax,
         total: qte.total,
       });
 
-      expect(order.status).toBe('pending');
-      expect(order.soNumber).toMatch(/^SO-/);
-
       const updatedQuote = await service.quotations.getById(qte.id);
-      expect(updatedQuote!.status).toBe('approved');
-
-      const audits = getAuditLogs();
-      expect(audits.some((a) => a.action === 'create')).toBeTruthy();
+      expect(order.quotationId).toBe(qte.id);
+      expect(updatedQuote!.status).toBe('converted');
     });
 
     it('should reject converting the same quotation twice (duplicate-order guard)', async () => {
@@ -431,7 +475,7 @@ describe('SalesService', () => {
       expect(order.quotationId).toBe(qte.id);
 
       const updatedQuote = await service.quotations.getById(qte.id);
-      expect(updatedQuote!.status).toBe('approved');
+      expect(updatedQuote!.status).toBe('converted');
     });
 
     it('should ignore stale caller-passed totals on convert', async () => {

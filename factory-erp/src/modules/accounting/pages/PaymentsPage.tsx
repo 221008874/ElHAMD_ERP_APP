@@ -28,6 +28,7 @@ import { DataTable } from '../../../components/data-table/DataTable';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
+import { DocPrintDialog } from '../../../components/feedback/DocPrintDialog';
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
@@ -40,6 +41,7 @@ import type { Payment, PaymentStatus, PaymentDirection, PaymentMethod } from '..
 const paymentColumnHelper = createColumnHelper<Payment>();
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { usePostingGate } from '../../../hooks/usePostingGate';
+import { DocumentChain } from '../../../components/documents/DocumentChain';
 
 function todayStr() {
   const d = new Date();
@@ -109,6 +111,7 @@ const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
+  const [printId, setPrintId] = useState<string | null>(null);
   const [reverseId, setReverseId] = useState<string | null>(null);
   const [reverseDate, setReverseDate] = useState<string>(todayStr());
   const [formError, setFormError] = useState<string | null>(null);
@@ -379,8 +382,9 @@ const [formOpen, setFormOpen] = useState(false);
         const p = info.row.original;
         return (
           <div className="flex shrink-0 flex-wrap justify-end gap-1">
-            <button onClick={() => setDetailsId(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
-            {canManage && p.status === 'draft' && (
+             <button onClick={() => setDetailsId(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
+             <button onClick={() => setPrintId(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">طباعة</button>
+             {canManage && p.status === 'draft' && (
               <>
                 <button onClick={() => openEdit(p)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">تعديل</button>
                 {canPost && (
@@ -420,6 +424,7 @@ const [formOpen, setFormOpen] = useState(false);
   });
 
   const detailsPayment = detailsId ? payments?.find(p => p.id === detailsId) : undefined;
+  const printPayment = printId ? payments?.find(p => p.id === printId) : undefined;
   const reversePayment = reverseId ? payments?.find(p => p.id === reverseId) : undefined;
   const bouncedPayment = bouncedId ? payments?.find(p => p.id === bouncedId) : undefined;
   const reverseAllocSummary = !reversePayment
@@ -473,8 +478,39 @@ const [formOpen, setFormOpen] = useState(false);
         ))}
       </span>
     ) : (detailsPayment.unallocatedAmount > 0.005 ? `مقدم غير موزع ${detailsPayment.unallocatedAmount.toLocaleString()} ${detailsPayment.currency}` : '-') },
-    { label: 'الوصف', value: detailsPayment.description ?? '-' },
-  ] : [];
+     { label: 'الوصف', value: detailsPayment.description ?? '-' },
+     { label: 'سلسلة المستندات', value: <DocumentChain documentId={detailsPayment.id} documentType="payment" /> },
+   ] : [];
+
+  const printFields = printPayment
+    ? [
+        { label: 'النوع', value: printPayment.direction === 'payable' ? 'دفع للمورد' : 'قبض من العميل' },
+        { label: 'الطرف المقابل', value: printPayment.counterpartyName },
+        { label: 'تاريخ الدفعة', value: toDateSafe(printPayment.paymentDate)?.toLocaleDateString('ar-EG') ?? '-' },
+        { label: 'الطريقة', value: paymentMethods.find((m) => m.value === printPayment.method)?.label ?? printPayment.method },
+        { label: 'الحساب', value: `${printPayment.accountCode} — ${printPayment.accountName}` },
+        { label: 'الحالة', value: printPayment.status },
+      ]
+    : [];
+  const printLines = printPayment
+    ? (printPayment.allocations.length > 0
+        ? printPayment.allocations.map((allocation) => ({
+            code: allocation.invoiceNumber,
+            name: allocation.counterpartyName,
+            quantity: '1',
+            unit: 'توزيع',
+            unitPrice: '',
+            total: `${allocation.amountAllocated.toLocaleString()} ${printPayment.currency}`,
+          }))
+        : [{ code: '', name: 'دفعة غير موزعة', quantity: '1', unit: 'دفعة', unitPrice: '', total: `${printPayment.amount.toLocaleString()} ${printPayment.currency}` }])
+    : [];
+  const printTotals = printPayment
+    ? [
+        { label: 'المبلغ', value: `${printPayment.amount.toLocaleString()} ${printPayment.currency}` },
+        { label: 'إجمالي الموزع', value: `${printPayment.totalAllocated.toLocaleString()} ${printPayment.currency}` },
+        { label: 'غير الموزع', value: `${printPayment.unallocatedAmount.toLocaleString()} ${printPayment.currency}` },
+      ]
+    : [];
 
   const mutationLoading = createMutation.isPending || postMutation.isPending || cancelMutation.isPending || reverseMutation.isPending || applyAdvanceMutation.isPending || markClearedMutation.isPending || markBouncedMutation.isPending;
 
@@ -571,6 +607,17 @@ const [formOpen, setFormOpen] = useState(false);
       </FormDialog>
 
       <ConfirmDialog open={!!deleteId} onOpenChange={() => setDeleteId(null)} title="إلغاء الدفعة" description={cancelDescription} confirmLabel="تأكيد الإلغاء" variant="destructive" onConfirm={handleConfirmCancel} isLoading={cancelMutation.isPending} />
+      <DocPrintDialog
+        open={!!printId}
+        onClose={() => setPrintId(null)}
+        title={printPayment?.direction === 'payable' ? 'سند دفع مورد' : 'سند قبض عميل'}
+        docNumber={`رقم الدفعة: ${printPayment?.paymentNumber ?? ''}`}
+        reportCode="payment-voucher-print"
+        fields={printFields}
+        lines={printLines}
+        totals={printTotals}
+        notes={printPayment?.description}
+      />
 
       <ConfirmDialog open={!!reverseId} onOpenChange={() => setReverseId(null)} title="عكس الدفعة" description={reverseDescription} confirmLabel="عكس" variant="destructive" onConfirm={handleConfirmReverse} isLoading={reverseMutation.isPending}>
         <div className="space-y-2">

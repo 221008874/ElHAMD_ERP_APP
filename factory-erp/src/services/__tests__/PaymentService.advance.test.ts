@@ -149,7 +149,11 @@ describe('Payment advances and reconciliation', () => {
     expect((await service.getById(pay.id))!.status).toBe('cleared');
     await expect(service.markPaymentCleared(pay.id)).rejects.toThrow(/Only posted/);
     await service.markPaymentBounced(pay.id, 'NSF');
-    expect((await service.getById(pay.id))!.status).toBe('bounced');
+    const bounced = await service.getById(pay.id);
+    expect(bounced!.status).toBe('bounced');
+    expect(bounced!.bouncedBy).toBe('user-1');
+    expect(bounced!.bouncedAt).toBeDefined();
+    expect(bounced!.bounceReason).toBe('NSF');
     const inv = mockStore.data[COLLECTIONS.SUPPLIER_INVOICES]!['inv-1'] as Record<string, unknown>;
     expect(inv.paidAmount).toBe(0); expect(inv.balance).toBe(400); expect(inv.status).toBe('posted');
   });

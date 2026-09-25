@@ -221,11 +221,14 @@ describe('PaymentService.reversePayment — status types + atomic reversal', () 
     });
     seedInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1', { total: 100, paidAmount: 100, status: 'paid' });
 
-    const result = await service.reversePayment('py-1', reversalDate, 'user-1', 'user@test.com');
+    const result = await service.reversePayment('py-1', reversalDate, 'user-1', 'user@test.com', 'Payment recalled');
 
     // Payment is reversed.
     expect(result.status).toBe('reversed');
     expect(getPayment().status).toBe('reversed');
+    expect(getPayment().reversedBy).toBe('user-1');
+    expect(getPayment().reversedAt).toBeDefined();
+    expect(getPayment().reversalReason).toBe('Payment recalled');
 
     // Invoice paid amount / balance / status recalculated.
     const inv = getInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1');
@@ -235,7 +238,12 @@ describe('PaymentService.reversePayment — status types + atomic reversal', () 
 
     // Journal reversed exactly once, inside the payment's transaction (ctx passed).
     expect(reverseEntrySpy).toHaveBeenCalledTimes(1);
-    expect(reverseEntrySpy).toHaveBeenCalledWith('JE-1', reversalDate, expect.objectContaining({ userId: 'user-1' }));
+    expect(reverseEntrySpy).toHaveBeenCalledWith(
+      'JE-1',
+      reversalDate,
+      expect.objectContaining({ userId: 'user-1' }),
+      'Payment recalled',
+    );
   });
 
   it('reverse partially allocated payment: invoice remains partially_paid', async () => {
@@ -327,6 +335,7 @@ describe('PaymentService.reversePayment — status types + atomic reversal', () 
       // Existing keys intact.
       expect(entry.details.paymentNumber).toBe('PY-0001');
       expect(entry.details.amount).toBe(100);
+      expect(entry.details.reason).toBeUndefined();
       expect(entry.details.before).toEqual({ status: 'posted' });
       expect(entry.details.after).toEqual({ status: 'reversed' });
       // Per-invoice unwind: 100/0/paid → 0/100/posted.

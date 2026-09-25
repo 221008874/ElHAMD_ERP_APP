@@ -395,6 +395,8 @@ export class PaymentService extends BaseEntityService<Payment> {
           entryNumber,
           entryDate: Timestamp.fromDate(payment.paymentDate.toDate()),
           status: 'posted' as const,
+          postedBy: ctx.userId,
+          postedAt: Timestamp.now(),
           sourceModule,
           sourceDocumentId: payment.id,
           sourceDocumentType,
@@ -450,6 +452,8 @@ export class PaymentService extends BaseEntityService<Payment> {
         ctx.update(paymentRef, {
           status: 'posted' as PaymentStatus,
           postedEntryId: jeRef.id,
+          postedBy: ctx.userId,
+          postedAt: Timestamp.now(),
           unallocatedAmount: writtenUnallocated,
           updatedAt: Timestamp.now(),
         });
@@ -495,7 +499,8 @@ export class PaymentService extends BaseEntityService<Payment> {
   async cancelPayment(
     id: string,
     userId: string,
-    userEmail: string
+    userEmail: string,
+    reason?: string
   ): Promise<void> {
     const payment = await this.getById(id);
     if (!payment) throw new Error('Payment not found');
@@ -505,7 +510,13 @@ export class PaymentService extends BaseEntityService<Payment> {
     await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
     await this.updateWithAudit(
       id,
-      { status: 'cancelled' as PaymentStatus, updatedAt: Timestamp.now() },
+      {
+        status: 'cancelled' as PaymentStatus,
+        cancelledBy: userId,
+        cancelledAt: Timestamp.now(),
+        ...(reason !== undefined ? { cancelReason: reason } : {}),
+        updatedAt: Timestamp.now(),
+      },
       userId,
       userEmail
     );
@@ -680,7 +691,15 @@ export class PaymentService extends BaseEntityService<Payment> {
           };
           ctx.update(invRef, { paidAmount: newPaidAmount, balance: writtenBalance, status: newStatus, updatedAt: Timestamp.now() });
         }
-        ctx.update(ref, { status: 'bounced', updatedAt: serverTimestamp() });
+        const bouncedAt = Timestamp.now();
+        ctx.update(ref, {
+          status: 'bounced',
+          bouncedBy: ctx.userId,
+          bouncedAt,
+          ...(reason !== undefined ? { bounceReason: reason } : {}),
+          updatedBy: ctx.userId,
+          updatedAt: serverTimestamp(),
+        });
         ctx.addAuditEntry('PAYMENT_BOUNCED', COLLECTIONS.PAYMENTS, id, {
           reason,
           before: { status: data.status },
@@ -707,7 +726,8 @@ export class PaymentService extends BaseEntityService<Payment> {
     id: string,
     reversalDate: Date,
     _userId: string,
-    _userEmail: string
+    _userEmail: string,
+    reason?: string
   ): Promise<Payment> {
     const payment = await this.getById(id);
     if (!payment) throw new Error('Payment not found');
@@ -743,7 +763,7 @@ export class PaymentService extends BaseEntityService<Payment> {
         // then its writes). Runs inside THIS transaction via ctx so a failure
         // anywhere rolls back the reversal too.
         if (payment.postedEntryId) {
-          await journalService.reverseEntry(payment.postedEntryId, reversalDate, ctx);
+          await journalService.reverseEntry(payment.postedEntryId, reversalDate, ctx, reason);
         }
 
         // WRITE phase: recalculate each invoice's paid amount, balance, status.
@@ -779,6 +799,10 @@ export class PaymentService extends BaseEntityService<Payment> {
         // Mark the payment as reversed inside the same transaction.
         ctx.update(paymentRef, {
           status: 'reversed' as PaymentStatus,
+          reversedBy: ctx.userId,
+          reversedAt: Timestamp.now(),
+          ...(reason !== undefined ? { reversalReason: reason } : {}),
+          updatedBy: ctx.userId,
           updatedAt: Timestamp.now(),
         });
 
@@ -786,6 +810,7 @@ export class PaymentService extends BaseEntityService<Payment> {
           paymentNumber: payment.paymentNumber,
           amount: payment.amount,
           allocations: payment.allocations.length,
+          reason,
           before: { status: freshPayment.status },
           after: { status: 'reversed' as PaymentStatus },
           invoices: invoiceChanges,
@@ -800,6 +825,7 @@ export class PaymentService extends BaseEntityService<Payment> {
         metadata: (r) => ({
           paymentNumber: payment.paymentNumber,
           amount: payment.amount,
+          reason,
           before: { status: r.prevStatus },
           after: { status: 'reversed' as PaymentStatus },
           invoices: r.invoiceChanges,

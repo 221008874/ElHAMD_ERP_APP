@@ -33,6 +33,7 @@ import { registerNumber, toInputDate } from '../../../lib/formNumber';
 import { customerOption, productOption, deliveryOption } from '../../../lib/selectLabels';
 import { toDateSafe } from '../../../lib/arLocale';
 import type { CustomerInvoiceStatus, CustomerInvoiceLine, CustomerInvoice } from '../../../types/firebase/customer_invoices';
+import { DocumentChain } from '../../../components/documents/DocumentChain';
 
 const customerInvoiceColumnHelper = createColumnHelper<CustomerInvoice>();
 
@@ -415,8 +416,9 @@ export default function CustomerInvoicesPage() {
     { label: 'رقم التوصيلة', value: detailsInv.deliveryNumber ?? '-' },
     { label: 'رقم أمر البيع', value: detailsInv.salesOrderNumber ?? '-' },
     { label: 'الأصناف', value: detailsInv.lines.map(l => `${l.productName} ×${l.quantity} بسعر ${l.unitPrice.toLocaleString()} = ${l.totalPrice.toLocaleString()}${(l.discountAmount ?? 0) > 0 ? ` (خصم ${l.discountAmount!.toLocaleString()})` : ''}${(l.taxAmount ?? 0) > 0 ? ` (ضريبة ${l.taxAmount!.toLocaleString()})` : ''}`).join('؛ ') || '-' },
-    { label: 'ملاحظات', value: detailsInv.notes ?? '-' },
-  ] : [];
+     { label: 'ملاحظات', value: detailsInv.notes ?? '-' },
+     { label: 'سلسلة المستندات', value: <DocumentChain documentId={detailsInv.id} documentType="customer_invoice" /> },
+   ] : [];
 
   const printInv = printId ? invoices?.find((i) => i.id === printId) : undefined;
   const fmtMoney = (n: number) => `${n.toLocaleString()} ${printInv?.currency ?? ''}`.trim();

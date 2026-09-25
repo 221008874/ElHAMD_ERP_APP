@@ -20,6 +20,7 @@ import {
 import { db } from '../lib/firebase';
 import { AuditService } from './AuditService';
 import { AuthorizationService } from './AuthorizationService';
+import { assertHardDeleteForbidden } from '../types/firebase/business_document';
 
 export interface QueryOptions {
   constraints?: QueryConstraint[];
@@ -130,7 +131,19 @@ export class BaseService<T extends { id: string }> {
     });
   }
 
+  /**
+   * PHYSICAL DELETE — forbidden for transactional business documents.
+   *
+   * Business records (PR/PO/GR, SO/deliveries, invoices, payments, journal
+   * entries, transfers, stocktakes, production orders, inspections, NCRs,
+   * CAPAs, … — see `TRANSACTIONAL_COLLECTIONS`) must NEVER be physically
+   * deleted; their lifecycle ends in cancel / reverse / close so history is
+   * preserved. Use `softDeleteWithAudit` (master data) or the domain
+   * cancel/reverse flow (transactional docs) instead. For a runtime check,
+   * call `assertHardDeleteForbidden(collectionName)` before deleting.
+   */
   async delete(id: string): Promise<void> {
+    assertHardDeleteForbidden(this.collectionName);
     await deleteDoc(this.getDocRef(id));
   }
 
@@ -194,8 +207,13 @@ export class BaseService<T extends { id: string }> {
     userEmail: string,
   ): Promise<void> {
     const old = await this.getById(id);
-    await this.update(id, data);
-    await this.audit('update', id, userId, userEmail, { before: old, after: data });
+    // S1b — stamp the editor so the audit trail answers "who" directly.
+    // Low-level `update()` (notifications mark-read, put-away progress) is
+    // intentionally untouched: those paths are bound by `hasOnly` rules
+    // allowlists that would reject an extra key.
+    const payload = { ...data, updatedBy: userId };
+    await this.update(id, payload);
+    await this.audit('update', id, userId, userEmail, { before: old, after: payload });
   }
 
   protected async deleteWithAudit(

@@ -236,7 +236,12 @@ export class ProcurementService {
         if (!data) throw new Error('Requisition not found');
         if (data.status !== 'draft') throw new Error('Only draft requisitions can be submitted');
 
-        ctx.update(ref, { status: 'submitted', updatedAt: serverTimestamp() });
+        ctx.update(ref, {
+          status: 'submitted',
+          submittedBy: ctx.userId,
+          submittedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
       },
       audit: {
         action: 'REQUISITION_SUBMITTED',
@@ -333,7 +338,7 @@ export class ProcurementService {
     });
   }
 
-  async cancelRequisition(id: string): Promise<void> {
+  async cancelRequisition(id: string, reason?: string): Promise<void> {
     const req = await this.requisitions.getById(id);
     if (!req) throw new Error('Requisition not found');
     if (req.status === 'cancelled') throw new Error('Requisition is already cancelled');
@@ -346,11 +351,17 @@ export class ProcurementService {
          const snap = await ctx.get(ref);
          const data = snap.data();
          if (!data) throw new Error('Requisition not found');
-         if (data.status !== 'submitted' && data.status !== 'draft') {
-           throw new Error('Only draft or submitted requisitions can be cancelled');
-         }
+          if (data.status !== 'submitted' && data.status !== 'draft') {
+            throw new Error('Only draft or submitted requisitions can be cancelled');
+          }
 
-         ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
+          ctx.update(ref, {
+            status: 'cancelled',
+            ...(reason !== undefined ? { cancelReason: reason } : {}),
+            cancelledBy: ctx.userId,
+            cancelledAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
        },
       audit: {
         action: 'REQUISITION_CANCELLED',
@@ -505,6 +516,7 @@ export class ProcurementService {
 
         ctx.update(ref, {
           status: 'sent',
+          sentBy: ctx.userId,
           sentAt: Timestamp.now(),
           updatedAt: serverTimestamp(),
         });
@@ -518,7 +530,7 @@ export class ProcurementService {
     });
   }
 
-  async cancelPurchaseOrder(id: string): Promise<void> {
+  async cancelPurchaseOrder(id: string, reason?: string): Promise<void> {
     const po = await this.purchaseOrders.getById(id);
     if (!po) throw new Error('Purchase order not found');
     if (po.status === 'completed' || po.status === 'cancelled') {
@@ -533,11 +545,17 @@ export class ProcurementService {
          const snap = await ctx.get(ref);
          const data = snap.data();
          if (!data) throw new Error('Purchase order not found');
-         if (data.status === 'completed' || data.status === 'cancelled') {
-           throw new Error('Cannot cancel a completed or already cancelled purchase order');
-         }
+          if (data.status === 'completed' || data.status === 'cancelled') {
+            throw new Error('Cannot cancel a completed or already cancelled purchase order');
+          }
 
-         ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
+          ctx.update(ref, {
+            status: 'cancelled',
+            ...(reason !== undefined ? { cancelReason: reason } : {}),
+            cancelledBy: ctx.userId,
+            cancelledAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
        },
       audit: {
         action: 'PO_CANCELLED',
@@ -1103,6 +1121,7 @@ export class ProcurementService {
         ctx.update(poRef, { status: newPoStatus, updatedAt: serverTimestamp() });
         ctx.update(grRef, {
           status: 'posted',
+          postedBy: ctx.userId,
           postedAt: Timestamp.now(),
           landedAllocation: [...landedAllocation.entries()].map(([productId, amount]) => ({ productId, amount })),
           updatedAt: serverTimestamp(),
@@ -1171,7 +1190,7 @@ export class ProcurementService {
     }
   }
 
-  async cancelGoodsReceipt(id: string): Promise<void> {
+  async cancelGoodsReceipt(id: string, reason?: string): Promise<void> {
     const gr = await this.goodsReceipts.getById(id);
     if (!gr) throw new Error('Goods receipt not found');
     if (gr.status === 'posted') throw new Error('Cannot cancel a posted goods receipt');
@@ -1186,7 +1205,13 @@ export class ProcurementService {
         const data = snap.data();
         if (!data) throw new Error('Goods receipt not found');
 
-        ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
+        ctx.update(ref, {
+          status: 'cancelled',
+          ...(reason !== undefined ? { cancelReason: reason } : {}),
+          cancelledBy: ctx.userId,
+          cancelledAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
       },
       audit: {
         action: 'GOODS_RECEIPT_CANCELLED',

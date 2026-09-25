@@ -171,31 +171,32 @@ export class SalesService {
   async convertToOrder(quotationId: string, data: SalesOrderCreate): Promise<SalesOrder> {
     await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
 
-    // G03: normalize + recompute the quote lines for the order so multi-line
-    // discount/tax quotes AND pre-G03 single-product lines (no discount/tax
-    // fields) all map with consistent totals. Caller-passed header totals are
-    // ignored. Validity stays display-only: conversion never blocks on
-    // validUntil (the UI shows an expired/expiring warning instead).
-    const computed = computeQuotationTotals(data.items);
     const soNumber = await documentNumberService.next('SO');
     return runBusinessTransaction({
       operation: async (ctx) => {
-        // Guard: a quotation can only be converted once. Re-read atomically to
-        // prevent a double-click/concurrent request from creating two orders.
         const quoteRef = ctx.docRef(COLLECTIONS.QUOTATIONS, quotationId);
         const quoteSnap = await ctx.get(quoteRef);
         const quoteData = quoteSnap.data();
         if (!quoteData) throw new Error('Quotation not found');
-        if (quoteData.status !== 'draft') throw new Error('Quotation already converted to a sales order');
+        if (quoteData.status === 'converted' || quoteData.salesOrderId) {
+          throw new Error('Quotation already converted to a sales order');
+        }
+        if (quoteData.status !== 'draft' && quoteData.status !== 'approved') {
+          throw new Error(`Quotation cannot be converted from status ${String(quoteData.status)}`);
+        }
 
+        const computed = computeQuotationTotals(quoteData.items);
         const orderRef = doc(ctx.collectionRef(COLLECTIONS.SALES_ORDERS));
         const orderData = {
           ...data,
+          customerId: quoteData.customerId,
+          quotationId,
           items: computed.items,
           subtotal: computed.subtotal,
           discountTotal: computed.discountTotal,
           tax: computed.tax,
           total: computed.total,
+          notes: quoteData.notes,
           deliveryDate: data.deliveryDate ? Timestamp.fromDate(data.deliveryDate) : undefined,
           soNumber,
           status: 'pending' as const,
@@ -204,7 +205,15 @@ export class SalesService {
         };
         ctx.set(orderRef, orderData);
 
-        ctx.update(quoteRef, { status: 'approved', updatedAt: serverTimestamp() });
+        const convertedAt = serverTimestamp();
+        ctx.update(quoteRef, {
+          status: 'converted',
+          salesOrderId: orderRef.id,
+          salesOrderNumber: soNumber,
+          convertedBy: ctx.userId,
+          convertedAt,
+          updatedAt: serverTimestamp(),
+        });
 
         return { id: orderRef.id, ...orderData } as SalesOrder;
       },
@@ -385,7 +394,8 @@ export class SalesService {
           status: 'shipped',
           carrier: shipment.carrier,
           trackingNumber: shipment.trackingNumber,
-          shippedAt: Timestamp.now(),
+          shippedBy: ctx.userId,
+          shippedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
       },
@@ -547,7 +557,12 @@ export class SalesService {
           });
         }
 
-        ctx.update(ref, { status: 'approved', approvedBy: ctx.userId, updatedAt: serverTimestamp() });
+        ctx.update(ref, {
+          status: 'approved',
+          approvedBy: ctx.userId,
+          approvedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
         if (creditOverrideReason) {
           ctx.addAuditEntry('CREDIT_OVERRIDE', COLLECTIONS.SALES_ORDERS, id, {
             soNumber: order.soNumber,
@@ -583,7 +598,7 @@ export class SalesService {
     });
   }
 
-  async cancelSalesOrder(id: string): Promise<void> {
+  async cancelSalesOrder(id: string, reason?: string): Promise<void> {
     await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
 
     const order = await this.salesOrders.getById(id);
@@ -639,7 +654,13 @@ export class SalesService {
           }
         }
 
-        ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
+        ctx.update(ref, {
+          status: 'cancelled',
+          ...(reason !== undefined ? { cancelReason: reason } : {}),
+          cancelledBy: ctx.userId,
+          cancelledAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
       },
       audit: {
         action: 'CANCELLED',
@@ -650,6 +671,7 @@ export class SalesService {
           previousStatus: order.status,
           newStatus: 'cancelled',
           releasedStock: preFetched.map((item) => ({ productId: item.productId, quantity: item.quantity })),
+          ...(reason !== undefined ? { reason } : {}),
         },
       },
     });
@@ -900,7 +922,12 @@ export class SalesService {
           });
         }
 
-        ctx.update(deliveryRef, { status: 'completed', updatedAt: serverTimestamp() });
+        ctx.update(deliveryRef, {
+          status: 'completed',
+          completedBy: ctx.userId,
+          completedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
 
         // Close out packed pick lists with the delivery (single atomic unit —
         // a packed pick can never complete two deliveries).
@@ -931,6 +958,10 @@ export class SalesService {
           );
           ctx.update(soRef, {
             status: allDelivered ? 'completed' : 'partially_delivered',
+            ...(allDelivered ? {
+              completedBy: ctx.userId,
+              completedAt: serverTimestamp(),
+            } : {}),
             updatedAt: serverTimestamp(),
           });
         }

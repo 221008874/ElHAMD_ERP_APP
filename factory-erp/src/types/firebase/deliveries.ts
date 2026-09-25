@@ -1,7 +1,8 @@
 import type { Timestamp } from 'firebase/firestore';
 import type { Timestamps, OrderStatus, LineItem } from './common';
+import type { BusinessDocumentAudit } from './business_document';
 
-export interface Delivery extends Timestamps {
+export interface Delivery extends Timestamps, BusinessDocumentAudit {
   id: string;
   deliveryNumber: string;
   salesOrderId: string;
@@ -18,6 +19,7 @@ export interface Delivery extends Timestamps {
   /** Shipment/dispatch info (set when the delivery ships). */
   carrier?: string;
   trackingNumber?: string;
+  shippedBy?: string;
   shippedAt?: Timestamp;
 }
 
@@ -43,4 +45,6 @@ export interface DeliveryUpdate {
   notes?: string;
   carrier?: string;
   trackingNumber?: string;
+  shippedBy?: string;
+  shippedAt?: Timestamp;
 }

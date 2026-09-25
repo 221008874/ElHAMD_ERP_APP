@@ -243,8 +243,23 @@ describe('customer credit-limit enforcement', () => {
     expect((await customerInvoiceService.getById('draft-1'))!.status).toBe('draft');
 
     await customerInvoiceService.postInvoice('draft-1', 'u', 'u@e', { creditOverrideReason: 'Disputed, finance approved' });
-    expect((await customerInvoiceService.getById('draft-1'))!.status).toBe('posted');
+    const posted = await customerInvoiceService.getById('draft-1');
+    expect(posted!.status).toBe('posted');
+    expect(posted!.postedBy).toBe('u');
+    expect(posted!.postedAt).toBeDefined();
     expect(audits().some((a) => a.action === 'CREDIT_OVERRIDE')).toBe(true);
+  });
+
+  it('cancels a draft customer invoice with reason and audit metadata', async () => {
+    seedInvoice('draft-cancel', 'draft', 100, 0, 100);
+
+    await customerInvoiceService.cancelInvoice('draft-cancel', 'u', 'u@e', 'Customer request');
+
+    const invoice = await customerInvoiceService.getById('draft-cancel');
+    expect(invoice!.status).toBe('cancelled');
+    expect(invoice!.cancelledBy).toBe('u');
+    expect(invoice!.cancelledAt).toBeDefined();
+    expect(invoice!.cancelReason).toBe('Customer request');
   });
 
   function deliveryPayload() {

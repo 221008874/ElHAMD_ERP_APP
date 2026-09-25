@@ -1,4 +1,5 @@
 import type { Timestamps } from './common';
+import type { BusinessDocumentAudit } from './business_document';
 import type { Timestamp } from 'firebase/firestore';
 
 /**
@@ -61,7 +62,7 @@ export interface SupplierInvoiceLine {
  * Supplier Invoice - the financial document from supplier requesting payment.
  * Links to PO (commercial terms) and GR (physical receipt).
  */
-export interface SupplierInvoice extends Timestamps {
+export interface SupplierInvoice extends Timestamps, BusinessDocumentAudit {
   id: string;
   /** Sequential invoice number (e.g., SI-2026-0001) */
   invoiceNumber: string;

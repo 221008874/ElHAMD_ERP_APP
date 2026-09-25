@@ -635,17 +635,20 @@ service cloud.firestore {
 
     match /quotations/{qteId} {
       allow read: if hasPerm('sales:read');
-      allow create: if hasPerm('sales:write');
+      allow create: if hasPerm('sales:write') && request.resource.data.status == 'draft';
 
       allow update: if hasPerm('sales:write') && (
-        // draft → approved (when converting to order)
         validTransition('draft', 'approved')
-        ||
-        // can update draft freely (same-status)
-        prevStatus('draft')
+        || validTransition('draft', 'converted')
+        || validTransition('draft', 'expired')
+        || validTransition('draft', 'cancelled')
+        || validTransition('approved', 'converted')
+        || validTransition('approved', 'expired')
+        || validTransition('approved', 'cancelled')
+        || (prevStatus('draft') && newStatus('draft'))
       );
 
-      allow delete: if hasPerm('sales:write');
+      allow delete: if false;
     }
 
     // ── Sales Orders ─────────────────────────────────────────────────────────────

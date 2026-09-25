@@ -1,4 +1,5 @@
 import type { Timestamp } from 'firebase/firestore';
+import type { BusinessDocumentAudit } from './business_document';
 import type { Timestamps } from './common';
 
 export type StocktakeStatus = 'draft' | 'frozen' | 'counted' | 'approved' | 'cancelled';
@@ -15,7 +16,7 @@ export interface StocktakeLine {
   variance?: number;
 }
 
-export interface Stocktake extends Timestamps {
+export interface Stocktake extends Timestamps, BusinessDocumentAudit {
   id: string;
   takeNumber: string;
   warehouseId: string;
@@ -25,8 +26,6 @@ export interface Stocktake extends Timestamps {
   createdBy: string;
   frozenAt?: Timestamp;
   countedAt?: Timestamp;
-  approvedAt?: Timestamp;
-  approvedBy?: string;
 }
 
 export interface StocktakeCreate {

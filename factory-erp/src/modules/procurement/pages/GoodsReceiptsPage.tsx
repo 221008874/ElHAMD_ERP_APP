@@ -26,6 +26,7 @@ import { purchaseOrderOption, warehouseOption, productOption, supplierOption } f
 import { usePostingGate } from '../../../hooks/usePostingGate';
 import { PostingGateAlert } from '../../../components/forms/PostingGateAlert';
 import { OperationDocument, type OperationDocInput } from '../../operations/components/OperationDocuments';
+import { DocumentChain } from '../../../components/documents/DocumentChain';
 
 const columnHelper = createColumnHelper<GoodsReceipt>();
 
@@ -674,8 +675,9 @@ export default function GoodsReceiptsPage() {
         </div>
       ),
     },
-    { label: 'ملاحظات', value: detailsData.notes || '—' },
-  ] : [];
+     { label: 'ملاحظات', value: detailsData.notes || '—' },
+     { label: 'سلسلة المستندات', value: <DocumentChain documentId={detailsData.id} documentType="goods_receipt" /> },
+   ] : [];
 
   const postGr = postId ? tableRows.find((g) => g.id === postId) ?? null : null;
   const cancelGr = cancelId ? tableRows.find((g) => g.id === cancelId) ?? null : null;
