@@ -6,6 +6,7 @@ import type { User } from '../types/firebase/users';
 import type { Role, Permission } from '../types/firebase/roles';
 import { rolesService } from '../services/RolesService';
 import { usersService } from '../services/UsersService';
+import { isRoleUsable } from '../types/firebase/roles';
 
 interface AuthState {
   user: User | null;
@@ -35,14 +36,38 @@ interface AuthState {
 
 async function loadUserRole(roleId: string): Promise<Role | null> {
   try {
-    return await rolesService.getById(roleId);
+    const role = await rolesService.getById(roleId);
+    return isRoleUsable(role) ? role : null;
   } catch {
     return null;
   }
 }
 
+/**
+ * Offboarding enforcement.
+ *
+ * `BaseService.getById` deliberately ignores `deletedAt` (several flows read
+ * soft-deleted rows on purpose), so the access decision cannot live there: a
+ * user who is deactivated or soft-deleted still has a valid Firebase token,
+ * and the token alone carries a live `roleId` claim. The gate therefore sits
+ * in session resolution, which every authenticated entry point funnels
+ * through (`login` and `onAuthStateChanged`).
+ *
+ * The rejection is client-side: the session is torn down immediately, and
+ * Firebase Auth tokens are not revoked server-side here.
+ */
+export const INACTIVE_ACCOUNT_ERROR = 'هذا الحساب غير نشط. يرجى التواصل مع مدير النظام.';
+export const DELETED_ACCOUNT_ERROR = 'تم إلغاء هذا الحساب. يرجى التواصل مع مدير النظام.';
+
+function assertAccountCanAccess(user: User | null): User | null {
+  if (!user) return null;
+  if (user.deletedAt != null) throw new Error(DELETED_ACCOUNT_ERROR);
+  if (user.isActive === false) throw new Error(INACTIVE_ACCOUNT_ERROR);
+  return user;
+}
+
 async function resolveUserFromFirebase(fbUser: FirebaseUser): Promise<{ user: User | null; role: Role | null }> {
-  const user = await usersService.getById(fbUser.uid);
+  const user = assertAccountCanAccess(await usersService.getById(fbUser.uid));
   if (!user?.roleId) return { user, role: null };
   const role = await loadUserRole(user.roleId);
   return { user, role };
@@ -94,6 +119,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch (err) {
       const message = err instanceof Error ? err.message : 'فشل تسجيل الدخول';
       set({ error: message });
+      // Firebase already considers the caller authenticated, so a rejected
+      // account must be signed out here or the token alone would keep the
+      // session alive.
+      await signOut(auth).catch(() => undefined);
+      set({ firebaseUser: null, user: null, role: null });
       throw err;
     } finally {
       set({ isLoading: false });
@@ -116,12 +146,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const unsubscribe = auth.onAuthStateChanged(async (firebaseUser) => {
       if (firebaseUser) {
         try {
-          set({ firebaseUser });
           const { user, role } = await resolveUserFromFirebase(firebaseUser);
-          set({ user, role });
+          set({ firebaseUser, user, role });
         } catch (err) {
           const message = err instanceof Error ? err.message : 'فشل التهيئة';
-          set({ error: message });
+          set({ user: null, role: null, firebaseUser: null, error: message });
+          await signOut(auth).catch(() => undefined);
         }
       } else {
         // Session signed out, expired, or revoked — clear any stale auth state

@@ -1,0 +1,58 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { verifyAuth, type AuthResult } from '../lib/auth.js';
+import { respond, errorMessage, readJsonBody } from '../lib/http.js';
+import { isOwnerRole, loadRolePermissions } from '../lib/roles.js';
+import {
+  MAX_FANOUT_BODY_BYTES,
+  deliverFanout,
+  fanoutTargeting,
+  grantsFanoutCapability,
+  parseFanoutRequest,
+  resolveRecipients,
+} from '../lib/notifications.js';
+
+const FORBIDDEN = 'Forbidden: insufficient permissions to fan out notifications';
+
+export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (req.method !== 'POST') {
+    respond(res, 405, { error: 'Method not allowed' });
+    return;
+  }
+
+  let auth: AuthResult;
+  try {
+    auth = await verifyAuth(req);
+  } catch (err: unknown) {
+    respond(res, 401, { error: 'Unauthorized', detail: errorMessage(err) });
+    return;
+  }
+
+  if (!isOwnerRole(auth.roleId)) {
+    const permissions = await loadRolePermissions(auth.roleId);
+    if (!grantsFanoutCapability(permissions)) {
+      respond(res, 403, { error: FORBIDDEN, detail: `Role ${auth.roleId ?? 'none'} cannot fan out notifications` });
+      return;
+    }
+  }
+
+  const parsed = await readJsonBody(req, res, MAX_FANOUT_BODY_BYTES);
+  if (!parsed) return;
+
+  const result = parseFanoutRequest(parsed);
+  if (!result.ok) {
+    respond(res, 400, { error: result.error });
+    return;
+  }
+  const request = result.value;
+  const targeting = fanoutTargeting(request);
+
+  try {
+    const { getFirestore } = await import('firebase-admin/firestore');
+    const db = getFirestore();
+    const recipients = await resolveRecipients(db, request);
+    const delivered = await deliverFanout(db, request, recipients, auth);
+    respond(res, 200, { delivered, targeting });
+  } catch (err: unknown) {
+    respond(res, 500, { error: 'Failed to deliver notification fanout', detail: errorMessage(err) });
+  }
+}

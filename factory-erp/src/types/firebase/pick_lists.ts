@@ -3,6 +3,11 @@ import type { Timestamps } from './common';
 
 export type PickListStatus = 'draft' | 'picking' | 'packed' | 'completed' | 'cancelled';
 
+export interface PickListLotAllocation {
+  lotId: string;
+  quantity: number;
+}
+
 export interface PickListLine {
   productId: string;
   productCode: string;
@@ -12,6 +17,8 @@ export interface PickListLine {
   pickedQty: number;
   binId?: string;
   lotId?: string;
+  lotAllocations?: PickListLotAllocation[];
+  serialNumberIds?: string[];
 }
 
 export interface PickList extends Timestamps {

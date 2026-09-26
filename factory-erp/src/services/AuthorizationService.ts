@@ -81,6 +81,13 @@ export class AuthorizationService {
     }
 
     const role = roleSnap.data() as Role;
+    // Deactivated roles grant nothing. Deleting a role is denied in
+    // firestore.rules precisely because it silently strips permissions from
+    // every holder, so deactivation is the only offboarding path and it has
+    // to be honoured here.
+    if (role.isActive === false) {
+      throw new AuthorizationError(`Role '${roleId}' is deactivated`, 'ROLE_INACTIVE');
+    }
     const permissions = role.permissions ?? [];
 
     this.permissionCache.set(firebaseUser.uid, {

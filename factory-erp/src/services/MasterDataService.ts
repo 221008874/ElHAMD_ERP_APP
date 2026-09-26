@@ -1,0 +1,318 @@
+import { doc, serverTimestamp, where, type QueryConstraint } from 'firebase/firestore';
+import { BaseEntityService } from './BaseEntityService';
+import { runBusinessTransaction } from './TransactionContext';
+import type { TransactionContext } from './TransactionContext';
+import { codeTakenMessage } from '../lib/codeGenerator';
+import {
+  REFERENCE_PICKER_MAX_LIMIT,
+  isSelectableReference,
+  referencePickerLimit,
+  type ReferencePickerPage,
+} from './referencePicker';
+
+export function normalizeMasterCode(value: unknown, label = 'Code'): string {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new Error(`${label} is required`);
+  }
+  return value.trim().toUpperCase();
+}
+
+export async function requireActiveReference(
+  ctx: TransactionContext,
+  collection: string,
+  value: unknown,
+  label: string,
+): Promise<void> {
+  const id = typeof value === 'string' ? value.trim() : '';
+  if (!id) {
+    throw new Error(`${label} is required`);
+  }
+  const snapshot = await ctx.get(ctx.docRef(collection, id));
+  const data = snapshot.data() ?? {};
+  if (!snapshot.exists() || data.deletedAt != null || data.isActive === false) {
+    throw new Error(`Invalid ${label} reference: ${id}`);
+  }
+}
+
+function editableMasterData<T>(before: T, data: Record<string, unknown>): Record<string, unknown> {
+  const editableData = { ...data };
+  if ((before as { isActive?: boolean }).isActive === false && editableData.isActive === true) {
+    delete editableData.isActive;
+  }
+  return editableData;
+}
+
+export abstract class MasterDataService<T extends { id: string }> extends BaseEntityService<T> {
+  protected abstract readonly entityLabel: string;
+
+  protected async validateCreateData(_data: Record<string, unknown>, _ctx: TransactionContext): Promise<void> {
+    return;
+  }
+
+  protected async validateUpdateData(
+    _id: string,
+    _before: T,
+    _after: T,
+    _incoming: Record<string, unknown>,
+    _ctx: TransactionContext,
+  ): Promise<void> {
+    return;
+  }
+
+  /**
+   * The read behind every reference dropdown for this collection:
+   * `where(deletedAt == null) [+ name range] + orderBy(name)`, capped, and
+   * `isActive`-filtered in the browser.
+   *
+   * The constraints are written out literally rather than delegated to
+   * `referencePickerConstraints` so `scripts/check-indexes.mjs` can read the
+   * real shape out of this method; the shared helper owns the cap and the
+   * selectable-row filter, and a unit test pins the two to each other.
+   *
+   * Every name-led master collection (categories, suppliers, customers,
+   * warehouses, locations, products) has the deployed `(deletedAt, name)`
+   * composite. A collection with NO deployed composite must not inherit this
+   * shape: override `listForPicker` — see `CostCenterService`, which reads a
+   * single-field `name` query that needs no composite at all.
+   */
+  async listForPicker(options: { search?: string; limit?: number } = {}): Promise<ReferencePickerPage<T>> {
+    const term = (options.search ?? '').trim();
+    const constraints: QueryConstraint[] = [where('deletedAt', '==', null)];
+    if (term) {
+      constraints.push(where('name', '>=', term), where('name', '<=', `${term}\uf8ff`));
+    }
+    return this.readPickerPage(constraints, options.limit);
+  }
+
+  /** Shared tail of every picker read: the hard cap plus the browser-side active filter. */
+  protected async readPickerPage(
+    constraints: QueryConstraint[],
+    limit?: number,
+  ): Promise<ReferencePickerPage<T>> {
+    const page = await this.queryPaginated({
+      constraints,
+      orderByField: 'name',
+      limitCount: referencePickerLimit(limit),
+    });
+    return { data: page.data.filter(isSelectableReference) as T[], hasMore: page.hasMore };
+  }
+
+  /**
+   * One bounded, ordered page of selectable rows.
+   *
+   * The `isActive` test is a BROWSER-side drop, not a `where()` clause: adding
+   * `where('isActive','==',true)` alongside `where('deletedAt','==',null)` and
+   * `orderBy(name)` needs an `(isActive, deletedAt, name)` composite that has
+   * never been deployed, which failed the whole read and left every dropdown
+   * empty. See `./referencePicker` and `docs/FIRESTORE-INDEXES.md`.
+   */
+  override async listActive(options?: {
+    pageSize?: number;
+    cursor?: unknown;
+    search?: string;
+    searchField?: string;
+    orderByField?: string;
+    includeInactive?: boolean;
+  }) {
+    // Literal on purpose: the index guard reads the shape from here.
+    const constraints: QueryConstraint[] = [where('deletedAt', '==', null)];
+    if (options?.search && options?.searchField) {
+      constraints.push(
+        where(options.searchField, '>=', options.search),
+        where(options.searchField, '<=', options.search + '\uf8ff'),
+      );
+    }
+    const page = await this.queryPaginated({
+      constraints,
+      orderByField: options?.orderByField ?? 'name',
+      limitCount: options?.pageSize ?? 20,
+      cursor: options?.cursor,
+    });
+    if (options?.includeInactive) return page;
+    return { ...page, data: page.data.filter(isSelectableReference) as T[] };
+  }
+
+  /**
+   * Every selectable row, in one capped read.
+   *
+   * Previously `where('deletedAt','==',null) + where('isActive','==',true)`
+   * with no orderBy — two equality fields, i.e. a `(deletedAt, isActive)`
+   * composite that is not deployed, so this returned nothing at all. It now
+   * rides the deployed picker shape. It is still a bounded read: callers that
+   * must label a row outside the page resolve it by id (see
+   * `useSelectedReference`).
+   */
+  override async getAllActive() {
+    const page = await this.listForPicker({ limit: REFERENCE_PICKER_MAX_LIMIT });
+    return page.data;
+  }
+
+  override async createWithAudit(
+    data: Record<string, unknown>,
+    userId: string,
+    userEmail: string,
+  ): Promise<T> {
+    const ref = doc(this.getCollectionRef());
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        await this.validateCreateData(data, ctx);
+        ctx.set(ref, {
+          ...data,
+          deletedAt: null,
+        });
+        return ref.id;
+      },
+      audit: {
+        action: 'create',
+        resource: this.collectionName,
+        resourceId: (result) => result,
+        metadata: { data },
+        userId,
+        userEmail,
+      },
+    });
+
+    const result = await this.getById(ref.id);
+    return result ?? ({ id: ref.id, ...data, deletedAt: null } as unknown as T);
+  }
+
+  override async updateWithAudit(
+    id: string,
+    data: Record<string, unknown>,
+    userId: string,
+    userEmail: string,
+  ): Promise<void> {
+    const ref = this.getDocRef(id);
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const snapshot = await ctx.get(ref);
+        if (!snapshot.exists()) {
+          throw new Error(`${this.entityLabel} not found: ${id}`);
+        }
+        const before = { id: snapshot.id, ...snapshot.data() } as T;
+        const mutableData = editableMasterData(before, data);
+        const after = { ...before, ...mutableData } as T;
+        await this.validateUpdateData(id, before, after, mutableData, ctx);
+        const afterData = { ...mutableData, updatedBy: userId, updatedAt: serverTimestamp() };
+        ctx.update(ref, afterData);
+        return { before, after: afterData };
+      },
+      audit: {
+        action: 'update',
+        resource: this.collectionName,
+        resourceId: id,
+        metadata: ({ before, after }) => ({ before, after }),
+        userId,
+        userEmail,
+      },
+    });
+  }
+}
+
+export abstract class CodedMasterDataService<T extends { id: string; code: string }> extends MasterDataService<T> {
+  protected abstract readonly codeLabel: string;
+
+  async getByCode(code: string): Promise<T | null> {
+    const normalizedCode = normalizeMasterCode(code, this.codeLabel);
+    const deterministic = await this.getById(normalizedCode);
+    if (deterministic) return deterministic;
+
+    const exact = await this.query({
+      constraints: [where('code', '==', normalizedCode)],
+      limitCount: 1,
+    });
+    if (exact.length > 0) return exact[0] ?? null;
+
+    const records = await this.getAll();
+    return records.find((record) => this.normalizedStoredCode(record.code) === normalizedCode) ?? null;
+  }
+
+  private normalizedStoredCode(value: unknown): string | null {
+    if (typeof value !== 'string' || value.trim().length === 0) return null;
+    return value.trim().toUpperCase();
+  }
+
+  private async assertCodeAvailable(code: string): Promise<void> {
+    const existing = await this.getByCode(code);
+    if (existing) {
+      throw new Error(codeTakenMessage(this.codeLabel, code));
+    }
+  }
+
+  override async createWithAudit(
+    data: Record<string, unknown>,
+    userId: string,
+    userEmail: string,
+  ): Promise<T> {
+    const code = normalizeMasterCode(data.code, this.codeLabel);
+    await this.assertCodeAvailable(code);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(this.collectionName, code);
+        const existing = await ctx.get(ref);
+        if (existing.exists()) {
+          throw new Error(codeTakenMessage(this.codeLabel, code));
+        }
+        await this.validateCreateData(data, ctx);
+        ctx.set(ref, {
+          ...data,
+          code,
+          deletedAt: null,
+        });
+        return code;
+      },
+      audit: {
+        action: 'create',
+        resource: this.collectionName,
+        resourceId: (result) => result,
+        metadata: { data: { ...data, code } },
+        userId,
+        userEmail,
+      },
+    });
+
+    const result = await this.getById(code);
+    return result ?? ({ id: code, ...data, code, deletedAt: null } as unknown as T);
+  }
+
+  override async updateWithAudit(
+    id: string,
+    data: Record<string, unknown>,
+    userId: string,
+    userEmail: string,
+  ): Promise<void> {
+    const ref = this.getDocRef(id);
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const snapshot = await ctx.get(ref);
+        if (!snapshot.exists()) {
+          throw new Error(`${this.entityLabel} not found: ${id}`);
+        }
+        const before = { id: snapshot.id, ...snapshot.data() } as T;
+        if (Object.prototype.hasOwnProperty.call(data, 'code')) {
+          const requestedCode = normalizeMasterCode(data.code, this.codeLabel);
+          const currentCode = this.normalizedStoredCode(before.code);
+          if (requestedCode !== currentCode) {
+            throw new Error(`${this.codeLabel} code cannot be changed`);
+          }
+        }
+        const mutableData = editableMasterData(before, data);
+        delete mutableData.code;
+        const after = { ...before, ...mutableData } as T;
+        await this.validateUpdateData(id, before, after, mutableData, ctx);
+        const afterData = { ...mutableData, updatedBy: userId, updatedAt: serverTimestamp() };
+        ctx.update(ref, afterData);
+        return { before, after: afterData };
+      },
+      audit: {
+        action: 'update',
+        resource: this.collectionName,
+        resourceId: id,
+        metadata: ({ before, after }) => ({ before, after }),
+        userId,
+        userEmail,
+      },
+    });
+  }
+}

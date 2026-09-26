@@ -1,10 +1,35 @@
 import { describe, test, expect } from 'vitest';
-import { computeMaterialAvailability } from './ProductionOrderForm';
+import { computeMaterialAvailability, filterBomOptionsForProduct } from './ProductionOrderForm';
 
 const items = [
   { productId: 'rm-a', productName: 'خامة أ', unit: 'kg', quantity: 2, unitCost: 10 },
   { productId: 'rm-b', productName: 'خامة ب', unit: 'pcs', quantity: 1, unitCost: 5, wastePercentage: 10 },
 ];
+
+describe('filterBomOptionsForProduct', () => {
+  const bomOptions = [
+    { value: 'bom-a', label: 'قائمة أ' },
+    { value: 'bom-b', label: 'قائمة ب' },
+  ];
+  const boms = [
+    { id: 'bom-a', productId: 'prod-1' },
+    { id: 'bom-b', productId: 'prod-2' },
+  ];
+
+  test('keeps only the BOMs that belong to the selected product', () => {
+    const filtered = filterBomOptionsForProduct(bomOptions, boms, 'prod-1');
+    expect(filtered.map((o) => o.value)).toEqual(['bom-a']);
+  });
+
+  test('returns nothing (never the full list) when the product has no active BOM', () => {
+    const filtered = filterBomOptionsForProduct(bomOptions, boms, 'prod-3');
+    expect(filtered).toEqual([]);
+  });
+
+  test('shows every option before a product is chosen', () => {
+    expect(filterBomOptionsForProduct(bomOptions, boms, '')).toEqual(bomOptions);
+  });
+});
 
 describe('computeMaterialAvailability', () => {
   test('sufficient stock is not short', () => {

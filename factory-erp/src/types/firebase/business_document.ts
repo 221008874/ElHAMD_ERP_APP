@@ -156,6 +156,7 @@ export const TRANSACTIONAL_COLLECTIONS: ReadonlySet<string> = new Set([
   COLLECTIONS.DUNNING_NOTICES,
   COLLECTIONS.PICK_LISTS,
   COLLECTIONS.BLANKET_ORDERS,
+  COLLECTIONS.DOCUMENTS,
 ]);
 
 /** True when `collectionName` holds transactional business documents. */

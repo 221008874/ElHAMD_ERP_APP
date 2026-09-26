@@ -11,13 +11,14 @@ import { useTranslation } from '../../../i18n';
 
 import { SelectField } from '../../../components/forms/SelectField';
 import { userOption } from '../../../lib/selectLabels';
-import { matchAuditUserFilter } from '../../../lib/auditUserFilter';
 import {
   diffFieldMaps,
   extractRelatedDiffs,
   remainingDetailEntries,
 } from '../../../lib/auditDiff';
 import { useUserList } from '../../../hooks/useUsers';
+
+const PAGE_SIZE = 50;
 
 const ACTION_LABELS: Record<string, string> = {
   create: '\u0625\u0646\u0634\u0627\u0621',
@@ -46,7 +47,7 @@ const getActionBadgeClass = (action: string) => {
 };
 
 // Display-only: AuditService keeps the stored Firestore Timestamp (see
-// AuditService.getRecent), but be tolerant of Date/number shapes too.
+// AuditService.queryPage), but be tolerant of Date/number shapes too.
 const logDate = (log: AuditLog): Date | null => {
   const ts = log.timestamp as unknown;
   if (ts instanceof Date) return ts;
@@ -60,6 +61,12 @@ const logDate = (log: AuditLog): Date | null => {
 const formatLogDate = (log: AuditLog): string =>
   logDate(log)?.toLocaleString('ar-EG') ?? '—';
 
+const startOfDay = (value: string): Date | undefined =>
+  value ? new Date(`${value}T00:00:00`) : undefined;
+
+const endOfDay = (value: string): Date | undefined =>
+  value ? new Date(`${value}T23:59:59`) : undefined;
+
 export default function AuditLogsPage() {
   const { t } = useTranslation();
   const { hasPermission } = useAuthStore();
@@ -67,9 +74,10 @@ export default function AuditLogsPage() {
   const [actionFilter, setActionFilter] = useState('');
   const [userFilter, setUserFilter] = useState('');
   const [resourceFilter, setResourceFilter] = useState('');
-  // Display-only date window over the already-loaded logs (no new query).
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+  const [page, setPage] = useState(0);
+  const [cursors, setCursors] = useState<unknown[]>([]);
   const [detailsLog, setDetailsLog] = useState<AuditLog | null>(null);
 
   const canRead = hasPermission('audit:read');
@@ -85,36 +93,57 @@ export default function AuditLogsPage() {
     [userList, userFilter],
   );
 
-  const { data, isLoading, refetch } = useQuery({
-    queryKey: ['audit-logs', actionFilter, userFilter, resourceFilter, selectedUserEmail, fromDate, toDate],
+  const { data, isLoading, isFetching, refetch } = useQuery({
+    queryKey: ['audit-logs', actionFilter, userFilter, resourceFilter, selectedUserEmail, fromDate, toDate, page],
     queryFn: async () => {
-      if (!canRead) return [];
-      const logs = await AuditService.getRecent(200);
-      const from = fromDate ? new Date(fromDate + 'T00:00:00') : null;
-      const to = toDate ? new Date(toDate + 'T23:59:59') : null;
-      return logs.filter((log) => {
-        if (actionFilter && log.action !== actionFilter) return false;
-        if (!matchAuditUserFilter(log, userFilter, userList?.data ?? [])) return false;
-        if (resourceFilter && !log.resource.toLowerCase().includes(resourceFilter.toLowerCase())) return false;
-        const d = logDate(log);
-        if (from && (!d || d < from)) return false;
-        if (to && (!d || d > to)) return false;
-        return true;
+      if (!canRead) return { logs: [] as AuditLog[], totalCount: 0, hasMore: false, lastCursor: undefined };
+      return AuditService.queryPage({
+        pageSize: PAGE_SIZE,
+        cursor: cursors[page],
+        action: actionFilter || undefined,
+        userId: userFilter || undefined,
+        resourcePrefix: resourceFilter.trim() || undefined,
+        from: startOfDay(fromDate),
+        to: endOfDay(toDate),
       });
     },
     enabled: canRead,
     staleTime: 10 * 1000,
   });
 
+  const logs = useMemo(() => data?.logs ?? [], [data]);
+  const totalCount = data?.totalCount ?? 0;
+
+  const resetPaging = useCallback(() => {
+    setPage(0);
+    setCursors([]);
+  }, []);
+
   const handleRefetch = useCallback(() => {
+    resetPaging();
     refetch();
     toast({ type: 'info', title: t('settings.loading') });
-  }, [refetch, toast, t]);
+  }, [refetch, resetPaging, toast, t]);
 
-  const actionOptions = useMemo(
-    () => [...new Set(data?.map((log) => log.action) ?? [])].map((a) => ({ value: a, label: ACTION_LABELS[a] ?? a })),
-    [data]
-  );
+  // Cursors are recorded when the operator navigates, not in an effect: the
+  // cursor of the page just loaded is exactly the cursor the next page needs.
+  const goToPage = (next: number) => {
+    if (next < 0) return;
+    setCursors((prev) => {
+      const carried = prev.slice(0, page + 1);
+      if (data?.lastCursor) carried[page + 1] = data.lastCursor;
+      return carried;
+    });
+    setPage(next);
+  };
+
+  // The action list is no longer derived from the loaded window (a filtered page
+  // would only offer the action it is already filtered to), so it is the known
+  // action vocabulary plus anything the current page happens to show.
+  const actionOptions = useMemo(() => {
+    const keys = new Set([...Object.keys(ACTION_LABELS), ...logs.map((log) => log.action)]);
+    return [...keys].map((a) => ({ value: a, label: ACTION_LABELS[a] ?? a }));
+  }, [logs]);
 
   // Display-only drawer: identity + human-readable before→after field diff
   // (G10) + remaining stored details entries. Old entries predate before/after
@@ -153,7 +182,7 @@ export default function AuditLogsPage() {
       <div className="flex flex-wrap items-center gap-3 mb-6">
         <SelectField
           value={userFilter}
-          onChange={(e) => setUserFilter(e.target.value)}
+          onChange={(e) => { setUserFilter(e.target.value); resetPaging(); }}
           options={userOptions}
           placeholder={t('settings.auditLogs.filterByUser')}
           className="w-64"
@@ -162,12 +191,12 @@ export default function AuditLogsPage() {
           type="text"
           placeholder={t('settings.auditLogs.filterByResource')}
           value={resourceFilter}
-          onChange={(e) => setResourceFilter(e.target.value)}
+          onChange={(e) => { setResourceFilter(e.target.value); resetPaging(); }}
           className="rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
         <SelectField
           value={actionFilter}
-          onChange={(e) => setActionFilter(e.target.value)}
+          onChange={(e) => { setActionFilter(e.target.value); resetPaging(); }}
           options={actionOptions}
           placeholder={t('settings.auditLogs.filterByAction')}
           className="rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -177,7 +206,7 @@ export default function AuditLogsPage() {
           aria-label="من تاريخ"
           title="من تاريخ"
           value={fromDate}
-          onChange={(e) => setFromDate(e.target.value)}
+          onChange={(e) => { setFromDate(e.target.value); resetPaging(); }}
           className="rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
         <input
@@ -185,7 +214,7 @@ export default function AuditLogsPage() {
           aria-label="إلى تاريخ"
           title="إلى تاريخ"
           value={toDate}
-          onChange={(e) => setToDate(e.target.value)}
+          onChange={(e) => { setToDate(e.target.value); resetPaging(); }}
           className="rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
         <button
@@ -201,7 +230,7 @@ export default function AuditLogsPage() {
         <div className="flex items-center justify-center py-12">
           <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
         </div>
-      ) : !data || data.length === 0 ? (
+      ) : logs.length === 0 ? (
         <div className="rounded-md bg-muted/50 p-8 text-center text-sm text-muted-foreground">
           {t('settings.auditLogs.noLogs')}
         </div>
@@ -219,7 +248,7 @@ export default function AuditLogsPage() {
               </tr>
             </thead>
             <tbody>
-              {data.map((log) => (
+              {logs.map((log) => (
                 <tr key={log.id} className="border-b hover:bg-muted/30">
                   <td className="px-4 py-2">
                     <span className={getActionBadgeClass(log.action)}>
@@ -249,6 +278,33 @@ export default function AuditLogsPage() {
           </table>
         </div>
       )}
+
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
+        <span>
+          {logs.length === 0
+            ? '—'
+            : `${(page * PAGE_SIZE) + 1}–${(page * PAGE_SIZE) + logs.length} من ${totalCount}`}
+        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => goToPage(page - 1)}
+            disabled={page === 0 || isFetching}
+            className="rounded-md border bg-background px-3 py-1.5 font-medium shadow-sm hover:bg-accent disabled:opacity-50"
+          >
+            السابق
+          </button>
+          <button
+            type="button"
+            onClick={() => goToPage(page + 1)}
+            disabled={!data?.hasMore || isFetching}
+            className="rounded-md border bg-background px-3 py-1.5 font-medium shadow-sm hover:bg-accent disabled:opacity-50"
+          >
+            التالي
+          </button>
+        </div>
+      </div>
+
       <DetailsDrawer
         open={!!detailsLog}
         onOpenChange={() => setDetailsLog(null)}

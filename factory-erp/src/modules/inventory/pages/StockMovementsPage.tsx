@@ -25,7 +25,7 @@ import type { StockMovement } from '../../../types/firebase/stock_movements';
 const movementSchema = z.object({
   productId: z.string().min(1, 'المنتج مطلوب'),
   warehouseId: z.string().min(1, 'المستودع مطلوب'),
-  movementType: z.enum(['in', 'out', 'adjustment', 'transfer_in', 'transfer_out']),
+  movementType: z.enum(['in', 'out']),
   quantity: z.number({ message: 'الرجاء إدخال كمية صحيحة' }).min(1, 'يجب أن تكون الكمية 1 على الأقل'),
   referenceType: z.string().min(1, 'نوع المرجع مطلوب'),
   referenceId: z.string().min(1, 'رقم المرجع مطلوب'),
@@ -78,9 +78,6 @@ function formatMovementDate(timestamp: unknown): string {
 const typeOptions = [
   { value: 'in', label: 'وارد' },
   { value: 'out', label: 'صادر' },
-  { value: 'adjustment', label: 'تعديل' },
-  { value: 'transfer_in', label: 'تحويل وارد' },
-  { value: 'transfer_out', label: 'تحويل صادر' },
 ];
 
 import { useToast } from '../../../components/feedback/toast/Toast';
@@ -144,6 +141,13 @@ export default function StockMovementsPage() {
   }, [form, defaultWarehouseId]);
 
     const handleSave = useCallback(async () => {
+    // Submit bypasses react-hook-form (FormDialog's footer button calls onSave
+    // directly, it is not a <form> submit), so validation has to be triggered
+    // explicitly. Without it an empty required picker was submitted as-is and
+    // came back as an opaque service error instead of the inline field error
+    // the dialog is already wired to render.
+    const valid = await form.trigger();
+    if (!valid) return;
     const values = form.getValues();
     try {
       await createMutation.mutateAsync({
@@ -151,9 +155,9 @@ export default function StockMovementsPage() {
           productId: values.productId,
           warehouseId: values.warehouseId,
           movementType: values.movementType,
-          quantity: values.movementType === 'out' || values.movementType === 'transfer_out'
-            ? -Math.abs(values.quantity)
-            : Math.abs(values.quantity),
+           quantity: values.movementType === 'out'
+             ? -Math.abs(values.quantity)
+             : Math.abs(values.quantity),
           referenceType: values.referenceType,
           referenceId: values.referenceId,
           notes: values.notes,
@@ -310,7 +314,7 @@ export default function StockMovementsPage() {
         />
         <div className="space-y-1">
           <TextField label="الكمية" type="number" min={1} error={form.formState.errors.quantity?.message} {...form.register('quantity', registerNumber)} />
-          <p className="text-xs text-muted-foreground">تُحفظ الكمية سالبة تلقائيًا لنوعي الصادر والتحويل الصادر.</p>
+           <p className="text-xs text-muted-foreground">تُحفظ الكمية سالبة تلقائيًا لنوع الصادر.</p>
         </div>
         <SelectField label="نوع المرجع" options={referenceTypeOptions} error={form.formState.errors.referenceType?.message} {...form.register('referenceType')} placeholder="اختر نوع المرجع" />
         <TextField label="رقم المرجع" error={form.formState.errors.referenceId?.message} {...form.register('referenceId')} placeholder="مثال: PO-123" />

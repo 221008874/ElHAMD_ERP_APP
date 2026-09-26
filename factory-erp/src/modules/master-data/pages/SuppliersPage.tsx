@@ -1,13 +1,14 @@
-﻿import { useState, useEffect, useMemo, useCallback } from 'react';
+﻿import { useState, useMemo, useCallback } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   useReactTable,
   getCoreRowModel,
   getSortedRowModel,
-  getPaginationRowModel,
   type ColumnDef,
+  type PaginationState,
   type SortingState,
+  type Updater,
 } from '@tanstack/react-table';
 import { useAuthStore } from '../../../stores/authStore';
 import { useSupplierList, useSupplier, useCreateSupplier, useUpdateSupplier, useDeleteSupplier } from '../../../hooks/useSuppliers';
@@ -19,11 +20,22 @@ import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
-import { paymentTermsOptions } from '../../../components/forms/unitOptions';
-import { nextCode } from '../../../lib/codeGenerator';
-import type { Supplier } from '../../../types/firebase/suppliers';
+import { isCodeTakenError, nextCode } from '../../../lib/codeGenerator';
+import { registerNumber } from '../../../lib/formNumber';
+import {
+  canonicalSupplierPaymentTerms,
+  supplierPaymentTermsForForm,
+  supplierPaymentTermsLabel,
+  type Supplier,
+} from '../../../types/firebase/suppliers';
 
 import { useToast } from '../../../components/feedback/toast/Toast';
+
+const supplierPaymentTermTypeOptions = [
+  { value: 'cash', label: 'نقدي' },
+  { value: 'net', label: 'صافي' },
+  { value: 'custom', label: 'أخرى' },
+];
 
 export default function SuppliersPage() {
   const [search, setSearch] = useState('');
@@ -35,7 +47,7 @@ export default function SuppliersPage() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
 
-  const pageSize = 20;
+  const [pageSize, setPageSize] = useState(20);
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('suppliers:write');
 
@@ -43,6 +55,7 @@ export default function SuppliersPage() {
     search: search || undefined,
     cursor: page > 0 ? pageCursors[page - 1] : undefined,
     pageSize,
+    includeInactive: true,
   });
 
   const { data: detailsSupplier } = useSupplier(detailsId);
@@ -51,24 +64,33 @@ export default function SuppliersPage() {
   const updateMutation = useUpdateSupplier();
   const deleteMutation = useDeleteSupplier();
 
-  useEffect(() => {
-    if (listData?.lastCursor && !isLoading) {
-      setPageCursors((prev) => ({ ...prev, [page]: listData.lastCursor }));
-    }
-  }, [listData?.lastCursor, page, isLoading]);
-
   const handleSearch = useCallback((value: string) => {
     setSearch(value);
     setPage(0);
     setPageCursors({});
   }, []);
 
+  const handlePaginationChange = useCallback((updater: Updater<PaginationState>) => {
+    const previous = { pageIndex: page, pageSize };
+    const next = typeof updater === 'function' ? updater(previous) : updater;
+    if (next.pageSize !== previous.pageSize) {
+      setPageSize(next.pageSize);
+      setPage(0);
+      setPageCursors({});
+      return;
+    }
+    if (next.pageIndex > previous.pageIndex && listData?.lastCursor) {
+      setPageCursors((current) => ({ ...current, [previous.pageIndex]: listData.lastCursor }));
+    }
+    setPage(next.pageIndex);
+  }, [listData?.lastCursor, page, pageSize]);
+
   const form = useForm<SupplierFormData>({
     resolver: zodResolver(supplierFormSchema),
     defaultValues: {
       code: '', name: '', contactPerson: '', email: '', phone: '',
       address: { line1: '', city: '', country: '' },
-      taxId: '', paymentTerms: '', notes: '',
+      taxId: '', paymentTerms: { type: '', days: 0 }, notes: '',
     },
   });
 
@@ -78,7 +100,7 @@ export default function SuppliersPage() {
     form.reset({
       code: autoCode, name: '', contactPerson: '', email: '', phone: '',
       address: { line1: '', line2: '', city: '', state: '', postalCode: '', country: '' },
-      taxId: '', paymentTerms: '', notes: '',
+      taxId: '', paymentTerms: { type: '', days: 0 }, notes: '',
     });
     setFormOpen(true);
   }, [form, listData]);
@@ -100,7 +122,7 @@ export default function SuppliersPage() {
         country: sup.address.country,
       },
       taxId: sup.taxId ?? '',
-      paymentTerms: sup.paymentTerms ? (typeof sup.paymentTerms === 'string' ? sup.paymentTerms : sup.paymentTermsText ?? `${sup.paymentTerms.days} يوم`) : '',
+      paymentTerms: supplierPaymentTermsForForm(sup.paymentTerms ?? sup.paymentTermsText),
       notes: sup.notes ?? '',
     });
     setFormOpen(true);
@@ -112,19 +134,32 @@ export default function SuppliersPage() {
     const valid = await form.trigger();
     if (!valid) return;
     const values = form.getValues();
+    const paymentTerms = canonicalSupplierPaymentTerms(values.paymentTerms);
+    const hasPaymentTerms = Boolean(
+      values.paymentTerms?.type?.trim()
+      || (values.paymentTerms?.days ?? 0) > 0
+      || values.paymentTerms?.discountPercent !== undefined,
+    );
+    const payload: Record<string, unknown> = { ...values };
+    if (paymentTerms && hasPaymentTerms) payload.paymentTerms = paymentTerms;
+    else delete payload.paymentTerms;
     const userId = user?.id ?? '';
     const userEmail = user?.email ?? '';
     if (editingId) {
       try {
-        await updateMutation.mutateAsync({ id: editingId, values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
+        await updateMutation.mutateAsync({ id: editingId, values: payload, userId, userEmail });
       } catch (e) {
         toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ المورد.' });
         return;
       }
     } else {
       try {
-        await createMutation.mutateAsync({ values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
+        await createMutation.mutateAsync({ values: { ...payload, isActive: true }, userId, userEmail });
       } catch (e) {
+        if (isCodeTakenError(e)) {
+          form.setError('code', { message: e instanceof Error ? e.message : 'الكود مستخدم بالفعل.' });
+          return;
+        }
         toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ المورد.' });
         return;
       }
@@ -154,8 +189,7 @@ export default function SuppliersPage() {
       id: 'paymentTerms',
       header: 'شروط الدفع',
       cell: ({ row }) => {
-        const pt = row.original.paymentTerms;
-        return typeof pt === 'string' ? (pt || '-') : (row.original.paymentTermsText ?? (pt ? `${pt.days} يوم` : '-'));
+        return supplierPaymentTermsLabel(row.original.paymentTerms, row.original.paymentTermsText) || '-';
       },
     },
     {
@@ -180,19 +214,20 @@ export default function SuppliersPage() {
     },
   ], [canWrite, openEdit]);
 
+  const pageCount = listData?.hasMore ? page + 2 : page + 1;
+
   const table = useReactTable({
     data: listData?.data ?? [],
     columns,
-    state: { sorting },
+    state: { sorting, pagination: { pageIndex: page, pageSize } },
     onSortingChange: setSorting,
+    onPaginationChange: handlePaginationChange,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    pageCount: listData?.hasMore ? -1 : 1,
+    pageCount,
     manualPagination: true,
+    autoResetPageIndex: false,
   });
-
-  const pageCount = listData?.hasMore ? page + 2 : page + 1;
 
   const formatAddress = (a: { line1: string; city: string; country: string }) => `${a.line1}, ${a.city}, ${a.country}`;
 
@@ -204,7 +239,7 @@ export default function SuppliersPage() {
     { label: 'الهاتف', value: detailsSupplier.phone },
     { label: 'العنوان', value: formatAddress(detailsSupplier.address) },
     { label: 'الرقم الضريبي', value: detailsSupplier.taxId ?? '-' },
-    { label: 'شروط الدفع', value: detailsSupplier.paymentTerms ? (typeof detailsSupplier.paymentTerms === 'string' ? detailsSupplier.paymentTerms : detailsSupplier.paymentTermsText ?? `${detailsSupplier.paymentTerms.days} يوم`) : '-' },
+    { label: 'شروط الدفع', value: supplierPaymentTermsLabel(detailsSupplier.paymentTerms, detailsSupplier.paymentTermsText) || '-' },
     { label: 'ملاحظات', value: detailsSupplier.notes ?? '-' },
     { label: 'الحالة', value: <StatusBadge status={detailsSupplier.isActive ? 'active' : 'inactive'} /> },
   ] : [];
@@ -234,7 +269,7 @@ export default function SuppliersPage() {
       createChildren={
         <>
           <div className="grid grid-cols-2 gap-4">
-            <TextField label="الكود" error={form.formState.errors.code?.message} {...form.register('code')} disabled title="يُنشأ تلقائياً" />
+            <TextField label="الكود" error={form.formState.errors.code?.message} {...form.register('code')} title="يُنشأ تلقائياً، ويمكنك تعديله" />
             <TextField label="الهاتف" error={form.formState.errors.phone?.message} {...form.register('phone')} />
           </div>
           <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />
@@ -257,12 +292,32 @@ export default function SuppliersPage() {
           </fieldset>
           <div className="grid grid-cols-2 gap-4">
             <TextField label="الرقم الضريبي" {...form.register('taxId')} />
-            <SelectField label="شروط الدفع" options={(() => {
-              const cur = String(form.watch('paymentTerms') ?? '');
-              const opts = [...paymentTermsOptions];
-              if (cur && !opts.some((o) => o.value === cur)) opts.push({ value: cur, label: cur });
-              return opts;
-            })()} {...form.register('paymentTerms')} />
+            <SelectField
+              label="شروط الدفع"
+              placeholder="اختر شروط الدفع..."
+              error={form.formState.errors.paymentTerms?.type?.message}
+              options={supplierPaymentTermTypeOptions}
+              {...form.register('paymentTerms.type')}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <TextField
+              label="عدد أيام السداد"
+              type="number"
+              min={0}
+              step={1}
+              error={form.formState.errors.paymentTerms?.days?.message}
+              {...form.register('paymentTerms.days', registerNumber)}
+            />
+            <TextField
+              label="نسبة الخصم المبكر %"
+              type="number"
+              min={0}
+              max={100}
+              step="any"
+              error={form.formState.errors.paymentTerms?.discountPercent?.message}
+              {...form.register('paymentTerms.discountPercent', registerNumber)}
+            />
           </div>
           <TextAreaField label="ملاحظات" {...form.register('notes')} />
         </>
@@ -285,7 +340,8 @@ export default function SuppliersPage() {
       pageIndex={page}
       pageCount={pageCount}
       pageSize={pageSize}
-      onPageChange={setPage}
+      onPageChange={(pageIndex) => table.setPageIndex(pageIndex)}
+      onPageSizeChange={(size) => table.setPageSize(size)}
       extra={
         <DetailsDrawer
           open={!!detailsId}

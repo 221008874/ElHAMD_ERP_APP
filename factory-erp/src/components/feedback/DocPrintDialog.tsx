@@ -6,11 +6,12 @@ import { useAuthStore } from '../../stores/authStore';
 import {
   buildDocumentVerification,
   getCompanyIdentity,
-  logExport,
+  recordExportAudit,
   type DocumentCompany,
   type DocumentUser,
   type DocumentVerification,
 } from '../../lib/documentVerification';
+import { surfaceError } from '../../lib/surfaceError';
 
 /**
  * Printable business document.
@@ -39,6 +40,8 @@ export interface DocPrintProps {
   footerLabel?: string;
   /** Stable machine code for audit cross-reference (defaults to the title). */
   reportCode?: string;
+  /** Report prints are gated server-side on `reports:export` before the footer appears. */
+  requireReportExportPermission?: boolean;
 }
 
 export interface DocLine {
@@ -88,19 +91,25 @@ function buildVerificationQrValue(
 
 /**
  * Loads verification on mount (mounted fresh per open — the parent portal
- * unmounts when closed) and renders the governance footer once ready. The
- * async build also writes the audit-trail entry — one log per open.
+ * unmounts when closed) and renders the governance footer only once the audit
+ * entry is on the server. The async build also writes the audit-trail entry —
+ * one log per open. When the audit write fails the footer, the export id and
+ * the QR code are suppressed and the operator is told, because a printed
+ * document may only claim audit verifiability when the audit row exists.
  */
 function VerificationFooter({
   v,
   documentData,
   user,
+  requireReportExportPermission,
 }: {
   v: { current: DocumentVerification | null };
   documentData: Omit<DocPrintProps, 'open' | 'onClose'>;
   user: ReturnType<typeof useAuthStore.getState>['user'];
+  requireReportExportPermission: boolean;
 }) {
-  const [loaded, setLoaded] = useState<DocumentVerification | null>(v.current);
+  const [loaded, setLoaded] = useState<DocumentVerification | null>(null);
+  const [auditFailure, setAuditFailure] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -117,19 +126,27 @@ function VerificationFooter({
           payloadLines: [buildPrintVerificationPayload({ ...documentData, company, user: generator })],
         }),
       )
-      .then((ver) => {
-        if (cancelled) return;
-        v.current = ver;
-        setLoaded(ver);
-        logExport(ver, {
+      .then(async (ver) => {
+        await recordExportAudit(ver, {
           reportName: documentData.title,
           reportCode: documentData.reportCode ?? documentData.title,
           exportFormat: 'print',
           rowCount: documentData.lines.length,
+          requireReportExportPermission,
         });
+        if (cancelled) return;
+        v.current = ver;
+        setLoaded(ver);
       })
-      .catch(() => {
-        /* verification is best-effort: the document still prints */
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        const reason = err instanceof Error ? err.message : 'Unknown error';
+        console.error('[DocPrintDialog] the print audit could not be recorded', err);
+        surfaceError({
+          title: 'تعذّر توثيق الطباعة',
+          description: `${reason} — تمت الطباعة بدون رمز تحقق.`,
+        });
+        setAuditFailure(reason);
       });
     return () => {
       cancelled = true;
@@ -137,6 +154,19 @@ function VerificationFooter({
     // Runs once per open (parent re-keys this component each time).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  if (auditFailure) {
+    return (
+      <div
+        role="alert"
+        className="mt-4 border-t border-destructive/60 pt-3 text-[10px] leading-4 text-destructive print:break-inside-avoid"
+        dir="rtl"
+      >
+        <p className="font-medium">لم يتم توثيق هذه الطباعة في سجل التدقيق — رمز التحقق معطّل.</p>
+        <p>{auditFailure}</p>
+      </div>
+    );
+  }
 
   if (!loaded) return null;
   return (
@@ -192,6 +222,7 @@ export function DocPrintDialog({
   notes,
   footerLabel = 'التوقيع / الختم',
   reportCode,
+  requireReportExportPermission = false,
 }: DocPrintProps) {
   const uid = useId();
   const titleId = `doc-print-title-${uid}`;
@@ -324,7 +355,12 @@ export function DocPrintDialog({
             <span>التاريخ: ....................</span>
           </footer>
 
-          <VerificationFooter v={verification} documentData={documentData} user={user} />
+          <VerificationFooter
+            v={verification}
+            documentData={documentData}
+            user={user}
+            requireReportExportPermission={requireReportExportPermission}
+          />
         </div>
       </div>
     </div>,

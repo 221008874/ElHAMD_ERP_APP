@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { TextField, SelectField, TextAreaField } from '../../../components/forms';
@@ -6,9 +6,13 @@ import { unitOptions } from '../../../components/forms/unitOptions';
 import { registerNumber } from '../../../lib/formNumber';
 import { purchaseOrderFormSchema, type PurchaseOrderFormData } from '../../../schemas/purchaseOrderSchema';
 import type { Product } from '../../../types/firebase/products';
-import type { Supplier } from '../../../types/firebase/suppliers';
+import { supplierPaymentTermsLabel, type Supplier } from '../../../types/firebase/suppliers';
 import { useCostCenterList } from '../../../hooks/useCostCenters';
-import { costCenterOption } from '../../../lib/selectLabels';
+import { useSelectedReferences } from '../../../hooks/useReferenceOptions';
+import { costCenterService } from '../../../services/CostCenterService';
+import { suppliersService } from '../../../services/SuppliersService';
+import { productsService } from '../../../services/ProductsService';
+import { costCenterOption, ensureOption, productOption, supplierOption, type SelectOption } from '../../../lib/selectLabels';
 import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
 import { useDefaultWarehouseId } from '../../../hooks/useGeneralSettings';
 
@@ -16,8 +20,8 @@ interface PurchaseOrderFormProps {
   defaultValues?: Partial<PurchaseOrderFormData>;
   onSave: (data: PurchaseOrderFormData) => void;
   isLoading?: boolean;
-  supplierOptions: { value: string; label: string }[];
-  productOptions: { value: string; label: string }[];
+  supplierOptions: SelectOption[];
+  productOptions: SelectOption[];
   products: Product[];
   /** DISPLAY ONLY: full supplier records for commercial context (terms/currency). */
   suppliers?: Supplier[];
@@ -51,21 +55,48 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
     }
   }, [defaultWarehouseId, getValues, setValue]);
 
-  const { data: costCenters } = useCostCenterList({ pageSize: 200 });
-  const costCenterOptions = (costCenters?.data ?? []).filter(c => c.isActive).map((c) => costCenterOption(c));
+  const [costCenterSearch, setCostCenterSearch] = useState('');
+  const { data: costCenters } = useCostCenterList({ pageSize: 200, search: costCenterSearch });
+  // The picker read is capped, so the held cost centre can sit off the page;
+  // resolve it by id or the field would render its placeholder and lose the value.
+  const costCenterRows = useSelectedReferences({
+    rows: costCenters?.data,
+    ids: [watch('costCenterId')],
+    service: costCenterService,
+    collection: 'costCenters',
+  });
+  const costCenterOptions = costCenterRows.map((c) => costCenterOption(c));
 
   const { fields, append, remove } = useFieldArray({ control, name: 'items' });
   const items = watch('items');
   const supplierId = watch('supplierId');
   const selectedSupplier = (suppliers ?? []).find((s) => s.id === supplierId) ?? null;
+
+  // Same off-page problem for the two row-level pickers: a line product (or the
+  // supplier) outside the loaded page must still show its label.
+  const mergedProducts = useSelectedReferences({
+    rows: products,
+    ids: items?.map((item) => item?.productId) ?? [],
+    service: productsService,
+    collection: 'products',
+  });
+  const mergedSuppliers = useSelectedReferences({
+    rows: suppliers,
+    ids: [supplierId],
+    service: suppliersService,
+    collection: 'suppliers',
+  });
+  const supplierSelectOptions = useMemo(
+    () => mergedSuppliers.reduce<SelectOption[]>((acc, s) => ensureOption(acc, supplierOption(s)), supplierOptions),
+    [mergedSuppliers, supplierOptions],
+  );
+  const productSelectOptions = useMemo(
+    () => mergedProducts.reduce<SelectOption[]>((acc, p) => ensureOption(acc, productOption(p)), productOptions),
+    [mergedProducts, productOptions],
+  );
+
   const supplierTerms = selectedSupplier
-    ? (selectedSupplier.paymentTermsText?.trim()
-      || (selectedSupplier.paymentTerms
-        ? `صافي ${selectedSupplier.paymentTerms.days} يوم`
-          + (selectedSupplier.paymentTerms.discountPercent
-            ? ` · خصم ${selectedSupplier.paymentTerms.discountPercent}% خلال ${selectedSupplier.paymentTerms.discountDays ?? '—'} يوم`
-            : '')
-        : ''))
+    ? supplierPaymentTermsLabel(selectedSupplier.paymentTerms, selectedSupplier.paymentTermsText)
     : '';
 
   const handleAddItem = () => {
@@ -81,7 +112,7 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
   };
 
   const handleProductSelect = (index: number, productId: string) => {
-    const product = products.find((p) => p.id === productId);
+    const product = mergedProducts.find((p) => p.id === productId);
     if (product) {
       setValue(`items.${index}.productId`, product.id);
       setValue(`items.${index}.productCode`, product.code);
@@ -102,7 +133,7 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
     <form onSubmit={handleSubmit(onSave)} className="space-y-4">
       <SelectField
         label="المورد"
-        options={supplierOptions}
+        options={supplierSelectOptions}
         placeholder="اختر المورد..."
         error={errors.supplierId?.message}
         {...register('supplierId')}
@@ -127,6 +158,7 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
         options={costCenterOptions}
         placeholder="اختر مركز التكلفة (اختياري)"
         error={errors.costCenterId?.message}
+        onSearchChange={setCostCenterSearch}
         {...register('costCenterId')}
       />
       {warehouseOptions !== undefined ? (
@@ -168,7 +200,7 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
             <div>
               <SelectField
                 label="المنتج"
-                options={productOptions}
+                options={productSelectOptions}
                 placeholder="اختر..."
                 error={errors.items?.[index]?.productId?.message}
                 value={items?.[index]?.productId ?? ''}

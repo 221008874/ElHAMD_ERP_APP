@@ -601,6 +601,56 @@ describe('F2 — Labor Costing Service', () => {
   });
 
   // ───────────────────────────────────────────────────────────
+  // H5: an unconfigured hourly cost is a configuration error, not NaN
+  // ───────────────────────────────────────────────────────────
+
+  describe('computeLaborCost fails loud on an unusable hourly cost', () => {
+    function seedScenario(wcData: Record<string, unknown>) {
+      const col = COLLECTIONS.WORK_CENTERS;
+      if (!mockStore.data[col]) mockStore.data[col] = {};
+      mockStore.data[col]!['wc-na'] = {
+        id: 'wc-na', code: 'WC-NA', name: 'Unconfigured WC', costPerHour: 40,
+        costCurrency: 'SAR', capacity: 1, capacityUnit: 'hour', setupTimeMinutes: 15,
+        status: 'active', createdAt: mockTimestamp, updatedAt: mockTimestamp,
+        ...wcData,
+      };
+      seedRouting('rt-1', 'prod-a', 'Routing', [
+        { stepNumber: 1, name: 'Step 1', workCenterId: 'wc-na', setupTimeMinutes: 10, runTimeMinutes: 20 },
+      ]);
+      seedBom('bom-1', 'prod-a', 'Widget BOM');
+      seedProductionOrder('po-1', 'PO-0001', 'bom-1', 'prod-a', 'completed', 10, 'rt-1');
+      seedStage('stg-1', 'po-1', 'PO-0001', 'rt-1', 1, 'Step 1', 'wc-na', 'completed', 10, 20);
+    }
+
+    it('rejects a work center with no hourly cost at all (was NaN)', async () => {
+      seedScenario({});
+      delete (mockStore.data[COLLECTIONS.WORK_CENTERS]!['wc-na'] as Record<string, unknown>).costPerHour;
+
+      await expect(laborCostingService.computeLaborCost('po-1'))
+        .rejects.toThrow(/no usable hourly cost/);
+    });
+
+    it('rejects a NaN hourly cost', async () => {
+      seedScenario({ costPerHour: Number.NaN });
+      await expect(laborCostingService.computeLaborCost('po-1'))
+        .rejects.toThrow(/no usable hourly cost/);
+    });
+
+    it('rejects a negative hourly cost', async () => {
+      seedScenario({ costPerHour: -1 });
+      await expect(laborCostingService.computeLaborCost('po-1'))
+        .rejects.toThrow(/negative hourly cost/);
+    });
+
+    it('still treats an explicit 0 hourly cost as "no labor cost"', async () => {
+      seedScenario({ costPerHour: 0 });
+      const result = await laborCostingService.computeLaborCost('po-1');
+      expect(result.stages).toHaveLength(0);
+      expect(result.totalLaborCost).toBe(0);
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────
   // EMIT LABOR ABSORPTION
   // ───────────────────────────────────────────────────────────
 

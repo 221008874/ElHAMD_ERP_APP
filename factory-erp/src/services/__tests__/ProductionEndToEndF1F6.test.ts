@@ -662,9 +662,8 @@ describe('F1–F6 End-to-End Production Costing Audit', () => {
   // SCENARIO C: Zero-cost guard (F4 skipped)
   // ═══════════════════════════════════════════════════════════
 
-  describe('Scenario C — Zero-cost production (F4 skipped, no variance)', () => {
-    it('no FG receipt JE when totalProductionCost is zero', async () => {
-      // F1 with amount=0 should not produce a JE
+  describe('Scenario C — Zero-cost production (no postings at all, no variance)', () => {
+    it('posts no journal entry when the production cost is zero', async () => {
       const f1EntryId = await handler.emit({
         eventType: 'MATERIAL_ISSUE',
         sourceDocumentId: 'order-3',
@@ -674,24 +673,14 @@ describe('F1–F6 End-to-End Production Costing Audit', () => {
         data: { orderNumber: 'PO-0044', amount: 0 },
       });
 
-      // Handler returns null when amount is 0 (line builder returns null for zero amounts in some handlers,
-      // but MATERIAL_ISSUE just uses `d.amount` directly — it will still create a 0/0 JE)
-      // The guard is in ProductionService.completeProduction which checks totalProductionCost > 0
-      // before emitting. At the handler level, a zero-amount JE is still valid (balanced 0/0).
-
-      // In practice, the ProductionService guards this:
-      // if (totalProductionCost > 0) { emit FINISHED_GOODS_RECEIPT }
-      // So no F4 entry is created, and no F5 entry is created (expectedProductionCost would be null).
-
-      const entries = getJournalEntries();
-      // MATERIAL_ISSUE with amount=0: the handler still creates a JE (0/0 balanced)
-      // but ProductionService guards skip F4 entirely. Let's verify the handler behavior.
-      const materialEntries = entries.filter((e: any) => e.description?.includes('Material Issue'));
-      expect(materialEntries.length).toBe(1);
-
-      const lines = materialEntries[0].lines as any[];
-      const totalDebit = lines.reduce((s: number, l: any) => s + l.debit, 0);
-      expect(totalDebit).toBe(0); // zero-cost material issue
+      // M11: a zero-amount production event resolves to null, so nothing is
+      // posted. A 0/0 journal entry passes an "is it balanced?" check while
+      // moving no money and appearing in the ledger as real activity; the
+      // ProductionService additionally gates F1-F5 on a non-zero amount, so a
+      // zero-cost completion is a physical completion with no accounting
+      // document at all.
+      expect(f1EntryId).toBeNull();
+      expect(getJournalEntries()).toHaveLength(0);
     });
   });
 
@@ -1516,8 +1505,8 @@ describe('F1–F6 End-to-End Production Costing Audit', () => {
   // SCENARIO P: Zero-amount events across all 5 production types
   // ═══════════════════════════════════════════════════════════
 
-  describe('Scenario P — Zero-amount events produce balanced 0/0 JEs', () => {
-    it('each production event type with amount=0 still creates a balanced JE', async () => {
+  describe('Scenario P — Zero-amount events post nothing (all 5 production types)', () => {
+    it('each production event type with amount=0 resolves to null and writes no JE', async () => {
       const events = [
         { eventType: 'MATERIAL_ISSUE' as const, desc: 'Material Issue', data: { orderNumber: 'PO-Z1', amount: 0 } },
         { eventType: 'LABOR_ABSORPTION' as const, desc: 'Labor', data: { orderNumber: 'PO-Z1', amount: 0 } },
@@ -1536,23 +1525,38 @@ describe('F1–F6 End-to-End Production Costing Audit', () => {
           data: evt.data,
         });
 
-        expect(entryId).toBeTruthy();
-
-        const entries = getJournalEntries();
-        const je = entries.find((e: any) => e.description?.includes(evt.desc));
-        expect(je).toBeDefined();
-        expect(je!.status).toBe('posted');
-
-        const lines = je!.lines as any[];
-        const totalDebit = lines.reduce((s: number, l: any) => s + l.debit, 0);
-        const totalCredit = lines.reduce((s: number, l: any) => s + l.credit, 0);
-        expect(totalDebit).toBe(0);
-        expect(totalCredit).toBe(0);
-        expect(totalDebit).toBeCloseTo(totalCredit, 2);
+        expect(entryId).toBeNull();
       }
 
-      // All 5 JEs created
-      expect(getJournalEntries().length).toBe(5);
+      expect(getJournalEntries()).toHaveLength(0);
+    });
+
+    it('still posts a sub-cent rounding residue below the half-cent threshold as nothing', async () => {
+      const entryId = await handler.emit({
+        eventType: 'MATERIAL_ISSUE',
+        sourceDocumentId: 'order-z2',
+        sourceModule: 'production',
+        description: 'Material Issue for PO-Z2',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-Z2', amount: 0.004 },
+      });
+
+      expect(entryId).toBeNull();
+      expect(getJournalEntries()).toHaveLength(0);
+    });
+
+    it('still posts a real amount that merely rounds close to zero', async () => {
+      const entryId = await handler.emit({
+        eventType: 'MATERIAL_ISSUE',
+        sourceDocumentId: 'order-z3',
+        sourceModule: 'production',
+        description: 'Material Issue for PO-Z3',
+        entryDate: new Date('2026-07-01'),
+        data: { orderNumber: 'PO-Z3', amount: 0.01 },
+      });
+
+      expect(entryId).toBeTruthy();
+      expect(getJournalEntries()).toHaveLength(1);
     });
   });
 

@@ -23,6 +23,7 @@ const ROLES = [
     'production:read','production:write','production:approve',
     'quality:read','quality:write',
     'assets:read','assets:write',
+    'maintenance:read','maintenance:write',
     'sales:read','sales:write','sales:approve',
     'accounting:read','accounting:write','accounting:post',
     'reports:read','reports:export',
@@ -92,6 +93,10 @@ async function seed() {
   for (const r of ROLES) {
     await db.collection('roles').doc(r.id).set({
       ...r.data, createdAt: new Date(), updatedAt: new Date(),
+    });
+    await db.collection('role_permission_index').doc(r.id).set({
+      roleId: r.id, permissions: r.data.permissions,
+      createdAt: new Date(), updatedAt: new Date(), createdBy: 'seed',
     });
     console.log(`  Role: ${r.id}`);
   }

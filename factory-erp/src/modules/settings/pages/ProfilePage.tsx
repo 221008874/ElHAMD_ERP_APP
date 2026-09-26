@@ -1,18 +1,18 @@
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuthStore } from '../../../stores/authStore';
-import { useRoles } from '../../../hooks/useRoles';
 import { useUpdateProfile } from '../hooks/useSettings';
 import { profileSchema, type ProfileFormData } from '../schemas';
 
 export default function ProfilePage() {
-  const { user, isLoading: isAuthLoading } = useAuthStore();
-  const { data: roles } = useRoles();
+  // The signed-in user's own role document: `firestore.rules` allows reading
+  // the role your own token points at, while reading the full role catalogue
+  // is a `roles:read` capability — so the profile resolves its own role name
+  // from the session instead of listing every role in the system.
+  const { user, role, isLoading: isAuthLoading } = useAuthStore();
   const updateProfile = useUpdateProfile();
 
-  // Display-only: resolve the stored role id to its human name (UsersPage
-  // already resolves it; the profile must not show a raw internal id).
-  const roleName = roles?.find((r) => r.id === user?.roleId)?.name ?? user?.roleId ?? '—';
+  const roleName = role?.name ?? user?.roleId ?? '—';
 
   const {
     register,

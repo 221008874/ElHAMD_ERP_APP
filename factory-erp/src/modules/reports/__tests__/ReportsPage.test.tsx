@@ -32,7 +32,7 @@ const kpis = {
 };
 
 vi.mock('../../../hooks/useAnalytics', () => ({
-  useFactoryKpis: () => ({ data: kpis, isLoading: false }),
+  useFactoryKpis: () => ({ data: kpis, isLoading: false, error: null }),
 }));
 
 vi.mock('../../../hooks/useReferenceData', () => ({
@@ -43,23 +43,30 @@ vi.mock('../../../hooks/useReferenceData', () => ({
   }),
 }));
 
+// The report tabs read bounded, cursor-paginated windows. Stubbing `getAll()`
+// here would let a regression back to a full-collection read pass unnoticed —
+// these stubs only exist so the page has something to render.
+const { emptyPage } = vi.hoisted(() => ({
+  emptyPage: () => Promise.resolve({ data: [], hasMore: false, lastCursor: undefined }),
+}));
+
 vi.mock('../../../services/InventoryService', () => ({
-  inventoryService: { stockLevels: { getAll: vi.fn(async () => []) } },
+  inventoryService: { listStockLevels: vi.fn(emptyPage) },
 }));
 
 vi.mock('../../../services/ProductionService', () => ({
-  productionService: { productionOrders: { getAll: vi.fn(async () => []) } },
+  productionService: { listProductionOrders: vi.fn(emptyPage) },
 }));
 
 vi.mock('../../../services/QualityService', () => ({
   qualityService: {
-    inspections: { getAll: vi.fn(async () => []) },
-    ncrs: { getAll: vi.fn(async () => []) },
+    listInspectionsPage: vi.fn(emptyPage),
+    listNcrsPage: vi.fn(emptyPage),
   },
 }));
 
 vi.mock('../../../services/ProcurementService', () => ({
-  procurementService: { purchaseOrders: { getAll: vi.fn(async () => []) } },
+  procurementService: { listPurchaseOrders: vi.fn(emptyPage) },
 }));
 
 vi.mock('../hooks/useAccountingReports', () => {

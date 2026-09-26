@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useReactTable, getCoreRowModel, getSortedRowModel, type ColumnDef, type SortingState } from '@tanstack/react-table';
-import { useWorkCenterList, useCreateWorkCenter } from '../hooks/useProduction';
+import { useWorkCenterList, useCreateWorkCenter, useSuggestedWorkCenterCode } from '../hooks/useProduction';
 import { DataTable } from '../../../components/data-table/DataTable';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
@@ -10,9 +10,8 @@ import { FormDialog } from '../../../components/feedback/FormDialog';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
-import { nextCode } from '../../../lib/codeGenerator';
 import { useAuthStore } from '../../../stores/authStore';
-import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
+import { useCurrencySymbol, useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import type { WorkCenter } from '../../../types/firebase';
 
 const capacityUnitOptions = [
@@ -22,6 +21,18 @@ const capacityUnitOptions = [
   { value: 'meters/hour', label: 'متر/ساعة' },
   { value: 'sqm/hour', label: 'متر مربع/ساعة' },
 ];
+
+const emptyForm = () => ({
+  name: '',
+  code: '',
+  description: '',
+  capacity: '',
+  capacityUnit: 'units/hour',
+  costPerHour: '',
+  overheadRate: '',
+  setupTimeMinutes: '',
+  efficiency: '',
+});
 
 export default function WorkCentersPage() {
   const [searchParams] = useSearchParams();
@@ -34,22 +45,14 @@ export default function WorkCentersPage() {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [, setPageCursors] = useState<Record<number, unknown>>({});
   const [formOpen, setFormOpen] = useState(false);
-  const [form, setForm] = useState({
-    name: '',
-    code: '',
-    description: '',
-    capacity: '',
-    capacityUnit: 'units/hour',
-    costPerHour: '',
-    setupTimeMinutes: '',
-    efficiency: '',
-  });
+  const [form, setForm] = useState(emptyForm);
   const [formError, setFormError] = useState('');
 
   const pageSize = 20;
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('production:write');
   const fmtCurrency = useFormatCurrency();
+  const currencySymbol = useCurrencySymbol();
 
   const { data: listData, isLoading, error, refetch } = useWorkCenterList({
     search: search || undefined,
@@ -57,6 +60,10 @@ export default function WorkCentersPage() {
   });
 
   const createMutation = useCreateWorkCenter();
+  // The suggested code must come from the whole collection: the loaded list is
+  // one page of a search-filtered result, so its highest suffix is not the real
+  // maximum and a page-scoped `nextCode` suggests a code that already exists.
+  const { data: suggestedCode } = useSuggestedWorkCenterCode();
 
   useEffect(() => {
     if (listData?.lastCursor && !isLoading) {
@@ -83,27 +90,34 @@ export default function WorkCentersPage() {
         capacity: Number(form.capacity),
         capacityUnit: form.capacityUnit,
         costPerHour: Number(form.costPerHour),
+        overheadRate: form.overheadRate.trim() === '' ? 0 : Number(form.overheadRate),
         setupTimeMinutes: Number(form.setupTimeMinutes) || 0,
         efficiency: Number(form.efficiency) || 100,
       });
       setFormOpen(false);
       resetForm();
-    } catch {
-      setFormError('فشل في إنشاء مركز العمل');
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : 'فشل في إنشاء مركز العمل');
     }
   };
 
-  const resetForm = () => {
-    const autoCode = nextCode((listData?.data ?? []).map((w) => w.code), { prefix: 'WC' });
-    setForm({ name: '', code: autoCode, description: '', capacity: '', capacityUnit: 'units/hour', costPerHour: '', setupTimeMinutes: '', efficiency: '' });
+  const resetForm = useCallback(() => {
+    setForm({ ...emptyForm(), code: suggestedCode ?? '' });
     setFormError('');
-  };
+  }, [suggestedCode]);
+
+  useEffect(() => {
+    if (formOpen && suggestedCode) {
+      setForm((prev) => (prev.code ? prev : { ...prev, code: suggestedCode }));
+    }
+  }, [formOpen, suggestedCode]);
 
   const columns = useMemo<ColumnDef<WorkCenter>[]>(() => [
     { accessorKey: 'code', header: 'الكود' },
     { accessorKey: 'name', header: 'الاسم' },
     { accessorKey: 'capacity', header: 'السعة', cell: ({ row }) => `${row.original.capacity} ${row.original.capacityUnit}` },
     { accessorKey: 'costPerHour', header: 'التكلفة/ساعة', cell: ({ row }) => fmtCurrency(row.original.costPerHour) },
+    { accessorKey: 'overheadRate', header: 'النفقات العامة/ساعة', cell: ({ row }) => fmtCurrency(row.original.overheadRate ?? 0) },
     { accessorKey: 'efficiency', header: 'الكفاءة', cell: ({ row }) => `${row.original.efficiency || 100}%` },
     { accessorKey: 'status', header: 'الحالة', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
   ], [fmtCurrency]);
@@ -158,9 +172,12 @@ export default function WorkCentersPage() {
           <SelectField label="وحدة السعة" options={capacityUnitOptions} value={form.capacityUnit} onChange={(e) => setForm({ ...form, capacityUnit: e.target.value })} />
         </div>
         <div className="grid grid-cols-3 gap-4">
-          <TextField label="التكلفة في الساعة ($)" type="number" value={form.costPerHour} onChange={(e) => setForm({ ...form, costPerHour: e.target.value })} placeholder="50.00" />
-          <TextField label="وقت الإعداد (دقيقة)" type="number" value={form.setupTimeMinutes} onChange={(e) => setForm({ ...form, setupTimeMinutes: e.target.value })} placeholder="15" />
-          <TextField label="الكفاءة (%)" type="number" value={form.efficiency} onChange={(e) => setForm({ ...form, efficiency: e.target.value })} placeholder="100" />
+          <TextField label={`التكلفة في الساعة (${currencySymbol})`} type="number" step="any" value={form.costPerHour} onChange={(e) => setForm({ ...form, costPerHour: e.target.value })} placeholder="50.00" />
+          <TextField label={`النفقات العامة في الساعة (${currencySymbol})`} type="number" step="any" value={form.overheadRate} onChange={(e) => setForm({ ...form, overheadRate: e.target.value })} placeholder="0.00" />
+          <TextField label="وقت الإعداد (دقيقة)" type="number" step="any" value={form.setupTimeMinutes} onChange={(e) => setForm({ ...form, setupTimeMinutes: e.target.value })} placeholder="15" />
+        </div>
+        <div className="grid grid-cols-3 gap-4">
+          <TextField label="الكفاءة (%)" type="number" step="any" value={form.efficiency} onChange={(e) => setForm({ ...form, efficiency: e.target.value })} placeholder="100" />
         </div>
         {formError && <p className="text-sm text-destructive">{formError}</p>}
       </FormDialog>

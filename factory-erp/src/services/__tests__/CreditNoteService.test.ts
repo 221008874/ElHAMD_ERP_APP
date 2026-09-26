@@ -199,6 +199,9 @@ describe('CreditNoteService', () => {
     expect(jes).toHaveLength(1);
     const je = jes[0] as Record<string, unknown>;
     expect(je.sourceDocumentType).toBe('credit_note_ap');
+    expect(je.periodId).toBe('fp-1');
+    expect(je.postedBy).toBe('user-1');
+    expect(je.postedAt).toEqual(mockTimestamp);
     const lines = je.lines as Array<{ accountId: string; debit: number; credit: number }>;
     expect(lines.find((l) => l.accountId === 'acc-ap')!.debit).toBe(200);
     expect(lines.find((l) => l.accountId === 'acc-inv')!.credit).toBe(200);
@@ -224,6 +227,9 @@ describe('CreditNoteService', () => {
     const jes = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {});
     const je = jes[0] as Record<string, unknown>;
     expect(je.sourceDocumentType).toBe('credit_note_ar');
+    expect(je.periodId).toBe('fp-1');
+    expect(je.postedBy).toBe('user-1');
+    expect(je.postedAt).toEqual(mockTimestamp);
     const lines = je.lines as Array<{ accountId: string; debit: number; credit: number }>;
     expect(lines.find((l) => l.accountId === 'acc-rev')!.debit).toBe(500);
     expect(lines.find((l) => l.accountId === 'acc-ar')!.credit).toBe(500);

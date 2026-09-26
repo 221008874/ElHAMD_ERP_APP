@@ -104,7 +104,19 @@ export class LaborCostingService {
 
     for (const stage of activeStages) {
       const wc = wcMap.get(stage.workCenterId);
-      if (!wc || wc.costPerHour <= 0) continue;
+      if (!wc) continue;
+      // A missing/non-numeric hourly cost used to flow into
+      // (minutes/60) * undefined = NaN and land on order.totalLaborCost.
+      const rate = wc.costPerHour;
+      if (rate == null || typeof rate !== 'number' || !Number.isFinite(rate)) {
+        throw new Error(
+          `Work center ${wc.name} (${wc.code ?? wc.id}) has no usable hourly cost (resolved: ${String(rate)}) — labor cost cannot be allocated. Set the cost per hour or 0 to declare "no labor cost".`,
+        );
+      }
+      if (rate < 0) {
+        throw new Error(`Work center ${wc.name} (${wc.code ?? wc.id}) has a negative hourly cost — labor cost cannot be allocated.`);
+      }
+      if (rate === 0) continue;
 
       const routingStep = routingStepMap.get(stage.stepNumber);
 
@@ -131,9 +143,14 @@ export class LaborCostingService {
       }
 
       const totalTimeMinutes = setupMinutes + runMinutes;
-      if (totalTimeMinutes <= 0) continue;
+      if (!Number.isFinite(totalTimeMinutes) || totalTimeMinutes <= 0) continue;
 
-      const totalCost = Math.round((totalTimeMinutes / 60) * wc.costPerHour * 100) / 100;
+      const totalCost = Math.round((totalTimeMinutes / 60) * rate * 100) / 100;
+      if (!Number.isFinite(totalCost)) {
+        throw new Error(
+          `Stage "${stage.name}" produced a non-finite labor cost — completion aborted rather than booking NaN to the ledger`,
+        );
+      }
 
       items.push({
         stageId: stage.id,
@@ -141,7 +158,7 @@ export class LaborCostingService {
         stepNumber: stage.stepNumber,
         workCenterId: wc.id,
         workCenterName: wc.name,
-        costPerHour: wc.costPerHour,
+        costPerHour: rate,
         setupTimeMinutes: setupMinutes,
         runTimeMinutes: runMinutes,
         totalTimeMinutes,
@@ -151,6 +168,11 @@ export class LaborCostingService {
     }
 
     const totalLaborCost = Math.round(items.reduce((sum, i) => sum + i.totalCost, 0) * 100) / 100;
+    if (!Number.isFinite(totalLaborCost)) {
+      throw new Error(
+        `Labor cost for order ${order.orderNumber} is not a finite number — completion aborted rather than booking NaN to the ledger`,
+      );
+    }
 
     return {
       productionOrderId,

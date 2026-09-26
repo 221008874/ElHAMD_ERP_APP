@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { useNotifications } from '../hooks/useNotifications';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
+import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { useTranslation } from '../../../i18n';
 import type { Notification } from '../../../types/firebase/notifications';
 
@@ -15,7 +16,22 @@ const typeColors: Record<Notification['type'], string> = {
 export default function NotificationsPage() {
   const { t } = useTranslation();
   const { toast } = useToast();
-  const { notifications, unreadCount, isLoading, markAsRead, markAllAsRead, isMarkingRead, isMarkingAllRead } = useNotifications();
+  const {
+    notifications,
+    unreadCount,
+    isLoading,
+    isFetching,
+    error,
+    page,
+    pageSize,
+    pageCount,
+    goToPage,
+    changePageSize,
+    markAsRead,
+    markAllAsRead,
+    isMarkingRead,
+    isMarkingAllRead,
+  } = useNotifications();
 
   const handleMarkAsRead = useCallback(async (id: string) => {
     try {
@@ -28,8 +44,15 @@ export default function NotificationsPage() {
 
   const handleMarkAllAsRead = useCallback(async () => {
     try {
-      await markAllAsRead();
-      toast({ type: 'success', title: t('settings.notifications.markAllRead') });
+      const result = await markAllAsRead();
+      if (result.failedCount > 0) {
+        toast({
+          type: 'error',
+          title: `${result.markedCount}/${result.unreadScanned} — ${t('settings.notifications.error')}`,
+        });
+      } else {
+        toast({ type: 'success', title: t('settings.notifications.markAllRead') });
+      }
     } catch {
       toast({ type: 'error', title: t('settings.notifications.error') });
     }
@@ -52,12 +75,16 @@ export default function NotificationsPage() {
         <div className="flex items-center justify-center py-12">
           <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
         </div>
+      ) : error ? (
+        <p className="py-8 text-center text-sm text-destructive">
+          {t('settings.notifications.error')}: {error.message}
+        </p>
       ) : notifications.length === 0 ? (
         <div className="rounded-md bg-muted/50 p-8 text-center text-sm text-muted-foreground">
           {t('settings.notifications.noNotifications')}
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className={isFetching ? 'space-y-3 opacity-60' : 'space-y-3'}>
           {notifications.map((n) => (
             <div
               key={n.id}
@@ -82,7 +109,7 @@ export default function NotificationsPage() {
                     <button
                       type="button"
                       onClick={() => handleMarkAsRead(n.id)}
-                      disabled={isMarkingRead}
+                      disabled={isMarkingRead || n.isRead}
                       className="text-sm font-medium text-primary hover:underline disabled:opacity-50"
                     >
                       {t('settings.notifications.markAsRead')}
@@ -99,6 +126,15 @@ export default function NotificationsPage() {
           ))}
         </div>
       )}
+
+      <PaginationControls
+        pageIndex={page}
+        pageCount={pageCount}
+        totalItems={-1}
+        pageSize={pageSize}
+        onPageChange={goToPage}
+        onPageSizeChange={changePageSize}
+      />
     </EntityPageLayout>
   );
 }

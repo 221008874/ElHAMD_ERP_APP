@@ -27,7 +27,7 @@ export interface QualityInspection extends Timestamps {
   /** Type of inspection */
   inspectionType: InspectionType;
   /** What is being inspected */
-  referenceType: 'stock_lot' | 'serial_number' | 'production_order' | 'purchase_receipt' | 'manual';
+  referenceType: 'stock_lot' | 'serial_number' | 'production_order' | 'purchase_receipt' | 'sales_return' | 'manual';
   /** ID of the referenced entity */
   referenceId: string;
   /** Product being inspected */
@@ -68,6 +68,8 @@ export interface QualityInspection extends Timestamps {
   failedQuantity: number;
   /** Quantity on hold */
   holdQuantity: number;
+  qualityHoldQuantity?: number;
+  qualityHoldReleasedQuantity?: number;
 }
 
 export interface InspectionCheck {
@@ -105,6 +107,7 @@ export interface QualityInspectionCreate {
   scheduledDate: Date;
   checks: InspectionCheck[];
   inspectedQuantity: number;
+  qualityHoldQuantity?: number;
   notes?: string;
 }
 

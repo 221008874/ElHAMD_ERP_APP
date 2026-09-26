@@ -37,6 +37,8 @@ export interface MaintenancePlan extends Timestamps {
   frequency: 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'semiannual' | 'annual' | 'hours_based';
   /** For hours_based frequency: perform every N operating hours */
   hoursInterval?: number;
+  /** Meter reading (operatingHours) the last hours_based work order was generated at */
+  lastGeneratedHours?: number;
   /** Estimated duration in minutes */
   estimatedDurationMinutes: number;
   /** Standard tasks / checklist */
@@ -97,8 +99,8 @@ export interface MaintenancePlanUpdate {
   estimatedCost?: number;
   assignedTo?: string;
   assignedToName?: string;
-  isActive?: boolean;
   nextScheduledDate?: Date;
+  lastGeneratedHours?: number;
 }
 
 /**
@@ -129,6 +131,15 @@ export interface MaintenanceWorkOrder extends Timestamps {
   workCenterName?: string;
   /** Source plan ID (if generated from plan) */
   maintenancePlanId?: string;
+  /**
+   * Recurrence anchor the plan was at when this order was generated — the
+   * scheduled date for calendar plans, the meter reading for hours_based plans.
+   * Read back by cancelWorkOrder to roll the plan's cycle back so the same
+   * cycle is not silently skipped.
+   */
+  planCycleAnchor?: number;
+  /** lastGeneratedDate the plan carried before this order was generated; restored on cancel */
+  planPreviousLastGeneratedDate?: Timestamp;
   /** Scheduled date */
   scheduledDate: Timestamp;
   /** When work actually started */
@@ -195,35 +206,20 @@ export interface MaintenanceWorkOrderCreate {
   assignedToName?: string;
 }
 
-export interface MaintenanceWorkOrderUpdate {
-  status?: MaintenanceStatus;
+/**
+ * The editable fields of a work order that has not started yet. A work order
+ * may only be rescheduled, reassigned or re-edited while it is still
+ * `scheduled` — once work starts the order is the record of what happened.
+ */
+export interface MaintenanceWorkOrderScheduledEdit {
+  title?: string;
+  description?: string;
   priority?: MaintenancePriority;
   scheduledDate?: Date;
-  startedDate?: Date;
-  completedDate?: Date;
-  actualDurationMinutes?: number;
-  tasks?: MaintenanceWorkOrderTask[];
+  estimatedDurationMinutes?: number;
+  tasks?: Array<Pick<MaintenanceWorkOrderTask, 'description' | 'stepNumber'>>;
   assignedTo?: string;
   assignedToName?: string;
-  downtimeHours?: number;
-  actualCost?: number;
-  partsUsed?: PartsUsed[];
-  completionNotes?: string;
-  failureReason?: string;
-  documentIds?: string[];
-}
-
-export interface MaintenanceWorkOrderListParams {
-  status?: MaintenanceStatus;
-  maintenanceType?: MaintenanceType;
-  priority?: MaintenancePriority;
-  assetId?: string;
-  assignedTo?: string;
-  fromDate?: string;
-  toDate?: string;
-  search?: string;
-  limit?: number;
-  cursor?: unknown;
 }
 
 /**
@@ -237,12 +233,16 @@ export interface MaintenanceMetrics {
   openWorkOrders: number;
   overdueWorkOrders: number;
   completedThisMonth: number;
-  /** Mean Time Between Failures (in hours) */
+  /** Mean Time Between Failures (in hours) — mean interval between consecutive corrective/emergency failures per asset; 0 when fewer than two failures exist for an asset */
   mtbf: number;
-  /** Mean Time To Repair (in hours) */
+  /** Number of failure intervals behind mtbf */
+  mtbfSampleSize: number;
+  /** Mean Time To Repair (in hours) — mean recorded downtime of this month's corrective/emergency work orders */
   mttr: number;
-  /** Asset availability % */
+  /** Asset availability % — recorded downtime for the period subtracted from the operable fleet's elapsed hours; 0 when there is no fleet or no elapsed time */
   availability: number;
+  /** Total recorded downtime hours in the period (the numerator behind availability) */
+  downtimeHours: number;
   /** Total maintenance cost this month */
   monthlyCost: number;
   /** Preventive vs corrective ratio */
@@ -252,8 +252,12 @@ export interface MaintenanceMetrics {
   downAssets: DownAssetIdentity[];
   /** Which work orders are open (scheduled/in_progress): number + title per order */
   openWorkOrderItems: MaintenanceWorkOrderIdentity[];
-  /** Which work orders are overdue (scheduled + past scheduledDate) */
+  /** Whether openWorkOrderItems is a truncated slice of openWorkOrders */
+  openWorkOrdersTruncated: boolean;
+  /** Which work orders are overdue (scheduled + past scheduledDate, or in_progress + past startedDate) */
   overdueWorkOrderItems: MaintenanceWorkOrderIdentity[];
+  /** Whether overdueWorkOrderItems is a truncated slice of overdueWorkOrders */
+  overdueWorkOrdersTruncated: boolean;
   /** Currency code for monthlyCost (from accounting settings, fallback 'SAR') */
   costCurrency: string;
   /** Cost period of monthlyCost as YYYY-MM (evaluation month) */
@@ -281,4 +285,24 @@ export interface MaintenanceWorkOrderIdentity {
   assetName: string;
   status: MaintenanceStatus;
   scheduledDate: Timestamp;
+}
+
+/**
+ * Outcome of a due-plan sweep — per-plan failures are reported, never swallowed.
+ */
+export interface MaintenanceGenerationResult {
+  /** Work orders actually created by this sweep */
+  created: MaintenanceWorkOrder[];
+  /** How many active plans the sweep evaluated */
+  evaluatedPlans: number;
+  /** Plan numbers that were not due, or already had an open work order */
+  skippedPlans: string[];
+  /** Plans whose generation failed, with the reason */
+  failures: MaintenanceGenerationFailure[];
+}
+
+export interface MaintenanceGenerationFailure {
+  planId: string;
+  planNumber: string;
+  message: string;
 }

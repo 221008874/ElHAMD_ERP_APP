@@ -4,7 +4,7 @@ import { useAuthStore } from '../../../stores/authStore';
 import {
   useProductionOrderList, useCreateProductionOrder,
   useApproveProductionOrder, useStartProduction,
-  useCompleteProduction, useCancelProductionOrder,
+  useCompleteProduction, useCancelProductionOrder, useShortCloseProductionOrder,
   useActiveBoms, useRoutingList,
 } from '../hooks/useProduction';
 import { useToast } from '../../../components/feedback/toast/Toast';
@@ -47,7 +47,13 @@ export default function ProductionOrdersPage() {
   const [completeId, setCompleteId] = useState<string | null>(null);
   const [completeQty, setCompleteQty] = useState<number>(0);
   const [completeWarehouse, setCompleteWarehouse] = useState<string>('');
+  const [completeScrap, setCompleteScrap] = useState<string>('');
+  const [completeScrapReason, setCompleteScrapReason] = useState<string>('');
+  const [completeRework, setCompleteRework] = useState<string>('');
+  const [completeReworkNotes, setCompleteReworkNotes] = useState<string>('');
   const [cancelId, setCancelId] = useState<string | null>(null);
+  const [shortCloseId, setShortCloseId] = useState<string | null>(null);
+  const [shortCloseReason, setShortCloseReason] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('');
 
   const cursor = page > 0 ? pageCursors[page - 1] : undefined;
@@ -76,6 +82,26 @@ export default function ProductionOrdersPage() {
   const startMutation = useStartProduction();
   const completeMutation = useCompleteProduction();
   const cancelMutation = useCancelProductionOrder();
+  const shortCloseMutation = useShortCloseProductionOrder();
+
+  const resetCompleteForm = () => {
+    setCompleteQty(0);
+    setCompleteWarehouse('');
+    setCompleteScrap('');
+    setCompleteScrapReason('');
+    setCompleteRework('');
+    setCompleteReworkNotes('');
+  };
+
+  const openComplete = (order: ProductionOrder) => {
+    setCompleteId(order.id);
+    setCompleteQty(Math.max(0, order.quantity - order.producedQuantity));
+    setCompleteWarehouse('');
+    setCompleteScrap('');
+    setCompleteScrapReason('');
+    setCompleteRework('');
+    setCompleteReworkNotes('');
+  };
 
   const handleSearch = (value: string) => {
     setSearch(value);
@@ -133,19 +159,35 @@ export default function ProductionOrdersPage() {
 
   const handleComplete = async () => {
     if (!user || !completeId || completeQty <= 0 || !completeWarehouse) return;
+    const scrapQuantity = Number(completeScrap) || 0;
+    const reworkQuantity = Number(completeRework) || 0;
     try {
       await completeMutation.mutateAsync({
         id: completeId,
         producedQuantity: completeQty,
         warehouseId: completeWarehouse,
+        scrapQuantity: scrapQuantity > 0 ? scrapQuantity : undefined,
+        scrapReason: scrapQuantity > 0 ? completeScrapReason : undefined,
+        reworkQuantity: reworkQuantity > 0 ? reworkQuantity : undefined,
+        reworkNotes: reworkQuantity > 0 ? completeReworkNotes : undefined,
         userId: user.id,
         userEmail: user.email,
       });
       setCompleteId(null);
-      setCompleteQty(0);
-      setCompleteWarehouse('');
+      resetCompleteForm();
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إكمال أمر الإنتاج.' });
+    }
+  };
+
+  const handleShortClose = async () => {
+    if (!user || !shortCloseId || !shortCloseReason.trim()) return;
+    try {
+      await shortCloseMutation.mutateAsync({ id: shortCloseId, reason: shortCloseReason.trim(), userId: user.id, userEmail: user.email });
+      setShortCloseId(null);
+      setShortCloseReason('');
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إغلاق أمر الإنتاج مبكراً.' });
     }
   };
 
@@ -159,13 +201,14 @@ export default function ProductionOrdersPage() {
     }
   };
 
-  const isMutationLoading = createMutation.isPending || approveMutation.isPending || startMutation.isPending || completeMutation.isPending || cancelMutation.isPending;
+  const isMutationLoading = createMutation.isPending || approveMutation.isPending || startMutation.isPending || completeMutation.isPending || cancelMutation.isPending || shortCloseMutation.isPending;
 
   const orders = listData?.data ?? [];
   const approveOrder = approveId ? orders.find((o) => o.id === approveId) ?? null : null;
   const startOrder = startId ? orders.find((o) => o.id === startId) ?? null : null;
   const completeOrder = completeId ? orders.find((o) => o.id === completeId) ?? null : null;
   const cancelOrder = cancelId ? orders.find((o) => o.id === cancelId) ?? null : null;
+  const shortCloseOrder = shortCloseId ? orders.find((o) => o.id === shortCloseId) ?? null : null;
   const qtyWithUnit = (qty: number, productId: string) => {
     const unit = unitByProductId.get(productId);
     return unit ? `${qty} ${unit}` : `${qty}`;
@@ -315,15 +358,23 @@ export default function ProductionOrdersPage() {
             {row.status === 'approved' && canWrite && (
               <button onClick={(e) => { e.stopPropagation(); setStartId(row.id); }} className="text-xs text-blue-600 hover:underline">بدء</button>
             )}
-            {row.status === 'processing' && canWrite && (
+            {(row.status === 'processing' || row.status === 'partially_completed') && canWrite && (
               <button
-                onClick={(e) => { e.stopPropagation(); setCompleteId(row.id); setCompleteQty(row.quantity); setCompleteWarehouse(''); }}
+                onClick={(e) => { e.stopPropagation(); openComplete(row); }}
                 className="text-xs text-green-700 dark:text-green-400 hover:underline"
               >
                 إكمال
               </button>
             )}
-            {(row.status === 'pending' || row.status === 'approved' || row.status === 'processing') && canWrite && (
+            {(row.status === 'processing' || row.status === 'partially_completed') && canWrite && (
+              <button
+                onClick={(e) => { e.stopPropagation(); setShortCloseId(row.id); setShortCloseReason(''); }}
+                className="text-xs text-amber-700 dark:text-amber-400 hover:underline"
+              >
+                إغلاق مبكر
+              </button>
+            )}
+            {(row.status === 'pending' || row.status === 'approved' || row.status === 'processing' || row.status === 'partially_completed') && canWrite && (
               <button onClick={(e) => { e.stopPropagation(); setCancelId(row.id); }} className="text-xs text-red-600 hover:underline">إلغاء</button>
             )}
           </div>
@@ -374,6 +425,7 @@ export default function ProductionOrdersPage() {
           <option value="pending">قيد الانتظار</option>
           <option value="approved">موافق عليه</option>
           <option value="processing">قيد التنفيذ</option>
+          <option value="partially_completed">إتمام جزئي</option>
           <option value="completed">مكتمل</option>
           <option value="cancelled">ملغي</option>
         </select>
@@ -404,6 +456,7 @@ export default function ProductionOrdersPage() {
           onSave={handleCreate}
           isLoading={isMutationLoading}
           productOptions={productOptions}
+          products={productsData?.data ?? []}
           bomOptions={bomOptions}
           boms={activeBoms ?? []}
           warehouseOptions={warehouseOptions}
@@ -444,6 +497,7 @@ export default function ProductionOrdersPage() {
           <select
             value={completeWarehouse}
             onChange={(e) => setCompleteWarehouse(e.target.value)}
+            aria-label="مستودع استلام المنتجات النهائية"
             className="flex h-9 w-full rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <option value="">اختر المستودع...</option>
@@ -451,6 +505,50 @@ export default function ProductionOrdersPage() {
               <option key={w.value} value={w.value}>{w.label}</option>
             ))}
           </select>
+          <TextField
+            label="الكمية الهالكة (اختياري)"
+            type="number"
+            step="any"
+            value={completeScrap}
+            onChange={(e) => setCompleteScrap(e.target.value)}
+          />
+          {Number(completeScrap) > 0 && (
+            <TextField
+              label="سبب الهالك (مطلوب عند تسجيل الهالك)"
+              value={completeScrapReason}
+              onChange={(e) => setCompleteScrapReason(e.target.value)}
+            />
+          )}
+          <TextField
+            label="كمية إعادة التشغيل (اختياري)"
+            type="number"
+            step="any"
+            value={completeRework}
+            onChange={(e) => setCompleteRework(e.target.value)}
+          />
+          {Number(completeRework) > 0 && (
+            <TextField
+              label="ملاحظات إعادة التشغيل"
+              value={completeReworkNotes}
+              onChange={(e) => setCompleteReworkNotes(e.target.value)}
+            />
+          )}
+        </div>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={!!shortCloseId}
+        onOpenChange={() => setShortCloseId(null)}
+        title="إغلاق أمر الإنتاج مبكراً"
+        description={shortCloseOrder ? `إغلاق الأمر ${shortCloseOrder.orderNumber} مع ترك الكمية غير المنتجة (${qtyWithUnit(Math.max(0, shortCloseOrder.quantity - shortCloseOrder.producedQuantity), shortCloseOrder.productId)}) دون إنتاج. المواد المنصرفة والمنتجات النهائية المسجلة تبقى كما هي، ويصبح الأمر «مكتمل» مع علامة إغلاق مبكر.` : 'أدخل سبب الإغلاق المبكر.'}
+        onConfirm={handleShortClose}
+      >
+        <div className="mb-4">
+          <TextField
+            label="سبب الإغلاق المبكر (مطلوب)"
+            value={shortCloseReason}
+            onChange={(e) => setShortCloseReason(e.target.value)}
+          />
         </div>
       </ConfirmDialog>
 
@@ -458,7 +556,7 @@ export default function ProductionOrdersPage() {
         open={!!cancelId}
         onOpenChange={() => setCancelId(null)}
         title="إلغاء أمر الإنتاج"
-        description={cancelOrder ? `إلغاء الأمر ${cancelOrder.orderNumber} — المنتج ${productNameById.get(cancelOrder.productId) ?? 'غير معروف'}؟ المنتج حتى الآن ${qtyWithUnit(cancelOrder.producedQuantity, cancelOrder.productId)}. سيتم إيقاف الأمر نهائيًا ولن يمكن تنفيذه بعد الإلغاء، وستُعالج المواد المنصرفة والتكاليف الجارية (WIP) محاسبيًا وفق الإعدادات.` : 'هل أنت متأكد من إلغاء أمر الإنتاج هذا?'}
+        description={cancelOrder ? `إلغاء الأمر ${cancelOrder.orderNumber} — المنتج ${productNameById.get(cancelOrder.productId) ?? 'غير معروف'}؟ المنتج حتى الآن ${qtyWithUnit(cancelOrder.producedQuantity, cancelOrder.productId)}. الإلغاء مسموح فقط لأمر لم يستهلك أي مواد. إذا كان الأمر قد أنتج أو استهلك مواد فاستخدم «إغلاق مبكر» بدلاً منه للحفاظ على المواد المنصرفة والمنتجات المسجلة.` : 'هل أنت متأكد من إلغاء أمر الإنتاج هذا?'}
         onConfirm={handleCancel}
         variant="destructive"
       />

@@ -59,6 +59,7 @@ export interface ProductCreate {
 }
 
 export interface ProductUpdate {
+  code?: never;
   name?: string;
   description?: string;
   categoryId?: string;

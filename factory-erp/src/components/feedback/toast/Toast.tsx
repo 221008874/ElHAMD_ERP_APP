@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, createContext, useContext, type ReactNode } from 'react';
 import { type ToastContextValue, type Toast } from './Toast.types';
+import { SURFACE_ERROR_EVENT, type SurfaceErrorDetail } from '../../../lib/surfaceError';
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
@@ -88,6 +89,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     const id = `toast-${++toastId}`;
     setToasts((prev) => [...prev, { ...props, id }]);
   }, []);
+
+  useEffect(() => {
+    const onSurfaceError = (event: Event) => {
+      const detail = (event as CustomEvent<SurfaceErrorDetail>).detail;
+      if (!detail?.title) return;
+      addToast({ type: 'error', title: detail.title, description: detail.description });
+    };
+    window.addEventListener(SURFACE_ERROR_EVENT, onSurfaceError);
+    return () => window.removeEventListener(SURFACE_ERROR_EVENT, onSurfaceError);
+  }, [addToast]);
 
   return (
     <ToastContext.Provider value={{ toast: addToast, dismiss, dismissAll }}>

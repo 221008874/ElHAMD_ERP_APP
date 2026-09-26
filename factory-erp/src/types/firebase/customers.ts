@@ -31,6 +31,7 @@ export interface CustomerCreate {
 }
 
 export interface CustomerUpdate {
+  code?: never;
   name?: string;
   contactPerson?: string;
   email?: string;

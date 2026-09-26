@@ -2,11 +2,12 @@ import { Permissions } from '../constants/permissions';
 import { where, Timestamp, doc, updateDoc, serverTimestamp, collection } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
-import { runBusinessBatch } from './TransactionContext';
+import { runBusinessBatch, runBusinessTransaction, type TransactionContext } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { COLLECTIONS } from '../constants/collections';
 import { db } from '../lib/firebase';
 import { notifyUsers } from './NotificationFanout';
+import { resolveActorLabel } from './actorIdentity';
 import type { Bom } from '../types/firebase/boms';
 import type { ProductionOrder } from '../types/firebase/production_orders';
 import type { StockLevel } from '../types/firebase/stock_levels';
@@ -16,6 +17,8 @@ import { forecastService } from './ForecastService';
 
 const DEFAULT_LEAD_TIME_DAYS = 14;
 const SAFETY_STOCK_BUFFER = 1.1;
+const PLANNED_ORDER_PREFIX = 'MPO';
+const PLANNED_ORDER_SEQUENCE = 'mrp_planned_order';
 
 type DemandSource = 'production_order' | 'sales_order' | 'forecast';
 
@@ -110,7 +113,6 @@ export class MrpService {
       },
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
-      createdBy: '',
     };
 
     await this.runs.createWithId(runId, runData as Partial<MrpRun> & Record<string, unknown>);
@@ -120,14 +122,23 @@ export class MrpService {
       // confirmed sales orders (approved/partially_delivered), and active
       // configured forecasts. Finished-good quantities explode through the
       // EFFECTIVE BOM (product + plant + date) — never the first active BOM.
-      const [pendingOrders, processingOrders, approvedSales, partialSales, forecasts] = await Promise.all([
+      //
+      // M5: an approved order is a committed build, not a maybe, and a
+      // partially completed one still owes its remainder. Both were excluded
+      // before, so the single most reliable demand signal in the plant was
+      // invisible to MRP. Each order contributes only its OUTSTANDING quantity
+      // (quantity − producedQuantity) — re-requesting what a previous
+      // completion already consumed doubled the plan for partial orders.
+      const [pendingOrders, approvedOrders, processingOrders, partialOrders, approvedSales, partialSales, forecasts] = await Promise.all([
         productionService.getOrdersByStatus('pending'),
+        productionService.getOrdersByStatus('approved'),
         productionService.getOrdersByStatus('processing'),
+        productionService.getOrdersByStatus('partially_completed'),
         salesService.getOrdersByStatus('approved').catch(() => []),
         salesService.getOrdersByStatus('partially_delivered').catch(() => []),
         forecastService.listActive().catch(() => []),
       ]);
-      const openOrders = [...pendingOrders, ...processingOrders];
+      const openOrders = [...pendingOrders, ...approvedOrders, ...processingOrders, ...partialOrders];
       const confirmedSales = [...approvedSales, ...partialSales];
 
       const resolveBom = async (productId: string): Promise<Bom | null> => {
@@ -185,9 +196,13 @@ export class MrpService {
       };
 
       for (const order of openOrders) {
+        // M5: an order that is already produced in full has no remaining
+        // component demand — its materials were issued by the completion.
+        const remaining = (order.quantity ?? 0) - (order.producedQuantity ?? 0);
+        if (remaining <= 0) continue;
         const bom = await resolveBom(order.productId);
         if (!bom) continue;
-        explode(order.productId, order.quantity, {
+        explode(order.productId, remaining, {
           productionOrderId: order.id,
           orderNumber: order.orderNumber,
           demandSource: 'production_order',
@@ -250,6 +265,23 @@ export class MrpService {
       let shortagesFound = 0;
       let lowStockItems = 0;
 
+      const plannedOrderNumbers: string[] = [];
+      const plannedProductIds = new Set<string>();
+      for (const [productId, demand] of componentDemandMap) {
+        const stock = stockMap.get(productId) ?? { availableStock: 0, reservedStock: 0 };
+        if (Math.max(0, demand.grossRequirement - stock.availableStock) <= 0) continue;
+        if (plannedProductIds.has(productId)) continue;
+        plannedProductIds.add(productId);
+      }
+      if (plannedProductIds.size > 0) {
+        const issued = await Promise.all(
+          Array.from({ length: plannedProductIds.size }, () =>
+            documentNumberService.next(PLANNED_ORDER_PREFIX, PLANNED_ORDER_SEQUENCE),
+          ),
+        );
+        plannedOrderNumbers.push(...issued.sort());
+      }
+
       for (const [productId, demand] of componentDemandMap) {
         const stock = stockMap.get(productId) ?? { availableStock: 0, reservedStock: 0 };
         // availableStock already excludes reserved/quarantined/blocked units
@@ -294,7 +326,6 @@ export class MrpService {
           ...(scopeWarehouseId && scopeWarehouseName ? { warehouseName: scopeWarehouseName } : {}),
           createdAt: Timestamp.now(),
           updatedAt: Timestamp.now(),
-          createdBy: '',
         });
 
         totalGross += demand.grossRequirement;
@@ -314,8 +345,11 @@ export class MrpService {
               }
             }
           } else {
-            const plannedOrderNumber = `PO-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(plannedOrderMap.size + 1).padStart(3, '0')}`;
-             const poId = doc(collection(db, COLLECTIONS.MRP_PLANNED_ORDERS)).id;
+            const plannedOrderNumber = plannedOrderNumbers.shift();
+            if (!plannedOrderNumber) {
+              throw new Error('Planned-order number allocation ran short; the MRP run cannot number every shortage');
+            }
+            const poId = doc(collection(db, COLLECTIONS.MRP_PLANNED_ORDERS)).id;
             plannedOrderMap.set(productId, {
               id: poId,
               mrpRunId: runId,
@@ -337,7 +371,6 @@ export class MrpService {
               ...(scopeWarehouseId && scopeWarehouseName ? { warehouseName: scopeWarehouseName } : {}),
               createdAt: Timestamp.now(),
               updatedAt: Timestamp.now(),
-              createdBy: '',
             });
           }
         }
@@ -451,34 +484,70 @@ export class MrpService {
     });
   }
 
+  /**
+   * M6: a planned order is read INSIDE the transaction and its status
+   * re-checked there, so a second click (or a cancel that landed first) can
+   * never re-approve a cancelled/converted order. Approving is a
+   * release-for-purchase commitment, so the person who ran the plan (the
+   * demand's author) cannot approve it — separation of duties, matching
+   * `ProductionService.approveProductionOrder`.
+   */
   async approvePlannedOrder(id: string) {
-    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
-    await runBusinessBatch({
+    const authCtx = await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
+    const result = await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.MRP_PLANNED_ORDERS, id);
-        ctx.update(ref, { status: 'approved', updatedAt: serverTimestamp() });
+        const snap = await ctx.get(ref);
+        const data = snap.data() as { status?: string; createdBy?: string; orderNumber?: string } | undefined;
+        if (!data) throw new Error('Planned order not found');
+        if (data.status !== 'pending') {
+          throw new Error(`Only pending planned orders can be approved (this one is ${data.status})`);
+        }
+        const author = data.createdBy;
+        if (author && author === authCtx.userId) {
+          throw new Error('Cannot approve a planned order generated by your own MRP run');
+        }
+        ctx.update(ref, {
+          status: 'approved',
+          approvedBy: authCtx.userId,
+          approvedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return { orderNumber: data.orderNumber };
       },
       audit: {
         action: 'approve',
         resource: COLLECTIONS.MRP_PLANNED_ORDERS,
         resourceId: () => id,
+        metadata: (r) => ({ orderNumber: r.orderNumber }),
       },
     });
 
     await notifyUsers({
       permissions: [Permissions.PROCUREMENT_APPROVE],
       title: 'خطة MRP معتمدة',
-      message: `تم اعتماد أمر مخطط (${id}) — جاهز للتحويل إلى طلب شراء.`,
+      message: `تم اعتماد أمر مخطط (${result.orderNumber ?? id}) — جاهز للتحويل إلى طلب شراء.`,
       type: 'info',
       link: '/production/mrp',
     });
   }
 
+  /**
+   * M6: same in-transaction read + status precondition as approve. Only a
+   * pending or approved planned order may be cancelled — one already converted
+   * to a requisition has a live purchase requisition attached to it.
+   */
   async cancelPlannedOrder(id: string) {
     await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
-    await runBusinessBatch({
+    await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.MRP_PLANNED_ORDERS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data() as { status?: string } | undefined;
+        if (!data) throw new Error('Planned order not found');
+        if (data.status !== 'pending' && data.status !== 'approved') {
+          throw new Error(`Only pending or approved planned orders can be cancelled (this one is ${data.status})`);
+        }
         ctx.update(ref, { status: 'cancelled', updatedAt: serverTimestamp() });
       },
       audit: {
@@ -489,26 +558,44 @@ export class MrpService {
     });
   }
 
+  /**
+   * M7: the requisition and the planned order's status flip happen in ONE
+   * transaction. Previously the requisition was created by a separate
+   * `createRequisition` batch and only then was the planned order marked
+   * `converted_to_pr`, so a failure in between left a live requisition with a
+   * still-pending planned order — a second click bought it twice. The planned
+   * order is also re-read inside the transaction and its status re-checked, so a
+   * double click can only ever win once: the loser retries, re-reads
+   * `converted_to_pr`, and is rejected.
+   *
+   * The requisition is assembled through `procurementService.createRequisitionInTxn`
+   * so line validation, numbering and the requisition document shape stay owned
+   * by the procurement domain.
+   */
   async convertToRequisition(
     plannedOrderId: string,
     procurementService: {
-      createRequisition: (data: {
-        requestedBy: string;
-        department: string;
-        items: Array<{
-          productId: string;
-          productCode: string;
-          productName: string;
-          quantity: number;
-          unit: string;
-          unitPrice: number;
-          totalPrice: number;
-        }>;
-        notes?: string;
-      }) => Promise<{ id: string; prNumber: string }>;
+      createRequisitionInTxn: (
+        ctx: TransactionContext,
+        data: {
+          department: string;
+          items: Array<{
+            productId: string;
+            productCode: string;
+            productName: string;
+            quantity: number;
+            unit: string;
+            unitPrice: number;
+            totalPrice: number;
+          }>;
+          notes?: string;
+        },
+        prNumber: string,
+        requestedByLabel: string,
+      ) => Promise<{ id: string; prNumber: string }>;
     },
   ) {
-    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
+    const authCtx = await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
 
     const planned = await this.plannedOrders.getById(plannedOrderId);
     if (!planned) throw new Error('Planned order not found');
@@ -516,38 +603,53 @@ export class MrpService {
       throw new Error('Only pending or approved planned orders can be converted');
     }
 
-    const pr = await procurementService.createRequisition({
-      requestedBy: 'MRP System',
-      department: 'Production',
-      items: [
-        {
-          productId: planned.productId,
-          productCode: planned.productCode,
-          productName: planned.productName,
-          quantity: planned.quantity,
-          unit: planned.unit,
-          unitPrice: planned.unitCost,
-          totalPrice: planned.quantity * planned.unitCost,
-        },
-      ],
-      notes: `Auto-generated from MRP run. Planned order: ${planned.orderNumber}`,
-    });
+    const prNumber = await documentNumberService.next('PR');
+    const requestedByLabel = await resolveActorLabel(authCtx.userId);
 
-    await runBusinessBatch({
+    const pr = await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.MRP_PLANNED_ORDERS, plannedOrderId);
+        const snap = await ctx.get(ref);
+        const data = snap.data() as { status?: string; orderNumber?: string } | undefined;
+        if (!data) throw new Error('Planned order not found');
+        if (data.status !== 'pending' && data.status !== 'approved') {
+          throw new Error('Only pending or approved planned orders can be converted');
+        }
+
+        const requisition = await procurementService.createRequisitionInTxn(
+          ctx,
+          {
+            department: 'Production',
+            items: [
+              {
+                productId: planned.productId,
+                productCode: planned.productCode,
+                productName: planned.productName,
+                quantity: planned.quantity,
+                unit: planned.unit,
+                unitPrice: planned.unitCost,
+                totalPrice: planned.quantity * planned.unitCost,
+              },
+            ],
+            notes: `Auto-generated from MRP run. Planned order: ${planned.orderNumber}`,
+          },
+          prNumber,
+          requestedByLabel,
+        );
+
         ctx.update(ref, {
           status: 'converted_to_pr',
-          purchaseRequisitionId: pr.id,
-          prNumber: pr.prNumber,
+          purchaseRequisitionId: requisition.id,
+          prNumber: requisition.prNumber,
           updatedAt: serverTimestamp(),
         });
+        return requisition;
       },
       audit: {
         action: 'convert_to_pr',
         resource: COLLECTIONS.MRP_PLANNED_ORDERS,
         resourceId: () => plannedOrderId,
-        metadata: { prId: pr.id, prNumber: pr.prNumber },
+        metadata: (r) => ({ prId: r.id, prNumber: r.prNumber }),
       },
     });
 
@@ -555,18 +657,24 @@ export class MrpService {
   }
 
   async getDashboardSummary() {
-    const allRuns = await this.runs.query({
-      orderByField: 'createdAt',
-      orderDirection: 'desc',
-      limitCount: 1,
-    });
+    // M8: totalRuns was read off a 1-item query, so it reported 1 for a plant
+    // with fifty runs. The count is an aggregate now; the 1-item query stays for
+    // the "last run" figures it was actually there for.
+    const [totalRuns, allRuns] = await Promise.all([
+      this.runs.count(),
+      this.runs.query({
+        orderByField: 'createdAt',
+        orderDirection: 'desc',
+        limitCount: 1,
+      }),
+    ]);
     const lastRun = allRuns[0];
 
     const pendingOrders = await this.getPendingPlannedOrders();
     const totalPendingCost = pendingOrders.reduce((sum, o) => sum + o.totalCost, 0);
 
     return {
-      totalRuns: allRuns.length,
+      totalRuns,
       pendingPlannedOrders: pendingOrders.length,
       totalShortageCost: Math.round(totalPendingCost * 100) / 100,
       lastRunAt: lastRun?.startedAt,

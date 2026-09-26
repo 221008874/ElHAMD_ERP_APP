@@ -33,6 +33,15 @@ export interface FiscalPeriod extends Timestamps {
   closedBy?: string;
   /** When the period was closed */
   closedAt?: Timestamp;
+  /** User who locked the period (year-end) */
+  lockedBy?: string;
+  /** When the period was locked */
+  lockedAt?: Timestamp;
+  /** User who reopened a closed period (never set while locked) */
+  reopenedBy?: string;
+  /** When the period was reopened */
+  reopenedAt?: Timestamp;
+  depreciationPeriods?: Record<string, string>;
 }
 
 export interface FiscalPeriodCreate {

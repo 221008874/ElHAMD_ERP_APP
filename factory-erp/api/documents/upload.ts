@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { requirePermission } from '../lib/auth.js';
+import { requireAllPermissions, requirePermission } from '../lib/auth.js';
+import { resolveDocumentAccess, type DocumentAccess } from '../lib/document-access.js';
 
 interface UploadBody {
   fileName: string;
@@ -16,14 +17,93 @@ interface UploadBody {
 const MAX_FILE_SIZE_MB = 3;
 const MAX_BASE64_LENGTH = MAX_FILE_SIZE_MB * 1024 * 1024 * 1.37;
 
-const ALLOWED_MIME_TYPES = new Set([
-  'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml',
-  'application/pdf',
-  'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  'text/plain', 'text/csv',
-  'application/zip',
-]);
+interface AllowedMimeType {
+  mimeType: string;
+  magic: readonly number[][];
+  text?: boolean;
+}
+
+const ALLOWED_MIME_TYPES: readonly AllowedMimeType[] = [
+  { mimeType: 'image/jpeg', magic: [[0xff, 0xd8, 0xff]] },
+  { mimeType: 'image/png', magic: [[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]] },
+  { mimeType: 'image/gif', magic: [[0x47, 0x49, 0x46, 0x38]] },
+  { mimeType: 'image/webp', magic: [[0x52, 0x49, 0x46, 0x46]] },
+  { mimeType: 'application/pdf', magic: [[0x25, 0x50, 0x44, 0x46]] },
+  { mimeType: 'application/msword', magic: [[0xd0, 0xcf, 0x11, 0xe0]] },
+  {
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    magic: [[0x50, 0x4b, 0x03, 0x04]],
+  },
+  { mimeType: 'application/vnd.ms-excel', magic: [[0xd0, 0xcf, 0x11, 0xe0]] },
+  {
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    magic: [[0x50, 0x4b, 0x03, 0x04]],
+  },
+  { mimeType: 'text/plain', magic: [], text: true },
+  { mimeType: 'text/csv', magic: [], text: true },
+  { mimeType: 'application/zip', magic: [[0x50, 0x4b, 0x03, 0x04], [0x50, 0x4b, 0x05, 0x06], [0x50, 0x4b, 0x07, 0x08]] },
+];
+
+const ALLOWED_MIME_TYPE_NAMES = new Set(ALLOWED_MIME_TYPES.map((entry) => entry.mimeType));
+
+const SNIFF_WINDOW_BYTES = 512;
+const TEXT_SNIFF_LIMIT = 0x10000;
+const MAX_INLINE_SNIFF_BYTES = 4096;
+
+function findAllowedMimeType(mimeType: string): AllowedMimeType | undefined {
+  return ALLOWED_MIME_TYPES.find((entry) => entry.mimeType === mimeType);
+}
+
+function matchesMagic(bytes: Buffer, entry: AllowedMimeType): boolean {
+  if (entry.magic.length === 0) return true;
+  return entry.magic.some((signature) => {
+    if (bytes.length < signature.length) return false;
+    return signature.every((byte, index) => bytes[index] === byte);
+  });
+}
+
+function looksLikeText(bytes: Buffer): boolean {
+  const end = Math.min(bytes.length, TEXT_SNIFF_LIMIT);
+  if (end === 0) return false;
+  let suspicious = 0;
+  for (let i = 0; i < end; i += 1) {
+    const byte = bytes[i] as number;
+    if (byte === 0) return false;
+    if (byte < 0x09 || (byte > 0x0d && byte < 0x20)) suspicious += 1;
+  }
+  return suspicious / end < 0.05;
+}
+
+function sniffDecodedContent(content: string): Buffer | null {
+  const trimmed = content.trim();
+  if (trimmed.length === 0) return null;
+  try {
+    return Buffer.from(trimmed, 'base64');
+  } catch {
+    return null;
+  }
+}
+
+function sniffPrefix(bytes: Buffer): string {
+  return bytes.subarray(0, SNIFF_WINDOW_BYTES).toString('latin1').toLowerCase();
+}
+
+const SCRIPTY_SNIFF_MARKERS = ['<script', '<html', '<svg', '<?php', '<!doctype html', '<iframe'];
+
+function sniffRejectsContent(entry: AllowedMimeType, bytes: Buffer): boolean {
+  if (entry.text) {
+    return !looksLikeText(bytes);
+  }
+  if (!matchesMagic(bytes, entry)) return true;
+  if (entry.mimeType === 'application/pdf') return false;
+  const prefix = sniffPrefix(bytes);
+  if (!SCRIPTY_SNIFF_MARKERS.some((marker) => prefix.startsWith(marker))) return false;
+  return !(
+    entry.mimeType === 'application/zip'
+    || entry.mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    || entry.mimeType === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  );
+}
 
 const SAFE_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
 const SAFE_MODULE_REGEX = /^[a-z_-]{1,50}$/;
@@ -82,13 +162,35 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  if (!ALLOWED_MIME_TYPES.has(mimeType)) {
+  if (!ALLOWED_MIME_TYPE_NAMES.has(mimeType)) {
     respond(res, 400, { error: 'File type not allowed' });
     return;
   }
 
   if (content.length > MAX_BASE64_LENGTH) {
     respond(res, 400, { error: `File too large. Max ${MAX_FILE_SIZE_MB}MB` });
+    return;
+  }
+
+  const allowedEntry = findAllowedMimeType(mimeType);
+  if (!allowedEntry) {
+    respond(res, 400, { error: 'File type not allowed' });
+    return;
+  }
+
+  const decoded = sniffDecodedContent(content);
+  if (!decoded || decoded.length === 0) {
+    respond(res, 400, { error: 'File content could not be decoded' });
+    return;
+  }
+
+  if (sniffRejectsContent(allowedEntry, decoded)) {
+    respond(res, 400, { error: `File content does not match the declared type (${mimeType})` });
+    return;
+  }
+
+  if (decoded.length > MAX_INLINE_SNIFF_BYTES && looksLikeText(decoded)) {
+    respond(res, 400, { error: `File content does not match the declared type (${mimeType})` });
     return;
   }
 
@@ -105,6 +207,36 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   if (!SAFE_REF_TYPE_REGEX.test(referenceType)) {
     respond(res, 400, { error: 'Invalid reference type' });
     return;
+  }
+
+  let access: DocumentAccess;
+  try {
+    const { getFirestore } = await import('firebase-admin/firestore');
+    access = await resolveDocumentAccess(getFirestore(), module, referenceType, referenceId);
+  } catch (err: unknown) {
+    console.error('Document reference lookup failed', {
+      module,
+      referenceType,
+      referenceId,
+      message: err instanceof Error ? err.message : 'Unknown error',
+    });
+    respond(res, 500, { error: 'Failed to verify document access' });
+    return;
+  }
+
+  if (access.linkedRecord && !access.recordExists) {
+    respond(res, 404, { error: 'Referenced record not found', referenceType, referenceId });
+    return;
+  }
+
+  if (access.permissions.length > 0) {
+    try {
+      await requireAllPermissions(req, access.permissions);
+    } catch (err: unknown) {
+      const status = err instanceof Error && err.message.startsWith('Forbidden') ? 403 : 401;
+      respond(res, status, { error: 'Forbidden: read access to the attached record is required', required: access.permissions });
+      return;
+    }
   }
 
   const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 200);

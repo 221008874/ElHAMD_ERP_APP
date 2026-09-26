@@ -1,5 +1,6 @@
 import { where, type QueryConstraint } from 'firebase/firestore';
-import { BaseEntityService } from './BaseEntityService';
+import { CodedMasterDataService, requireActiveReference } from './MasterDataService';
+import { isSelectableReference } from './referencePicker';
 import type { PaginatedResult } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
 import type { Product } from '../types/firebase/products';
@@ -10,9 +11,12 @@ import type { SerialNumber } from '../types/firebase/serial_numbers';
 import type { SalesOrder } from '../types/firebase/sales_orders';
 import type { PurchaseOrder } from '../types/firebase/purchase_orders';
 import type { ProductionOrder } from '../types/firebase/production_orders';
+import type { TransactionContext } from './TransactionContext';
 
-export class ProductsService extends BaseEntityService<Product> {
+export class ProductsService extends CodedMasterDataService<Product> {
   private static instance: ProductsService;
+  protected readonly entityLabel = 'Product';
+  protected readonly codeLabel = 'Product';
 
   private stockLevels = new BaseService<StockLevel>(COLLECTIONS.STOCK_LEVELS);
   private boms = new BaseService<Bom>(COLLECTIONS.BOMS);
@@ -29,12 +33,42 @@ export class ProductsService extends BaseEntityService<Product> {
     return ProductsService.instance;
   }
 
+  protected override async validateCreateData(
+    data: Record<string, unknown>,
+    ctx: TransactionContext,
+  ): Promise<void> {
+    await requireActiveReference(ctx, COLLECTIONS.CATEGORIES, data.categoryId, 'Category');
+  }
+
+  protected override async validateUpdateData(
+    _id: string,
+    _before: Product,
+    after: Product,
+    _incoming: Record<string, unknown>,
+    ctx: TransactionContext,
+  ): Promise<void> {
+    await requireActiveReference(ctx, COLLECTIONS.CATEGORIES, after.categoryId, 'Category');
+  }
+
+  /**
+   * One bounded, ordered page of selectable products.
+   *
+   * `isActive` is dropped in the browser rather than filtered server-side: the
+   * `isActive` equality would need an `(isActive, deletedAt, name)` composite
+   * that has never been deployed and failed the read outright, leaving every
+   * product dropdown empty. The shapes below are the deployed ones —
+   * `products(deletedAt, name)` and `products(deletedAt, categoryId, name)`.
+   * See `./referencePicker` and `docs/FIRESTORE-INDEXES.md`.
+   */
   async listActive(options?: {
     pageSize?: number;
     cursor?: unknown;
     search?: string;
     categoryId?: string;
+    includeInactive?: boolean;
   }): Promise<PaginatedResult<Product>> {
+    // Written out literally (rather than via referencePickerConstraints) so the
+    // index guard can read the real shape straight from this method.
     const constraints: QueryConstraint[] = [where('deletedAt', '==', null)];
     if (options?.categoryId) {
       constraints.push(where('categoryId', '==', options.categoryId));
@@ -45,12 +79,14 @@ export class ProductsService extends BaseEntityService<Product> {
         where('name', '<=', options.search + '\uf8ff'),
       );
     }
-    return this.queryPaginated({
+    const page = await this.queryPaginated({
       constraints,
       orderByField: 'name',
       limitCount: options?.pageSize ?? 20,
       cursor: options?.cursor,
     });
+    if (options?.includeInactive) return page;
+    return { ...page, data: page.data.filter(isSelectableReference) };
   }
 
   async searchByCode(code: string): Promise<Product[]> {

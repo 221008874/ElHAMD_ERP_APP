@@ -2,13 +2,19 @@ import { where, Timestamp, type QueryConstraint, doc } from 'firebase/firestore'
 import { BaseEntityService } from './BaseEntityService';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
-import { runBusinessBatch } from './TransactionContext';
+import { runBusinessBatch, runBusinessTransaction } from './TransactionContext';
 import { accountingEventHandler } from './AccountingEventHandler';
+import { accountingService, accountingSettingsService } from './AccountingService';
+import { accountBalanceService } from './AccountBalanceService';
 import { journalService } from './JournalService';
+import { fiscalPeriodService } from './FiscalPeriodService';
 import { COLLECTIONS } from '../constants/collections';
 import { Permissions } from '../constants/permissions';
+import { AccountingPostingError } from '../types/errors';
 import type { Asset } from '../types/firebase/assets';
 import type { DepreciationRun, DepreciationRunLine, DepreciationRunCreate } from '../types/firebase/assets';
+import type { Account } from '../types/firebase/accounts';
+import type { JournalLine, JournalEntryStatus } from '../types/firebase/journal_entries';
 import { documentNumberService } from './DocumentNumberService';
 
 /**
@@ -157,74 +163,190 @@ export class DepreciationService extends BaseEntityService<DepreciationRun> {
     });
   }
 
-  /**
-   * Post a depreciation run: create the journal entry and update asset
-   * accumulated depreciation atomically.
-   *
-   * Idempotent: if the run already has a posted (or draft, re-postable)
-   * depreciation journal entry, it is reused instead of re-emitting so a
-   * retry after a partial failure never double-posts.
-   */
+  private assertBalanced(lines: JournalLine[]): void {
+    const totalDebit = lines.reduce((sum, line) => sum + line.debit, 0);
+    const totalCredit = lines.reduce((sum, line) => sum + line.credit, 0);
+    if (Math.abs(totalDebit - totalCredit) > 0.005) {
+      throw new AccountingPostingError('Depreciation journal entry must balance.', 'unbalancedJournalEntry');
+    }
+  }
+
+  private async getPostingAccounts(lines: JournalLine[]): Promise<Account[]> {
+    const accountIds = [...new Set(lines.map((line) => line.accountId))];
+    const accounts = await Promise.all(accountIds.map((accountId) => accountingService.getById(accountId)));
+    for (const [index, account] of accounts.entries()) {
+      if (!account) throw new AccountingPostingError(`Account not found: ${accountIds[index]}`, 'accountMissing');
+      if (account.isGroup || !account.allowPosting) {
+        throw new AccountingPostingError(`Account ${account.code} - ${account.name} is not a posting account`, 'accountNotPostable');
+      }
+      if (!account.isActive) {
+        throw new AccountingPostingError(`Account ${account.code} - ${account.name} is not active`, 'accountInactive');
+      }
+    }
+    return accounts as Account[];
+  }
+
+  private runDate(run: DepreciationRun): Date {
+    return run.runDate instanceof Date ? run.runDate : run.runDate.toDate();
+  }
+
   async postRun(id: string): Promise<DepreciationRun> {
-    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
+    await AuthorizationService.requireAllPermissions([
+      Permissions.ASSETS_WRITE,
+      Permissions.ACCOUNTING_WRITE,
+      Permissions.ACCOUNTING_POST,
+    ]);
 
     const run = await this.getById(id);
     if (!run) throw new Error('Depreciation run not found');
     if (run.status !== 'draft') throw new Error('Only draft runs can be posted');
     if (run.lines.length === 0) throw new Error('Depreciation run has no lines to post');
 
-    // Idempotency guard: reuse any existing depreciation entry for this run
-    // (created by a previous attempt). Draft entries are re-posted, posted
-    // entries are reused — never emit twice for the same run.
-    const existingEntries = await journalService.getEntriesBySource(id);
-    const existing = existingEntries.find((e) => e.sourceDocumentType === 'depreciation');
-    let journalEntryId: string | undefined;
-    if (existing) {
-      if (existing.status === 'draft') {
-        await journalService.postEntry(existing.id);
-      }
-      journalEntryId = existing.id;
-    } else {
-      journalEntryId = (await accountingEventHandler.emit({
-        eventType: 'DEPRECIATION',
-        sourceDocumentId: id,
-        sourceModule: 'assets',
-        description: `Depreciation ${run.period} - ${run.runNumber}`,
-        entryDate: run.runDate.toDate(),
-        data: {
-          period: run.period,
-          lines: run.lines.map((l) => ({
-            assetTag: l.assetTag,
-            depreciationAmount: l.depreciationAmount,
-          })),
-        },
-      })) ?? undefined;
+    const periodRuns = await this.query({ constraints: [where('period', '==', run.period)] });
+    if (periodRuns.some((candidate) => candidate.id !== id && (candidate.status === 'posted' || candidate.status === 'reversed'))) {
+      throw new Error(`Depreciation for period ${run.period} has already been posted`);
     }
 
-    // Atomically update every asset's accumulated depreciation + the run status
-    // + the journal entry link in ONE batch (previously one batch per asset).
-    // Absolute writes (accumulatedAfter) make the update idempotent on retry.
-    await runBusinessBatch({
+    const existingEntries = await journalService.getEntriesBySource(id);
+    const existing = existingEntries.find((entry) => entry.sourceDocumentType === 'depreciation');
+    if (existing) {
+      if (existing.status === 'posted') throw new Error('Depreciation run already has a posted journal entry');
+      if (existing.status === 'reversed') throw new Error('Depreciation run journal entry is already reversed');
+      throw new Error('Depreciation run already has a journal entry');
+    }
+
+    const settings = await accountingSettingsService.getSettings();
+    if (!settings?.autoPostEnabled) {
+      throw new AccountingPostingError(
+        'Auto-posting is disabled. Enable in Accounting Settings or post journal entry manually.',
+        'autoPostDisabled',
+      );
+    }
+
+    const entryDate = this.runDate(run);
+    const period = await fiscalPeriodService.requireOpenPeriod(entryDate);
+    const entryNumber = await documentNumberService.next('JE');
+    const resolved = await accountingEventHandler.resolveEntry({
+      eventType: 'DEPRECIATION',
+      sourceDocumentId: id,
+      sourceModule: 'assets',
+      description: `Depreciation ${run.period} - ${run.runNumber}`,
+      entryDate,
+      data: {
+        period: run.period,
+        lines: run.lines.map((line) => ({
+          assetTag: line.assetTag,
+          depreciationAmount: line.depreciationAmount,
+        })),
+      },
+    });
+    if (!resolved) {
+      throw new AccountingPostingError(
+        'Failed to post the accounting journal entry for this depreciation run.',
+        'autoPostDisabledOrAccountMissing',
+      );
+    }
+
+    const lines: JournalLine[] = resolved.lines.map((line, index) => ({ ...line, id: `line-${index + 1}` }));
+    this.assertBalanced(lines);
+    const accounts = await this.getPostingAccounts(lines);
+
+    await runBusinessTransaction({
       operation: async (ctx) => {
-        for (const line of run.lines) {
-          const ref = ctx.docRef(COLLECTIONS.ASSETS, line.assetId);
-          ctx.update(ref, {
+        const runRef = ctx.docRef(COLLECTIONS.DEPRECIATION_RUNS, id);
+        const runSnap = await ctx.get(runRef);
+        const freshRun = runSnap.data() as DepreciationRun | undefined;
+        if (!freshRun) throw new Error('Depreciation run not found');
+        if (freshRun.status !== 'draft') throw new Error('Only draft runs can be posted');
+        if (freshRun.journalEntryId) {
+          const existingJournal = await ctx.get(ctx.docRef(COLLECTIONS.JOURNAL_ENTRIES, freshRun.journalEntryId));
+          const entry = existingJournal.data() as { status?: string } | undefined;
+          if (!entry || entry.status === 'posted' || entry.status === 'reversed' || entry.status === 'draft') {
+            throw new Error('Depreciation run already has a journal entry');
+          }
+        }
+
+        await fiscalPeriodService.requireOpenPeriodInTxn(ctx, period, entryDate);
+        const periodRef = ctx.docRef(COLLECTIONS.FISCAL_PERIODS, period.id);
+        const periodSnap = await ctx.get(periodRef);
+        const periodData = periodSnap.data() as { depreciationPeriods?: Record<string, string> } | undefined;
+        const periodOwner = periodData?.depreciationPeriods?.[freshRun.period];
+        if (periodOwner && periodOwner !== id) {
+          throw new Error(`Depreciation for period ${freshRun.period} has already been posted`);
+        }
+        const assetReads = await Promise.all(
+          freshRun.lines.map(async (line) => {
+            const assetRef = ctx.docRef(COLLECTIONS.ASSETS, line.assetId);
+            const assetSnap = await ctx.get(assetRef);
+            return { line, assetRef, asset: assetSnap.data() as Asset | undefined };
+          }),
+        );
+
+        for (const { line, asset } of assetReads) {
+          if (!asset) throw new Error(`Asset not found: ${line.assetId}`);
+          if (Math.abs((asset.purchaseCost ?? 0) - line.cost) > 0.005) {
+            throw new Error(`Asset cost changed since depreciation run ${id} was created`);
+          }
+          if (Math.abs((asset.accumulatedDepreciation ?? 0) - line.accumulatedBefore) > 0.005) {
+            throw new Error(`Asset accumulated depreciation changed since run ${id} was created`);
+          }
+        }
+
+        await accountBalanceService.upsertBalances(period.id, lines, accounts, ctx);
+        ctx.update(periodRef, {
+          depreciationPeriods: {
+            ...(periodData?.depreciationPeriods ?? {}),
+            [freshRun.period]: id,
+          },
+          updatedAt: Timestamp.now(),
+        });
+
+        const journalRef = doc(ctx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));
+        ctx.set(journalRef, {
+          entryNumber,
+          entryDate: Timestamp.fromDate(entryDate),
+          periodId: period.id,
+          status: 'posted' as JournalEntryStatus,
+          sourceModule: 'assets',
+          sourceDocumentId: id,
+          sourceDocumentType: 'depreciation',
+          description: `Depreciation ${freshRun.period} - ${freshRun.runNumber}`,
+          currency: resolved.currency,
+          lines,
+          totalDebit: lines.reduce((sum, line) => sum + line.debit, 0),
+          totalCredit: lines.reduce((sum, line) => sum + line.credit, 0),
+          postedBy: ctx.userId,
+          postedAt: Timestamp.now(),
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+          deletedAt: undefined,
+        });
+
+        for (const { line, assetRef } of assetReads) {
+          ctx.update(assetRef, {
             accumulatedDepreciation: line.accumulatedAfter,
             currentValue: line.bookValueAfter,
             updatedAt: Timestamp.now(),
           });
         }
-        ctx.update(ctx.docRef(COLLECTIONS.DEPRECIATION_RUNS, id), {
+        ctx.update(runRef, {
           status: 'posted',
-          journalEntryId,
+          journalEntryId: journalRef.id,
           updatedAt: Timestamp.now(),
         });
+        return { journalEntryId: journalRef.id };
       },
       audit: {
         action: 'DEPRECIATION_RUN_POSTED',
         resource: COLLECTIONS.DEPRECIATION_RUNS,
         resourceId: () => id,
-        metadata: { runNumber: run.runNumber, period: run.period, totalAmount: run.totalAmount, journalEntryId, lineCount: run.lines.length },
+        metadata: (result) => ({
+          runNumber: run.runNumber,
+          period: run.period,
+          totalAmount: run.totalAmount,
+          journalEntryId: result.journalEntryId,
+          lineCount: run.lines.length,
+        }),
       },
     });
 
@@ -233,51 +355,86 @@ export class DepreciationService extends BaseEntityService<DepreciationRun> {
     return updated;
   }
 
-  /**
-   * Reverse a posted depreciation run.
-   *
-   * Reverses the run's journal entry (if any) and restores each asset's
-   * accumulated depreciation to its absolute pre-run value (idempotent).
-   */
   async reverseRun(id: string): Promise<DepreciationRun> {
-    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
+    await AuthorizationService.requireAllPermissions([
+      Permissions.ASSETS_WRITE,
+      Permissions.ACCOUNTING_WRITE,
+      Permissions.ACCOUNTING_POST,
+    ]);
 
     const run = await this.getById(id);
     if (!run) throw new Error('Depreciation run not found');
     if (run.status !== 'posted') throw new Error('Only posted runs can be reversed');
+    if (!run.journalEntryId) throw new Error('Depreciation run has no journal entry to reverse');
 
-    // Reverse the run's journal entry if it is still posted (idempotent:
-    // reverseEntry throws if already reversed; skip when no entry exists).
-    if (run.journalEntryId) {
-      const entry = await journalService.getById(run.journalEntryId);
-      if (entry && entry.status === 'posted') {
-        await journalService.reverseEntry(run.journalEntryId, run.runDate.toDate());
-      }
-    }
+    const entry = await journalService.getById(run.journalEntryId);
+    if (!entry) throw new Error('Depreciation journal entry not found');
+    if (entry.status === 'reversed') throw new Error('Depreciation journal entry is already reversed');
+    if (entry.status !== 'posted') throw new Error('Only posted journal entries can be reversed');
 
-    // Atomically restore all assets to their absolute pre-run values + the run
-    // status in ONE batch (previously one batch per asset). Absolute writes
-    // (line.accumulatedBefore) make the reversal idempotent on retry.
-    await runBusinessBatch({
+    const reversalDate = this.runDate(run);
+    await fiscalPeriodService.requireOpenPeriod(reversalDate);
+    const reversalNumber = await documentNumberService.next('JE');
+
+    await runBusinessTransaction({
       operation: async (ctx) => {
-        for (const line of run.lines) {
-          const ref = ctx.docRef(COLLECTIONS.ASSETS, line.assetId);
-          ctx.update(ref, {
-            accumulatedDepreciation: line.accumulatedBefore,
-            currentValue: line.cost - line.accumulatedBefore,
+        const runRef = ctx.docRef(COLLECTIONS.DEPRECIATION_RUNS, id);
+        const runSnap = await ctx.get(runRef);
+        const freshRun = runSnap.data() as DepreciationRun | undefined;
+        if (!freshRun) throw new Error('Depreciation run not found');
+        if (freshRun.status !== 'posted') throw new Error('Only posted runs can be reversed');
+        const journalEntryId = freshRun.journalEntryId;
+        if (!journalEntryId || journalEntryId !== run.journalEntryId) {
+          throw new Error('Depreciation run journal linkage changed while reversal was being prepared');
+        }
+
+        const assetReads = await Promise.all(
+          freshRun.lines.map(async (line) => {
+            const assetRef = ctx.docRef(COLLECTIONS.ASSETS, line.assetId);
+            const assetSnap = await ctx.get(assetRef);
+            return { line, assetRef, asset: assetSnap.data() as Asset | undefined };
+          }),
+        );
+        for (const { line, asset } of assetReads) {
+          if (!asset) throw new Error(`Asset not found: ${line.assetId}`);
+          if (Math.abs((asset.purchaseCost ?? 0) - line.cost) > 0.005) {
+            throw new Error(`Asset cost changed since depreciation run ${id} was created`);
+          }
+          if ((asset.accumulatedDepreciation ?? 0) + 0.005 < line.accumulatedAfter) {
+            throw new Error(`Asset accumulated depreciation is lower than the run being reversed: ${line.assetId}`);
+          }
+        }
+
+        await journalService.reverseEntries(
+          [{ id: journalEntryId, reversalDate, reversalNumber }],
+          ctx,
+        );
+
+        for (const { line, assetRef, asset } of assetReads) {
+          const nextAccumulated = (asset?.accumulatedDepreciation ?? 0) - line.depreciationAmount;
+          if (nextAccumulated < -0.005) throw new Error('Reversal would make accumulated depreciation negative');
+          ctx.update(assetRef, {
+            accumulatedDepreciation: Math.max(0, nextAccumulated),
+            currentValue: line.cost - Math.max(0, nextAccumulated),
             updatedAt: Timestamp.now(),
           });
         }
-        ctx.update(ctx.docRef(COLLECTIONS.DEPRECIATION_RUNS, id), {
+        ctx.update(runRef, {
           status: 'reversed',
           updatedAt: Timestamp.now(),
         });
+        return { journalEntryId };
       },
       audit: {
         action: 'DEPRECIATION_RUN_REVERSED',
         resource: COLLECTIONS.DEPRECIATION_RUNS,
         resourceId: () => id,
-        metadata: { runNumber: run.runNumber, period: run.period, totalAmount: run.totalAmount, lineCount: run.lines.length },
+        metadata: {
+          runNumber: run.runNumber,
+          period: run.period,
+          totalAmount: run.totalAmount,
+          lineCount: run.lines.length,
+        },
       },
     });
 

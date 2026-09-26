@@ -1,4 +1,4 @@
-import { Fragment, useEffect } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { TextField, SelectField, TextAreaField } from '../../../components/forms';
@@ -8,7 +8,10 @@ import { registerNumber } from '../../../lib/formNumber';
 import { goodsReceiptFormSchema, type GoodsReceiptFormData } from '../../../schemas/goodsReceiptSchema';
 import type { Product } from '../../../types/firebase/products';
 import { useCostCenterList } from '../../../hooks/useCostCenters';
-import { costCenterOption } from '../../../lib/selectLabels';
+import { useSelectedReferences } from '../../../hooks/useReferenceOptions';
+import { costCenterService } from '../../../services/CostCenterService';
+import { productsService } from '../../../services/ProductsService';
+import { costCenterOption, ensureOption, productOption } from '../../../lib/selectLabels';
 import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
 import { useDefaultWarehouseId } from '../../../hooks/useGeneralSettings';
 
@@ -33,7 +36,7 @@ interface GoodsReceiptFormProps {
   isLoading?: boolean;
   purchaseOrderOptions: SelectOption[];
   warehouseOptions: { value: string; label: string }[];
-  productOptions: { value: string; label: string }[];
+  productOptions: SelectOption[];
   products: Product[];
   inheritedCostCenterFrom?: string;
   /** Read-only PO context keyed by PO id (supplier/delivery/ordered lines). */
@@ -62,13 +65,35 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
     }
   }, [defaultWarehouseId, getValues, setValue]);
 
-  const { data: costCenters } = useCostCenterList({ pageSize: 200 });
-  const costCenterOptions = (costCenters?.data ?? []).filter(c => c.isActive).map((c) => costCenterOption(c));
+  const [costCenterSearch, setCostCenterSearch] = useState('');
+  const { data: costCenters } = useCostCenterList({ pageSize: 200, search: costCenterSearch });
+  // The picker read is capped, so a held cost centre (inherited from the PO, or
+  // picked earlier) can sit off the page; resolve it by id or the field renders
+  // its placeholder and silently drops the inherited value.
+  const costCenterRows = useSelectedReferences({
+    rows: costCenters?.data,
+    ids: [watch('costCenterId'), inheritedCostCenterFrom],
+    service: costCenterService,
+    collection: 'costCenters',
+  });
+  const costCenterOptions = costCenterRows.map((c) => costCenterOption(c));
 
   const { fields, append, remove } = useFieldArray({ control, name: 'items' });
   const items = watch('items');
   const selectedPoId = watch('purchaseOrderId');
   const poHint = selectedPoId ? poHints?.[selectedPoId] : undefined;
+
+  // A line product outside the loaded page must still show its label.
+  const mergedProducts = useSelectedReferences({
+    rows: products,
+    ids: items?.map((item) => item?.productId) ?? [],
+    service: productsService,
+    collection: 'products',
+  });
+  const productSelectOptions = useMemo(
+    () => mergedProducts.reduce<SelectOption[]>((acc, p) => ensureOption(acc, productOption(p)), productOptions),
+    [mergedProducts, productOptions],
+  );
 
   const handleAddItem = () => {
     append({
@@ -83,7 +108,7 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
   };
 
   const handleProductSelect = (index: number, productId: string) => {
-    const product = products.find((p) => p.id === productId);
+    const product = mergedProducts.find((p) => p.id === productId);
     if (product) {
       setValue(`items.${index}.productId`, product.id);
       setValue(`items.${index}.productCode`, product.code);
@@ -121,6 +146,7 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
         options={costCenterOptions}
         placeholder="اختر مركز التكلفة (اختياري)"
         error={errors.costCenterId?.message}
+        onSearchChange={setCostCenterSearch}
         value={watch('costCenterId') ?? ''}
         onChange={(e) => setValue('costCenterId', e.target.value)}
       />
@@ -164,7 +190,7 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
             <div>
               <SelectField
                 label="المنتج"
-                options={productOptions}
+                options={productSelectOptions}
                 placeholder="اختر..."
                 error={errors.items?.[index]?.productId?.message}
                 value={items?.[index]?.productId ?? ''}

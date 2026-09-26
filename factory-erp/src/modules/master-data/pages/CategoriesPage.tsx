@@ -1,13 +1,14 @@
-﻿import { useState, useEffect, useMemo, useCallback } from 'react';
+﻿import { useState, useMemo, useCallback } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   useReactTable,
   getCoreRowModel,
   getSortedRowModel,
-  getPaginationRowModel,
   type ColumnDef,
+  type PaginationState,
   type SortingState,
+  type Updater,
 } from '@tanstack/react-table';
 import { useAuthStore } from '../../../stores/authStore';
 import { useCategoryList, useCategory, useCreateCategory, useUpdateCategory, useDeleteCategory } from '../../../hooks/useCategories';
@@ -32,7 +33,7 @@ export default function CategoriesPage() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
 
-  const pageSize = 20;
+  const [pageSize, setPageSize] = useState(20);
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('categories:write');
 
@@ -40,6 +41,7 @@ export default function CategoriesPage() {
     search: search || undefined,
     cursor: page > 0 ? pageCursors[page - 1] : undefined,
     pageSize,
+    includeInactive: true,
   });
 
   const { data: detailsCategory } = useCategory(detailsId);
@@ -48,17 +50,26 @@ export default function CategoriesPage() {
   const updateMutation = useUpdateCategory();
   const deleteMutation = useDeleteCategory();
 
-  useEffect(() => {
-    if (listData?.lastCursor && !isLoading) {
-      setPageCursors((prev) => ({ ...prev, [page]: listData.lastCursor }));
-    }
-  }, [listData?.lastCursor, page, isLoading]);
-
   const handleSearch = useCallback((value: string) => {
     setSearch(value);
     setPage(0);
     setPageCursors({});
   }, []);
+
+  const handlePaginationChange = useCallback((updater: Updater<PaginationState>) => {
+    const previous = { pageIndex: page, pageSize };
+    const next = typeof updater === 'function' ? updater(previous) : updater;
+    if (next.pageSize !== previous.pageSize) {
+      setPageSize(next.pageSize);
+      setPage(0);
+      setPageCursors({});
+      return;
+    }
+    if (next.pageIndex > previous.pageIndex && listData?.lastCursor) {
+      setPageCursors((current) => ({ ...current, [previous.pageIndex]: listData.lastCursor }));
+    }
+    setPage(next.pageIndex);
+  }, [listData?.lastCursor, page, pageSize]);
 
   const form = useForm<CategoryFormData>({
     resolver: zodResolver(categoryFormSchema),
@@ -154,19 +165,20 @@ export default function CategoriesPage() {
     },
   ], [canWrite, openEdit]);
 
+  const pageCount = listData?.hasMore ? page + 2 : page + 1;
+
   const table = useReactTable({
     data: listData?.data ?? [],
     columns,
-    state: { sorting },
+    state: { sorting, pagination: { pageIndex: page, pageSize } },
     onSortingChange: setSorting,
+    onPaginationChange: handlePaginationChange,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    pageCount: listData?.hasMore ? -1 : 1,
+    pageCount,
     manualPagination: true,
+    autoResetPageIndex: false,
   });
-
-  const pageCount = listData?.hasMore ? page + 2 : page + 1;
 
   const detailsFields: DetailField[] = detailsCategory ? [
     { label: 'الاسم', value: detailsCategory.name },
@@ -222,7 +234,8 @@ export default function CategoriesPage() {
       pageIndex={page}
       pageCount={pageCount}
       pageSize={pageSize}
-      onPageChange={setPage}
+      onPageChange={(pageIndex) => table.setPageIndex(pageIndex)}
+      onPageSizeChange={(size) => table.setPageSize(size)}
       extra={
         <DetailsDrawer
           open={!!detailsId}

@@ -442,6 +442,22 @@ export default function GoodsReceiptsPage() {
     }
   };
 
+  // A blocked gate (no open fiscal period, auto-post off, an unset/deleted
+  // default account) makes the confirm button permanently disabled. Opening a
+  // dialog whose only way forward is a greyed-out button reads as a broken
+  // screen, so the row action states the reason up front instead of opening it.
+  const openPost = (grId: string) => {
+    if (postGate.blocked) {
+      toast({
+        type: 'error',
+        title: 'تعذر ترحيل الاستلام',
+        description: postGate.issues.map((i) => i.message).join(' '),
+      });
+      return;
+    }
+    setPostId(grId);
+  };
+
   const handleCancel = async () => {
     if (!user || !cancelId) return;
     const grNumber = tableRows.find((g) => g.id === cancelId)?.grNumber ?? cancelId;
@@ -581,7 +597,13 @@ export default function GoodsReceiptsPage() {
             <button onClick={() => setDetailsId(row.id)} className="text-xs text-gray-600 hover:underline">عرض</button>
             <button onClick={() => setPrintDoc({ kind: 'goods-receipt', gr: row, poNumber: poNumberMap.get(row.purchaseOrderId) })} className="text-xs text-gray-600 hover:underline">مستند</button>
             {row.status === 'draft' && canWrite && (
-              <button onClick={() => setPostId(row.id)} className="text-xs text-green-700 dark:text-green-400 hover:underline">ترحيل</button>
+              <button
+                onClick={() => openPost(row.id)}
+                title={postGate.blocked ? postGate.issues.map((i) => i.message).join(' ') : undefined}
+                className="text-xs text-green-700 dark:text-green-400 hover:underline"
+              >
+                ترحيل
+              </button>
             )}
             {row.status === 'draft' && canWrite && (
               <button onClick={() => setCancelId(row.id)} className="text-xs text-red-600 hover:underline">إلغاء</button>

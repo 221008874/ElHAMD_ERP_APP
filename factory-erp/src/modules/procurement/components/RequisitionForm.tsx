@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { TextField, TextAreaField, SelectField } from '../../../components/forms';
@@ -5,12 +6,15 @@ import { unitOptions, departmentOptions } from '../../../components/forms/unitOp
 import { registerNumber } from '../../../lib/formNumber';
 import { requisitionFormSchema, type RequisitionFormData } from '../../../schemas/requisitionSchema';
 import type { Product } from '../../../types/firebase/products';
+import { ensureOption, productOption, type SelectOption } from '../../../lib/selectLabels';
+import { useSelectedReferences } from '../../../hooks/useReferenceOptions';
+import { productsService } from '../../../services/ProductsService';
 
 interface RequisitionFormProps {
   defaultValues?: Partial<RequisitionFormData>;
   onSave: (data: RequisitionFormData) => void;
   isLoading?: boolean;
-  productOptions: { value: string; label: string }[];
+  productOptions: SelectOption[];
   products: Product[];
 }
 
@@ -18,7 +22,6 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
   const { register, handleSubmit, control, watch, setValue, formState: { errors } } = useForm<RequisitionFormData>({
     resolver: zodResolver(requisitionFormSchema),
     defaultValues: {
-      requestedBy: '',
       department: '',
       notes: '',
       items: [],
@@ -29,6 +32,20 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
   const { fields, append, remove } = useFieldArray({ control, name: 'items' });
   const items = watch('items');
   const grandTotal = (items ?? []).reduce((s, it) => s + (Number(it?.totalPrice) || 0), 0);
+
+  // The product picker read is capped, so a held line product can sit off the
+  // loaded page; resolve it by id or the row shows its placeholder and the id is
+  // lost on the next save.
+  const mergedProducts = useSelectedReferences({
+    rows: products,
+    ids: items?.map((item) => item?.productId) ?? [],
+    service: productsService,
+    collection: 'products',
+  });
+  const productSelectOptions = useMemo(
+    () => mergedProducts.reduce<SelectOption[]>((acc, p) => ensureOption(acc, productOption(p)), productOptions),
+    [mergedProducts, productOptions],
+  );
 
   const handleAddItem = () => {
     append({
@@ -43,7 +60,7 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
   };
 
   const handleProductSelect = (index: number, productId: string) => {
-    const product = products.find((p) => p.id === productId);
+    const product = mergedProducts.find((p) => p.id === productId);
     if (product) {
       setValue(`items.${index}.productId`, product.id);
       setValue(`items.${index}.productCode`, product.code);
@@ -62,12 +79,7 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
 
   return (
     <form onSubmit={handleSubmit(onSave)} className="space-y-4">
-      <div className="grid grid-cols-2 gap-4">
-        <TextField
-          label="الطالب"
-          error={errors.requestedBy?.message}
-          {...register('requestedBy')}
-        />
+      <div className="grid grid-cols-1 gap-4">
         <SelectField
           label="القسم"
           options={departmentOptions}
@@ -98,7 +110,7 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
             <div>
               <SelectField
                 label="المنتج"
-                options={productOptions}
+                options={productSelectOptions}
                 placeholder="اختر..."
                 error={errors.items?.[index]?.productId?.message}
                 value={items?.[index]?.productId ?? ''}

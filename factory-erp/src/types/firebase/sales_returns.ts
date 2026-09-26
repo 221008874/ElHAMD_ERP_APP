@@ -40,3 +40,60 @@ export interface SalesReturnUpdate {
   postedAt?: Timestamp;
   postedEntryId?: string;
 }
+
+export type DeliveryReturnEntryStatus = 'reserved' | 'returned' | 'released';
+
+export interface DeliveryReturnProductBalance {
+  productId: string;
+  originalQuantity: number;
+  returnableQuantity: number;
+  reservedQuantity: number;
+  returnedQuantity: number;
+}
+
+export interface DeliveryReturnLotBalance {
+  lotId: string;
+  lotNumber: string;
+  productId: string;
+  originalQuantity: number;
+  returnableQuantity: number;
+  reservedQuantity: number;
+  returnedQuantity: number;
+}
+
+export interface DeliveryReturnSerialBalance {
+  serialNumberId: string;
+  serialNumber: string;
+  productId: string;
+  originalQuantity: number;
+  returnableQuantity: number;
+  reservedQuantity: number;
+  returnedQuantity: number;
+}
+
+export interface DeliveryReturnEntryItem {
+  lineIndex: number;
+  productId: string;
+  quantity: number;
+  lotAllocations: Array<{ lotId: string; quantity: number }>;
+  serialNumberIds: string[];
+}
+
+export interface DeliveryReturnLedgerEntry {
+  returnId: string;
+  returnNumber: string;
+  status: DeliveryReturnEntryStatus;
+  items: DeliveryReturnEntryItem[];
+}
+
+export interface DeliveryReturnLedger extends Timestamps {
+  id: string;
+  deliveryId: string;
+  warehouseId: string;
+  productBalances: DeliveryReturnProductBalance[];
+  lotBalances: DeliveryReturnLotBalance[];
+  serialBalances: DeliveryReturnSerialBalance[];
+  entries: DeliveryReturnLedgerEntry[];
+}
+
+export type DeliveryReturnLedgerState = Omit<DeliveryReturnLedger, 'id' | 'createdAt' | 'updatedAt' | 'createdBy'>;

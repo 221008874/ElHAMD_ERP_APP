@@ -4,6 +4,46 @@ import type { AccountingEvent } from '../types/firebase/accounting_events';
 import type { AccountingSettings } from '../types/firebase';
 import type { Account } from '../types/firebase/accounts';
 
+type SalesAccountingLine = {
+  totalPrice?: unknown;
+  grossAmount?: unknown;
+  discountAmount?: unknown;
+  netAmount?: unknown;
+  totalCost?: unknown;
+  taxAmount?: unknown;
+};
+
+function salesNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function salesLineNet(line: SalesAccountingLine): number {
+  const explicitNet = salesNumber(line.netAmount);
+  if (explicitNet != null) return explicitNet;
+  const gross = salesNumber(line.grossAmount) ?? salesNumber(line.totalPrice) ?? 0;
+  return gross - (salesNumber(line.discountAmount) ?? 0);
+}
+
+function salesLineTax(line: SalesAccountingLine): number {
+  return salesNumber(line.taxAmount) ?? 0;
+}
+
+/**
+ * M11: a zero-amount posting is a meaningless document — two lines of 0/0 that
+ * passes the "is it balanced?" check while adding nothing to any account and
+ * showing up in the ledger as real activity. Production events fire on every
+ * completion, and a completion can legitimately cost nothing (all components
+ * free, no routing), so the guard lives here: a production event whose amount
+ * is zero resolves to `null` and nothing is posted.
+ *
+ * Rounding-safe: amounts below half a cent are treated as zero, matching the
+ * `0.005` threshold used for VAT elsewhere in this handler.
+ */
+function zeroAmount(amount: unknown): boolean {
+  const value = salesNumber(amount) ?? 0;
+  return Math.abs(value) < 0.005;
+}
+
 /**
  * AccountingEventHandler — processes AccountingEvents and posts Journal Entries.
  *
@@ -369,8 +409,8 @@ class AccountingEventHandler {
     const invId = s.defaultInventoryAccountId;
     if (!arId || !revId || !cogsId || !invId) return null;
 
-    const items = d.items as Array<{ totalPrice: number; totalCost: number; productName: string }>;
-    const taxTotal = (d.taxTotal as number) ?? 0;
+    const items = d.items as SalesAccountingLine[];
+    const taxTotal = salesNumber(d.taxTotal) ?? items.reduce((sum, line) => sum + salesLineTax(line), 0);
     const vatId = s.defaultVatPayableAccountId;
     if (taxTotal > 0.005 && !vatId) return null;
     const arAcc = await r(arId);
@@ -379,10 +419,8 @@ class AccountingEventHandler {
     const invAcc = await r(invId);
     const vatAcc = vatId && taxTotal > 0.005 ? await r(vatId) : null;
 
-    // Line totalPrice values are NET (they sum to the order subtotal); the
-    // customer owes net + VAT, so AR carries the gross amount.
-    const receivablesTotal = items.reduce((sum, i) => sum + i.totalPrice, 0);
-    const cogsTotal = items.reduce((sum, i) => sum + i.totalCost, 0);
+    const receivablesTotal = items.reduce((sum, line) => sum + salesLineNet(line), 0);
+    const cogsTotal = items.reduce((sum, line) => sum + (salesNumber(line.totalCost) ?? 0), 0);
 
     const lines = [
       { accountId: arId, accountCode: arAcc.code, accountName: arAcc.name, debit: Math.round((receivablesTotal + taxTotal) * 100) / 100, credit: 0, description: `Delivery ${d.deliveryNumber} - ${d.customerName}` },
@@ -398,8 +436,6 @@ class AccountingEventHandler {
     return lines;
   }
 
-  // ── Sales Return: Dr Revenue (net) + Dr VAT payable / Cr AR (gross) + Dr Inventory / Cr COGS ──
-  // (Return line totalPrice values are net, mirroring delivery lines.)
   private async salesReturn(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
     const arId = s.defaultReceivablesAccountId;
     const revId = s.defaultRevenueAccountId;
@@ -407,8 +443,8 @@ class AccountingEventHandler {
     const invId = s.defaultInventoryAccountId;
     if (!arId || !revId || !cogsId || !invId) return null;
 
-    const items = d.items as Array<{ totalPrice: number; totalCost: number; productName: string }>;
-    const taxTotal = (d.taxTotal as number) ?? 0;
+    const items = d.items as SalesAccountingLine[];
+    const taxTotal = salesNumber(d.taxTotal) ?? items.reduce((sum, line) => sum + salesLineTax(line), 0);
     const vatId = s.defaultVatPayableAccountId;
     if (taxTotal > 0.005 && !vatId) return null;
     const arAcc = await r(arId);
@@ -417,9 +453,9 @@ class AccountingEventHandler {
     const invAcc = await r(invId);
     const vatAcc = vatId && taxTotal > 0.005 ? await r(vatId) : null;
 
-    const revenueTotal = items.reduce((sum, i) => sum + i.totalPrice, 0);
+    const revenueTotal = items.reduce((sum, line) => sum + salesLineNet(line), 0);
     const grossTotal = Math.round((revenueTotal + taxTotal) * 100) / 100;
-    const cogsTotal = items.reduce((sum, i) => sum + i.totalCost, 0);
+    const cogsTotal = items.reduce((sum, line) => sum + (salesNumber(line.totalCost) ?? 0), 0);
     const returnNo = d.returnNumber as string;
     const lines = [
       { accountId: revId, accountCode: revAcc.code, accountName: revAcc.name, debit: revenueTotal, credit: 0, description: `Sales Return ${returnNo} revenue reversal` },
@@ -440,6 +476,7 @@ class AccountingEventHandler {
     const wipId = s.defaultWorkInProgressAccountId;
     const invId = s.defaultInventoryAccountId;
     if (!wipId || !invId) return null;
+    if (zeroAmount(d.amount)) return null;
 
     const wipAcc = await r(wipId);
     const invAcc = await r(invId);
@@ -456,6 +493,7 @@ class AccountingEventHandler {
     const wipId = s.defaultWorkInProgressAccountId;
     const lcId = s.defaultLaborClearingAccountId;
     if (!wipId || !lcId) return null;
+    if (zeroAmount(d.amount)) return null;
 
     const wipAcc = await r(wipId);
     const lcAcc = await r(lcId);
@@ -472,6 +510,7 @@ class AccountingEventHandler {
     const wipId = s.defaultWorkInProgressAccountId;
     const ohId = s.defaultManufacturingOverheadAccountId;
     if (!wipId || !ohId) return null;
+    if (zeroAmount(d.amount)) return null;
 
     const wipAcc = await r(wipId);
     const ohAcc = await r(ohId);
@@ -488,6 +527,7 @@ class AccountingEventHandler {
     const fgId = s.defaultFinishedGoodsAccountId;
     const wipId = s.defaultWorkInProgressAccountId;
     if (!fgId || !wipId) return null;
+    if (zeroAmount(d.amount)) return null;
 
     const fgAcc = await r(fgId);
     const wipAcc = await r(wipId);
@@ -507,6 +547,7 @@ class AccountingEventHandler {
     const varianceAccountId = s.defaultProductionVarianceAccountId;
     const fgId = s.defaultFinishedGoodsAccountId;
     if (!varianceAccountId || !fgId) return null;
+    if (zeroAmount(d.amount)) return null;
 
     const varianceAcc = await r(varianceAccountId);
     const fgAcc = await r(fgId);

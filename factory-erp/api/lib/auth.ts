@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import type { ServiceAccount } from 'firebase-admin/app';
+import { roleGrants } from './roles.js';
 
 function getAuthToken(req: IncomingMessage): string | null {
   const header = req.headers['authorization'] ?? '';
@@ -44,19 +45,23 @@ export async function verifyAuth(req: IncomingMessage): Promise<AuthResult> {
 export async function requirePermission(req: IncomingMessage, permission: string): Promise<AuthResult> {
   const auth = await verifyAuth(req);
 
-  if (auth.roleId === 'owner') return auth;
-
-  if (!auth.roleId) {
-    throw new Error('Forbidden: no role assigned');
+  if (!(await roleGrants(auth.roleId, permission))) {
+    throw new Error('Forbidden: insufficient permissions');
   }
 
-  const { getFirestore } = await import('firebase-admin/firestore');
-  const db = getFirestore();
-  const roleDoc = await db.collection('roles').doc(auth.roleId).get();
-  const roleData = roleDoc.data();
+  return auth;
+}
 
-  if (!roleDoc.exists || !roleData?.permissions?.includes(permission)) {
-    throw new Error('Forbidden: insufficient permissions');
+export async function requireAllPermissions(
+  req: IncomingMessage,
+  permissions: readonly string[],
+): Promise<AuthResult> {
+  const auth = await verifyAuth(req);
+
+  for (const permission of permissions) {
+    if (!(await roleGrants(auth.roleId, permission))) {
+      throw new Error('Forbidden: insufficient permissions');
+    }
   }
 
   return auth;

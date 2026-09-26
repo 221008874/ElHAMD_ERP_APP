@@ -2,9 +2,11 @@ import { where, Timestamp, doc, query, collection, serverTimestamp, getDocs } fr
 import { db } from '../lib/firebase';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
-import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
+import { runBusinessTransaction, runBusinessBatch, type BatchContext } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { InventoryTransactionService } from './InventoryTransactionService';
+import { lotService } from './LotService';
+import { serialNumberService } from './SerialNumberService';
 import { accountingEventHandler } from './AccountingEventHandler';
 import { accountingSettingsService, accountingService } from './AccountingService';
 import { accountBalanceService } from './AccountBalanceService';
@@ -18,6 +20,7 @@ import { convertQuantity } from './UomService';
 import { COLLECTIONS } from '../constants/collections';
 import { Permissions } from '../constants/permissions';
 import { notifyUsers } from './NotificationFanout';
+import { resolveActorLabel } from './actorIdentity';
 import type { LineItem } from '../types/firebase/common';
 import type { PurchaseRequisition, PurchaseRequisitionCreate } from '../types/firebase/purchase_requisitions';
 import type { BackorderLine, PurchaseOrder, PurchaseOrderCreate } from '../types/firebase/purchase_orders';
@@ -196,23 +199,104 @@ export class ProcurementService {
     return { openRequisitions, pendingApprovals, openPurchaseOrders, pendingReceipts };
   }
 
-  async createRequisition(data: PurchaseRequisitionCreate): Promise<PurchaseRequisition> {
-    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
+  private async validateProcurementLines(items: LineItem[] | undefined, label: string): Promise<LineItem[]> {
+    if (!items || items.length === 0) {
+      throw new Error(`${label} must contain at least one line`);
+    }
+    const productIds = items.map((line) => (typeof line?.productId === 'string' ? line.productId.trim() : ''));
+    const productById = new Map<string, Product>();
+    for (const productId of new Set(productIds.filter(Boolean))) {
+      const product = await this.products.getById(productId);
+      if (product) productById.set(productId, product);
+    }
+    return items.map((line, index) => {
+      const position = `${label} line ${index + 1}`;
+      const productId = productIds[index] ?? '';
+      if (!productId) throw new Error(`${position}: a product is required`);
+      if (!productById.has(productId)) throw new Error(`${position}: product ${productId} does not exist`);
+      const quantity = line.quantity;
+      if (typeof quantity !== 'number' || !Number.isFinite(quantity) || quantity <= 0) {
+        throw new Error(`${position}: quantity must be a positive finite number`);
+      }
+      const unitPrice = line.unitPrice;
+      if (typeof unitPrice !== 'number' || !Number.isFinite(unitPrice) || unitPrice < 0) {
+        throw new Error(`${position}: unit price must be a non-negative finite number`);
+      }
+      return { ...line, productId, totalPrice: Math.round(quantity * unitPrice * 100) / 100 };
+    });
+  }
 
+  private static assertTotalsMatch(label: string, submitted: number | undefined, computed: number, field: string): void {
+    if (submitted === undefined || submitted === null) return;
+    if (typeof submitted !== 'number' || !Number.isFinite(submitted) || Math.abs(submitted - computed) > 0.01) {
+      throw new Error(`${label} ${field} does not match the line items (expected ${computed})`);
+    }
+  }
+
+  private static normalizeTax(tax: number | undefined, label: string): number {
+    if (tax === undefined || tax === null) return 0;
+    if (typeof tax !== 'number' || !Number.isFinite(tax) || tax < 0) {
+      throw new Error(`${label} tax must be a non-negative finite number`);
+    }
+    return Math.round(tax * 100) / 100;
+  }
+
+  private isOwnRequisition(
+    requisition: Pick<PurchaseRequisition, 'requestedBy' | 'requestedByUserId' | 'createdBy'>,
+    userId: string,
+  ): boolean {
+    // `requestedBy` is a DISPLAY name, so it is never compared to an id. The
+    // uid lives in `requestedByUserId`; `createdBy` covers documents written
+    // before that field existed, whose `requestedBy` held the raw uid.
+    return requisition.requestedByUserId === userId || requisition.createdBy === userId;
+  }
+
+  /**
+   * Write the requisition document inside a caller-supplied transaction.
+   *
+   * The shared building block behind `createRequisition` and
+   * `MrpService.convertToRequisition`: a requisition created from an MRP
+   * planned order must land in the SAME transaction that flips the planned
+   * order to `converted_to_pr`, otherwise a failure between the two leaves a
+   * live requisition attached to a still-pending planned order. The write
+   * surface is `BatchContext` so both callers can share it; `MrpService` types
+   * its seam as a real `TransactionContext`, so the MRP path cannot silently
+   * regress to a non-atomic batch.
+   *
+   * Line validation, PR numbering and the requester's display name are the
+   * caller's responsibility (they read outside the transaction — the client SDK
+   * cannot read a query or run a counter transactionally), so `items` must
+   * already be validated, `prNumber` already reserved, and `requestedByLabel`
+   * already resolved.
+   */
+  async createRequisitionInTxn(
+    ctx: BatchContext,
+    data: PurchaseRequisitionCreate,
+    prNumber: string,
+    requestedByLabel: string,
+  ): Promise<PurchaseRequisition> {
+    const ref = doc(ctx.collectionRef(COLLECTIONS.PURCHASE_REQUISITIONS));
+    const docData = {
+      ...data,
+      requestedBy: requestedByLabel,
+      requestedByUserId: ctx.userId,
+      prNumber,
+      status: 'draft' as const,
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+    };
+    ctx.set(ref, docData);
+    return { id: ref.id, ...docData } as PurchaseRequisition;
+  }
+
+  async createRequisition(data: PurchaseRequisitionCreate): Promise<PurchaseRequisition> {
+    const authCtx = await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
+
+    const items = await this.validateProcurementLines(data.items, 'Requisition');
     const prNumber = await documentNumberService.next('PR');
+    const requestedByLabel = await resolveActorLabel(authCtx.userId);
     return runBusinessBatch({
-      operation: async (ctx) => {
-        const ref = doc(ctx.collectionRef(COLLECTIONS.PURCHASE_REQUISITIONS));
-        const docData = {
-          ...data,
-          prNumber,
-          status: 'draft' as const,
-          createdAt: Timestamp.now(),
-          updatedAt: Timestamp.now(),
-        };
-        ctx.set(ref, docData);
-        return { id: ref.id, ...docData } as PurchaseRequisition;
-      },
+      operation: async (ctx) => this.createRequisitionInTxn(ctx, { ...data, items }, prNumber, requestedByLabel),
       audit: {
         action: 'REQUISITION_CREATED',
         resource: COLLECTIONS.PURCHASE_REQUISITIONS,
@@ -257,7 +341,7 @@ export class ProcurementService {
     if (!req) throw new Error('Requisition not found');
 
     const authCtx = await AuthorizationService.requirePermission(Permissions.PROCUREMENT_APPROVE);
-    if (req.requestedBy === authCtx.userId) {
+    if (this.isOwnRequisition(req, authCtx.userId)) {
       throw new Error('Cannot approve your own requisition');
     }
 
@@ -285,7 +369,7 @@ export class ProcurementService {
     });
 
     await notifyUsers({
-      userIds: req.requestedBy ? [req.requestedBy] : [],
+      userIds: req.requestedByUserId ? [req.requestedByUserId] : [],
       permissions: [Permissions.PROCUREMENT_APPROVE],
       excludeUserIds: [authCtx.userId],
       title: 'تم اعتماد طلب شراء',
@@ -300,7 +384,7 @@ export class ProcurementService {
     if (!req) throw new Error('Requisition not found');
 
     const authCtx = await AuthorizationService.requirePermission(Permissions.PROCUREMENT_APPROVE);
-    if (req.requestedBy === authCtx.userId) {
+    if (this.isOwnRequisition(req, authCtx.userId)) {
       throw new Error('Cannot reject your own requisition');
     }
 
@@ -329,7 +413,7 @@ export class ProcurementService {
     });
 
     await notifyUsers({
-      userIds: req.requestedBy ? [req.requestedBy] : [],
+      userIds: req.requestedByUserId ? [req.requestedByUserId] : [],
       excludeUserIds: [authCtx.userId],
       title: 'تم رفض طلب شراء',
       message: `تم رفض طلب الشراء ${req.prNumber}.${reason ? ` السبب: ${reason}` : ''}`,
@@ -375,12 +459,23 @@ export class ProcurementService {
   async createPurchaseOrder(data: PurchaseOrderCreate): Promise<PurchaseOrder> {
     await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
 
+    const items = await this.validateProcurementLines(data.items, 'Purchase order');
+    const tax = ProcurementService.normalizeTax(data.tax, 'Purchase order');
+    const subtotal = Math.round(items.reduce((sum, line) => sum + line.totalPrice, 0) * 100) / 100;
+    const total = Math.round((subtotal + tax) * 100) / 100;
+    ProcurementService.assertTotalsMatch('Purchase order', data.subtotal, subtotal, 'subtotal');
+    ProcurementService.assertTotalsMatch('Purchase order', data.total, total, 'total');
+
     const poNumber = await documentNumberService.next('PO', COLLECTIONS.PURCHASE_ORDERS);
     return runBusinessBatch({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.PURCHASE_ORDERS));
         const docData = {
           ...data,
+          items,
+          subtotal,
+          tax,
+          total,
           expectedDelivery: data.expectedDelivery ? Timestamp.fromDate(data.expectedDelivery) : undefined,
           poNumber,
           status: 'draft' as const,
@@ -667,6 +762,120 @@ export class ProcurementService {
     }
   }
 
+  private static deriveReceiptLineTotals(items: LineItem[]): LineItem[] {
+    return items.map((item, index) => {
+      const quantity = item.quantity;
+      const unitPrice = item.unitPrice;
+      if (typeof quantity !== 'number' || !Number.isFinite(quantity)) {
+        throw new Error(`Goods receipt line ${index + 1}: quantity must be a finite number`);
+      }
+      if (typeof unitPrice !== 'number' || !Number.isFinite(unitPrice)) {
+        throw new Error(`Goods receipt line ${index + 1}: unit price must be a finite number`);
+      }
+      return { ...item, totalPrice: Math.round(quantity * unitPrice * 100) / 100 };
+    });
+  }
+
+  private static assertReceiptLineTotals(items: LineItem[]): void {
+    items.forEach((item, index) => {
+      const expected = Math.round(item.quantity * item.unitPrice * 100) / 100;
+      const submitted = item.totalPrice;
+      if (typeof submitted !== 'number' || !Number.isFinite(submitted)) return;
+      if (Math.abs(submitted - expected) > 0.01) {
+        throw new Error(
+          `Goods receipt line ${index + 1}: total price ${submitted} does not match quantity × unit price (expected ${expected})`,
+        );
+      }
+    });
+  }
+
+  private static roundReceivedQuantity(value: number): number {
+    return Math.round(value * 1e6) / 1e6;
+  }
+
+  private static receivedQuantityMap(byProduct: Map<string, number>): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const productId of [...byProduct.keys()].sort()) {
+      const quantity = ProcurementService.roundReceivedQuantity(byProduct.get(productId) ?? 0);
+      if (quantity !== 0) out[productId] = quantity;
+    }
+    return out;
+  }
+
+  private static receivedQuantityBaseline(
+    po: Pick<PurchaseOrder, 'receivedByProduct'>,
+    legacyRebuild: Map<string, number>,
+  ): Map<string, number> {
+    if (!po.receivedByProduct) return new Map(legacyRebuild);
+    const base = new Map<string, number>();
+    for (const [productId, quantity] of Object.entries(po.receivedByProduct)) {
+      base.set(
+        productId,
+        ProcurementService.roundReceivedQuantity(
+          typeof quantity === 'number' && Number.isFinite(quantity) ? quantity : 0,
+        ),
+      );
+    }
+    return base;
+  }
+
+  private static assertCumulativeReceivedWithinTolerance(
+    po: PurchaseOrder,
+    cumulative: Map<string, number>,
+  ): void {
+    const tolerancePct = po.overReceiptTolerancePct ?? 0;
+    const orderedByProduct = new Map<string, number>();
+    for (const line of po.items) {
+      orderedByProduct.set(line.productId, (orderedByProduct.get(line.productId) ?? 0) + line.quantity);
+    }
+    for (const [productId, cumulativeQuantity] of cumulative) {
+      const orderedQty = orderedByProduct.get(productId) ?? 0;
+      if (orderedQty <= 0) {
+        throw new Error(`Product ${productId} is not on purchase order ${po.poNumber}`);
+      }
+      const allowed = orderedQty * (1 + tolerancePct / 100);
+      if (cumulativeQuantity - allowed > 1e-9) {
+        throw new Error(
+          `Over-receipt blocked for ${productId}: ordered ${orderedQty}, cumulative received ${cumulativeQuantity} exceeds allowed ${allowed} (tolerance ${tolerancePct}%)`,
+        );
+      }
+    }
+  }
+
+  private async assertReceiptPricesMatchPo(po: PurchaseOrder, items: GoodsReceipt['items']): Promise<void> {
+    const poLineByProduct = new Map<string, LineItem>();
+    for (const line of po.items) {
+      if (!poLineByProduct.has(line.productId)) poLineByProduct.set(line.productId, line);
+    }
+    const productById = new Map<string, Product>();
+    for (const item of items) {
+      const poLine = poLineByProduct.get(item.productId);
+      if (!poLine) continue;
+      const poUnit = poLine.unit;
+      const expected = InventoryTransactionService.num(poLine.unitPrice);
+      let expectedInItemUnit = expected;
+      if (item.unit && poUnit && item.unit !== poUnit) {
+        if (!productById.has(item.productId)) {
+          const product = await this.products.getById(item.productId);
+          if (product) productById.set(item.productId, product);
+        }
+        const product = productById.get(item.productId);
+        if (!product) {
+          throw new Error(
+            `Cannot validate the receipt price for ${item.productName ?? item.productId}: product master not found`,
+          );
+        }
+        expectedInItemUnit = expected * convertQuantity(product, 1, item.unit, poUnit);
+      }
+      const received = InventoryTransactionService.num(item.unitPrice);
+      if (Math.abs(received - expectedInItemUnit) > 0.005) {
+        throw new Error(
+          `Receipt price mismatch for ${item.productName ?? item.productId}: received ${received} per ${item.unit}, but purchase order ${po.poNumber} allows ${expectedInItemUnit} per ${item.unit}`,
+        );
+      }
+    }
+  }
+
   /**
    * Allocate landed-cost charges across receipt lines. by_value splits
    * pro-rata of line totalPrice; by_quantity splits pro-rata of quantity
@@ -788,7 +997,7 @@ export class ProcurementService {
       throw new Error(`Invalid landed cost allocation: ${data.landedCostAllocation}`);
     }
     const posted = await this.getReceivedByProductInPoUnits(po);
-    // Traceability (G01/G02): per-line lot/serial/expiry are optional. Trim
+    // Traceability (G01/G02): per-line lot/serial/expiry is optional. Trim
     // strings, drop empties (Firestore rejects undefined values), and coerce
     // a form-boundary YYYY-MM-DD string into a Date (StockLot.expiryDate type).
     const items: LineItem[] = data.items.map((it) => {
@@ -811,7 +1020,10 @@ export class ProcurementService {
       }
       return out;
     });
-    this.assertReceiptWithinTolerance(po, posted, await this.convertItemsToPoUnits(po, items));
+    ProcurementService.assertReceiptLineTotals(items);
+    const pricedItems = ProcurementService.deriveReceiptLineTotals(items);
+    this.assertReceiptWithinTolerance(po, posted, await this.convertItemsToPoUnits(po, pricedItems));
+    await this.assertReceiptPricesMatchPo(po, pricedItems);
 
     const grNumber = await documentNumberService.next('GR');
     return runBusinessBatch({
@@ -819,7 +1031,7 @@ export class ProcurementService {
         const ref = doc(ctx.collectionRef(COLLECTIONS.GOODS_RECEIPTS));
         const docData = {
           ...data,
-          items,
+          items: pricedItems,
           landedCosts,
           landedCostAllocation: data.landedCostAllocation ?? (landedCosts.length > 0 ? 'by_value' : undefined),
           grNumber,
@@ -841,9 +1053,10 @@ export class ProcurementService {
   }
 
   async postGoodsReceipt(id: string): Promise<void> {
-    const gr = await this.goodsReceipts.getById(id);
-    if (!gr) throw new Error('Goods receipt not found');
-    if (gr.status !== 'draft') throw new Error('Only draft goods receipts can be posted');
+    const stored = await this.goodsReceipts.getById(id);
+    if (!stored) throw new Error('Goods receipt not found');
+    if (stored.status !== 'draft') throw new Error('Only draft goods receipts can be posted');
+    const gr: GoodsReceipt = { ...stored, items: ProcurementService.deriveReceiptLineTotals(stored.items) };
 
     const po = await this.purchaseOrders.getById(gr.purchaseOrderId);
     if (!po) throw new Error('Associated purchase order not found');
@@ -867,45 +1080,93 @@ export class ProcurementService {
       );
     }
 
+    const aggregatedItems = InventoryTransactionService.aggregateByProduct(
+      gr.items,
+      (item) => item.quantity,
+      (item, quantity) => ({ ...item, quantity }),
+    );
+    const inspectionPlans = new Map<string, Awaited<ReturnType<typeof inspectionPlanService.getPlanForProduct>>>();
+    for (const productId of new Set(gr.items.map((item) => item.productId))) {
+      inspectionPlans.set(productId, await inspectionPlanService.getPlanForProduct(productId, 'incoming'));
+    }
+    const qualityHoldByProduct = new Map<string, number>();
+    for (const item of gr.items) {
+      const controlled = Boolean(item.lotNumber || item.serialNumber);
+      const plan = inspectionPlans.get(item.productId);
+      if (!controlled || !plan) continue;
+      qualityHoldByProduct.set(item.productId, (qualityHoldByProduct.get(item.productId) ?? 0) + item.quantity);
+    }
     const preFetched = await Promise.all(
-      gr.items.map(async (item) => {
+      aggregatedItems.map(async (item) => {
         const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(item.productId, gr.warehouseId);
-        return { ...item, stockLevelId };
+        return { ...item, stockLevelId, qualityHoldQuantity: qualityHoldByProduct.get(item.productId) ?? 0 };
       }),
     );
+    const lotTraceMap = new Map<string, { lotNumber: string; productId: string; productName: string; productCode: string; warehouseId: string; unit: string; expiryDate?: Date; quantity: number; qualityHoldQuantity: number }>();
+    const serialTraceMap = new Map<string, { serialNumber: string; productId: string; productName: string; productCode: string; warehouseId: string; lotNumber?: string; expiryDate?: Date; qualityHoldQuantity: number }>();
+    for (const item of gr.items) {
+      if (item.lotNumber) {
+        const key = `${item.productId}|${gr.warehouseId}|${item.lotNumber}`;
+        const current = lotTraceMap.get(key);
+        lotTraceMap.set(key, {
+          lotNumber: item.lotNumber,
+          productId: item.productId,
+          productName: item.productName,
+          productCode: item.productCode,
+          warehouseId: gr.warehouseId,
+          unit: item.unit,
+          expiryDate: item.expiryDate ?? current?.expiryDate,
+          quantity: (current?.quantity ?? 0) + item.quantity,
+          qualityHoldQuantity: (current?.qualityHoldQuantity ?? 0) + (item.lotNumber && inspectionPlans.get(item.productId) ? item.quantity : 0),
+        });
+      }
+      if (item.serialNumber) {
+        const key = item.serialNumber;
+        if (serialTraceMap.has(key)) throw new Error(`Serial number ${key} appears more than once on the goods receipt`);
+        serialTraceMap.set(key, {
+          serialNumber: item.serialNumber,
+          productId: item.productId,
+          productName: item.productName,
+          productCode: item.productCode,
+          warehouseId: gr.warehouseId,
+          lotNumber: item.lotNumber,
+          expiryDate: item.expiryDate,
+          qualityHoldQuantity: inspectionPlans.get(item.productId) ? 1 : 0,
+        });
+      }
+    }
+    const lotTracePrefetched = await Promise.all(
+      [...lotTraceMap.values()].map(async (allocation) => ({
+        allocation,
+        existing: await lotService.getStockLot(allocation.lotNumber, allocation.productId, allocation.warehouseId),
+      })),
+    );
+    const serialTracePrefetched = await Promise.all(
+      [...serialTraceMap.values()].map(async (allocation) => ({
+        allocation,
+        existing: await serialNumberService.getSerialNumber(allocation.serialNumber),
+      })),
+    );
 
-    // Cumulative received quantities across ALL posted GRs for this PO, in PO
-    // line units (UOM-normalized).
-    // Firestore transactions cannot run queries (only get() on document refs),
-    // so this read-only aggregation is prefetched outside the transaction.
-    const receivedByProduct = await this.getReceivedByProductInPoUnits(po);
-    // Include this GR itself (being posted now), normalized to PO units.
+    const postedRebuildBaseline = await this.getReceivedByProductInPoUnits(po);
+    const incomingByProduct = new Map<string, number>();
     for (const item of await this.convertItemsToPoUnits(po, gr.items)) {
-      receivedByProduct.set(item.productId, (receivedByProduct.get(item.productId) ?? 0) + item.quantity);
+      const productId = item.productId;
+      incomingByProduct.set(
+        productId,
+        ProcurementService.roundReceivedQuantity((incomingByProduct.get(productId) ?? 0) + item.quantity),
+      );
     }
+    const preflightCumulative = ProcurementService.receivedQuantityBaseline(po, postedRebuildBaseline);
+    for (const [productId, quantity] of incomingByProduct) {
+      preflightCumulative.set(
+        productId,
+        ProcurementService.roundReceivedQuantity((preflightCumulative.get(productId) ?? 0) + quantity),
+      );
+    }
+    ProcurementService.assertCumulativeReceivedWithinTolerance(po, preflightCumulative);
 
-    // Receipt-vs-remaining guard: cumulative posted (incl. this GR) must stay
-    // within ordered * (1 + tolerance). createGoodsReceipt enforces this at
-    // draft time, but GRs can be created concurrently — re-check at posting.
-    {
-      const tolerancePct = po.overReceiptTolerancePct ?? 0;
-      const orderedByProduct = new Map<string, number>();
-      for (const line of po.items) {
-        orderedByProduct.set(line.productId, (orderedByProduct.get(line.productId) ?? 0) + line.quantity);
-      }
-      for (const [productId, cumulative] of receivedByProduct) {
-        const orderedQty = orderedByProduct.get(productId) ?? 0;
-        if (orderedQty <= 0) {
-          throw new Error(`Product ${productId} is not on purchase order ${po.poNumber}`);
-        }
-        const allowed = orderedQty * (1 + tolerancePct / 100);
-        if (cumulative - allowed > 1e-9) {
-          throw new Error(
-            `Over-receipt blocked for ${productId}: ordered ${orderedQty}, cumulative received ${cumulative} exceeds allowed ${allowed} (tolerance ${tolerancePct}%)`,
-          );
-        }
-      }
-    }
+    await this.assertReceiptPricesMatchPo(po, gr.items);
 
     // Pre-fetch the entry number, resolve the posting period, and resolve the
     // journal entry OUTSIDE the transaction: documentNumberService runs its
@@ -1011,6 +1272,16 @@ export class ProcurementService {
           throw new Error('Purchase order was short-closed; this goods receipt can no longer be posted');
         }
 
+        const baseReceived = ProcurementService.receivedQuantityBaseline(currentPo, postedRebuildBaseline);
+        const cumulativeReceived = new Map(baseReceived);
+        for (const [productId, quantity] of incomingByProduct) {
+          cumulativeReceived.set(
+            productId,
+            ProcurementService.roundReceivedQuantity((cumulativeReceived.get(productId) ?? 0) + quantity),
+          );
+        }
+        ProcurementService.assertCumulativeReceivedWithinTolerance(currentPo, cumulativeReceived);
+
         const grRef = ctx.docRef(COLLECTIONS.GOODS_RECEIPTS, id);
         const grSnap = await ctx.get(grRef);
         if (grSnap.data()?.status !== 'draft') throw new Error('Only draft goods receipts can be posted');
@@ -1028,6 +1299,28 @@ export class ProcurementService {
             return { item, ref, data: snap.data() as StockLevel | undefined };
           }),
         );
+        const lotTraceReads = await Promise.all(
+          lotTracePrefetched.map(async ({ allocation, existing }) => ({
+            allocation,
+            ref: existing
+              ? ctx.docRef(COLLECTIONS.STOCK_LOTS, existing.id)
+              : doc(ctx.collectionRef(COLLECTIONS.STOCK_LOTS)),
+            snap: existing
+              ? await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LOTS, existing.id))
+              : null,
+          })),
+        );
+        const serialTraceReads = await Promise.all(
+          serialTracePrefetched.map(async ({ allocation, existing }) => ({
+            allocation,
+            ref: existing
+              ? ctx.docRef(COLLECTIONS.SERIAL_NUMBERS, existing.id)
+              : doc(ctx.collectionRef(COLLECTIONS.SERIAL_NUMBERS)),
+            snap: existing
+              ? await ctx.get(ctx.docRef(COLLECTIONS.SERIAL_NUMBERS, existing.id))
+              : null,
+          })),
+        );
 
         // Upsert the journal's account balances within the same transaction —
         // it runs its own read-then-write phase, so it must come AFTER all
@@ -1041,6 +1334,8 @@ export class ProcurementService {
           entryDate: Timestamp.fromDate(entryDate),
           periodId: period.id,
           status: 'posted' as JournalEntryStatus,
+          postedBy: ctx.userId,
+          postedAt: Timestamp.now(),
           sourceModule: 'procurement',
           sourceDocumentId: id,
           sourceDocumentType: 'purchase_receipt',
@@ -1056,48 +1351,112 @@ export class ProcurementService {
 
         // WRITE phase — inventory: validate + update/create stock level, then
         // record the movement (each is a pure write against the pre-read data).
-        for (const { item, ref, data } of stockReads) {
-          if (!data) {
-            ctx.set(ref, {
-              productId: item.productId,
-              warehouseId: gr.warehouseId,
-              productName: item.productName,
-              productCode: item.productCode,
-              quantity: item.quantity,
-              reservedQuantity: 0,
-              availableQuantity: item.quantity,
-              quarantinedQuantity: 0,
-              blockedQuantity: 0,
-              minimumStockLevel: 0,
-            });
-          } else {
-            const newQuantity = (data.quantity ?? 0) + item.quantity;
-            const reservedNow = InventoryTransactionService.num(data.reservedQuantity);
-            const heldNow = InventoryTransactionService.num(data.quarantinedQuantity) + InventoryTransactionService.num(data.blockedQuantity);
-            const availableNow = typeof data.availableQuantity === 'number'
-              ? data.availableQuantity
-              : (data.quantity ?? 0) - reservedNow - heldNow;
+         for (const { item, ref, data } of stockReads) {
+           const qualityHoldQuantity = item.qualityHoldQuantity;
+           if (!data) {
+             ctx.set(ref, {
+               productId: item.productId,
+               warehouseId: gr.warehouseId,
+               productName: item.productName,
+               productCode: item.productCode,
+               quantity: item.quantity,
+               reservedQuantity: 0,
+               availableQuantity: item.quantity - qualityHoldQuantity,
+               quarantinedQuantity: qualityHoldQuantity,
+               blockedQuantity: 0,
+               minimumStockLevel: 0,
+               ...(qualityHoldQuantity > 0 ? { holdReason: 'Incoming quality inspection pending' } : {}),
+             });
+           } else {
+             const newQuantity = (data.quantity ?? 0) + item.quantity;
+             const reservedNow = InventoryTransactionService.num(data.reservedQuantity);
+             const quarantinedNow = InventoryTransactionService.num(data.quarantinedQuantity);
+             const blockedNow = InventoryTransactionService.num(data.blockedQuantity);
+             const nextQuarantined = quarantinedNow + qualityHoldQuantity;
+             const availableNow = typeof data.availableQuantity === 'number'
+               ? data.availableQuantity
+               : (data.quantity ?? 0) - reservedNow - quarantinedNow - blockedNow;
 
-            // Out-movements must not silently consume reserved (committed-to-
-            // orders) stock. Only the explicit allowNegativeStock override
-            // permits this. (Receipts are 'in' movements, but the invariant is
-            // preserved for symmetry with ensureAndUpdateStock.)
-            if (item.quantity < 0 && !allowNegativeStock && availableNow < -item.quantity) {
-              throw new Error(
-                `Insufficient unreserved stock for product ${item.productName ?? item.productId}: have ${availableNow} available, need ${-item.quantity}`,
-              );
-            }
-            if (!allowNegativeStock && newQuantity < 0) {
-              throw new Error(
-                `Stock quantity cannot be negative for product ${item.productName ?? item.productId}. Current: ${data.quantity}, delta: ${item.quantity}`,
-              );
-            }
-            // Recompute available from the source-of-truth balance (never a
-            // blind -delta) so available = quantity - reserved - holds always holds.
-            const newAvailable = newQuantity - reservedNow - heldNow;
-            ctx.update(ref, { quantity: newQuantity, availableQuantity: newAvailable });
-          }
+             if (item.quantity < 0 && !allowNegativeStock && availableNow < -item.quantity) {
+               throw new Error(
+                 `Insufficient unreserved stock for product ${item.productName ?? item.productId}: have ${availableNow} available, need ${-item.quantity}`,
+               );
+             }
+             if (!allowNegativeStock && newQuantity < 0) {
+               throw new Error(
+                 `Stock quantity cannot be negative for product ${item.productName ?? item.productId}. Current: ${data.quantity}, delta: ${item.quantity}`,
+               );
+             }
+             ctx.update(ref, {
+               quantity: newQuantity,
+               availableQuantity: newQuantity - reservedNow - nextQuarantined - blockedNow,
+               quarantinedQuantity: nextQuarantined,
+               ...(qualityHoldQuantity > 0 ? { holdReason: 'Incoming quality inspection pending' } : {}),
+             });
+           }
+         }
 
+        for (const { allocation, ref, snap } of lotTraceReads) {
+          const existing = snap?.data() as {
+            productId?: string;
+            warehouseId?: string;
+            quantity?: number;
+             reservedQuantity?: number;
+             quarantinedQuantity?: number;
+             availableQuantity?: number;
+             status?: string;
+             qualityStatus?: string;
+           } | undefined;
+           if (existing && (existing.productId !== allocation.productId || existing.warehouseId !== allocation.warehouseId)) {
+             throw new Error(`Lot ${allocation.lotNumber} already belongs to another product or warehouse`);
+           }
+           const quantity = (existing?.quantity ?? 0) + allocation.quantity;
+           const reservedQuantity = InventoryTransactionService.num(existing?.reservedQuantity);
+           const quarantinedQuantity = InventoryTransactionService.num(existing?.quarantinedQuantity) + allocation.qualityHoldQuantity;
+           const availableQuantity = quantity - reservedQuantity - quarantinedQuantity;
+           if (snap) {
+             ctx.update(ref, {
+               quantity,
+               availableQuantity,
+               quarantinedQuantity,
+               ...(allocation.qualityHoldQuantity > 0 ? { status: 'quarantine', qualityStatus: 'pending' } : {}),
+             });
+           } else {
+             ctx.set(ref, {
+               lotNumber: allocation.lotNumber,
+               productId: allocation.productId,
+               warehouseId: allocation.warehouseId,
+               productName: allocation.productName,
+               productCode: allocation.productCode,
+               quantity: allocation.quantity,
+               reservedQuantity: 0,
+               quarantinedQuantity: allocation.qualityHoldQuantity,
+               availableQuantity: allocation.quantity - allocation.qualityHoldQuantity,
+               unitOfMeasure: allocation.unit,
+               ...(allocation.expiryDate ? { expiryDate: allocation.expiryDate } : {}),
+               receivedDate: Timestamp.now(),
+               supplierId: po.supplierId,
+               status: allocation.qualityHoldQuantity > 0 ? 'quarantine' : 'active',
+               qualityStatus: 'pending',
+             });
+           }
+        }
+        for (const { allocation, ref, snap } of serialTraceReads) {
+          if (snap) throw new Error(`Serial number ${allocation.serialNumber} already exists`);
+          ctx.set(ref, {
+            serialNumber: allocation.serialNumber,
+            productId: allocation.productId,
+            warehouseId: allocation.warehouseId,
+            productName: allocation.productName,
+            productCode: allocation.productCode,
+            ...(allocation.lotNumber ? { lotNumber: allocation.lotNumber } : {}),
+            ...(allocation.expiryDate ? { expiryDate: allocation.expiryDate } : {}),
+             status: 'in_stock',
+             qualityStatus: 'pending',
+          });
+        }
+
+        for (const item of gr.items) {
           InventoryTransactionService.createMovement(ctx, {
             productId: item.productId,
             warehouseId: gr.warehouseId,
@@ -1109,21 +1468,25 @@ export class ProcurementService {
           });
         }
 
-        // Cumulative received quantities across ALL posted GRs for this PO.
         const orderedByProduct = new Map<string, number>();
         for (const item of currentPo.items) {
           orderedByProduct.set(item.productId, (orderedByProduct.get(item.productId) ?? 0) + item.quantity);
         }
         const allProductsReceived = [...orderedByProduct.entries()].every(
-          ([productId, orderedQty]) => (receivedByProduct.get(productId) ?? 0) >= orderedQty,
+          ([productId, orderedQty]) => (cumulativeReceived.get(productId) ?? 0) >= orderedQty,
         );
         const newPoStatus = allProductsReceived ? 'completed' : 'partially_received';
 
-        ctx.update(poRef, { status: newPoStatus, updatedAt: serverTimestamp() });
+        ctx.update(poRef, {
+          status: newPoStatus,
+          receivedByProduct: ProcurementService.receivedQuantityMap(cumulativeReceived),
+          updatedAt: serverTimestamp(),
+        });
         ctx.update(grRef, {
           status: 'posted',
           postedBy: ctx.userId,
           postedAt: Timestamp.now(),
+          items: gr.items,
           landedAllocation: [...landedAllocation.entries()].map(([productId, amount]) => ({ productId, amount })),
           updatedAt: serverTimestamp(),
         });
@@ -1157,13 +1520,12 @@ export class ProcurementService {
       link: '/procurement/goods-receipts',
     });
 
-    // Best-effort: auto-create incoming inspections for items that have an active plan.
-    // Never fails the GR posting — a plan lookup/creation error is logged only.
     for (const item of gr.items) {
       try {
-        const plan = await inspectionPlanService.getPlanForProduct(item.productId, 'incoming');
+        const plan = inspectionPlans.get(item.productId);
         if (!plan) continue;
         const inspectedQuantity = InspectionPlanService.sampledQuantity(plan, item.quantity);
+        const qualityHoldQuantity = item.lotNumber || item.serialNumber ? item.quantity : 0;
         await qualityService.createInspection({
           inspectionType: 'incoming',
           referenceType: 'purchase_receipt',
@@ -1171,6 +1533,8 @@ export class ProcurementService {
           productId: item.productId,
           productCode: item.productCode,
           productName: item.productName,
+          lotNumber: item.lotNumber,
+          serialNumber: item.serialNumber,
           warehouseId: gr.warehouseId,
           inspectorId: gr.receivedBy,
           inspectorName: supplier.name,
@@ -1183,6 +1547,7 @@ export class ProcurementService {
             toleranceUpper: c.toleranceUpper,
           })),
           inspectedQuantity,
+          qualityHoldQuantity,
           notes: `Auto-created from GR ${gr.grNumber} via plan ${plan.planNumber}`,
         });
       } catch (e) {
@@ -1301,6 +1666,15 @@ export class ProcurementService {
     }
     if (!data.reason?.trim()) throw new Error('A return reason is required');
     if (!data.items || data.items.length === 0) throw new Error('Purchase return must contain at least one line');
+    if (data.items.some((item) => item.serialNumber)) {
+      throw new Error('Purchase-return serial allocations are not supported; return the serial identity and lot explicitly through an approved inventory workflow');
+    }
+    for (const item of data.items) {
+      const receivedTrace = gr.items.some((received) => received.productId === item.productId && received.lotNumber);
+      if (receivedTrace && !item.lotNumber) {
+        throw new Error(`Purchase return for lot-controlled product ${item.productName ?? item.productId} must specify lotNumber`);
+      }
+    }
 
     await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
 
@@ -1384,6 +1758,23 @@ export class ProcurementService {
         return { ...item, stockLevelId };
       }),
     );
+    const returnLotMap = new Map<string, { lotNumber: string; productId: string; warehouseId: string; quantity: number }>();
+    for (const item of ret.items) {
+      if (!item.lotNumber) continue;
+      const key = `${item.productId}|${ret.warehouseId}|${item.lotNumber}`;
+      returnLotMap.set(key, {
+        lotNumber: item.lotNumber,
+        productId: item.productId,
+        warehouseId: ret.warehouseId,
+        quantity: (returnLotMap.get(key)?.quantity ?? 0) + item.quantity,
+      });
+    }
+    const returnLotPrefetched = await Promise.all(
+      [...returnLotMap.values()].map(async (allocation) => ({
+        allocation,
+        lot: await lotService.getStockLot(allocation.lotNumber, allocation.productId, allocation.warehouseId),
+      })),
+    );
 
     const settings = await accountingSettingsService.getSettings();
     if (!settings?.autoPostEnabled) {
@@ -1453,6 +1844,41 @@ export class ProcurementService {
             return { item, ref, data: snap.data() as StockLevel | undefined };
           }),
         );
+        const returnLotReads = await Promise.all(
+          returnLotPrefetched.map(async ({ allocation, lot }) => ({
+            allocation,
+            ref: lot ? ctx.docRef(COLLECTIONS.STOCK_LOTS, lot.id) : null,
+            data: lot ? await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LOTS, lot.id)) : null,
+          })),
+        );
+        for (const { allocation, data } of returnLotReads) {
+          const lot = data?.data() as { availableQuantity?: number; quantity?: number; reservedQuantity?: number; quarantinedQuantity?: number } | undefined;
+          const available = lot
+            ? typeof lot.availableQuantity === 'number'
+              ? lot.availableQuantity
+              : InventoryTransactionService.availableOf(lot)
+            : 0;
+          if (!allowNegativeStock && available < allocation.quantity) {
+            throw new Error(`Lot ${allocation.lotNumber} has insufficient available quantity for this purchase return`);
+          }
+        }
+        for (const { item, data } of stockReads) {
+          if (!data) {
+            throw new Error(`No stock to return for product ${item.productName ?? item.productId} in warehouse ${ret.warehouseId}`);
+          }
+          const quantityNow = InventoryTransactionService.num(data.quantity);
+          const availableNow = InventoryTransactionService.availableOf(data);
+          if (!allowNegativeStock && quantityNow - item.quantity < 0) {
+            throw new Error(
+              `Insufficient stock to return ${item.productName ?? item.productId}: have ${quantityNow}, need ${item.quantity}`,
+            );
+          }
+          if (!allowNegativeStock && availableNow < item.quantity) {
+            throw new Error(
+              `Insufficient unreserved stock to return ${item.productName ?? item.productId}: have ${availableNow} available, need ${item.quantity}`,
+            );
+          }
+        }
 
         // Linked-NCR snapshot also belongs to the READ phase (real SDK rejects
         // read-after-write; the disposition write happens below).
@@ -1467,6 +1893,8 @@ export class ProcurementService {
           entryDate: Timestamp.fromDate(entryDate),
           periodId: period.id,
           status: 'posted' as JournalEntryStatus,
+          postedBy: ctx.userId,
+          postedAt: Timestamp.now(),
           sourceModule: 'procurement',
           sourceDocumentId: id,
           sourceDocumentType: 'purchase_return',
@@ -1484,15 +1912,10 @@ export class ProcurementService {
           if (!data) {
             throw new Error(`No stock to return for product ${item.productName ?? item.productId} in warehouse ${ret.warehouseId}`);
           }
-          const quantityNow = data.quantity ?? 0;
+          const quantityNow = InventoryTransactionService.num(data.quantity);
           const reservedNow = InventoryTransactionService.num(data.reservedQuantity);
           const heldNow = InventoryTransactionService.num(data.quarantinedQuantity) + InventoryTransactionService.num(data.blockedQuantity);
           const newQuantity = quantityNow - item.quantity;
-          if (!allowNegativeStock && newQuantity < 0) {
-            throw new Error(
-              `Insufficient stock to return ${item.productName ?? item.productId}: have ${quantityNow}, need ${item.quantity}`,
-            );
-          }
           ctx.update(ref, { quantity: newQuantity, availableQuantity: newQuantity - reservedNow - heldNow });
 
           InventoryTransactionService.createMovement(ctx, {
@@ -1503,6 +1926,16 @@ export class ProcurementService {
             referenceType: 'purchase_return',
             referenceId: id,
             notes: `Purchase return ${ret.returnNumber} against GR ${gr.grNumber}`,
+          });
+        }
+
+        for (const { allocation, ref, data } of returnLotReads) {
+          if (!ref || !data) throw new Error(`Lot ${allocation.lotNumber} not found`);
+          const lot = data.data() as { quantity: number; reservedQuantity: number; quarantinedQuantity?: number };
+          const quantity = InventoryTransactionService.num(lot.quantity) - allocation.quantity;
+          ctx.update(ref, {
+            quantity,
+            availableQuantity: quantity - InventoryTransactionService.num(lot.reservedQuantity) - InventoryTransactionService.num(lot.quarantinedQuantity),
           });
         }
 

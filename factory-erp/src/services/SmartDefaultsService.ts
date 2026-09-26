@@ -3,6 +3,7 @@ import { useSupplierList } from '../hooks/useSuppliers';
 import { useCustomerList } from '../hooks/useCustomers';
 import { useProductList } from '../hooks/useProducts';
 import { useAccountingSettings } from '../hooks/useAccountingSettings';
+import { useAuthStore } from '../stores/authStore';
 
 export interface SmartDefaults {
   warehouseId?: string;
@@ -22,11 +23,29 @@ export interface SmartDefaults {
   bankAccountId?: string;
 }
 
+/**
+ * M9 — form defaults, not form data.
+ *
+ * This hook only ever reads the FIRST active row of each reference list (and
+ * the single accounting-settings document). It used to ask for 200 warehouses
+ * + 200 suppliers + 200 customers + 500 products on every create form — over a
+ * thousand reads per form to pick one id, which is a meaningful slice of the
+ * 50K/day Spark budget and was, for a user without the domain read
+ * permission, a guaranteed permission-denied page. Each lookup is now a
+ * single-document query (pageSize 1) and is skipped entirely unless the
+ * account holds the matching `*:read` permission.
+ */
 export function useSmartDefaults(): SmartDefaults {
-  const { data: warehousesData } = useWarehouseList({ pageSize: 200 });
-  const { data: suppliersData } = useSupplierList({ pageSize: 200 });
-  const { data: customersData } = useCustomerList({ pageSize: 200 });
-  const { data: productsData } = useProductList({ pageSize: 500 });
+  const { hasPermission } = useAuthStore();
+  const canReadWarehouses = hasPermission('warehouses:read');
+  const canReadSuppliers = hasPermission('suppliers:read');
+  const canReadCustomers = hasPermission('customers:read');
+  const canReadProducts = hasPermission('products:read');
+
+  const { data: warehousesData } = useWarehouseList({ pageSize: 1, enabled: canReadWarehouses });
+  const { data: suppliersData } = useSupplierList({ pageSize: 1, enabled: canReadSuppliers });
+  const { data: customersData } = useCustomerList({ pageSize: 1, enabled: canReadCustomers });
+  const { data: productsData } = useProductList({ pageSize: 1, enabled: canReadProducts });
   const { data: settings } = useAccountingSettings();
 
   const warehouseId = warehousesData?.data?.[0]?.id;

@@ -145,6 +145,29 @@ vi.mock('../JournalService', () => ({
         });
       return entries;
     }),
+    getAllPostedEntriesByDateRange: vi.fn(async (from: Date, to: Date) => {
+      return Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] || {})
+        .filter((e: any) => e.status === 'posted')
+        .filter((e: any) => {
+          const entryDate = e.entryDate?.toDate?.() || e.entryDate;
+          if (!entryDate) return false;
+          return entryDate >= from && entryDate <= to;
+        })
+        .sort((a: any, b: any) => {
+          const ad = a.entryDate?.toDate?.()?.getTime() || 0;
+          const bd = b.entryDate?.toDate?.()?.getTime() || 0;
+          return ad - bd;
+        });
+    }),
+    getAllPostedEntries: vi.fn(async () => {
+      return Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] || {})
+        .filter((e: any) => e.status === 'posted')
+        .sort((a: any, b: any) => {
+          const ad = a.entryDate?.toDate?.()?.getTime() || 0;
+          const bd = b.entryDate?.toDate?.()?.getTime() || 0;
+          return bd - ad;
+        });
+    }),
     getPostedEntries: vi.fn(async (params: { cursor?: unknown; pageSize?: number } = {}) => {
       const entries = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] || {})
         .filter((e: any) => e.status === 'posted')
@@ -176,8 +199,8 @@ function seedAccount(acc: Partial<Account> & { id: string; code: string; account
   mockStore.data[COLLECTIONS.ACCOUNTS][acc.id] = {
     id: acc.id, code: acc.code, name: acc.name ?? acc.code,
     accountType: acc.accountType, level: acc.level ?? 3,
-    isGroup: acc.isGroup ?? false, isActive: true, allowPosting: acc.allowPosting ?? true,
-    deletedAt: null, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    isGroup: acc.isGroup ?? false, isActive: acc.isActive ?? true, allowPosting: acc.allowPosting ?? true,
+    deletedAt: acc.deletedAt ?? null, createdAt: mockTimestamp, updatedAt: mockTimestamp,
     ...(acc.category !== undefined ? { category: acc.category } : {}),
     ...(acc.cashFlowCategory !== undefined ? { cashFlowCategory: acc.cashFlowCategory } : {}),
     ...(acc.isInventory !== undefined ? { isInventory: acc.isInventory } : {}),
@@ -354,6 +377,78 @@ describe('AccountingReportService — comprehensive invariants', () => {
       expect(codes).not.toContain('INVX');
       expect(codes).not.toContain('FIX-A');
       expect(codes).not.toContain('REV1');
+    });
+  });
+
+  describe('Archived account history', () => {
+    it('keeps archived account metadata in ledger, trial balance, statements, cash flow, and inventory', async () => {
+      seedAccount({ id: 'a-cash', code: 'CA-1', name: 'Cash', accountType: 'asset', category: 'current_asset', deletedAt: mockTimestamp });
+      seedAccount({ id: 'a-inv', code: 'INVX', name: 'Inventory', accountType: 'asset', category: 'current_asset', isInventory: true, deletedAt: mockTimestamp });
+      seedAccount({ id: 'a-ar', code: 'RECV', name: 'Receivables', accountType: 'asset', category: 'current_asset', cashFlowCategory: 'operating', deletedAt: mockTimestamp });
+      seedAccount({ id: 'a-fixed', code: 'FIX-A', name: 'Fixed Assets', accountType: 'asset', category: 'non_current_asset', cashFlowCategory: 'investing', deletedAt: mockTimestamp });
+      seedAccount({ id: 'l-ap', code: 'PAY', name: 'Payables', accountType: 'liability', category: 'current_liability', deletedAt: mockTimestamp });
+      seedAccount({ id: 'e-cap', code: 'CAP1', name: 'Capital', accountType: 'equity', category: 'equity', cashFlowCategory: 'financing', deletedAt: mockTimestamp });
+      seedAccount({ id: 'r-sales', code: 'REV1', name: 'Sales', accountType: 'revenue', category: 'revenue', cashFlowCategory: 'operating', deletedAt: mockTimestamp });
+      seedAccount({ id: 'x-cogs', code: 'COGS', name: 'COGS', accountType: 'expense', category: 'cogs', cashFlowCategory: 'operating', deletedAt: mockTimestamp });
+      seedAccount({ id: 'x-opex', code: 'OPX', name: 'Operating Expense', accountType: 'expense', category: 'operating_expense', cashFlowCategory: 'operating', deletedAt: mockTimestamp });
+      seedAccount({ id: 'x-otherinc', code: 'OI9', name: 'Other Income', accountType: 'expense', category: 'other_income', deletedAt: mockTimestamp });
+      seedAccount({ id: 'x-otherexp', code: 'OE9', name: 'Other Expense', accountType: 'expense', category: 'other_expense', deletedAt: mockTimestamp });
+      seedEntry([
+        { accountId: 'a-cash', accountCode: 'CA-1', accountName: 'Cash', debit: 1000, credit: 0 },
+        { accountId: 'a-inv', accountCode: 'INVX', accountName: 'Inventory', debit: 100, credit: 0 },
+        { accountId: 'a-ar', accountCode: 'RECV', accountName: 'Receivables', debit: 0, credit: 50 },
+        { accountId: 'a-fixed', accountCode: 'FIX-A', accountName: 'Fixed Assets', debit: 400, credit: 0 },
+        { accountId: 'l-ap', accountCode: 'PAY', accountName: 'Payables', debit: 0, credit: 100 },
+        { accountId: 'e-cap', accountCode: 'CAP1', accountName: 'Capital', debit: 0, credit: 500 },
+        { accountId: 'r-sales', accountCode: 'REV1', accountName: 'Sales', debit: 0, credit: 500 },
+        { accountId: 'x-cogs', accountCode: 'COGS', accountName: 'COGS', debit: 100, credit: 0 },
+        { accountId: 'x-opex', accountCode: 'OPX', accountName: 'Operating Expense', debit: 50, credit: 0 },
+        { accountId: 'x-otherinc', accountCode: 'OI9', accountName: 'Other Income', debit: 0, credit: 20 },
+        { accountId: 'x-otherexp', accountCode: 'OE9', accountName: 'Other Expense', debit: 10, credit: 0 },
+      ], { balanced: false });
+
+      const [ledger, trial, income, balance, cashFlow, inventory] = await Promise.all([
+        accountingReportService.getGeneralLedger(D('2026-01-01'), D('2026-12-31')),
+        accountingReportService.getTrialBalance(D('2026-01-01'), D('2026-12-31')),
+        accountingReportService.getIncomeStatement(D('2026-01-01'), D('2026-12-31')),
+        accountingReportService.getBalanceSheet(D('2026-12-31')),
+        accountingReportService.getCashFlow(D('2026-01-01'), D('2026-12-31')),
+        accountingReportService.getInventoryValuation(),
+      ]);
+
+      expect(ledger.rows.find((row) => row.accountId === 'a-cash')).toMatchObject({ accountType: 'asset' });
+      expect(trial.rows.map((row) => row.accountCode)).toEqual(expect.arrayContaining(['CA-1', 'INVX', 'PAY', 'CAP1', 'REV1', 'COGS', 'OPX']));
+      expect(income.totalRevenue).toBe(500);
+      expect(income.totalCogs).toBe(100);
+      expect(income.totalOperatingExpenses).toBe(50);
+      expect(balance.currentAssets.map((row) => row.accountCode)).toEqual(expect.arrayContaining(['CA-1', 'INVX', 'RECV']));
+      expect(balance.equity.map((row) => row.accountCode)).toContain('CAP1');
+      expect(cashFlow.operatingInflows.map((row) => row.accountCode)).toEqual(expect.arrayContaining(['REV1', 'RECV']));
+      expect(cashFlow.investingOutflows.map((row) => row.accountCode)).toContain('FIX-A');
+      expect(inventory.map((row) => row.accountCode)).toContain('INVX');
+    });
+
+    it('renders a journal account ID when the account document is missing', async () => {
+      seedEntry([
+        { accountId: 'account-orphan', accountCode: 'LEGACY-1', accountName: 'Legacy account', debit: 100, credit: 0 },
+      ], { balanced: false });
+
+      const [ledger, trial] = await Promise.all([
+        accountingReportService.getGeneralLedger(D('2026-01-01'), D('2026-12-31')),
+        accountingReportService.getTrialBalance(D('2026-01-01'), D('2026-12-31')),
+      ]);
+
+      expect(ledger.rows).toContainEqual(expect.objectContaining({
+        accountId: 'account-orphan',
+        accountCode: 'LEGACY-1',
+        accountName: 'Legacy account',
+      }));
+      expect(trial.rows).toContainEqual(expect.objectContaining({
+        accountId: 'account-orphan',
+        accountCode: 'LEGACY-1',
+        accountName: 'Legacy account',
+        totalDebit: 100,
+      }));
     });
   });
 

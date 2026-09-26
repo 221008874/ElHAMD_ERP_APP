@@ -5,7 +5,14 @@ import type { Timestamps, LineItem, RequisitionStatus } from './common';
 export interface PurchaseRequisition extends Timestamps, BusinessDocumentAudit {
   id: string;
   prNumber: string;
+  /**
+   * Display name of the requester — the human-readable identity shown in the
+   * requisition list. Never a raw Firebase uid: the list renders it verbatim.
+   * The uid lives in `requestedByUserId`.
+   */
   requestedBy: string;
+  /** Firebase uid of the requester, for ownership checks and notification fanout. */
+  requestedByUserId?: string;
   department: string;
   status: RequisitionStatus;
   items: LineItem[];
@@ -18,7 +25,6 @@ export interface PurchaseRequisition extends Timestamps, BusinessDocumentAudit {
 }
 
 export interface PurchaseRequisitionCreate {
-  requestedBy: string;
   department: string;
   items: LineItem[];
   notes?: string;

@@ -324,8 +324,38 @@ function getAuditLogs(): Record<string, unknown>[] {
   return Object.values(col);
 }
 
+/** Writes an ACTIVE BOM straight into the store (pre-existing fixture, not the code under test). */
+function seedActiveBom(id: string, productId: string, overrides: Record<string, unknown> = {}) {
+  const col = COLLECTIONS.BOMS;
+  if (!mockStore.data[col]) mockStore.data[col] = {};
+  mockStore.data[col]![id] = {
+    id,
+    productId,
+    name: 'Seeded BOM',
+    version: '1.0',
+    status: 'active',
+    items: [],
+    totalCost: 0,
+    createdAt: mockTimestamp,
+    updatedAt: mockTimestamp,
+    ...overrides,
+  };
+  return mockStore.data[col]![id]!;
+}
+
 describe('ProductionService', () => {
   let service: any;
+
+  /**
+   * A production order may only be raised against an ACTIVE BOM that belongs to
+   * the order's product (createProductionOrder guard), so order fixtures create
+   * the BOM and promote it to active in one step.
+   */
+  const createActiveBom = async (data: Record<string, unknown>) => {
+    const bom = await service.createBom(data);
+    await service.activateBom(bom.id);
+    return bom;
+  };
 
   beforeEach(() => {
     mockStore.data = {};
@@ -362,6 +392,7 @@ describe('ProductionService', () => {
 
   describe('createProductionOrder', () => {
     it('should create a production order in pending status with atomic audit', async () => {
+      seedActiveBom('bom-1', 'prod-finished');
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
@@ -380,6 +411,7 @@ describe('ProductionService', () => {
     });
 
     it('should persist the optional warehouseId when provided', async () => {
+      seedActiveBom('bom-1', 'prod-finished');
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
@@ -396,6 +428,7 @@ describe('ProductionService', () => {
     });
 
     it('should omit warehouseId when not provided (create flow unchanged)', async () => {
+      seedActiveBom('bom-1', 'prod-finished');
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
@@ -409,6 +442,7 @@ describe('ProductionService', () => {
 
   describe('approveProductionOrder', () => {
     it('should approve a pending production order with self-approval guard', async () => {
+      seedActiveBom('bom-1', 'prod-finished');
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
@@ -429,6 +463,7 @@ describe('ProductionService', () => {
     });
 
     it('should reject self-approval', async () => {
+      seedActiveBom('bom-1', 'prod-finished');
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
@@ -443,6 +478,7 @@ describe('ProductionService', () => {
 
   describe('startProduction', () => {
     it('should start an approved production order', async () => {
+      seedActiveBom('bom-1', 'prod-finished');
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
@@ -466,7 +502,7 @@ describe('ProductionService', () => {
 
   describe('completeProduction', () => {
     it('should complete production: consume materials, produce finished goods, create movements, atomic audit', async () => {
-      const bom = await service.createBom({
+      const bom = await createActiveBom({
         productId: 'prod-finished',
         name: 'Widget Assembly',
         version: '1.0',
@@ -476,6 +512,7 @@ describe('ProductionService', () => {
           productCode: 'RMA-001',
           quantity: 2,
           unit: 'pcs',
+          unitCost: 0,
           wastePercentage: 0,
         }],
       });
@@ -532,8 +569,40 @@ describe('ProductionService', () => {
       expect(audits.some((a) => a.action === 'PRODUCTION_COMPLETED')).toBeTruthy();
     });
 
+    it('aggregates duplicate BOM lines before consuming material', async () => {
+      const bom = await createActiveBom({
+        productId: 'prod-finished',
+        name: 'Widget Assembly',
+        version: '1.0',
+        items: [
+          { productId: 'prod-raw-1', productName: 'Raw Material A', productCode: 'RMA-001', quantity: 1, unit: 'pcs', unitCost: 0, wastePercentage: 0 },
+          { productId: 'prod-raw-1', productName: 'Raw Material A', productCode: 'RMA-001', quantity: 1, unit: 'pcs', unitCost: 0, wastePercentage: 0 },
+        ],
+      });
+
+      const order = await service.createProductionOrder({
+        productId: 'prod-finished',
+        bomId: bom.id,
+        quantity: 1,
+        createdBy: 'user-1',
+      });
+
+      const approverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approverCtx);
+      vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(approverCtx);
+      await service.approveProductionOrder(order.id);
+      await service.startProduction(order.id);
+
+      seedStockLevel('prod-raw-1', 'wh-1', 10, { productName: 'Raw Material A', productCode: 'RMA-001' });
+
+      await service.completeProduction(order.id, 1, 'wh-1');
+
+      const levels = Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS] ?? {});
+      expect((levels.find((level: any) => level.productId === 'prod-raw-1') as any).quantity).toBe(8);
+      expect((levels.find((level: any) => level.productId === 'prod-finished') as any).quantity).toBe(1);
+    });
     it('should reject if insufficient stock', async () => {
-      const bom = await service.createBom({
+      const bom = await createActiveBom({
         productId: 'prod-finished',
         name: 'Widget Assembly',
         version: '1.0',
@@ -543,6 +612,7 @@ describe('ProductionService', () => {
           productCode: 'RMA-001',
           quantity: 10,
           unit: 'pcs',
+          unitCost: 0,
           wastePercentage: 0,
         }],
       });
@@ -582,7 +652,7 @@ describe('ProductionService', () => {
       };
 
       // BOM with zero-cost item (unitCost=0, no product costPrice)
-      const bom = await service.createBom({
+      const bom = await createActiveBom({
         productId: 'prod-finished',
         name: 'Zero Cost Widget',
         version: '1.0',
@@ -662,7 +732,7 @@ describe('ProductionService', () => {
         },
       };
 
-      const bom = await service.createBom({
+      const bom = await createActiveBom({
         productId: 'prod-finished',
         name: 'Costed Widget',
         version: '1.0',
@@ -714,7 +784,7 @@ describe('ProductionService', () => {
         productId: 'prod-finished',
         name: 'Widget Assembly',
         version: '1.0',
-        items: [],
+        items: [{ productId: 'prod-raw-1', productName: 'Raw Material A', productCode: 'RMA-001', quantity: 1, unit: 'pcs', unitCost: 0 }],
       });
 
       await service.activateBom(bom.id);
@@ -732,7 +802,7 @@ describe('ProductionService', () => {
         productId: 'prod-finished',
         name: 'Widget Assembly',
         version: '1.0',
-        items: [],
+        items: [{ productId: 'prod-raw-1', productName: 'Raw Material A', productCode: 'RMA-001', quantity: 1, unit: 'pcs', unitCost: 0 }],
       });
       await service.activateBom(bom.id);
 
@@ -749,7 +819,7 @@ describe('ProductionService', () => {
         productId: 'prod-finished',
         name: 'Widget Assembly',
         version: '1.0',
-        items: [],
+        items: [{ productId: 'prod-raw-1', productName: 'Raw Material A', productCode: 'RMA-001', quantity: 1, unit: 'pcs', unitCost: 0 }],
       });
       await service.activateBom(bom.id);
 
@@ -777,7 +847,7 @@ describe('ProductionService', () => {
         productId: 'prod-finished',
         name: 'Widget Assembly',
         version: '1.0',
-        items: [],
+        items: [{ productId: 'prod-raw-1', productName: 'Raw Material A', productCode: 'RMA-001', quantity: 1, unit: 'pcs', unitCost: 0 }],
       });
       await service.activateBom(bom.id);
 
@@ -797,6 +867,7 @@ describe('ProductionService', () => {
 
   describe('cancelProductionOrder', () => {
     it('should cancel a pending production order', async () => {
+      seedActiveBom('bom-1', 'prod-finished');
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
@@ -831,6 +902,8 @@ describe('ProductionService', () => {
     it('should create stages from the active routing when creating an order', async () => {
       const routing = await seedActiveRouting();
 
+      seedActiveBom('bom-1', 'prod-finished');
+
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
@@ -851,6 +924,8 @@ describe('ProductionService', () => {
     it('should start the first pending stage when production starts', async () => {
       await seedActiveRouting();
 
+      seedActiveBom('bom-1', 'prod-finished');
+
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
@@ -870,11 +945,11 @@ describe('ProductionService', () => {
     });
 
     it('should complete open stages when production completes', async () => {
-      const bom = await service.createBom({
+      const bom = await createActiveBom({
         productId: 'prod-finished',
         name: 'Widget Assembly',
         version: '1.0',
-        items: [],
+        items: [{ productId: 'prod-raw-1', productName: 'Raw Material A', productCode: 'RMA-001', quantity: 1, unit: 'pcs', unitCost: 0 }],
       });
       await seedActiveRouting();
 
@@ -891,6 +966,7 @@ describe('ProductionService', () => {
       await service.approveProductionOrder(order.id);
       await service.startProduction(order.id);
 
+      seedStockLevel('prod-raw-1', 'wh-1', 50, { productName: 'Raw Material A', productCode: 'RMA-001' });
       seedStockLevel('prod-finished', 'wh-1', 5, { productName: 'Finished', productCode: 'FIN-001' });
 
       await service.completeProduction(order.id, 5, 'wh-1');
@@ -903,6 +979,8 @@ describe('ProductionService', () => {
 
     it('should skip open stages when the order is cancelled', async () => {
       await seedActiveRouting();
+
+      seedActiveBom('bom-1', 'prod-finished');
 
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
@@ -931,6 +1009,7 @@ describe('ProductionService', () => {
         ],
       });
       await routingService.activateRouting(routing.id);
+      seedActiveBom('bom-1', 'prod-finished');
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
@@ -1044,15 +1123,8 @@ describe('ProductionService', () => {
       });
     }
 
-    // Full-chain setup: EVERY F1-F5 event is required, so forcing any single
-    // one to fail is meaningful. The routingId is stubbed (no routing doc):
-    // labor/overhead costing falls back to 0, but the F2/F3 events are still
-    // resolved and posted. expectedProductionCost=100 vs actual 0 at
-    // resolution time yields variance -100, so F5 is required as well.
-    // Material = 2 (bom qty) x 5 (produced) x 25 (unitCost) = 250, so F4 is
-    // required (totalProductionCost 250 > 0).
     const setupFullChainOrder = async () => {
-      const bom = await service.createBom({
+      const bom = await createActiveBom({
         productId: 'prod-finished',
         name: 'Widget Assembly',
         version: '1.0',
@@ -1074,15 +1146,25 @@ describe('ProductionService', () => {
         createdBy: 'user-1',
       });
 
-      // Seed a real (stageless) routing: costing failures now abort
-      // completions of orders carrying an expectedProductionCost anchor, so
-      // the stubbed routingId must point at an existing routing doc. Empty
-      // steps → labor/overhead cost 0, and F2/F3 stay required via routingId.
       if (!mockStore.data[COLLECTIONS.PRODUCTION_ROUTINGS]) mockStore.data[COLLECTIONS.PRODUCTION_ROUTINGS] = {};
       mockStore.data[COLLECTIONS.PRODUCTION_ROUTINGS]!['routing-1'] = {
         id: 'routing-1', productId: 'prod-finished', name: 'Test Routing', version: '1.0',
-        status: 'active', steps: [], totalSetupTime: 0, totalRunTime: 0, totalLeadTime: 0,
+        status: 'active',
+        steps: [{ stepNumber: 1, name: 'Cut', workCenterId: 'wc-1', setupTimeMinutes: 30, runTimeMinutes: 30, quantityPerStep: 1 }],
+        totalSetupTime: 30, totalRunTime: 30, totalLeadTime: 60,
         estimatedCostPerUnit: 0, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      };
+      if (!mockStore.data[COLLECTIONS.WORK_CENTERS]) mockStore.data[COLLECTIONS.WORK_CENTERS] = {};
+      mockStore.data[COLLECTIONS.WORK_CENTERS]!['wc-1'] = {
+        id: 'wc-1', name: 'Cutting', code: 'WC-1', costPerHour: 120, overheadRate: 60,
+        isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      };
+      if (!mockStore.data[COLLECTIONS.PRODUCTION_STAGES]) mockStore.data[COLLECTIONS.PRODUCTION_STAGES] = {};
+      mockStore.data[COLLECTIONS.PRODUCTION_STAGES]!['stage-1'] = {
+        id: 'stage-1', productionOrderId: order.id, orderNumber: order.orderNumber, routingId: 'routing-1',
+        stepNumber: 1, name: 'Cut', workCenterId: 'wc-1', status: 'in_progress',
+        quantityStarted: 0, quantityCompleted: 0, quantityScrapped: 0,
+        createdAt: mockTimestamp, updatedAt: mockTimestamp,
       };
 
       await service.productionOrders.update(order.id, {
@@ -1268,16 +1350,7 @@ describe('ProductionService', () => {
   //   Overhead:  (30 + 30) min / 60 x 60 rate    =   60 (F3)
   //   Actual total                                = 1180 (F4)
   //   Expected:  (20 + 5 + 2)/unit x 20          =  540
-  //
-  // NOTE on F5 timing (observed behavior, locked in — NOT changed here):
-  // productionVariance is computed from the order's STORED actuals at
-  // resolution time, which do not yet include this completion's costs, so
-  // for a first completion it equals 0 - expectedProductionCost = -540
-  // (favorable-shaped). The textbook actual-vs-expected for THIS completion
-  // would be 1180 - 540 = +640; adopting that timing is a costing-semantics
-  // decision (pre-existing in the prior non-atomic flow) and is
-  // intentionally out of scope for these atomicity tests. What matters here
-  // is that the F5 LINK/JE plumbing exists and commits atomically.
+  //   F5 variance: 1180 - 540                     = +640 unfavorable
   describe('completeProduction successful completion - full F1-F5 linkage', () => {
     function mockResolveSuccess() {
       vi.mocked(accountingEventHandler.resolveEntry).mockImplementation(async (event: any) => ({
@@ -1320,7 +1393,7 @@ describe('ProductionService', () => {
       });
       await routingService.activateRouting(routing.id);
 
-      const bom = await service.createBom({
+      const bom = await createActiveBom({
         productId: 'prod-finished',
         name: 'Costed Widget',
         version: '1.0',
@@ -1369,14 +1442,12 @@ describe('ProductionService', () => {
       for (const linkId of linkIds) expect(linkId).toBeDefined();
       expect(new Set(linkIds).size).toBe(5);
 
-      // Cost trail from the real costing services. productionVariance is -540
-      // per the F5 timing note above (stored actuals 0 - expected 540).
       expect(updatedOrder!.totalMaterialCost).toBe(1000);
       expect(updatedOrder!.totalLaborCost).toBe(120);
       expect(updatedOrder!.totalOverheadCost).toBe(60);
       expect(updatedOrder!.totalProductionCost).toBe(1180);
       expect(updatedOrder!.unitCost).toBe(59);
-      expect(updatedOrder!.productionVariance).toBe(-540);
+      expect(updatedOrder!.productionVariance).toBe(640);
 
       // Five posted, balanced JEs carrying the production source types
       const jeEntries = Object.entries(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] || {}) as Array<[string, any]>;
@@ -1398,7 +1469,7 @@ describe('ProductionService', () => {
       expect(bodyByType.get('finished_goods_receipt')!.totalDebit).toBe(1180);
       // F5 carries the signed variance amount through the test-double lines
       // (the real handler abs()s it into Dr/Cr sides instead).
-      expect(bodyByType.get('production_variance')!.totalDebit).toBe(-540);
+      expect(bodyByType.get('production_variance')!.totalDebit).toBe(640);
 
       // Every link id resolves to the JE of its own step
       expect(keyByType.get('material_issue')).toBe(updatedOrder!.materialIssueEntryId);
@@ -1408,12 +1479,11 @@ describe('ProductionService', () => {
       expect(keyByType.get('production_variance')).toBe(updatedOrder!.varianceEntryId);
 
       // Balances: every debit landed on acc-test-1, every credit on acc-test-2
-      // (1000 + 120 + 60 + 1180 - 540 = 1820 per the F5 timing note).
       const balances = mockStore.data[COLLECTIONS.ACCOUNT_BALANCES] || {};
-      expect(balances['acc-test-1_fp-1']!.periodDebit).toBe(1820);
+      expect(balances['acc-test-1_fp-1']!.periodDebit).toBe(3000);
       expect(balances['acc-test-1_fp-1']!.periodCredit).toBe(0);
       expect(balances['acc-test-2_fp-1']!.periodDebit).toBe(0);
-      expect(balances['acc-test-2_fp-1']!.periodCredit).toBe(1820);
+      expect(balances['acc-test-2_fp-1']!.periodCredit).toBe(3000);
 
       // Physical stock moved: 40 consumed, 20 received (new FG level created)
       const levels = Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS] || {}) as any[];
@@ -1434,7 +1504,7 @@ describe('ProductionService', () => {
     });
 
     it('completion without routing leaves skipped link fields unset', async () => {
-      const bom = await service.createBom({
+      const bom = await createActiveBom({
         productId: 'prod-finished',
         name: 'Costed Widget',
         version: '1.0',
@@ -1513,7 +1583,7 @@ describe('ProductionService', () => {
     });
 
     it('zero-cost completion → physical receipt YES, F4 JE skipped (per design)', async () => {
-      const bom = await service.createBom({
+      const bom = await createActiveBom({
         productId: 'prod-finished',
         name: 'Zero Cost Widget',
         version: '1.0',
@@ -1572,14 +1642,14 @@ describe('ProductionService', () => {
       expect(jeEntries.some((je) => je.sourceDocumentType === 'finished_goods_receipt')).toBe(false);
       expect(updatedOrder!.completionEntryId).toBeUndefined();
 
-      // F1 still resolves as a balanced zero-amount JE (observed behavior):
-      // exactly one JE, a material_issue with 0/0 totals, linked from the order.
-      expect(jeEntries).toHaveLength(1);
-      expect(jeEntries[0]!.sourceDocumentType).toBe('material_issue');
-      expect(jeEntries[0]!.totalDebit).toBe(0);
-      expect(jeEntries[0]!.totalCredit).toBe(0);
-      const jeKeys = Object.keys(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] || {});
-      expect(jeKeys[0]).toBe(updatedOrder!.materialIssueEntryId);
+      // A zero-amount F1 is not posted either. Previously one balanced 0/0
+      // material_issue entry was created: a journal document that moves no
+      // money in either direction but shows up in the ledger as activity, and
+      // whose id was stored on the order. M11 suppresses it, so the completion
+      // writes no accounting document at all.
+      expect(jeEntries).toHaveLength(0);
+      expect(updatedOrder!.materialIssueEntryId).toBeUndefined();
+      expect(updatedOrder!.materialIssueEntryIds).toBeUndefined();
 
       // Completion audit still written (physical completion is real)
       expect(getAuditLogs().some((a) => a.action === 'PRODUCTION_COMPLETED')).toBe(true);
@@ -1606,7 +1676,7 @@ describe('ProductionService', () => {
     }
 
     const setupCostedOrder = async (opts: { withExpectedCost: boolean }) => {
-      const bom = await service.createBom({
+      const bom = await createActiveBom({
         productId: 'prod-finished',
         name: 'Widget Assembly',
         version: '1.0',

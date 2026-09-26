@@ -73,7 +73,7 @@ Firestore rules enforce the same permission model for all collections. The lack 
 | `sales:write` | ✅ | ✅ | | | | | ✅ |
 | `sales:approve` | ✅ | ✅ | | | | | ✅ |
 | `reports:read` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `reports:export` | ✅ | ✅ | | | | | |
+| `reports:export` | ✅ | ✅ | | | | | ✅ (API `POST /api/reports/export`) |
 | `audit:read` | ✅ | ✅ | ✅ | | | | |
 | `settings:read` | ✅ | ✅ | | | | | |
 | `settings:write` | ✅ | ✅ | | | | | |
@@ -108,10 +108,36 @@ Firestore rules enforce the same permission model for all collections. The lack 
 
 | Permission | Defined? | In Rules? | In Service? | Notes |
 |------------|----------|-----------|-------------|-------|
-| `reports:read` | ✅ | ❌ | ❌ | Granted to all 7 roles, never enforced |
-| `reports:export` | ✅ | ❌ | ✅ (ReportsPage) | Granted to Admin + Manager; the five export-CSV buttons in `ReportsPage.tsx` now render only with `reports:export` |
+| `reports:read` | ✅ | ❌ | ✅ (API) | The reports page is gated in the UI; every report query still runs through the client SDK, where the collection rules are the real boundary |
+| `reports:export` | ✅ | ❌ | ✅ (ReportsPage + API) | **Enforced server-side.** `POST /api/reports/export` requires `reports:read` + `reports:export` and writes the `REPORT_EXPORT` audit entry before the client writes the file. The CSV bytes are still assembled in the browser — moving report generation server-side would re-ship data the client has already read — so the enforceable part is the permission check and the audit, both of which are now off the client. The `ExportCsvButton` affordance is a courtesy, not the control. |
 | `settings:read` | ✅ | ❌ | ❌ | Granted to Admin + Manager, never enforced |
-| `settings:write` | ✅ | ✅ (for notifications) | ❌ | Only used for notification permission, not settings |
+| `settings:write` | ✅ | ✅ (settings collection + notifications) | ✅ (`SettingsService.saveGeneralSettings`) | Enforced in the service (`requirePermission`) and in the rules; the general-settings form is disabled for a read-only user instead of offering a Save that dies on `PERMISSION_DENIED` |
+
+### Notification fanout capability
+
+`POST /api/notifications/fanout` can write a notification into **every active
+user's** mailbox, so "may this role broadcast?" is a much bigger question than
+"may this role edit a product?". It used to answer "yes" to any `*:write`
+permission, which handed a `documents:write`-only role a company-wide
+announcement button. The capability is now a closed, enumerated set
+(`api/lib/notifications.ts`):
+
+| Capability | Which real flow it covers |
+|---|---|
+| `settings:write` | the manual broadcast from NotificationsPage |
+| `accounting:post` | fiscal-period close, posted goods receipts |
+| `procurement:approve` | requisition approve / reject |
+| `procurement:write` | MRP planned-order approval |
+| `sales:approve` | sales-order approval |
+| `inventory:write` | stocktake close, production completion |
+| `inventory:transfer` | warehouse-to-warehouse stock movements |
+| `production:approve` | production-order approval |
+| `users:delete` | user administration |
+
+A role holding none of these can still notify itself; it cannot target a
+permission group. Covered by
+`src/services/__tests__/apiNotificationsFanout.test.ts` (the enumerated set
+grants; `documents:write` / `products:write` / `users:write` are refused).
 
 These remaining two are harmless — they represent features not yet built — but create a false sense of security.
 
@@ -120,7 +146,9 @@ These remaining two are harmless — they represent features not yet built — b
 | Assessment | Status |
 |------------|--------|
 | Service layer and firestore.rules aligned? | ✅ Yes, for the 4 services that have TypeScript checks |
-| All permissions enforced in at least one layer? | ⚠️ No — `reports:read`, `settings:read` are not enforced anywhere (`sales:approve` and `reports:export` now are) |
+| All permissions enforced in at least one layer? | ⚠️ No — `reports:read` and `settings:read` are still not enforced anywhere (`sales:approve`, `reports:export` and `settings:write` now are) |
 | Self-approval guards work? | ✅ Yes — requisitions, POs, production orders, and now transfers reject self-approval (`createdBy` stored from `ctx.userId` at creation) |
 | Audit log protection? | ❌ **Broken** — rules block client writes but service writes via client SDK |
 | Document API authenticated? | ✅ **Yes** — all 5 Vercel functions (`users/create`, `users/update-role`, `documents/upload|delete|download`) verify Firebase ID tokens via `requirePermission` (`users:write`, `documents:read`, `documents:write`); `owner` bypasses via custom claims; role assignment validated against the Firestore `roles` collection (`api/lib/roles.ts`) |
+| Document API cross-permission? | ✅ **Yes** — the document endpoints also require the read permission of the record a file is attached to (`api/lib/document-access.ts`); a `documents:read` holder without `quality:read` can no longer download a `quality/` attachment, and `upload` rejects an attachment to a record that does not exist (404) |
+| Deactivated role grants nothing? | ✅ **Yes** — `isActive: false` resolves to an empty permission set in `firestore.rules` (`hasPerm`/`hasAnyPerm`/`hasAllPerms`), `api/lib/auth.ts` and the client `AuthorizationService`; a role document without the flag predates it and stays usable |

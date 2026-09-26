@@ -33,6 +33,7 @@ interface MockRoleDoc {
   name: string;
   description: string;
   isSystem: boolean;
+  isActive?: boolean;
 }
 
 const mockFirestore = vi.hoisted(() => {
@@ -423,6 +424,45 @@ describe('AuthorizationService', () => {
   });
 
   // ── Init ──────────────────────────────────────────────────
+
+  describe('deactivated roles', () => {
+    it('should refuse to resolve a deactivated role instead of granting its permissions', async () => {
+      testUser.setUser({ roleId: 'legacy-role' });
+      mockFirestore.roles.set('legacy-role', {
+        id: 'legacy-role',
+        permissions: ['inventory:read', 'inventory:write'],
+        name: 'Deactivated',
+        description: 'Offboarded role',
+        isSystem: false,
+        isActive: false,
+      });
+
+      await expect(AuthorizationService.resolveAuthContext()).rejects.toMatchObject({
+        code: 'ROLE_INACTIVE',
+      });
+    });
+
+    it('should report the reason so the caller can distinguish it from a missing role', async () => {
+      testUser.setUser({ roleId: 'legacy-role' });
+      mockFirestore.roles.set('legacy-role', {
+        id: 'legacy-role',
+        permissions: ['inventory:read'],
+        name: 'Deactivated',
+        description: 'Offboarded role',
+        isSystem: false,
+        isActive: false,
+      });
+
+      await expect(AuthorizationService.resolveAuthContext()).rejects.toThrow(/deactivated/);
+    });
+
+    it('should still resolve a role document without the isActive flag', async () => {
+      testUser.setUser({ roleId: 'test-role' });
+
+      const ctx = await AuthorizationService.resolveAuthContext();
+      expect(ctx.permissions).toContain('inventory:read');
+    });
+  });
 
   describe('init', () => {
     it('should set up token change listener on first call', async () => {

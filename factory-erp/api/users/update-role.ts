@@ -2,25 +2,14 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ServiceAccount } from 'firebase-admin/app';
 import { requirePermission, type AuthResult } from '../lib/auth.js';
 import { evaluateRoleAssignment } from '../lib/roles.js';
+import { createAuditRef, writeAuditInTransaction } from '../lib/audit.js';
+import { respond, errorMessage, readJsonBody } from '../lib/http.js';
 
-function readBody(req: IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    req.on('data', (chunk: Buffer) => chunks.push(chunk));
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf-8')));
-    req.on('error', reject);
-  });
-}
-
-function respond(res: ServerResponse, status: number, data: unknown): void {
-  res.statusCode = status;
-  res.setHeader('Content-Type', 'application/json');
-  res.end(JSON.stringify(data));
-}
+const USER_NOT_FOUND = 'USER_NOT_FOUND';
 
 // Role assignment is validated against the Firestore `roles` collection (the
-// single source of truth). 'owner' is bootstrap-only; elevated roles need
-// 'roles:write'. See api/lib/roles.ts.
+// single source of truth). 'owner' is bootstrap-only, and assigning ANY role
+// requires 'roles:write'. See api/lib/roles.ts.
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method !== 'POST') {
@@ -30,6 +19,11 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
   let auth: AuthResult;
   try {
+    // Reading the user document to be changed is part of the operation, so a
+    // role rewrite requires the read permission as well as the write one:
+    // `users:write` alone must not be enough to re-role any account in the
+    // system.
+    await requirePermission(req, 'users:read');
     auth = await requirePermission(req, 'users:write');
   } catch (err: unknown) {
     const status = err instanceof Error && err.message.startsWith('Forbidden') ? 403 : 401;
@@ -43,16 +37,17 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  let body: { uid: string; roleId: string };
-  try {
-    body = JSON.parse(await readBody(req));
-  } catch {
-    respond(res, 400, { error: 'Invalid JSON body' });
-    return;
-  }
+  const parsed = await readJsonBody(req, res);
+  if (!parsed) return;
+  const body = parsed as { uid: string; roleId: string };
 
   if (!body.uid || !body.roleId) {
     respond(res, 400, { error: 'Missing required fields' });
+    return;
+  }
+
+  if (typeof body.uid !== 'string' || typeof body.roleId !== 'string') {
+    respond(res, 400, { error: 'Invalid field types' });
     return;
   }
 
@@ -65,23 +60,69 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   try {
     const { initializeApp, getApps, cert } = await import('firebase-admin/app');
     const { getAuth } = await import('firebase-admin/auth');
-    const { getFirestore } = await import('firebase-admin/firestore');
+    const { getFirestore, FieldValue } = await import('firebase-admin/firestore');
 
     if (!getApps().length) {
       const sa = JSON.parse(serviceAccountEnv);
       initializeApp({ credential: cert(sa as ServiceAccount), projectId: sa.project_id });
     }
 
+    const db = getFirestore();
+    const userRef = db.collection('users').doc(body.uid);
+
+    // Read first: writing a claim for a user that has no document would create
+    // an account the application can never list, deactivate or revoke.
+    const current = await db.collection('users').doc(body.uid).get();
+    if (!current.exists) {
+      respond(res, 404, { error: `User ${body.uid} not found`, code: USER_NOT_FOUND });
+      return;
+    }
+
+    // Claim first, document second. The custom claim is what the API and
+    // firestore.rules enforce, so writing it first keeps the failure mode
+    // fail-closed: if the document write below fails, the API already denies
+    // the new (or no longer the old) role and the UI merely shows stale data.
+    // A retry of the same request converges.
     await getAuth().setCustomUserClaims(body.uid, { roleId: body.roleId });
 
-    const db = getFirestore();
-    await db.collection('users').doc(body.uid).update({
-      roleId: body.roleId,
-      updatedAt: new Date(),
+    await db.runTransaction(async (transaction) => {
+      // Re-read inside the transaction so the audit records the role that was
+      // actually replaced, and so a concurrent offboarding is observed.
+      const fresh = await transaction.get(userRef);
+      if (!fresh.exists) {
+        const err = new Error(`User ${body.uid} disappeared during the role update`);
+        (err as { code?: string }).code = USER_NOT_FOUND;
+        throw err;
+      }
+      const previousRoleId = ((fresh.data() ?? {}) as Record<string, unknown>).roleId ?? null;
+
+      transaction.update(userRef, {
+        roleId: body.roleId,
+        updatedAt: FieldValue.serverTimestamp(),
+        updatedBy: auth.uid,
+      });
+      writeAuditInTransaction(transaction, createAuditRef(), {
+        action: 'USER_ROLE_UPDATED',
+        resource: 'users',
+        resourceId: body.uid,
+        userId: auth.uid,
+        details: {
+          previousRoleId: previousRoleId as string | null,
+          roleId: body.roleId,
+        },
+      });
     });
 
-    respond(res, 200, { success: true });
-  } catch {
-    respond(res, 500, { error: 'Failed to update role' });
+    respond(res, 200, { success: true, roleId: body.roleId });
+  } catch (err) {
+    // A document that vanished mid-transaction is a 404, not a server fault:
+    // reporting 500 for it told the operator the system was broken when the
+    // account had simply been removed.
+    const code = (err as { code?: string } | null)?.code;
+    if (code === USER_NOT_FOUND) {
+      respond(res, 404, { error: `User ${body.uid} not found`, code: USER_NOT_FOUND, detail: errorMessage(err) });
+      return;
+    }
+    respond(res, 500, { error: 'Failed to update role', detail: errorMessage(err) });
   }
 }

@@ -1,11 +1,13 @@
 import { where } from 'firebase/firestore';
-import { BaseEntityService } from './BaseEntityService';
+import { CodedMasterDataService } from './MasterDataService';
 import { BaseService } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
 import type { Customer } from '../types/firebase/customers';
 
-export class CustomersService extends BaseEntityService<Customer> {
+export class CustomersService extends CodedMasterDataService<Customer> {
   private static instance: CustomersService;
+  protected readonly entityLabel = 'Customer';
+  protected readonly codeLabel = 'Customer';
 
   private constructor() {
     super(COLLECTIONS.CUSTOMERS);

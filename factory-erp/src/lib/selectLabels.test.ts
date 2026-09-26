@@ -24,6 +24,7 @@ import {
   invoiceAllocationOption,
   matchesOptionQuery,
   optionHaystack,
+  ensureOption,
 } from './selectLabels';
 
 describe('selectLabels: rich human-first options', () => {
@@ -152,5 +153,46 @@ describe('selectLabels: rich human-first options', () => {
     expect(matchesOptionQuery(hay, 'SKU-42')).toBe(true);
     expect(matchesOptionQuery(hay, 'steel SKU-42')).toBe(true);
     expect(matchesOptionQuery(hay, 'nope')).toBe(false);
+  });
+});
+
+describe('selectLabels: ensureOption keeps a selected reference label visible', () => {
+  // A picker read is capped and search-scoped, so the entity a form currently
+  // holds can sit outside the loaded options. Without this, SelectField renders
+  // its placeholder — which reads as "nothing selected" and silently drops the
+  // value on the next save.
+  const onPage = [
+    { value: 'p1', label: 'Steel Sheet' },
+    { value: 'p2', label: 'Aluminium Sheet' },
+  ];
+
+  test('appends the option when the selected row is off the page', () => {
+    const off = productOption({ id: 'p9', code: 'SKU-9', name: 'Copper Sheet' });
+    const merged = ensureOption(onPage, off);
+    expect(merged).toHaveLength(3);
+    expect(merged[2]?.value).toBe('p9');
+  });
+
+  test('is idempotent: an already-offered option is not duplicated', () => {
+    const already = productOption({ id: 'p1', code: 'SKU-1', name: 'Steel Sheet' });
+    expect(ensureOption(onPage, already)).toBe(onPage);
+  });
+
+  test('ignores a missing or valueless option instead of adding a junk row', () => {
+    expect(ensureOption(onPage, null)).toBe(onPage);
+    expect(ensureOption(onPage, undefined)).toBe(onPage);
+    expect(ensureOption(onPage, { value: '', label: 'none' })).toBe(onPage);
+  });
+
+  test('does not mutate the caller list', () => {
+    const before = onPage.length;
+    ensureOption(onPage, productOption({ id: 'p9', code: 'SKU-9', name: 'Copper Sheet' }));
+    expect(onPage).toHaveLength(before);
+  });
+
+  test('works with the richer option builders too', () => {
+    const merged = ensureOption([], costCenterOption({ id: 'cc1', code: 'CC-1', name: 'Production' }));
+    expect(merged).toHaveLength(1);
+    expect(merged[0]?.label).toBe('Production');
   });
 });

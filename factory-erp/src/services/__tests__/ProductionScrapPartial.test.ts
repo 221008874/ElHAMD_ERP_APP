@@ -175,7 +175,7 @@ function seedBase() {
   mockStore.data[COLLECTIONS.BOMS] = {
     'bom-1': {
       id: 'bom-1', productId: 'prod-fg', name: 'BOM', version: '1', status: 'active',
-      items: [{ productId: 'prod-rm', productCode: 'RM', productName: 'Raw', quantity: 2, unit: 'pcs', unitPrice: 5 }],
+      items: [{ productId: 'prod-rm', productCode: 'RM', productName: 'Raw', quantity: 2, unit: 'pcs', unitCost: 5 }],
       totalCost: 10, createdAt: mockTimestamp, updatedAt: mockTimestamp,
     },
   };

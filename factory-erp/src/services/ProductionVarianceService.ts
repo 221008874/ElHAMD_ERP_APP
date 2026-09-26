@@ -47,16 +47,19 @@ export class ProductionVarianceService {
    *
    * Returns null if expected costs are not set (no routing with standard costs).
    */
-  async computeProductionVariance(productionOrderId: string): Promise<ProductionVarianceResult | null> {
+  async computeProductionVariance(
+    productionOrderId: string,
+    cumulativeActuals?: { materialCost: number; laborCost: number; overheadCost: number },
+  ): Promise<ProductionVarianceResult | null> {
     const order = await this.productionOrders.getById(productionOrderId);
     if (!order) throw new Error('Production order not found');
 
     // Expected costs must be set (snapshotted from routing at creation)
     if (order.expectedProductionCost == null) return null;
 
-    const actualMaterialCost = order.totalMaterialCost ?? 0;
-    const actualLaborCost = order.totalLaborCost ?? 0;
-    const actualOverheadCost = order.totalOverheadCost ?? 0;
+    const actualMaterialCost = cumulativeActuals?.materialCost ?? order.totalMaterialCost ?? 0;
+    const actualLaborCost = cumulativeActuals?.laborCost ?? order.totalLaborCost ?? 0;
+    const actualOverheadCost = cumulativeActuals?.overheadCost ?? order.totalOverheadCost ?? 0;
     const actualTotalCost = actualMaterialCost + actualLaborCost + actualOverheadCost;
 
     const expectedMaterialCost = order.expectedMaterialCost ?? 0;

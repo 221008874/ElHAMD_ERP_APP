@@ -36,8 +36,8 @@ const quotations = vi.hoisted(() => [
     discountTotal: 0,
     tax: 0,
     total: 200,
-    status: 'draft',
-    validUntil: { toDate: () => new Date('2027-01-01') },
+    status: 'approved',
+    validUntil: { toDate: () => new Date('2099-01-01') },
   },
   {
     id: 'q2',
@@ -48,8 +48,20 @@ const quotations = vi.hoisted(() => [
     discountTotal: 0,
     tax: 0,
     total: 0,
-    status: 'draft',
+    status: 'approved',
     validUntil: { toDate: () => new Date('2020-01-01') },
+  },
+  {
+    id: 'q3',
+    quoteNumber: 'Q-003',
+    customerId: 'c1',
+    items: [{ productId: 'p1', productName: 'صنف أ', quantity: 1, unit: 'قطعة', unitPrice: 100 }],
+    subtotal: 100,
+    discountTotal: 0,
+    tax: 0,
+    total: 100,
+    status: 'draft',
+    validUntil: { toDate: () => new Date('2099-01-01') },
   },
 ]);
 
@@ -58,14 +70,16 @@ vi.mock('../hooks/useSales', () => {
   return {
     useSalesQuotations: () => ({ data: quotations, isLoading: false }),
     useSalesOrders: () => ({ data: [] }),
-    useSalesCustomers: () => ({ data: [] }),
+    useSalesCustomers: () => ({ data: [{ id: 'c1', code: 'C-1', name: 'عميل', isActive: true }] }),
     useCreateQuotation: mutation,
+    useUpdateQuotation: mutation,
+    useApproveQuotation: mutation,
     useConvertToOrder: mutation,
   };
 });
 
 vi.mock('../../../hooks/useProducts', () => ({
-  useProductList: () => ({ data: { data: [] } }),
+  useProductList: () => ({ data: { data: [{ id: 'p1', code: 'P-1', name: 'صنف أ', unit: 'قطعة', unitPrice: 100, isActive: true }] } }),
 }));
 
 vi.mock('../../inventory/hooks/useInventory', () => ({
@@ -73,7 +87,7 @@ vi.mock('../../inventory/hooks/useInventory', () => ({
 }));
 
 vi.mock('../hooks/usePriceLists', () => ({
-  usePriceLists: () => ({ data: [] }),
+  usePriceLists: () => ({ data: [{ id: 'price-1', customerId: 'c1', productId: 'p1', unitPrice: 90, isActive: true }] }),
 }));
 
 vi.mock('../../../hooks/useReferenceData', () => ({
@@ -111,12 +125,22 @@ function renderPage() {
 }
 
 describe('QuotationsPage DataTable migration', () => {
-  test('renders rows with validity badges and convert action', () => {
+  test('renders approval, expiry, and conversion safeguards', () => {
     renderPage();
     expect(screen.getByText('Q-001')).toBeInTheDocument();
     expect(screen.getByText('Q-002')).toBeInTheDocument();
+    expect(screen.getByText('Q-003')).toBeInTheDocument();
     expect(screen.getByText('منتهية الصلاحية')).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'تحويل لأمر' })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'تحويل لأمر' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'اعتماد' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'تعديل' })).toHaveLength(1);
+  });
+
+  test('shows a required per-line price override when editing a draft', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'تعديل' }));
+    expect(screen.getByText('سبب تجاوز سعر القائمة')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('مطلوب لحفظ السعر المختلف')).toBeInTheDocument();
   });
 
   test('sortable header toggles aria-sort', () => {
@@ -130,6 +154,6 @@ describe('QuotationsPage DataTable migration', () => {
 
   test('pagination reports the real total', () => {
     renderPage();
-    expect(screen.getByText(/من 2/)).toBeInTheDocument();
+    expect(screen.getByText(/من 3/)).toBeInTheDocument();
   });
 });

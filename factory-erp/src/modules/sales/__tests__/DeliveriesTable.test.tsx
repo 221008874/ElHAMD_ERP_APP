@@ -5,8 +5,10 @@ import { describe, test, beforeEach, afterEach, vi } from 'vitest';
 import '@testing-library/jest-dom';
 
 // Firebase-free: cut every service/hook chain at the module boundary.
+const hasPermission = vi.hoisted(() => vi.fn(() => true));
+
 vi.mock('../../../stores/authStore', () => ({
-  useAuthStore: () => ({ hasPermission: () => true }),
+  useAuthStore: () => ({ hasPermission }),
 }));
 
 vi.mock('firebase/firestore', () => ({}));
@@ -78,6 +80,7 @@ vi.mock('../../quality/hooks/useQuality', () => ({
 }));
 
 beforeEach(() => {
+  hasPermission.mockReturnValue(true);
   cleanup();
 });
 
@@ -98,8 +101,16 @@ describe('DeliveriesPage DataTable migration', () => {
     renderPage();
     expect(screen.getByText('DLV-001')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'SO-001' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'قائمة الالتقاط' })).toHaveAttribute('href', '/sales/deliveries/d1/pick-list');
     expect(screen.getByRole('button', { name: 'شحن' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'إتمام' })).toBeInTheDocument();
+  });
+
+  test('disables completion when an accounting permission is missing', () => {
+    hasPermission.mockImplementation((permission) => permission !== 'accounting:post');
+    renderPage();
+    expect(screen.getByRole('button', { name: 'إتمام' })).toBeDisabled();
+    expect(screen.getByText('إتمام التوصيل يتطلب صلاحيات المبيعات والمخزون والمحاسبة والترحيل.')).toBeInTheDocument();
   });
 
   test('sortable header toggles aria-sort', () => {

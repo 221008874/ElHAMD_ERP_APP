@@ -13,7 +13,7 @@ const mockAuthCtx = vi.hoisted(() => ({
   userId: 'user-1',
   userEmail: 'user@test.com',
   roleId: 'admin',
-  permissions: ['inventory:write', 'inventory:transfer', 'procurement:write', 'procurement:approve', 'production:write', 'sales:write'],
+  permissions: ['inventory:write', 'inventory:transfer', 'procurement:write', 'procurement:approve', 'production:write', 'sales:write', 'sales:approve'],
 }));
 
 vi.mock('../AuthorizationService', () => ({
@@ -197,6 +197,23 @@ function getAuditLogs(): Record<string, unknown>[] {
   return Object.values(col);
 }
 
+function seedPriceListEntry(customerId: string, productId: string, unitPrice: number): void {
+  if (!mockStore.data[COLLECTIONS.PRICE_LISTS]) mockStore.data[COLLECTIONS.PRICE_LISTS] = {};
+  const from = new Date('2000-01-01');
+  const to = new Date('2099-12-31');
+  mockStore.data[COLLECTIONS.PRICE_LISTS]!['price-1'] = {
+    customerId,
+    productId,
+    unitPrice,
+    currency: 'SAR',
+    effectiveFrom: { toDate: () => from, valueOf: () => from.getTime() },
+    effectiveTo: { toDate: () => to, valueOf: () => to.getTime() },
+    isActive: true,
+    createdAt: mockTimestamp,
+    updatedAt: mockTimestamp,
+  };
+}
+
 function seedFiscalPeriod() {
   if (!mockStore.data[COLLECTIONS.FISCAL_PERIODS]) mockStore.data[COLLECTIONS.FISCAL_PERIODS] = {};
   const s = new Date('2026-01-01');
@@ -251,6 +268,23 @@ function seedDeliveryAccounts() {
   seed('acc-rev', '4100', 'Revenue');
 }
 
+function seedDeliveryOrder() {
+  mockStore.data[COLLECTIONS.CUSTOMERS] = {
+    'cust-1': { id: 'cust-1', name: 'Test Customer', code: 'CUST-001', createdAt: mockTimestamp, updatedAt: mockTimestamp },
+  };
+  mockStore.data[COLLECTIONS.PRODUCTS] = {
+    'prod-1': { id: 'prod-1', code: 'PC-1', name: 'Widget', unit: 'pcs', costPrice: 40, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+  };
+  mockStore.data[COLLECTIONS.SALES_ORDERS] = {
+    'so-1': {
+      id: 'so-1', soNumber: 'SO-000001', customerId: 'cust-1', status: 'approved', warehouseId: 'wh-1',
+      items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', quantity: 10, unit: 'pcs', unitPrice: 100, totalPrice: 1000 }],
+      subtotal: 1000, tax: 0, total: 1000, orderedBy: 'user-2',
+      createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    },
+  };
+}
+
 describe('SalesService', () => {
   let service: any;
 
@@ -267,7 +301,7 @@ describe('SalesService', () => {
     it('should create a quotation in draft status with atomic audit', async () => {
       const qte = await service.createQuotation({
         customerId: 'cust-1',
-        validUntil: new Date('2026-07-21'),
+        validUntil: new Date('2099-07-21'),
         items: [{ productId: 'prod-1', productName: 'Widget', quantity: 5, unit: 'pcs', unitPrice: 100, totalPrice: 500 }],
         subtotal: 500,
         tax: 50,
@@ -284,17 +318,169 @@ describe('SalesService', () => {
     });
   });
 
+  describe('quotation approval and editing', () => {
+    it('rejects an already expired quotation at creation', async () => {
+      await expect(service.createQuotation({
+        customerId: 'cust-1',
+        validUntil: new Date('2000-01-01'),
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 1, unit: 'pcs', unitPrice: 100, totalPrice: 100 }],
+        subtotal: 100,
+        tax: 0,
+        total: 100,
+      })).rejects.toThrow(/today or later/i);
+    });
+
+    it('rejects approval of an expired draft and leaves it unchanged', async () => {
+      const quotation = await service.createQuotation({
+        customerId: 'cust-1',
+        validUntil: new Date('2099-07-21'),
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 1, unit: 'pcs', unitPrice: 100, totalPrice: 100 }],
+        subtotal: 100,
+        tax: 0,
+        total: 100,
+      });
+      mockStore.data[COLLECTIONS.QUOTATIONS]![quotation.id]!.validUntil = { toDate: () => new Date('2000-01-01') };
+
+      await expect(service.approveQuotation(quotation.id)).rejects.toThrow(/expired/i);
+      expect((await service.quotations.getById(quotation.id))!.status).toBe('draft');
+    });
+
+    it('approves a draft and blocks edits after approval', async () => {
+      const quotation = await service.createQuotation({
+        customerId: 'cust-1',
+        validUntil: new Date('2099-07-21'),
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 2, unit: 'pcs', unitPrice: 100, totalPrice: 200 }],
+        subtotal: 200,
+        tax: 0,
+        total: 200,
+      });
+
+      const updated = await service.updateQuotation(quotation.id, {
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 2, unit: 'pcs', unitPrice: 110, totalPrice: 220 }],
+        notes: 'Revised draft',
+      });
+      expect(updated.status).toBe('draft');
+      expect(updated.total).toBe(220);
+
+      await service.approveQuotation(quotation.id);
+      const approved = await service.quotations.getById(quotation.id);
+      expect(approved!.status).toBe('approved');
+      expect(approved!.approvedBy).toBe('user-1');
+      expect(approved!.approvedAt).toBe(mockTimestamp);
+      expect(getAuditLogs().some((audit) => audit.action === 'QUOTATION_APPROVED')).toBe(true);
+
+      await expect(service.updateQuotation(quotation.id, { notes: 'Late edit' })).rejects.toThrow(/cannot be edited/i);
+    });
+  });
+
+  describe('quotation price-list safeguards', () => {
+    it('accepts a matching active price without an override', async () => {
+      seedPriceListEntry('cust-1', 'prod-1', 100);
+      const quotation = await service.createQuotation({
+        customerId: 'cust-1',
+        validUntil: new Date('2099-07-21'),
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 1, unit: 'pcs', unitPrice: 100, totalPrice: 100 }],
+        subtotal: 100,
+        tax: 0,
+        total: 100,
+      });
+      expect(quotation.items[0]!.priceListUnitPrice).toBe(100);
+      expect(quotation.items[0]!.priceListOverrideReason).toBeUndefined();
+    });
+
+    it('rejects a mismatched active price without a per-line reason', async () => {
+      seedPriceListEntry('cust-1', 'prod-1', 100);
+      await expect(service.createQuotation({
+        customerId: 'cust-1',
+        validUntil: new Date('2099-07-21'),
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 1, unit: 'pcs', unitPrice: 90, totalPrice: 90 }],
+        subtotal: 90,
+        tax: 0,
+        total: 90,
+      })).rejects.toThrow(/override reason/i);
+      expect(Object.keys(mockStore.data[COLLECTIONS.QUOTATIONS] ?? {})).toHaveLength(0);
+      expect(getAuditLogs()).toHaveLength(0);
+    });
+
+    it('accepts and audits a mismatched active price with a per-line reason', async () => {
+      seedPriceListEntry('cust-1', 'prod-1', 100);
+      const quotation = await service.createQuotation({
+        customerId: 'cust-1',
+        validUntil: new Date('2099-07-21'),
+        items: [{
+          productId: 'prod-1', productName: 'Widget', quantity: 1, unit: 'pcs', unitPrice: 90, totalPrice: 90,
+          priceListOverrideReason: 'Approved strategic discount',
+        }],
+        subtotal: 90,
+        tax: 0,
+        total: 90,
+      });
+      expect(quotation.items[0]!.priceListOverrideReason).toBe('Approved strategic discount');
+      expect(quotation.items[0]!.priceListUnitPrice).toBe(100);
+
+      const audit = getAuditLogs().find((entry) => entry.action === 'PRICE_LIST_OVERRIDE');
+      expect(audit).toBeTruthy();
+      expect(audit!.details).toMatchObject({
+        overrides: [{ productId: 'prod-1', quotationUnitPrice: 90, priceListUnitPrice: 100, reason: 'Approved strategic discount' }],
+      });
+    });
+  });
+
   describe('convertToOrder', () => {
+    it('rejects a draft quotation before creating an order', async () => {
+      const quotation = await service.createQuotation({
+        customerId: 'cust-1',
+        validUntil: new Date('2099-07-21'),
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 1, unit: 'pcs', unitPrice: 100, totalPrice: 100 }],
+        subtotal: 100,
+        tax: 0,
+        total: 100,
+      });
+
+      await expect(service.convertToOrder(quotation.id, {
+        customerId: quotation.customerId,
+        items: quotation.items,
+        subtotal: quotation.subtotal,
+        tax: quotation.tax,
+        total: quotation.total,
+      })).rejects.toThrow(/approved before conversion/i);
+      expect(Object.keys(mockStore.data[COLLECTIONS.SALES_ORDERS] ?? {})).toHaveLength(0);
+      expect((await service.quotations.getById(quotation.id))!.status).toBe('draft');
+    });
+
+    it('rejects an approved quotation that expired before conversion', async () => {
+      const quotation = await service.createQuotation({
+        customerId: 'cust-1',
+        validUntil: new Date('2099-07-21'),
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 1, unit: 'pcs', unitPrice: 100, totalPrice: 100 }],
+        subtotal: 100,
+        tax: 0,
+        total: 100,
+      });
+      await service.approveQuotation(quotation.id);
+      mockStore.data[COLLECTIONS.QUOTATIONS]![quotation.id]!.validUntil = { toDate: () => new Date('2000-01-01') };
+
+      await expect(service.convertToOrder(quotation.id, {
+        customerId: quotation.customerId,
+        items: quotation.items,
+        subtotal: quotation.subtotal,
+        tax: quotation.tax,
+        total: quotation.total,
+      })).rejects.toThrow(/expired/i);
+      expect(Object.keys(mockStore.data[COLLECTIONS.SALES_ORDERS] ?? {})).toHaveLength(0);
+    });
+
     it('should convert a quotation using quote commercial data and link both documents', async () => {
       const qte = await service.createQuotation({
         customerId: 'cust-1',
-        validUntil: new Date('2026-07-21'),
+        validUntil: new Date('2099-07-21'),
         items: [{ productId: 'prod-1', productName: 'Widget', quantity: 5, unit: 'pcs', unitPrice: 100, totalPrice: 500 }],
         subtotal: 500,
         tax: 0,
         total: 500,
         notes: 'Quoted commercial terms',
       });
+      await service.approveQuotation(qte.id);
 
       const order = await service.convertToOrder(qte.id, {
         customerId: 'wrong-customer',
@@ -336,13 +522,13 @@ describe('SalesService', () => {
     it('should convert an approved quotation', async () => {
       const qte = await service.createQuotation({
         customerId: 'cust-1',
-        validUntil: new Date('2026-07-21'),
+        validUntil: new Date('2099-07-21'),
         items: [{ productId: 'prod-1', productName: 'Widget', quantity: 5, unit: 'pcs', unitPrice: 100, totalPrice: 500 }],
         subtotal: 500,
         tax: 0,
         total: 500,
       });
-      mockStore.data[COLLECTIONS.QUOTATIONS]![qte.id]!.status = 'approved';
+      await service.approveQuotation(qte.id);
 
       const order = await service.convertToOrder(qte.id, {
         customerId: qte.customerId,
@@ -360,12 +546,13 @@ describe('SalesService', () => {
     it('should reject converting the same quotation twice (duplicate-order guard)', async () => {
       const qte = await service.createQuotation({
         customerId: 'cust-1',
-        validUntil: new Date('2026-07-21'),
+        validUntil: new Date('2099-07-21'),
         items: [{ productId: 'prod-1', productName: 'Widget', quantity: 5, unit: 'pcs', unitPrice: 100, totalPrice: 500 }],
         subtotal: 500,
         tax: 0,
         total: 500,
       });
+      await service.approveQuotation(qte.id);
 
       await service.convertToOrder(qte.id, {
         customerId: 'cust-1',
@@ -397,7 +584,7 @@ describe('SalesService', () => {
     it('should compute multi-line totals with per-line discount/tax', async () => {
       const qte = await service.createQuotation({
         customerId: 'cust-1',
-        validUntil: new Date('2026-07-21'),
+        validUntil: new Date('2099-07-21'),
         items: [line1, line2],
         subtotal: 0,
         tax: 0,
@@ -421,7 +608,7 @@ describe('SalesService', () => {
       // zero discount/tax and convert with identical totals.
       const qte = await service.createQuotation({
         customerId: 'cust-1',
-        validUntil: new Date('2026-07-21'),
+        validUntil: new Date('2099-07-21'),
         items: [{ productId: 'prod-1', productName: 'Widget', quantity: 5, unit: 'pcs', unitPrice: 100, totalPrice: 500 }],
         subtotal: 500,
         tax: 50,
@@ -431,6 +618,7 @@ describe('SalesService', () => {
       expect(qte.discountTotal).toBe(0);
       expect(qte.tax).toBe(0);
       expect(qte.total).toBe(500);
+      await service.approveQuotation(qte.id);
 
       const order = await service.convertToOrder(qte.id, {
         customerId: 'cust-1',
@@ -449,12 +637,13 @@ describe('SalesService', () => {
     it('should map all quote lines to the sales order on convert', async () => {
       const qte = await service.createQuotation({
         customerId: 'cust-1',
-        validUntil: new Date('2026-07-21'),
+        validUntil: new Date('2099-07-21'),
         items: [line1, line2],
         subtotal: 0,
         tax: 0,
         total: 0,
       });
+      await service.approveQuotation(qte.id);
 
       const order = await service.convertToOrder(qte.id, {
         customerId: 'cust-1',
@@ -481,12 +670,13 @@ describe('SalesService', () => {
     it('should ignore stale caller-passed totals on convert', async () => {
       const qte = await service.createQuotation({
         customerId: 'cust-1',
-        validUntil: new Date('2026-07-21'),
+        validUntil: new Date('2099-07-21'),
         items: [line1, line2],
         subtotal: 0,
         tax: 0,
         total: 0,
       });
+      await service.approveQuotation(qte.id);
 
       const order = await service.convertToOrder(qte.id, {
         customerId: 'cust-1',
@@ -503,11 +693,15 @@ describe('SalesService', () => {
   });
 
   describe('createDelivery', () => {
+    beforeEach(() => {
+      seedDeliveryOrder();
+    });
+
     it('should create a delivery in pending status with atomic audit', async () => {
       const delivery = await service.createDelivery({
         salesOrderId: 'so-1',
         customerId: 'cust-1',
-        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 2, unit: 'pcs', unitPrice: 100, totalPrice: 200 }],
+        items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', quantity: 2, unit: 'pcs', unitPrice: 100, totalPrice: 200 }],
         deliveredBy: 'user-1',
         warehouseId: 'wh-1',
       });
@@ -515,10 +709,72 @@ describe('SalesService', () => {
       expect(delivery.status).toBe('pending');
       expect(delivery.deliveryNumber).toMatch(/^DEL-/);
       expect(delivery.warehouseId).toBe('wh-1');
+      expect(delivery.items[0]!.unitCost).toBe(40);
 
       const audits = getAuditLogs();
       expect(audits).toHaveLength(1);
       expect(audits[0]!.action).toBe('create');
+    });
+
+    it('rejects a delivery customer that differs from the sales order customer', async () => {
+      await expect(service.createDelivery({
+        salesOrderId: 'so-1',
+        customerId: 'cust-2',
+        items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', quantity: 2, unit: 'pcs', unitPrice: 100, totalPrice: 200 }],
+        deliveredBy: 'user-1',
+        warehouseId: 'wh-1',
+      })).rejects.toThrow(/customer must match/i);
+      expect(mockStore.data[COLLECTIONS.DELIVERIES]).toBeUndefined();
+    });
+
+    it('rejects a delivery warehouse that differs from the sales order warehouse', async () => {
+      await expect(service.createDelivery({
+        salesOrderId: 'so-1',
+        customerId: 'cust-1',
+        items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', quantity: 2, unit: 'pcs', unitPrice: 100, totalPrice: 200 }],
+        deliveredBy: 'user-1',
+        warehouseId: 'wh-2',
+      })).rejects.toThrow(/warehouse must match/i);
+      expect(mockStore.data[COLLECTIONS.DELIVERIES]).toBeUndefined();
+    });
+
+    it('uses order commercial fields instead of caller line values', async () => {
+      const order = mockStore.data[COLLECTIONS.SALES_ORDERS]!['so-1']!;
+      order.items = [{
+        productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', quantity: 10, unit: 'pcs',
+        unitPrice: 100, totalPrice: 1000, discountRate: 10, taxRate: 15,
+      }];
+      order.tax = 135;
+
+      const delivery = await service.createDelivery({
+        salesOrderId: 'so-1',
+        customerId: 'cust-1',
+        items: [{
+          productId: 'prod-1', productCode: 'BAD-CODE', productName: 'Bad Product', quantity: 2,
+          unit: 'box', unitPrice: 1, totalPrice: 2, discountRate: 90, discountAmount: 1.5,
+          taxRate: 90, taxAmount: 1.5,
+        }],
+        deliveredBy: 'user-1',
+        warehouseId: 'wh-1',
+      });
+
+      expect(delivery.items[0]).toMatchObject({
+        productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', unit: 'pcs',
+        unitPrice: 100, totalPrice: 200, discountRate: 10, discountAmount: 20,
+        taxRate: 15, taxAmount: 27, unitCost: 40,
+      });
+      expect(delivery.taxTotal).toBe(27);
+    });
+
+    it('rejects a blank linked sales order path', async () => {
+      await expect(service.createDelivery({
+        salesOrderId: '   ',
+        customerId: 'cust-1',
+        items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', quantity: 1, unit: 'pcs', unitPrice: 100, totalPrice: 100 }],
+        deliveredBy: 'user-1',
+        warehouseId: 'wh-1',
+      })).rejects.toThrow(/requires a linked sales order/i);
+      expect(mockStore.data[COLLECTIONS.DELIVERIES]).toBeUndefined();
     });
   });
 
@@ -534,6 +790,7 @@ describe('SalesService', () => {
       await service.packPickList(picks[0]!.id);
     }
     beforeEach(() => {
+      seedDeliveryOrder();
       mockStore.data[COLLECTIONS.CUSTOMERS] = {
         'cust-1': {
           id: 'cust-1', name: 'Test Customer', code: 'CUST-001',
@@ -582,16 +839,103 @@ describe('SalesService', () => {
       expect(completeAudit).toBeTruthy();
     });
 
-    it('should complete a delivery consuming the reservation', async () => {
-      const stockCol = COLLECTIONS.STOCK_LEVELS;
-      mockStore.data[stockCol] = {};
-      mockStore.data[stockCol]['sl-prod-1'] = {
-        productId: 'prod-1', warehouseId: 'wh-1', quantity: 10, reservedQuantity: 3, availableQuantity: 7,
-        productName: 'Widget', productCode: 'W-001',
+    it('consumes the selected lot with aggregate stock during delivery', async () => {
+      mockStore.data[COLLECTIONS.STOCK_LEVELS] = {
+        'sl-prod-1': {
+          productId: 'prod-1', warehouseId: 'wh-1', quantity: 10, reservedQuantity: 0, availableQuantity: 10,
+          productName: 'Widget', productCode: 'W-001',
+        },
       };
+      mockStore.data[COLLECTIONS.STOCK_LOTS] = {
+        'lot-sale': {
+          id: 'lot-sale', lotNumber: 'LOT-SALE', productId: 'prod-1', warehouseId: 'wh-1',
+          quantity: 10, reservedQuantity: 0, availableQuantity: 10,
+          status: 'active', qualityStatus: 'passed', createdAt: mockTimestamp, updatedAt: mockTimestamp,
+        },
+      };
+      const delivery = await service.createDelivery({
+        salesOrderId: 'so-1', customerId: 'cust-1',
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 3, unit: 'pcs', unitPrice: 100, totalPrice: 300 }],
+        deliveredBy: 'user-1', warehouseId: 'wh-1',
+      });
+      const pick = (await service.getPickListsByDelivery(delivery.id))[0]!;
+      await service.pickLine(pick.id, 'prod-1', 3, { lotId: 'lot-sale' });
+      await service.packPickList(pick.id);
+      await service.completeDelivery(delivery.id);
+
+      expect(mockStore.data[COLLECTIONS.STOCK_LOTS]!['lot-sale']!.quantity).toBe(7);
+      expect(mockStore.data[COLLECTIONS.STOCK_LOTS]!['lot-sale']!.availableQuantity).toBe(7);
+      expect(mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-prod-1']!.quantity).toBe(7);
+    });
+
+    it('consumes a selected serial during delivery', async () => {
+      mockStore.data[COLLECTIONS.STOCK_LEVELS] = {
+        'sl-serial': {
+          productId: 'prod-1', warehouseId: 'wh-1', quantity: 1, reservedQuantity: 0, availableQuantity: 1,
+          productName: 'Widget', productCode: 'W-001',
+        },
+      };
+      mockStore.data[COLLECTIONS.SERIAL_NUMBERS] = {
+        'serial-1': {
+          id: 'serial-1', serialNumber: 'SN-1', productId: 'prod-1', warehouseId: 'wh-1',
+          status: 'in_stock', qualityStatus: 'passed', createdAt: mockTimestamp, updatedAt: mockTimestamp,
+        },
+      };
+      const delivery = await service.createDelivery({
+        salesOrderId: 'so-1', customerId: 'cust-1',
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 1, unit: 'pcs', unitPrice: 100, totalPrice: 100, serialNumber: 'SN-1' }],
+        deliveredBy: 'user-1', warehouseId: 'wh-1',
+      });
+      const pick = (await service.getPickListsByDelivery(delivery.id))[0]!;
+      await service.pickLine(pick.id, 'prod-1', 1, { serialNumberId: 'serial-1' });
+      await service.packPickList(pick.id);
+      await service.completeDelivery(delivery.id);
+
+      expect(mockStore.data[COLLECTIONS.SERIAL_NUMBERS]!['serial-1']!.status).toBe('shipped');
+      expect(mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-serial']!.quantity).toBe(0);
+    });
+
+    it('rejects an unselected lot during a lot-controlled pick', async () => {
+      mockStore.data[COLLECTIONS.STOCK_LEVELS] = {
+        'sl-prod-1': {
+          productId: 'prod-1', warehouseId: 'wh-1', quantity: 10, reservedQuantity: 0, availableQuantity: 10,
+          productName: 'Widget', productCode: 'W-001',
+        },
+      };
+      mockStore.data[COLLECTIONS.STOCK_LOTS] = {
+        'lot-sale': {
+          id: 'lot-sale', lotNumber: 'LOT-SALE', productId: 'prod-1', warehouseId: 'wh-1',
+          quantity: 10, reservedQuantity: 0, availableQuantity: 10,
+          status: 'active', qualityStatus: 'passed', createdAt: mockTimestamp, updatedAt: mockTimestamp,
+        },
+      };
+      const delivery = await service.createDelivery({
+        salesOrderId: 'so-1', customerId: 'cust-1',
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 3, unit: 'pcs', unitPrice: 100, totalPrice: 300 }],
+        deliveredBy: 'user-1', warehouseId: 'wh-1',
+      });
+      const pick = (await service.getPickListsByDelivery(delivery.id))[0]!;
+      await expect(service.pickLine(pick.id, 'prod-1', 3)).rejects.toThrow(/lot must be selected/i);
+      expect(mockStore.data[COLLECTIONS.PICK_LISTS]![pick.id]!.lines[0]!.pickedQty).toBe(0);
+    });
+
+    it('should complete a delivery consuming the order reservation', async () => {
+      const stockCol = COLLECTIONS.STOCK_LEVELS;
+      mockStore.data[stockCol] = {
+        'sl-prod-1': {
+          productId: 'prod-1', warehouseId: 'wh-1', quantity: 10, reservedQuantity: 0, availableQuantity: 10,
+          productName: 'Widget', productCode: 'W-001',
+        },
+      };
+      const order = await service.salesOrders.create({
+        customerId: 'cust-1', status: 'pending', warehouseId: 'wh-1',
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 3, unit: 'pcs', unitPrice: 100, totalPrice: 300 }],
+        subtotal: 300, tax: 0, total: 300,
+      });
+      await service.confirmSalesOrder(order.id);
 
       const delivery = await service.createDelivery({
-        salesOrderId: 'so-1',
+        salesOrderId: order.id,
         customerId: 'cust-1',
         items: [{ productId: 'prod-1', productName: 'Widget', quantity: 3, unit: 'pcs', unitPrice: 100, totalPrice: 300 }],
         deliveredBy: 'user-1',
@@ -605,6 +949,48 @@ describe('SalesService', () => {
       expect(stockData.quantity).toBe(7);
       expect(stockData.reservedQuantity).toBe(0);
       expect(stockData.availableQuantity).toBe(7);
+      const reservation = Object.values(mockStore.data[COLLECTIONS.INVENTORY_RESERVATIONS] ?? {})[0]!;
+      expect(reservation).toMatchObject({ salesOrderId: order.id, status: 'consumed', reservedQuantity: 0, consumedQuantity: 3 });
+    });
+
+    it('does not let a legacy delivery consume another order reservation', async () => {
+      const stockCol = COLLECTIONS.STOCK_LEVELS;
+      mockStore.data[stockCol] = {
+        'sl-prod-1': {
+          productId: 'prod-1', warehouseId: 'wh-1', quantity: 10, reservedQuantity: 0, availableQuantity: 10,
+          productName: 'Widget', productCode: 'W-001',
+        },
+      };
+      mockStore.data[COLLECTIONS.SALES_ORDERS] = {
+        'legacy-so': {
+          id: 'legacy-so', soNumber: 'SO-LEGACY', customerId: 'cust-1', status: 'approved', warehouseId: 'wh-1',
+          items: [{ productId: 'prod-1', productCode: 'W-001', productName: 'Widget', quantity: 8, unit: 'pcs', unitPrice: 100, totalPrice: 800 }],
+          subtotal: 800, tax: 0, total: 800, orderedBy: 'user-2',
+          createdAt: mockTimestamp, updatedAt: mockTimestamp,
+        },
+      };
+      const ownedOrder = await service.salesOrders.create({
+        customerId: 'cust-1', status: 'pending', warehouseId: 'wh-1',
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 3, unit: 'pcs', unitPrice: 100, totalPrice: 300 }],
+        subtotal: 300, tax: 0, total: 300,
+      });
+      await service.confirmSalesOrder(ownedOrder.id);
+      const delivery = await service.createDelivery({
+        salesOrderId: 'legacy-so', customerId: 'cust-1',
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 8, unit: 'pcs', unitPrice: 100, totalPrice: 800 }],
+        deliveredBy: 'user-1', warehouseId: 'wh-1',
+      });
+      await packDelivery(delivery.id);
+
+      await expect(service.completeDelivery(delivery.id)).rejects.toThrow(/no reservation ownership record/i);
+
+      expect(mockStore.data[stockCol]!['sl-prod-1']).toMatchObject({
+        quantity: 10, reservedQuantity: 3, availableQuantity: 7,
+      });
+      expect((await service.deliveries.getById(delivery.id))!.status).toBe('pending');
+      const ownedReservation = Object.values(mockStore.data[COLLECTIONS.INVENTORY_RESERVATIONS] ?? {})
+        .find((entry) => entry.salesOrderId === ownedOrder.id)!;
+      expect(ownedReservation).toMatchObject({ status: 'active', reservedQuantity: 3, consumedQuantity: 0 });
     });
 
     it('should post a SALES_DELIVERY journal entry inline on successful completion', async () => {
@@ -709,6 +1095,68 @@ describe('SalesService', () => {
       expect(audits.some((a) => a.action === 'CONFIRMED')).toBeTruthy();
     });
 
+    it('keeps reservation ownership independent for two orders of the same product', async () => {
+      mockStore.data[COLLECTIONS.STOCK_LEVELS] = {
+        'sl-prod-1': {
+          productId: 'prod-1', warehouseId: 'wh-1', quantity: 10, reservedQuantity: 0, availableQuantity: 10,
+          productName: 'Widget', productCode: 'W-001',
+        },
+      };
+      const first = await service.salesOrders.create({
+        customerId: 'cust-1', status: 'pending', warehouseId: 'wh-1',
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 3, unit: 'pcs', unitPrice: 100, totalPrice: 300 }],
+        subtotal: 300, tax: 0, total: 300,
+      });
+      const second = await service.salesOrders.create({
+        customerId: 'cust-1', status: 'pending', warehouseId: 'wh-1',
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 4, unit: 'pcs', unitPrice: 100, totalPrice: 400 }],
+        subtotal: 400, tax: 0, total: 400,
+      });
+
+      await service.confirmSalesOrder(first.id);
+      await service.confirmSalesOrder(second.id);
+
+      const reservations = Object.values(mockStore.data[COLLECTIONS.INVENTORY_RESERVATIONS] ?? {});
+      expect(reservations).toHaveLength(2);
+      expect(reservations).toEqual(expect.arrayContaining([
+        expect.objectContaining({ salesOrderId: first.id, reservedQuantity: 3, status: 'active' }),
+        expect.objectContaining({ salesOrderId: second.id, reservedQuantity: 4, status: 'active' }),
+      ]));
+      expect(new Set(reservations.map((entry) => entry.id)).size).toBe(2);
+      expect(mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-prod-1']).toMatchObject({
+        quantity: 10,
+        reservedQuantity: 7,
+        availableQuantity: 3,
+      });
+    });
+
+    it('aggregates duplicate product lines before reserving stock', async () => {
+      const stockCol = COLLECTIONS.STOCK_LEVELS;
+      mockStore.data[stockCol] = {};
+      mockStore.data[stockCol]['sl-prod-1'] = {
+        productId: 'prod-1', warehouseId: 'wh-1', quantity: 10, availableQuantity: 10,
+        productName: 'Widget', productCode: 'W-001',
+      };
+
+      const order = await service.salesOrders.create({
+        customerId: 'cust-1',
+        status: 'pending',
+        warehouseId: 'wh-1',
+        items: [
+          { productId: 'prod-1', productName: 'Widget', quantity: 2, unit: 'pcs', unitPrice: 100, totalPrice: 200 },
+          { productId: 'prod-1', productName: 'Widget', quantity: 3, unit: 'pcs', unitPrice: 100, totalPrice: 300 },
+        ],
+        subtotal: 500,
+        tax: 0,
+        total: 500,
+      });
+
+      await service.confirmSalesOrder(order.id);
+
+      const stockData = mockStore.data[stockCol]['sl-prod-1'];
+      expect(stockData.reservedQuantity).toBe(5);
+      expect(stockData.availableQuantity).toBe(5);
+    });
     it('should reject confirmation when available stock is insufficient', async () => {
       const stockCol = COLLECTIONS.STOCK_LEVELS;
       mockStore.data[stockCol] = {};
@@ -748,35 +1196,43 @@ describe('SalesService', () => {
   });
 
   describe('cancelSalesOrder', () => {
-    it('should cancel an approved order and release reserved stock', async () => {
+    it('should cancel an approved order and release only its reservation', async () => {
       const stockCol = COLLECTIONS.STOCK_LEVELS;
-      mockStore.data[stockCol] = {};
-      mockStore.data[stockCol]['sl-prod-1'] = {
-        productId: 'prod-1', warehouseId: 'wh-1', quantity: 10, reservedQuantity: 3, availableQuantity: 7,
-        productName: 'Widget', productCode: 'W-001',
+      mockStore.data[stockCol] = {
+        'sl-prod-1': {
+          productId: 'prod-1', warehouseId: 'wh-1', quantity: 10, reservedQuantity: 0, availableQuantity: 10,
+          productName: 'Widget', productCode: 'W-001',
+        },
       };
 
-      const order = await service.salesOrders.create({
-        customerId: 'cust-1',
-        status: 'approved',
-        warehouseId: 'wh-1',
+      const first = await service.salesOrders.create({
+        customerId: 'cust-1', status: 'pending', warehouseId: 'wh-1',
         items: [{ productId: 'prod-1', productName: 'Widget', quantity: 3, unit: 'pcs', unitPrice: 100, totalPrice: 300 }],
-        subtotal: 300,
-        tax: 0,
-        total: 300,
+        subtotal: 300, tax: 0, total: 300,
+      });
+      const second = await service.salesOrders.create({
+        customerId: 'cust-1', status: 'pending', warehouseId: 'wh-1',
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 2, unit: 'pcs', unitPrice: 100, totalPrice: 200 }],
+        subtotal: 200, tax: 0, total: 200,
       });
 
-      await service.cancelSalesOrder(order.id);
+      await service.confirmSalesOrder(first.id);
+      await service.confirmSalesOrder(second.id);
+      expect(mockStore.data[stockCol]['sl-prod-1'].reservedQuantity).toBe(5);
 
-      const updated = await service.salesOrders.getById(order.id);
-      expect(updated!.status).toBe('cancelled');
+      await service.cancelSalesOrder(first.id);
 
-      const stockData = mockStore.data[stockCol]['sl-prod-1'];
-      expect(stockData.reservedQuantity).toBe(0);
-      expect(stockData.availableQuantity).toBe(10);
+      expect((await service.salesOrders.getById(first.id))!.status).toBe('cancelled');
+      expect((await service.salesOrders.getById(second.id))!.status).toBe('approved');
+      expect(mockStore.data[stockCol]['sl-prod-1'].reservedQuantity).toBe(2);
+      expect(mockStore.data[stockCol]['sl-prod-1'].availableQuantity).toBe(8);
 
-      const audits = getAuditLogs();
-      expect(audits.some((a) => a.action === 'CANCELLED')).toBeTruthy();
+      const reservations = Object.values(mockStore.data[COLLECTIONS.INVENTORY_RESERVATIONS] ?? {});
+      const firstReservation = reservations.find((entry) => entry.salesOrderId === first.id)!;
+      const secondReservation = reservations.find((entry) => entry.salesOrderId === second.id)!;
+      expect(firstReservation).toMatchObject({ status: 'released', reservedQuantity: 0, releasedQuantity: 3 });
+      expect(secondReservation).toMatchObject({ status: 'active', reservedQuantity: 2, releasedQuantity: 0 });
+      expect(getAuditLogs().some((a) => a.action === 'CANCELLED')).toBe(true);
     });
 
     it('should cancel a pending order without stock changes', async () => {

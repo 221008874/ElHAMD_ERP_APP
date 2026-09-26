@@ -91,6 +91,7 @@ vi.mock('firebase/firestore', () => {
 
 vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
+const { AuthorizationService } = await import('../AuthorizationService');
 const { accountingEventHandler } = await import('../AccountingEventHandler');
 const { SalesService } = await import('../SalesService');
 const { InvoiceService } = await import('../InvoiceService');
@@ -230,6 +231,52 @@ describe('VAT GL postings', () => {
     expect(d).toBe(1550); // 1150 AR + 400 COGS
   });
 
+  it('discounted delivery uses net revenue and AR while preserving VAT and COGS', async () => {
+    const resolved = await accountingEventHandler.resolveEntry({
+      eventType: 'SALES_DELIVERY',
+      sourceDocumentId: 'del-discounted',
+      sourceModule: 'sales',
+      description: 'test',
+      entryDate: new Date('2026-06-15'),
+      data: {
+        deliveryNumber: 'DLV-D', soNumber: 'SO-D', customerName: 'C', taxTotal: 135,
+        items: [{
+          productName: 'Widget', totalPrice: 1000, discountAmount: 100, taxAmount: 135, totalCost: 400,
+        }],
+      },
+    });
+    const lines = resolved!.lines;
+    expect(lines.find((l) => l.accountId === 'acc-ar')!.debit).toBe(1035);
+    expect(lines.find((l) => l.accountId === 'acc-rev')!.credit).toBe(900);
+    expect(lines.find((l) => l.accountId === 'acc-vat-out')!.credit).toBe(135);
+    expect(lines.find((l) => l.accountId === 'acc-cogs')!.debit).toBe(400);
+    expect(lines.find((l) => l.accountId === 'acc-inv')!.credit).toBe(400);
+    balanced(lines);
+  });
+
+  it('sales return reverses discounted net revenue and AR while preserving VAT and COGS', async () => {
+    const resolved = await accountingEventHandler.resolveEntry({
+      eventType: 'SALES_RETURN',
+      sourceDocumentId: 'ret-discounted',
+      sourceModule: 'sales',
+      description: 'test',
+      entryDate: new Date('2026-06-15'),
+      data: {
+        returnNumber: 'SRT-D', customerName: 'C', taxTotal: 135,
+        items: [{
+          productName: 'Widget', grossAmount: 1000, discountAmount: 100, netAmount: 900, taxAmount: 135, totalCost: 400,
+        }],
+      },
+    });
+    const lines = resolved!.lines;
+    expect(lines.find((l) => l.accountId === 'acc-rev')!.debit).toBe(900);
+    expect(lines.find((l) => l.accountId === 'acc-vat-out')!.debit).toBe(135);
+    expect(lines.find((l) => l.accountId === 'acc-ar')!.credit).toBe(1035);
+    expect(lines.find((l) => l.accountId === 'acc-inv')!.debit).toBe(400);
+    expect(lines.find((l) => l.accountId === 'acc-cogs')!.credit).toBe(400);
+    balanced(lines);
+  });
+
   it('sales return reverses revenue, VAT, AR, COGS and inventory (balanced)', async () => {
     const resolved = await accountingEventHandler.resolveEntry({
       eventType: 'SALES_RETURN',
@@ -367,11 +414,63 @@ describe('VAT GL postings', () => {
       items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', quantity: 10, unit: 'pcs', unitPrice: 100, totalPrice: 1000 }],
       deliveredBy: 'u', warehouseId: 'wh-1',
     });
+    const picks = await sales.getPickListsByDelivery(del.id);
+    await sales.pickLine(picks[0]!.id, 'prod-1', 10);
+    await sales.packPickList(picks[0]!.id);
+    await sales.completeDelivery(del.id);
     await expect(customerInvoiceService.createInvoice({
       customerId: 'cust-1', invoiceDate: new Date('2026-06-15'), dueDate: new Date('2026-07-15'),
       deliveryId: del.id,
       lines: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', unit: 'pcs', quantity: 10, unitPrice: 100, totalPrice: 1000, taxAmount: 100 }],
     }, 'u', 'u@e')).rejects.toThrow(/does not match delivery VAT/);
+  });
+
+  it('rejects a customer invoice when the delivery belongs to another customer', async () => {
+    const sales = new SalesService();
+    mockStore.data[COLLECTIONS.SALES_ORDERS] = {
+      'so-1': {
+        id: 'so-1', soNumber: 'SO-1', customerId: 'cust-1', status: 'approved',
+        items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', quantity: 10, unit: 'pcs', unitPrice: 100, totalPrice: 1000 }],
+        subtotal: 1000, tax: 0, total: 1000, orderedBy: 'u', warehouseId: 'wh-1',
+        createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      },
+    };
+    mockStore.data[COLLECTIONS.CUSTOMERS]!['cust-2'] = {
+      id: 'cust-2', name: 'Other Customer', code: 'CUST-2', createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    };
+    mockStore.data[COLLECTIONS.STOCK_LEVELS] = {
+      'sl-1': {
+        id: 'sl-1', productId: 'prod-1', warehouseId: 'wh-1', productName: 'Widget', productCode: 'PC-1',
+        quantity: 10, reservedQuantity: 0, availableQuantity: 10, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      },
+    };
+    const delivery = await sales.createDelivery({
+      salesOrderId: 'so-1', customerId: 'cust-1',
+      items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', quantity: 10, unit: 'pcs', unitPrice: 100, totalPrice: 1000 }],
+      deliveredBy: 'u', warehouseId: 'wh-1',
+    });
+    const picks = await sales.getPickListsByDelivery(delivery.id);
+    await sales.pickLine(picks[0]!.id, 'prod-1', 10);
+    await sales.packPickList(picks[0]!.id);
+    await sales.completeDelivery(delivery.id);
+
+    await expect(customerInvoiceService.createInvoice({
+      customerId: 'cust-2', invoiceDate: new Date('2026-06-15'), dueDate: new Date('2026-07-15'),
+      deliveryId: delivery.id,
+      lines: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', unit: 'pcs', quantity: 10, unitPrice: 100, totalPrice: 1000 }],
+    }, 'u', 'u@e')).rejects.toThrow(/Delivery customer does not match invoice customer/);
+  });
+
+  it('requires accounting post permission before posting a customer invoice', async () => {
+    const invoice = await customerInvoiceService.createInvoice({
+      customerId: 'cust-1', invoiceDate: new Date('2026-06-15'), dueDate: new Date('2026-07-15'),
+      lines: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', unit: 'pcs', quantity: 1, unitPrice: 100, totalPrice: 100 }],
+    }, 'u', 'u@e');
+
+    vi.mocked(AuthorizationService.requireAllPermissions).mockRejectedValueOnce(new Error('Missing accounting:post'));
+
+    await expect(customerInvoiceService.postInvoice(invoice.id, 'u', 'u@e')).rejects.toThrow('Missing accounting:post');
+    expect((await customerInvoiceService.getById(invoice.id))!.status).toBe('draft');
   });
 
   it('posts a taxed supplier invoice end-to-end with VAT input separated', async () => {

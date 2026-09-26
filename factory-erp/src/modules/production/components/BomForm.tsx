@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { TextField, SelectField, TextAreaField } from '../../../components/forms';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import type { SelectOption } from '../../../lib/selectLabels';
+import { ensureOption, productOption } from '../../../lib/selectLabels';
+import { useSelectedReferences } from '../../../hooks/useReferenceOptions';
+import { productsService } from '../../../services/ProductsService';
 import { unitOptions } from '../../../components/forms/unitOptions';
 import { registerNumber } from '../../../lib/formNumber';
 import { bomFormSchema, type BomFormData } from '../../../schemas/bomSchema';
@@ -40,21 +43,41 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
   const [removeIndex, setRemoveIndex] = useState<number | null>(null);
   const items = watch('items');
   const chosenProductId = watch('productId');
+
+  // The product picker read is capped, so the held parent product or any held
+  // line product can sit off the loaded page; resolve those by id or the field
+  // renders its placeholder and the value is lost on the next save.
+  const mergedProducts = useSelectedReferences({
+    rows: products,
+    ids: [chosenProductId, ...(items ?? []).map((item) => item?.productId)],
+    service: productsService,
+    collection: 'products',
+  });
+  const productSelectOptions = useMemo(
+    () => mergedProducts.reduce<SelectOption[]>((acc, p) => ensureOption(acc, productOption(p)), productOptions),
+    [mergedProducts, productOptions],
+  );
   const removeLabel =
     removeIndex != null
       ? items?.[removeIndex]?.productName || items?.[removeIndex]?.productCode || `البند ${removeIndex + 1}`
       : '';
   const activeVersion = chosenProductId ? activeBomVersionByProduct?.get(chosenProductId) : undefined;
 
-  const lineTotal = (index: number) => {
-    const it = items?.[index];
-    return (Number(it?.quantity) || 0) * (Number(it?.unitCost) || 0);
-  };
   const wasteAdjustedQty = (index: number) => {
     const it = items?.[index];
     const qty = Number(it?.quantity) || 0;
     const waste = Number(it?.wastePercentage) || 0;
     return qty * (1 + waste / 100);
+  };
+  // Waste-inclusive, matching the total the service derives and stores
+  // (quantity × unitCost × (1 + waste%)). The displayed total used to exclude
+  // waste, so it never matched the stored figure for any BOM with a waste
+  // percentage and the list, cost sheet and revision dialog all disagreed.
+  const lineTotal = (index: number) => {
+    const it = items?.[index];
+    const cost = (Number(it?.quantity) || 0) * (Number(it?.unitCost) || 0);
+    const waste = Number(it?.wastePercentage) || 0;
+    return cost * (1 + waste / 100);
   };
   const bomTotal = (items ?? []).reduce((s, _, i) => s + lineTotal(i), 0);
 
@@ -67,7 +90,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
   };
 
   const handleProductSelect = (index: number, productId: string) => {
-    const product = products.find((p) => p.id === productId);
+    const product = mergedProducts.find((p) => p.id === productId);
     if (product) {
       setValue(`items.${index}.productId`, product.id);
       setValue(`items.${index}.productCode`, product.code);
@@ -81,7 +104,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
     <form onSubmit={handleSubmit(onSave)} className="space-y-4">
       <SelectField
         label="المنتج"
-        options={productOptions}
+        options={productSelectOptions}
         placeholder="اختر المنتج"
         error={errors.productId?.message}
         {...register('productId')}
@@ -144,7 +167,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
             <div className="flex-1">
               <SelectField
                 label="منتج البند"
-                options={productOptions}
+                options={productSelectOptions}
                 placeholder="اختر المنتج"
                 error={errors.items?.[index]?.productId?.message}
                 value={items?.[index]?.productId ?? ''}
@@ -202,7 +225,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
         </div>
         ))}
         <div className="flex items-center justify-between rounded-md bg-muted/30 px-3 py-2 text-sm">
-          <span className="text-muted-foreground">إجمالي القائمة التقديري (مجموع الكمية × تكلفة الوحدة)</span>
+          <span className="text-muted-foreground">إجمالي القائمة (يشمل نسبة الهدر)</span>
           <span className="font-mono font-medium">{bomTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
         </div>
         <p className="text-xs text-muted-foreground">تحقق من توافر مخزون المكونات قبل الحفظ — لا يفحص النموذج الأرصدة تلقائيًا.</p>

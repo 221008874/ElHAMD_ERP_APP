@@ -1,9 +1,10 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useReactTable, getCoreRowModel, getSortedRowModel, type ColumnDef, type SortingState } from '@tanstack/react-table';
-import { useRoutingList, useCreateRouting, useAvailableWorkCenters } from '../hooks/useProduction';
+import { useRoutingList, useCreateRouting, useActivateRouting, useAvailableWorkCenters } from '../hooks/useProduction';
 import { useProductList } from '../../../hooks/useProducts';
 import { useReferenceData } from '../../../hooks/useReferenceData';
+import { useToast } from '../../../components/feedback/toast/Toast';
 import { DataTable } from '../../../components/data-table/DataTable';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
@@ -15,7 +16,29 @@ import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { useAuthStore } from '../../../stores/authStore';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { productOption, workCenterOption, warehouseOption } from '../../../lib/selectLabels';
-import type { ProductionRouting, RoutingStep } from '../../../types/firebase';
+import type { ProductionRouting, ProductionRoutingListParams, RoutingStep } from '../../../types/firebase';
+
+const statusOptions = [
+  { value: '', label: 'جميع الحالات' },
+  { value: 'draft', label: 'مسودة' },
+  { value: 'active', label: 'نشط' },
+  { value: 'archived', label: 'مؤرشف' },
+];
+
+const emptyForm = () => ({
+  productId: '', name: '', version: '1.0', notes: '', plantId: '', effectiveFrom: '', effectiveTo: '',
+  standardMaterialCostPerUnit: '', standardLaborCostPerUnit: '', standardOverheadCostPerUnit: '', estimatedCostPerUnit: '',
+});
+
+function parseCostField(label: string, raw: string): number | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const value = Number(trimmed);
+  if (!Number.isFinite(value) || value < 0) {
+    throw new Error(`${label} يجب أن تكون رقماً غير سالب`);
+  }
+  return value;
+}
 
 export default function RoutingsPage() {
   const [searchParams] = useSearchParams();
@@ -25,10 +48,14 @@ export default function RoutingsPage() {
   const [page, setPage] = useState(0);
   const [sorting, setSorting] = useState<SortingState>([]);
   const [, setPageCursors] = useState<Record<number, unknown>>({});
+  const [status, setStatus] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [stepsFormOpen, setStepsFormOpen] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [form, setForm] = useState({ productId: '', name: '', version: '1.0', notes: '', plantId: '', effectiveFrom: '', effectiveTo: '' });
+  const [form, setForm] = useState({
+    productId: '', name: '', version: '1.0', notes: '', plantId: '', effectiveFrom: '', effectiveTo: '',
+    standardMaterialCostPerUnit: '', standardLaborCostPerUnit: '', standardOverheadCostPerUnit: '', estimatedCostPerUnit: '',
+  });
   const [steps, setSteps] = useState<Array<{ name: string; workCenterId: string; setupTimeMinutes: string; runTimeMinutes: string }>>([]);
   const [formError, setFormError] = useState('');
 
@@ -36,16 +63,19 @@ export default function RoutingsPage() {
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('production:write');
   const fmtCurrency = useFormatCurrency();
+  const { toast } = useToast();
   const { warehousesMap } = useReferenceData();
 
   const { data: listData, isLoading, error, refetch } = useRoutingList({
     search: search || undefined,
+    status: (status || undefined) as ProductionRoutingListParams['status'],
     limit: pageSize,
   });
 
   const { data: productsData } = useProductList({ pageSize: 500 });
   const { data: workCentersData } = useAvailableWorkCenters();
   const createMutation = useCreateRouting();
+  const activateMutation = useActivateRouting();
 
   useEffect(() => {
     if (listData?.lastCursor && !isLoading) {
@@ -60,6 +90,22 @@ export default function RoutingsPage() {
     setExpandedId(null);
   }, []);
 
+  const handleStatusChange = useCallback((value: string) => {
+    setStatus(value);
+    setPage(0);
+    setPageCursors({});
+    setExpandedId(null);
+  }, []);
+
+  const handleActivate = useCallback(async (routing: ProductionRouting) => {
+    try {
+      await activateMutation.mutateAsync(routing.id);
+      toast({ type: 'success', title: 'تم', description: `تم تفعيل المسار «${routing.name}».` });
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل تفعيل المسار.' });
+    }
+  }, [activateMutation, toast]);
+
   const productOptions = useMemo(() => (productsData?.data ?? []).map((p) => productOption(p)), [productsData]);
 
   const workCenterOptions = useMemo(() => (workCentersData ?? []).map((wc) => workCenterOption(wc)), [workCentersData]);
@@ -71,6 +117,7 @@ export default function RoutingsPage() {
     }
     setFormError('');
     setSteps([{ name: '', workCenterId: '', setupTimeMinutes: '', runTimeMinutes: '' }]);
+    setFormOpen(false);
     setStepsFormOpen(true);
   };
 
@@ -93,6 +140,19 @@ export default function RoutingsPage() {
       setFormError('يجب أن يكون لكل خطوة اسم ومركز عمل');
       return;
     }
+    let standardMaterialCostPerUnit: number | undefined;
+    let standardLaborCostPerUnit: number | undefined;
+    let standardOverheadCostPerUnit: number | undefined;
+    let estimatedCostPerUnit: number | undefined;
+    try {
+      standardMaterialCostPerUnit = parseCostField('تكلفة المواد القياسية', form.standardMaterialCostPerUnit);
+      standardLaborCostPerUnit = parseCostField('تكلفة الأجور القياسية', form.standardLaborCostPerUnit);
+      standardOverheadCostPerUnit = parseCostField('تكلفة النفقات العامة القياسية', form.standardOverheadCostPerUnit);
+      estimatedCostPerUnit = parseCostField('التكلفة التقديرية للوحدة', form.estimatedCostPerUnit);
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : 'قيمة تكلفة غير صالحة');
+      return;
+    }
     try {
       const routingSteps: RoutingStep[] = steps.map((s, i) => ({
         stepNumber: i + 1,
@@ -112,6 +172,10 @@ export default function RoutingsPage() {
         name: form.name,
         version: form.version,
         steps: routingSteps,
+        standardMaterialCostPerUnit,
+        standardLaborCostPerUnit,
+        standardOverheadCostPerUnit,
+        estimatedCostPerUnit,
         notes: form.notes || undefined,
         plantId: form.plantId || undefined,
         effectiveFrom: form.effectiveFrom ? new Date(form.effectiveFrom) : undefined,
@@ -119,11 +183,11 @@ export default function RoutingsPage() {
       });
       setFormOpen(false);
       setStepsFormOpen(false);
-      setForm({ productId: '', name: '', version: '1.0', notes: '', plantId: '', effectiveFrom: '', effectiveTo: '' });
+      setForm(emptyForm());
       setSteps([]);
       setFormError('');
-    } catch {
-      setFormError('فشل في إنشاء المسار');
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : 'فشل في إنشاء المسار');
     }
   };
 
@@ -206,8 +270,39 @@ export default function RoutingsPage() {
       id: 'estCost', header: 'التكلفة التقديرية/وحدة',
       cell: ({ row }) => row.original.estimatedCostPerUnit > 0 ? fmtCurrency(row.original.estimatedCostPerUnit) : '—',
     },
+    {
+      id: 'standardCosts', header: 'التكاليف القياسية/وحدة',
+      cell: ({ row }) => {
+        const r = row.original;
+        const parts: string[] = [];
+        if (r.standardMaterialCostPerUnit != null) parts.push(`مواد ${fmtCurrency(r.standardMaterialCostPerUnit)}`);
+        if (r.standardLaborCostPerUnit != null) parts.push(`أجور ${fmtCurrency(r.standardLaborCostPerUnit)}`);
+        if (r.standardOverheadCostPerUnit != null) parts.push(`نفقات ${fmtCurrency(r.standardOverheadCostPerUnit)}`);
+        return parts.length > 0 ? parts.join(' · ') : '—';
+      },
+    },
     { accessorKey: 'status', header: 'الحالة', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
-  ], [prodMap, warehousesMap, fmtCurrency, expandedId]);
+    {
+      id: 'actions', header: 'إجراءات',
+      cell: ({ row }) => {
+        const r = row.original;
+        return (
+          <div className="flex gap-2">
+            {r.status === 'draft' && canWrite && (
+              <button
+                type="button"
+                onClick={() => handleActivate(r)}
+                disabled={activateMutation.isPending}
+                className="text-xs text-green-700 hover:underline disabled:opacity-50 dark:text-green-400"
+              >
+                تفعيل
+              </button>
+            )}
+          </div>
+        );
+      },
+    },
+  ], [prodMap, warehousesMap, fmtCurrency, expandedId, canWrite, activateMutation.isPending, handleActivate]);
 
   const table = useReactTable({
     data: listData?.data ?? [],
@@ -232,7 +327,18 @@ export default function RoutingsPage() {
         </button>
       ) : undefined}
     >
-      <TableToolbar searchValue={search} onSearchChange={handleSearch} searchPlaceholder="بحث في المسارات..." />
+      <TableToolbar searchValue={search} onSearchChange={handleSearch} searchPlaceholder="بحث في المسارات...">
+        <select
+          value={status}
+          onChange={(e) => handleStatusChange(e.target.value)}
+          aria-label="تصفية حسب الحالة"
+          className="rounded-md border bg-background px-3 py-1.5 text-sm"
+        >
+          {statusOptions.map((o) => (
+            <option key={o.value} value={o.value}>{o.label}</option>
+          ))}
+        </select>
+      </TableToolbar>
       <DataTable table={table} isLoading={isLoading} error={error instanceof Error ? error : null} onRefresh={refetch} />
       {expandedRouting && (
         <div className="rounded-xl border bg-card shadow-sm" aria-label={`خطوات المسار ${expandedRouting.name}`}>
@@ -290,6 +396,14 @@ export default function RoutingsPage() {
         <div className="grid grid-cols-2 gap-4">
           <TextField label="ساري من" type="date" value={form.effectiveFrom} onChange={(e) => setForm({ ...form, effectiveFrom: e.target.value })} />
           <TextField label="ساري حتى" type="date" value={form.effectiveTo} onChange={(e) => setForm({ ...form, effectiveTo: e.target.value })} />
+        </div>
+        <div className="grid grid-cols-2 gap-4">
+          <TextField label="تكلفة المواد القياسية للوحدة" type="number" step="any" value={form.standardMaterialCostPerUnit} onChange={(e) => setForm({ ...form, standardMaterialCostPerUnit: e.target.value })} placeholder="0.00" />
+          <TextField label="تكلفة الأجور القياسية للوحدة" type="number" step="any" value={form.standardLaborCostPerUnit} onChange={(e) => setForm({ ...form, standardLaborCostPerUnit: e.target.value })} placeholder="0.00" />
+        </div>
+        <div className="grid grid-cols-2 gap-4">
+          <TextField label="تكلفة النفقات العامة القياسية للوحدة" type="number" step="any" value={form.standardOverheadCostPerUnit} onChange={(e) => setForm({ ...form, standardOverheadCostPerUnit: e.target.value })} placeholder="0.00" />
+          <TextField label="التكلفة التقديرية للوحدة (اختياري)" type="number" step="any" value={form.estimatedCostPerUnit} onChange={(e) => setForm({ ...form, estimatedCostPerUnit: e.target.value })} placeholder="تُحسب من التكاليف القياسية" />
         </div>
         <TextField label="ملاحظات" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="ملاحظات اختيارية" />
         {formError && <p className="text-sm text-destructive">{formError}</p>}
@@ -354,7 +468,7 @@ export default function RoutingsPage() {
   );
 
   function resetForm() {
-    setForm({ productId: '', name: '', version: '1.0', notes: '', plantId: '', effectiveFrom: '', effectiveTo: '' });
+    setForm(emptyForm());
     setFormError('');
   }
 }

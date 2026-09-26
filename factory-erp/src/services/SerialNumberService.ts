@@ -1,6 +1,8 @@
-import { where, type QueryConstraint } from 'firebase/firestore';
+import { doc, where, type QueryConstraint } from 'firebase/firestore';
 import { BaseService, type PaginatedResult } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
+import { InventoryTransactionService } from './InventoryTransactionService';
+import { runBusinessTransaction } from './TransactionContext';
 import type {
   SerialNumber,
   SerialNumberCreate,
@@ -16,12 +18,33 @@ export class SerialNumberService extends BaseService<SerialNumber> {
   }
 
   async createSerialNumber(data: SerialNumberCreate): Promise<SerialNumber> {
-    const serialData = {
-      ...data,
-      status: data.status || 'in_stock',
-      qualityStatus: data.qualityStatus || 'pending',
-    };
-    return this.create(serialData as Partial<SerialNumber> & Record<string, unknown>);
+    const existing = await this.getSerialNumber(data.serialNumber);
+    if (existing) throw new Error(`Serial number ${data.serialNumber} already exists`);
+    const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(
+      data.productId,
+      data.warehouseId,
+    );
+    const id = await runBusinessTransaction({
+      operation: async (ctx) => {
+        await InventoryTransactionService.ensureAndUpdateStock(
+          ctx,
+          stockLevelId,
+          data.productId,
+          data.warehouseId,
+          1,
+        );
+        const ref = doc(ctx.collectionRef(COLLECTIONS.SERIAL_NUMBERS));
+        ctx.set(ref, {
+          ...data,
+          status: 'in_stock',
+          qualityStatus: data.qualityStatus ?? 'pending',
+        });
+        return ref.id;
+      },
+    });
+    const serial = await this.getById(id);
+    if (!serial) throw new Error('Serial number not found');
+    return serial;
   }
 
   async updateSerialNumber(id: string, data: SerialNumberUpdate): Promise<void> {
@@ -103,23 +126,80 @@ export class SerialNumberService extends BaseService<SerialNumber> {
   }
 
   async moveSerialNumber(movement: SerialNumberMovement): Promise<void> {
-    const serial = await this.getById(movement.serialNumberId);
-    if (!serial) throw new Error('Serial number not found');
-    const updateData: Partial<SerialNumber> = {
-      warehouseId: movement.toWarehouseId || serial.warehouseId,
-      locationZone: movement.toLocation || serial.locationZone,
-      lastLocationChange: new Date(),
-    };
-    if (movement.movementType === 'shipping') {
-      updateData.status = 'shipped';
-      updateData.currentShipmentId = movement.shipmentId;
-    } else if (movement.movementType === 'return') {
-      updateData.status = 'returned';
-      updateData.currentShipmentId = undefined;
-    } else if (movement.movementType === 'scrap') {
-      updateData.status = 'scrapped';
-    }
-    await this.update(movement.serialNumberId, updateData as Partial<SerialNumber> & Record<string, unknown>);
+    const initial = await this.getById(movement.serialNumberId);
+    if (!initial) throw new Error('Serial number not found');
+    const sourceWarehouseId = movement.fromWarehouseId ?? initial.warehouseId;
+    const destinationWarehouseId = movement.toWarehouseId ?? sourceWarehouseId;
+    const [sourceStock, destinationStock] = await Promise.all([
+      InventoryTransactionService.resolveStockLevelId(initial.productId, sourceWarehouseId),
+      InventoryTransactionService.resolveStockLevelId(initial.productId, destinationWarehouseId),
+    ]);
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const serialRef = ctx.docRef(COLLECTIONS.SERIAL_NUMBERS, movement.serialNumberId);
+        const serialSnap = await ctx.get(serialRef);
+        const serial = serialSnap.data() as SerialNumber | undefined;
+        if (!serial) throw new Error('Serial number not found');
+        const sourceRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, sourceStock.id);
+        const destinationRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, destinationStock.id);
+        const sourceSnap = await ctx.get(sourceRef);
+        const destinationSnap = sourceStock.id === destinationStock.id ? sourceSnap : await ctx.get(destinationRef);
+        const source = sourceSnap.data() as { quantity?: number; reservedQuantity?: number; availableQuantity?: number; quarantinedQuantity?: number; blockedQuantity?: number } | undefined;
+        const destination = destinationSnap?.data() as typeof source;
+        if (movement.movementType === 'shipping' || movement.movementType === 'scrap' || movement.movementType === 'transfer') {
+          if (serial.status !== 'in_stock') throw new Error('Serial number is not available');
+          if (movement.movementType !== 'scrap' && serial.qualityStatus !== 'passed') throw new Error('Serial number is not quality released');
+          if (!source || InventoryTransactionService.num(source.quantity) < 1) {
+            throw new Error('Aggregate stock is not available for serial movement');
+          }
+        }
+        if (movement.movementType === 'shipping' || movement.movementType === 'scrap' || (movement.movementType === 'transfer' && sourceStock.id !== destinationStock.id)) {
+          const quantity = InventoryTransactionService.num(source?.quantity) - 1;
+          const reserved = InventoryTransactionService.num(source?.reservedQuantity);
+          const held = InventoryTransactionService.num(source?.quarantinedQuantity) + InventoryTransactionService.num(source?.blockedQuantity);
+          ctx.update(sourceRef, { quantity, availableQuantity: quantity - reserved - held });
+        }
+        if ((movement.movementType === 'receiving' || movement.movementType === 'return' || (movement.movementType === 'transfer' && sourceStock.id !== destinationStock.id)) && sourceStock.id !== destinationStock.id) {
+          const quantity = InventoryTransactionService.num(destination?.quantity) + 1;
+          const reserved = InventoryTransactionService.num(destination?.reservedQuantity);
+          const held = InventoryTransactionService.num(destination?.quarantinedQuantity) + InventoryTransactionService.num(destination?.blockedQuantity);
+          if (destination) ctx.update(destinationRef, { quantity, availableQuantity: quantity - reserved - held });
+          else {
+            ctx.set(destinationRef, {
+              productId: serial.productId,
+              warehouseId: destinationWarehouseId,
+              productName: serial.productName ?? '',
+              productCode: serial.productCode ?? '',
+              quantity: 1,
+              reservedQuantity: 0,
+              availableQuantity: 1,
+              quarantinedQuantity: 0,
+              blockedQuantity: 0,
+              minimumStockLevel: 0,
+            });
+          }
+        }
+        const updateData: Partial<SerialNumber> = {
+          warehouseId: destinationWarehouseId,
+          locationZone: movement.toLocation ?? serial.locationZone,
+          lastLocationChange: new Date(),
+        };
+        if (movement.movementType === 'shipping') {
+          updateData.status = 'shipped';
+          updateData.currentShipmentId = movement.shipmentId;
+        } else if (movement.movementType === 'return') {
+          updateData.status = 'returned';
+        } else if (movement.movementType === 'scrap') {
+          updateData.status = 'scrapped';
+        } else {
+          updateData.status = 'in_stock';
+        }
+        ctx.update(serialRef, {
+          ...updateData,
+          ...(movement.movementType === 'return' ? { currentShipmentId: null } : {}),
+        } as Partial<SerialNumber> & Record<string, unknown>);
+      },
+    });
   }
 
   async assignToOrder(

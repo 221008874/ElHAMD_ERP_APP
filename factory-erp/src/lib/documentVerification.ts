@@ -1,4 +1,4 @@
-import { AuditService } from '../services/AuditService';
+import { getAuthHeaders } from './apiAuth';
 import { settingsService } from '../services/SettingsService';
 import { useAuthStore } from '../stores/authStore';
 import type { GeneralSettings } from '../types/firebase/general_settings';
@@ -192,33 +192,87 @@ export function verificationFooterLines(v: DocumentVerification): string[] {
 
 // ── Audit logging ────────────────────────────────────────────────────────────
 
-/**
- * Record an export in the audit trail (action `export`). Management verifies a
- * circulated document by matching its printed export id + SHA-256 against this
- * entry. Fire-and-forget: an audit outage must never block a user export.
- */
-export function logExport(v: DocumentVerification, input: {
+export type ExportFormat = 'csv' | 'pdf' | 'print';
+
+export interface ExportAuditInput {
   reportName: string;
   reportCode?: string;
-  exportFormat: 'csv' | 'pdf' | 'print';
+  exportFormat: ExportFormat;
   rowCount: number;
-}): void {
-  AuditService.log({
-    action: 'export',
-    resource: input.reportCode ?? input.reportName,
-    resourceId: v.exportId,
-    userId: v.user?.id ?? 'system',
-    userEmail: v.user?.email ?? 'system',
-    details: {
-      reportName: input.reportName,
-      exportFormat: input.exportFormat,
-      rowCount: input.rowCount,
-      sha256: v.sha256,
-      generatedAt: v.generatedAt,
-      companyName: v.company?.name ?? null,
-      companyTaxId: v.company?.taxId ?? null,
-    },
-  }).catch(() => {
-    /* audit is best-effort by design */
-  });
+  /** Report exports are permission-checked server-side; other exports only need a session. */
+  requireReportExportPermission?: boolean;
+}
+
+export class ExportAuditError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ExportAuditError';
+    this.status = status;
+  }
+}
+
+const EXPORT_AUDIT_ENDPOINT = '/api/exports/record';
+const REPORT_EXPORT_ENDPOINT = '/api/reports/export';
+
+async function postExportAudit(
+  endpoint: string,
+  v: DocumentVerification,
+  input: ExportAuditInput,
+): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(await getAuthHeaders()) },
+      body: JSON.stringify({
+        reportName: input.reportName,
+        reportCode: input.reportCode ?? null,
+        exportFormat: input.exportFormat,
+        rowCount: input.rowCount,
+        sha256: v.sha256,
+        generatedAt: v.generatedAt,
+        companyName: v.company?.name ?? null,
+        companyTaxId: v.company?.taxId ?? null,
+      }),
+    });
+  } catch (err) {
+    throw new ExportAuditError(
+      err instanceof Error ? err.message : 'Network error while recording the export audit',
+      0,
+    );
+  }
+
+  if (response.ok) return;
+
+  const body = (await response.json().catch(() => null)) as
+    | { error?: string; detail?: string }
+    | null;
+  const reason = body?.error ?? `Export audit refused (${response.status})`;
+  throw new ExportAuditError(
+    body?.detail ? `${reason}: ${body.detail}` : reason,
+    response.status,
+  );
+}
+
+/**
+ * Record an export in the audit trail, durably, and throw when it could not be
+ * recorded.
+ *
+ * The entry is written by the server with the verified uid, because the audit
+ * rule only accepts `userId == request.auth.uid` — a client-side write with a
+ * missing uid is dropped, and a printed document that claims audit
+ * verifiability while no audit row exists is a false claim. Callers must
+ * therefore treat a rejection as "the export is not verifiable": suppress the
+ * verification block and tell the operator.
+ */
+export async function recordExportAudit(
+  v: DocumentVerification,
+  input: ExportAuditInput,
+): Promise<void> {
+  const endpoint = input.requireReportExportPermission
+    ? REPORT_EXPORT_ENDPOINT
+    : EXPORT_AUDIT_ENDPOINT;
+  await postExportAudit(endpoint, v, input);
 }

@@ -95,6 +95,7 @@ export const ar = {
     assetsDashboard: 'ملخص الأصول',
     assetsList: 'سجل الأصول',
     workOrders: 'أوامر الصيانة',
+    maintenancePlans: 'خطط الصيانة الوقائية',
     spareParts: 'قطع الغيار',
     depreciationSchedule: 'الإهلاك',
     accountingDashboard: 'ملخص المحاسبة',

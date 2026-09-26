@@ -1,12 +1,14 @@
 import { where } from 'firebase/firestore';
-import { BaseEntityService } from './BaseEntityService';
+import { CodedMasterDataService } from './MasterDataService';
 import { BaseService } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
 import type { Warehouse } from '../types/firebase/warehouses';
 import type { StockLevel } from '../types/firebase/stock_levels';
 
-export class WarehousesService extends BaseEntityService<Warehouse> {
+export class WarehousesService extends CodedMasterDataService<Warehouse> {
   private static instance: WarehousesService;
+  protected readonly entityLabel = 'Warehouse';
+  protected readonly codeLabel = 'Warehouse';
   private stockLevels = new BaseService<StockLevel>(COLLECTIONS.STOCK_LEVELS);
 
   private constructor() {

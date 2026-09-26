@@ -105,7 +105,20 @@ export class OverheadAllocationService {
 
     for (const stage of activeStages) {
       const wc = wcMap.get(stage.workCenterId);
-      if (!wc || wc.overheadRate <= 0) continue;
+      if (!wc) continue;
+      // A missing/non-numeric rate used to flow into (minutes/60) * undefined =
+      // NaN, which was written straight onto order.totalOverheadCost. Fail loud
+      // instead: an unconfigured rate is a configuration error, not a zero cost.
+      const rate = wc.overheadRate;
+      if (rate == null || typeof rate !== 'number' || !Number.isFinite(rate)) {
+        throw new Error(
+          `Work center ${wc.name} (${wc.code ?? wc.id}) has no usable overhead rate (resolved: ${String(rate)}) — overhead cannot be allocated. Set the rate or 0 to declare "no overhead".`,
+        );
+      }
+      if (rate < 0) {
+        throw new Error(`Work center ${wc.name} (${wc.code ?? wc.id}) has a negative overhead rate — overhead cannot be allocated.`);
+      }
+      if (rate === 0) continue;
 
       const routingStep = routingStepMap.get(stage.stepNumber);
 
@@ -129,9 +142,14 @@ export class OverheadAllocationService {
       }
 
       const totalTimeMinutes = setupMinutes + runMinutes;
-      if (totalTimeMinutes <= 0) continue;
+      if (!Number.isFinite(totalTimeMinutes) || totalTimeMinutes <= 0) continue;
 
-      const totalCost = Math.round((totalTimeMinutes / 60) * wc.overheadRate * 100) / 100;
+      const totalCost = Math.round((totalTimeMinutes / 60) * rate * 100) / 100;
+      if (!Number.isFinite(totalCost)) {
+        throw new Error(
+          `Stage "${stage.name}" produced a non-finite overhead cost — completion aborted rather than booking NaN to the ledger`,
+        );
+      }
 
       items.push({
         stageId: stage.id,
@@ -139,7 +157,7 @@ export class OverheadAllocationService {
         stepNumber: stage.stepNumber,
         workCenterId: wc.id,
         workCenterName: wc.name,
-        overheadRate: wc.overheadRate,
+        overheadRate: rate,
         setupTimeMinutes: setupMinutes,
         runTimeMinutes: runMinutes,
         totalTimeMinutes,
@@ -148,6 +166,11 @@ export class OverheadAllocationService {
     }
 
     const totalOverheadCost = Math.round(items.reduce((sum, i) => sum + i.totalCost, 0) * 100) / 100;
+    if (!Number.isFinite(totalOverheadCost)) {
+      throw new Error(
+        `Overhead for order ${order.orderNumber} is not a finite number — completion aborted rather than booking NaN to the ledger`,
+      );
+    }
 
     return {
       productionOrderId,

@@ -23,8 +23,19 @@ vi.mock('../AuditService', () => ({
 }));
 
 vi.mock('firebase/firestore', () => {
-  const matches = (docVal: Record<string, unknown>, cs: Array<{ field: string; op: string; value: unknown }>) =>
-    cs.every((c) => (c.op === '==' ? docVal[c.field] === c.value : true));
+  const matches = (docVal: Record<string, unknown>, cs: Array<{ field: string; op: string; value: unknown }>) => {
+    const readField = (value: unknown, field: string): unknown => field.split('.').reduce<unknown>((current, key) => {
+      if (Array.isArray(current)) return current.map((item) => (item as Record<string, unknown>)?.[key]);
+      return (current as Record<string, unknown> | null | undefined)?.[key];
+    }, value);
+    return cs.every((c) => {
+      if (!c || typeof c.field !== 'string') return true;
+      const value = readField(docVal, c.field);
+      if (c.op === '==') return value === c.value;
+      if (c.op === 'array-contains') return Array.isArray(value) && value.includes(c.value);
+      return true;
+    });
+  };
   return {
     collection: (_db: unknown, name: string) => ({ id: name, col: name, collectionName: name }),
     doc: vi.fn((first: unknown, second?: string, third?: string) => {
@@ -64,20 +75,47 @@ vi.mock('firebase/firestore', () => {
     }),
     addDoc: vi.fn(async () => ({ id: 'new', col: 'x' })),
     deleteDoc: vi.fn(async () => {}),
-    runTransaction: vi.fn(async (_db: unknown, cb: (txn: never) => Promise<unknown>) => cb({} as never)),
+    runTransaction: vi.fn(async (_db: unknown, cb: (txn: Record<string, unknown>) => Promise<unknown>) => {
+      const ops: (() => void)[] = [];
+      const transaction = {
+        get: vi.fn(async (ref: { col: string; id: string }) => {
+          const d = mockStore.data[ref.col]?.[ref.id];
+          if (!d) return { id: ref.id, exists: () => false, data: () => undefined };
+          return { id: ref.id, exists: () => true, data: () => ({ ...d }) };
+        }),
+        set: vi.fn((ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          ops.push(() => {
+            if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {};
+            mockStore.data[ref.col]![ref.id] = { ...data };
+          });
+        }),
+        update: vi.fn((ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          ops.push(() => {
+            if (mockStore.data[ref.col]?.[ref.id]) {
+              mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data };
+            }
+          });
+        }),
+      };
+      const result = await cb(transaction);
+      ops.forEach((op) => op());
+      return result;
+    }),
     writeBatch: vi.fn(() => ({ set: vi.fn(), update: vi.fn(), delete: vi.fn(), commit: vi.fn(async () => {}) })),
   };
 });
 
 vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
-const { accountingService } = await import('../AccountingService');
+const { accountingService, accountingSettingsService } = await import('../AccountingService');
+const { AuthorizationService } = await import('../AuthorizationService');
+const { Permissions } = await import('../../constants/permissions');
 
 function seed() {
   mockStore.data[COLLECTIONS.ACCOUNTS] = {
-    'acc-cash': { id: 'acc-cash', code: '1110', name: 'النقدية', deletedAt: null },
-    'acc-ap': { id: 'acc-ap', code: '2110', name: 'الموردين', deletedAt: null },
-    'acc-free': { id: 'acc-free', code: '9999', name: 'حر', deletedAt: null },
+    'acc-cash': { id: 'acc-cash', code: '1110', name: 'النقدية', accountType: 'asset', isGroup: false, isActive: true, allowPosting: true, deletedAt: null },
+    'acc-ap': { id: 'acc-ap', code: '2110', name: 'الموردين', accountType: 'liability', isGroup: false, isActive: true, allowPosting: true, deletedAt: null },
+    'acc-free': { id: 'acc-free', code: '9999', name: 'حر', accountType: 'asset', isGroup: false, isActive: true, allowPosting: true, deletedAt: null },
   };
   mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS] = {
     default: {
@@ -95,7 +133,26 @@ function seed() {
   mockStore.data[COLLECTIONS.ACCOUNT_BALANCES] = {};
 }
 
+function seedAccount(
+  id: string,
+  accountType: 'asset' | 'liability' | 'equity' | 'revenue' | 'expense',
+  overrides: Record<string, unknown> = {},
+) {
+  mockStore.data[COLLECTIONS.ACCOUNTS]![id] = {
+    id,
+    code: id,
+    name: id,
+    accountType,
+    isGroup: false,
+    isActive: true,
+    allowPosting: true,
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
 beforeEach(() => {
+  vi.clearAllMocks();
   mockStore.data = {};
   seed();
 });
@@ -134,8 +191,115 @@ describe('deleteAccount hard-block (WI-3)', () => {
     );
   });
 
+  it('refuses an account referenced by a journal line from another source', async () => {
+    mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] = {
+      'je-1': {
+        id: 'je-1',
+        sourceDocumentId: 'source-other',
+        status: 'posted',
+        lines: [{ id: 'line-1', accountId: 'acc-free', debit: 100, credit: 0 }],
+      },
+    };
+
+    await expect(accountingService.deleteAccount('acc-free', 'u1', 'u@test.com')).rejects.toThrow(
+      /مرتبط بقيود محاسبية/,
+    );
+    expect(mockStore.data[COLLECTIONS.ACCOUNTS]!['acc-free']!.deletedAt).toBeNull();
+  });
+
   it('deletes an unwired account', async () => {
     await accountingService.deleteAccount('acc-free', 'u1', 'u@test.com');
     expect(mockStore.data[COLLECTIONS.ACCOUNTS]!['acc-free']!.deletedAt).not.toBeNull();
+  });
+});
+
+describe('AccountingSettingsService.saveSettings', () => {
+  it('requires accounting write and commits settings with an atomic audit entry', async () => {
+    seedAccount('acc-retained', 'equity');
+
+    const result = await accountingSettingsService.saveSettings({
+      currency: 'USD',
+      defaultRetainedEarningsAccountId: 'acc-retained',
+    });
+
+    expect(AuthorizationService.requirePermission).toHaveBeenCalledWith(Permissions.ACCOUNTING_WRITE);
+    expect(result).toMatchObject({
+      currency: 'USD',
+      defaultRetainedEarningsAccountId: 'acc-retained',
+      updatedBy: 'u1',
+    });
+    expect(Object.values(mockStore.data[COLLECTIONS.AUDIT_LOGS] ?? {})).toContainEqual(
+      expect.objectContaining({
+        action: 'ACCOUNTING_SETTINGS_UPDATED',
+        resource: COLLECTIONS.ACCOUNTING_SETTINGS,
+        resourceId: 'default',
+        userId: 'u1',
+      }),
+    );
+  });
+
+  it('does not write settings or audit when validation fails', async () => {
+    const before = { ...mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]!.default };
+
+    await expect(accountingSettingsService.saveSettings({
+      defaultRetainedEarningsAccountId: 'missing-account',
+    })).rejects.toThrow(/الحساب غير موجود/);
+
+    expect(mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]!.default).toEqual(before);
+    expect(Object.keys(mockStore.data[COLLECTIONS.AUDIT_LOGS] ?? {})).toHaveLength(0);
+  });
+
+  it.each([
+    ['inactive', { isActive: false }],
+    ['archived', { deletedAt: new Date('2026-06-01') }],
+    ['group', { isGroup: true, allowPosting: false }],
+    ['non-posting', { allowPosting: false }],
+  ])('rejects a %s configured account', async (_name, overrides) => {
+    seedAccount('acc-retained', 'equity', overrides);
+
+    await expect(accountingSettingsService.saveSettings({
+      defaultRetainedEarningsAccountId: 'acc-retained',
+    })).rejects.toThrow();
+    expect(mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]!.default).not.toHaveProperty('defaultRetainedEarningsAccountId');
+  });
+
+  it.each([
+    ['defaultCashAccountId', 'liability'],
+    ['defaultReceivablesAccountId', 'liability'],
+    ['defaultPayablesAccountId', 'asset'],
+    ['defaultVatReceivableAccountId', 'liability'],
+    ['defaultVatPayableAccountId', 'asset'],
+    ['defaultInventoryAccountId', 'expense'],
+    ['defaultRetainedEarningsAccountId', 'revenue'],
+    ['defaultRevenueAccountId', 'expense'],
+    ['defaultCostOfGoodsSoldAccountId', 'asset'],
+    ['defaultLaborClearingAccountId', 'asset'],
+    ['defaultAccumulatedDepreciationAccountId', 'expense'],
+  ])('rejects an incompatible accountType for %s', async (field, accountType) => {
+    seedAccount('acc-invalid', accountType as 'asset' | 'liability' | 'equity' | 'revenue' | 'expense');
+
+    await expect(accountingSettingsService.saveSettings({
+      [field]: 'acc-invalid',
+    } as Parameters<typeof accountingSettingsService.saveSettings>[0])).rejects.toThrow(/نوع الحساب غير متوافق/);
+  });
+
+  it('allows revenue or expense for gain and loss settings', async () => {
+    seedAccount('acc-gain', 'revenue');
+
+    const result = await accountingSettingsService.saveSettings({
+      defaultDisposalGainLossAccountId: 'acc-gain',
+      defaultExchangeGainLossAccountId: 'acc-gain',
+    });
+
+    expect(result.defaultDisposalGainLossAccountId).toBe('acc-gain');
+    expect(result.defaultExchangeGainLossAccountId).toBe('acc-gain');
+  });
+
+  it('does not write when accounting write permission is denied', async () => {
+    vi.mocked(AuthorizationService.requirePermission).mockRejectedValueOnce(new Error('denied'));
+    const before = { ...mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]!.default };
+
+    await expect(accountingSettingsService.saveSettings({ currency: 'EUR' })).rejects.toThrow('denied');
+    expect(mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS]!.default).toEqual(before);
   });
 });

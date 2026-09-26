@@ -233,6 +233,12 @@ describe('pick/packing workflow', () => {
         createdAt: mockTimestamp, updatedAt: mockTimestamp,
       },
     };
+    mockStore.data[COLLECTIONS.SERIAL_NUMBERS] = {
+      'serial-1': {
+        id: 'serial-1', serialNumber: 'SN-1', productId: 'prod-1', warehouseId: 'wh-1',
+        status: 'in_stock', qualityStatus: 'passed', createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      },
+    };
     const del = await service.createDelivery({
       salesOrderId: 'so-1', customerId: 'cust-1', items: [delLine(10)], deliveredBy: 'u', warehouseId: 'wh-1',
     });
@@ -241,6 +247,137 @@ describe('pick/packing workflow', () => {
     expect(detail.lines[0]!.onHand).toBe(10);
     expect(detail.lines[0]!.bins).toMatchObject([{ binId: 'bin-a', quantity: 6 }]);
     expect(detail.lines[0]!.fefoLots.map((l) => l.lotNumber)).toEqual(['L-E', 'L-L']);
+    expect(detail.lines[0]!.selectedLots).toEqual([]);
+    expect(detail.lines[0]!.serials).toMatchObject([{ serialNumberId: 'serial-1', serialNumber: 'SN-1', available: true }]);
+  });
+
+  it('accumulates split lot allocations and consumes every selected lot', async () => {
+    mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-1'] = {
+      ...(mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-1'] as object),
+      quantity: 5,
+      availableQuantity: 5,
+    };
+    mockStore.data[COLLECTIONS.STOCK_LOTS] = {
+      'lot-a': {
+        id: 'lot-a', lotNumber: 'L-A', productId: 'prod-1', warehouseId: 'wh-1',
+        quantity: 2, reservedQuantity: 0, availableQuantity: 2, status: 'active', qualityStatus: 'passed',
+      },
+      'lot-b': {
+        id: 'lot-b', lotNumber: 'L-B', productId: 'prod-1', warehouseId: 'wh-1',
+        quantity: 3, reservedQuantity: 0, availableQuantity: 3, status: 'active', qualityStatus: 'passed',
+      },
+    };
+    const delivery = await service.createDelivery({
+      salesOrderId: 'so-1', customerId: 'cust-1', items: [delLine(5)], deliveredBy: 'u', warehouseId: 'wh-1',
+    });
+    const [pick] = await service.getPickListsByDelivery(delivery.id);
+    await service.pickLine(pick!.id, 'prod-1', 2, { lotId: 'lot-a' });
+    await service.pickLine(pick!.id, 'prod-1', 3, { lotId: 'lot-b' });
+
+    const detail = await service.getPickListDetail(pick!.id);
+    expect(detail.lines[0]!.line.pickedQty).toBe(5);
+    expect(detail.lines[0]!.line.lotId).toBe('lot-b');
+    expect(detail.lines[0]!.line.lotAllocations).toEqual([
+      { lotId: 'lot-a', quantity: 2 },
+      { lotId: 'lot-b', quantity: 3 },
+    ]);
+    expect(detail.lines[0]!.selectedLots).toEqual([
+      { lotId: 'lot-a', lotNumber: 'L-A', quantity: 2 },
+      { lotId: 'lot-b', lotNumber: 'L-B', quantity: 3 },
+    ]);
+
+    await service.packPickList(pick!.id);
+    await service.completeDelivery(delivery.id);
+
+    expect(mockStore.data[COLLECTIONS.STOCK_LOTS]!['lot-a']!.quantity).toBe(0);
+    expect(mockStore.data[COLLECTIONS.STOCK_LOTS]!['lot-b']!.quantity).toBe(0);
+    expect(mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-1']!.quantity).toBe(0);
+  });
+
+  it('validates each lot allocation against that lot cumulative quantity', async () => {
+    mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-1'] = {
+      ...(mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-1'] as object),
+      quantity: 3,
+      availableQuantity: 3,
+    };
+    mockStore.data[COLLECTIONS.STOCK_LOTS] = {
+      'lot-a': {
+        id: 'lot-a', lotNumber: 'L-A', productId: 'prod-1', warehouseId: 'wh-1',
+        quantity: 2, reservedQuantity: 0, availableQuantity: 2, status: 'active', qualityStatus: 'passed',
+      },
+    };
+    const delivery = await service.createDelivery({
+      salesOrderId: 'so-1', customerId: 'cust-1', items: [delLine(3)], deliveredBy: 'u', warehouseId: 'wh-1',
+    });
+    const [pick] = await service.getPickListsByDelivery(delivery.id);
+    await service.pickLine(pick!.id, 'prod-1', 2, { lotId: 'lot-a' });
+    await expect(service.pickLine(pick!.id, 'prod-1', 1, { lotId: 'lot-a' })).rejects.toThrow(/available quantity/i);
+
+    const line = (await service.pickLists.getById(pick!.id))!.lines[0]!;
+    expect(line.pickedQty).toBe(2);
+    expect(line.lotAllocations).toEqual([{ lotId: 'lot-a', quantity: 2 }]);
+  });
+
+  it('accumulates two distinct serials for a multi-unit delivery', async () => {
+    mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-1'] = {
+      ...(mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-1'] as object),
+      quantity: 2,
+      availableQuantity: 2,
+    };
+    mockStore.data[COLLECTIONS.SERIAL_NUMBERS] = {
+      'serial-1': {
+        id: 'serial-1', serialNumber: 'SN-1', productId: 'prod-1', warehouseId: 'wh-1',
+        status: 'in_stock', qualityStatus: 'passed',
+      },
+      'serial-2': {
+        id: 'serial-2', serialNumber: 'SN-2', productId: 'prod-1', warehouseId: 'wh-1',
+        status: 'in_stock', qualityStatus: 'passed',
+      },
+    };
+    const delivery = await service.createDelivery({
+      salesOrderId: 'so-1', customerId: 'cust-1', items: [delLine(2)], deliveredBy: 'u', warehouseId: 'wh-1',
+    });
+    const [pick] = await service.getPickListsByDelivery(delivery.id);
+    await service.pickLine(pick!.id, 'prod-1', 1, { serialNumberId: 'serial-1' });
+    await expect(service.pickLine(pick!.id, 'prod-1', 1, { serialNumberId: 'serial-1' })).rejects.toThrow(/already been selected/i);
+    await service.pickLine(pick!.id, 'prod-1', 1, { serialNumberId: 'serial-2' });
+
+    const line = (await service.pickLists.getById(pick!.id))!.lines[0]!;
+    expect(line.pickedQty).toBe(2);
+    expect(line.serialNumberIds).toEqual(['serial-1', 'serial-2']);
+
+    await service.packPickList(pick!.id);
+    await service.completeDelivery(delivery.id);
+
+    expect(mockStore.data[COLLECTIONS.SERIAL_NUMBERS]!['serial-1']!.status).toBe('shipped');
+    expect(mockStore.data[COLLECTIONS.SERIAL_NUMBERS]!['serial-2']!.status).toBe('shipped');
+    expect(mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-1']!.quantity).toBe(0);
+  });
+
+  it('consumes a legacy lotId and pickedQty without lotAllocations', async () => {
+    mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-1'] = {
+      ...(mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-1'] as object),
+      quantity: 2,
+      availableQuantity: 2,
+    };
+    mockStore.data[COLLECTIONS.STOCK_LOTS] = {
+      'lot-legacy': {
+        id: 'lot-legacy', lotNumber: 'L-LEGACY', productId: 'prod-1', warehouseId: 'wh-1',
+        quantity: 2, reservedQuantity: 0, availableQuantity: 2, status: 'active', qualityStatus: 'passed',
+      },
+    };
+    const delivery = await service.createDelivery({
+      salesOrderId: 'so-1', customerId: 'cust-1', items: [delLine(2)], deliveredBy: 'u', warehouseId: 'wh-1',
+    });
+    const [pick] = await service.getPickListsByDelivery(delivery.id);
+    const line = mockStore.data[COLLECTIONS.PICK_LISTS]![pick!.id]!.lines[0]!;
+    line.lotId = 'lot-legacy';
+    line.pickedQty = 2;
+    await service.packPickList(pick!.id);
+    await service.completeDelivery(delivery.id);
+
+    expect(mockStore.data[COLLECTIONS.STOCK_LOTS]!['lot-legacy']!.quantity).toBe(0);
+    expect(mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-1']!.quantity).toBe(0);
   });
 
   it('legacy deliveries without pick lists still complete (no stranding)', async () => {

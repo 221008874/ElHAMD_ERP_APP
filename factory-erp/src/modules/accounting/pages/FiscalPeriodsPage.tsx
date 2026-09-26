@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { useFiscalPeriods, useCreateFiscalPeriod, useCloseFiscalPeriod, useLockFiscalPeriod } from '../hooks/useFiscalPeriods';
@@ -12,7 +12,7 @@ import type { FiscalPeriodStatus } from '../../../types/firebase/fiscal_periods'
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
-import { currentFiscalYearRange, fiscalYearLabel } from '../../../lib/fiscalYear';
+import { currentFiscalYearRange, fiscalYearLabel, periodRangeForGranularity, type FiscalGranularity } from '../../../lib/fiscalYear';
 
 const STATUS_LABELS: Record<FiscalPeriodStatus | 'all', string> = {
   all: 'جميع الحالات',
@@ -64,6 +64,15 @@ export default function FiscalPeriodsPage() {
   // Fiscal year comes from Accounting Settings (`fiscalYearStartMonth`) — the
   // single source of truth; General Settings no longer has its own field.
   const fiscalRange = currentFiscalYearRange(settings?.fiscalYearStartMonth);
+  // The period's own span is derived from its granularity, never from the raw
+  // today default: a seeded `startDate == endDate` "monthly" period persists as
+  // a one-day period, and a one-day period covers no other day, so every
+  // posting on the next date is refused by the open-period gate.
+  const periodRange = useCallback(
+    (granularity: FiscalGranularity) =>
+      periodRangeForGranularity(granularity, settings?.fiscalYearStartMonth),
+    [settings?.fiscalYearStartMonth],
+  );
   const createMutation = useCreateFiscalPeriod();
   const closeMutation = useCloseFiscalPeriod();
   const lockMutation = useLockFiscalPeriod();
@@ -87,8 +96,10 @@ export default function FiscalPeriodsPage() {
   }>({
     defaultValues: {
       name: '',
-      startDate: toInputDate(new Date()),
-      endDate: toInputDate(new Date()),
+      ...(() => {
+        const seeded = periodRangeForGranularity('monthly', settings?.fiscalYearStartMonth);
+        return { startDate: toInputDate(seeded.start), endDate: toInputDate(seeded.end) };
+      })(),
       granularity: 'monthly',
     },
   });
@@ -114,8 +125,10 @@ export default function FiscalPeriodsPage() {
       setShowCreate(false);
       form.reset({
         name: '',
-        startDate: toInputDate(new Date()),
-        endDate: toInputDate(new Date()),
+        ...(() => {
+          const seeded = periodRange('monthly');
+          return { startDate: toInputDate(seeded.start), endDate: toInputDate(seeded.end) };
+        })(),
         granularity: 'monthly',
       });
     } catch {
@@ -342,15 +355,14 @@ export default function FiscalPeriodsPage() {
             options={GRANULARITY_OPTIONS}
             value={form.watch('granularity')}
             onChange={(e) => {
-              const g = e.target.value as 'monthly' | 'quarterly' | 'yearly';
+              const g = e.target.value as FiscalGranularity;
               form.setValue('granularity', g);
-              // A yearly period starts on the configured fiscal year — the
-              // single source of truth for when the accounting year begins.
-              // Inputs carry yyyy-mm-dd strings, so convert before setting.
-              if (g === 'yearly') {
-                form.setValue('startDate', toInputDate(fiscalRange.start));
-                form.setValue('endDate', toInputDate(fiscalRange.end));
-              }
+              // Every granularity autofills its own span — a monthly period
+              // spans the month, a quarterly one the fiscal quarter. Filling
+              // only "yearly" left monthly/quarterly on the seeded dates.
+              const range = periodRange(g);
+              form.setValue('startDate', toInputDate(range.start));
+              form.setValue('endDate', toInputDate(range.end));
             }}
             error={form.formState.errors.granularity?.message}
           />

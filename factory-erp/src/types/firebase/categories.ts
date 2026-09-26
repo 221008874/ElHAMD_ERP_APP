@@ -15,6 +15,7 @@ export interface CategoryCreate {
 }
 
 export interface CategoryUpdate {
+  code?: never;
   name?: string;
   description?: string;
   parentId?: string;

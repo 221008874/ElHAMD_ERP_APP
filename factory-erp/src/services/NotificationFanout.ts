@@ -1,63 +1,113 @@
-import { usersService } from './UsersService';
-import { rolesService } from './RolesService';
 import { notificationService } from './NotificationService';
+import { getAuthHeaders } from '../lib/apiAuth';
+import { surfaceError } from '../lib/surfaceError';
 import type { Permission } from '../constants/permissions';
 import type { NotificationCreate } from '../types/firebase/notifications';
 
-/** Page route for a notification's deep link. */
 export type NotificationLink = string;
 
+const FANOUT_ENDPOINT = '/api/notifications/fanout';
+const SURFACE_TITLE = 'تعذّر إرسال الإشعار';
+const MAX_LINK_LENGTH = 200;
+
 interface FanoutInput {
-  /** Arbitrary doc id — only used for dedup within one fanout batch. */
   key?: string;
   title: string;
   message: string;
   type: NotificationCreate['type'];
   link?: NotificationLink;
-  /** Direct recipient user ids (takes precedence over permission targeting). */
   userIds?: string[];
-  /** Recipients = every active user whose role grants ANY of these permissions. */
   permissions?: Permission[];
-  /** Users to exclude (e.g. the actor who caused the event). */
   excludeUserIds?: string[];
 }
 
-/**
- * Fan out one business event to the users who should see it.
- *
- * Never throws: notifications are a side channel and must not fail (or
- * roll back) the business operation that produced the event. Failures are
- * logged and swallowed.
- */
-export async function notifyUsers(input: FanoutInput): Promise<void> {
-  try {
-    let recipientIds: string[];
+interface FanoutResponse {
+  delivered?: number;
+  error?: string;
+  detail?: string;
+}
 
-    if (input.userIds && input.userIds.length > 0) {
-      recipientIds = [...new Set(input.userIds)];
-    } else if (input.permissions && input.permissions.length > 0) {
-      const [usersRes, roles] = await Promise.all([
-        usersService.listActive({ pageSize: 500 }),
-        rolesService.getAllRoles(),
-      ]);
-      const roleIds = new Set(
-        roles
-          .filter((r) => input.permissions!.some((p) => (r.permissions as string[]).includes(p)))
-          .map((r) => r.id),
-      );
-      recipientIds = [...new Set(usersRes.data.filter((u) => roleIds.has(u.roleId)).map((u) => u.id))];
-    } else {
+function unique(values: readonly string[] | undefined): string[] {
+  return [...new Set(values ?? [])];
+}
+
+function payloadOf(input: FanoutInput) {
+  return {
+    title: input.title,
+    message: input.message,
+    type: input.type,
+    ...(input.link ? { link: input.link } : {}),
+    userIds: unique(input.userIds),
+    permissions: unique(input.permissions),
+    excludeUserIds: unique(input.excludeUserIds),
+  };
+}
+
+async function deliverDirect(userIds: readonly string[], input: FanoutInput): Promise<void> {
+  const excluded = new Set(input.excludeUserIds ?? []);
+  const payload = { title: input.title, message: input.message, type: input.type, link: input.link };
+  await Promise.all(
+    userIds
+      .filter((id) => id && !excluded.has(id))
+      .map((userId) => notificationService.send({ userId, ...payload })),
+  );
+}
+
+function rejectionText(status: number, body: FanoutResponse | null): string {
+  const reason = body?.error ?? 'Request rejected';
+  return `Fanout rejected (${status}): ${reason}`;
+}
+
+export async function notifyUsers(input: FanoutInput): Promise<void> {
+  const explicitUserIds = unique(input.userIds);
+  const permissions = unique(input.permissions);
+  if (explicitUserIds.length === 0 && permissions.length === 0) return;
+
+  if (input.link && input.link.length > MAX_LINK_LENGTH) return;
+
+  let rejection: string;
+  let endpointUnavailable: boolean;
+
+  try {
+    const response = await fetch(FANOUT_ENDPOINT, {
+      method: 'POST',
+      headers: await getAuthHeaders(),
+      body: JSON.stringify(payloadOf(input)),
+    });
+
+    if (response.ok) {
+      const result = (await response.json().catch(() => null)) as FanoutResponse | null;
+      if (result?.delivered === 0) {
+        console.warn('[notifyUsers] notification fanout resolved to no recipients (non-fatal)');
+      }
       return;
     }
 
-    const excluded = new Set(input.excludeUserIds ?? []);
-    const payload = { title: input.title, message: input.message, type: input.type, link: input.link };
-    await Promise.all(
-      recipientIds
-        .filter((id) => id && !excluded.has(id))
-        .map((userId) => notificationService.send({ userId, ...payload })),
-    );
-  } catch (e) {
-    console.error('[notifyUsers] notification fanout failed (non-fatal):', input.title, e);
+    rejection = rejectionText(response.status, (await response.json().catch(() => null)) as FanoutResponse | null);
+    endpointUnavailable = response.status === 404 || response.status === 405;
+  } catch (err: unknown) {
+    if (err instanceof Error && err.message.includes('(401)')) {
+      logAndSurface(err.message);
+      return;
+    }
+    rejection = err instanceof Error ? err.message : 'Network error during notification fanout';
+    endpointUnavailable = true;
   }
+
+  if (endpointUnavailable && explicitUserIds.length > 0) {
+    try {
+      await deliverDirect(explicitUserIds, input);
+      return;
+    } catch (err: unknown) {
+      logAndSurface(err instanceof Error ? err.message : 'Direct notification delivery failed');
+      return;
+    }
+  }
+
+  logAndSurface(rejection);
+}
+
+function logAndSurface(reason: string): void {
+  console.error('[notifyUsers] notification fanout failed (non-fatal):', reason);
+  surfaceError({ title: SURFACE_TITLE, description: reason });
 }

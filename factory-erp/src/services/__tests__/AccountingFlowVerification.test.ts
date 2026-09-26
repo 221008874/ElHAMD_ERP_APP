@@ -264,26 +264,26 @@ function seedFiscalPeriod(id: string, status = 'open', startDate?: Date, endDate
 
 function seedChart() {
   // Assets
-  seedAccount('acc-vat-in', '1160', 'ضريبة القيمة المضافة المدينة');
-  seedAccount('acc-inv', '1141', 'المواد الخام');
-  seedAccount('acc-wip', '1145', 'المخزون تحت التشغيل');
-  seedAccount('acc-fg', '1150', 'البضائع التامة الصنع');
-  seedAccount('acc-cash', '1110', 'النقدية');
-  seedAccount('acc-ar', '1130', 'حسابات القبض');
-  seedAccount('acc-accum-dep', '1291', 'إهلاك المباني');
-  seedAccount('acc-fixed', '1210', 'المباني');
+  seedAccount('acc-vat-in', '1160', 'ضريبة القيمة المضافة المدينة', { accountType: 'asset', category: 'current_asset' });
+  seedAccount('acc-inv', '1141', 'المواد الخام', { accountType: 'asset', category: 'current_asset' });
+  seedAccount('acc-wip', '1145', 'المخزون تحت التشغيل', { accountType: 'asset', category: 'current_asset' });
+  seedAccount('acc-fg', '1150', 'البضائع التامة الصنع', { accountType: 'asset', category: 'current_asset' });
+  seedAccount('acc-cash', '1110', 'النقدية', { accountType: 'asset', category: 'current_asset' });
+  seedAccount('acc-ar', '1130', 'حسابات القبض', { accountType: 'asset', category: 'current_asset' });
+  seedAccount('acc-accum-dep', '1291', 'إهلاك المباني', { accountType: 'asset', category: 'accum_depreciation' });
+  seedAccount('acc-fixed', '1210', 'المباني', { accountType: 'asset', category: 'non_current_asset' });
   // Liabilities
-  seedAccount('acc-ap', '2110', 'حسابات الدفع');
-  seedAccount('acc-vat-out', '2130', 'ضريبة القيمة المضافة الدائنة');
+  seedAccount('acc-ap', '2110', 'حسابات الدفع', { accountType: 'liability', category: 'current_liability' });
+  seedAccount('acc-vat-out', '2130', 'ضريبة القيمة المضافة الدائنة', { accountType: 'liability', category: 'current_liability' });
   // Equity
-  seedAccount('acc-re', '3200', 'الأرباح المحتجزة');
+  seedAccount('acc-re', '3200', 'الأرباح المحتجزة', { accountType: 'equity', category: 'equity' });
   // Revenue
-  seedAccount('acc-rev', '4100', 'إيرادات المبيعات');
+  seedAccount('acc-rev', '4100', 'إيرادات المبيعات', { accountType: 'revenue', category: 'revenue' });
   // Expenses
-  seedAccount('acc-cogs', '5100', 'تكلفة البضاعة المباعة');
-  seedAccount('acc-oh', '5500', 'مصروفات التصنيع');
-  seedAccount('acc-dep-exp', '5800', 'مصروف الإهلاك');
-  seedAccount('acc-disposal', '5900', 'خسارة التخلص من الأصول');
+  seedAccount('acc-cogs', '5100', 'تكلفة البضاعة المباعة', { accountType: 'expense', category: 'cogs' });
+  seedAccount('acc-oh', '5500', 'مصروفات التصنيع', { accountType: 'expense', category: 'operating_expense' });
+  seedAccount('acc-dep-exp', '5800', 'مصروف الإهلاك', { accountType: 'expense', category: 'other_income' });
+  seedAccount('acc-disposal', '5900', 'خسارة التخلص من الأصول', { accountType: 'expense', category: 'other_expense' });
   // Group account (NOT a posting account)
   seedAccount('acc-group', '1000', 'الأصول', { isGroup: true, allowPosting: false });
   // Inactive account

@@ -54,6 +54,8 @@ export const Permissions = {
   // Assets/Maintenance
   ASSETS_READ: 'assets:read' as const,
   ASSETS_WRITE: 'assets:write' as const,
+  MAINTENANCE_READ: 'maintenance:read' as const,
+  MAINTENANCE_WRITE: 'maintenance:write' as const,
 
   // Sales
   SALES_READ: 'sales:read' as const,
@@ -79,6 +81,18 @@ export const Permissions = {
   ACCOUNTING_READ: 'accounting:read' as const,
   ACCOUNTING_WRITE: 'accounting:write' as const,
   ACCOUNTING_POST: 'accounting:post' as const,
+
+  // Administration
+  ADMIN_READ: 'admin:read' as const,
+  ADMIN_WRITE: 'admin:write' as const,
 } as const;
 
 export type Permission = typeof Permissions[keyof typeof Permissions];
+
+/**
+ * The enforced permission list, derived from `Permissions` so the keys granted to
+ * roles, the keys checked by `AuthorizationService` and the keys rendered by the
+ * admin screens can never drift apart. `types/firebase/roles` re-exports this
+ * type and `ALL_PERMISSIONS` for the role document model.
+ */
+export const ALL_PERMISSIONS: Permission[] = Object.values(Permissions);

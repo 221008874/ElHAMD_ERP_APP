@@ -9,6 +9,14 @@ interface SelectFieldProps extends Omit<React.SelectHTMLAttributes<HTMLSelectEle
   error?: string;
   options: SelectOption[];
   placeholder?: string;
+  onSearchChange?: (term: string) => void;
+  /**
+   * Accessible name for pickers rendered without a visible `label` (compact form
+   * rows). Without it such a control has NO accessible name once a value is
+   * chosen — the placeholder it is named by is replaced by the selection — so
+   * screen-reader and automation users cannot identify it at all.
+   */
+  ariaLabel?: string;
 }
 
 function toSyntheticEvent(name: string | undefined, value: string) {
@@ -50,8 +58,10 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
       defaultValue,
       onChange,
       onBlur,
+      onSearchChange,
       disabled,
       required,
+      ariaLabel,
       ...rest
     },
     ref,
@@ -128,7 +138,6 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
     // Autofocus search on open.
     useEffect(() => {
       if (open) {
-        setQuery('');
         const t = window.setTimeout(() => searchRef.current?.focus(), 0);
         return () => window.clearTimeout(t);
       }
@@ -154,6 +163,23 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
       onBlur?.(toBlurEvent(name, next));
     };
 
+    const openPicker = () => {
+      setQuery('');
+      onSearchChange?.('');
+      setOpen(true);
+    };
+
+    const togglePicker = () => {
+      if (disabled) return;
+      if (open) setOpen(false);
+      else openPicker();
+    };
+
+    const onSearchInput = (value: string) => {
+      setQuery(value);
+      onSearchChange?.(value);
+    };
+
     const moveActive = (dir: 1 | -1) => {
       if (filtered.length === 0) return;
       const idx = filtered.findIndex((o) => o.value === activeValue);
@@ -166,7 +192,7 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
     const onButtonKeyDown = (e: React.KeyboardEvent) => {
       if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        setOpen(true);
+        openPicker();
       }
     };
 
@@ -183,6 +209,11 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
         else if (filtered.length > 0) choose(filtered[0]!.value);
       } else if (e.key === 'Escape') {
         e.preventDefault();
+        // Escape belongs to the OPEN PICKER, not to whatever encloses it. A
+        // create dialog listens for Escape on `document` to discard itself
+        // (FormDialog), so without stopPropagation a user dismissing the option
+        // list silently threw away every field they had already filled.
+        e.stopPropagation();
         setOpen(false);
         onBlur?.(toBlurEvent(name, currentValue));
       }
@@ -207,8 +238,9 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
           aria-haspopup="listbox"
           aria-expanded={open}
           aria-controls={listboxId}
+          aria-label={label ? undefined : ariaLabel ?? placeholder}
           disabled={disabled}
-          onClick={() => !disabled && setOpen((o) => !o)}
+          onClick={togglePicker}
           onKeyDown={onButtonKeyDown}
           className={cn(
             'flex h-9 w-full items-center justify-between gap-2 rounded-md border bg-background px-3 py-2 text-sm ring-offset-background shadow-xs transition-colors',
@@ -243,7 +275,7 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
               <input
                 ref={searchRef}
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => onSearchInput(e.target.value)}
                 onKeyDown={onSearchKeyDown}
                 placeholder="بحث بالاسم أو الكود..."
                 aria-labelledby={searchLabelId}

@@ -125,6 +125,49 @@ describe('InventoryTransactionService.ensureAndUpdateStock', () => {
     expect(result).toEqual({ quantity: -5, availableQuantity: -5 });
   });
 
+  it('should not create a negative stock level when none exists and negative stock is disabled', async () => {
+    mockGet.mockResolvedValue({ data: () => null });
+    mockDocRef.mockReturnValue('mock-ref');
+
+    await expect(
+      InventoryTransactionService.ensureAndUpdateStock(
+        createCtx(),
+        stockLevelId,
+        productId,
+        warehouseId,
+        -3,
+        'Test Product',
+        'TP001',
+      )
+    ).rejects.toThrow('Insufficient unreserved stock for product Test Product: have 0 available, need 3');
+    expect(mockSet).not.toHaveBeenCalled();
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('should create a negative stock level when none exists and negative stock is enabled', async () => {
+    vi.spyOn(SettingsService.settingsService, 'getGeneralSettings').mockResolvedValue({
+      allowNegativeStock: true,
+    });
+    mockGet.mockResolvedValue({ data: () => null });
+    mockDocRef.mockReturnValue('mock-ref');
+
+    const result = await InventoryTransactionService.ensureAndUpdateStock(
+      createCtx(),
+      stockLevelId,
+      productId,
+      warehouseId,
+      -3,
+      'Test Product',
+      'TP001',
+    );
+
+    expect(result).toEqual({ quantity: -3, availableQuantity: -3 });
+    expect(mockSet).toHaveBeenCalledWith('mock-ref', expect.objectContaining({
+      quantity: -3,
+      availableQuantity: -3,
+    }));
+  });
+
   it('should create new stock level when none exists', async () => {
     mockGet.mockResolvedValue({ data: () => null }); // no existing stock
     mockDocRef.mockReturnValue('mock-ref');
@@ -158,6 +201,25 @@ describe('InventoryTransactionService.ensureAndUpdateStock', () => {
   });
 });
 
+describe('InventoryTransactionService.aggregateByProduct', () => {
+  it('sums duplicate product lines before stock mutation', () => {
+    const result = InventoryTransactionService.aggregateByProduct(
+      [
+        { productId: 'prod-1', quantity: 2 },
+        { productId: 'prod-2', quantity: 4 },
+        { productId: 'prod-1', quantity: 3 },
+      ],
+      (line) => line.quantity,
+      (line, quantity) => ({ ...line, quantity }),
+    );
+
+    expect(result).toEqual([
+      { productId: 'prod-1', quantity: 5 },
+      { productId: 'prod-2', quantity: 4 },
+    ]);
+  });
+});
+
 describe('InventoryTransactionService.createMovement', () => {
   let mockCollectionRef: vi.Mock;
   let mockDocRef: vi.Mock;
@@ -182,6 +244,44 @@ describe('InventoryTransactionService.createMovement', () => {
     update: mockUpdate,
     collectionRef: mockCollectionRef,
   } as unknown as TransactionContext);
+
+  const validMovement = {
+    productId: 'product1',
+    warehouseId: 'warehouse1',
+    movementType: 'adjustment' as const,
+    quantity: 5,
+    referenceType: 'stock_adjustment',
+    referenceId: 'ADJ-000001',
+  };
+
+  it('rejects an invalid movement type', () => {
+    expect(() => InventoryTransactionService.createMovement(createCtx(), {
+      ...validMovement,
+      movementType: 'receipt' as never,
+    })).toThrow('Invalid inventory movement type');
+    expect(mockSet).not.toHaveBeenCalled();
+  });
+
+  it('rejects zero, non-finite, and infinite movement quantities', () => {
+    for (const quantity of [0, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(() => InventoryTransactionService.createMovement(createCtx(), {
+        ...validMovement,
+        quantity,
+      })).toThrow('Inventory movement quantity must be finite and non-zero');
+    }
+    expect(mockSet).not.toHaveBeenCalled();
+  });
+
+  it('rejects missing product, warehouse, and reference fields', () => {
+    const requiredFields = ['productId', 'warehouseId', 'referenceType', 'referenceId'] as const;
+    for (const field of requiredFields) {
+      expect(() => InventoryTransactionService.createMovement(createCtx(), {
+        ...validMovement,
+        [field]: '   ',
+      })).toThrow();
+    }
+    expect(mockSet).not.toHaveBeenCalled();
+  });
 
   it('should write createdAt so adjustment movements are listable by createdAt order', () => {
     InventoryTransactionService.createMovement(createCtx(), {

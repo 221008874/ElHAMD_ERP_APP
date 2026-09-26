@@ -32,25 +32,71 @@ export class JournalService extends BaseEntityService<JournalEntry> {
     return JournalService.instance;
   }
 
+  private static readonly MAX_POSTED_ENTRY_PAGE_SIZE = 1000;
+  private static readonly MAX_POSTED_ENTRY_PAGES = 100;
+
+  private async collectPostedEntries(
+    fetchPage: (params: { cursor?: unknown; pageSize: number }) => Promise<{
+      data: JournalEntry[];
+      hasMore: boolean;
+      nextCursor?: unknown;
+      lastCursor?: unknown;
+    }>,
+    params: { pageSize?: number; maxPages?: number } = {},
+  ): Promise<JournalEntry[]> {
+    const requestedPageSize = params.pageSize ?? JournalService.MAX_POSTED_ENTRY_PAGE_SIZE;
+    const pageSize = Number.isFinite(requestedPageSize)
+      ? Math.min(Math.max(Math.floor(requestedPageSize), 1), JournalService.MAX_POSTED_ENTRY_PAGE_SIZE)
+      : JournalService.MAX_POSTED_ENTRY_PAGE_SIZE;
+    const requestedMaxPages = params.maxPages ?? JournalService.MAX_POSTED_ENTRY_PAGES;
+    const maxPages = Number.isFinite(requestedMaxPages)
+      ? Math.max(Math.floor(requestedMaxPages), 1)
+      : JournalService.MAX_POSTED_ENTRY_PAGES;
+    const entries: JournalEntry[] = [];
+    let cursor: unknown;
+
+    for (let page = 0; page < maxPages; page += 1) {
+      const result = await fetchPage({ cursor, pageSize });
+      entries.push(...result.data);
+      if (!result.hasMore) return entries;
+
+      const nextCursor = result.nextCursor ?? result.lastCursor;
+      if (nextCursor == null || result.data.length === 0) {
+        throw new Error('Posted journal entry pagination cannot continue without a cursor');
+      }
+      cursor = nextCursor;
+    }
+
+    throw new Error(`Posted journal entries exceeded the safe read limit of ${maxPages * pageSize} entries`);
+  }
+
   /** Get all posted journal entries, ordered by entryDate desc. Supports cursor-based pagination. */
   async getPostedEntries(params: { cursor?: unknown; pageSize?: number } = {}): Promise<{
     data: JournalEntry[];
     hasMore: boolean;
     nextCursor?: unknown;
+    lastCursor?: unknown;
   }> {
-    return this.queryPaginated({
+    const result = await this.queryPaginated({
       constraints: [where('status', '==', 'posted')],
       orderByField: 'entryDate',
       orderDirection: 'desc',
       limitCount: params.pageSize ?? 20,
       cursor: params.cursor,
     });
+    return { ...result, nextCursor: result.lastCursor };
+  }
+
+  async getAllPostedEntries(params: { pageSize?: number; maxPages?: number } = {}): Promise<JournalEntry[]> {
+    return this.collectPostedEntries(
+      (page) => this.getPostedEntries({ cursor: page.cursor, pageSize: page.pageSize }),
+      params,
+    );
   }
 
   /** Get all posted journal entries (backward compatible - returns array directly). */
   async getPostedEntriesSimple(): Promise<JournalEntry[]> {
-    const result = await this.getPostedEntries({ pageSize: 1000 });
-    return result.data;
+    return this.getAllPostedEntries();
   }
 
   /** Get draft journal entries. */
@@ -71,13 +117,22 @@ export class JournalService extends BaseEntityService<JournalEntry> {
     });
   }
 
+  async hasJournalLineReference(accountId: string): Promise<boolean> {
+    const matches = await this.query({
+      constraints: [where('lines.accountId', 'array-contains', accountId)],
+      limitCount: 1,
+    });
+    return matches.length > 0;
+  }
+
   /** Get all posted entries within a date range (inclusive). Supports cursor-based pagination. */
   async getPostedEntriesByDateRange(from: Date, to: Date, params: { cursor?: unknown; pageSize?: number } = {}): Promise<{
     data: JournalEntry[];
     hasMore: boolean;
     nextCursor?: unknown;
+    lastCursor?: unknown;
   }> {
-    return this.queryPaginated({
+    const result = await this.queryPaginated({
       constraints: [
         where('status', '==', 'posted'),
         where('entryDate', '>=', Timestamp.fromDate(from)),
@@ -88,12 +143,23 @@ export class JournalService extends BaseEntityService<JournalEntry> {
       limitCount: params.pageSize ?? 20,
       cursor: params.cursor,
     });
+    return { ...result, nextCursor: result.lastCursor };
+  }
+
+  async getAllPostedEntriesByDateRange(
+    from: Date,
+    to: Date,
+    params: { pageSize?: number; maxPages?: number } = {},
+  ): Promise<JournalEntry[]> {
+    return this.collectPostedEntries(
+      (page) => this.getPostedEntriesByDateRange(from, to, { cursor: page.cursor, pageSize: page.pageSize }),
+      params,
+    );
   }
 
   /** Get all posted entries within a date range (backward compatible - returns array directly). */
   async getPostedEntriesByDateRangeSimple(from: Date, to: Date): Promise<JournalEntry[]> {
-    const result = await this.getPostedEntriesByDateRange(from, to, { pageSize: 1000 });
-    return result.data;
+    return this.getAllPostedEntriesByDateRange(from, to);
   }
 
   /** Create a draft journal entry. */

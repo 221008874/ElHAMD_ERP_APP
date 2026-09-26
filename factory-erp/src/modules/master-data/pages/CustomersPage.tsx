@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useMemo, useCallback } from 'react';
+﻿import { useState, useMemo, useCallback } from 'react';
 import { useForm } from 'react-hook-form';
 import { useQuery } from '@tanstack/react-query';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -7,9 +7,10 @@ import {
   useReactTable,
   getCoreRowModel,
   getSortedRowModel,
-  getPaginationRowModel,
   type ColumnDef,
+  type PaginationState,
   type SortingState,
+  type Updater,
 } from '@tanstack/react-table';
 import { useAuthStore } from '../../../stores/authStore';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
@@ -24,7 +25,7 @@ import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { paymentTermsOptions } from '../../../components/forms/unitOptions';
 import { registerNumber } from '../../../lib/formNumber';
-import { nextCode } from '../../../lib/codeGenerator';
+import { isCodeTakenError, nextCode } from '../../../lib/codeGenerator';
 import type { Customer } from '../../../types/firebase/customers';
 
 import { useToast } from '../../../components/feedback/toast/Toast';
@@ -39,7 +40,7 @@ export default function CustomersPage() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
 
-  const pageSize = 20;
+  const [pageSize, setPageSize] = useState(20);
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('customers:write');
   const fmtCurrency = useFormatCurrency();
@@ -48,6 +49,7 @@ export default function CustomersPage() {
     search: search || undefined,
     cursor: page > 0 ? pageCursors[page - 1] : undefined,
     pageSize,
+    includeInactive: true,
   });
 
   const { data: detailsCustomer } = useCustomer(detailsId);
@@ -77,17 +79,26 @@ export default function CustomersPage() {
   const updateMutation = useUpdateCustomer();
   const deleteMutation = useDeleteCustomer();
 
-  useEffect(() => {
-    if (listData?.lastCursor && !isLoading) {
-      setPageCursors((prev) => ({ ...prev, [page]: listData.lastCursor }));
-    }
-  }, [listData?.lastCursor, page, isLoading]);
-
   const handleSearch = useCallback((value: string) => {
     setSearch(value);
     setPage(0);
     setPageCursors({});
   }, []);
+
+  const handlePaginationChange = useCallback((updater: Updater<PaginationState>) => {
+    const previous = { pageIndex: page, pageSize };
+    const next = typeof updater === 'function' ? updater(previous) : updater;
+    if (next.pageSize !== previous.pageSize) {
+      setPageSize(next.pageSize);
+      setPage(0);
+      setPageCursors({});
+      return;
+    }
+    if (next.pageIndex > previous.pageIndex && listData?.lastCursor) {
+      setPageCursors((current) => ({ ...current, [previous.pageIndex]: listData.lastCursor }));
+    }
+    setPage(next.pageIndex);
+  }, [listData?.lastCursor, page, pageSize]);
 
   const form = useForm<CustomerFormData>({
     resolver: zodResolver(customerFormSchema),
@@ -143,7 +154,7 @@ export default function CustomersPage() {
     const userEmail = user?.email ?? '';
     if (editingId) {
       try {
-        await updateMutation.mutateAsync({ id: editingId, values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
+        await updateMutation.mutateAsync({ id: editingId, values: values as unknown as Record<string, unknown>, userId, userEmail });
       } catch (e) {
         toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ العميل.' });
         return;
@@ -152,6 +163,10 @@ export default function CustomersPage() {
       try {
         await createMutation.mutateAsync({ values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
       } catch (e) {
+        if (isCodeTakenError(e)) {
+          form.setError('code', { message: e instanceof Error ? e.message : 'الكود مستخدم بالفعل.' });
+          return;
+        }
         toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ العميل.' });
         return;
       }
@@ -208,19 +223,20 @@ export default function CustomersPage() {
     },
   ], [canWrite, openEdit, fmtCurrency]);
 
+  const pageCount = listData?.hasMore ? page + 2 : page + 1;
+
   const table = useReactTable({
     data: listData?.data ?? [],
     columns,
-    state: { sorting },
+    state: { sorting, pagination: { pageIndex: page, pageSize } },
     onSortingChange: setSorting,
+    onPaginationChange: handlePaginationChange,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    pageCount: listData?.hasMore ? -1 : 1,
+    pageCount,
     manualPagination: true,
+    autoResetPageIndex: false,
   });
-
-  const pageCount = listData?.hasMore ? page + 2 : page + 1;
 
   const formatAddress = (a: { line1: string; city: string; country: string }) => `${a.line1}, ${a.city}, ${a.country}`;
 
@@ -261,7 +277,7 @@ export default function CustomersPage() {
       createChildren={
         <>
           <div className="grid grid-cols-2 gap-4">
-            <TextField label="الكود" error={form.formState.errors.code?.message} {...form.register('code')} disabled title="يُنشأ تلقائياً" />
+            <TextField label="الكود" error={form.formState.errors.code?.message} {...form.register('code')} title="يُنشأ تلقائياً، ويمكنك تعديله" />
             <TextField label="الهاتف" error={form.formState.errors.phone?.message} {...form.register('phone')} />
           </div>
           <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />
@@ -313,7 +329,8 @@ export default function CustomersPage() {
       pageIndex={page}
       pageCount={pageCount}
       pageSize={pageSize}
-      onPageChange={setPage}
+      onPageChange={(pageIndex) => table.setPageIndex(pageIndex)}
+      onPageSizeChange={(size) => table.setPageSize(size)}
       extra={
         <DetailsDrawer
           open={!!detailsId}

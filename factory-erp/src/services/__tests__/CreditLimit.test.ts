@@ -4,6 +4,7 @@ import { COLLECTIONS } from '../../constants/collections';
 const mockStore = vi.hoisted(() => ({
   data: {} as Record<string, Record<string, Record<string, unknown>>>,
   docCounter: 0,
+  transactionTail: Promise.resolve(),
 }));
 
 const mockTimestamp = new Date('2026-06-21T00:00:00Z');
@@ -70,13 +71,19 @@ vi.mock('firebase/firestore', () => {
     orderBy: vi.fn(() => ({})), limit: vi.fn(() => ({})), startAfter: vi.fn(() => ({})),
     serverTimestamp: vi.fn(() => mockTimestamp),
     Timestamp: { now: vi.fn(() => mockTimestamp), fromDate: vi.fn((d: Date) => ({ toDate: () => d, valueOf: () => d.getTime() })) },
-    runTransaction: vi.fn(async (_db: unknown, cb: (txn: any) => Promise<unknown>) => {
-      const txn = {
-        get: async (ref: { col: string; id: string }) => { const d = mockStore.data[ref.col]?.[ref.id]; if (!d) return { id: ref.id, exists: () => false, data: () => undefined }; return { id: ref.id, exists: () => true, data: () => ({ ...d }) }; },
-        set: (ref: { col: string; id: string }, data: Record<string, unknown>) => { if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {}; mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp }; },
-        update: (ref: { col: string; id: string }, data: Record<string, unknown>) => { if (mockStore.data[ref.col]?.[ref.id]) { mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp }; } },
-        delete: (ref: { col: string; id: string }) => { delete mockStore.data[ref.col]?.[ref.id]; },
-      }; return cb(txn);
+    runTransaction: vi.fn((_db: unknown, cb: (txn: any) => Promise<unknown>) => {
+      const execute = async () => {
+        const txn = {
+          get: async (ref: { col: string; id: string }) => { const d = mockStore.data[ref.col]?.[ref.id]; if (!d) return { id: ref.id, exists: () => false, data: () => undefined }; return { id: ref.id, exists: () => true, data: () => ({ ...d }) }; },
+          set: (ref: { col: string; id: string }, data: Record<string, unknown>) => { if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {}; mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp }; },
+          update: (ref: { col: string; id: string }, data: Record<string, unknown>) => { if (mockStore.data[ref.col]?.[ref.id]) { mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp }; } },
+          delete: (ref: { col: string; id: string }) => { delete mockStore.data[ref.col]?.[ref.id]; },
+        };
+        return cb(txn);
+      };
+      const result = mockStore.transactionTail.then(execute, execute);
+      mockStore.transactionTail = result.then(() => undefined, () => undefined);
+      return result;
     }),
     writeBatch: vi.fn(() => {
       const ops: (() => void)[] = []; return {
@@ -112,6 +119,11 @@ function seedOrder(id: string, status: string, total = 1000) {
     subtotal: total, tax: 0, total, orderedBy: 'u', warehouseId: 'wh-1',
     createdAt: mockTimestamp, updatedAt: mockTimestamp,
   };
+  if (!mockStore.data[COLLECTIONS.PRODUCTS]) mockStore.data[COLLECTIONS.PRODUCTS] = {};
+  mockStore.data[COLLECTIONS.PRODUCTS]!['prod-1'] = {
+    id: 'prod-1', code: 'PC-1', name: 'Widget', unit: 'pcs', costPrice: 40,
+    createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
   if (!mockStore.data[COLLECTIONS.STOCK_LEVELS]) mockStore.data[COLLECTIONS.STOCK_LEVELS] = {};
   mockStore.data[COLLECTIONS.STOCK_LEVELS]![`sl-${id}`] = {
     id: `sl-${id}`, productId: 'prod-1', warehouseId: 'wh-1',
@@ -141,6 +153,7 @@ describe('customer credit-limit enforcement', () => {
   beforeEach(() => {
     mockStore.data = {};
     mockStore.docCounter = 0;
+    mockStore.transactionTail = Promise.resolve();
     vi.clearAllMocks();
     sales = new SalesService();
   });
@@ -315,5 +328,30 @@ describe('customer credit-limit enforcement', () => {
     expect(delivery.status).toBe('pending');
     expect(deliveryCount()).toBe(1);
     expect(audits().some((a) => a.action === 'CREDIT_OVERRIDE')).toBe(true);
+  });
+
+  it('serializes concurrent customer credit reservations', async () => {
+    seedCustomer(1000);
+    const results = await Promise.allSettled([
+      customerInvoiceService.reserveCustomerCredit('cust-1', 600, { reservationKey: 'sales_order:so-a' }),
+      customerInvoiceService.reserveCustomerCredit('cust-1', 600, { reservationKey: 'sales_order:so-b' }),
+    ]);
+    const fulfilled = results.filter((result) => result.status === 'fulfilled');
+    const rejected = results.filter((result) => result.status === 'rejected');
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(Error);
+
+    const ledger = mockStore.data[COLLECTIONS.CUSTOMER_CREDIT_RESERVATIONS]!['cust-1'] as Record<string, unknown>;
+    expect(ledger.reservedAmount).toBe(600);
+    expect(Object.keys(ledger.reservations as Record<string, unknown>)).toHaveLength(1);
+
+    const reservation = (fulfilled[0] as PromiseFulfilledResult<{ reservationKey: string } | null>).value;
+    if (!reservation) throw new Error('Expected a credit reservation');
+    await customerInvoiceService.releaseCustomerCreditReservation('cust-1', reservation.reservationKey);
+    expect(mockStore.data[COLLECTIONS.CUSTOMER_CREDIT_RESERVATIONS]!['cust-1']).toMatchObject({
+      reservedAmount: 0,
+      reservations: {},
+    });
   });
 });

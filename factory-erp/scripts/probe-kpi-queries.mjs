@@ -74,6 +74,23 @@ const probes = [
   { name: 'agg.count: production_orders status==pending', coll: 'production_orders', q: db.collection('production_orders').where('status', '==', 'pending'), count: true },
   { name: 'agg.count: production_orders status+endDate', coll: 'production_orders', q: db.collection('production_orders').where('status', '==', 'completed').where('endDate', '>=', TS.fromDate(today)), count: true },
   { name: 'agg.count: purchase_requisitions status-in', coll: 'purchase_requisitions', q: db.collection('purchase_requisitions').where('status', 'in', ['draft', 'submitted']), count: true },
+  { name: 'agg.count: stock_levels quantity<0 (negativeStockCount)', coll: 'stock_levels', q: db.collection('stock_levels').where('quantity', '<', 0), count: true },
+  { name: 'agg.count: notifications userId+isRead (unread badge)', coll: 'notifications', q: db.collection('notifications').where('userId', '==', 'probe').where('isRead', '==', false), count: true },
+  // ── read-budget HIGH tranche: bounded report/page shapes (H3/H4/H5/H7) ──
+  qOrd('bounded.notifications page (userId+createdAt desc)', 'notifications', 'createdAt', 'desc'),
+  { name: 'bounded.notifications unread scan (userId+isRead, no orderBy)', coll: 'notifications', q: db.collection('notifications').where('userId', '==', 'probe').where('isRead', '==', false), limit: 2000 },
+  qOrd('bounded.stock_levels page (productName asc)', 'stock_levels', 'productName', 'asc'),
+  qOrd('bounded.production_orders page (createdAt desc)', 'production_orders', 'createdAt', 'desc'),
+  qOrd('bounded.purchase_orders page (createdAt desc)', 'purchase_orders', 'createdAt', 'desc'),
+  qOrd('bounded.quality_inspections page (scheduledDate desc)', 'quality_inspections', 'scheduledDate', 'desc'),
+  qOrd('bounded.ncrs page (reportedDate desc)', 'ncrs', 'reportedDate', 'desc'),
+  qOrd('bounded.sales_orders page (createdAt desc)', 'sales_orders', 'createdAt', 'desc'),
+  qOrd('bounded.products abc page (name asc)', 'products', 'name', 'asc'),
+  { name: 'chunked.goods_receipts status+poIds-in', coll: 'goods_receipts', q: db.collection('goods_receipts').where('status', '==', 'posted').where('purchaseOrderId', 'in', ['po-probe-1', 'po-probe-2']) },
+  { name: 'chunked.deliveries status+soIds-in', coll: 'deliveries', q: db.collection('deliveries').where('status', '==', 'completed').where('salesOrderId', 'in', ['so-probe-1', 'so-probe-2']) },
+  { name: 'chunked.ncrs goodsReceiptId-in', coll: 'ncrs', q: db.collection('ncrs').where('goodsReceiptId', 'in', ['gr-probe-1', 'gr-probe-2']) },
+  { name: 'single.ncrs source==supplier', coll: 'ncrs', q: db.collection('ncrs').where('source', '==', 'supplier') },
+  { name: 'single.sales_orders status+createdAt (listSalesOrders filtered)', coll: 'sales_orders', q: db.collection('sales_orders').where('status', '==', 'pending').orderBy('createdAt', 'desc').limit(25) },
 ];
 
 let failures = 0;
@@ -82,7 +99,10 @@ for (const p of probes) {
     if (p.count) {
       await p.q.count().get();
     } else {
-      await p.q.limit(1).get();
+      const snapshot = await p.q.limit(p.limit ?? 1).get();
+      if (p.limit && snapshot.size > p.limit) {
+        throw new Error(`query returned ${snapshot.size} docs despite limit(${p.limit}) — not a bounded read`);
+      }
     }
     console.log(`  OK    ${p.name}`);
   } catch (err) {

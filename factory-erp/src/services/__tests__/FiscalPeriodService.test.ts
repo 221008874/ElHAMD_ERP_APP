@@ -1,5 +1,6 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { COLLECTIONS } from '../../constants/collections';
+import { Permissions } from '../../constants/permissions';
 
 const mockStore = vi.hoisted(() => ({
   data: {} as Record<string, Record<string, Record<string, unknown>>>,
@@ -19,6 +20,7 @@ const mockAuthCtx = vi.hoisted(() => ({
 vi.mock('../AuthorizationService', () => ({
   AuthorizationService: {
     requirePermission: vi.fn().mockResolvedValue(mockAuthCtx),
+    requireAllPermissions: vi.fn().mockResolvedValue(mockAuthCtx),
     resolveAuthContext: vi.fn().mockResolvedValue(mockAuthCtx),
   },
 }));
@@ -27,8 +29,12 @@ vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
 vi.mock('../DocumentNumberService', () => ({
   documentNumberService: {
-    next: vi.fn().mockResolvedValue('FP-001'),
+    next: vi.fn().mockImplementation(async (prefix: string) => `${prefix}-001`),
   },
+}));
+
+vi.mock('../NotificationFanout', () => ({
+  notifyUsers: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../JournalService', () => {
@@ -37,6 +43,9 @@ vi.mock('../JournalService', () => {
     journalService: {
       getPostedEntriesByDateRange: vi.fn().mockResolvedValue({ data: [], hasMore: false }),
       getPostedEntriesByDateRangeSimple: vi.fn().mockResolvedValue([]),
+      getEntriesBySource: vi.fn().mockImplementation(async (sourceDocumentId: string) =>
+        Object.values(journalEntries).filter((e) => e.sourceDocumentId === sourceDocumentId),
+      ),
       createDraft: vi.fn().mockImplementation(async (data: any) => {
         const id = `je-${++mockStore.docCounter}`;
         journalEntries[id] = { id, ...data, status: 'draft' };
@@ -54,6 +63,7 @@ vi.mock('../JournalService', () => {
 vi.mock('../AccountBalanceService', () => ({
   accountBalanceService: {
     upsertBalances: vi.fn().mockResolvedValue(undefined),
+    upsertBalancesBatch: vi.fn().mockResolvedValue(undefined),
     getByPeriod: vi.fn().mockResolvedValue([]),
   },
 }));
@@ -191,12 +201,43 @@ vi.mock('firebase/firestore', () => {
         commit: async () => { ops.forEach(op => op()); },
       };
     }),
+    runTransaction: vi.fn(async (_db: unknown, fn: (tx: Record<string, unknown>) => Promise<unknown>) => {
+      const txOps: (() => void)[] = [];
+      const transaction = {
+        set: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          txOps.push(() => {
+            if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {};
+            mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
+          });
+        },
+        update: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          txOps.push(() => {
+            if (!mockStore.data[ref.col]?.[ref.id]) return;
+            mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp };
+          });
+        },
+        delete: (ref: { col: string; id: string }) => {
+          txOps.push(() => { delete mockStore.data[ref.col]?.[ref.id]; });
+        },
+        get: vi.fn(async (ref: { col: string; id: string }) => {
+          const docData = mockStore.data[ref.col]?.[ref.id];
+          if (!docData) return { id: ref.id, exists: () => false, data: () => undefined };
+          return { id: ref.id, exists: () => true, data: () => ({ ...docData }) };
+        }),
+      };
+      const result = await fn(transaction);
+      txOps.forEach((op) => op());
+      return result;
+    }),
   };
 });
 
 const { FiscalPeriodService } = await import('../FiscalPeriodService');
 const { journalService } = await import('../JournalService');
 const { accountingService, accountingSettingsService } = await import('../AccountingService');
+const { accountBalanceService } = await import('../AccountBalanceService');
+const { AuthorizationService } = await import('../AuthorizationService');
+const { notifyUsers } = await import('../NotificationFanout');
 
 function seedPeriod(id: string, overrides: Record<string, unknown> = {}) {
   const col = COLLECTIONS.FISCAL_PERIODS;
@@ -214,7 +255,6 @@ function seedPeriod(id: string, overrides: Record<string, unknown> = {}) {
     createdAt: mockTimestamp,
     updatedAt: mockTimestamp,
     ...overrides,
-    // Ensure startDate/endDate always have toDate()
     ...(overrides.startDate ? { startDate: { toDate: () => overrides.startDate as Date, valueOf: () => (overrides.startDate as Date).getTime() } } : {}),
     ...(overrides.endDate ? { endDate: { toDate: () => overrides.endDate as Date, valueOf: () => (overrides.endDate as Date).getTime() } } : {}),
   };
@@ -231,6 +271,45 @@ function seedAccount(id: string, code: string, name: string, overrides: Record<s
   };
 }
 
+function seedPostedEntries(entries: Array<{ id: string; lines: any[]; sourceDocumentType?: string; date?: Date }>) {
+  vi.mocked(journalService.getPostedEntriesByDateRangeSimple).mockImplementation(async () =>
+    entries.map((entry) => ({
+      id: entry.id,
+      entryNumber: entry.id.toUpperCase(),
+      status: 'posted',
+      entryDate: entry.date ?? new Date('2026-01-15'),
+      sourceDocumentType: entry.sourceDocumentType ?? 'manual',
+      lines: entry.lines,
+      totalDebit: entry.lines.reduce((s, l) => s + l.debit, 0),
+      totalCredit: entry.lines.reduce((s, l) => s + l.credit, 0),
+    })) as any,
+  );
+}
+
+function seedRetainedEarnings(id = 're-1', code = '3200', name = 'الأرباح المحتجزة') {
+  seedAccount(id, code, name, { accountType: 'equity', category: 'equity' });
+  vi.mocked(accountingSettingsService.getSettings).mockResolvedValue({
+    currency: 'SAR',
+    defaultRetainedEarningsAccountId: id,
+  } as any);
+}
+
+function getPeriod(id = 'p1') {
+  return mockStore.data[COLLECTIONS.FISCAL_PERIODS]![id];
+}
+
+function getClosingEntries() {
+  const col = mockStore.data[COLLECTIONS.JOURNAL_ENTRIES];
+  return col
+    ? Object.values(col).filter((e) => e.sourceDocumentType === 'period_closing')
+    : [];
+}
+
+function getAudits(action: string) {
+  const col = mockStore.data[COLLECTIONS.AUDIT_LOGS];
+  return col ? Object.values(col).filter((a) => a.action === action) : [];
+}
+
 describe('FiscalPeriodService', () => {
   let service: InstanceType<typeof FiscalPeriodService>;
 
@@ -239,8 +318,16 @@ describe('FiscalPeriodService', () => {
     mockStore.docCounter = 0;
     mockStore.calls = [];
     vi.clearAllMocks();
+    vi.mocked(AuthorizationService.requirePermission).mockResolvedValue(mockAuthCtx as any);
+    vi.mocked(AuthorizationService.requireAllPermissions).mockResolvedValue(mockAuthCtx as any);
+    vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValue(mockAuthCtx as any);
+    vi.mocked(accountBalanceService.upsertBalances).mockResolvedValue(undefined);
+    vi.mocked(journalService.getPostedEntriesByDateRangeSimple).mockResolvedValue([] as any);
+    vi.mocked(journalService.getEntriesBySource).mockResolvedValue([] as any);
+    vi.mocked(journalService.createDraft).mockResolvedValue({ id: 'je-1' } as any);
+    vi.mocked(journalService.postEntry).mockResolvedValue({ entry: { id: 'je-1' } } as any);
+    vi.mocked(notifyUsers).mockResolvedValue(undefined as any);
     service = new FiscalPeriodService();
-    // accountService.getById reads the seeded ACCOUNTS collection like the real service
     vi.mocked(accountingService.getById).mockImplementation(async (id: string) => {
       const acc = mockStore.data[COLLECTIONS.ACCOUNTS]?.[id] as Record<string, unknown> | undefined;
       return acc ? ({ id, ...acc } as any) : null;
@@ -301,66 +388,516 @@ describe('FiscalPeriodService', () => {
     });
   });
 
-  describe('updatePeriod', () => {
-    it('should allow open → closed transition', async () => {
+  describe('updatePeriod — status changes are refused', () => {
+    it('renames a period', async () => {
       seedPeriod('p1', { status: 'open' });
 
-      await service.updatePeriod('p1', { status: 'closed' });
+      await service.updatePeriod('p1', { name: 'Renamed' });
 
-      const updated = await service.getById('p1');
-      expect(updated!.status).toBe('closed');
+      expect(getPeriod().name).toBe('Renamed');
+      expect(getPeriod().status).toBe('open');
     });
 
-    it('should reject open → locked transition', async () => {
+    it('refuses a direct open → closed transition (no closing entry, no audit)', async () => {
+      seedPeriod('p1', { status: 'open' });
+
+      await expect(service.updatePeriod('p1', { status: 'closed' }))
+        .rejects.toThrow('لا يمكن تغيير حالة الفترة مباشرة');
+
+      expect(getPeriod().status).toBe('open');
+      expect(getClosingEntries().length).toBe(0);
+    });
+
+    it('refuses a direct open → locked transition', async () => {
       seedPeriod('p1', { status: 'open' });
 
       await expect(service.updatePeriod('p1', { status: 'locked' }))
-        .rejects.toThrow('لا يمكن تغيير الحالة');
+        .rejects.toThrow('لا يمكن تغيير حالة الفترة مباشرة');
+
+      expect(getPeriod().status).toBe('open');
     });
 
-    it('should reject locked → any transition', async () => {
-      seedPeriod('p1', { status: 'locked' });
+    it('refuses reopening a closed period through a generic update', async () => {
+      seedPeriod('p1', { status: 'closed' });
 
       await expect(service.updatePeriod('p1', { status: 'open' }))
-        .rejects.toThrow('لا يمكن تغيير الحالة');
-      await expect(service.updatePeriod('p1', { status: 'closed' }))
-        .rejects.toThrow('لا يمكن تغيير الحالة');
+        .rejects.toThrow('لا يمكن تغيير حالة الفترة مباشرة');
+
+      expect(getPeriod().status).toBe('closed');
     });
 
-    it('should allow closed → locked', async () => {
+    it('refuses a direct closed → locked transition', async () => {
       seedPeriod('p1', { status: 'closed' });
 
-      await service.updatePeriod('p1', { status: 'locked' });
+      await expect(service.updatePeriod('p1', { status: 'locked' }))
+        .rejects.toThrow('لا يمكن تغيير حالة الفترة مباشرة');
 
-      const updated = await service.getById('p1');
-      expect(updated!.status).toBe('locked');
-    });
-
-    it('should allow closed → open (re-open)', async () => {
-      seedPeriod('p1', { status: 'closed' });
-
-      await service.updatePeriod('p1', { status: 'open' });
-
-      const updated = await service.getById('p1');
-      expect(updated!.status).toBe('open');
+      expect(getPeriod().status).toBe('closed');
     });
   });
 
   describe('lockPeriod', () => {
-    it('should lock a closed period', async () => {
-      seedPeriod('p1', { status: 'closed' });
+    it('locks a closed period, records the locker and does not overwrite the closer', async () => {
+      seedPeriod('p1', { status: 'closed', closedBy: 'closer-1', closedAt: mockTimestamp });
 
       await service.lockPeriod('p1', 'user-1');
 
-      const updated = await service.getById('p1');
-      expect(updated!.status).toBe('locked');
+      const period = getPeriod();
+      expect(period.status).toBe('locked');
+      expect(period.lockedBy).toBe('user-1');
+      expect(period.lockedAt).toBeDefined();
+      expect(period.closedBy).toBe('closer-1');
+      expect(getAudits('FISCAL_PERIOD_LOCKED').length).toBeGreaterThan(0);
+    });
+
+    it('requires accounting:post', async () => {
+      seedPeriod('p1', { status: 'closed' });
+
+      await service.lockPeriod('p1', 'user-1');
+      expect(AuthorizationService.requirePermission).toHaveBeenCalledWith(Permissions.ACCOUNTING_POST);
+    });
+
+    it('writes nothing when accounting:post is denied', async () => {
+      seedPeriod('p1', { status: 'closed' });
+      vi.mocked(AuthorizationService.requirePermission).mockRejectedValueOnce(
+        new Error('Permission denied: accounting:post'),
+      );
+
+      await expect(service.lockPeriod('p1', 'user-1')).rejects.toThrow('Permission denied');
+
+      expect(getPeriod().status).toBe('closed');
+      expect(getPeriod().lockedBy).toBeUndefined();
     });
 
     it('should reject locking an open period', async () => {
       seedPeriod('p1', { status: 'open' });
 
       await expect(service.lockPeriod('p1', 'user-1'))
-        .rejects.toThrow('يمكن قفل الفترات المغلقة فقط');
+        .rejects.toThrow('لا يمكن تغيير الحالة');
+
+      expect(getPeriod().status).toBe('open');
+    });
+
+    it('is idempotent for an already-locked period', async () => {
+      seedPeriod('p1', { status: 'locked', lockedBy: 'user-1' });
+
+      await service.lockPeriod('p1', 'user-1');
+
+      expect(getPeriod().status).toBe('locked');
+      expect(getAudits('FISCAL_PERIOD_LOCKED').length).toBe(0);
+    });
+
+    it('throws when the period does not exist', async () => {
+      await expect(service.lockPeriod('nope', 'user-1')).rejects.toThrow('الفترة المحاسبية غير موجودة');
+    });
+  });
+
+  describe('reopenPeriod', () => {
+    it('reopens a closed period that carries no closing entry', async () => {
+      seedPeriod('p1', { status: 'closed', closedBy: 'closer-1' });
+
+      await service.reopenPeriod('p1', 'user-1', 'user@test.com');
+
+      const period = getPeriod();
+      expect(period.status).toBe('open');
+      expect(period.reopenedBy).toBe('user-1');
+      expect(period.reopenedAt).toBeDefined();
+      expect(getAudits('FISCAL_PERIOD_REOPENED').length).toBeGreaterThan(0);
+    });
+
+    it('refuses to reopen a period with a posted closing entry (stranded closing entry)', async () => {
+      seedPeriod('p1', { status: 'closed', closingEntryId: 'je-77' });
+
+      await expect(service.reopenPeriod('p1', 'user-1', 'user@test.com'))
+        .rejects.toThrow('قيد إقفال منشور');
+
+      expect(getPeriod().status).toBe('closed');
+      expect(getAudits('FISCAL_PERIOD_REOPENED').length).toBe(0);
+    });
+
+    it('refuses to reopen when a posted period_closing entry exists but the period lost its closingEntryId', async () => {
+      seedPeriod('p1', { status: 'closed' });
+      vi.mocked(journalService.getEntriesBySource).mockResolvedValue([
+        { id: 'je-88', entryNumber: 'JE-000088', status: 'posted' },
+      ] as any);
+
+      await expect(service.reopenPeriod('p1', 'user-1', 'user@test.com'))
+        .rejects.toThrow('JE-000088');
+
+      expect(getPeriod().status).toBe('closed');
+    });
+
+    it('allows reopening when a DRAFT period_closing entry exists', async () => {
+      seedPeriod('p1', { status: 'closed' });
+      vi.mocked(journalService.getEntriesBySource).mockResolvedValue([
+        { id: 'je-88', entryNumber: 'JE-000088', status: 'draft' },
+      ] as any);
+
+      await service.reopenPeriod('p1', 'user-1', 'user@test.com');
+
+      expect(getPeriod().status).toBe('open');
+    });
+
+    it('never reopens a locked period', async () => {
+      seedPeriod('p1', { status: 'locked' });
+
+      await expect(service.reopenPeriod('p1', 'user-1', 'user@test.com'))
+        .rejects.toThrow('لا يمكن تغيير الحالة');
+
+      expect(getPeriod().status).toBe('locked');
+    });
+
+    it('requires accounting:write and accounting:post', async () => {
+      seedPeriod('p1', { status: 'closed' });
+
+      await service.reopenPeriod('p1', 'user-1', 'user@test.com');
+
+      expect(AuthorizationService.requireAllPermissions).toHaveBeenCalledWith([
+        Permissions.ACCOUNTING_WRITE,
+        Permissions.ACCOUNTING_POST,
+      ]);
+    });
+
+    it('writes nothing when the permission is denied', async () => {
+      seedPeriod('p1', { status: 'closed' });
+      vi.mocked(AuthorizationService.requireAllPermissions).mockRejectedValueOnce(
+        new Error('Permission denied: accounting:post'),
+      );
+
+      await expect(service.reopenPeriod('p1', 'user-1', 'user@test.com')).rejects.toThrow('Permission denied');
+
+      expect(getPeriod().status).toBe('closed');
+    });
+  });
+
+  describe('closePeriod', () => {
+    const journalLines = (entry: any) => (entry as any).lines;
+
+    function setupNetIncome(revenue: number, expense: number) {
+      seedAccount('rev-1', '4100', 'إيرادات المبيعات', { accountType: 'revenue', category: 'revenue' });
+      seedAccount('exp-1', '5100', 'المصروفات', { accountType: 'expense', category: 'operating_expense' });
+      seedPostedEntries([
+        { id: 'je-sales', lines: [{ accountId: 'rev-1', accountCode: '4100', accountName: 'إيرادات المبيعات', debit: 0, credit: revenue }] },
+        { id: 'je-exp', lines: [{ accountId: 'exp-1', accountCode: '5100', accountName: 'المصروفات', debit: expense, credit: 0 }] },
+      ]);
+    }
+
+    it('closes the period with an inline posted closing entry, balances and audit in one transaction', async () => {
+      seedPeriod('p1');
+      seedRetainedEarnings();
+      setupNetIncome(1000, 600);
+
+      const entryId = await service.closePeriod('p1', 'user-1', 'user@test.com');
+
+      expect(entryId).toMatch(/^mock-\d+$/);
+      const period = getPeriod();
+      expect(period.status).toBe('closed');
+      expect(period.closingEntryId).toBe(entryId);
+      expect(period.closedBy).toBe('user-1');
+      expect(period.closedAt).toBeDefined();
+
+      const closing = getClosingEntries();
+      expect(closing.length).toBe(1);
+      expect(closing[0].status).toBe('posted');
+      expect(closing[0].periodId).toBe('p1');
+      expect(closing[0].entryNumber).toBe('JE-001');
+      expect(closing[0].sourceDocumentId).toBe('closing-p1');
+      expect(closing[0].currency).toBe('SAR');
+      expect(closing[0].totalDebit).toBe(closing[0].totalCredit);
+
+      expect(accountBalanceService.upsertBalances).toHaveBeenCalledTimes(1);
+      const [, lines] = vi.mocked(accountBalanceService.upsertBalances).mock.calls[0];
+      expect(lines).toHaveLength(closing[0].lines.length);
+
+      expect(getAudits('FISCAL_PERIOD_CLOSED').length).toBeGreaterThan(0);
+      expect(getAudits('JOURNAL_ENTRY_POSTED').length).toBeGreaterThan(0);
+    });
+
+    it('no longer creates a draft-then-post pair outside the close transaction', async () => {
+      seedPeriod('p1');
+      seedRetainedEarnings();
+      setupNetIncome(1000, 600);
+
+      await service.closePeriod('p1', 'user-1', 'user@test.com');
+
+      expect(journalService.createDraft).not.toHaveBeenCalled();
+      expect(journalService.postEntry).not.toHaveBeenCalled();
+    });
+
+    it('uses the configured default retained earnings account metadata', async () => {
+      seedPeriod('p1');
+      seedRetainedEarnings();
+      setupNetIncome(1000, 600);
+
+      const entryId = await service.closePeriod('p1', 'user-1', 'user@test.com');
+
+      const draft = getClosingEntries()[0];
+      const reLine = journalLines(draft).find((l: any) => l.accountId === 're-1');
+      expect(reLine).toBeDefined();
+      expect(reLine.accountCode).toBe('3200');
+      expect(reLine.accountName).toBe('الأرباح المحتجزة');
+      expect(reLine.debit).toBe(0);
+      expect(reLine.credit).toBe(400);
+      expect(entryId).toBeTruthy();
+    });
+
+    it('uses the actual code/name when the retained earnings account has a non-3200 code', async () => {
+      seedPeriod('p1');
+      seedRetainedEarnings('re-custom', '3998', 'أرباح الفترات السابقة');
+      setupNetIncome(1000, 600);
+
+      await service.closePeriod('p1', 'user-1', 'user@test.com');
+
+      const reLine = journalLines(getClosingEntries()[0]).find((l: any) => l.accountId === 're-custom');
+      expect(reLine).toBeDefined();
+      expect(reLine.accountCode).toBe('3998');
+      expect(reLine.accountName).toBe('أرباح الفترات السابقة');
+    });
+
+    it('rejects closing when retained earnings is not configured', async () => {
+      seedPeriod('p1');
+      vi.mocked(accountingSettingsService.getSettings).mockResolvedValue({} as any);
+      setupNetIncome(1000, 600);
+
+      await expect(service.closePeriod('p1', 'user-1', 'user@test.com'))
+        .rejects.toThrow('لم يتم تحديد حساب الأرباح المحتجزة');
+      expect(getPeriod().status).toBe('open');
+      expect(getClosingEntries().length).toBe(0);
+    });
+
+    it('rejects closing when the configured retained earnings account does not exist', async () => {
+      seedPeriod('p1');
+      vi.mocked(accountingSettingsService.getSettings).mockResolvedValue({
+        defaultRetainedEarningsAccountId: 'missing-re',
+      } as any);
+      setupNetIncome(1000, 600);
+
+      await expect(service.closePeriod('p1', 'user-1', 'user@test.com'))
+        .rejects.toThrow('غير موجود في شجرة الحسابات');
+      expect(getPeriod().status).toBe('open');
+    });
+
+    it('produces a balanced closing entry', async () => {
+      seedPeriod('p1');
+      seedRetainedEarnings();
+      setupNetIncome(1000, 600);
+
+      await service.closePeriod('p1', 'user-1', 'user@test.com');
+
+      const lines = journalLines(getClosingEntries()[0]);
+      const totalDebit = lines.reduce((s: number, l: any) => s + (l.debit ?? 0), 0);
+      const totalCredit = lines.reduce((s: number, l: any) => s + (l.credit ?? 0), 0);
+      expect(totalDebit).toBeCloseTo(totalCredit);
+      const reLine = lines.find((l: any) => l.accountId === 're-1');
+      expect(reLine.credit).toBeCloseTo(400);
+    });
+
+    it('requires accounting:post', async () => {
+      seedPeriod('p1');
+      seedRetainedEarnings();
+      setupNetIncome(1000, 600);
+
+      await service.closePeriod('p1', 'user-1', 'user@test.com');
+
+      expect(AuthorizationService.requirePermission).toHaveBeenCalledWith(Permissions.ACCOUNTING_POST);
+    });
+
+    it('writes nothing when accounting:post is denied', async () => {
+      seedPeriod('p1');
+      seedRetainedEarnings();
+      setupNetIncome(1000, 600);
+      vi.mocked(AuthorizationService.requirePermission).mockRejectedValueOnce(
+        new Error('Permission denied: accounting:post'),
+      );
+
+      await expect(service.closePeriod('p1', 'user-1', 'user@test.com')).rejects.toThrow('Permission denied');
+
+      expect(getPeriod().status).toBe('open');
+      expect(getClosingEntries().length).toBe(0);
+    });
+
+    it('rolls back the closing entry and the status change when the transaction fails', async () => {
+      seedPeriod('p1');
+      seedRetainedEarnings();
+      setupNetIncome(1000, 600);
+      vi.mocked(accountBalanceService.upsertBalances).mockRejectedValueOnce(
+        new Error('balance write failed'),
+      );
+
+      await expect(service.closePeriod('p1', 'user-1', 'user@test.com')).rejects.toThrow('balance write failed');
+
+      expect(getPeriod().status).toBe('open');
+      expect(getPeriod().closingEntryId).toBeUndefined();
+      expect(getClosingEntries().length).toBe(0);
+    });
+
+    it('closes a period with no revenue/expense activity without creating a closing entry', async () => {
+      seedPeriod('p1');
+      seedRetainedEarnings();
+      seedPostedEntries([]);
+
+      const entryId = await service.closePeriod('p1', 'user-1', 'user@test.com');
+
+      expect(entryId).toBe('');
+      expect(getPeriod().status).toBe('closed');
+      expect(getClosingEntries().length).toBe(0);
+      expect(accountBalanceService.upsertBalances).not.toHaveBeenCalled();
+    });
+
+    it('is idempotent: a second close returns the same entry id and posts nothing new', async () => {
+      seedPeriod('p1');
+      seedRetainedEarnings();
+      setupNetIncome(1000, 600);
+
+      const first = await service.closePeriod('p1', 'user-1', 'user@test.com');
+      const second = await service.closePeriod('p1', 'user-1', 'user@test.com');
+
+      expect(second).toBe(first);
+      expect(getClosingEntries().length).toBe(1);
+      expect(getPeriod().status).toBe('closed');
+      expect(notifyUsers).toHaveBeenCalledTimes(1);
+    });
+
+    it('is idempotent for a locked period', async () => {
+      seedPeriod('p1', { status: 'locked', closingEntryId: 'je-9' });
+
+      await expect(service.closePeriod('p1', 'user-1', 'user@test.com')).resolves.toBe('je-9');
+      expect(getClosingEntries().length).toBe(0);
+    });
+
+    it('is idempotent inside the transaction when a concurrent close won the race', async () => {
+      seedPeriod('p1');
+      seedRetainedEarnings();
+      setupNetIncome(1000, 600);
+      const { runTransaction } = await import('firebase/firestore');
+      vi.mocked(runTransaction).mockImplementationOnce((async (
+        _db: unknown,
+        cb: (tx: unknown) => Promise<unknown>,
+      ) => {
+        getPeriod().status = 'closed';
+        getPeriod().closingEntryId = 'je-race';
+        return cb({
+          get: async (ref: { col: string; id: string }) => {
+            const d = mockStore.data[ref.col]?.[ref.id];
+            return { id: ref.id, exists: () => !!d, data: () => (d ? { ...d } : undefined) };
+          },
+          set: () => {},
+          update: () => {},
+          delete: () => {},
+        });
+      }) as never);
+
+      const entryId = await service.closePeriod('p1', 'user-1', 'user@test.com');
+
+      expect(entryId).toBe('je-race');
+      expect(getClosingEntries().length).toBe(0);
+      expect(accountBalanceService.upsertBalances).not.toHaveBeenCalled();
+    });
+
+    it('classifies closing lines by account metadata, not by account-code prefix', async () => {
+      seedPeriod('p1');
+      seedRetainedEarnings();
+      seedAccount('rev-x', 'REV-1', 'إيراد برمز غير قياسي', { accountType: 'revenue' });
+      seedAccount('exp-x', 'COGS-9', 'تكلفة برمز غير قياسي', { accountType: 'expense' });
+      seedAccount('ast-x', '1000-9', 'أصل', { accountType: 'asset' });
+      seedAccount('lia-x', '2000-9', 'التزام', { accountType: 'liability' });
+      seedPostedEntries([
+        {
+          id: 'je-mixed',
+          lines: [
+            { accountId: 'rev-x', accountCode: 'REV-1', accountName: 'إيراد', debit: 0, credit: 900 },
+            { accountId: 'exp-x', accountCode: 'COGS-9', accountName: 'تكلفة', debit: 400, credit: 0 },
+            { accountId: 'ast-x', accountCode: '1000-9', accountName: 'أصل', debit: 5000, credit: 0 },
+            { accountId: 'lia-x', accountCode: '2000-9', accountName: 'التزام', debit: 0, credit: 3000 },
+          ],
+        },
+      ]);
+
+      await service.closePeriod('p1', 'user-1', 'user@test.com');
+
+      const lines = journalLines(getClosingEntries()[0]);
+      const revLine = lines.find((l: any) => l.accountId === 'rev-x');
+      const expLine = lines.find((l: any) => l.accountId === 'exp-x');
+      expect(revLine.debit).toBe(900);
+      expect(revLine.credit).toBe(0);
+      expect(expLine.credit).toBe(400);
+      expect(expLine.debit).toBe(0);
+      expect(lines.find((l: any) => l.accountId === 'ast-x')).toBeUndefined();
+      expect(lines.find((l: any) => l.accountId === 'lia-x')).toBeUndefined();
+      expect(lines.find((l: any) => l.accountId === 're-1').credit).toBe(500);
+    });
+
+    it('classifies by accountType even when the category metadata disagrees with the code class', async () => {
+      seedPeriod('p1');
+      seedRetainedEarnings();
+      seedAccount('exp-y', '4100', 'مصروف برمز في نطاق الإيرادات', {
+        accountType: 'expense',
+        category: 'revenue',
+      });
+      seedPostedEntries([
+        { id: 'je-y', lines: [{ accountId: 'exp-y', accountCode: '4100', accountName: 'مصروف', debit: 250, credit: 0 }] },
+      ]);
+
+      await service.closePeriod('p1', 'user-1', 'user@test.com');
+
+      const lines = journalLines(getClosingEntries()[0]);
+      const expLine = lines.find((l: any) => l.accountId === 'exp-y');
+      expect(expLine.credit).toBe(250);
+      expect(expLine.debit).toBe(0);
+      const reLine = lines.find((l: any) => l.accountId === 're-1');
+      expect(reLine.debit).toBe(250);
+      expect(reLine.credit).toBe(0);
+    });
+
+    it('excludes a previously posted period_closing entry from the net income aggregation', async () => {
+      seedPeriod('p1');
+      seedRetainedEarnings();
+      seedAccount('rev-1', '4100', 'إيرادات', { accountType: 'revenue' });
+      seedAccount('exp-1', '5100', 'مصروفات', { accountType: 'expense' });
+      seedPostedEntries([
+        { id: 'je-sales', lines: [{ accountId: 'rev-1', accountCode: '4100', accountName: 'إيرادات', debit: 0, credit: 1000 }] },
+        { id: 'je-exp', lines: [{ accountId: 'exp-1', accountCode: '5100', accountName: 'مصروفات', debit: 400, credit: 0 }] },
+        {
+          id: 'je-old-closing',
+          sourceDocumentType: 'period_closing',
+          lines: [
+            { accountId: 'rev-1', accountCode: '4100', accountName: 'إيرادات', debit: 600, credit: 0 },
+            { accountId: 'exp-1', accountCode: '5100', accountName: 'مصروفات', debit: 0, credit: 400 },
+            { accountId: 're-1', accountCode: '3200', accountName: 'الأرباح المحتجزة', debit: 0, credit: 600 },
+          ],
+        },
+      ]);
+
+      await service.closePeriod('p1', 'user-1', 'user@test.com');
+
+      const reLine = journalLines(getClosingEntries()[0]).find((l: any) => l.accountId === 're-1');
+      expect(reLine.credit).toBe(600);
+    });
+
+    it('fails loudly when a posted line references an account missing from the chart', async () => {
+      seedPeriod('p1');
+      seedRetainedEarnings();
+      seedPostedEntries([
+        { id: 'je-orphan', lines: [{ accountId: 'ghost-1', accountCode: '9999', accountName: 'محذوف', debit: 0, credit: 100 }] },
+      ]);
+
+      await expect(service.closePeriod('p1', 'user-1', 'user@test.com'))
+        .rejects.toThrow('تعذر تصنيف حسابات');
+
+      expect(getPeriod().status).toBe('open');
+      expect(getClosingEntries().length).toBe(0);
+    });
+
+    it('closes a net loss by debiting retained earnings', async () => {
+      seedPeriod('p1');
+      seedRetainedEarnings();
+      setupNetIncome(300, 900);
+
+      await service.closePeriod('p1', 'user-1', 'user@test.com');
+
+      const reLine = journalLines(getClosingEntries()[0]).find((l: any) => l.accountId === 're-1');
+      expect(reLine.debit).toBe(600);
+      expect(reLine.credit).toBe(0);
     });
   });
 
@@ -440,135 +977,6 @@ describe('FiscalPeriodService', () => {
       await expect(
         service.requireOpenPeriodInTxn(makeCtx(), { id: 'p1' }, new Date('2026-01-15')),
       ).rejects.toThrow(/no longer covers/);
-    });
-  });
-
-  describe('closePeriod', () => {
-    const journalLines = (entry: any) => (entry as any).lines;
-
-    function seedPostedEntry(id: string, lines: any[], date = new Date('2026-01-15')) {
-      const col = COLLECTIONS.JOURNAL_ENTRIES;
-      if (!mockStore.data[col]) mockStore.data[col] = {};
-      mockStore.data[col][id] = {
-        id,
-        entryDate: { toDate: () => date, valueOf: () => date.getTime() },
-        status: 'posted',
-        lines,
-        createdAt: mockTimestamp,
-        updatedAt: mockTimestamp,
-      };
-      return mockStore.data[col][id];
-    }
-
-    function setupNetIncome(revenue: number, expense: number) {
-      const entries = [
-        seedPostedEntry('je-sales', [
-          { accountId: 'rev-1', accountCode: '4100', accountName: 'إيرادات المبيعات', debit: 0, credit: revenue },
-        ]),
-        seedPostedEntry('je-exp', [
-          { accountId: 'exp-1', accountCode: '5100', accountName: 'المصروفات', debit: expense, credit: 0 },
-        ]),
-      ];
-      vi.mocked(journalService.getPostedEntriesByDateRange).mockResolvedValue({ data: entries, hasMore: false } as any);
-      vi.mocked(journalService.getPostedEntriesByDateRangeSimple).mockResolvedValue(entries as any);
-    }
-
-    it('uses the configured default retained earnings account metadata', async () => {
-      seedPeriod('p1');
-      seedAccount('re-1', '3200', 'الأرباح المحتجزة');
-      vi.mocked(accountingSettingsService.getSettings).mockResolvedValue({
-        defaultRetainedEarningsAccountId: 're-1',
-      } as any);
-      setupNetIncome(1000, 600);
-
-      const entryId = await service.closePeriod('p1', 'user-1', 'user@test.com');
-
-      const draft = vi.mocked(journalService.createDraft).mock.calls[0][0] as any;
-      const reLine = journalLines(draft).find((l: any) => l.accountId === 're-1');
-      expect(reLine).toBeDefined();
-      expect(reLine.accountCode).toBe('3200');
-      expect(reLine.accountName).toBe('الأرباح المحتجزة');
-      expect(reLine.debit).toBe(0);
-      expect(reLine.credit).toBe(400);
-      expect(entryId).toBeTruthy();
-    });
-
-    it('uses the actual code/name when the retained earnings account has a non-3200 code', async () => {
-      seedPeriod('p1');
-      seedAccount('re-custom', '3998', 'أرباح الفترات السابقة');
-      vi.mocked(accountingSettingsService.getSettings).mockResolvedValue({
-        defaultRetainedEarningsAccountId: 're-custom',
-      } as any);
-      setupNetIncome(1000, 600);
-
-      await service.closePeriod('p1', 'user-1', 'user@test.com');
-
-      const draft = vi.mocked(journalService.createDraft).mock.calls[0][0] as any;
-      const reLine = journalLines(draft).find((l: any) => l.accountId === 're-custom');
-      expect(reLine).toBeDefined();
-      expect(reLine.accountCode).toBe('3998');
-      expect(reLine.accountName).toBe('أرباح الفترات السابقة');
-    });
-
-    it('rejects closing when retained earnings is not configured', async () => {
-      seedPeriod('p1');
-      vi.mocked(accountingSettingsService.getSettings).mockResolvedValue({} as any);
-      setupNetIncome(1000, 600);
-
-      await expect(service.closePeriod('p1', 'user-1', 'user@test.com'))
-        .rejects.toThrow('لم يتم تحديد حساب الأرباح المحتجزة');
-      expect(journalService.createDraft).not.toHaveBeenCalled();
-    });
-
-    it('rejects closing when the configured retained earnings account does not exist', async () => {
-      seedPeriod('p1');
-      vi.mocked(accountingSettingsService.getSettings).mockResolvedValue({
-        defaultRetainedEarningsAccountId: 'missing-re',
-      } as any);
-      setupNetIncome(1000, 600);
-
-      await expect(service.closePeriod('p1', 'user-1', 'user@test.com'))
-        .rejects.toThrow('غير موجود في شجرة الحسابات');
-      expect(journalService.createDraft).not.toHaveBeenCalled();
-    });
-
-    it('produces a balanced closing entry', async () => {
-      seedPeriod('p1');
-      seedAccount('re-1', '3200', 'الأرباح المحتجزة');
-      vi.mocked(accountingSettingsService.getSettings).mockResolvedValue({
-        defaultRetainedEarningsAccountId: 're-1',
-      } as any);
-      setupNetIncome(1000, 600);
-
-      await service.closePeriod('p1', 'user-1', 'user@test.com');
-
-      const draft = vi.mocked(journalService.createDraft).mock.calls[0][0] as any;
-      const lines = journalLines(draft);
-      const totalDebit = lines.reduce((s: number, l: any) => s + (l.debit ?? 0), 0);
-      const totalCredit = lines.reduce((s: number, l: any) => s + (l.credit ?? 0), 0);
-      expect(totalDebit).toBeCloseTo(totalCredit);
-      // Net income (1000 - 600 = 400) lands on the retained earnings line
-      const reLine = lines.find((l: any) => l.accountId === 're-1');
-      expect(reLine.credit).toBeCloseTo(400);
-    });
-
-    it('protects against repeated closing of the same period', async () => {
-      seedPeriod('p1');
-      seedAccount('re-1', '3200', 'الأرباح المحتجزة');
-      vi.mocked(accountingSettingsService.getSettings).mockResolvedValue({
-        defaultRetainedEarningsAccountId: 're-1',
-      } as any);
-      setupNetIncome(1000, 600);
-
-      await service.closePeriod('p1', 'user-1', 'user@test.com');
-      expect(journalService.createDraft).toHaveBeenCalledTimes(1);
-
-      await expect(service.closePeriod('p1', 'user-1', 'user@test.com'))
-        .rejects.toThrow('يمكن إغلاق الفترات المفتوحة فقط');
-      expect(journalService.createDraft).toHaveBeenCalledTimes(1);
-
-      const period = await service.getById('p1');
-      expect(period!.status).toBe('closed');
     });
   });
 });

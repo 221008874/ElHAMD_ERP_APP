@@ -16,16 +16,35 @@ service cloud.firestore {
       return roleId() != null ? get(/databases/$(database)/documents/roles/$(roleId())).data : null;
     }
 
+    function isRoleUsable(role) {
+      return role != null && (!role.keys().hasAny(['isActive']) || role.isActive == true);
+    }
+
+    function rolePermissions() {
+      let role = roleDoc();
+      return isRoleUsable(role) ? role.permissions : [];
+    }
+
     function hasPerm(perm) {
-      return isAuth() && (roleId() == 'owner' || (roleDoc() != null && roleDoc().permissions.hasAny([perm])));
+      return isAuth() && (roleId() == 'owner' || rolePermissions().hasAny([perm]));
     }
 
     function hasAnyPerm(perms) {
-      return isAuth() && (roleId() == 'owner' || (roleDoc() != null && roleDoc().permissions.hasAny(perms)));
+      return isAuth() && (roleId() == 'owner' || rolePermissions().hasAny(perms));
     }
 
     function hasAllPerms(perms) {
-      return isAuth() && (roleId() == 'owner' || (roleDoc() != null && roleDoc().permissions.hasAll(perms)));
+      return isAuth() && (roleId() == 'owner' || rolePermissions().hasAll(perms));
+    }
+
+    function hasSalesCompletionPerms() {
+      return hasAllPerms(['sales:write', 'inventory:write', 'accounting:write', 'accounting:post']);
+    }
+
+    function isSalesOrderShortClose(from) {
+      return validTransition(from, 'completed')
+        && request.resource.data.keys().hasAny(['shortClosed'])
+        && request.resource.data.shortClosed == true;
     }
 
     // Posting a financial document (resulting status == 'posted') changes amounts
@@ -52,6 +71,13 @@ service cloud.firestore {
       return request.auth.uid != resource.data[ownerField];
     }
 
+    // Same guard, tolerant of documents written before the field existed:
+    // reading an absent key in the rules language is an evaluation error, which
+    // would deny every transition on legacy documents.
+    function notSelfApproveOrUnset(ownerField) {
+      return !resource.data.keys().hasAny([ownerField]) || notSelfApprove(ownerField);
+    }
+
     function prevStatus(s) {
       return resource.data.status == s;
     }
@@ -64,14 +90,853 @@ service cloud.firestore {
       return prevStatus(from) && newStatus(to);
     }
 
-    // ── Roles (admin-only write, authenticated read) ─────────────────────────────
+    function isNonEmptyString(value) {
+      return value is string && value != '';
+    }
+
+    function validOptionalString(data, field) {
+      return !data.keys().hasAny([field]) || data[field] is string;
+    }
+
+    function validOptionalNonEmptyString(data, field) {
+      return !data.keys().hasAny([field]) || isNonEmptyString(data[field]);
+    }
+
+    function validAddress(value) {
+      return value is map
+        && value.keys().hasAll(['line1', 'city', 'country'])
+        && isNonEmptyString(value.line1)
+        && isNonEmptyString(value.city)
+        && isNonEmptyString(value.country)
+        && validOptionalString(value, 'line2')
+        && validOptionalString(value, 'state')
+        && validOptionalString(value, 'postalCode');
+    }
+
+    function validCreateMetadata() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['createdAt', 'updatedAt', 'createdBy', 'deletedAt'])
+        && data.createdAt == request.time
+        && data.updatedAt == request.time
+        && data.createdBy is string
+        && data.createdBy == request.auth.uid
+        && data.deletedAt == null
+        && (!data.keys().hasAny(['updatedBy']) || data.updatedBy == request.auth.uid);
+    }
+
+    function validUpdateMetadata() {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return data.keys().hasAll(['createdAt', 'updatedAt', 'createdBy', 'deletedAt'])
+        && data.createdAt is timestamp
+        && data.createdAt == resource.data.createdAt
+        && data.createdBy is string
+        && data.createdBy == resource.data.createdBy
+        && data.updatedAt == request.time
+        && affected.hasAll(['updatedAt'])
+        && (!affected.hasAny(['updatedBy']) || data.updatedBy == request.auth.uid)
+        && (
+          data.deletedAt == resource.data.deletedAt
+          || (resource.data.deletedAt == null && data.deletedAt == request.time)
+        );
+    }
+
+    function immutableFields(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function validUserSchema() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['firebaseUid', 'email', 'displayName', 'roleId', 'isActive'])
+        && isNonEmptyString(data.firebaseUid)
+        && isNonEmptyString(data.email)
+        && isNonEmptyString(data.displayName)
+        && isNonEmptyString(data.roleId)
+        && data.isActive is bool
+        && validOptionalString(data, 'phone')
+        && validOptionalString(data, 'photoURL')
+        && (!data.keys().hasAny(['contact']) || data.contact is map)
+        && validOptionalTimestamp(data, 'lastLoginAt');
+    }
+
+    function validUserFieldWhitelist() {
+      return request.resource.data.keys().hasOnly([
+        'firebaseUid', 'email', 'displayName', 'roleId', 'isActive',
+        'phone', 'photoURL', 'contact', 'lastLoginAt',
+        'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deletedAt'
+      ]);
+    }
+
+    function validRolePermissionIndex(data, id) {
+      return data.keys().hasOnly(['roleId', 'permissions', 'createdAt', 'updatedAt', 'createdBy'])
+        && data.roleId == id
+        && data.permissions is list
+        && data.createdAt == request.time
+        && data.updatedAt == request.time
+        && data.createdBy == request.auth.uid;
+    }
+
+    // Tolerant variant of validUpdateMetadata(): documents written by the Admin
+    // SDK (/api/users/create) carry no `createdBy`, so requiring it would deny
+    // every legitimate profile edit. Everything an audit depends on
+    // (createdAt immutability, updatedAt == request.time, updatedBy as a
+    // string, deletedAt null -> request.time only) is still enforced.
+    function validUserUpdateMetadata() {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return data.keys().hasAll(['createdAt', 'updatedAt', 'deletedAt'])
+        && data.createdAt == resource.data.createdAt
+        && (!affected.hasAny(['updatedAt']) || data.updatedAt == request.time)
+        && (!affected.hasAny(['updatedBy']) || data.updatedBy is string)
+        && (data.deletedAt == resource.data.deletedAt
+          || (resource.data.deletedAt == null && data.deletedAt == request.time));
+    }
+
+    function validUserUpdateFields() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        'displayName', 'phone', 'photoURL', 'isActive', 'contact', 'lastLoginAt',
+        'deletedAt', 'updatedAt', 'updatedBy'
+      ]);
+    }
+
+    function validCategorySchema() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['name', 'isActive'])
+        && isNonEmptyString(data.name)
+        && data.isActive is bool
+        && validOptionalString(data, 'description')
+        && (!data.keys().hasAny(['parentId']) || isNonEmptyString(data.parentId));
+    }
+
+    function validProductSchema() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['code', 'name', 'categoryId', 'unitPrice', 'costPrice', 'unit', 'isActive'])
+        && isNonEmptyString(data.code)
+        && isNonEmptyString(data.name)
+        && isNonEmptyString(data.categoryId)
+        && isNonEmptyString(data.unit)
+        && data.unitPrice is number
+        && data.unitPrice >= 0
+        && data.costPrice is number
+        && data.costPrice >= 0
+        && data.isActive is bool
+        && validOptionalNonEmptyString(data, 'supplierId')
+        && validOptionalNonEmptyString(data, 'baseUnit')
+        && validOptionalString(data, 'imageURL')
+        && validOptionalString(data, 'barcode')
+        && validOptionalString(data, 'notes')
+        && validOptionalString(data, 'description')
+        && validOptionalString(data, 'packageUnit')
+        && (!data.keys().hasAny(['uomConversions']) || data.uomConversions is list)
+        && (!data.keys().hasAny(['abcClass']) || data.abcClass in ['A', 'B', 'C'])
+        && (!data.keys().hasAny(['packageSize']) || (data.packageSize is number && data.packageSize > 0));
+    }
+
+    function validSupplierSchema() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['code', 'name', 'contactPerson', 'email', 'phone', 'address', 'isActive'])
+        && isNonEmptyString(data.code)
+        && isNonEmptyString(data.name)
+        && isNonEmptyString(data.contactPerson)
+        && data.email is string
+        && isNonEmptyString(data.phone)
+        && validAddress(data.address)
+        && data.isActive is bool
+        && validOptionalString(data, 'mobile')
+        && validOptionalString(data, 'taxId')
+        && validOptionalString(data, 'currency')
+        && validOptionalString(data, 'notes')
+        && (!data.keys().hasAny(['taxInfo']) || data.taxInfo is map)
+        && (!data.keys().hasAny(['paymentTerms']) || (data.paymentTerms is string || data.paymentTerms is map))
+        && (!data.keys().hasAny(['bankAccounts']) || data.bankAccounts is list);
+    }
+
+    function validCustomerSchema() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['code', 'name', 'contactPerson', 'email', 'phone', 'address', 'isActive'])
+        && isNonEmptyString(data.code)
+        && isNonEmptyString(data.name)
+        && isNonEmptyString(data.contactPerson)
+        && data.email is string
+        && isNonEmptyString(data.phone)
+        && validAddress(data.address)
+        && data.isActive is bool
+        && validOptionalString(data, 'mobile')
+        && validOptionalString(data, 'taxId')
+        && validOptionalString(data, 'paymentTerms')
+        && validOptionalString(data, 'notes')
+        && (!data.keys().hasAny(['creditLimit']) || (data.creditLimit is number && data.creditLimit >= 0));
+    }
+
+    function validWarehouseSchema() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['code', 'name', 'address', 'isActive'])
+        && isNonEmptyString(data.code)
+        && isNonEmptyString(data.name)
+        && validAddress(data.address)
+        && data.isActive is bool
+        && validOptionalString(data, 'notes')
+        && (!data.keys().hasAny(['allowNegativeStock']) || data.allowNegativeStock is bool);
+    }
+
+    function validLocationSchema() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['warehouseId', 'code', 'name', 'isActive'])
+        && isNonEmptyString(data.warehouseId)
+        && isNonEmptyString(data.code)
+        && isNonEmptyString(data.name)
+        && data.isActive is bool
+        && validOptionalString(data, 'notes');
+    }
+
+    function validInventoryCreateMetadata() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['createdAt', 'updatedAt', 'createdBy'])
+        && data.createdAt == request.time
+        && data.updatedAt == request.time
+        && data.createdBy is string
+        && data.createdBy == request.auth.uid
+        && (!data.keys().hasAny(['deletedAt']) || data.deletedAt == null)
+        && (!data.keys().hasAny(['updatedBy']) || data.updatedBy == request.auth.uid);
+    }
+
+    function validInventoryUpdateMetadata() {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return (!data.keys().hasAny(['createdAt']) || (
+          data.createdAt is timestamp
+          && resource.data.keys().hasAny(['createdAt'])
+          && data.createdAt == resource.data.createdAt
+        ))
+        && (!data.keys().hasAny(['createdBy']) || (
+          data.createdBy is string
+          && resource.data.keys().hasAny(['createdBy'])
+          && data.createdBy == resource.data.createdBy
+        ))
+        && (!affected.hasAny(['updatedAt']) || data.updatedAt == request.time)
+        && (!affected.hasAny(['updatedBy']) || data.updatedBy == request.auth.uid);
+    }
+
+    function validNonnegativeNumber(data, field) {
+      return !data.keys().hasAny([field]) || (data[field] is number && data[field] >= 0);
+    }
+
+    function validOptionalTimestamp(data, field) {
+      return !data.keys().hasAny([field]) || data[field] is timestamp;
+    }
+
+    // ── Production stage lifecycle ──────────────────────────────────────────────
+
+    function isTerminalStageStatus(s) {
+      return s == 'completed' || s == 'failed' || s == 'skipped';
+    }
+
+    function hasStageStatus() {
+      return resource.data.keys().hasAny(['status']);
+    }
+
+    // The keys that carry what actually happened on the shop floor: run times,
+    // queue time, downtime, quantities, defect counts and the lifecycle stamps.
+    // They are only writable while the stage is still open.
+    function stageActuals() {
+      return [
+        'status', 'startedAt', 'completedAt',
+        'quantityStarted', 'quantityCompleted', 'quantityScrapped',
+        'actualSetupTimeMinutes', 'actualRunTimeMinutes', 'actualQueueTimeMinutes',
+        'downtimeMinutes', 'downtimeReason', 'defectCount'
+      ];
+    }
+
+    // A closed stage keeps its numbers. Notes and the quality verdict stay
+    // editable (a quality result legitimately lands after the run closed), but
+    // no edit may restate the run itself.
+    function stageActualsFrozenWhenTerminal() {
+      return !hasStageStatus()
+        || !isTerminalStageStatus(resource.data.status)
+        || immutableFields(stageActuals());
+    }
+
+    function validStageCompletionQuantities(data) {
+      return data.quantityCompleted is number
+        && data.quantityCompleted >= 0
+        && data.quantityScrapped is number
+        && data.quantityScrapped >= 0
+        && data.completedAt is timestamp;
+    }
+
+    function validProductionStageUpdate() {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      let data = request.resource.data;
+      return stageActualsFrozenWhenTerminal()
+        && (
+          // pending → in_progress (the run starts)
+          (validTransition('pending', 'in_progress')
+            && affected.hasOnly([
+              'status', 'startedAt', 'assignedTo', 'assignedToName', 'quantityStarted',
+              'operatorNotes', 'updatedAt', 'updatedBy'
+            ]))
+          ||
+          // in_progress → completed (quantities + actuals reported together)
+          (validTransition('in_progress', 'completed')
+            && affected.hasOnly([
+              'status', 'completedAt', 'quantityCompleted', 'quantityScrapped',
+              'actualSetupTimeMinutes', 'actualRunTimeMinutes', 'actualQueueTimeMinutes',
+              'defectCount', 'qualityStatus', 'supervisorNotes', 'operatorNotes',
+              'updatedAt', 'updatedBy'
+            ])
+            && validStageCompletionQuantities(data))
+          ||
+          // pending|in_progress → failed (a failure is recorded on an open stage)
+          ((validTransition('pending', 'failed') || validTransition('in_progress', 'failed'))
+            && affected.hasOnly(['status', 'completedAt', 'supervisorNotes', 'updatedAt', 'updatedBy'])
+            && data.completedAt is timestamp)
+          ||
+          // pending|in_progress → skipped
+          ((validTransition('pending', 'skipped') || validTransition('in_progress', 'skipped'))
+            && affected.hasOnly(['status', 'completedAt', 'supervisorNotes', 'updatedAt', 'updatedBy'])
+            && data.completedAt is timestamp)
+          ||
+          // downtime accrues only while the stage is running
+          (validTransition('in_progress', 'in_progress')
+            && affected.hasOnly(['downtimeMinutes', 'downtimeReason', 'updatedAt', 'updatedBy'])
+            && affected.hasAny(['downtimeMinutes', 'downtimeReason'])
+            && data.downtimeMinutes is number
+            && data.downtimeMinutes >= 0)
+          ||
+          // in-progress bookkeeping: actuals/notes/assignment on a running stage
+          (validTransition('in_progress', 'in_progress')
+            && affected.hasOnly([
+              'actualSetupTimeMinutes', 'actualRunTimeMinutes', 'actualQueueTimeMinutes',
+              'defectCount', 'qualityStatus', 'operatorNotes', 'supervisorNotes',
+              'machineId', 'assignedTo', 'assignedToName', 'updatedAt', 'updatedBy'
+            ])
+            && affected.hasAny([
+              'actualSetupTimeMinutes', 'actualRunTimeMinutes', 'actualQueueTimeMinutes',
+              'defectCount', 'qualityStatus', 'operatorNotes', 'supervisorNotes',
+              'machineId', 'assignedTo', 'assignedToName'
+            ]))
+          ||
+          // planning edit on a stage that has not started
+          (validTransition('pending', 'pending')
+            && affected.hasOnly([
+              'name', 'workCenterId', 'workCenterName', 'stepNumber',
+              'plannedSetupTimeMinutes', 'plannedRunTimeMinutes',
+              'assignedTo', 'assignedToName', 'operatorNotes', 'updatedAt', 'updatedBy'
+            ]))
+          ||
+          // a closed stage: comments and the quality verdict only
+          ((hasStageStatus() && isTerminalStageStatus(resource.data.status) && newStatus(resource.data.status))
+            && affected.hasOnly([
+              'supervisorNotes', 'operatorNotes', 'qualityStatus', 'updatedAt', 'updatedBy'
+            ]))
+        )
+        && immutableFields([
+          'productionOrderId', 'orderNumber', 'routingId', 'createdAt', 'createdBy', 'deletedAt'
+        ]);
+    }
+
+    // Document numbering: reading or advancing a sequence is only meaningful to
+    // a caller that can create a numbered business document.
+    function isDocumentNumberIssuer() {
+      return hasAnyPerm([
+        'procurement:write', 'production:write', 'sales:write', 'inventory:write',
+        'accounting:write', 'accounting:post', 'quality:write', 'assets:write',
+        'maintenance:write', 'documents:write', 'users:write', 'settings:write'
+      ]);
+    }
+
+    function validStockBalanceInvariant(data) {
+      let quarantined = data.keys().hasAny(['quarantinedQuantity']) ? data.quarantinedQuantity : 0;
+      let blocked = data.keys().hasAny(['blockedQuantity']) ? data.blockedQuantity : 0;
+      return data.quantity is number
+        && data.reservedQuantity is number
+        && data.availableQuantity is number
+        && data.quantity >= 0
+        && data.reservedQuantity >= 0
+        && data.availableQuantity >= 0
+        && (data.keys().hasAny(['quarantinedQuantity']) ? data.quarantinedQuantity >= 0 : true)
+        && (data.keys().hasAny(['blockedQuantity']) ? data.blockedQuantity >= 0 : true)
+        && data.availableQuantity == data.quantity - data.reservedQuantity - quarantined - blocked;
+    }
+
+    function validStockLevelSchema() {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'productId', 'warehouseId', 'quantity', 'reservedQuantity',
+          'availableQuantity', 'minimumStockLevel'
+        ])
+        && isNonEmptyString(data.productId)
+        && isNonEmptyString(data.warehouseId)
+        && validStockBalanceInvariant(data)
+        && data.minimumStockLevel is number
+        && data.minimumStockLevel >= 0
+        && validNonnegativeNumber(data, 'quarantinedQuantity')
+        && validNonnegativeNumber(data, 'blockedQuantity')
+        && validOptionalString(data, 'productName')
+        && validOptionalString(data, 'productCode')
+        && validOptionalString(data, 'holdReason')
+        && validOptionalString(data, 'batchNumber')
+        && validOptionalString(data, 'lotNumber')
+        && validOptionalString(data, 'serialNumber')
+        && validOptionalString(data, 'unitOfMeasure')
+        && validOptionalString(data, 'locationZone')
+        && validOptionalString(data, 'locationBin')
+        && validOptionalString(data, 'qualityStatus')
+        && validOptionalString(data, 'uom')
+        && validOptionalTimestamp(data, 'expiryDate')
+        && validOptionalTimestamp(data, 'lastCountedAt');
+    }
+
+    function validStockLevelUpdateFields() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        'productName', 'productCode', 'quantity', 'reservedQuantity', 'availableQuantity',
+        'quarantinedQuantity', 'blockedQuantity', 'holdReason', 'minimumStockLevel',
+        'batchNumber', 'lotNumber', 'serialNumber', 'expiryDate', 'unitOfMeasure',
+        'locationZone', 'locationBin', 'qualityStatus', 'uom', 'lastCountedAt',
+        'updatedAt', 'updatedBy'
+      ]);
+    }
+
+    function validStockReservationUpdate() {
+      let data = request.resource.data;
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'reservedQuantity', 'availableQuantity', 'updatedAt', 'updatedBy'
+        ])
+        && validInventoryUpdateMetadata()
+        && immutableFields(['productId', 'warehouseId', 'createdAt', 'createdBy', 'deletedAt'])
+        && validStockBalanceInvariant(data);
+    }
+
+    function validInventoryReservationSchema() {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'id', 'salesOrderId', 'salesOrderNumber', 'productId', 'warehouseId',
+          'stockLevelId', 'originalQuantity', 'reservedQuantity', 'consumedQuantity',
+          'releasedQuantity', 'status'
+        ])
+        && data.id == reservationId
+        && isNonEmptyString(data.salesOrderId)
+        && isNonEmptyString(data.salesOrderNumber)
+        && isNonEmptyString(data.productId)
+        && isNonEmptyString(data.warehouseId)
+        && isNonEmptyString(data.stockLevelId)
+        && data.originalQuantity is number
+        && data.originalQuantity > 0
+        && data.reservedQuantity is number
+        && data.reservedQuantity >= 0
+        && data.consumedQuantity is number
+        && data.consumedQuantity >= 0
+        && data.releasedQuantity is number
+        && data.releasedQuantity >= 0
+        && data.originalQuantity == data.reservedQuantity + data.consumedQuantity + data.releasedQuantity
+        && data.status in ['active', 'consumed', 'released']
+        && ((data.status == 'active' && data.reservedQuantity > 0)
+          || (data.status != 'active' && data.reservedQuantity == 0))
+        && validOptionalNonEmptyString(data, 'lastDeliveryId')
+        && (!data.keys().hasAny(['releaseReason'])
+          || data.releaseReason in ['cancelled', 'short_closed', 'delivered'])
+        && validOptionalTimestamp(data, 'releasedAt')
+        && validOptionalTimestamp(data, 'consumedAt');
+    }
+
+    function validInventoryReservationUpdateFields() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        'reservedQuantity', 'consumedQuantity', 'releasedQuantity', 'status',
+        'lastDeliveryId', 'releaseReason', 'releasedAt', 'consumedAt',
+        'updatedAt', 'updatedBy'
+      ]);
+    }
+
+    function validStockLotSchema() {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'lotNumber', 'productId', 'warehouseId', 'quantity',
+          'reservedQuantity', 'availableQuantity', 'status', 'qualityStatus'
+        ])
+        && isNonEmptyString(data.lotNumber)
+        && isNonEmptyString(data.productId)
+        && isNonEmptyString(data.warehouseId)
+        && data.quantity is number
+        && data.quantity >= 0
+        && data.reservedQuantity is number
+        && data.reservedQuantity >= 0
+        && data.availableQuantity is number
+        && data.availableQuantity >= 0
+        && data.availableQuantity == data.quantity - data.reservedQuantity
+        && data.status in ['active', 'quarantine', 'expired', 'recalled']
+        && data.qualityStatus in ['pending', 'passed', 'failed', 'conditional']
+        && validNonnegativeNumber(data, 'shelfLife')
+        && validOptionalString(data, 'batchNumber')
+        && validOptionalNonEmptyString(data, 'supplierId')
+        && validOptionalString(data, 'unitOfMeasure')
+        && validOptionalString(data, 'qualityNotes')
+        && validOptionalString(data, 'certificateOfAnalysis')
+        && validOptionalString(data, 'storageConditions')
+        && validOptionalString(data, 'locationZone')
+        && validOptionalString(data, 'locationBin')
+        && validOptionalTimestamp(data, 'manufacturingDate')
+        && validOptionalTimestamp(data, 'expiryDate')
+        && validOptionalTimestamp(data, 'receivedDate');
+    }
+
+    function validStockLotUpdateFields() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        'quantity', 'reservedQuantity', 'availableQuantity', 'status', 'qualityStatus',
+        'qualityNotes', 'certificateOfAnalysis', 'locationZone', 'locationBin',
+        'updatedAt', 'updatedBy'
+      ]);
+    }
+
+    function validSerialNumberSchema() {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'serialNumber', 'productId', 'warehouseId', 'status', 'qualityStatus'
+        ])
+        && isNonEmptyString(data.serialNumber)
+        && isNonEmptyString(data.productId)
+        && isNonEmptyString(data.warehouseId)
+        && data.status in ['in_stock', 'shipped', 'returned', 'scrapped', 'lost']
+        && data.qualityStatus in ['pending', 'passed', 'failed', 'conditional']
+        && validOptionalNonEmptyString(data, 'lotNumber')
+        && validOptionalString(data, 'qualityNotes')
+        && validOptionalString(data, 'currentOrderId')
+        && validOptionalString(data, 'currentShipmentId')
+        && validOptionalString(data, 'locationZone')
+        && validOptionalString(data, 'locationBin')
+        && validOptionalString(data, 'lastScannedBy')
+        && validOptionalString(data, 'notes')
+        && validOptionalTimestamp(data, 'warrantyStartDate')
+        && validOptionalTimestamp(data, 'warrantyEndDate')
+        && validOptionalTimestamp(data, 'manufactureDate')
+        && validOptionalTimestamp(data, 'expiryDate')
+        && validOptionalTimestamp(data, 'lastScannedAt')
+        && validOptionalTimestamp(data, 'lastLocationChange');
+    }
+
+    function validSerialNumberUpdateFields() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        'status', 'qualityStatus', 'qualityNotes', 'currentOrderId', 'currentShipmentId',
+        'locationZone', 'locationBin', 'lastScannedAt', 'lastScannedBy', 'lastLocationChange',
+        'notes', 'updatedAt', 'updatedBy'
+      ]);
+    }
+
+    function validCapacityInvariant(data) {
+      return !data.keys().hasAny(['capacity'])
+        || !data.keys().hasAny(['currentOccupancy'])
+        || data.currentOccupancy <= data.capacity;
+    }
+
+    function validWarehouseZoneSchema() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['warehouseId', 'name', 'code', 'type'])
+        && isNonEmptyString(data.warehouseId)
+        && isNonEmptyString(data.name)
+        && isNonEmptyString(data.code)
+        && data.type in ['receiving', 'storage', 'picking', 'shipping', 'quarantine', 'staging']
+        && validNonnegativeNumber(data, 'capacity')
+        && validNonnegativeNumber(data, 'currentOccupancy')
+        && (!data.keys().hasAny(['priority']) || data.priority is number)
+        && validCapacityInvariant(data)
+        && validOptionalString(data, 'description')
+        && validOptionalString(data, 'temperatureRange')
+        && validOptionalString(data, 'humidityRange')
+        && (!data.keys().hasAny(['isSecure']) || data.isSecure is bool)
+        && (!data.keys().hasAny(['isActive']) || data.isActive is bool);
+    }
+
+    function validWarehouseZoneUpdateFields() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        'name', 'type', 'description', 'capacity', 'currentOccupancy', 'temperatureRange',
+        'humidityRange', 'isSecure', 'isActive', 'priority', 'updatedAt', 'updatedBy'
+      ]);
+    }
+
+    function validWarehouseBinSchema() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['warehouseId', 'zoneId', 'name', 'code'])
+        && isNonEmptyString(data.warehouseId)
+        && isNonEmptyString(data.zoneId)
+        && isNonEmptyString(data.name)
+        && isNonEmptyString(data.code)
+        && validNonnegativeNumber(data, 'capacity')
+        && validNonnegativeNumber(data, 'currentOccupancy')
+        && validCapacityInvariant(data)
+        && (!data.keys().hasAny(['productIds']) || data.productIds is list)
+        && validOptionalString(data, 'aisle')
+        && validOptionalString(data, 'rack')
+        && validOptionalString(data, 'shelf')
+        && validOptionalString(data, 'level')
+        && validOptionalString(data, 'position')
+        && validOptionalString(data, 'temperatureRange')
+        && validOptionalString(data, 'humidityRange')
+        && validOptionalString(data, 'lastInventoryCountBy')
+        && validOptionalTimestamp(data, 'lastInventoryCount')
+        && (!data.keys().hasAny(['isActive']) || data.isActive is bool)
+        && (!data.keys().hasAny(['isPickable']) || data.isPickable is bool)
+        && (!data.keys().hasAny(['isReceivable']) || data.isReceivable is bool);
+    }
+
+    function validWarehouseBinUpdateFields() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        'name', 'aisle', 'rack', 'shelf', 'level', 'position', 'capacity', 'currentOccupancy',
+        'productIds', 'isActive', 'isPickable', 'isReceivable', 'temperatureRange',
+        'lastInventoryCount', 'lastInventoryCountBy', 'updatedAt', 'updatedBy'
+      ]);
+    }
+
+    function validQualityCreateMetadata() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['createdAt', 'updatedAt', 'createdBy'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.createdBy == request.auth.uid
+        && (!data.keys().hasAny(['deletedAt']) || data.deletedAt == null)
+        && (!data.keys().hasAny(['updatedBy']) || data.updatedBy == request.auth.uid);
+    }
+
+    function validQualityUpdateMetadata() {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return data.keys().hasAll(['createdAt', 'updatedAt', 'createdBy'])
+        && data.createdAt is timestamp
+        && data.createdAt == resource.data.createdAt
+        && data.createdBy == resource.data.createdBy
+        && affected.hasAll(['updatedAt'])
+        && data.updatedAt == request.time
+        && (!affected.hasAny(['updatedBy']) || data.updatedBy == request.auth.uid);
+    }
+
+    function validQualityInspectionSchema(inspectionId) {
+      let data = request.resource.data;
+      let hasResult = data.keys().hasAny(['result']);
+      return data.keys().hasAll([
+          'id', 'inspectionNumber', 'inspectionType', 'referenceType', 'referenceId',
+          'productId', 'productCode', 'productName', 'inspectorId', 'inspectorName',
+          'scheduledDate', 'status', 'checks', 'inspectedQuantity', 'passedQuantity',
+          'failedQuantity', 'holdQuantity', 'qualityHoldQuantity',
+          'qualityHoldReleasedQuantity'
+        ])
+        && data.id == inspectionId
+        && isNonEmptyString(data.inspectionNumber)
+        && data.inspectionType in ['incoming', 'in_process', 'final', 'periodic', 'customer_return']
+        && data.referenceType in ['stock_lot', 'serial_number', 'production_order', 'purchase_receipt', 'sales_return', 'manual']
+        && isNonEmptyString(data.referenceId)
+        && isNonEmptyString(data.productId)
+        && isNonEmptyString(data.productCode)
+        && isNonEmptyString(data.productName)
+        && isNonEmptyString(data.inspectorId)
+        && isNonEmptyString(data.inspectorName)
+        && data.scheduledDate is timestamp
+        && data.status in ['scheduled', 'in_progress', 'completed', 'cancelled']
+        && data.checks is list
+        && data.inspectedQuantity is number
+        && data.inspectedQuantity > 0
+        && data.passedQuantity is number
+        && data.passedQuantity >= 0
+        && data.failedQuantity is number
+        && data.failedQuantity >= 0
+        && data.holdQuantity is number
+        && data.holdQuantity >= 0
+        && data.passedQuantity + data.failedQuantity + data.holdQuantity <= data.inspectedQuantity
+        && data.qualityHoldQuantity is number
+        && data.qualityHoldQuantity >= 0
+        && data.qualityHoldQuantity <= data.inspectedQuantity
+        && data.qualityHoldReleasedQuantity is number
+        && data.qualityHoldReleasedQuantity >= 0
+        && data.qualityHoldReleasedQuantity <= data.qualityHoldQuantity
+        && (!hasResult || data.result in ['pending', 'pass', 'fail', 'conditional'])
+        && (data.status == 'completed'
+          ? data.result in ['pass', 'fail', 'conditional']
+          : (!hasResult || data.result == 'pending'))
+        && (data.status != 'completed' || data.result != 'pass'
+          || (data.failedQuantity == 0 && data.holdQuantity == 0))
+        && (data.status != 'completed' || data.result != 'fail' || data.passedQuantity == 0);
+    }
+
+    function validQualityInspectionTransition() {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      return (
+        validTransition('scheduled', 'in_progress')
+        && affected.hasOnly(['status', 'performedDate', 'updatedAt', 'updatedBy'])
+      ) || (
+        validTransition('in_progress', 'completed')
+        && affected.hasOnly([
+          'status', 'result', 'checks', 'passedQuantity', 'failedQuantity',
+          'holdQuantity', 'notes', 'updatedAt', 'updatedBy'
+        ])
+      ) || (
+        (validTransition('scheduled', 'cancelled') || validTransition('in_progress', 'cancelled'))
+        && affected.hasOnly(['status', 'updatedAt', 'updatedBy'])
+      ) || (
+        validTransition('completed', 'completed')
+        && affected.hasOnly(['qualityHoldReleasedQuantity', 'updatedAt', 'updatedBy'])
+      );
+    }
+
+    function validNcrSchema(ncrId) {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'id', 'ncrNumber', 'title', 'description', 'severity', 'source',
+          'affectedQuantity', 'reportedBy', 'reportedByName', 'reportedDate', 'status'
+        ])
+        && data.id == ncrId
+        && isNonEmptyString(data.ncrNumber)
+        && isNonEmptyString(data.title)
+        && isNonEmptyString(data.description)
+        && data.severity in ['critical', 'major', 'minor']
+        && data.source in ['inspection', 'production', 'customer', 'audit', 'supplier', 'other']
+        && data.affectedQuantity is number
+        && data.affectedQuantity >= 0
+        && isNonEmptyString(data.reportedBy)
+        && isNonEmptyString(data.reportedByName)
+        && data.reportedDate is timestamp
+        && data.status in ['open', 'investigating', 'containment', 'corrective_action', 'verified', 'closed', 'cancelled'];
+    }
+
+    function validNcrLifecycleTransition() {
+      return validTransition('open', 'investigating')
+        || validTransition('open', 'containment')
+        || validTransition('open', 'cancelled')
+        || validTransition('investigating', 'containment')
+        || validTransition('investigating', 'corrective_action')
+        || validTransition('investigating', 'cancelled')
+        || validTransition('containment', 'corrective_action')
+        || validTransition('containment', 'cancelled')
+        || validTransition('corrective_action', 'verified')
+        || validTransition('corrective_action', 'cancelled')
+        || validTransition('verified', 'closed')
+        || validTransition('verified', 'corrective_action')
+        || validTransition('corrective_action', 'closed');
+    }
+
+    function validNcrLifecycleUpdate() {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      return (
+        validNcrLifecycleTransition()
+        && affected.hasOnly(['status', 'updatedAt', 'updatedBy'])
+      ) || (
+        validTransition('open', 'investigating')
+        && affected.hasOnly([
+          'status', 'rootCause', 'rootCauseCategory', 'assignee', 'targetDate',
+          'updatedAt', 'updatedBy'
+        ])
+      ) || (
+        (validTransition('investigating', 'corrective_action')
+          || validTransition('containment', 'corrective_action'))
+        && affected.hasOnly([
+          'status', 'disposition', 'dispositionBy', 'dispositionDate',
+          'dispositionNotes', 'updatedAt', 'updatedBy'
+        ])
+      ) || (
+        (validTransition('corrective_action', 'closed') || validTransition('verified', 'closed'))
+        && affected.hasOnly(['status', 'actualCost', 'updatedAt', 'updatedBy'])
+      );
+    }
+
+    function validCapaSchema(capaId) {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'id', 'capaNumber', 'title', 'description', 'capaType', 'status',
+          'source', 'actions', 'targetDate', 'assignedTo', 'assignedToName', 'priority'
+        ])
+        && data.id == capaId
+        && isNonEmptyString(data.capaNumber)
+        && isNonEmptyString(data.title)
+        && isNonEmptyString(data.description)
+        && data.capaType in ['corrective', 'preventive', 'corrective_and_preventive']
+        && data.status in ['open', 'investigating', 'action_planned', 'implementing', 'verifying', 'effective', 'closed', 'cancelled']
+        && data.source in ['ncr', 'audit', 'customer_feedback', 'internal_review', 'management_review', 'other']
+        && data.actions is list
+        && data.actions.size() > 0
+        && data.targetDate is timestamp
+        && isNonEmptyString(data.assignedTo)
+        && isNonEmptyString(data.assignedToName)
+        && data.priority in ['high', 'medium', 'low']
+        && (!data.keys().hasAny(['verificationResult'])
+          || data.verificationResult in ['effective', 'partially_effective', 'ineffective', 'pending'])
+        && (data.status != 'effective'
+          || !data.keys().hasAny(['verificationResult'])
+          || data.verificationResult == 'effective');
+    }
+
+    function validCapaLifecycleTransition() {
+      return validTransition('open', 'investigating')
+        || validTransition('open', 'action_planned')
+        || validTransition('open', 'cancelled')
+        || validTransition('investigating', 'action_planned')
+        || validTransition('investigating', 'cancelled')
+        || validTransition('action_planned', 'implementing')
+        || validTransition('action_planned', 'cancelled')
+        || validTransition('implementing', 'verifying')
+        || validTransition('implementing', 'cancelled')
+        || validTransition('verifying', 'effective')
+        || validTransition('verifying', 'open')
+        || validTransition('verifying', 'cancelled')
+        || validTransition('effective', 'closed')
+        || validTransition('effective', 'open');
+    }
+
+    function validCapaLifecycleUpdate() {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      return validCapaLifecycleTransition()
+        && affected.hasOnly(['status', 'completedDate', 'updatedAt', 'updatedBy']);
+    }
+
+    function validCapaActionUpdate() {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      return (
+        validTransition('action_planned', 'action_planned')
+        || validTransition('action_planned', 'verifying')
+        || validTransition('implementing', 'implementing')
+        || validTransition('implementing', 'verifying')
+      )
+        && affected.hasOnly(['actions', 'status', 'updatedAt', 'updatedBy'])
+        && request.resource.data.actions.size() == resource.data.actions.size();
+    }
+
+    function validCapaVerificationUpdate() {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      return (validTransition('verifying', 'effective') || validTransition('verifying', 'open'))
+        && affected.hasOnly([
+          'status', 'verificationResult', 'verificationDate', 'verifiedBy',
+          'updatedAt', 'updatedBy'
+        ]);
+    }
+
+    // ── Roles (admin-only write, role-administration read) ──────────────────────
 
     match /roles/{roleDocId} {
-      allow read: if isAuth();
+      // Reading the permission set of EVERY role is role administration
+      // (`roles:read`). Any authenticated caller may still read the one role
+      // document their own token claim points at, which is what session
+      // resolution needs; `firestore.rules`' own `hasPerm()` reads role
+      // documents with `get()`, which is not subject to these rules.
+      allow read: if hasPerm('roles:read') || (isAuth() && roleDocId == roleId());
       // users cannot modify their own role document (prevents self-escalation)
       allow create: if hasPerm('roles:write');
-      allow update: if hasPerm('roles:write') && request.auth.token.roleId != roleDocId;
-      allow delete: if hasPerm('roles:write') && request.auth.token.roleId != roleDocId;
+      // isSystem is immutable: it marks the bootstrap roles, so flipping it
+      // would let a caller promote a role they are allowed to edit.
+      allow update: if hasPerm('roles:write') && roleId() != roleDocId && immutableFields(['isSystem']);
+      // Roles are never hard-deleted: a delete silently strips the permissions
+      // of every user holding the role. Deactivate (isActive: false) instead.
+      allow delete: if false;
+    }
+
+    // ── Role permission projection (notification targeting) ────────────────────
+
+    match /role_permission_index/{roleId} {
+      // Readable by ANY authenticated caller: it carries roleId + permissions
+      // and nothing of the role catalogue (no name, description, isSystem or
+      // lifecycle metadata), so the notification fanout can resolve its
+      // targets for callers that cannot read `roles`. Only roles:write may
+      // publish a projection, so the permission set a caller sees is always one
+      // an administrator actually granted.
+      allow read: if isAuth();
+      allow create, update: if hasPerm('roles:write') && validRolePermissionIndex(request.resource.data, roleId);
+      // The removal path is deactivation, which deletes the projection so a
+      // deactivated role can never be a notification target.
+      allow delete: if hasPerm('roles:write');
     }
 
     // ── Users ────────────────────────────────────────────────────────────────────
@@ -80,124 +945,205 @@ service cloud.firestore {
       allow read: if isAuth() && (hasPerm('users:read') || isOwner('firebaseUid'));
       // roleId/firebaseUid are NOT client-writable: role changes must go through
       // /api/users/update-role (Admin SDK), which prevents owner escalation.
-      // Mirrors the API gate: 'owner' is bootstrap-only, 'admin' needs roles:write.
+      // Role assignment is privilege-based, not name-based: minting ANY role
+      // requires roles:write, and firebaseUid must equal the document id so a
+      // users:write client cannot author a document that makes it "self" of a
+      // victim's uid. Mirrors api/lib/roles.ts.
       allow create: if hasPerm('users:write')
+        && hasPerm('roles:write')
         && request.resource.data.roleId != 'owner'
-        && (request.resource.data.roleId != 'admin' || hasPerm('roles:write'));
-      // roleId/firebaseUid are NOT client-writable: role changes must go through
-      // /api/users/update-role (Admin SDK), which prevents owner escalation.
+        && request.resource.data.firebaseUid == userId
+        && validCreateMetadata()
+        && validUserSchema()
+        && validUserFieldWhitelist();
       allow update: if
         (hasPerm('users:write') &&
-          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['roleId', 'firebaseUid']))
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['roleId', 'firebaseUid'])
+          && validUserUpdateMetadata()
+          && validUserSchema()
+          && validUserUpdateFields()
+        )
         ||
         // self-service profile edits only
         (isSelf() &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'phone', 'photoURL', 'updatedAt']));
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'phone', 'photoURL', 'updatedAt', 'updatedBy']));
       allow delete: if hasPerm('users:delete');
     }
+
 
     // ── Products ─────────────────────────────────────────────────────────────────
 
     match /products/{productId} {
       allow read: if hasPerm('products:read');
-      allow create: if hasPerm('products:write');
-      allow update: if hasPerm('products:write');
-      allow delete: if hasPerm('products:delete');
+      allow create: if hasPerm('products:write') && validCreateMetadata() && validProductSchema();
+      allow update: if hasPerm('products:write') && validUpdateMetadata() && validProductSchema() && immutableFields(['code']);
+      allow delete: if false;
     }
 
     // ── Categories ───────────────────────────────────────────────────────────────
 
     match /categories/{categoryId} {
       allow read: if hasPerm('categories:read');
-      allow create: if hasPerm('categories:write');
-      allow update: if hasPerm('categories:write');
-      allow delete: if hasPerm('categories:write');
+      allow create: if hasPerm('categories:write') && validCreateMetadata() && validCategorySchema();
+      allow update: if hasPerm('categories:write') && validUpdateMetadata() && validCategorySchema() && immutableFields(['parentId']);
+      allow delete: if false;
     }
 
     // ── Suppliers ────────────────────────────────────────────────────────────────
 
     match /suppliers/{supplierId} {
       allow read: if hasPerm('suppliers:read');
-      allow create: if hasPerm('suppliers:write');
-      allow update: if hasPerm('suppliers:write');
-      allow delete: if hasPerm('suppliers:delete');
+      allow create: if hasPerm('suppliers:write') && validCreateMetadata() && validSupplierSchema();
+      allow update: if hasPerm('suppliers:write') && validUpdateMetadata() && validSupplierSchema() && immutableFields(['code']);
+      allow delete: if false;
     }
 
     // ── Customers ────────────────────────────────────────────────────────────────
 
     match /customers/{customerId} {
       allow read: if hasPerm('customers:read');
-      allow create: if hasPerm('customers:write');
-      allow update: if hasPerm('customers:write');
-      allow delete: if hasPerm('customers:delete');
+      allow create: if hasPerm('customers:write') && validCreateMetadata() && validCustomerSchema();
+      allow update: if hasPerm('customers:write') && validUpdateMetadata() && validCustomerSchema() && immutableFields(['code']);
+      allow delete: if false;
     }
 
     // ── Warehouses ───────────────────────────────────────────────────────────────
 
     match /warehouses/{warehouseId} {
       allow read: if hasPerm('warehouses:read');
-      allow create: if hasPerm('warehouses:write');
-      allow update: if hasPerm('warehouses:write');
-      allow delete: if hasPerm('warehouses:write');
+      allow create: if hasPerm('warehouses:write') && validCreateMetadata() && validWarehouseSchema();
+      allow update: if hasPerm('warehouses:write') && validUpdateMetadata() && validWarehouseSchema() && immutableFields(['code']);
+      allow delete: if false;
     }
 
     // ── Locations ────────────────────────────────────────────────────────────────
 
     match /locations/{locationId} {
       allow read: if hasPerm('locations:read');
-      allow create: if hasPerm('locations:write');
-      allow update: if hasPerm('locations:write');
-      allow delete: if hasPerm('locations:write');
+      allow create: if hasPerm('locations:write') && validCreateMetadata() && validLocationSchema();
+      allow update: if hasPerm('locations:write') && validUpdateMetadata() && validLocationSchema() && immutableFields(['code', 'warehouseId']);
+      allow delete: if false;
     }
 
     // ── Stock Levels ─────────────────────────────────────────────────────────────
 
     match /stock_levels/{levelId} {
       allow read: if hasPerm('inventory:read');
-      allow create: if hasPerm('inventory:write');
-      allow update: if hasPerm('inventory:write')
-        || (
-          // Sales order confirmation/cancellation may reserve or release stock only
-          hasPerm('sales:write')
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reservedQuantity', 'availableQuantity'])
-        );
-      allow delete: if hasPerm('inventory:write');
+      allow create: if hasPerm('inventory:write')
+        && validInventoryCreateMetadata()
+        && validStockLevelSchema();
+      allow update: if (
+        hasPerm('inventory:write')
+        && validInventoryUpdateMetadata()
+        && validStockLevelUpdateFields()
+        && validStockLevelSchema()
+        && immutableFields(['productId', 'warehouseId', 'createdAt', 'createdBy', 'deletedAt'])
+      ) || validStockReservationUpdate() && hasAnyPerm(['sales:write', 'sales:approve']);
+      allow delete: if false;
     }
 
-    // ── Stock Lots (batch/lot tracking) ────────────────────────────────────────
+    match /inventory_reservations/{reservationId} {
+      allow read: if hasAnyPerm(['sales:read', 'inventory:read']);
+      allow create: if hasAnyPerm(['sales:write', 'sales:approve', 'inventory:write'])
+        && validInventoryCreateMetadata()
+        && validInventoryReservationSchema();
+      allow update: if hasAnyPerm(['sales:write', 'inventory:write'])
+        && validInventoryUpdateMetadata()
+        && validInventoryReservationUpdateFields()
+        && validInventoryReservationSchema()
+        && immutableFields([
+          'id', 'salesOrderId', 'salesOrderNumber', 'productId', 'warehouseId',
+          'stockLevelId', 'originalQuantity', 'createdAt', 'createdBy', 'deletedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /delivery_return_ledgers/{deliveryId} {
+      allow read: if hasAnyPerm(['sales:read', 'inventory:read']);
+      allow create: if hasAllPerms(['sales:write', 'inventory:write'])
+        && validInventoryCreateMetadata()
+        && request.resource.data.id == deliveryId
+        && isNonEmptyString(request.resource.data.deliveryId)
+        && request.resource.data.deliveryId == deliveryId
+        && isNonEmptyString(request.resource.data.warehouseId)
+        && request.resource.data.productBalances is list
+        && request.resource.data.lotBalances is list
+        && request.resource.data.serialBalances is list
+        && request.resource.data.entries is list;
+      allow update: if hasAllPerms(['sales:write', 'inventory:write'])
+        && validInventoryUpdateMetadata()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'productBalances', 'lotBalances', 'serialBalances', 'entries', 'updatedAt', 'updatedBy'
+        ])
+        && immutableFields(['id', 'deliveryId', 'warehouseId', 'createdAt', 'createdBy', 'deletedAt']);
+      allow delete: if false;
+    }
 
     match /stock_lots/{lotId} {
       allow read: if hasPerm('inventory:read');
-      allow create: if hasPerm('inventory:write');
-      allow update: if hasPerm('inventory:write');
-      allow delete: if hasPerm('inventory:write');
+      allow create: if hasPerm('inventory:write')
+        && validInventoryCreateMetadata()
+        && validStockLotSchema();
+      allow update: if hasPerm('inventory:write')
+        && validInventoryUpdateMetadata()
+        && validStockLotUpdateFields()
+        && validStockLotSchema()
+        && immutableFields([
+          'lotNumber', 'productId', 'warehouseId', 'createdAt', 'createdBy', 'deletedAt'
+        ]);
+      allow delete: if false;
     }
-
-    // ── Serial Numbers ─────────────────────────────────────────────────────────
 
     match /serial_numbers/{serialId} {
       allow read: if hasPerm('inventory:read');
-      allow create: if hasPerm('inventory:write');
-      allow update: if hasPerm('inventory:write');
-      allow delete: if hasPerm('inventory:write');
+      allow create: if hasPerm('inventory:write')
+        && validInventoryCreateMetadata()
+        && validSerialNumberSchema();
+      allow update: if hasPerm('inventory:write')
+        && validInventoryUpdateMetadata()
+        && validSerialNumberUpdateFields()
+        && validSerialNumberSchema()
+        && immutableFields([
+          'serialNumber', 'productId', 'warehouseId', 'lotNumber', 'createdAt', 'createdBy', 'deletedAt'
+        ]);
+      allow delete: if false;
     }
-
-    // ── Warehouse Zones ────────────────────────────────────────────────────────
 
     match /warehouse_zones/{zoneId} {
       allow read: if hasPerm('warehouses:read');
-      allow create: if hasPerm('warehouses:write');
-      allow update: if hasPerm('warehouses:write');
-      allow delete: if hasPerm('warehouses:write');
+      allow create: if hasPerm('warehouses:write')
+        && validInventoryCreateMetadata()
+        && validWarehouseZoneSchema();
+      allow update: if hasPerm('warehouses:write')
+        && validInventoryUpdateMetadata()
+        && validWarehouseZoneUpdateFields()
+        && validWarehouseZoneSchema()
+        && immutableFields(['warehouseId', 'code', 'createdAt', 'createdBy', 'deletedAt']);
+      allow delete: if false;
     }
-
-    // ── Warehouse Bins ─────────────────────────────────────────────────────────
 
     match /warehouse_bins/{binId} {
       allow read: if hasPerm('warehouses:read');
-      allow create: if hasPerm('warehouses:write');
-      allow update: if hasPerm('warehouses:write');
-      allow delete: if hasPerm('warehouses:write');
+      allow create: if hasPerm('warehouses:write')
+        && validInventoryCreateMetadata()
+        && validWarehouseBinSchema();
+      allow update: if (
+        hasPerm('warehouses:write')
+        && validInventoryUpdateMetadata()
+        && validWarehouseBinUpdateFields()
+        && validWarehouseBinSchema()
+        && immutableFields(['warehouseId', 'zoneId', 'code', 'createdAt', 'createdBy', 'deletedAt'])
+      ) || (
+        hasPerm('inventory:write')
+        && validInventoryUpdateMetadata()
+        && validWarehouseBinUpdateFields()
+        && validWarehouseBinSchema()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'currentOccupancy', 'updatedAt', 'updatedBy'
+        ])
+        && immutableFields(['warehouseId', 'zoneId', 'code', 'createdAt', 'createdBy', 'deletedAt'])
+      );
+      allow delete: if false;
     }
 
     // ── Stock Movements (append-only logs) ───────────────────────────────────────
@@ -239,11 +1185,12 @@ service cloud.firestore {
         // draft → submitted
         (validTransition('draft', 'submitted') && hasPerm('procurement:write'))
         ||
-        // submitted → approved (cannot self-approve)
-        (validTransition('submitted', 'approved') && hasPerm('procurement:approve') && notSelfApprove('requestedBy'))
+        // submitted → approved (cannot self-approve: neither the stamped
+        // requester nor the document author may approve their own request)
+        (validTransition('submitted', 'approved') && hasPerm('procurement:approve') && notSelfApproveOrUnset('requestedBy') && notSelfApproveOrUnset('createdBy'))
         ||
         // submitted → rejected (cannot self-reject)
-        (validTransition('submitted', 'rejected') && hasPerm('procurement:approve') && notSelfApprove('requestedBy'))
+        (validTransition('submitted', 'rejected') && hasPerm('procurement:approve') && notSelfApproveOrUnset('requestedBy') && notSelfApproveOrUnset('createdBy'))
         ||
         // draft/submitted → cancelled
         (newStatus('cancelled') && hasPerm('procurement:write') && (prevStatus('draft') || prevStatus('submitted')))
@@ -393,17 +1340,75 @@ service cloud.firestore {
         ||
         // draft → archived
         validTransition('draft', 'archived')
+        ||
+        // Revision approval promotes a revision's content into its BOM without
+        // touching the lifecycle status.
+        (request.resource.data.status == resource.data.status
+          && !prevStatus('archived')
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['version', 'items', 'totalCost', 'updatedAt']))
       );
 
-      allow delete: if hasPerm('production:write');
+      // A BOM is a governed document: production orders reference it by id and
+      // its cost/content feeds material issue and FG receipt. Lifecycle changes
+      // (draft → active → archived) are the only supported mutations; removal is
+      // never a hard delete, it is an archive. Mirrors production_orders.
+      allow delete: if false;
+    }
+
+    // ── BOM activation claims ────────────────────────────────────────────────────
+    //
+    // Contention documents used by ProductionService.activateBom to serialise
+    // "one active BOM per product+plant+window" inside a transaction (the client
+    // SDK cannot read a collection query transactionally). Service-owned: it is
+    // written only by activation/archive of a BOM, never by hand.
+
+    match /bom_activation_claims/{claimId} {
+      allow read: if hasPerm('production:read');
+      allow create: if hasPerm('production:write');
+      allow update: if hasPerm('production:write');
+      allow delete: if false;
     }
 
     // ── BOM Revisions ───────────────────────────────────────────────────────────
 
+    // A revision is the frozen proposal that an approval promotes into its BOM.
+    function validBomRevisionSchema() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['bomId', 'version', 'revisionNumber', 'items', 'totalCost', 'changeReason', 'changedBy', 'status'])
+        && isNonEmptyString(data.bomId)
+        && isNonEmptyString(data.version)
+        && data.revisionNumber is int
+        && data.revisionNumber > 0
+        && data.items is list
+        && data.totalCost is number
+        && data.totalCost >= 0
+        && isNonEmptyString(data.changeReason)
+        && isNonEmptyString(data.changedBy)
+        && data.status in ['draft', 'approved', 'superseded']
+        && validOptionalString(data, 'changedByName')
+        && validOptionalString(data, 'notes');
+    }
+
+    function validBomRevisionUpdate() {
+      return validBomRevisionSchema()
+        && immutableFields([
+          'bomId', 'revisionNumber', 'version', 'items', 'totalCost',
+          'changeReason', 'changedBy', 'changedByName', 'notes',
+          'createdAt', 'createdBy'
+        ])
+        && (
+          validTransition('draft', 'approved')
+          ||
+          validTransition('draft', 'superseded')
+          ||
+          validTransition('approved', 'superseded')
+        );
+    }
+
     match /bom_revisions/{revisionId} {
       allow read: if hasPerm('production:read');
-      allow create: if hasPerm('production:write');
-      allow update: if hasPerm('production:write');
+      allow create: if hasPerm('production:write') && validBomRevisionSchema();
+      allow update: if hasPerm('production:write') && validBomRevisionUpdate();
       allow delete: if false;
     }
 
@@ -438,10 +1443,24 @@ service cloud.firestore {
 
     // ── Production Stages ───────────────────────────────────────────────────────
 
+    // A stage is a production record with a lifecycle, not a free-form row:
+    //   pending → in_progress → completed | failed | skipped
+    // Every write must name a legal transition (or a legal same-status edit),
+    // touch only the keys that transition is allowed to touch, and keep the
+    // document's audit metadata intact. Actual times, quantities and lifecycle
+    // stamps are frozen once the stage is closed, so a completed stage's
+    // numbers cannot be restated after the fact.
     match /production_stages/{stageId} {
       allow read: if hasPerm('production:read');
-      allow create: if hasPerm('production:write');
-      allow update: if hasPerm('production:write');
+      allow create: if hasPerm('production:write')
+        && validInventoryCreateMetadata()
+        && request.resource.data.status == 'pending'
+        && validNonnegativeNumber(request.resource.data, 'quantityStarted')
+        && validNonnegativeNumber(request.resource.data, 'quantityCompleted')
+        && validNonnegativeNumber(request.resource.data, 'quantityScrapped');
+      allow update: if hasPerm('production:write')
+        && validInventoryUpdateMetadata()
+        && validProductionStageUpdate();
       allow delete: if false;
     }
 
@@ -517,8 +1536,20 @@ service cloud.firestore {
 
     match /quality_inspections/{inspectionId} {
       allow read: if hasPerm('quality:read');
-      allow create: if hasPerm('quality:write');
-      allow update: if hasPerm('quality:write');
+      allow create: if hasPerm('quality:write')
+        && validQualityCreateMetadata()
+        && request.resource.data.status == 'scheduled'
+        && validQualityInspectionSchema(inspectionId);
+      allow update: if hasPerm('quality:write')
+        && validQualityUpdateMetadata()
+        && validQualityInspectionSchema(inspectionId)
+        && immutableFields([
+          'id', 'inspectionNumber', 'inspectionType', 'referenceType', 'referenceId',
+          'productId', 'productCode', 'productName', 'inspectorId', 'inspectorName',
+          'scheduledDate', 'inspectedQuantity', 'qualityHoldQuantity',
+          'createdAt', 'createdBy', 'deletedAt'
+        ])
+        && validQualityInspectionTransition();
       allow delete: if false;
     }
 
@@ -526,8 +1557,21 @@ service cloud.firestore {
 
     match /ncrs/{ncrId} {
       allow read: if hasPerm('quality:read');
-      allow create: if hasPerm('quality:write');
-      allow update: if hasPerm('quality:write');
+      allow create: if hasPerm('quality:write')
+        && validQualityCreateMetadata()
+        && request.resource.data.status == 'open'
+        && validNcrSchema(ncrId);
+      allow update: if hasPerm('quality:write')
+        && validQualityUpdateMetadata()
+        && validNcrSchema(ncrId)
+        && immutableFields([
+          'id', 'ncrNumber', 'title', 'description', 'severity', 'source',
+          'productId', 'productCode', 'productName', 'lotNumber', 'serialNumber',
+          'productionOrderId', 'goodsReceiptId', 'customerId', 'customerName',
+          'affectedQuantity', 'unit', 'warehouseId', 'warehouseName',
+          'reportedBy', 'reportedByName', 'reportedDate', 'createdAt', 'createdBy', 'deletedAt'
+        ])
+        && validNcrLifecycleUpdate();
       allow delete: if false;
     }
 
@@ -535,8 +1579,20 @@ service cloud.firestore {
 
     match /capas/{capaId} {
       allow read: if hasPerm('quality:read');
-      allow create: if hasPerm('quality:write');
-      allow update: if hasPerm('quality:write');
+      allow create: if hasPerm('quality:write')
+        && validQualityCreateMetadata()
+        && request.resource.data.status == 'open'
+        && validCapaSchema(capaId);
+      allow update: if hasPerm('quality:write')
+        && validQualityUpdateMetadata()
+        && validCapaSchema(capaId)
+        && immutableFields([
+          'id', 'capaNumber', 'title', 'description', 'capaType', 'source',
+          'ncrId', 'ncrNumber', 'productId', 'productCode', 'productName',
+          'processName', 'targetDate', 'assignedTo', 'assignedToName',
+          'priority', 'createdAt', 'createdBy', 'deletedAt'
+        ])
+        && (validCapaLifecycleUpdate() || validCapaActionUpdate() || validCapaVerificationUpdate());
       allow delete: if false;
     }
 
@@ -549,12 +1605,413 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ── Asset / Maintenance rule helpers ─────────────────────────────────────────
+
+    function validAssetCreateMetadata() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['createdAt', 'updatedAt', 'createdBy'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.createdBy is string
+        && data.createdBy == request.auth.uid
+        && (!data.keys().hasAny(['deletedAt']) || data.deletedAt == null)
+        && (!data.keys().hasAny(['updatedBy']) || data.updatedBy == request.auth.uid);
+    }
+
+    function validAssetUpdateMetadata() {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return data.keys().hasAll(['createdAt', 'createdBy'])
+        && data.createdAt == resource.data.createdAt
+        && data.createdBy == resource.data.createdBy
+        && data.updatedAt is timestamp
+        && affected.hasAll(['updatedAt'])
+        && !affected.hasAny(['deletedAt'])
+        && (!affected.hasAny(['updatedBy']) || data.updatedBy == request.auth.uid);
+    }
+
+    function isPostedAssetJournal(entryId, assetId) {
+      let entry = get(/databases/$(database)/documents/journal_entries/$(entryId));
+      return entryId is string
+        && isNonEmptyString(entryId)
+        && entry.data.status == 'posted'
+        && entry.data.sourceDocumentId == assetId;
+    }
+
+    function touchesAssetAccounting() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasAny([
+        'acquisitionEntryId', 'disposalEntryId', 'disposalDate', 'disposalProceeds',
+        'disposalGainLoss', 'accumulatedDepreciation', 'currentValue', 'linkedAccountId'
+      ]);
+    }
+
+    function validAssetAccountingLinks(assetId) {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      let acquisitionOk = !affected.hasAny(['acquisitionEntryId'])
+        || data.acquisitionEntryId == resource.data.acquisitionEntryId
+        || isPostedAssetJournal(data.acquisitionEntryId, assetId);
+      let disposalOk = !affected.hasAny(['disposalEntryId'])
+        || data.disposalEntryId == resource.data.disposalEntryId
+        || isPostedAssetJournal(data.disposalEntryId, assetId);
+      let disposalBundleOk = !affected.hasAny(['disposalDate', 'disposalProceeds', 'disposalGainLoss'])
+        || (
+          affected.hasAny(['disposalEntryId'])
+          && isPostedAssetJournal(data.disposalEntryId, assetId)
+        );
+      let bookValueOk = !affected.hasAny(['accumulatedDepreciation', 'currentValue'])
+        || (
+          validNonnegativeNumber(data, 'accumulatedDepreciation')
+          && validNonnegativeNumber(data, 'currentValue')
+        );
+      return acquisitionOk && disposalOk && disposalBundleOk && bookValueOk;
+    }
+
+    function validAssetStatusUpdate() {
+      let data = request.resource.data;
+      return (
+        resource.data.status == 'active'
+        && data.status in ['active', 'inactive', 'maintenance', 'breakdown', 'retired']
+      ) || (
+        resource.data.status == 'inactive'
+        && data.status in ['active', 'inactive', 'maintenance', 'breakdown', 'retired']
+      ) || (
+        resource.data.status == 'maintenance'
+        && data.status in ['active', 'inactive', 'maintenance', 'breakdown', 'retired']
+      ) || (
+        resource.data.status == 'breakdown'
+        && data.status in ['active', 'inactive', 'maintenance', 'breakdown', 'retired']
+      ) || (
+        resource.data.status == 'retired' && data.status == 'retired'
+      );
+    }
+
+    function validAssetSchema(assetId) {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'id', 'assetTag', 'name', 'category', 'status', 'criticality', 'operatingHours'
+        ])
+        && data.id == assetId
+        && isNonEmptyString(data.assetTag)
+        && isNonEmptyString(data.name)
+        && data.category in ['equipment', 'tooling', 'vehicle', 'it', 'facility', 'other']
+        && data.status in ['active', 'inactive', 'maintenance', 'breakdown', 'retired']
+        && data.criticality is number
+        && data.criticality >= 0
+        && data.operatingHours is number
+        && data.operatingHours >= 0
+        && validOptionalString(data, 'description')
+        && validOptionalNonEmptyString(data, 'serialNumber')
+        && validOptionalString(data, 'manufacturer')
+        && validOptionalString(data, 'model')
+        && validOptionalString(data, 'location')
+        && validOptionalNonEmptyString(data, 'warehouseId')
+        && validOptionalString(data, 'warehouseName')
+        && validOptionalNonEmptyString(data, 'workCenterId')
+        && validOptionalString(data, 'workCenterName')
+        && validOptionalNonEmptyString(data, 'linkedAccountId')
+        && validNonnegativeNumber(data, 'yearManufactured')
+        && validNonnegativeNumber(data, 'purchaseCost')
+        && validNonnegativeNumber(data, 'currentValue')
+        && validNonnegativeNumber(data, 'usefulLifeYears')
+        && validNonnegativeNumber(data, 'salvageValue')
+        && validNonnegativeNumber(data, 'accumulatedDepreciation')
+        && (!data.keys().hasAny(['disposalProceeds'])
+          || (data.disposalProceeds is number && data.disposalProceeds >= 0))
+        && (!data.keys().hasAny(['disposalGainLoss']) || data.disposalGainLoss is number)
+        && (!data.keys().hasAny(['depreciationMethod'])
+          || data.depreciationMethod in ['straight_line', 'declining_balance'])
+        && validOptionalTimestamp(data, 'purchaseDate')
+        && validOptionalTimestamp(data, 'warrantyExpiry')
+        && validOptionalTimestamp(data, 'depreciationStartDate')
+        && validOptionalTimestamp(data, 'disposalDate')
+        && validOptionalTimestamp(data, 'lastPreventiveMaintenance')
+        && validOptionalTimestamp(data, 'lastCorrectiveMaintenance')
+        && (!data.keys().hasAny(['documentIds']) || data.documentIds is list)
+        && (!data.keys().hasAny(['customAttributes']) || data.customAttributes is map);
+    }
+
+    function validMaintenancePlanSchema(planId) {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'id', 'planNumber', 'name', 'assetId', 'assetTag', 'assetName',
+          'maintenanceType', 'frequency', 'estimatedDurationMinutes', 'tasks',
+          'isActive'
+        ])
+        && data.id == planId
+        && isNonEmptyString(data.planNumber)
+        && isNonEmptyString(data.name)
+        && isNonEmptyString(data.assetId)
+        && isNonEmptyString(data.assetTag)
+        && isNonEmptyString(data.assetName)
+        && data.maintenanceType in ['preventive', 'corrective', 'emergency', 'predictive']
+        && data.frequency in [
+          'daily', 'weekly', 'biweekly', 'monthly', 'quarterly',
+          'semiannual', 'annual', 'hours_based'
+        ]
+        && (data.frequency != 'hours_based'
+          || (data.hoursInterval is number && data.hoursInterval > 0))
+        && data.estimatedDurationMinutes is number
+        && data.estimatedDurationMinutes >= 0
+        && data.tasks is list
+        && data.isActive is bool
+        && validPlanGeneratedCount()
+        && validNonnegativeNumber(data, 'hoursInterval')
+        && validNonnegativeNumber(data, 'lastGeneratedHours')
+        && validNonnegativeNumber(data, 'estimatedCost')
+        && validOptionalNonEmptyString(data, 'assignedTo')
+        && validOptionalString(data, 'assignedToName')
+        && validOptionalTimestamp(data, 'activatedDate')
+        && validOptionalTimestamp(data, 'nextScheduledDate')
+        && validOptionalTimestamp(data, 'lastGeneratedDate');
+    }
+
+    // Plans written before the counter existed carry no workOrdersGenerated at
+    // all. Absent is a valid legacy state (it counts as 0); present must be a
+    // non-negative number. New plans must set it (create branch below).
+    function validPlanGeneratedCount() {
+      let data = request.resource.data;
+      let field = 'workOrdersGenerated';
+      return !data.keys().hasAny([field])
+        || (data[field] is number && data[field] >= 0);
+    }
+
+    function validPlanGeneratedCountPresent() {
+      return request.resource.data.keys().hasAny(['workOrdersGenerated']);
+    }
+
+    // The counter moves by exactly one step per generated work order: +1 when
+    // a work order is generated (which always stamps lastGeneratedDate), and
+    // -1 when a generated work order is cancelled and its cycle is handed back
+    // (which always restores the generation watermark). Anything else is a
+    // hand-edited counter.
+    function validPlanGeneratedCounter() {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      let hadCounter = resource.data.keys().hasAny(['workOrdersGenerated']);
+      let beforeIsNumber = hadCounter && (resource.data.workOrdersGenerated is number);
+      return !affected.hasAny(['workOrdersGenerated'])
+        || (
+          (data.workOrdersGenerated is number)
+          && (
+            (beforeIsNumber && data.workOrdersGenerated == resource.data.workOrdersGenerated)
+            || (beforeIsNumber && data.workOrdersGenerated == resource.data.workOrdersGenerated + 1
+              && affected.hasAny(['lastGeneratedDate']))
+            || (beforeIsNumber && data.workOrdersGenerated == resource.data.workOrdersGenerated - 1
+              && affected.hasAny(['lastGeneratedDate', 'nextScheduledDate', 'lastGeneratedHours']))
+            || (!hadCounter && data.workOrdersGenerated == 1
+              && affected.hasAny(['lastGeneratedDate']))
+          )
+        );
+    }
+
+    function planCycleRolledBack() {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      let hadCounter = resource.data.keys().hasAny(['workOrdersGenerated']);
+      return affected.hasAny(['workOrdersGenerated'])
+        && hadCounter
+        && (resource.data.workOrdersGenerated is number)
+        && (request.resource.data.workOrdersGenerated is number)
+        && request.resource.data.workOrdersGenerated == resource.data.workOrdersGenerated - 1;
+    }
+
+    // The hours watermark is what stops an hours_based plan from regenerating on
+    // every sweep, so it may only move forward. Unset on the resource means the
+    // plan has never generated; any non-negative reading is then acceptable.
+    // A counter rollback (a generated work order was cancelled) is the one
+    // event allowed to move it backwards.
+    function validPlanHoursWatermark() {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return !affected.hasAny(['lastGeneratedHours'])
+        || (
+          data.lastGeneratedHours is number
+          && (
+            !resource.data.keys().hasAny(['lastGeneratedHours'])
+            || (
+              resource.data.lastGeneratedHours is number
+              && (
+                data.lastGeneratedHours >= resource.data.lastGeneratedHours
+                || planCycleRolledBack()
+              )
+            )
+          )
+        );
+    }
+
+    function validWorkOrderSchema(woId) {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'id', 'workOrderNumber', 'title', 'maintenanceType', 'priority', 'status',
+          'assetId', 'assetTag', 'assetName', 'scheduledDate',
+          'estimatedDurationMinutes', 'tasks', 'partsUsed'
+        ])
+        && data.id == woId
+        && isNonEmptyString(data.workOrderNumber)
+        && isNonEmptyString(data.title)
+        && data.maintenanceType in ['preventive', 'corrective', 'emergency', 'predictive']
+        && data.priority in ['low', 'medium', 'high', 'critical']
+        && data.status in ['scheduled', 'in_progress', 'completed', 'cancelled']
+        && isNonEmptyString(data.assetId)
+        && isNonEmptyString(data.assetTag)
+        && isNonEmptyString(data.assetName)
+        && data.scheduledDate is timestamp
+        && data.estimatedDurationMinutes is number
+        && data.estimatedDurationMinutes >= 0
+        && data.tasks is list
+        && data.partsUsed is list
+        && (data.partsUsed.size() == 0 || data.status == 'completed')
+        && validOptionalString(data, 'description')
+        && validOptionalString(data, 'failureReason')
+        && validOptionalString(data, 'completionNotes')
+        && validOptionalNonEmptyString(data, 'maintenancePlanId')
+        && validOptionalNonEmptyString(data, 'workCenterId')
+        && validOptionalString(data, 'workCenterName')
+        && validOptionalNonEmptyString(data, 'assignedTo')
+        && validOptionalString(data, 'assignedToName')
+        && (!data.keys().hasAny(['planCycleAnchor']) || data.planCycleAnchor is number)
+        && validOptionalTimestamp(data, 'planPreviousLastGeneratedDate')
+        && validOptionalTimestamp(data, 'startedDate')
+        && validOptionalTimestamp(data, 'completedDate')
+        && validNonnegativeNumber(data, 'actualDurationMinutes')
+        && validNonnegativeNumber(data, 'downtimeHours')
+        && validNonnegativeNumber(data, 'actualCost')
+        && (!data.keys().hasAny(['documentIds']) || data.documentIds is list);
+    }
+
+    // Closing a work order signs off the recorded cost/downtime/parts, so it needs
+    // the dedicated maintenance:write permission and — mirroring the production
+    // order approval rule — may not be signed off by whoever raised the order.
+    // The test-visible completion branch is validTransition('in_progress', 'completed').
+    function authorizedWorkOrderCompletion() {
+      return !validTransition('in_progress', 'completed')
+        || (hasPerm('maintenance:write') && notSelfApproveOrUnset('createdBy'));
+    }
+
+    function validWorkOrderLifecycleUpdate() {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return (
+        validTransition('scheduled', 'in_progress')
+        && affected.hasOnly(['status', 'startedDate', 'updatedAt', 'updatedBy'])
+      ) || (
+        // Reschedule / reassign / re-edit: planning fields only, and only while
+        // the order has not started. Once work is under way the order is the
+        // record of what happened and its schedule is no longer editable.
+        validTransition('scheduled', 'scheduled')
+        && affected.hasOnly([
+          'title', 'description', 'priority', 'scheduledDate',
+          'estimatedDurationMinutes', 'tasks', 'assignedTo', 'assignedToName',
+          'updatedAt', 'updatedBy'
+        ])
+      ) || (
+        validTransition('in_progress', 'completed')
+        && affected.hasOnly([
+          'status', 'completedDate', 'completionNotes', 'actualCost', 'downtimeHours',
+          'partsUsed', 'actualDurationMinutes', 'updatedAt', 'updatedBy'
+        ])
+      ) || (
+        (
+          validTransition('scheduled', 'cancelled')
+          || validTransition('in_progress', 'cancelled')
+          || validTransition('cancelled', 'cancelled')
+        )
+        && affected.hasOnly(['status', 'updatedAt', 'updatedBy'])
+      ) || (
+        validTransition('in_progress', 'in_progress')
+        && affected.hasOnly(['tasks', 'updatedAt', 'updatedBy'])
+      );
+    }
+
+    function validSparePartSchema(partId) {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'id', 'code', 'name', 'category', 'stockQuantity', 'minimumStock',
+          'reorderQuantity', 'unit', 'unitCost', 'compatibleAssetIds', 'compatibleAssetNames'
+        ])
+        && data.id == partId
+        && isNonEmptyString(data.code)
+        && isNonEmptyString(data.name)
+        && data.category in [
+          'mechanical', 'electrical', 'hydraulic', 'pneumatic', 'electronic', 'consumable', 'other'
+        ]
+        && data.stockQuantity is number
+        && data.minimumStock is number
+        && data.minimumStock >= 0
+        && data.reorderQuantity is number
+        && data.reorderQuantity >= 0
+        && isNonEmptyString(data.unit)
+        && data.unitCost is number
+        && data.unitCost >= 0
+        && data.compatibleAssetIds is list
+        && data.compatibleAssetNames is list
+        && validOptionalString(data, 'description')
+        && validOptionalNonEmptyString(data, 'supplierId')
+        && validOptionalString(data, 'supplierName')
+        && validOptionalNonEmptyString(data, 'warehouseId')
+        && validOptionalString(data, 'warehouseName')
+        && validOptionalString(data, 'storageLocation')
+        && validOptionalNonEmptyString(data, 'linkedProductId')
+        && validNonnegativeNumber(data, 'leadTimeDays')
+        && validNonnegativeNumber(data, 'shelfLifeDays')
+        && (!data.keys().hasAny(['minTemperature']) || data.minTemperature is number)
+        && (!data.keys().hasAny(['maxTemperature']) || data.maxTemperature is number);
+    }
+
+    function validSparePartStockChange() {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return !affected.hasAny(['stockQuantity'])
+        || !resource.data.keys().hasAny(['stockQuantity'])
+        || data.stockQuantity <= resource.data.stockQuantity
+        || hasPerm('inventory:write');
+    }
+
+    function validSparePartUsageSchema(usageId) {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'id', 'sparePartId', 'sparePartCode', 'sparePartName', 'workOrderId',
+          'workOrderNumber', 'assetId', 'assetName', 'quantityUsed', 'unitCost',
+          'totalCost', 'usedBy'
+        ])
+        && data.id == usageId
+        && isNonEmptyString(data.sparePartId)
+        && isNonEmptyString(data.sparePartCode)
+        && isNonEmptyString(data.sparePartName)
+        && isNonEmptyString(data.workOrderId)
+        && isNonEmptyString(data.workOrderNumber)
+        && isNonEmptyString(data.assetId)
+        && isNonEmptyString(data.assetName)
+        && data.quantityUsed is number
+        && data.quantityUsed > 0
+        && data.unitCost is number
+        && data.unitCost >= 0
+        && data.totalCost is number
+        && data.totalCost >= 0
+        && data.usedBy is string
+        && data.usedBy == request.auth.uid
+        && validOptionalNonEmptyString(data, 'usedByName')
+        && get(/databases/$(database)/documents/spare_parts/$(data.sparePartId)).data.id == data.sparePartId
+        && get(/databases/$(database)/documents/maintenance_work_orders/$(data.workOrderId)).data.id == data.workOrderId;
+    }
+
     // ── Assets ──────────────────────────────────────────────────────────────────
 
     match /assets/{assetId} {
       allow read: if hasPerm('assets:read');
-      allow create: if hasPerm('assets:write');
-      allow update: if hasPerm('assets:write');
+      allow create: if hasPerm('assets:write') && validAssetSchema(assetId) && validAssetCreateMetadata();
+      allow update: if hasPerm('assets:write')
+        && validAssetSchema(assetId)
+        && validAssetUpdateMetadata()
+        && validAssetStatusUpdate()
+        && immutableFields(['id', 'assetTag', 'createdAt', 'createdBy'])
+        && (
+          !touchesAssetAccounting()
+          || (
+            hasAllPerms(['assets:write', 'accounting:write', 'accounting:post'])
+            && validAssetAccountingLinks(assetId)
+          )
+        );
       allow delete: if false;
     }
 
@@ -562,8 +2019,19 @@ service cloud.firestore {
 
     match /maintenance_plans/{planId} {
       allow read: if hasPerm('assets:read');
-      allow create: if hasPerm('assets:write');
-      allow update: if hasPerm('assets:write');
+      allow create: if hasPerm('assets:write')
+        && validMaintenancePlanSchema(planId)
+        && validPlanGeneratedCountPresent()
+        && validAssetCreateMetadata();
+      allow update: if hasPerm('assets:write')
+        && validMaintenancePlanSchema(planId)
+        && validAssetUpdateMetadata()
+        && validPlanGeneratedCounter()
+        && validPlanHoursWatermark()
+        && immutableFields([
+          'id', 'planNumber', 'createdAt', 'createdBy', 'assetId', 'assetTag',
+          'assetName', 'maintenanceType'
+        ]);
       allow delete: if false;
     }
 
@@ -571,8 +2039,20 @@ service cloud.firestore {
 
     match /maintenance_work_orders/{woId} {
       allow read: if hasPerm('assets:read');
-      allow create: if hasPerm('assets:write');
-      allow update: if hasPerm('assets:write');
+      allow create: if hasPerm('assets:write')
+        && validWorkOrderSchema(woId)
+        && validAssetCreateMetadata()
+        && request.resource.data.status == 'scheduled'
+        && request.resource.data.partsUsed.size() == 0;
+      allow update: if hasPerm('assets:write')
+        && validWorkOrderSchema(woId)
+        && validAssetUpdateMetadata()
+        && validWorkOrderLifecycleUpdate()
+        && authorizedWorkOrderCompletion()
+        && immutableFields([
+          'id', 'workOrderNumber', 'createdAt', 'createdBy', 'assetId', 'assetTag',
+          'assetName', 'maintenanceType', 'maintenancePlanId'
+        ]);
       allow delete: if false;
     }
 
@@ -580,8 +2060,15 @@ service cloud.firestore {
 
     match /spare_parts/{partId} {
       allow read: if hasPerm('assets:read');
-      allow create: if hasPerm('assets:write');
-      allow update: if hasPerm('assets:write');
+      allow create: if hasPerm('assets:write')
+        && validSparePartSchema(partId)
+        && validAssetCreateMetadata()
+        && request.resource.data.stockQuantity >= 0;
+      allow update: if hasPerm('assets:write')
+        && validSparePartSchema(partId)
+        && validAssetUpdateMetadata()
+        && validSparePartStockChange()
+        && immutableFields(['id', 'code', 'createdAt', 'createdBy']);
       allow delete: if false;
     }
 
@@ -589,7 +2076,7 @@ service cloud.firestore {
 
     match /spare_part_usage/{usageId} {
       allow read: if hasPerm('assets:read');
-      allow create: if hasPerm('assets:write');
+      allow create: if hasPerm('assets:write') && validSparePartUsageSchema(usageId);
       allow update: if false;
       allow delete: if false;
     }
@@ -638,8 +2125,7 @@ service cloud.firestore {
       allow create: if hasPerm('sales:write') && request.resource.data.status == 'draft';
 
       allow update: if hasPerm('sales:write') && (
-        validTransition('draft', 'approved')
-        || validTransition('draft', 'converted')
+        (validTransition('draft', 'approved') && hasPerm('sales:approve'))
         || validTransition('draft', 'expired')
         || validTransition('draft', 'cancelled')
         || validTransition('approved', 'converted')
@@ -655,7 +2141,7 @@ service cloud.firestore {
 
     match /sales_orders/{orderId} {
       allow read: if hasPerm('sales:read');
-      allow create: if hasPerm('sales:write');
+      allow create: if hasPerm('sales:write') && request.resource.data.status in ['draft', 'pending'];
 
       allow update: if hasPerm('sales:write') && (
         // pending → approved (confirm sales order) — approval action, requires sales:approve
@@ -666,14 +2152,19 @@ service cloud.firestore {
         ||
         // cancel (pending or approved) — releases reserved stock if approved
         validTransition('pending', 'cancelled') || validTransition('approved', 'cancelled')
+        || validTransition('partially_delivered', 'cancelled')
         ||
         // approved → partially_delivered → completed (driven by delivery completion)
-        validTransition('approved', 'partially_delivered')
+        (validTransition('approved', 'partially_delivered') && hasSalesCompletionPerms())
         ||
-        validTransition('partially_delivered', 'partially_delivered') || validTransition('partially_delivered', 'completed')
+        (validTransition('partially_delivered', 'partially_delivered') && hasSalesCompletionPerms())
+        ||
+        (validTransition('partially_delivered', 'completed') && hasSalesCompletionPerms())
         ||
         // approved|partially_delivered → completed (full delivery or short-close)
-        validTransition('approved', 'completed') || validTransition('partially_delivered', 'completed')
+        (validTransition('approved', 'completed') && hasSalesCompletionPerms())
+        ||
+        isSalesOrderShortClose('approved') || isSalesOrderShortClose('partially_delivered')
       );
 
       allow delete: if false;
@@ -683,19 +2174,19 @@ service cloud.firestore {
 
     match /deliveries/{deliveryId} {
       allow read: if hasPerm('sales:read');
-      allow create: if hasPerm('sales:write');
+      allow create: if hasPerm('sales:write') && request.resource.data.status == 'pending';
 
       allow update: if hasPerm('sales:write') && (
         // pending → shipped (dispatch) → completed
         validTransition('pending', 'shipped')
         ||
-        validTransition('shipped', 'completed')
+        validTransition('shipped', 'completed') && hasSalesCompletionPerms()
         ||
         // pending → completed (direct completion without dispatch step)
-        validTransition('pending', 'completed')
+        validTransition('pending', 'completed') && hasSalesCompletionPerms()
         ||
         // can update pending freely
-        prevStatus('pending')
+        prevStatus('pending') && newStatus('pending')
       );
 
       allow delete: if false;
@@ -726,12 +2217,12 @@ service cloud.firestore {
 
     match /sales_returns/{retId} {
       allow read: if hasPerm('sales:read');
-      allow create: if hasPerm('sales:write');
+      allow create: if hasAllPerms(['sales:write', 'inventory:write']) && request.resource.data.status == 'draft';
 
       allow update: if hasPerm('sales:write') && (
-        validTransition('draft', 'posted')
+        validTransition('draft', 'posted') && hasAllPerms(['sales:write', 'inventory:write', 'accounting:write', 'accounting:post'])
         ||
-        validTransition('draft', 'cancelled')
+        (validTransition('draft', 'cancelled') && hasPerm('inventory:write'))
       );
 
       allow delete: if false;
@@ -837,15 +2328,112 @@ service cloud.firestore {
           && request.resource.data.entryDate <= get(/databases/$(database)/documents/fiscal_periods/$(request.resource.data.periodId)).data.endDate
         );
     }
+    function validJournalLine(line) {
+      return line is map
+        && line.keys().hasAll(['id', 'accountId', 'accountCode', 'accountName', 'debit', 'credit'])
+        && isNonEmptyString(line.id)
+        && isNonEmptyString(line.accountId)
+        && isNonEmptyString(line.accountCode)
+        && isNonEmptyString(line.accountName)
+        && line.debit is number
+        && line.credit is number
+        && line.debit >= 0
+        && line.credit >= 0;
+    }
+    function validJournalEntryLines(data) {
+      return data.lines is list
+        && data.lines.size() > 0
+        && validJournalLine(data.lines[0])
+        && data.totalDebit is number
+        && data.totalCredit is number
+        && data.totalDebit > 0
+        && data.totalCredit > 0
+        && data.totalDebit == data.totalCredit;
+    }
+    function validJournalEntrySchema(data) {
+      return data.keys().hasAll([
+          'entryNumber', 'entryDate', 'status', 'sourceModule', 'sourceDocumentId',
+          'sourceDocumentType', 'description', 'currency', 'lines', 'totalDebit', 'totalCredit'
+        ])
+        && isNonEmptyString(data.entryNumber)
+        && data.entryDate is timestamp
+        && data.status in ['draft', 'posted', 'reversed']
+        && isNonEmptyString(data.sourceModule)
+        && isNonEmptyString(data.sourceDocumentId)
+        && isNonEmptyString(data.sourceDocumentType)
+        && data.description is string
+        && isNonEmptyString(data.currency)
+        && validJournalEntryLines(data);
+    }
+    function validPostedJournalEntryFields(data) {
+      return data.keys().hasAll(['periodId', 'postedBy', 'postedAt'])
+        && isNonEmptyString(data.periodId)
+        && data.postedBy == request.auth.uid
+        && data.postedAt is timestamp;
+    }
+    function immutableJournalPostedFields() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'entryNumber', 'entryDate', 'sourceModule', 'sourceDocumentId', 'sourceDocumentType',
+          'description', 'currency', 'lines', 'totalDebit', 'totalCredit', 'periodId',
+          'postedBy', 'postedAt', 'reversalOfId', 'reversesEntryId'
+        ]);
+    }
+    function validJournalReversalLinkage(entryId) {
+      let reversal = getAfter(/databases/$(database)/documents/journal_entries/$(request.resource.data.reversedByEntryId));
+      return request.resource.data.keys().hasAll([
+          'reversedByEntryId', 'reversedById', 'reversedBy', 'reversedAt'
+        ])
+        && isNonEmptyString(request.resource.data.reversedByEntryId)
+        && request.resource.data.reversedById == request.resource.data.reversedByEntryId
+        && request.resource.data.reversedBy == request.auth.uid
+        && request.resource.data.reversedAt is timestamp
+        && reversal.data.status == 'posted'
+        && reversal.data.reversesEntryId == entryId
+        && reversal.data.reversalOfId == entryId;
+    }
 
     match /journal_entries/{entryId} {
       allow read: if hasPerm('accounting:read');
-      allow create: if hasPerm('accounting:write') && postedRequiresPostPerm() && postedRequiresOpenPeriod();
-      allow update: if hasPerm('accounting:write') && postedRequiresPostPerm() && (
-        resource.data.status == request.resource.data.status
-        || (resource.data.status == 'draft' && request.resource.data.status == 'posted' && postedRequiresOpenPeriod())
-        || (resource.data.status == 'posted' && request.resource.data.status == 'reversed')
-      );
+      allow create: if hasPerm('accounting:write')
+        && validJournalEntrySchema(request.resource.data)
+        && (request.resource.data.status == 'draft'
+          || (
+            request.resource.data.status == 'posted'
+            && hasPerm('accounting:post')
+            && validPostedJournalEntryFields(request.resource.data)
+            && postedRequiresOpenPeriod()
+          ));
+      allow update: if hasPerm('accounting:write')
+        && validJournalEntrySchema(request.resource.data)
+        && (resource.data.status == 'draft' || immutableJournalPostedFields())
+        && (
+          (resource.data.status == 'draft' && request.resource.data.status == 'draft')
+          || (
+            resource.data.status == 'draft'
+            && request.resource.data.status == 'posted'
+            && hasPerm('accounting:post')
+            && validPostedJournalEntryFields(request.resource.data)
+            && postedRequiresOpenPeriod()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'periodId', 'postedBy', 'postedAt', 'updatedAt'
+            ])
+          )
+          || (
+            resource.data.status == 'posted'
+            && request.resource.data.status == 'reversed'
+            && hasPerm('accounting:post')
+            && validJournalReversalLinkage(entryId)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'reversedByEntryId', 'reversedById', 'reversedBy', 'reversedAt',
+              'reversalReason', 'updatedAt', 'updatedBy'
+            ])
+          )
+          || (
+            (resource.data.status == 'posted' || resource.data.status == 'reversed')
+            && request.resource.data.status == resource.data.status
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['updatedAt', 'updatedBy'])
+          )
+        );
       allow delete: if false;
     }
 
@@ -882,6 +2470,26 @@ service cloud.firestore {
       allow read: if hasPerm('accounting:read') || hasPerm('sales:read');
       allow create: if (hasPerm('accounting:write') || hasPerm('sales:write')) && postedRequiresPostPerm();
       allow update: if (hasPerm('accounting:write') || hasPerm('sales:write')) && postedRequiresPostPerm();
+      allow delete: if false;
+    }
+
+    match /customer_credit_reservations/{customerId} {
+      allow read: if hasAnyPerm(['sales:read', 'sales:write', 'sales:approve', 'accounting:read', 'accounting:write']);
+      allow create: if hasAnyPerm(['sales:write', 'sales:approve', 'accounting:write'])
+        && request.resource.data.customerId == customerId
+        && request.resource.data.reservedAmount is number
+        && request.resource.data.reservedAmount >= 0
+        && request.resource.data.reservations is map
+        && request.resource.data.lastExposureAt is number;
+      allow update: if hasAnyPerm(['sales:write', 'sales:approve', 'accounting:write'])
+        && request.resource.data.customerId == customerId
+        && request.resource.data.reservedAmount is number
+        && request.resource.data.reservedAmount >= 0
+        && request.resource.data.reservations is map
+        && request.resource.data.lastExposureAt is number
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'limit', 'reservedAmount', 'reservations', 'lastExposureAt', 'updatedAt'
+        ]);
       allow delete: if false;
     }
 
@@ -932,24 +2540,100 @@ service cloud.firestore {
 
     // ── Documents ────────────────────────────────────────────────────────────────
 
-    match /documents/{docId} {
-      allow read: if hasPerm('documents:read');
-      allow create: if hasPerm('documents:write');
-      allow update: if hasPerm('documents:write');
-      allow delete: if hasPerm('documents:write');
+    // A stored document is a governed record, not a loose attachment: it
+    // carries a revision number, a retention class, an optional expiry and the
+    // signature/approval that the print path claims when it prints a
+    // verification code. The bytes live in the document store's git history, so
+    // the metadata row is never hard-deleted either (see TRANSACTIONAL_COLLECTIONS).
+    function validDocumentSchema() {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'name', 'type', 'mimeType', 'size', 'module', 'referenceType',
+          'referenceId', 'uploadedBy', 'version', 'retentionClass'
+        ])
+        && isNonEmptyString(data.name)
+        && isNonEmptyString(data.mimeType)
+        && data.size is number
+        && data.size > 0
+        && isNonEmptyString(data.module)
+        && isNonEmptyString(data.referenceType)
+        && isNonEmptyString(data.referenceId)
+        && isNonEmptyString(data.uploadedBy)
+        && data.uploadedBy == request.auth.uid
+        && data.version is int
+        && data.version >= 1
+        && data.retentionClass in ['transient', 'operational', 'statutory', 'permanent']
+        && (!data.keys().hasAny(['expiresAt'])
+          || (data.expiresAt is timestamp && data.retentionClass != 'permanent'))
+        && ((!data.keys().hasAny(['signedBy']) && !data.keys().hasAny(['signedAt']))
+          || (isNonEmptyString(data.signedBy) && data.signedAt is timestamp))
+        && ((!data.keys().hasAny(['approvedBy']) && !data.keys().hasAny(['approvedAt']))
+          || (isNonEmptyString(data.approvedBy) && data.approvedAt is timestamp))
+        && (!data.keys().hasAny(['approvedBy']) || data.keys().hasAny(['signedBy']));
     }
 
-    // ── Notifications (users see own, admins see all) ────────────────────────────
+    // Tolerant for documents uploaded before the lifecycle fields existed: such
+    // a row may still be soft-deleted, but it cannot gain a half-written
+    // signature or an out-of-range version. Once the lifecycle is present, every
+    // update has to keep it valid.
+    function hasDocumentLifecycle(data) {
+      return data.keys().hasAll(['version', 'retentionClass']);
+    }
+
+    function validDocumentUpdate() {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
+      return affected.hasOnly([
+          'name', 'type', 'mimeType', 'size', 'version', 'retentionClass',
+          'expiresAt', 'signedBy', 'signedAt', 'approvedBy', 'approvedAt',
+          'deletedAt', 'updatedAt', 'updatedBy'
+        ])
+        && immutableFields([
+          'repositoryPath', 'url', 'module', 'referenceType', 'referenceId',
+          'uploadedBy', 'createdAt', 'createdBy'
+        ])
+        && (!resource.data.keys().hasAny(['version']) || data.version is int)
+        && (!resource.data.keys().hasAny(['version']) || data.version >= 1)
+        && (!resource.data.keys().hasAny(['retentionClass'])
+          || data.retentionClass in ['transient', 'operational', 'statutory', 'permanent'])
+        && (!hasDocumentLifecycle(resource.data) || validDocumentSchema())
+        && (!affected.hasAny(['retentionClass'])
+          || !resource.data.keys().hasAny(['approvedBy']))
+        && (!affected.hasAny(['signedBy'])
+          || !resource.data.keys().hasAny(['signedBy'])
+          || data.signedBy == resource.data.signedBy);
+    }
+
+    match /documents/{docId} {
+      allow read: if hasPerm('documents:read');
+      allow create: if hasPerm('documents:write') && validCreateMetadata() && validDocumentSchema();
+      allow update: if hasPerm('documents:write') && validUpdateMetadata() && validDocumentUpdate();
+      // The bytes are already in the document store's git history: removing the
+      // metadata row would hide the attachment while leaving the file
+      // permanently recoverable. The lifecycle ends in a soft delete.
+      allow delete: if false;
+    }
+
+    // ── Notifications (owner reads own; notification admins read all) ───────────
+
+    // A notification belongs to exactly one identity: the `userId` field holds
+    // the Firebase Auth uid, and that is the only key the signed-in user and the
+    // rules agree on. `settings:write` alone (a business settings capability)
+    // used to open every user's mailbox; reading another mailbox now requires
+    // administering users AND settings, the pair the fanout is gated on.
+    function isNotificationAdmin() {
+      return hasPerm('users:read') && hasPerm('settings:write');
+    }
 
     match /notifications/{notificationId} {
       allow read: if isAuth() && (
-        hasPerm('settings:write') || isOwner('userId')
+        isOwner('userId') || isNotificationAdmin()
       );
       allow create: if hasPerm('settings:write');
       allow update: if isAuth() && isOwner('userId')
         && request.resource.data.userId == resource.data.userId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead', 'updatedAt']);
-      allow delete: if hasPerm('settings:write');
+      allow delete: if isNotificationAdmin();
     }
 
     // ── General Settings (singleton: settings/general) ───────────────────────────
@@ -960,18 +2644,19 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // ── Document Number Counters (internal; written by DocumentNumberService) ─────
+    // ── Document Number Counters (internal; written by DocumentNumberService) ───
 
     // Single-document atomic counters that produce sequential document numbers.
-    // Writes are gated by the calling business service's own permission checks,
-    // so any authenticated user may touch the counter itself; delete is denied.
-    // The value can only ever be created at 1 and incremented by exactly 1 (the
-    // DocumentNumberService invariant), so a malicious client cannot rewind the
-    // sequence or manufacture arbitrary numbers.
+    // A counter is only meaningful to a caller that can create a numbered
+    // business document, so reading (and advancing) one requires that
+    // capability rather than mere authentication. The value can only ever be
+    // created at 1 and incremented by exactly 1 (the DocumentNumberService
+    // invariant), so even a permitted caller cannot rewind the sequence or
+    // manufacture arbitrary numbers; delete is denied.
     match /document_counters/{counterId} {
-      allow read: if isAuth();
-      allow create: if isAuth() && request.resource.data.value == 1;
-      allow update: if isAuth() && request.resource.data.value == resource.data.value + 1;
+      allow read: if isDocumentNumberIssuer();
+      allow create: if isDocumentNumberIssuer() && request.resource.data.value == 1;
+      allow update: if isDocumentNumberIssuer() && request.resource.data.value == resource.data.value + 1;
       allow delete: if false;
     }
 

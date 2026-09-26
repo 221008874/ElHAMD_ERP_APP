@@ -45,11 +45,13 @@ const CapasPage = lazy(() => import('../../modules/quality/pages/CapasPage'));
 const MaintenanceDashboardPage = lazy(() => import('../../modules/assets/pages/MaintenanceDashboardPage'));
 const AssetsPage = lazy(() => import('../../modules/assets/pages/AssetsPage'));
 const WorkOrdersPage = lazy(() => import('../../modules/assets/pages/WorkOrdersPage'));
+const MaintenancePlansPage = lazy(() => import('../../modules/assets/pages/MaintenancePlansPage'));
 const SparePartsPage = lazy(() => import('../../modules/assets/pages/SparePartsPage'));
 const SalesDashboardPage = lazy(() => import('../../modules/sales/pages/SalesDashboardPage'));
 const QuotationsPage = lazy(() => import('../../modules/sales/pages/QuotationsPage'));
 const SalesOrdersPage = lazy(() => import('../../modules/sales/pages/SalesOrdersPage'));
 const DeliveriesPage = lazy(() => import('../../modules/sales/pages/DeliveriesPage'));
+const DeliveryPickListPage = lazy(() => import('../../modules/sales/pages/DeliveryPickListPage'));
 const PriceListsPage = lazy(() => import('../../modules/sales/pages/PriceListsPage'));
 const ReportsPage = lazy(() => import('../../modules/reports/pages/ReportsPage'));
 const ProfilePage = lazy(() => import('../../modules/settings/pages/ProfilePage'));
@@ -222,6 +224,7 @@ export const router = createBrowserRouter([
           { path: 'quotations', element: <QuotationsPage /> },
           { path: 'orders', element: <SalesOrdersPage /> },
           { path: 'deliveries', element: <DeliveriesPage /> },
+          { path: 'deliveries/:deliveryId/pick-list', element: <DeliveryPickListPage /> },
           { path: 'price-lists', element: <PriceListsPage /> },
         ],
       },
@@ -248,6 +251,7 @@ export const router = createBrowserRouter([
           { path: 'dashboard', element: <MaintenanceDashboardPage /> },
           { path: 'list', element: <AssetsPage /> },
           { path: 'work-orders', element: <WorkOrdersPage /> },
+          { path: 'maintenance-plans', element: <MaintenancePlansPage /> },
           { path: 'spare-parts', element: <SparePartsPage /> },
           { path: 'depreciation', element: <ProtectedRouteConfig requiredPermissions={[Permissions.ACCOUNTING_READ]}><DepreciationSchedulePage /></ProtectedRouteConfig> },
         ],

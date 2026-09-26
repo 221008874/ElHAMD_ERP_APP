@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { salesService } from '../../../services/SalesService';
 import { customerInvoiceService } from '../../../services/CustomerInvoiceService';
-import type { QuotationCreate } from '../../../types/firebase/quotations';
+import type { QuotationCreate, QuotationUpdate } from '../../../types/firebase/quotations';
 import type { SalesOrderCreate } from '../../../types/firebase/sales_orders';
 import type { DeliveryCreate } from '../../../types/firebase/deliveries';
 import type { SalesReturnCreate } from '../../../types/firebase/sales_returns';
@@ -14,6 +14,10 @@ const QK = {
   orders: () => [...QK.all, 'orders'] as const,
   ordersByStatus: (s: string) => [...QK.orders(), s] as const,
   deliveries: () => [...QK.all, 'deliveries'] as const,
+  deliveryById: (id: string) => [...QK.deliveries(), 'by-id', id] as const,
+  pickLists: () => [...QK.all, 'pick-lists'] as const,
+  pickListsByDelivery: (id: string) => [...QK.pickLists(), 'delivery', id] as const,
+  pickListDetail: (id: string) => [...QK.pickLists(), 'detail', id] as const,
   returns: () => [...QK.all, 'returns'] as const,
 };
 
@@ -38,10 +42,43 @@ export function useSalesOrders(status?: string) {
   });
 }
 
+export function useSalesOrderList(params: { pageSize?: number; cursor?: unknown; status?: string; enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: [...QK.orders(), 'list', params],
+    queryFn: () => salesService.listSalesOrders(params),
+    enabled: params.enabled ?? true,
+    placeholderData: (prev) => prev,
+  });
+}
+
 export function useSalesDeliveries() {
   return useQuery({
     queryKey: QK.deliveries(),
     queryFn: () => salesService.deliveries.getAll(),
+  });
+}
+
+export function useSalesDeliveryById(id: string | undefined) {
+  return useQuery({
+    queryKey: QK.deliveryById(id ?? ''),
+    queryFn: () => salesService.deliveries.getById(id!),
+    enabled: !!id,
+  });
+}
+
+export function useSalesPickListsByDelivery(deliveryId: string | undefined) {
+  return useQuery({
+    queryKey: QK.pickListsByDelivery(deliveryId ?? ''),
+    queryFn: () => salesService.getPickListsByDelivery(deliveryId!),
+    enabled: !!deliveryId,
+  });
+}
+
+export function usePickListDetail(pickId: string | undefined) {
+  return useQuery({
+    queryKey: QK.pickListDetail(pickId ?? ''),
+    queryFn: () => salesService.getPickListDetail(pickId!),
+    enabled: !!pickId,
   });
 }
 
@@ -68,6 +105,22 @@ export function useCreateQuotation() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (data: QuotationCreate) => salesService.createQuotation(data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: QK.quotations() }),
+  });
+}
+
+export function useUpdateQuotation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }: { id: string; data: QuotationUpdate }) => salesService.updateQuotation(id, data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: QK.quotations() }),
+  });
+}
+
+export function useApproveQuotation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => salesService.approveQuotation(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: QK.quotations() }),
   });
 }
@@ -133,12 +186,34 @@ export function useShipDelivery() {
   });
 }
 
+export function usePickLine() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ pickId, productId, quantity, options }: {
+      pickId: string;
+      productId: string;
+      quantity: number;
+      options?: { binId?: string; lotId?: string; serialNumberId?: string };
+    }) => salesService.pickLine(pickId, productId, quantity, options),
+    onSuccess: () => qc.invalidateQueries({ queryKey: QK.pickLists() }),
+  });
+}
+
+export function usePackPickList() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (pickId: string) => salesService.packPickList(pickId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: QK.pickLists() }),
+  });
+}
+
 export function useCompleteDelivery() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => salesService.completeDelivery(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: QK.deliveries() });
+      qc.invalidateQueries({ queryKey: QK.pickLists() });
       qc.invalidateQueries({ queryKey: QK.orders() });
       qc.invalidateQueries({ queryKey: ['stockLevels'] });
       qc.invalidateQueries({ queryKey: ['inventory'] });

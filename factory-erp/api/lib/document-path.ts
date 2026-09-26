@@ -20,3 +20,22 @@ const SAFE_DOC_PATH_REGEX = new RegExp(`^${MODULE}/${REF_TYPE}/${REF_ID}/${STAMP
 export function isValidDocumentPath(path: string): boolean {
   return path.length <= 500 && SAFE_DOC_PATH_REGEX.test(path) && !path.includes('..');
 }
+
+export interface ParsedDocumentPath {
+  module: string;
+  referenceType: string;
+  referenceId: string;
+}
+
+export function parseDocumentPath(path: string): ParsedDocumentPath | null {
+  if (!isValidDocumentPath(path)) return null;
+
+  const segments = path.split('/');
+  if (segments.length !== 4) return null;
+
+  return {
+    module: segments[0] as string,
+    referenceType: segments[1] as string,
+    referenceId: segments[2] as string,
+  };
+}

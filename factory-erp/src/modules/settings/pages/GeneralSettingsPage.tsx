@@ -1,6 +1,7 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useAuthStore } from '../../../stores/authStore';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
 import { useGeneralSettings, useUpdateGeneralSettings } from '../hooks/useSettings';
 import { generalSettingsSchema, type GeneralSettingsFormData } from '../schemas';
@@ -37,6 +38,8 @@ export default function GeneralSettingsPage() {
   const { data: settings, isLoading, isError, error } = useGeneralSettings();
   const updateSettings = useUpdateGeneralSettings();
   const { data: warehouses } = useWarehouseList();
+  const canWriteSettings = useAuthStore((s) => s.hasPermission('settings:write'));
+  const [writeDenied, setWriteDenied] = useState(false);
 
   const warehouseOptions = useMemo(
     () => (warehouses?.data ?? []).map((w) => warehouseOption({ id: w.id, code: w.code, name: w.name, city: w.address?.city })),
@@ -77,6 +80,11 @@ export default function GeneralSettingsPage() {
   }, [settings, defaults, reset]);
 
   const onSubmit = async (data: GeneralSettingsFormData) => {
+    if (!canWriteSettings) {
+      setWriteDenied(true);
+      return;
+    }
+    setWriteDenied(false);
     try {
       await updateSettings.mutateAsync({
         companyName: data.companyName,
@@ -136,8 +144,19 @@ export default function GeneralSettingsPage() {
             : 'فشل حفظ الإعدادات.'}
         </div>
       )}
+      {!canWriteSettings && (
+        <div role="status" className="rounded-md bg-muted p-3 text-sm text-muted-foreground">
+          لديك صلاحية قراءة الإعدادات فقط — الحفظ يتطلب صلاحية settings:write.
+        </div>
+      )}
+      {writeDenied && (
+        <div role="alert" className="rounded-md bg-destructive/15 p-3 text-sm text-destructive">
+          لا تملك صلاحية حفظ الإعدادات.
+        </div>
+      )}
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+        <fieldset disabled={!canWriteSettings} className="m-0 space-y-6 border-0 p-0">
         <div className="rounded-lg border bg-card">
           <div className="p-6">
             <h2 className="text-lg font-semibold">بيانات الشركة</h2>
@@ -283,11 +302,12 @@ export default function GeneralSettingsPage() {
             آخر تحديث: {settings.updatedAt?.toDate?.()?.toLocaleDateString('ar-EG') ?? '—'}
           </p>
         )}
+        </fieldset>
 
         <div className="flex gap-3">
           <button
             type="submit"
-            disabled={updateSettings.isPending || !isDirty || !isValid}
+            disabled={!canWriteSettings || updateSettings.isPending || !isDirty || !isValid}
             className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground ring-offset-background transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
           >
             {updateSettings.isPending ? 'جاري الحفظ...' : 'حفظ الإعدادات'}

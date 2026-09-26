@@ -1,12 +1,12 @@
 import { useState, useCallback, useMemo } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../../../stores/authStore';
 import { useDocumentList, useDocument } from '../hooks/useDocuments';
 import { useCreateQueryParam } from '../../../hooks/useCreateQueryParam';
 import { useProductList } from '../../../hooks/useProducts';
 import { useCustomerList } from '../../../hooks/useCustomers';
 import { useSupplierList } from '../../../hooks/useSuppliers';
-import { useSalesOrders } from '../../sales/hooks/useSales';
+import { useSalesOrderList } from '../../sales/hooks/useSales';
 import { useProductionOrderList } from '../../production/hooks/useProduction';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
@@ -21,6 +21,13 @@ import { useDocumentStore } from '../stores/documentStore';
 import { productOption, customerOption, supplierOption, productionOrderOption, salesOrderOption } from '../../../lib/selectLabels';
 import type { DocumentRecord } from '../../../types/firebase/documents';
 import { documentService } from '../../../services/DocumentService';
+import { productsService } from '../../../services/ProductsService';
+import { customersService } from '../../../services/CustomersService';
+import { suppliersService } from '../../../services/SuppliersService';
+import { productionService } from '../../../services/ProductionService';
+import { salesService } from '../../../services/SalesService';
+
+const PICKER_PAGE_SIZE = 25;
 
 const MODULE_OPTIONS = [
   { value: 'general', label: 'عام' },
@@ -59,6 +66,22 @@ const displayUploader = (stored: string): string => {
   return /[@\s]/.test(v) ? v : '—';
 };
 
+interface ResolvedReference {
+  label: string;
+  productName?: string;
+  customerName?: string;
+}
+
+// The generic entity hooks are typed differently by the two tsconfigs this
+// repo builds with (root `tsc --noEmit` vs the `tsc -b` project references), so
+// their error channel is read through one explicit, honest cast rather than a
+// property access that only one of them declares.
+function readQueryError(query: unknown): Error | null {
+  const error = (query as { error?: unknown } | null | undefined)?.error;
+  if (!error) return null;
+  return error instanceof Error ? error : new Error(String(error));
+}
+
 export default function DocumentsPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -68,28 +91,148 @@ export default function DocumentsPage() {
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [uploadModule, setUploadModule] = useState('');
   const [uploadRefType, setUploadRefType] = useState('general');
   const [uploadRefId, setUploadRefId] = useState('');
+  const [refSearch, setRefSearch] = useState('');
   const queryClient = useQueryClient();
 
   const [pageSize, setPageSize] = useState(20);
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('documents:write');
+  const canReadProducts = hasPermission('products:read');
+  const canReadCustomers = hasPermission('customers:read');
+  const canReadSuppliers = hasPermission('suppliers:read');
+  const canReadProduction = hasPermission('production:read');
+  const canReadSales = hasPermission('sales:read');
 
   const { data: listData, isLoading, error } = useDocumentList({
     search: search || undefined,
     cursor: page > 0 ? pageCursors[page - 1] : undefined,
     pageSize,
+    includeInactive: true,
   });
 
   const { data: detailsDocument } = useDocument(detailsId);
 
-  const { data: productList } = useProductList({ pageSize: 500 });
-  const { data: customerList } = useCustomerList({ pageSize: 500 });
-  const { data: supplierList } = useSupplierList({ pageSize: 500 });
-  const { data: salesOrders } = useSalesOrders();
-  const { data: productionOrders } = useProductionOrderList();
+  const pageDocuments = useMemo(() => listData?.data ?? [], [listData]);
+  const pickerOpen = formOpen && uploadRefType !== 'general';
+  const needsProductOptions = pickerOpen && uploadRefType === 'product';
+  const needsCustomerOptions = pickerOpen && uploadRefType === 'customer';
+  const needsSupplierOptions = pickerOpen && uploadRefType === 'supplier';
+  const needsOrderOptions = pickerOpen && uploadRefType === 'order';
+
+  const { data: productList } = useProductList({
+    pageSize: PICKER_PAGE_SIZE,
+    search: needsProductOptions ? refSearch || undefined : undefined,
+    enabled: needsProductOptions && canReadProducts,
+  });
+  const { data: customerList } = useCustomerList({
+    pageSize: PICKER_PAGE_SIZE,
+    search: needsCustomerOptions ? refSearch || undefined : undefined,
+    enabled: needsCustomerOptions && canReadCustomers,
+  });
+  const { data: supplierList } = useSupplierList({
+    pageSize: PICKER_PAGE_SIZE,
+    search: needsSupplierOptions ? refSearch || undefined : undefined,
+    enabled: needsSupplierOptions && canReadSuppliers,
+  });
+  const { data: salesOrders } = useSalesOrderList({
+    pageSize: PICKER_PAGE_SIZE,
+    enabled: needsOrderOptions && canReadSales,
+  });
+  const { data: productionOrders } = useProductionOrderList({
+    pageSize: PICKER_PAGE_SIZE,
+    enabled: needsOrderOptions && canReadProduction,
+  });
+
+  const pickerError = [
+    needsProductOptions && !canReadProducts ? 'products:read' : null,
+    needsCustomerOptions && !canReadCustomers ? 'customers:read' : null,
+    needsSupplierOptions && !canReadSuppliers ? 'suppliers:read' : null,
+    needsOrderOptions && !canReadProduction ? 'production:read' : null,
+    needsOrderOptions && !canReadSales ? 'sales:read' : null,
+  ].filter(Boolean) as string[];
+
+  const pickerFailed = readQueryError(productList)
+    ?? readQueryError(customerList)
+    ?? readQueryError(supplierList)
+    ?? readQueryError(salesOrders)
+    ?? readQueryError(productionOrders);
+
+  // Row labels are resolved one document at a time, only for the reference ids
+  // actually on screen. Loading every product/customer/supplier/order to
+  // decorate 20 rows was 1500+ reads per page visit and a guaranteed
+  // permission failure for a documents-only account.
+  const refTargets = useMemo(() => {
+    const map = new Map<string, { type: string; id: string }>();
+    for (const doc of [...pageDocuments, ...(detailsDocument ? [detailsDocument] : [])]) {
+      const refId = (doc.referenceId ?? '').trim();
+      if (!refId || refId === 'general') continue;
+      map.set(`${doc.referenceType}:${refId}`, { type: doc.referenceType, id: refId });
+    }
+    return [...map.values()];
+  }, [pageDocuments, detailsDocument]);
+
+  const referenceQueries = useQueries({
+    queries: refTargets.map((target) => {
+      const canRead = target.type === 'product' ? canReadProducts
+        : target.type === 'customer' ? canReadCustomers
+        : target.type === 'supplier' ? canReadSuppliers
+        : canReadProduction || canReadSales;
+      return {
+        queryKey: ['documents', 'ref', target.type, target.id],
+        queryFn: async (): Promise<ResolvedReference | null> => {
+          if (target.type === 'product') {
+            const p = await productsService.getById(target.id);
+            return p ? { label: productOption(p).label, productName: p.name } : null;
+          }
+          if (target.type === 'customer') {
+            const c = await customersService.getById(target.id);
+            return c ? { label: customerOption({ id: c.id, code: c.code, name: c.name }).label, customerName: c.name } : null;
+          }
+          if (target.type === 'supplier') {
+            const s = await suppliersService.getById(target.id);
+            return s ? { label: supplierOption(s).label } : null;
+          }
+          if (canReadProduction) {
+            const o = await productionService.productionOrders.getById(target.id);
+            if (o) {
+              const product = o.productId && canReadProducts ? await productsService.getById(o.productId) : null;
+              const base = productionOrderOption(
+                { id: o.id, orderNumber: o.orderNumber, quantity: o.quantity, status: o.status },
+                product?.name ?? '',
+              );
+              return { label: `إنتاج: ${base.label}`, productName: product?.name };
+            }
+          }
+          if (canReadSales) {
+            const o = await salesService.salesOrders.getById(target.id);
+            if (o) {
+              const customer = o.customerId && canReadCustomers ? await customersService.getById(o.customerId) : null;
+              const base = salesOrderOption(
+                { id: o.id, soNumber: o.soNumber, total: o.total, itemsCount: o.items?.length },
+                customer?.name ?? '',
+              );
+              return { label: `بيع: ${base.label}`, customerName: customer?.name };
+            }
+          }
+          return null;
+        },
+        enabled: canRead,
+        staleTime: 5 * 60 * 1000,
+      };
+    }),
+  });
+
+  const resolvedRefs = useMemo(() => {
+    const map = new Map<string, ResolvedReference | null>();
+    refTargets.forEach((target, i) => {
+      map.set(`${target.type}:${target.id}`, referenceQueries[i]?.data ?? null);
+    });
+    return map;
+  }, [refTargets, referenceQueries]);
 
   // Entity picker options follow the reference type; the stored value is
   // always the document id (free text only for general references).
@@ -110,7 +253,7 @@ export default function DocumentsPage() {
             const base = productionOrderOption({ id: o.id, orderNumber: o.orderNumber, quantity: o.quantity, status: o.status }, productNameOf(o.productId));
             return { ...base, label: `إنتاج: ${base.label}` };
           }),
-          ...(salesOrders ?? []).map((o) => {
+          ...(salesOrders?.data ?? []).map((o) => {
             const base = salesOrderOption({ id: o.id, soNumber: o.soNumber, total: o.total, itemsCount: o.items?.length }, customerNameOf(o.customerId));
             return { ...base, label: `بيع: ${base.label}` };
           }),
@@ -122,48 +265,26 @@ export default function DocumentsPage() {
   }, [uploadRefType, productList, customerList, supplierList, salesOrders, productionOrders]);
 
   // Display-only: resolve a row's linked record to a human identity using the
-  // lists already loaded on this page. Never returns a raw internal id.
+  // per-reference lookups already issued for this page. Never returns a raw
+  // internal id.
   const referenceLabelOf = useCallback((doc: DocumentRecord): string => {
     const refId = (doc.referenceId ?? '').trim();
     if (!refId || refId === 'general') return refTypeLabel(doc.referenceType);
+    const resolved = resolvedRefs.get(`${doc.referenceType}:${refId}`);
+    if (resolved) return resolved.label;
     switch (doc.referenceType) {
-      case 'product': {
-        const p = (productList?.data ?? []).find((x) => x.id === refId);
-        return p ? productOption(p).label : 'منتج غير متوفر';
-      }
-      case 'customer': {
-        const c = (customerList?.data ?? []).find((x) => x.id === refId);
-        return c ? c.name : 'عميل غير متوفر';
-      }
-      case 'supplier': {
-        const s = (supplierList?.data ?? []).find((x) => x.id === refId);
-        return s ? s.name : 'مورد غير متوفر';
-      }
-      case 'order': {
-        const po = (productionOrders?.data ?? []).find((o) => o.id === refId);
-        if (po) {
-          const productName = (productList?.data ?? []).find((p) => p.id === po.productId)?.name ?? '';
-          const base = productionOrderOption(
-            { id: po.id, orderNumber: po.orderNumber, quantity: po.quantity, status: po.status },
-            productName,
-          );
-          return `إنتاج: ${base.label}`;
-        }
-        const so = (salesOrders ?? []).find((o) => o.id === refId);
-        if (so) {
-          const customerName = (customerList?.data ?? []).find((c) => c.id === so.customerId)?.name ?? '';
-          const base = salesOrderOption(
-            { id: so.id, soNumber: so.soNumber, total: so.total, itemsCount: so.items?.length },
-            customerName,
-          );
-          return `بيع: ${base.label}`;
-        }
+      case 'product':
+        return 'منتج غير متوفر';
+      case 'customer':
+        return 'عميل غير متوفر';
+      case 'supplier':
+        return 'مورد غير متوفر';
+      case 'order':
         return 'أمر غير متوفر';
-      }
       default:
         return refTypeLabel(doc.referenceType);
     }
-  }, [productList, customerList, supplierList, salesOrders, productionOrders]);
+  }, [resolvedRefs]);
 
   const {
     currentFile, isUploading, isDownloading, isDeleting,
@@ -184,12 +305,13 @@ export default function DocumentsPage() {
 
   const handleDelete = useCallback(async () => {
     if (!deleteId) return;
+    setDeleteError(null);
     try {
       await documentService.deleteDocument(deleteId, user?.id ?? '', user?.email ?? '');
       await queryClient.invalidateQueries({ queryKey: ['documents'] });
       setDeleteId(null);
-    } catch {
-      // error surfaced via dialog remains open
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'فشل حذف المستند.');
     }
   }, [deleteId, user, queryClient]);
 
@@ -322,7 +444,7 @@ export default function DocumentsPage() {
                 </button>
                 {canWrite && (
                   <button
-                    onClick={() => setDeleteId(doc.id)}
+                    onClick={() => { setDeleteError(null); setDeleteId(doc.id); }}
                     disabled={isDeleting}
                     className="inline-flex h-7 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10 disabled:opacity-50"
                   >
@@ -395,15 +517,39 @@ export default function DocumentsPage() {
                 className="w-full rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             ) : (
-              <select
-                value={uploadRefId}
-                onChange={(e) => setUploadRefId(e.target.value)}
-                className="w-full rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {referenceOptions.map((opt) => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                ))}
-              </select>
+              <>
+                <input
+                  type="search"
+                  value={refSearch}
+                  onChange={(e) => setRefSearch(e.target.value)}
+                  placeholder="ابحث لتضييق الخيارات…"
+                  className="w-full rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+                {pickerError.length > 0 && (
+                  <p role="alert" className="text-xs text-destructive">
+                    لا تملك صلاحية قراءة: {pickerError.join('، ')}
+                  </p>
+                )}
+                {pickerFailed && (
+                  <p role="alert" className="text-xs text-destructive">
+                    تعذّر تحميل الخيارات: {pickerFailed.message}
+                  </p>
+                )}
+                <select
+                  value={uploadRefId}
+                  onChange={(e) => setUploadRefId(e.target.value)}
+                  className="w-full rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {referenceOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+                {(productList?.hasMore || customerList?.hasMore || supplierList?.hasMore || productionOrders?.hasMore || salesOrders?.hasMore) && (
+                  <p className="text-xs text-muted-foreground">
+                    يتم عرض أحدث {PICKER_PAGE_SIZE} عنصراً فقط — استخدم البحث للوصول إلى ما هو أقدم.
+                  </p>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -428,7 +574,11 @@ export default function DocumentsPage() {
         confirmLabel="حذف"
         onConfirm={handleDelete}
         isLoading={isDeleting}
-      />
+      >
+        {deleteError && (
+          <p className="text-sm text-destructive">{deleteError}</p>
+        )}
+      </ConfirmDialog>
 
       <DetailsDrawer
         open={!!detailsId}

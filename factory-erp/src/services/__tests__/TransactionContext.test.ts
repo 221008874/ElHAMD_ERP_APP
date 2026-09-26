@@ -20,6 +20,7 @@ const mockStore = vi.hoisted(() => ({
   data: {} as Record<string, Record<string, Record<string, unknown>>>,
   docCounter: 0,
   txGets: 0,
+  failNextTransaction: false,
 }));
 
 const mockTimestamp = new Date('2026-06-21T00:00:00Z');
@@ -132,6 +133,10 @@ vi.mock('firebase/firestore', () => {
         }),
       };
       const result = await fn(transaction);
+      if (mockStore.failNextTransaction) {
+        mockStore.failNextTransaction = false;
+        throw new Error('transaction commit failed');
+      }
       txOps.forEach(op => op());
       return result;
     }),
@@ -140,6 +145,34 @@ vi.mock('firebase/firestore', () => {
 
 // Imported lazily so the mocks above are installed first.
 const { runBusinessTransaction, runBusinessBatch } = await import('../TransactionContext');
+const { BaseService } = await import('../BaseService');
+const { BaseEntityService } = await import('../BaseEntityService');
+
+interface TestDoc {
+  id: string;
+  name: string;
+  deletedAt?: unknown;
+}
+
+class TestBaseService extends BaseService<TestDoc> {
+  constructor() {
+    super('base_docs');
+  }
+
+  createAudited(data: Partial<TestDoc> & Record<string, unknown>, userId: string, userEmail: string): Promise<TestDoc> {
+    return this.createWithAudit(data, userId, userEmail);
+  }
+
+  updateAudited(id: string, data: Partial<TestDoc> & Record<string, unknown>, userId: string, userEmail: string): Promise<void> {
+    return this.updateWithAudit(id, data, userId, userEmail);
+  }
+}
+
+class TestEntityService extends BaseEntityService<TestDoc> {
+  constructor() {
+    super('entity_docs');
+  }
+}
 
 function seedDoc(col: string, id: string, data: Record<string, unknown>) {
   if (!mockStore.data[col]) mockStore.data[col] = {};
@@ -151,6 +184,7 @@ describe('TransactionContext', () => {
     mockStore.data = {};
     mockStore.docCounter = 0;
     mockStore.txGets = 0;
+    mockStore.failNextTransaction = false;
     vi.clearAllMocks();
   });
 
@@ -256,5 +290,76 @@ describe('TransactionContext', () => {
         return true;
       },
     });
+  });
+
+  it('commits BaseService create and its audit together', async () => {
+    const service = new TestBaseService();
+
+    const result = await service.createAudited({ name: 'alpha' }, 'actor-1', 'actor@example.com');
+
+    expect(result).toEqual(expect.objectContaining({ id: 'mock-1', name: 'alpha', createdBy: 'user-1' }));
+    expect(mockStore.data.base_docs['mock-1'].name).toBe('alpha');
+    expect(Object.values(mockStore.data[COLLECTIONS.AUDIT_LOGS])).toEqual([
+      expect.objectContaining({
+        action: 'create',
+        resource: 'base_docs',
+        resourceId: 'mock-1',
+        userId: 'actor-1',
+        userEmail: 'actor@example.com',
+        details: { data: { name: 'alpha' } },
+      }),
+    ]);
+  });
+
+  it('commits BaseService update and its audit together', async () => {
+    seedDoc('base_docs', 'doc-1', { name: 'old' });
+    const service = new TestBaseService();
+
+    await service.updateAudited('doc-1', { name: 'new' }, 'actor-1', 'actor@example.com');
+
+    expect(mockStore.data.base_docs['doc-1']).toEqual(expect.objectContaining({
+      name: 'new',
+      updatedBy: 'actor-1',
+      updatedAt: mockTimestamp,
+    }));
+    expect(Object.values(mockStore.data[COLLECTIONS.AUDIT_LOGS])[0]).toEqual(expect.objectContaining({
+      action: 'update',
+      resourceId: 'doc-1',
+      userId: 'actor-1',
+      details: { before: expect.objectContaining({ id: 'doc-1', name: 'old' }), after: { name: 'new', updatedBy: 'actor-1' } },
+    }));
+  });
+
+  it('commits BaseEntityService soft delete and its audit together', async () => {
+    seedDoc('entity_docs', 'doc-1', { name: 'active' });
+    const service = new TestEntityService();
+
+    await service.softDeleteWithAudit('doc-1', 'actor-1', 'actor@example.com');
+
+    expect(mockStore.data.entity_docs['doc-1']).toEqual(expect.objectContaining({
+      name: 'active',
+      deletedAt: mockTimestamp,
+      updatedAt: mockTimestamp,
+    }));
+    expect(Object.values(mockStore.data[COLLECTIONS.AUDIT_LOGS])[0]).toEqual(expect.objectContaining({
+      action: 'soft-delete',
+      resource: 'entity_docs',
+      resourceId: 'doc-1',
+      userId: 'actor-1',
+      details: { deleted: expect.objectContaining({ id: 'doc-1', name: 'active' }) },
+    }));
+  });
+
+  it('rolls back the entity and audit when the transaction commit fails', async () => {
+    seedDoc('base_docs', 'doc-1', { name: 'old' });
+    const service = new TestBaseService();
+    mockStore.failNextTransaction = true;
+
+    await expect(service.updateAudited('doc-1', { name: 'new' }, 'actor-1', 'actor@example.com')).rejects.toThrow(
+      'transaction commit failed',
+    );
+
+    expect(mockStore.data.base_docs['doc-1'].name).toBe('old');
+    expect(Object.values(mockStore.data[COLLECTIONS.AUDIT_LOGS] ?? {})).toHaveLength(0);
   });
 });

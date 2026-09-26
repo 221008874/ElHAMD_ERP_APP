@@ -28,6 +28,7 @@ export interface PurchaseOrder extends Timestamps, BusinessDocumentAudit {
   rfqId?: string;
   /** Allowed over-receipt percent (0 = exact). Cumulative received may reach ordered * (1 + pct/100). */
   overReceiptTolerancePct?: number;
+  receivedByProduct?: Record<string, number>;
   /** True when the PO was closed with remaining backorder quantities (short-close). */
   shortClosed?: boolean;
   shortCloseReason?: string;
@@ -40,9 +41,9 @@ export interface PurchaseOrderCreate {
   requisitionId?: string;
   blanketOrderId?: string;
   items: LineItem[];
-  subtotal: number;
-  tax: number;
-  total: number;
+  subtotal?: number;
+  tax?: number;
+  total?: number;
   expectedDelivery?: Date;
   notes?: string;
   costCenterId?: string;

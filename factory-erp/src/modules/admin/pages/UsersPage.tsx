@@ -40,6 +40,9 @@ export default function UsersPage() {
   const { user: currentUser, hasPermission } = useAuthStore();
   const canWrite = hasPermission('users:write');
   const canDelete = hasPermission('users:delete');
+  // Role assignment is a privilege, not a property of the role's name: only a
+  // holder of `roles:write` may pick any role (mirrors api/lib/roles.ts).
+  const canAssignRoles = hasPermission('roles:write');
 
   const queryClient = useQueryClient();
 
@@ -47,6 +50,7 @@ export default function UsersPage() {
     search: search || undefined,
     cursor: page > 0 ? pageCursors[page - 1] : undefined,
     pageSize,
+    includeInactive: true,
   });
   const { data: detailsUser } = useUser(detailsId);
   const { data: roles } = useRoles();
@@ -66,20 +70,17 @@ export default function UsersPage() {
   }, []);
 
   const roleOptions: SelectOption[] = useMemo(() => {
-    // 'owner' is bootstrap-only (API rejects it); assigning 'admin' requires roles:write.
-    // In edit mode the user's current role is always kept selectable so an admin
-    // without roles:write can still leave an existing admin role untouched.
-    const canAssignAdmin = hasPermission('roles:write');
-    const filtered = (roles ?? [])
-      .filter((r) => r.id !== 'owner')
-      .filter((r) => r.id !== 'admin' || canAssignAdmin)
-      .map((r) => ({ value: r.id, label: r.name }));
-    if (editingRoleId && !filtered.some((o) => o.value === editingRoleId)) {
+    // 'owner' is bootstrap-only (the API rejects it). Assigning ANY role
+    // requires roles:write, so without it the picker only offers the role the
+    // edited user already holds — there is no legitimate change to make.
+    if (!canAssignRoles) {
       const current = roles?.find((r) => r.id === editingRoleId);
-      if (current) filtered.push({ value: current.id, label: current.name });
+      return current ? [{ value: current.id, label: current.name }] : [];
     }
-    return filtered;
-  }, [roles, hasPermission, editingRoleId]);
+    return (roles ?? [])
+      .filter((r) => r.id !== 'owner')
+      .map((r) => ({ value: r.id, label: r.name }));
+  }, [roles, canAssignRoles, editingRoleId]);
 
   const form = useForm<UserFormData>({
     resolver: zodResolver(userFormSchema),
@@ -118,6 +119,10 @@ export default function UsersPage() {
     if (editingId) {
       setFormError(null);
       const roleChanged = editingRoleId !== null && values.roleId !== editingRoleId;
+      if (roleChanged && !canAssignRoles) {
+        setFormError('لا تملك صلاحية تغيير أدوار المستخدمين.');
+        return;
+      }
       try {
         if (roleChanged) {
           if (!editingUid) {
@@ -184,7 +189,7 @@ export default function UsersPage() {
         setFormError(err instanceof Error ? err.message : 'خطأ في الشبكة');
       }
     }
-  }, [form, editingId, editingUid, editingRoleId, currentUser, updateMutation, queryClient]);
+  }, [form, editingId, editingUid, editingRoleId, currentUser, canAssignRoles, updateMutation, queryClient]);
 
   const { toast } = useToast();
 
@@ -256,7 +261,7 @@ export default function UsersPage() {
             </>
           )}
           {canDelete && row.original.id !== currentUser?.id && (
-            <button onClick={() => setDeleteId(row.original.id)} className="text-sm text-destructive hover:text-destructive/80">حذف</button>
+            <button onClick={() => setDeleteId(row.original.id)} className="text-sm text-destructive hover:text-destructive/80">تعطيل</button>
           )}
         </div>
       ),
@@ -355,12 +360,12 @@ export default function UsersPage() {
       confirmations={[
         {
           open: !!deleteId,
-          title: 'حذف المستخدم',
+          title: 'تعطيل المستخدم',
           description: deleteUser
-            ? `سيتم حذف المستخدم "${deleteUser.displayName}" (${deleteUser.email}). لن يتمكن من تسجيل الدخول بعد الآن.`
-            : 'سيتم حذف هذا المستخدم. لن يتمكن من تسجيل الدخول بعد الآن.',
+            ? `سيتم تعطيل حساب "${deleteUser.displayName}" (${deleteUser.email}). لن يتمكن من تسجيل الدخول مجدداً، وستُنهى جلسته الحالية عند تحديث الصفحة.`
+            : 'سيتم تعطيل هذا الحساب. لن يتمكن من تسجيل الدخول مجدداً، وستُنهى جلسته الحالية عند تحديث الصفحة.',
           variant: 'destructive',
-          confirmLabel: 'حذف',
+          confirmLabel: 'تعطيل',
           onConfirm: handleDelete,
           onClose: () => setDeleteId(null),
           isLoading: deleteMutation.isPending,

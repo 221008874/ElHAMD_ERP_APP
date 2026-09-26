@@ -26,6 +26,7 @@ vi.mock('../AccountingService', async () => {
     accountingService: {
       getById: vi.fn(async (id: string) => mockAccounts[id] as never),
       getChart: vi.fn(async () => Object.values(mockAccounts).map((a) => ({ ...a, accountType: a.id === 'acc-rev' ? 'revenue' : a.id === 'acc-cogs' ? 'expense' : a.id === 'acc-ap' ? 'liability' : 'asset', level: 3, isGroup: false, isActive: true, allowPosting: true } as never))),
+      getReportAccounts: vi.fn(async () => Object.values(mockAccounts).map((a) => ({ ...a, accountType: a.id === 'acc-rev' ? 'revenue' : a.id === 'acc-cogs' ? 'expense' : a.id === 'acc-ap' ? 'liability' : 'asset', level: 3, isGroup: false, isActive: true, allowPosting: true } as never))),
     },
     accountingSettingsService: {
       getSettings: vi.fn(async () => ({
@@ -55,6 +56,7 @@ vi.mock('../FiscalPeriodService', () => ({
 vi.mock('../JournalService', () => ({
   journalService: {
     getPostedEntriesByDateRange: vi.fn(async () => ({ data: [], hasMore: false })),
+    getAllPostedEntriesByDateRange: vi.fn(async () => []),
     getPostedEntriesByDateRangeSimple: vi.fn(async () => []),
     getPostedEntries: vi.fn(async () => ({ data: [], hasMore: false })),
     getPostedEntriesSimple: vi.fn(async () => []),
@@ -177,6 +179,7 @@ describe('F2 — JE cost-center dimensions', () => {
       totalDebit: 200, totalCredit: 200,
     };
     vi.mocked(journalService.getPostedEntriesByDateRange).mockResolvedValue({ data: [je1, je2], hasMore: false } as never);
+    vi.mocked(journalService.getAllPostedEntriesByDateRange).mockResolvedValue([je1, je2] as never);
     vi.mocked(journalService.getPostedEntriesByDateRangeSimple).mockResolvedValue([je1, je2] as never);
     vi.mocked(journalService.getPostedEntries).mockResolvedValue({ data: [je1, je2], hasMore: false } as never);
     vi.mocked(accountingService.getChart).mockResolvedValue([

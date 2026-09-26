@@ -235,6 +235,17 @@ function getAuditLogs(): Record<string, unknown>[] {
   return Object.values(col);
 }
 
+function actAs(userId: string) {
+  const ctx = { ...mockAuthCtx, userId, userEmail: `${userId}@test.com` };
+  vi.mocked(AuthorizationService.requirePermission).mockResolvedValue(ctx);
+  vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValue(ctx);
+}
+
+const requisitionLine = {
+  productId: 'prod-1', productCode: 'PC-1', productName: 'Widget',
+  quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50,
+};
+
 // ── Accounting config for postGoodsReceipt ──────────────────────────
 // postGoodsReceipt posts its journal entry inline (Option A), so the real
 // AccountingEventHandler.resolveEntry + JournalService + AccountBalanceService
@@ -247,6 +258,18 @@ function seedAccount(id: string, code: string, name: string) {
     isGroup: false, allowPosting: true, isActive: true,
     deletedAt: null, createdAt: mockTimestamp, updatedAt: mockTimestamp,
   };
+}
+function seedProduct(id: string, code: string, name: string) {
+  if (!mockStore.data[COLLECTIONS.PRODUCTS]) mockStore.data[COLLECTIONS.PRODUCTS] = {};
+  mockStore.data[COLLECTIONS.PRODUCTS][id] = {
+    id, code, name, unit: 'pcs', baseUnit: 'pcs', categoryId: 'cat-1',
+    unitPrice: 5, costPrice: 5, isActive: true,
+    createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
+}
+function seedProducts() {
+  seedProduct('prod-1', 'PC-1', 'Test Widget');
+  seedProduct('prod-2', 'PC-2', 'Widget B');
 }
 function seedAccountingConfig() {
   seedAccount('acc-inv', '1141', 'Inventory');
@@ -277,15 +300,15 @@ describe('ProcurementService', () => {
     mockStore.docCounter = 0;
     mockStore.calls = [];
     vi.clearAllMocks();
+    seedProducts();
     service = new ProcurementService();
   });
 
   describe('Purchase Requisition Workflow', () => {
     it('should create a requisition in draft status', async () => {
       const req = await service.createRequisition({
-        requestedBy: 'user-1',
         department: 'Engineering',
-        items: [],
+        items: [{ ...requisitionLine }],
         notes: 'Test requisition',
       });
 
@@ -301,10 +324,10 @@ describe('ProcurementService', () => {
 
     it('should issue sequential, non-colliding requisition numbers', async () => {
       const req1 = await service.createRequisition({
-        requestedBy: 'user-1', department: 'Engineering', items: [],
+        department: 'Engineering', items: [{ ...requisitionLine }],
       });
       const req2 = await service.createRequisition({
-        requestedBy: 'user-1', department: 'Engineering', items: [],
+        department: 'Engineering', items: [{ ...requisitionLine }],
       });
 
       expect(req1.prNumber).toBe('PR-000001');
@@ -314,7 +337,7 @@ describe('ProcurementService', () => {
 
     it('should submit a draft requisition', async () => {
       const req = await service.createRequisition({
-        requestedBy: 'user-1', department: 'Engineering', items: [],
+        department: 'Engineering', items: [{ ...requisitionLine }],
       });
 
       await service.submitRequisition(req.id);
@@ -326,9 +349,11 @@ describe('ProcurementService', () => {
     });
 
     it('should approve a submitted requisition', async () => {
+      actAs('user-2');
       const req = await service.createRequisition({
-        requestedBy: 'user-2', department: 'Engineering', items: [],
+        department: 'Engineering', items: [{ ...requisitionLine }],
       });
+      actAs('user-1');
       await service.submitRequisition(req.id);
 
       await service.approveRequisition(req.id);
@@ -341,9 +366,11 @@ describe('ProcurementService', () => {
     });
 
     it('should reject a submitted requisition', async () => {
+      actAs('user-2');
       const req = await service.createRequisition({
-        requestedBy: 'user-2', department: 'Engineering', items: [],
+        department: 'Engineering', items: [{ ...requisitionLine }],
       });
+      actAs('user-1');
       await service.submitRequisition(req.id);
 
       await service.rejectRequisition(req.id, 'Budget constraints');
@@ -357,7 +384,7 @@ describe('ProcurementService', () => {
 
     it('should cancel a draft requisition', async () => {
       const req = await service.createRequisition({
-        requestedBy: 'user-1', department: 'Engineering', items: [],
+        department: 'Engineering', items: [{ ...requisitionLine }],
       });
 
       await service.cancelRequisition(req.id);
@@ -369,9 +396,11 @@ describe('ProcurementService', () => {
     });
 
     it('should reject invalid status transitions', async () => {
+      actAs('user-2');
       const req = await service.createRequisition({
-        requestedBy: 'user-2', department: 'Engineering', items: [],
+        department: 'Engineering', items: [{ ...requisitionLine }],
       });
+      actAs('user-1');
 
       await expect(service.approveRequisition(req.id))
         .rejects.toThrow('Only submitted requisitions can be approved');
@@ -415,13 +444,15 @@ describe('ProcurementService', () => {
     });
 
     it('should create PO from approved requisition', async () => {
+      actAs('user-2');
       const req = await service.createRequisition({
-        requestedBy: 'user-2', department: 'Engineering',
+        department: 'Engineering',
         items: [{
           productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', quantity: 10,
           unit: 'pcs', unitPrice: 5, totalPrice: 50,
         }],
       });
+      actAs('user-1');
       await service.submitRequisition(req.id);
       await service.approveRequisition(req.id);
 
@@ -438,13 +469,15 @@ describe('ProcurementService', () => {
     });
 
     it('should reject converting the same requisition twice (duplicate-PO guard)', async () => {
+      actAs('user-2');
       const req = await service.createRequisition({
-        requestedBy: 'user-2', department: 'Engineering',
+        department: 'Engineering',
         items: [{
           productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', quantity: 10,
           unit: 'pcs', unitPrice: 5, totalPrice: 50,
         }],
       });
+      actAs('user-1');
       await service.submitRequisition(req.id);
       await service.approveRequisition(req.id);
 

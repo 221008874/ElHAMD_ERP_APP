@@ -22,6 +22,8 @@ export interface AuditPayload<T = unknown> {
   resource: string;
   resourceId?: string | ((result: T) => string);
   metadata?: Record<string, unknown> | ((result: T) => Record<string, unknown>);
+  userId?: string;
+  userEmail?: string;
 }
 
 export interface BusinessTransactionOptions<T> {
@@ -101,6 +103,8 @@ interface InternalAuditEntry {
   resource: string;
   resourceId: string;
   metadata: Record<string, unknown>;
+  userId?: string;
+  userEmail?: string;
 }
 
 // ── Transactional Context Implementation ───────────────────────
@@ -216,8 +220,8 @@ class BatchContextImpl implements BatchContext {
         action: entry.action,
         resource: entry.resource,
         resourceId: entry.resourceId,
-        userId: this.userId,
-        userEmail: this.userEmail,
+        userId: entry.userId ?? this.userId,
+        userEmail: entry.userEmail ?? this.userEmail,
         details: entry.metadata,
         timestamp: serverTimestamp(),
       });
@@ -242,6 +246,8 @@ function normalizeAuditEntries<T>(
     metadata: typeof e.metadata === 'function'
       ? (e.metadata(result) as Record<string, unknown>)
       : (e.metadata ?? {}),
+    userId: e.userId,
+    userEmail: e.userEmail,
   }));
 }
 
@@ -305,8 +311,8 @@ export async function runBusinessTransaction<T>(
           action: entry.action,
           resource: entry.resource,
           resourceId: entry.resourceId,
-          userId,
-          userEmail,
+          userId: entry.userId ?? userId,
+          userEmail: entry.userEmail ?? userEmail,
           details: entry.metadata,
           timestamp: serverTimestamp(),
         });

@@ -14,7 +14,7 @@ import { ALL_PERMISSIONS } from '../../../types/firebase/roles';
 import { PERMISSION_LABELS } from '../permissionLabels';
 
 export default function RolesPage() {
-  const { hasPermission } = useAuthStore();
+  const { user: currentUser, hasPermission } = useAuthStore();
   const { toast } = useToast();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -26,6 +26,9 @@ export default function RolesPage() {
   const [formPermissions, setFormPermissions] = useState<Permission[]>([]);
 
   const canWrite = hasPermission('roles:write');
+  const canReadUsers = hasPermission('users:read');
+  const actorId = currentUser?.id ?? '';
+  const actorEmail = currentUser?.email ?? '';
 
   const { data: roles, isLoading } = useQuery<Role[]>({
     queryKey: ['roles'],
@@ -34,11 +37,16 @@ export default function RolesPage() {
   });
 
   // Read-only display signal for the delete dialog: users holding each role.
-  const { data: userList } = useUserList({ pageSize: 500 });
+  // Counting users needs `users:read`; without it the list query is not
+  // permitted, so the count is unknown (NOT zero) and must not be shown.
+  const { data: userList, isError: userListFailed } = useUserList({
+    pageSize: 500,
+    enabled: canReadUsers,
+  });
 
   const createMutation = useMutation({
     mutationFn: (input: { name: string; description: string; permissions: Permission[] }) =>
-      rolesService.create({ ...input, isSystem: false }),
+      rolesService.createRole(input, actorId, actorEmail),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['roles'] });
     },
@@ -46,18 +54,14 @@ export default function RolesPage() {
 
   const updateMutation = useMutation({
     mutationFn: (input: { id: string; name: string; description: string; permissions: Permission[] }) =>
-      rolesService.update(input.id, {
-        name: input.name,
-        description: input.description,
-        permissions: input.permissions,
-      }),
+      rolesService.updateRole(input.id, input, actorId, actorEmail),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['roles'] });
     },
   });
 
-  const deleteMutation = useMutation({
-    mutationFn: (id: string) => rolesService.delete(id),
+  const deactivateMutation = useMutation({
+    mutationFn: (id: string) => rolesService.deactivateRole(id, actorId, actorEmail),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['roles'] });
     },
@@ -99,14 +103,14 @@ export default function RolesPage() {
   const handleDelete = useCallback(async () => {
     if (!deleteId) return;
     try {
-      await deleteMutation.mutateAsync(deleteId);
+      await deactivateMutation.mutateAsync(deleteId);
       setDeleteId(null);
       toast({ type: 'success', title: t('settings.roles.deletedSuccess') });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : t('settings.error');
       toast({ type: 'error', title: message });
     }
-  }, [deleteId, deleteMutation, toast, t]);
+  }, [deleteId, deactivateMutation, toast, t]);
 
   const togglePermission = useCallback((perm: Permission) => {
     setFormPermissions((prev) =>
@@ -120,7 +124,9 @@ export default function RolesPage() {
     () => (userList?.data ?? []).filter((u) => u.roleId === deleteRole?.id).length,
     [userList, deleteRole],
   );
-  const userCountLoaded = userList !== undefined;
+  // Unknown, not zero: the count is only meaningful when the caller may read
+  // users and the list query actually succeeded.
+  const userCountKnown = canReadUsers && !userListFailed && userList !== undefined;
 
   // Display-only: users-per-role from the same loaded user list (reuses the
   // delete-dialog pattern for every card, so edit/delete impact is visible).
@@ -164,6 +170,11 @@ export default function RolesPage() {
                       نظامي
                     </span>
                   )}
+                  {role.isActive === false && (
+                    <span className="mt-1 ml-2 inline-block rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">
+                      معطّل
+                    </span>
+                  )}
                 </div>
                 {canWrite && !role.isSystem && (
                   <div className="flex items-center gap-2">
@@ -179,7 +190,7 @@ export default function RolesPage() {
                       onClick={() => setDeleteId(role.id)}
                       className="text-sm font-medium text-red-600 hover:underline"
                     >
-                      حذف
+                      تعطيل
                     </button>
                   </div>
                 )}
@@ -198,7 +209,7 @@ export default function RolesPage() {
                 <span>
                   المستخدمون:{' '}
                   <span className="font-semibold text-foreground">
-                    {userCountLoaded ? (userCountByRole[role.id] ?? 0) : '…'}
+                    {userCountKnown ? (userCountByRole[role.id] ?? 0) : '…'}
                   </span>
                 </span>
                 <span>أنشئ في: {role.createdAt?.toDate?.()?.toLocaleDateString('ar-EG') ?? '—'}</span>
@@ -275,36 +286,39 @@ export default function RolesPage() {
         <ConfirmDialog
           open={!!deleteId}
           onOpenChange={(open) => { if (!open) setDeleteId(null); }}
-          title="حذف الدور"
+          title="تعطيل الدور"
           description={
             deleteRole
-              ? `هل أنت متأكد من حذف الدور "${deleteRole.name}"؟`
-              : 'هل أنت متأكد من حذف هذا الدور؟'
+              ? `هل أنت متأكد من تعطيل الدور "${deleteRole.name}"؟`
+              : 'هل أنت متأكد من تعطيل هذا الدور؟'
           }
           onConfirm={handleDelete}
-          isLoading={deleteMutation.isPending}
+          isLoading={deactivateMutation.isPending}
         >
           {deleteRole && (
             <div className="space-y-2 text-sm">
-              {userCountLoaded ? (
+              {userCountKnown ? (
                 <p className="text-muted-foreground">
                   المستخدمون المرتبطون بهذا الدور:{' '}
                   <span className="font-semibold text-foreground">{affectedUserCount}</span>
                 </p>
               ) : (
                 <p className="text-muted-foreground">
-                  جارٍ تحقق عدد المستخدمين المرتبطين بهذا الدور…
+                  لا يمكن عرض عدد المستخدمين المرتبطين بهذا الدور (يتطلب صلاحية عرض المستخدمين).
                 </p>
               )}
-              {(!userCountLoaded || affectedUserCount > 0) ? (
+              {userCountKnown && affectedUserCount > 0 ? (
                 <p className="font-medium text-destructive">
-                  بعد الحذف سيبقى حاملو هذا الدور مرتبطين بدور محذوف — أعد إسنادهم إلى دور آخر.
+                  بعد التعطيل سيفقد حاملو هذا الدور صلاحياته — أعد إسنادهم إلى دور آخر.
                 </p>
               ) : (
                 <p className="text-muted-foreground">
-                  لا يوجد مستخدمون مرتبطون بهذا الدور حالياً.
+                  لن يتم حذف الدور،이지만 سيتوقف منح صلاحياته لحامليه فوراً.
                 </p>
               )}
+              <p className="text-muted-foreground">
+                لن يتم حذف الدور نهائياً؛ يمكنك إعادة تفعيله لاحقاً.
+              </p>
             </div>
           )}
         </ConfirmDialog>

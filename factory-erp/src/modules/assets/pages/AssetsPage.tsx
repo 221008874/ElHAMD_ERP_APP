@@ -151,9 +151,25 @@ export default function AssetsPage() {
     }
   };
 
-  const criticalityLabel = (c: number) => ['', 'منخفض جداً', 'منخفض', 'متوسط', 'مرتفع', 'حرج'][c] ?? 'غير معروف';
+const criticalityLabel = (c: number) => ['', 'منخفض جداً', 'منخفض', 'متوسط', 'مرتفع', 'حرج'][c] ?? 'غير معروف';
 
-  const fmtMoney = (v?: number) => (v === undefined || v === null ? '—' : v.toLocaleString());
+const fmtMoney = (v?: number) => (v === undefined || v === null ? '—' : v.toLocaleString());
+
+// The last-service dates are written by the maintenance lifecycle; a dash
+// means "never serviced" rather than a blank cell.
+function fmtServiceDate(value: unknown): string {
+  if (value == null) return '—';
+  const candidate = value as { toDate?: () => Date; seconds?: number };
+  let date: Date;
+  if (typeof candidate.toDate === 'function') {
+    date = candidate.toDate();
+  } else if (typeof candidate.seconds === 'number') {
+    date = new Date(candidate.seconds * 1000);
+  } else {
+    date = value instanceof Date ? value : new Date(value as string | number);
+  }
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString();
+}
 
   const columns = [
     assetColumnHelper.accessor('assetTag', {
@@ -204,6 +220,16 @@ export default function AssetsPage() {
     assetColumnHelper.accessor('accumulatedDepreciation', {
       header: 'الإهلاك المتراكم',
       cell: (info) => fmtMoney(info.getValue()),
+    }),
+    assetColumnHelper.display({
+      id: 'lastPreventiveMaintenance',
+      header: 'آخر صيانة وقائية',
+      cell: (info) => <span>{fmtServiceDate(info.row.original.lastPreventiveMaintenance)}</span>,
+    }),
+    assetColumnHelper.display({
+      id: 'lastCorrectiveMaintenance',
+      header: 'آخر صيانة تصحيحية',
+      cell: (info) => <span>{fmtServiceDate(info.row.original.lastCorrectiveMaintenance)}</span>,
     }),
     assetColumnHelper.display({
       id: 'workOrders',

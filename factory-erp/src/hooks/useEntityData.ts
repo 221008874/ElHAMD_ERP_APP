@@ -7,6 +7,8 @@ export interface EntityListParams {
   search?: string;
   cursor?: unknown;
   pageSize?: number;
+  includeInactive?: boolean;
+  enabled?: boolean;
 }
 
 export interface EntityListResult<T> {
@@ -30,6 +32,7 @@ export function makeEntityHooks<T extends { id: string }>(
 
   function useList(params: EntityListParams = {}) {
     const debouncedSearch = useDebouncedValue(params.search, 300);
+    const enabled = params.enabled ?? true;
     const queryParams: EntityListParams = { ...params, search: debouncedSearch };
     return useQuery({
       queryKey: [...LIST_KEY, queryParams],
@@ -40,9 +43,11 @@ export function makeEntityHooks<T extends { id: string }>(
           pageSize: queryParams.pageSize ?? 20,
           searchField,
           orderByField: orderByField ?? searchField,
+          includeInactive: queryParams.includeInactive,
         });
         return result as EntityListResult<T>;
       },
+      enabled,
       placeholderData: (prev) => prev,
       staleTime: 5 * 60 * 1000, // 5 minutes
     });

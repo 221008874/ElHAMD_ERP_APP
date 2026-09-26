@@ -4,13 +4,18 @@ import type { BusinessDocumentAudit } from './business_document';
 
 export type QuotationStatus = 'draft' | 'approved' | 'converted' | 'expired' | 'cancelled';
 
+export type QuotationItem = LineItem & {
+  priceListUnitPrice?: number;
+  priceListOverrideReason?: string;
+};
+
 export interface Quotation extends Timestamps, BusinessDocumentAudit {
   id: string;
   quoteNumber: string;
   customerId: string;
   validUntil: Timestamp;
   status: QuotationStatus;
-  items: LineItem[];
+  items: QuotationItem[];
   subtotal: number;
   /** Sum of per-line discounts (0 for pre-G03 documents). */
   discountTotal?: number;
@@ -27,7 +32,7 @@ export interface Quotation extends Timestamps, BusinessDocumentAudit {
 export interface QuotationCreate {
   customerId: string;
   validUntil: Date;
-  items: LineItem[];
+  items: QuotationItem[];
   subtotal: number;
   tax: number;
   total: number;
@@ -38,7 +43,8 @@ export interface QuotationCreate {
 
 export interface QuotationUpdate {
   status?: QuotationStatus;
-  items?: LineItem[];
+  validUntil?: Date;
+  items?: QuotationItem[];
   subtotal?: number;
   discountTotal?: number;
   tax?: number;

@@ -188,6 +188,7 @@ vi.mock('firebase/firestore', () => {
 vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
 const { InventoryService } = await import('../InventoryService');
+const { InventoryTransactionService } = await import('../InventoryTransactionService');
 
 function seedStockLevel(productId: string, warehouseId: string, quantity: number, opts?: { productName?: string; productCode?: string; reservedQuantity?: number; omitAvailable?: boolean }) {
   const col = COLLECTIONS.STOCK_LEVELS;
@@ -208,6 +209,26 @@ function seedStockLevel(productId: string, warehouseId: string, quantity: number
   if (!opts?.omitAvailable) entry.availableQuantity = quantity - (opts?.reservedQuantity ?? 0);
   mockStore.data[col][id] = entry;
   return mockStore.data[col][id];
+}
+
+function seedLot(id: string, productId: string, warehouseId: string, quantity: number, lotNumber = id) {
+  if (!mockStore.data[COLLECTIONS.STOCK_LOTS]) mockStore.data[COLLECTIONS.STOCK_LOTS] = {};
+  mockStore.data[COLLECTIONS.STOCK_LOTS]![id] = {
+    id,
+    lotNumber,
+    productId,
+    warehouseId,
+    productName: 'Test Product',
+    productCode: 'TP-001',
+    quantity,
+    reservedQuantity: 0,
+    availableQuantity: quantity,
+    status: 'active',
+    qualityStatus: 'passed',
+    createdAt: mockTimestamp,
+    updatedAt: mockTimestamp,
+  };
+  return mockStore.data[COLLECTIONS.STOCK_LOTS]![id];
 }
 
 function seedMovement(opts: {
@@ -272,6 +293,24 @@ function getAuditLogs(): Record<string, unknown>[] {
   return Object.values(col);
 }
 
+describe('stock level identity', () => {
+  beforeEach(() => {
+    mockStore.data = {};
+    mockStore.docCounter = 0;
+  });
+
+  it('uses a deterministic product-warehouse id for a new stock level', async () => {
+    const resolved = await InventoryTransactionService.resolveStockLevelId('prod-1', 'wh-1');
+    expect(resolved).toEqual({ id: 'prod-1_wh-1', exists: false });
+  });
+
+  it('resolves an existing random-id stock level without changing its identity', async () => {
+    const legacy = seedStockLevel('prod-1', 'wh-1', 10);
+    const resolved = await InventoryTransactionService.resolveStockLevelId('prod-1', 'wh-1');
+    expect(resolved).toEqual({ id: legacy.id, exists: true });
+  });
+});
+
 describe('InventoryService', () => {
   let service: any;
 
@@ -327,6 +366,7 @@ describe('InventoryService', () => {
 
       const levels = await service.stockLevels.getAll();
       expect(levels).toHaveLength(1);
+      expect(levels[0]!.id).toBe('prod-1_wh-1');
       expect(levels[0]!.quantity).toBe(5);
       expect(levels[0]!.availableQuantity).toBe(5);
     });
@@ -363,7 +403,43 @@ describe('InventoryService', () => {
     });
   });
 
+  describe('Manual movement ownership', () => {
+    it.each(['adjustment', 'transfer_in', 'transfer_out'])(
+      'rejects manual %s movements',
+      async (movementType) => {
+        seedStockLevel('prod-owned', 'wh-1', 10);
+        await expect(service.createMovement({
+          productId: 'prod-owned',
+          warehouseId: 'wh-1',
+          movementType: movementType as any,
+          quantity: movementType === 'transfer_out' ? -1 : 1,
+          referenceType: 'manual',
+          referenceId: 'manual-1',
+        })).rejects.toThrow(`Movement type ${movementType} must be created through its inventory workflow`);
+
+        expect(Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS]!)[0]!.quantity).toBe(10);
+        expect(mockStore.data[COLLECTIONS.STOCK_MOVEMENTS]).toBeUndefined();
+        expect(getAuditLogs()).toHaveLength(0);
+      },
+    );
+  });
+
   describe('Transfer workflow', () => {
+    it.each([
+      [{ sourceWarehouseId: 'wh-src', destinationWarehouseId: 'wh-dst', items: [], notes: '' }, 'at least one item'],
+      [{ sourceWarehouseId: 'wh-same', destinationWarehouseId: 'wh-same', items: [{ productId: 'prod-1', productName: 'Widget', quantity: 1 }], notes: '' }, 'must be different'],
+      [{ sourceWarehouseId: ' ', destinationWarehouseId: 'wh-dst', items: [{ productId: 'prod-1', productName: 'Widget', quantity: 1 }], notes: '' }, 'Source warehouse is required'],
+      [{ sourceWarehouseId: 'wh-src', destinationWarehouseId: ' ', items: [{ productId: 'prod-1', productName: 'Widget', quantity: 1 }], notes: '' }, 'Destination warehouse is required'],
+      [{ sourceWarehouseId: 'wh-src', destinationWarehouseId: 'wh-dst', items: [{ productId: ' ', productName: 'Widget', quantity: 1 }], notes: '' }, 'product is required'],
+      [{ sourceWarehouseId: 'wh-src', destinationWarehouseId: 'wh-dst', items: [{ productId: 'prod-1', productName: 'Widget', quantity: 0 }], notes: '' }, 'positive finite number'],
+      [{ sourceWarehouseId: 'wh-src', destinationWarehouseId: 'wh-dst', items: [{ productId: 'prod-1', productName: 'Widget', quantity: -1 }], notes: '' }, 'positive finite number'],
+      [{ sourceWarehouseId: 'wh-src', destinationWarehouseId: 'wh-dst', items: [{ productId: 'prod-1', productName: 'Widget', quantity: Number.NaN }], notes: '' }, 'positive finite number'],
+    ])('rejects invalid transfer input %#', async (data, message) => {
+      await expect(service.createTransfer(data)).rejects.toThrow(message);
+      expect(mockStore.data[COLLECTIONS.STOCK_TRANSFERS]).toBeUndefined();
+      expect(getAuditLogs()).toHaveLength(0);
+    });
+
     it('should create, approve, and complete a transfer updating stock levels with atomic audit', async () => {
       seedStockLevel('prod-3', 'wh-source', 50);
       seedStockLevel('prod-3', 'wh-dest', 10);
@@ -412,6 +488,102 @@ describe('InventoryService', () => {
       expect(audits.filter((a) => a.action === 'TRANSFER_COMPLETED')).toHaveLength(1);
     });
 
+    it('aggregates duplicate product lines before transferring stock', async () => {
+      seedStockLevel('prod-3', 'wh-source', 50);
+      seedStockLevel('prod-3', 'wh-dest', 10);
+
+      const transfer = await service.createTransfer({
+        sourceWarehouseId: 'wh-source',
+        destinationWarehouseId: 'wh-dest',
+        items: [
+          { productId: 'prod-3', productName: 'Widget', quantity: 2 },
+          { productId: 'prod-3', productName: 'Widget', quantity: 3 },
+        ],
+        notes: 'duplicate transfer test',
+      });
+
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce({ ...mockAuthCtx, userId: 'user-2' });
+      await service.approveTransfer(transfer.id);
+      await service.completeTransfer(transfer.id);
+
+      const levels = await service.stockLevels.getAll();
+      expect(levels.find((level: any) => level.warehouseId === 'wh-source')!.quantity).toBe(45);
+      expect(levels.find((level: any) => level.warehouseId === 'wh-dest')!.quantity).toBe(15);
+    });
+    it('re-reads and rejects a transfer that leaves approved state before the transaction', async () => {
+      const transfer = seedTransfer({
+        sourceWarehouseId: 'wh-source',
+        destinationWarehouseId: 'wh-dest',
+        items: [{ productId: 'prod-race', productName: 'Widget', quantity: 5 }],
+        status: 'approved',
+        createdBy: 'user-2',
+      });
+      seedStockLevel('prod-race', 'wh-source', 20);
+      seedStockLevel('prod-race', 'wh-dest', 3);
+      const originalResolve = InventoryTransactionService.resolveStockLevelId.bind(InventoryTransactionService);
+      const resolveSpy = vi.spyOn(InventoryTransactionService, 'resolveStockLevelId').mockImplementationOnce(async (...args) => {
+        const resolved = await originalResolve(...args);
+        mockStore.data[COLLECTIONS.STOCK_TRANSFERS]![transfer.id]!.status = 'completed';
+        return resolved;
+      });
+
+      await expect(service.completeTransfer(transfer.id)).rejects.toThrow('Only approved transfers can be completed');
+      resolveSpy.mockRestore();
+
+      expect(Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS]!).find((level) => level.warehouseId === 'wh-source')!.quantity).toBe(20);
+      expect(Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS]!).find((level) => level.warehouseId === 'wh-dest')!.quantity).toBe(3);
+      expect(mockStore.data[COLLECTIONS.STOCK_MOVEMENTS]).toBeUndefined();
+      expect(getAuditLogs()).toHaveLength(0);
+    });
+
+    it('moves the selected lot and aggregate stock to the destination atomically', async () => {
+      seedStockLevel('prod-lot', 'wh-source', 10);
+      seedStockLevel('prod-lot', 'wh-dest', 2);
+      seedLot('lot-1', 'prod-lot', 'wh-source', 10, 'LOT-1');
+
+      const transfer = await service.createStockTransferWithLots({
+        sourceWarehouseId: 'wh-source',
+        destinationWarehouseId: 'wh-dest',
+        items: [{ productId: 'prod-lot', productName: 'Test Product', quantity: 4, lotId: 'lot-1' }],
+        notes: 'lot transfer',
+      });
+
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce({ ...mockAuthCtx, userId: 'user-2' });
+      await service.approveTransfer(transfer.id);
+      await service.completeTransferWithLots(transfer.id);
+
+      const levels = Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS]!);
+      expect(levels.find((level) => level.warehouseId === 'wh-source')!.quantity).toBe(6);
+      expect(levels.find((level) => level.warehouseId === 'wh-dest')!.quantity).toBe(6);
+      expect(mockStore.data[COLLECTIONS.STOCK_LOTS]!['lot-1']!.quantity).toBe(6);
+      const destinationLot = Object.values(mockStore.data[COLLECTIONS.STOCK_LOTS]!).find(
+        (lot) => lot.warehouseId === 'wh-dest' && lot.lotNumber === 'LOT-1',
+      );
+      expect(destinationLot).toBeDefined();
+      expect(destinationLot!.quantity).toBe(4);
+    });
+
+    it('does not mutate a lot during transfer creation', async () => {
+      seedStockLevel('prod-lot-create', 'wh-source', 5);
+      seedLot('lot-create', 'prod-lot-create', 'wh-source', 5, 'LOT-CREATE');
+      await service.createStockTransferWithLots({
+        sourceWarehouseId: 'wh-source',
+        destinationWarehouseId: 'wh-dest',
+        items: [{ productId: 'prod-lot-create', productName: 'Test Product', quantity: 2, lotId: 'lot-create' }],
+        notes: 'draft lot transfer',
+      });
+      expect(mockStore.data[COLLECTIONS.STOCK_LOTS]!['lot-create']!.quantity).toBe(5);
+      expect(Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS]!).find((level) => level.productId === 'prod-lot-create')!.quantity).toBe(5);
+    });
+
+    it('rejects direct lot quantity edits while preserving metadata updates', async () => {
+      seedLot('lot-edit', 'prod-edit', 'wh-1', 5, 'LOT-EDIT');
+      const { lotService } = await import('../LotService');
+      await expect(lotService.updateLot('lot-edit', { quantity: 9 })).rejects.toThrow(/cannot be edited directly/);
+      await lotService.updateLot('lot-edit', { qualityStatus: 'conditional' });
+      expect(mockStore.data[COLLECTIONS.STOCK_LOTS]!['lot-edit']!.qualityStatus).toBe('conditional');
+    });
+
     it('should reject approving a transfer created by the same user', async () => {
       seedStockLevel('prod-3', 'wh-source', 50);
       seedStockLevel('prod-3', 'wh-dest', 10);
@@ -425,6 +597,19 @@ describe('InventoryService', () => {
 
       await expect(service.approveTransfer(transfer.id)).rejects.toThrow('Cannot approve your own transfer');
     });
+  });
+
+  it('creates serial tracking and aggregate stock in one transaction', async () => {
+    const serial = await service.createSerialNumberTracking({
+      serialNumber: 'SN-COULED',
+      productId: 'prod-serial',
+      warehouseId: 'wh-1',
+    });
+    expect(serial.status).toBe('in_stock');
+    expect(Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS]!)).toEqual([
+      expect.objectContaining({ productId: 'prod-serial', warehouseId: 'wh-1', quantity: 1, availableQuantity: 1 }),
+    ]);
+    expect(mockStore.data[COLLECTIONS.SERIAL_NUMBERS]![serial.id]!.serialNumber).toBe('SN-COULED');
   });
 
   describe('Stock Adjustment', () => {
@@ -451,6 +636,19 @@ describe('InventoryService', () => {
       const audits = getAuditLogs();
       expect(audits.filter((a) => a.action === 'STOCK_ADJUSTED')).toHaveLength(1);
     });
+
+    it.each([-1, Number.NaN, Number.POSITIVE_INFINITY])(
+      'rejects invalid adjusted quantity %s',
+      async (newQuantity) => {
+        await expect(
+          service.createAdjustment('prod-invalid', 'wh-1', newQuantity, 'INVALID_QUANTITY'),
+        ).rejects.toThrow('Adjusted quantity must be a non-negative finite number');
+
+        expect(mockStore.data[COLLECTIONS.STOCK_LEVELS]).toBeUndefined();
+        expect(mockStore.data[COLLECTIONS.STOCK_MOVEMENTS]).toBeUndefined();
+        expect(getAuditLogs()).toHaveLength(0);
+      },
+    );
 
     it('should reject adjusting below reserved stock', async () => {
       seedStockLevel('prod-5', 'wh-1', 10, { reservedQuantity: 4 });

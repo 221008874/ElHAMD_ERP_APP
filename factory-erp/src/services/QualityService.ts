@@ -1,8 +1,8 @@
 import { Permissions } from '../constants/permissions';
 import { where, Timestamp, serverTimestamp, doc } from 'firebase/firestore';
-import { BaseService } from './BaseService';
+import { BaseService, type PaginatedResult } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
-import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
+import { runBusinessTransaction } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { lotService } from './LotService';
 import { COLLECTIONS } from '../constants/collections';
@@ -14,6 +14,64 @@ import type {
 import type { Ncr, NcrCreate } from '../types/firebase/ncr';
 import type { Capa, CapaCreate, CapaAction } from '../types/firebase/capa';
 import type { QualityDashboardSummary } from '../types/firebase/quality_metrics';
+import { InventoryTransactionService } from './InventoryTransactionService';
+import { serialNumberService } from './SerialNumberService';
+import type { StockLevel } from '../types/firebase/stock_levels';
+import type { StockLot } from '../types/firebase/stock_lots';
+import type { SerialNumber } from '../types/firebase/serial_numbers';
+import type { SalesReturn, DeliveryReturnLedger } from '../types/firebase/sales_returns';
+
+const ncrTransitions: Record<Ncr['status'], readonly Ncr['status'][]> = {
+  open: ['investigating', 'containment', 'cancelled'],
+  investigating: ['containment', 'corrective_action', 'cancelled'],
+  containment: ['corrective_action', 'cancelled'],
+  corrective_action: ['verified', 'cancelled'],
+  verified: ['closed', 'corrective_action'],
+  closed: [],
+  cancelled: [],
+};
+
+const capaTransitions: Record<Capa['status'], readonly Capa['status'][]> = {
+  open: ['investigating', 'action_planned', 'cancelled'],
+  investigating: ['action_planned', 'cancelled'],
+  action_planned: ['implementing', 'cancelled'],
+  implementing: ['verifying', 'cancelled'],
+  verifying: ['effective', 'open', 'cancelled'],
+  effective: ['closed', 'open'],
+  closed: [],
+  cancelled: [],
+};
+
+function requireTransition<T extends string>(transitions: Record<T, readonly T[]>, from: T, to: T, label: string): void {
+  if (from === to || !transitions[from].includes(to)) {
+    throw new Error(`Illegal ${label} transition from ${from} to ${to}`);
+  }
+}
+
+function validateInspectionCompletion(
+  inspectedQuantity: number,
+  result: InspectionResult,
+  passedQuantity: number,
+  failedQuantity: number,
+  holdQuantity: number,
+): void {
+  if (result === 'pending') throw new Error('Pending inspections cannot be completed');
+  if (!Number.isFinite(inspectedQuantity) || inspectedQuantity <= 0) {
+    throw new Error('Inspected quantity must be positive and finite');
+  }
+  if (![passedQuantity, failedQuantity, holdQuantity].every((quantity) => Number.isFinite(quantity) && quantity >= 0)) {
+    throw new Error('Inspection result counts must be non-negative finite numbers');
+  }
+  if (passedQuantity + failedQuantity + holdQuantity > inspectedQuantity + 1e-9) {
+    throw new Error('Inspection result counts cannot exceed inspected quantity');
+  }
+  if (result === 'pass' && (failedQuantity > 0 || holdQuantity > 0)) {
+    throw new Error('A passing inspection cannot include failed or held quantity');
+  }
+  if (result === 'fail' && passedQuantity > 0) {
+    throw new Error('A failed inspection cannot include passed quantity');
+  }
+}
 
 export class QualityService {
   readonly inspections: BaseService<QualityInspection>;
@@ -30,10 +88,16 @@ export class QualityService {
 
   async createInspection(data: QualityInspectionCreate): Promise<QualityInspection> {
     await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
+    if (!Number.isFinite(data.inspectedQuantity) || data.inspectedQuantity <= 0) {
+      throw new Error('Inspected quantity must be positive and finite');
+    }
+    if (data.qualityHoldQuantity !== undefined && (!Number.isFinite(data.qualityHoldQuantity) || data.qualityHoldQuantity < 0)) {
+      throw new Error('Quality hold quantity must be a non-negative finite number');
+    }
 
     const inspectionNumber = await documentNumberService.next('QI');
 
-    return runBusinessBatch({
+    return runBusinessTransaction({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.QUALITY_INSPECTIONS));
         const docData: QualityInspection = {
@@ -42,11 +106,13 @@ export class QualityService {
           inspectionNumber,
           status: 'scheduled',
           scheduledDate: Timestamp.fromDate(data.scheduledDate),
-          inspectedQuantity: data.inspectedQuantity,
-          passedQuantity: 0,
-          failedQuantity: 0,
-          holdQuantity: 0,
-          checks: data.checks,
+           inspectedQuantity: data.inspectedQuantity,
+           passedQuantity: 0,
+           failedQuantity: 0,
+           holdQuantity: 0,
+           qualityHoldQuantity: data.qualityHoldQuantity ?? 0,
+           qualityHoldReleasedQuantity: 0,
+           checks: data.checks,
           createdBy: ctx.userId,
           createdAt: Timestamp.now(),
           updatedAt: Timestamp.now(),
@@ -99,6 +165,7 @@ export class QualityService {
         const data = snap.data();
         if (!data) throw new Error('Inspection not found');
         if (data.status !== 'in_progress') throw new Error('Only in-progress inspections can be completed');
+        validateInspectionCompletion(data.inspectedQuantity, result, passedQuantity, failedQuantity, holdQuantity);
         ctx.update(ref, {
           status: 'completed',
           result,
@@ -113,6 +180,10 @@ export class QualityService {
       audit: { action: 'complete', resource: COLLECTIONS.QUALITY_INSPECTIONS, resourceId: () => id, metadata: { result } },
     });
 
+    if (result === 'pass') {
+      await this.releaseInspectionStock(id);
+    }
+
     // Post-commit linkage (additive, best-effort): a failed inspection
     // quarantines the inspected lot, and a failed/conditional inspection
     // drafts an NCR carrying the inspection's references. This never fails
@@ -126,11 +197,168 @@ export class QualityService {
     }
   }
 
-  /**
-   * Quarantine the inspected lot (fail on a lot reference only) and draft an
-   * NCR that carries the inspection's product/lot/GR/order references, so
-   * downstream guards (GR posting, delivery completion) can find it.
-   */
+  async releaseInspectionStock(id: string): Promise<void> {
+    await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
+    const inspection = await this.inspections.getById(id);
+    if (!inspection) throw new Error('Inspection not found');
+    if (inspection.status !== 'completed' || inspection.result !== 'pass') {
+      throw new Error('Only completed passing inspections can release stock');
+    }
+    if (inspection.referenceType === 'sales_return') return;
+    const holdQuantity = Math.max(0, inspection.qualityHoldQuantity ?? 0);
+    const releasedQuantity = Math.max(0, inspection.qualityHoldReleasedQuantity ?? 0);
+    if (holdQuantity <= releasedQuantity) return;
+
+    const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(
+      inspection.productId,
+      inspection.warehouseId ?? '',
+    );
+    const lot = inspection.lotNumber
+      ? await lotService.getStockLot(inspection.lotNumber, inspection.productId, inspection.warehouseId ?? '')
+      : null;
+    const serial = inspection.serialNumber
+      ? await serialNumberService.getSerialNumber(inspection.serialNumber)
+      : null;
+    if (inspection.lotNumber && !lot) throw new Error(`Inspection lot ${inspection.lotNumber} was not found`);
+    if (inspection.serialNumber && !serial) throw new Error(`Inspection serial ${inspection.serialNumber} was not found`);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const inspectionRef = ctx.docRef(COLLECTIONS.QUALITY_INSPECTIONS, id);
+        const stockRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId);
+        const lotRef = lot ? ctx.docRef(COLLECTIONS.STOCK_LOTS, lot.id) : null;
+        const serialRef = serial ? ctx.docRef(COLLECTIONS.SERIAL_NUMBERS, serial.id) : null;
+        const [inspectionSnap, stockSnap, lotSnap, serialSnap] = await Promise.all([
+          ctx.get(inspectionRef),
+          ctx.get(stockRef),
+          lotRef ? ctx.get(lotRef) : Promise.resolve(null),
+          serialRef ? ctx.get(serialRef) : Promise.resolve(null),
+        ]);
+        const current = inspectionSnap.data() as QualityInspection | undefined;
+        const stock = stockSnap.data() as StockLevel | undefined;
+        if (!current || current.status !== 'completed' || current.result !== 'pass') {
+          throw new Error('Inspection is no longer a completed passing inspection');
+        }
+        if (!stock) throw new Error('Stock level not found for quality release');
+        const remaining = Math.max(0, (current.qualityHoldQuantity ?? 0) - (current.qualityHoldReleasedQuantity ?? 0));
+        if (remaining <= 0) return;
+        const quarantined = InventoryTransactionService.num(stock.quarantinedQuantity);
+        if (quarantined + 1e-9 < remaining) throw new Error('Insufficient quarantine hold to release');
+        const nextQuarantined = quarantined - remaining;
+        ctx.update(stockRef, {
+          quarantinedQuantity: nextQuarantined,
+          availableQuantity: InventoryTransactionService.num(stock.quantity) - InventoryTransactionService.num(stock.reservedQuantity) - nextQuarantined - InventoryTransactionService.num(stock.blockedQuantity),
+        });
+
+        const currentLot = lotSnap?.data() as StockLot | undefined;
+        if (lotRef) {
+          if (!currentLot) throw new Error('Inspection lot was not found');
+          const lotHeld = InventoryTransactionService.num(currentLot.quarantinedQuantity);
+          const nextLotHeld = Math.max(0, lotHeld - remaining);
+          ctx.update(lotRef, {
+            quarantinedQuantity: nextLotHeld,
+            availableQuantity: currentLot.quantity - InventoryTransactionService.num(currentLot.reservedQuantity) - nextLotHeld,
+            status: nextLotHeld > 0 ? 'quarantine' : 'active',
+            qualityStatus: nextLotHeld > 0 ? 'conditional' : 'passed',
+          });
+        }
+        const currentSerial = serialSnap?.data() as SerialNumber | undefined;
+        if (serialRef) {
+          if (!currentSerial) throw new Error('Inspection serial was not found');
+          ctx.update(serialRef, { qualityStatus: 'passed' });
+        }
+        ctx.update(inspectionRef, { qualityHoldReleasedQuantity: (current.qualityHoldReleasedQuantity ?? 0) + remaining, updatedAt: serverTimestamp() });
+      },
+      audit: { action: 'INSPECTION_STOCK_RELEASED', resource: COLLECTIONS.QUALITY_INSPECTIONS, resourceId: id },
+    });
+  }
+
+  async releaseCustomerReturnStock(returnId: string, inspectionId: string): Promise<void> {
+    await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
+    const inspection = await this.inspections.getById(inspectionId);
+    if (!inspection) throw new Error('Customer return inspection not found');
+    if (inspection.referenceType !== 'sales_return' || inspection.referenceId !== returnId) {
+      throw new Error('Inspection is not linked to this customer return');
+    }
+    if (inspection.status !== 'completed' || inspection.result !== 'pass') {
+      throw new Error('Only a completed passing inspection can release customer return stock');
+    }
+    const returns = new BaseService<SalesReturn>(COLLECTIONS.SALES_RETURNS);
+    const ledgers = new BaseService<DeliveryReturnLedger>(COLLECTIONS.DELIVERY_RETURN_LEDGERS);
+    const salesReturn = await returns.getById(returnId);
+    if (!salesReturn || salesReturn.status !== 'posted') throw new Error('Customer return is not posted');
+    const ledger = await ledgers.getById(salesReturn.deliveryId);
+    const entry = ledger?.entries.find((candidate) => candidate.returnId === returnId);
+    if (!ledger || !entry || entry.status !== 'returned') throw new Error('Customer return stock ownership is not available for release');
+    const productItems = entry.items.filter((item) => item.productId === inspection.productId);
+    if (productItems.length === 0) throw new Error('Customer return inspection product is not in the return ownership');
+    const ownedQuantity = productItems.reduce((sum, item) => sum + item.quantity, 0);
+    const quantity = inspection.qualityHoldQuantity ?? ownedQuantity;
+    if (!Number.isFinite(quantity) || quantity <= 0 || quantity > ownedQuantity + 1e-9) throw new Error('Customer return quality hold quantity is invalid');
+    const lotIds = [...new Set(productItems.flatMap((item) => item.lotAllocations.map((allocation) => allocation.lotId)))];
+    const serialIds = [...new Set(productItems.flatMap((item) => item.serialNumberIds))];
+    const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(inspection.productId, salesReturn.warehouseId);
+    const lotDocuments = await Promise.all(lotIds.map((lotId) => new BaseService<StockLot>(COLLECTIONS.STOCK_LOTS).getById(lotId)));
+    const serialDocuments = await Promise.all(serialIds.map((serialId) => new BaseService<SerialNumber>(COLLECTIONS.SERIAL_NUMBERS).getById(serialId)));
+    if (lotIds.some((_, index) => !lotDocuments[index])) throw new Error('Customer return lot was not found');
+    if (serialIds.some((_, index) => !serialDocuments[index])) throw new Error('Customer return serial was not found');
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const inspectionRef = ctx.docRef(COLLECTIONS.QUALITY_INSPECTIONS, inspectionId);
+        const returnRef = ctx.docRef(COLLECTIONS.SALES_RETURNS, returnId);
+        const ledgerRef = ctx.docRef(COLLECTIONS.DELIVERY_RETURN_LEDGERS, salesReturn.deliveryId);
+        const stockRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId);
+        const lotRefs = lotIds.map((lotId) => ctx.docRef(COLLECTIONS.STOCK_LOTS, lotId));
+        const serialRefs = serialIds.map((serialId) => ctx.docRef(COLLECTIONS.SERIAL_NUMBERS, serialId));
+        const reads = await Promise.all([
+          ctx.get(inspectionRef), ctx.get(returnRef), ctx.get(ledgerRef), ctx.get(stockRef),
+          ...lotRefs.map((ref) => ctx.get(ref)), ...serialRefs.map((ref) => ctx.get(ref)),
+        ]);
+        const currentInspection = reads[0]?.data() as QualityInspection | undefined;
+        const currentReturn = reads[1]?.data() as SalesReturn | undefined;
+        const currentLedger = reads[2]?.data() as DeliveryReturnLedger | undefined;
+        const stock = reads[3]?.data() as StockLevel | undefined;
+        if (!currentInspection || currentInspection.status !== 'completed' || currentInspection.result !== 'pass') {
+          throw new Error('Customer return inspection is no longer a completed passing inspection');
+        }
+        if (!currentReturn || currentReturn.status !== 'posted') throw new Error('Customer return is not posted');
+        const currentEntry = currentLedger?.entries.find((candidate) => candidate.returnId === returnId);
+        if (!currentLedger || !currentEntry || currentEntry.status !== 'returned') throw new Error('Customer return stock ownership is not available for release');
+        if (!stock) throw new Error('Customer return stock level was not found');
+        const alreadyReleased = currentInspection.qualityHoldReleasedQuantity ?? 0;
+        const remaining = Math.max(0, quantity - alreadyReleased);
+        if (remaining <= 0) return;
+        const quarantined = InventoryTransactionService.num(stock.quarantinedQuantity);
+        if (quarantined + 1e-9 < remaining) throw new Error('Insufficient customer return quarantine hold to release');
+        const nextQuarantined = quarantined - remaining;
+        ctx.update(stockRef, {
+          quarantinedQuantity: nextQuarantined,
+          availableQuantity: InventoryTransactionService.num(stock.quantity) - InventoryTransactionService.num(stock.reservedQuantity) - nextQuarantined - InventoryTransactionService.num(stock.blockedQuantity),
+        });
+        for (const [index, lotRef] of lotRefs.entries()) {
+          const lot = reads[4 + index]?.data() as StockLot | undefined;
+          if (!lot) throw new Error('Customer return lot was not found');
+          const quantityToRelease = productItems.flatMap((item) => item.lotAllocations).filter((allocation) => allocation.lotId === lot.id).reduce((sum, allocation) => sum + allocation.quantity, 0);
+          const nextHeld = Math.max(0, InventoryTransactionService.num(lot.quarantinedQuantity) - quantityToRelease);
+          ctx.update(lotRef, {
+            quarantinedQuantity: nextHeld,
+            availableQuantity: lot.quantity - InventoryTransactionService.num(lot.reservedQuantity) - nextHeld,
+            status: nextHeld > 0 ? 'quarantine' : 'active',
+            qualityStatus: nextHeld > 0 ? 'conditional' : 'passed',
+          });
+        }
+        for (const [index, serialRef] of serialRefs.entries()) {
+          const serial = reads[4 + lotRefs.length + index]?.data() as SerialNumber | undefined;
+          if (!serial) throw new Error('Customer return serial was not found');
+          ctx.update(serialRef, { status: 'in_stock', qualityStatus: 'passed' });
+        }
+        ctx.update(inspectionRef, { qualityHoldReleasedQuantity: alreadyReleased + remaining, updatedAt: serverTimestamp() });
+      },
+      audit: { action: 'CUSTOMER_RETURN_STOCK_RELEASED', resource: COLLECTIONS.SALES_RETURNS, resourceId: returnId, metadata: { inspectionId } },
+    });
+  }
+
   private async linkFailedInspection(
     inspectionId: string,
     result: InspectionResult,
@@ -142,13 +370,14 @@ export class QualityService {
     if (!inspection) return;
     const auth = await AuthorizationService.resolveAuthContext();
 
-    if (result === 'fail' && inspection.referenceType === 'stock_lot' && inspection.referenceId) {
+    if (inspection.referenceType === 'stock_lot' && inspection.referenceId) {
       try {
         await lotService.quarantineLot(
           inspection.referenceId,
-          `حجر صحي تلقائي: فشل الفحص ${inspection.inspectionNumber}`,
+          `حجر صحي تلقائي: ${result === 'fail' ? 'فشل' : 'مشروط'} الفحص ${inspection.inspectionNumber}`,
           auth.userId,
           auth.userEmail,
+          result === 'fail' ? 'failed' : 'conditional',
         );
       } catch (e) {
         // Best-effort: the reference may be a lot number rather than a lot
@@ -256,6 +485,29 @@ export class QualityService {
     return this.inspections.getById(id);
   }
 
+  async listInspectionsPage(filters: {
+    inspectionType?: string;
+    status?: string;
+    result?: string;
+    productId?: string;
+    pageSize?: number;
+    cursor?: unknown;
+  } = {}): Promise<PaginatedResult<QualityInspection>> {
+    const constraints = [];
+    if (filters.inspectionType) constraints.push(where('inspectionType', '==', filters.inspectionType));
+    if (filters.status) constraints.push(where('status', '==', filters.status));
+    if (filters.result) constraints.push(where('result', '==', filters.result));
+    if (filters.productId) constraints.push(where('productId', '==', filters.productId));
+
+    return this.inspections.queryPaginated({
+      constraints,
+      orderByField: 'scheduledDate',
+      orderDirection: 'desc',
+      limitCount: filters.pageSize ?? 50,
+      cursor: filters.cursor,
+    });
+  }
+
   // ── NCRs ─────────────────────────────────────────────────────────────────────
 
   async createNcr(data: NcrCreate): Promise<Ncr> {
@@ -263,7 +515,7 @@ export class QualityService {
 
     const ncrNumber = await documentNumberService.next('NCR');
 
-    return runBusinessBatch({
+    return runBusinessTransaction({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.NCRS));
         const docData: Ncr = {
@@ -291,9 +543,13 @@ export class QualityService {
 
   async updateNcrStatus(id: string, status: Ncr['status']): Promise<void> {
     await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
-    await runBusinessBatch({
+    await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.NCRS, id);
+        const snap = await ctx.get(ref);
+        const current = snap.data() as Ncr | undefined;
+        if (!current) throw new Error('NCR not found');
+        requireTransition(ncrTransitions, current.status, status, 'NCR');
         ctx.update(ref, { status, updatedAt: serverTimestamp() });
       },
       audit: { action: 'update_status', resource: COLLECTIONS.NCRS, resourceId: () => id, metadata: { status } },
@@ -307,9 +563,13 @@ export class QualityService {
     options?: { assignee?: string; targetDate?: Date },
   ): Promise<void> {
     await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
-    await runBusinessBatch({
+    await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.NCRS, id);
+        const snap = await ctx.get(ref);
+        const current = snap.data() as Ncr | undefined;
+        if (!current) throw new Error('NCR not found');
+        requireTransition(ncrTransitions, current.status, 'investigating', 'NCR');
         const update: Record<string, unknown> = {
           status: 'investigating',
           rootCause,
@@ -333,9 +593,13 @@ export class QualityService {
     dispositionNotes?: string,
   ): Promise<void> {
     await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
-    await runBusinessBatch({
+    await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.NCRS, id);
+        const snap = await ctx.get(ref);
+        const current = snap.data() as Ncr | undefined;
+        if (!current) throw new Error('NCR not found');
+        requireTransition(ncrTransitions, current.status, 'corrective_action', 'NCR');
         ctx.update(ref, {
           status: 'corrective_action',
           disposition,
@@ -351,9 +615,15 @@ export class QualityService {
 
   async closeNcr(id: string, actualCost?: number): Promise<void> {
     await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
-    await runBusinessBatch({
+    await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.NCRS, id);
+        const snap = await ctx.get(ref);
+        const current = snap.data() as Ncr | undefined;
+        if (!current) throw new Error('NCR not found');
+        if (current.status !== 'corrective_action' && current.status !== 'verified') {
+          throw new Error(`Illegal NCR transition from ${current.status} to closed`);
+        }
         ctx.update(ref, {
           status: 'closed',
           actualCost,
@@ -391,14 +661,42 @@ export class QualityService {
     return this.ncrs.getById(id);
   }
 
+  async listNcrsPage(filters: {
+    severity?: string;
+    status?: string;
+    source?: string;
+    productId?: string;
+    productionOrderId?: string;
+    pageSize?: number;
+    cursor?: unknown;
+  } = {}): Promise<PaginatedResult<Ncr>> {
+    const constraints = [];
+    if (filters.severity) constraints.push(where('severity', '==', filters.severity));
+    if (filters.status) constraints.push(where('status', '==', filters.status));
+    if (filters.source) constraints.push(where('source', '==', filters.source));
+    if (filters.productId) constraints.push(where('productId', '==', filters.productId));
+    if (filters.productionOrderId) constraints.push(where('productionOrderId', '==', filters.productionOrderId));
+
+    return this.ncrs.queryPaginated({
+      constraints,
+      orderByField: 'reportedDate',
+      orderDirection: 'desc',
+      limitCount: filters.pageSize ?? 50,
+      cursor: filters.cursor,
+    });
+  }
+
   // ── CAPAs ────────────────────────────────────────────────────────────────────
 
   async createCapa(data: CapaCreate): Promise<Capa> {
     await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
+    if (!Array.isArray(data.actions) || data.actions.length === 0) {
+      throw new Error('CAPA must contain at least one action');
+    }
 
     const capaNumber = await documentNumberService.next('CAPA');
 
-    return runBusinessBatch({
+    return runBusinessTransaction({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.CAPAS));
         const actions: CapaAction[] = data.actions.map((a, i) => ({
@@ -432,9 +730,13 @@ export class QualityService {
 
   async updateCapaStatus(id: string, status: Capa['status']): Promise<void> {
     await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
-    await runBusinessBatch({
+    await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.CAPAS, id);
+        const snap = await ctx.get(ref);
+        const current = snap.data() as Capa | undefined;
+        if (!current) throw new Error('CAPA not found');
+        requireTransition(capaTransitions, current.status, status, 'CAPA');
         const update: Record<string, unknown> = { status, updatedAt: serverTimestamp() };
         if (status === 'closed' || status === 'effective') {
           update.completedDate = Timestamp.now();
@@ -451,23 +753,26 @@ export class QualityService {
     completedNotes: string,
   ): Promise<void> {
     await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
+    if (!completedNotes?.trim()) throw new Error('CAPA completion notes are required');
 
-    const capa = await this.capas.getById(capaId);
-    if (!capa) throw new Error('CAPA not found');
-
-    const updatedActions = capa.actions.map((a) =>
-      a.id === actionId
-        ? { ...a, status: 'completed' as const, completedNotes, completedDate: Timestamp.now() }
-        : a,
-    );
-
-    // Auto-advance status if all actions completed
-    const allDone = updatedActions.every((a) => a.status === 'completed');
-    const newStatus = allDone ? 'verifying' : capa.status;
-
-    await runBusinessBatch({
+    await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.CAPAS, capaId);
+        const snap = await ctx.get(ref);
+        const capa = snap.data() as Capa | undefined;
+        if (!capa) throw new Error('CAPA not found');
+        if (capa.status !== 'action_planned' && capa.status !== 'implementing') {
+          throw new Error(`CAPA actions can only be completed from action_planned or implementing, not ${capa.status}`);
+        }
+        const action = capa.actions.find((candidate) => candidate.id === actionId);
+        if (!action) throw new Error('CAPA action not found');
+        if (action.status === 'completed') throw new Error('CAPA action is already completed');
+        const updatedActions = capa.actions.map((candidate) =>
+          candidate.id === actionId
+            ? { ...candidate, status: 'completed' as const, completedNotes: completedNotes.trim(), completedDate: Timestamp.now() }
+            : candidate,
+        );
+        const newStatus = updatedActions.every((candidate) => candidate.status === 'completed') ? 'verifying' : capa.status;
         ctx.update(ref, {
           actions: updatedActions,
           status: newStatus,
@@ -484,11 +789,18 @@ export class QualityService {
     verifiedBy: string,
   ): Promise<void> {
     await AuthorizationService.requirePermission(Permissions.QUALITY_WRITE);
+    if (!['effective', 'partially_effective', 'ineffective'].includes(verificationResult ?? '')) {
+      throw new Error('Invalid CAPA verification result');
+    }
     const newStatus = verificationResult === 'effective' ? 'effective' : 'open';
 
-    await runBusinessBatch({
+    await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.CAPAS, id);
+        const snap = await ctx.get(ref);
+        const current = snap.data() as Capa | undefined;
+        if (!current) throw new Error('CAPA not found');
+        requireTransition(capaTransitions, current.status, newStatus, 'CAPA');
         ctx.update(ref, {
           verificationResult,
           verificationDate: Timestamp.now(),

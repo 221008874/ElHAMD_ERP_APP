@@ -145,6 +145,9 @@ function seedBase() {
   mockStore.data[COLLECTIONS.SUPPLIERS] = {
     'supplier-1': { id: 'supplier-1', name: 'Test Supplier', code: 'SUP-001', createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
+  mockStore.data[COLLECTIONS.PRODUCTS] = {
+    'prod-1': { id: 'prod-1', code: 'PC-1', name: 'Widget', unit: 'pcs', baseUnit: 'pcs', unitPrice: 5, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+  };
   mockStore.data[COLLECTIONS.ACCOUNTS] = {
     'acc-inv': { id: 'acc-inv', code: '1141', name: 'Inv', accountType: 'asset', createdAt: mockTimestamp, updatedAt: mockTimestamp },
     'acc-ap': { id: 'acc-ap', code: '2110', name: 'AP', accountType: 'liability', createdAt: mockTimestamp, updatedAt: mockTimestamp },
@@ -284,5 +287,37 @@ describe('purchase returns (supplier debit memo)', () => {
     });
     await service.postPurchaseReturn(ret2.id);
     await expect(service.cancelPurchaseReturn(ret2.id)).rejects.toThrow(/Cannot cancel a posted/);
+  });
+
+  // The deployed `journal_entries` create rule admits a posted entry only when
+  // `validPostedJournalEntryFields()` holds:
+  //   keys().hasAll(['periodId','postedBy','postedAt'])
+  //   && postedBy == request.auth.uid && postedAt is timestamp
+  // The return's journal is written inline (not via JournalService.postEntry),
+  // so it has to carry them itself or the whole postPurchaseReturn transaction
+  // is rejected atomically and the return stays at draft.
+  it('stamps postedBy/postedAt on the inline purchase_return entry so the journal create rule admits it', async () => {
+    const { po, gr } = await setupPostedGR(service, 10);
+    const ret = await service.createPurchaseReturn({
+      purchaseOrderId: po.id, goodsReceiptId: gr.id, warehouseId: 'wh-1',
+      items: [retLine(4)], reason: '4 units damaged',
+    });
+
+    await service.postPurchaseReturn(ret.id);
+
+    const jes = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {}) as Record<string, unknown>[];
+    const retJe = jes.find((j) => j.sourceDocumentType === 'purchase_return') as Record<string, unknown>;
+    expect(retJe).toBeDefined();
+    expect(retJe.status).toBe('posted');
+    expect(retJe.periodId).toBe('fp-1');
+    expect(retJe.postedBy).toBe(mockAuthCtx.userId);
+    expect(retJe.postedAt).toBeDefined();
+    const postedAtMillis = retJe.postedAt instanceof Date
+      ? (retJe.postedAt as Date).getTime()
+      : (retJe.postedAt as { toDate: () => Date }).toDate().getTime();
+    expect(Number.isFinite(postedAtMillis)).toBe(true);
+    for (const required of ['periodId', 'postedBy', 'postedAt']) {
+      expect(Object.keys(retJe)).toContain(required);
+    }
   });
 });

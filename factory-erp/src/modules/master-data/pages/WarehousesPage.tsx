@@ -1,13 +1,14 @@
-﻿import { useState, useEffect, useMemo, useCallback } from 'react';
+﻿import { useState, useMemo, useCallback } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   useReactTable,
   getCoreRowModel,
   getSortedRowModel,
-  getPaginationRowModel,
   type ColumnDef,
+  type PaginationState,
   type SortingState,
+  type Updater,
 } from '@tanstack/react-table';
 import { useAuthStore } from '../../../stores/authStore';
 import { useWarehouseList, useWarehouse, useCreateWarehouse, useUpdateWarehouse, useDeleteWarehouse } from '../../../hooks/useWarehouses';
@@ -19,7 +20,7 @@ import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
-import { nextCode } from '../../../lib/codeGenerator';
+import { isCodeTakenError, nextCode } from '../../../lib/codeGenerator';
 import type { Warehouse } from '../../../types/firebase/warehouses';
 
 import { useToast } from '../../../components/feedback/toast/Toast';
@@ -34,7 +35,7 @@ export default function WarehousesPage() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
 
-  const pageSize = 20;
+  const [pageSize, setPageSize] = useState(20);
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('warehouses:write');
 
@@ -42,6 +43,7 @@ export default function WarehousesPage() {
     search: search || undefined,
     cursor: page > 0 ? pageCursors[page - 1] : undefined,
     pageSize,
+    includeInactive: true,
   });
 
   const { data: detailsWarehouse } = useWarehouse(detailsId);
@@ -50,17 +52,26 @@ export default function WarehousesPage() {
   const updateMutation = useUpdateWarehouse();
   const deleteMutation = useDeleteWarehouse();
 
-  useEffect(() => {
-    if (listData?.lastCursor && !isLoading) {
-      setPageCursors((prev) => ({ ...prev, [page]: listData.lastCursor }));
-    }
-  }, [listData?.lastCursor, page, isLoading]);
-
   const handleSearch = useCallback((value: string) => {
     setSearch(value);
     setPage(0);
     setPageCursors({});
   }, []);
+
+  const handlePaginationChange = useCallback((updater: Updater<PaginationState>) => {
+    const previous = { pageIndex: page, pageSize };
+    const next = typeof updater === 'function' ? updater(previous) : updater;
+    if (next.pageSize !== previous.pageSize) {
+      setPageSize(next.pageSize);
+      setPage(0);
+      setPageCursors({});
+      return;
+    }
+    if (next.pageIndex > previous.pageIndex && listData?.lastCursor) {
+      setPageCursors((current) => ({ ...current, [previous.pageIndex]: listData.lastCursor }));
+    }
+    setPage(next.pageIndex);
+  }, [listData?.lastCursor, page, pageSize]);
 
   const form = useForm<WarehouseFormData>({
     resolver: zodResolver(warehouseFormSchema),
@@ -122,16 +133,20 @@ export default function WarehousesPage() {
     const values = form.getValues();
     const userId = user?.id ?? '';
     const userEmail = user?.email ?? '';
-    const payload = { ...values, allowNegativeStock: policyToPayload(values.negativeStockPolicy), isActive: true } as unknown as Record<string, unknown>;
+    const payload = { ...values, allowNegativeStock: policyToPayload(values.negativeStockPolicy) } as unknown as Record<string, unknown>;
     try {
       if (editingId) {
         await updateMutation.mutateAsync({ id: editingId, values: payload, userId, userEmail });
       } else {
-        await createMutation.mutateAsync({ values: payload, userId, userEmail });
+        await createMutation.mutateAsync({ values: { ...payload, isActive: true }, userId, userEmail });
       }
       setFormOpen(false);
       setEditingId(null);
     } catch (e) {
+      if (!editingId && isCodeTakenError(e)) {
+        form.setError('code', { message: e instanceof Error ? e.message : 'الكود مستخدم بالفعل.' });
+        return;
+      }
       toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ المخزن.' });
     }
   }, [form, editingId, user, createMutation, updateMutation, toast]);
@@ -185,19 +200,20 @@ export default function WarehousesPage() {
     },
   ], [canWrite, openEdit]);
 
+  const pageCount = listData?.hasMore ? page + 2 : page + 1;
+
   const table = useReactTable({
     data: listData?.data ?? [],
     columns,
-    state: { sorting },
+    state: { sorting, pagination: { pageIndex: page, pageSize } },
     onSortingChange: setSorting,
+    onPaginationChange: handlePaginationChange,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    pageCount: listData?.hasMore ? -1 : 1,
+    pageCount,
     manualPagination: true,
+    autoResetPageIndex: false,
   });
-
-  const pageCount = listData?.hasMore ? page + 2 : page + 1;
 
   const formatAddress = (a: { line1: string; city: string; country: string }) => `${a.line1}, ${a.city}, ${a.country}`;
 
@@ -234,7 +250,7 @@ export default function WarehousesPage() {
       createChildren={
         <>
           <div className="grid grid-cols-2 gap-4">
-            <TextField label="الكود" error={form.formState.errors.code?.message} {...form.register('code')} disabled title="يُنشأ تلقائياً" />
+            <TextField label="الكود" error={form.formState.errors.code?.message} {...form.register('code')} title="يُنشأ تلقائياً، ويمكنك تعديله" />
             <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />
           </div>
           <fieldset className="space-y-4 rounded-md border p-4">
@@ -282,7 +298,8 @@ export default function WarehousesPage() {
       pageIndex={page}
       pageCount={pageCount}
       pageSize={pageSize}
-      onPageChange={setPage}
+      onPageChange={(pageIndex) => table.setPageIndex(pageIndex)}
+      onPageSizeChange={(size) => table.setPageSize(size)}
       extra={
         <DetailsDrawer
           open={!!detailsId}

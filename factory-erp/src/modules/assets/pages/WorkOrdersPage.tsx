@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
-import { useWorkOrderList, useCreateWorkOrder, useStartWorkOrder, useCompleteWorkOrder, useCancelWorkOrder } from '../hooks/useMaintenance';
+import { useWorkOrderList, useCreateWorkOrder, useUpdateWorkOrder, useStartWorkOrder, useCompleteWorkOrder, useCancelWorkOrder, useRecordWorkOrderTask } from '../hooks/useMaintenance';
 import { useCreateQueryParam } from '../../../hooks/useCreateQueryParam';
 import { useSparePartList, useAssetList } from '../hooks/useAsset';
 import { useUserList } from '../../../hooks/useUsers';
@@ -21,6 +21,12 @@ import type { MaintenanceWorkOrder, MaintenanceStatus, MaintenanceType, Maintena
 
 const workOrderColumnHelper = createColumnHelper<MaintenanceWorkOrder>();
 import { useToast } from '../../../components/feedback/toast/Toast';
+
+// The list is client-side searched (dashboard identity links arrive as
+// `?search=` tokens), so the fetch has to be wide enough that a deep link
+// cannot silently land on a partial list. Hitting the cap is stated in the UI
+// rather than passed off as "these are all the orders".
+const WORK_ORDER_FETCH_LIMIT = 500;
 
 interface PartLine {
   sparePart: SparePart;
@@ -49,9 +55,50 @@ const priorityOptions = [
   { value: 'critical', label: 'حرج' },
 ];
 
+function toDateInputValue(value: unknown): string {
+  if (value == null) return '';
+  const candidate = value as { toDate?: () => Date; seconds?: number };
+  let date: Date;
+  if (typeof candidate.toDate === 'function') {
+    date = candidate.toDate();
+  } else if (typeof candidate.seconds === 'number') {
+    date = new Date(candidate.seconds * 1000);
+  } else {
+    date = value instanceof Date ? value : new Date(value as string | number);
+  }
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toISOString().slice(0, 10);
+}
+
+// A legacy work order can be missing its scheduled date entirely; the column
+// must show a dash rather than throw or blank the whole table.
+function scheduledDateMillis(wo: MaintenanceWorkOrder): number {
+  const value = wo.scheduledDate as { toMillis?: () => number; seconds?: number } | undefined;
+  if (!value) return 0;
+  if (typeof value.toMillis === 'function') return value.toMillis();
+  if (typeof value.seconds === 'number') return value.seconds * 1000;
+  return 0;
+}
+
+// Legacy part lines stored their costs as strings, so the sum coerces instead
+// of concatenating into a nonsense number.
+function sumPartCost(parts: MaintenanceWorkOrder['partsUsed']): number {
+  return parts.reduce((sum, p) => {
+    const cost = typeof p.totalCost === 'string' ? Number(p.totalCost) : p.totalCost;
+    return sum + (typeof cost === 'number' && Number.isFinite(cost) ? cost : 0);
+  }, 0);
+}
+
+const emptyEditForm = () => ({
+  title: '', description: '', priority: 'medium' as MaintenancePriority,
+  scheduledDate: '', estimatedDurationMinutes: '60', assignedToName: '',
+  taskDescriptions: '',
+});
+
 export default function WorkOrdersPage() {
-  const { hasPermission } = useAuthStore();
+  const { hasPermission, user } = useAuthStore();
   const canWrite = hasPermission('assets:write');
+  const canComplete = canWrite && hasPermission('maintenance:write');
   const { toast } = useToast();
   const [searchParams] = useSearchParams();
   // URL-search-param support (navigation/display only): `?search=` seeds the
@@ -59,6 +106,7 @@ export default function WorkOrdersPage() {
   // Filtering is client-side over the loaded rows; no payload changes.
   const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
   const [statusFilter, setStatusFilter] = useState('');
+  const [mineOnly, setMineOnly] = useState(false);
   const [formOpen, setFormOpen] = useCreateQueryParam();
   const [sorting, setSorting] = useState<SortingState>([]);
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
@@ -66,25 +114,33 @@ export default function WorkOrdersPage() {
     title: '', description: '', maintenanceType: 'preventive' as MaintenanceType,
     priority: 'medium' as MaintenancePriority, assetTag: '', assetName: '', assetId: '',
     scheduledDate: new Date().toISOString().slice(0, 10), estimatedDurationMinutes: '60',
-    assignedToName: '', taskDescription: '',
+    assignedTo: '', assignedToName: '', taskDescription: '',
   });
   const [completeTarget, setCompleteTarget] = useState<MaintenanceWorkOrder | null>(null);
   const [startTarget, setStartTarget] = useState<MaintenanceWorkOrder | null>(null);
   const [cancelTarget, setCancelTarget] = useState<MaintenanceWorkOrder | null>(null);
+  const [checklistTarget, setChecklistTarget] = useState<MaintenanceWorkOrder | null>(null);
+  const [editTarget, setEditTarget] = useState<MaintenanceWorkOrder | null>(null);
+  const [editForm, setEditForm] = useState(emptyEditForm());
+  const [editError, setEditError] = useState('');
   const [completeForm, setCompleteForm] = useState({ completionNotes: '', actualCost: '', downtimeHours: '', actualDurationMinutes: '' });
   const [partsLines, setPartsLines] = useState<PartLine[]>([]);
   const [selectedPartId, setSelectedPartId] = useState('');
   const [selectedPartQty, setSelectedPartQty] = useState('1');
   const [formError, setFormError] = useState('');
+  const [checklistError, setChecklistError] = useState('');
 
-  const { data: workOrders, isLoading } = useWorkOrderList({ status: (statusFilter || undefined) as MaintenanceStatus | undefined });
+  const { data: workOrders, isLoading, error: listError, refetch } = useWorkOrderList({
+    status: (statusFilter || undefined) as MaintenanceStatus | undefined,
+    limit: WORK_ORDER_FETCH_LIMIT,
+  });
   const { data: spareParts } = useSparePartList({ limit: 500 });
   const { data: assets } = useAssetList({ limit: 500 });
   const { data: userList } = useUserList({ pageSize: 500 });
 
   const assigneeOptions = useMemo(() => {
     const rows = userList?.data ?? [];
-    return [{ value: '', label: 'اختياري' }, ...rows.map((u) => ({ value: u.displayName, label: u.displayName }))];
+    return [{ value: '', label: 'اختياري' }, ...rows.map((u) => ({ value: u.id, label: u.displayName }))];
   }, [userList]);
 
   const assetOptions = useMemo(() => {
@@ -102,13 +158,19 @@ export default function WorkOrdersPage() {
   // Client-side search over the loaded rows (space-separated tokens, OR-matched
   // so dashboard links can pre-filter several identities at once).
   const visibleWorkOrders = useMemo(() => {
+    let rows = workOrders ?? [];
+    if (mineOnly && user?.id) {
+      rows = rows.filter((wo) => wo.assignedTo === user.id);
+    }
     const tokens = search.trim().split(/\s+/).filter(Boolean).map((t) => t.toLowerCase());
-    if (tokens.length === 0) return workOrders;
-    return (workOrders ?? []).filter((wo) => {
+    if (tokens.length === 0) return rows;
+    return rows.filter((wo) => {
       const hay = `${wo.workOrderNumber} ${wo.title} ${wo.assetTag} ${wo.assetName} ${wo.assignedToName ?? ''}`.toLowerCase();
       return tokens.some((t) => hay.includes(t));
     });
-  }, [workOrders, search]);
+  }, [workOrders, search, mineOnly, user?.id]);
+
+  const truncated = (workOrders ?? []).length >= WORK_ORDER_FETCH_LIMIT;
 
   const priorityLabel = (p: MaintenanceWorkOrder['priority']) =>
     priorityOptions.find((o) => o.value === p)?.label ?? p;
@@ -120,9 +182,74 @@ export default function WorkOrdersPage() {
     setForm((f) => ({ ...f, assetId, assetTag: a?.assetTag ?? '', assetName: a?.name ?? '' }));
   };
   const createMutation = useCreateWorkOrder();
+  const updateMutation = useUpdateWorkOrder();
   const startMutation = useStartWorkOrder();
   const completeMutation = useCompleteWorkOrder();
   const cancelMutation = useCancelWorkOrder();
+  const recordTaskMutation = useRecordWorkOrderTask();
+
+  const handleAssigneePick = (userId: string, setter: (next: { assignedTo: string; assignedToName: string }) => void) => {
+    const picked = (userList?.data ?? []).find((u) => u.id === userId);
+    setter({ assignedTo: picked?.id ?? '', assignedToName: picked?.displayName ?? '' });
+  };
+
+  const openEdit = (wo: MaintenanceWorkOrder) => {
+    setEditForm({
+      title: wo.title,
+      description: wo.description ?? '',
+      priority: wo.priority,
+      scheduledDate: toDateInputValue(wo.scheduledDate),
+      estimatedDurationMinutes: String(wo.estimatedDurationMinutes ?? 0),
+      assignedToName: wo.assignedTo ?? '',
+      taskDescriptions: (wo.tasks ?? []).map((t) => t.description).join('\n'),
+    });
+    setEditError('');
+    setEditTarget(wo);
+  };
+
+  const handleEdit = async () => {
+    if (!editTarget) return;
+    if (!editForm.title.trim()) { setEditError('العنوان مطلوب'); return; }
+    if (!editForm.scheduledDate) { setEditError('التاريخ المجدول مطلوب'); return; }
+    if (Number(editForm.estimatedDurationMinutes) < 0) { setEditError('المدة التقديرية لا يمكن أن تكون سالبة'); return; }
+    const assignee = (userList?.data ?? []).find((u) => u.id === editForm.assignedToName);
+    try {
+      await updateMutation.mutateAsync({
+        id: editTarget.id,
+        data: {
+          title: editForm.title,
+          description: editForm.description || undefined,
+          priority: editForm.priority,
+          scheduledDate: new Date(editForm.scheduledDate),
+          estimatedDurationMinutes: Number(editForm.estimatedDurationMinutes),
+          assignedTo: assignee?.id ?? '',
+          assignedToName: assignee?.displayName,
+          tasks: editForm.taskDescriptions
+            .split('\n')
+            .map((line) => line.trim())
+            .filter(Boolean)
+            .map((description, index) => ({ description, stepNumber: index + 1 })),
+        },
+      });
+      setEditTarget(null);
+      setEditError('');
+    } catch (e) {
+      setEditError(e instanceof Error ? e.message : 'فشل في حفظ التعديلات');
+    }
+  };
+
+  const resetCompleteDialog = () => {
+    setCompleteTarget(null);
+    setCompleteForm({ completionNotes: '', actualCost: '', downtimeHours: '', actualDurationMinutes: '' });
+    setPartsLines([]);
+    setSelectedPartId('');
+    setSelectedPartQty('1');
+  };
+
+  const resetChecklistDialog = () => {
+    setChecklistTarget(null);
+    setChecklistError('');
+  };
 
   const addPartLine = () => {
     if (!selectedPartId) return;
@@ -142,6 +269,8 @@ export default function WorkOrdersPage() {
 
   const handleCreate = async () => {
     if (!form.title || !form.assetId) { setFormError('العنوان والأصل مطلوبان'); return; }
+    if (!form.scheduledDate) { setFormError('التاريخ المجدول مطلوب'); return; }
+    if (Number(form.estimatedDurationMinutes) < 0) { setFormError('المدة التقديرية لا يمكن أن تكون سالبة'); return; }
     try {
       await createMutation.mutateAsync({
         title: form.title, description: form.description || undefined,
@@ -149,12 +278,15 @@ export default function WorkOrdersPage() {
         assetId: form.assetId || form.assetTag, assetTag: form.assetTag, assetName: form.assetName,
         scheduledDate: new Date(form.scheduledDate),
         estimatedDurationMinutes: Number(form.estimatedDurationMinutes),
+        assignedTo: form.assignedTo || undefined,
         assignedToName: form.assignedToName || undefined,
         tasks: form.taskDescription ? [{ description: form.taskDescription, stepNumber: 1 }] : [],
       });
       setFormOpen(false);
-      setForm({ title: '', description: '', maintenanceType: 'preventive', priority: 'medium', assetTag: '', assetName: '', assetId: '', scheduledDate: new Date().toISOString().slice(0, 10), estimatedDurationMinutes: '60', assignedToName: '', taskDescription: '' });
-    } catch { setFormError('فشل في إنشاء أمر العمل'); }
+      setForm({ title: '', description: '', maintenanceType: 'preventive', priority: 'medium', assetTag: '', assetName: '', assetId: '', scheduledDate: new Date().toISOString().slice(0, 10), estimatedDurationMinutes: '60', assignedTo: '', assignedToName: '', taskDescription: '' });
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : 'فشل في إنشاء أمر العمل');
+    }
   };
 
   const handleComplete = async () => {
@@ -179,13 +311,18 @@ export default function WorkOrdersPage() {
         totalCost: l.quantity * l.sparePart.unitCost,
       })),
     });
-    setCompleteTarget(null);
-    setCompleteForm({ completionNotes: '', actualCost: '', downtimeHours: '', actualDurationMinutes: '' });
-    setPartsLines([]);
-    setSelectedPartId('');
-    setSelectedPartQty('1');
+    resetCompleteDialog();
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إتمام أمر العمل.' });
+    }
+  };
+
+  const handleTaskToggle = async (taskId: string, isCompleted: boolean) => {
+    if (!checklistTarget) return;
+    try {
+      await recordTaskMutation.mutateAsync({ id: checklistTarget.id, taskId, isCompleted });
+    } catch (e) {
+      setChecklistError(e instanceof Error ? e.message : 'تعذر تحديث المهمة');
     }
   };
 
@@ -230,10 +367,10 @@ export default function WorkOrdersPage() {
         );
       },
     }),
-    workOrderColumnHelper.accessor((wo) => wo.scheduledDate.seconds * 1000, {
+    workOrderColumnHelper.accessor((wo) => scheduledDateMillis(wo), {
       id: 'scheduledDate',
       header: 'المجدول',
-      cell: (info) => <span>{new Date(info.getValue()).toLocaleDateString()}</span>,
+      cell: (info) => <span>{info.getValue() > 0 ? new Date(info.getValue()).toLocaleDateString() : '—'}</span>,
     }),
     workOrderColumnHelper.accessor((wo) => wo.assignedToName ?? '', {
       id: 'assignee',
@@ -264,6 +401,21 @@ export default function WorkOrdersPage() {
         );
       },
     }),
+    workOrderColumnHelper.display({
+      id: 'tasks',
+      header: 'المهام',
+      cell: (info) => {
+        const wo = info.row.original;
+        const tasks = wo.tasks ?? [];
+        if (tasks.length === 0) return <span className="text-muted-foreground">—</span>;
+        const done = tasks.filter((t) => t.isCompleted).length;
+        return (
+          <span className="text-xs" title={`${done} من ${tasks.length} مكتملة`}>
+            {done} / {tasks.length}
+          </span>
+        );
+      },
+    }),
     workOrderColumnHelper.accessor('status', {
       header: 'الحالة',
       cell: (info) => <StatusBadge status={info.getValue()} />,
@@ -276,10 +428,22 @@ export default function WorkOrdersPage() {
         return canWrite ? (
           <div className="flex gap-2">
             {wo.status === 'scheduled' && (
-              <button onClick={() => setStartTarget(wo)} disabled={startMutation.isPending} className="text-xs text-blue-600 hover:underline disabled:opacity-50">بدء</button>
+              <>
+                <button onClick={() => setStartTarget(wo)} disabled={startMutation.isPending} className="text-xs text-blue-600 hover:underline disabled:opacity-50">بدء</button>
+                <button onClick={() => openEdit(wo)} disabled={updateMutation.isPending} className="text-xs text-slate-700 hover:underline disabled:opacity-50 dark:text-slate-300">تعديل</button>
+              </>
+            )}
+            {wo.status === 'in_progress' && (wo.tasks ?? []).length > 0 && (
+              <button onClick={() => { setChecklistError(''); setChecklistTarget(wo); }} disabled={recordTaskMutation.isPending} className="text-xs text-slate-700 hover:underline disabled:opacity-50 dark:text-slate-300">المهام</button>
             )}
             {wo.status === 'in_progress' && (
-              <button onClick={() => setCompleteTarget(wo)} disabled={completeMutation.isPending} className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50">إكمال</button>
+              canComplete
+                ? (
+                  <button onClick={() => setCompleteTarget(wo)} disabled={completeMutation.isPending} className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50">إكمال</button>
+                )
+                : (
+                  <span className="text-xs text-muted-foreground" title="يتطلب صلاحية maintenance:write لإتمام أمر العمل">إكمال</span>
+                )
             )}
             {(wo.status === 'scheduled' || wo.status === 'in_progress') && (
               <button onClick={() => setCancelTarget(wo)} disabled={cancelMutation.isPending} className="text-xs text-muted-foreground hover:underline disabled:opacity-50">إلغاء</button>
@@ -313,11 +477,30 @@ export default function WorkOrdersPage() {
         <div className="flex flex-wrap gap-2">
           <SelectField value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} options={statusFilters} className="w-44" />
           <TextField value={search} onChange={(e) => setSearch(e.target.value)} placeholder="بحث برقم الأمر أو الأصل…" className="w-64" aria-label="بحث في أوامر العمل" />
+          {user?.id && (
+            <label className="flex h-9 items-center gap-2 rounded-md border px-3 text-sm">
+              <input
+                type="checkbox"
+                checked={mineOnly}
+                onChange={(e) => setMineOnly(e.target.checked)}
+                className="h-4 w-4"
+              />
+              <span>أوامري فقط</span>
+            </label>
+          )}
         </div>
+
+        {truncated && (
+          <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+            يعرض الجدول أول {WORK_ORDER_FETCH_LIMIT.toLocaleString()} أمر عمل فقط — استخدم تصفية الحالة أو البحث لتضييق النتائج.
+          </p>
+        )}
 
         <DataTable
           table={table}
           isLoading={isLoading}
+          error={listError ?? null}
+          onRefresh={() => { void refetch(); }}
           ariaLabel="جدول أوامر العمل"
           emptyMessage="لم يتم العثور على أوامر عمل."
           enableColumnResizing
@@ -346,27 +529,46 @@ export default function WorkOrdersPage() {
             if (found) handleAssetPick(found.id);
           }} />
         </div>
-        <TextField label="التاريخ المجدول" type="date" value={form.scheduledDate} onChange={(e) => setForm((f) => ({ ...f, scheduledDate: e.target.value }))} />
-        <TextField label="المدة التقديرية (دقيقة)" type="number" value={form.estimatedDurationMinutes} onChange={(e) => setForm((f) => ({ ...f, estimatedDurationMinutes: e.target.value }))} />
-        <SelectField label="المسؤول" value={form.assignedToName} onChange={(e) => setForm((f) => ({ ...f, assignedToName: e.target.value }))} options={assigneeOptions} />
+        <TextField label="التاريخ المجدول" type="date" value={form.scheduledDate} onChange={(e) => setForm((f) => ({ ...f, scheduledDate: e.target.value }))} required />
+        <TextField label="المدة التقديرية (دقيقة)" type="number" min={0} value={form.estimatedDurationMinutes} onChange={(e) => setForm((f) => ({ ...f, estimatedDurationMinutes: e.target.value }))} />
+        <SelectField label="المسؤول" value={form.assignedTo} onChange={(e) => handleAssigneePick(e.target.value, (next) => setForm((f) => ({ ...f, ...next })))} options={assigneeOptions} />
         <TextField label="وصف المهمة" value={form.taskDescription} onChange={(e) => setForm((f) => ({ ...f, taskDescription: e.target.value }))} />
       </FormDialog>
 
-      <FormDialog open={!!completeTarget} onOpenChange={(open) => setCompleteTarget(open ? completeTarget : null)} title={`إكمال ${completeTarget?.workOrderNumber ?? ''}`} onSave={handleComplete} saveLabel="إكمال" isLoading={completeMutation.isPending}>
+      <FormDialog
+        open={!!editTarget}
+        onOpenChange={(open) => { if (!open) { setEditTarget(null); setEditError(''); } }}
+        title={`تعديل ${editTarget?.workOrderNumber ?? ''}`}
+        description="يمكن تعديل أمر العمل ما دام لم يبدأ التنفيذ."
+        saveLabel="حفظ التعديلات"
+        onSave={handleEdit}
+        isLoading={updateMutation.isPending}
+        error={editError}
+      >
+        <TextField label="العنوان" value={editForm.title} onChange={(e) => setEditForm((f) => ({ ...f, title: e.target.value }))} required />
+        <TextAreaField label="الوصف" value={editForm.description} onChange={(e) => setEditForm((f) => ({ ...f, description: e.target.value }))} />
+        <SelectField label="الأولوية" value={editForm.priority} onChange={(e) => setEditForm((f) => ({ ...f, priority: e.target.value as MaintenancePriority }))} options={priorityOptions} />
+        <TextField label="التاريخ المجدول" type="date" value={editForm.scheduledDate} onChange={(e) => setEditForm((f) => ({ ...f, scheduledDate: e.target.value }))} required />
+        <TextField label="المدة التقديرية (دقيقة)" type="number" min={0} value={editForm.estimatedDurationMinutes} onChange={(e) => setEditForm((f) => ({ ...f, estimatedDurationMinutes: e.target.value }))} />
+        <SelectField label="المسؤول" value={editForm.assignedToName} onChange={(e) => setEditForm((f) => ({ ...f, assignedToName: e.target.value }))} options={assigneeOptions} />
+        <TextAreaField label="المهام (سطر لكل مهمة)" value={editForm.taskDescriptions} onChange={(e) => setEditForm((f) => ({ ...f, taskDescriptions: e.target.value }))} />
+      </FormDialog>
+
+      <FormDialog open={!!completeTarget} onOpenChange={(open) => { if (!open) resetCompleteDialog(); }} title={`إكمال ${completeTarget?.workOrderNumber ?? ''}`} onSave={handleComplete} saveLabel="إكمال" isLoading={completeMutation.isPending}>
         {completeTarget && (
           <div className="rounded bg-muted p-3 text-xs space-y-1">
             <p><span className="font-medium">الأصل:</span> {completeTarget.assetName}{completeTarget.assetTag ? ` (${completeTarget.assetTag})` : ''}</p>
             <p><span className="font-medium">المشكلة:</span> {completeTarget.title}{completeTarget.description ? ` — ${completeTarget.description}` : ''}</p>
             <p><span className="font-medium">النوع:</span> {typeLabel(completeTarget.maintenanceType)} · <span className="font-medium">الأولوية:</span> {priorityLabel(completeTarget.priority)}</p>
             {completeTarget.partsUsed && completeTarget.partsUsed.length > 0 && (
-              <p><span className="font-medium">قطع مسجلة:</span> {completeTarget.partsUsed.length} · التكلفة {completeTarget.partsUsed.reduce((s, p) => s + p.totalCost, 0).toLocaleString()}</p>
+              <p><span className="font-medium">قطع مسجلة:</span> {completeTarget.partsUsed.length} · التكلفة {sumPartCost(completeTarget.partsUsed).toLocaleString()}</p>
             )}
           </div>
         )}
         <TextAreaField label="ملاحظات الإكمال" value={completeForm.completionNotes} onChange={(e) => setCompleteForm((f) => ({ ...f, completionNotes: e.target.value }))} />
-        <TextField label="التكلفة الفعلية" type="number" value={completeForm.actualCost} onChange={(e) => setCompleteForm((f) => ({ ...f, actualCost: e.target.value }))} />
-        <TextField label="ساعات التوقف" type="number" value={completeForm.downtimeHours} onChange={(e) => setCompleteForm((f) => ({ ...f, downtimeHours: e.target.value }))} />
-        <TextField label="المدة الفعلية (دقيقة)" type="number" value={completeForm.actualDurationMinutes} onChange={(e) => setCompleteForm((f) => ({ ...f, actualDurationMinutes: e.target.value }))} />
+        <TextField label="التكلفة الفعلية" type="number" min={0} value={completeForm.actualCost} onChange={(e) => setCompleteForm((f) => ({ ...f, actualCost: e.target.value }))} />
+        <TextField label="ساعات التوقف" type="number" min={0} value={completeForm.downtimeHours} onChange={(e) => setCompleteForm((f) => ({ ...f, downtimeHours: e.target.value }))} />
+        <TextField label="المدة الفعلية (دقيقة)" type="number" min={0} value={completeForm.actualDurationMinutes} onChange={(e) => setCompleteForm((f) => ({ ...f, actualDurationMinutes: e.target.value }))} />
 
         <div className="space-y-2 rounded-md border border-dashed p-3">
           <p className="text-sm font-medium">قطع الغيار المستخدمة</p>
@@ -424,6 +626,42 @@ export default function WorkOrdersPage() {
             </div>
           )}
         </div>
+      </FormDialog>
+
+      <FormDialog
+        open={!!checklistTarget}
+        onOpenChange={(open) => { if (!open) resetChecklistDialog(); }}
+        title={`مهام ${checklistTarget?.workOrderNumber ?? ''}`}
+        description="سجّل تقدم تنفيذ المهام أثناء التنفيذ."
+        saveLabel="تم"
+        onSave={resetChecklistDialog}
+        isLoading={recordTaskMutation.isPending}
+        error={checklistError}
+      >
+        <ul className="space-y-2">
+          {(checklistTarget?.tasks ?? []).map((task) => (
+            <li key={task.id} className="flex items-center justify-between gap-2 rounded-md border px-3 py-2">
+              <span className="text-sm">
+                <span className="font-medium">{task.stepNumber}. </span>
+                {task.description}
+                {task.completedAt != null && (
+                  <span className="block text-xs text-muted-foreground">أُنجزت</span>
+                )}
+              </span>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={task.isCompleted}
+                  disabled={recordTaskMutation.isPending}
+                  onChange={(e) => handleTaskToggle(task.id, e.target.checked)}
+                  aria-label={`تسجيل إنجاز: ${task.description}`}
+                  className="h-4 w-4"
+                />
+                <span className="text-xs text-muted-foreground">تم</span>
+              </label>
+            </li>
+          ))}
+        </ul>
       </FormDialog>
 
       {/* Start confirm: names the target + consequence; same mechanics (start with id only) */}

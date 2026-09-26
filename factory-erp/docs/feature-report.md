@@ -243,9 +243,9 @@
 |---|---|---|---|
 | `api/users/create.ts` | POST | إنشاء مستخدم Auth + ملف شخصي | `users:write` + تحقق دور |
 | `api/users/update-role.ts` | POST/PUT | تغيير دور مستخدم | `roles:write` + تحقق الدور الرفيع |
-| `api/documents/upload.ts` | POST | رفع مستند إلى GitHub | `documents:write` + فحص نوع/حجم |
-| `api/documents/download.ts` | GET | جلب مستند من GitHub | `documents:read` |
-| `api/documents/delete.ts` | POST | حذف مستند من GitHub | `documents:write` |
+| `api/documents/upload.ts` | POST | رفع مستند إلى GitHub | `documents:write` + فحص نوع/حجم + صلاحية قراءة السجل المرجعي (وإلا 404) |
+| `api/documents/download.ts` | GET | جلب مستند من GitHub | `documents:read` + صلاحية قراءة السجل المرجعي |
+| `api/documents/delete.ts` | POST | حذف مستند من GitHub | `documents:write` + صلاحية قراءة السجل المرجعي |
 
 المصادقة: `verifyAuth` (firebase-admin) + `requirePermission` (المالك يتجاوز).
 

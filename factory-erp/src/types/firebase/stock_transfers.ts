@@ -5,6 +5,8 @@ export interface TransferItem {
   productId: string;
   productName: string;
   quantity: number;
+  lotId?: string;
+  serialNumberId?: string;
 }
 
 export interface StockTransfer extends Timestamps, BusinessDocumentAudit {

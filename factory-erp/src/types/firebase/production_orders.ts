@@ -43,14 +43,28 @@ export interface ProductionOrder extends Timestamps, BusinessDocumentAudit {
   totalProductionCost?: number;
   /** Unit cost = totalProductionCost / producedQuantity. Populated on completion. */
   unitCost?: number;
-  /** Journal entry ID for material issuance (Dr WIP / Cr Inventory). */
+  /** Journal entry ID for material issuance (Dr WIP / Cr Inventory). Latest completion. */
   materialIssueEntryId?: string;
-  /** Journal entry ID for labor absorption (Dr WIP / Cr Manufacturing Overhead). */
+  /** Journal entry ID for labor absorption (Dr WIP / Cr Manufacturing Overhead). Latest completion. */
   laborEntryId?: string;
-  /** Journal entry ID for overhead absorption (Dr WIP / Cr Manufacturing Overhead). */
+  /** Journal entry ID for overhead absorption (Dr WIP / Cr Manufacturing Overhead). Latest completion. */
   overheadEntryId?: string;
-  /** Journal entry ID for production completion (Dr FG / Cr WIP). */
+  /** Journal entry ID for production completion (Dr FG / Cr WIP). Latest completion. */
   completionEntryId?: string;
+  /**
+   * Every material-issue entry posted for this order, one per completion.
+   * An order completed in several partial completions posts one F1 entry each
+   * time; the singular field above only ever holds the latest.
+   */
+  materialIssueEntryIds?: string[];
+  /** Every labor-absorption entry posted for this order, one per completion. */
+  laborEntryIds?: string[];
+  /** Every overhead-absorption entry posted for this order, one per completion. */
+  overheadEntryIds?: string[];
+  /** Every finished-goods-receipt entry posted for this order, one per completion. */
+  completionEntryIds?: string[];
+  /** Every production-variance entry posted for this order, one per completion. */
+  varianceEntryIds?: string[];
   /** Expected material cost = standardMaterialCostPerUnit × quantity. Snapshot from routing at creation. */
   expectedMaterialCost?: number;
   /** Expected labor cost = standardLaborCostPerUnit × quantity. Snapshot from routing at creation. */
@@ -97,10 +111,15 @@ export interface ProductionOrderUpdate {
   laborEntryId?: string;
   overheadEntryId?: string;
   completionEntryId?: string;
+  materialIssueEntryIds?: string[];
+  laborEntryIds?: string[];
+  overheadEntryIds?: string[];
+  completionEntryIds?: string[];
   expectedMaterialCost?: number;
   expectedLaborCost?: number;
   expectedOverheadCost?: number;
   expectedProductionCost?: number;
   productionVariance?: number;
   varianceEntryId?: string;
+  varianceEntryIds?: string[];
 }

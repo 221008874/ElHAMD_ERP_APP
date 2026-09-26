@@ -101,12 +101,22 @@ const ts = (t: number) => ({ toDate: () => new Date(t), valueOf: () => t });
 
 function seedLot(id: string, extra: Record<string, unknown> = {}) {
   if (!mockStore.data[COLLECTIONS.STOCK_LOTS]) mockStore.data[COLLECTIONS.STOCK_LOTS] = {};
+  const quantity = typeof extra.quantity === 'number' ? extra.quantity : 10;
   mockStore.data[COLLECTIONS.STOCK_LOTS]![id] = {
     id, lotNumber: `LOT-${id}`, productId: 'prod-1', warehouseId: 'wh-1',
-    quantity: 10, reservedQuantity: 0, availableQuantity: 10,
+    quantity, reservedQuantity: 0, availableQuantity: quantity,
     status: 'active', qualityStatus: 'passed',
     createdAt: mockTimestamp, updatedAt: mockTimestamp,
     ...extra,
+  };
+  if (!mockStore.data[COLLECTIONS.STOCK_LEVELS]) mockStore.data[COLLECTIONS.STOCK_LEVELS] = {};
+  const stockId = 'prod-1_wh-1';
+  const stock = mockStore.data[COLLECTIONS.STOCK_LEVELS]![stockId];
+  const stockQuantity = (stock?.quantity as number | undefined) ?? 0;
+  mockStore.data[COLLECTIONS.STOCK_LEVELS]![stockId] = {
+    id: stockId, productId: 'prod-1', warehouseId: 'wh-1',
+    quantity: stockQuantity + quantity, reservedQuantity: 0, availableQuantity: stockQuantity + quantity,
+    minimumStockLevel: 0, createdAt: mockTimestamp, updatedAt: mockTimestamp,
   };
 }
 
@@ -173,6 +183,7 @@ describe('lot expiry enforcement + FEFO', () => {
     await service.createLotMovement('expired', 'out', 1, 'prod-1', 'wh-1', 'test', 'ref-1', undefined, { overrideReason: 'QA waiver W-12' });
     expect(getAudits().some((a) => a.action === 'LOT_ISSUE_OVERRIDE')).toBe(true);
     expect((mockStore.data[COLLECTIONS.STOCK_LOTS]!['expired'] as Record<string, unknown>).quantity).toBe(9);
+    expect((mockStore.data[COLLECTIONS.STOCK_LEVELS]!['prod-1_wh-1'] as Record<string, unknown>).quantity).toBe(9);
   });
 
   it('consumeFefo spreads consumption across lots earliest-first', async () => {
@@ -182,6 +193,7 @@ describe('lot expiry enforcement + FEFO', () => {
     expect(picks.map((p) => [p.lotId, p.take])).toEqual([['b-early', 10], ['a-late', 2]]);
     expect((mockStore.data[COLLECTIONS.STOCK_LOTS]!['b-early'] as Record<string, unknown>).quantity).toBe(0);
     expect((mockStore.data[COLLECTIONS.STOCK_LOTS]!['a-late'] as Record<string, unknown>).quantity).toBe(8);
+    expect((mockStore.data[COLLECTIONS.STOCK_LEVELS]!['prod-1_wh-1'] as Record<string, unknown>).quantity).toBe(8);
     const movements = Object.values(mockStore.data[COLLECTIONS.STOCK_MOVEMENTS] ?? {});
     expect(movements.filter((m) => (m as Record<string, unknown>).referenceId === 'ref-9')).toHaveLength(2);
   });

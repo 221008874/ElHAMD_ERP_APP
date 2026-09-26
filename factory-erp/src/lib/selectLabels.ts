@@ -73,6 +73,24 @@ export function optionHaystack(o: Pick<SelectOption, 'label' | 'secondary' | 'co
   return [o.label, o.secondary ?? '', o.code ?? '', ...(o.keywords ?? [])].join(' ');
 }
 
+/**
+ * Guarantee `option` is present in `options`.
+ *
+ * A reference picker reads a capped, search-scoped page, so the entity a form
+ * currently holds can sit outside it. Without this, `SelectField` cannot resolve
+ * the current value and renders the placeholder — which reads as "nothing is
+ * selected" and silently drops the value on the next save. Idempotent: an option
+ * that is already offered is not duplicated.
+ */
+export function ensureOption(
+  options: readonly SelectOption[],
+  option: SelectOption | null | undefined,
+): SelectOption[] {
+  if (!option || !option.value) return options as SelectOption[];
+  if (options.some((existing) => existing.value === option.value)) return options as SelectOption[];
+  return [...options, option];
+}
+
 // ── Master data (name-led) ──────────────────────────────────────────────────
 
 export function supplierOption(s: { id: string; code: string; name: string; isActive?: boolean; phone?: string }): SelectOption {

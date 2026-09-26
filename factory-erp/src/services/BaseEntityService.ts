@@ -1,6 +1,16 @@
-import { where, type QueryConstraint, serverTimestamp } from 'firebase/firestore';
+import { doc, where, type QueryConstraint, serverTimestamp } from 'firebase/firestore';
 import { BaseService, type PaginatedResult } from './BaseService';
+import { runBusinessTransaction, type TransactionContext } from './TransactionContext';
 import { assertDocumentMutable } from '../types/firebase/business_document';
+import { redactAuditMetadata } from './auditRedaction';
+import { isSelectableReference } from './referencePicker';
+
+export interface CompanionWrite<T> {
+  mode: 'create' | 'update';
+  id: string;
+  data: Record<string, unknown>;
+  before?: T | null;
+}
 
 const GENERIC_EDIT_LIFECYCLE_FIELDS: ReadonlySet<string> = new Set([
   'status',
@@ -41,8 +51,12 @@ export class BaseEntityService<T extends { id: string }> extends BaseService<T> 
     search?: string;
     searchField?: string;
     orderByField?: string;
+    includeInactive?: boolean;
   }): Promise<PaginatedResult<T>> {
-    const constraints: QueryConstraint[] = [where('deletedAt', '==', null)];
+    const constraints: QueryConstraint[] = [];
+    if (!options?.includeInactive) {
+      constraints.push(where('deletedAt', '==', null));
+    }
     if (options?.search && options?.searchField) {
       constraints.push(
         where(options.searchField, '>=', options.search),
@@ -57,10 +71,38 @@ export class BaseEntityService<T extends { id: string }> extends BaseService<T> 
     });
   }
 
+  /**
+   * Every selectable row, on the only shape every collection can serve without a
+   * composite: a SINGLE equality, which Firestore indexes automatically.
+   *
+   * It used to add `where('isActive','==',true)` as well — two equality fields
+   * is a `(deletedAt, isActive)` composite, which is not deployed for any of the
+   * collections this base class covers, so the read failed and returned nothing.
+   * `isActive` is now a browser-side drop; see `./referencePicker`.
+   */
   async getAllActive(): Promise<T[]> {
-    return this.query({
+    const rows = await this.query({
       constraints: [where('deletedAt', '==', null)],
     });
+    return rows.filter((row) => isSelectableReference(row));
+  }
+
+  /**
+   * Same-transaction companion writes, run by `createWithAudit` /
+   * `updateWithAudit` inside the very transaction that writes the document and
+   * its audit entry. A denormalized projection of this document (see
+   * `RolesService` -> `role_permission_index`) has to be written in the same
+   * transaction, or the two can drift: a role edited without its projection
+   * would leave every permission-targeted notification aimed at the previous
+   * permission set (or at nobody).
+   *
+   * Default: no companion writes. Throwing aborts the whole transaction.
+   */
+  protected async writeCompanionDocuments(
+    _ctx: TransactionContext,
+    _change: CompanionWrite<T>,
+  ): Promise<void> {
+    return undefined;
   }
 
   async createWithAudit(
@@ -68,9 +110,31 @@ export class BaseEntityService<T extends { id: string }> extends BaseService<T> 
     userId: string,
     userEmail: string,
   ): Promise<T> {
-    const result = await this.create({ ...data, deletedAt: null } as unknown as Partial<T> & Record<string, unknown>);
-    await this.audit('create', result.id, userId, userEmail, { data });
-    return result;
+    const ref = doc(this.getCollectionRef());
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        ctx.set(ref, {
+          ...data,
+          deletedAt: null,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          createdBy: ctx.userId,
+        });
+        await this.writeCompanionDocuments(ctx, { mode: 'create', id: ref.id, data });
+        return ref.id;
+      },
+      audit: {
+        action: 'create',
+        resource: this.collectionName,
+        resourceId: (result) => result,
+        metadata: { data: redactAuditMetadata(data, this.collectionName) },
+        userId,
+        userEmail,
+      },
+    });
+
+    const result = await this.getById(ref.id);
+    return result ?? ({ id: ref.id, ...data, deletedAt: null } as unknown as T);
   }
 
   async updateWithAudit(
@@ -79,12 +143,30 @@ export class BaseEntityService<T extends { id: string }> extends BaseService<T> 
     userId: string,
     userEmail: string,
   ): Promise<void> {
-    const old = await this.getById(id);
-    // S1b — stamp the editor (see BaseService.updateWithAudit for why only
-    // audited edits carry `updatedBy`).
-    const payload = { ...data, updatedBy: userId };
-    await this.update(id, payload as unknown as Partial<T> & Record<string, unknown>);
-    await this.audit('update', id, userId, userEmail, { before: old, after: payload });
+    const ref = this.getDocRef(id);
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const snapshot = await ctx.get(ref);
+        const before = snapshot.exists()
+          ? ({ id: snapshot.id, ...snapshot.data() } as T)
+          : null;
+        const after = { ...data, updatedBy: userId };
+        ctx.update(ref, { ...after, updatedAt: serverTimestamp() });
+        await this.writeCompanionDocuments(ctx, { mode: 'update', id, data, before });
+        return { before, after };
+      },
+      audit: {
+        action: 'update',
+        resource: this.collectionName,
+        resourceId: id,
+        metadata: ({ before, after }) => ({
+          before: redactAuditMetadata(before, this.collectionName),
+          after: redactAuditMetadata(after, this.collectionName),
+        }),
+        userId,
+        userEmail,
+      },
+    });
   }
 
   /**
@@ -116,10 +198,27 @@ export class BaseEntityService<T extends { id: string }> extends BaseService<T> 
     userId: string,
     userEmail: string,
   ): Promise<void> {
-    const old = await this.getById(id);
-    await this.update(id, {
-      deletedAt: serverTimestamp(),
-    } as unknown as Partial<T> & Record<string, unknown>);
-    await this.audit('soft-delete', id, userId, userEmail, { deleted: old });
+    const ref = this.getDocRef(id);
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const snapshot = await ctx.get(ref);
+        const deleted = snapshot.exists()
+          ? ({ id: snapshot.id, ...snapshot.data() } as T)
+          : null;
+        ctx.update(ref, {
+          deletedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return deleted;
+      },
+      audit: {
+        action: 'soft-delete',
+        resource: this.collectionName,
+        resourceId: id,
+        metadata: (deleted) => ({ deleted: redactAuditMetadata(deleted, this.collectionName) }),
+        userId,
+        userEmail,
+      },
+    });
   }
 }

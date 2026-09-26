@@ -1,6 +1,8 @@
 import { where, serverTimestamp, type QueryConstraint } from 'firebase/firestore';
 import { BaseService, type PaginatedResult } from './BaseService';
 import { runBusinessTransaction } from './TransactionContext';
+import { AuthorizationService } from './AuthorizationService';
+import { Permissions } from '../constants/permissions';
 import { COLLECTIONS } from '../constants/collections';
 import type { BomRevision, BomRevisionCreate, BomRevisionListParams } from '../types/firebase';
 import { getAuth } from 'firebase/auth';
@@ -54,8 +56,18 @@ export class BomRevisionService extends BaseService<BomRevision> {
     const revision = await this.getById(id);
     if (!revision) throw new Error('Revision not found');
     if (revision.status !== 'draft') throw new Error('Only draft revisions can be approved');
+    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+
+    // Sibling revisions are read BEFORE the transaction opens: the client SDK
+    // cannot read a collection query inside a transaction, and running the query
+    // from inside the callback would read outside the transaction snapshot.
+    const siblings = (await this.query({
+      constraints: [where('bomId', '==', revision.bomId), where('status', '==', 'approved')],
+    })).filter((s) => s.id !== id);
+
     await runBusinessTransaction({
       operation: async (ctx) => {
+        // READ phase — every read happens before the first write.
         const revRef = ctx.docRef(COLLECTIONS.BOM_REVISIONS, id);
         const revSnap = await ctx.get(revRef);
         const fresh = revSnap.data() as BomRevision | undefined;
@@ -66,6 +78,21 @@ export class BomRevisionService extends BaseService<BomRevision> {
         const bomSnap = await ctx.get(bomRef);
         if (!bomSnap.data()) throw new Error('Parent BOM not found');
 
+        // M9: superseding the previously approved revisions used to run as
+        // post-transaction `update(...).catch(() => {})` calls, so a failure was
+        // swallowed and the BOM ended up driven by two "approved" revisions
+        // (the loser of a concurrent approval race landing last). Every sibling
+        // is re-read inside this transaction and flipped with a status
+        // precondition in the same commit as the promotion.
+        const siblingReads = await Promise.all(
+          siblings.map(async (sib) => ({
+            ref: ctx.docRef(COLLECTIONS.BOM_REVISIONS, sib.id),
+            data: (await ctx.get(ctx.docRef(COLLECTIONS.BOM_REVISIONS, sib.id))).data() as
+              { status?: string } | undefined,
+          })),
+        );
+
+        // WRITE phase
         // Promote revision into BOM (version + items + totalCost)
         ctx.update(bomRef, {
           version: fresh.version,
@@ -74,27 +101,47 @@ export class BomRevisionService extends BaseService<BomRevision> {
           updatedAt: serverTimestamp(),
         });
         ctx.update(revRef, { status: 'approved', updatedAt: serverTimestamp() });
+
+        for (const sibling of siblingReads) {
+          if (sibling.data?.status !== 'approved') continue;
+          ctx.update(sibling.ref, { status: 'superseded', updatedAt: serverTimestamp() });
+        }
       },
       audit: {
         action: 'BOM_REVISION_APPROVED',
         resource: COLLECTIONS.BOM_REVISIONS,
         resourceId: id,
-        metadata: { bomId: revision.bomId, version: revision.version },
+        metadata: { bomId: revision.bomId, version: revision.version, superseded: siblings.map((s) => s.id) },
       },
     });
-
-    // Supersede other previously approved revisions for same BOM outside the transaction (best-effort, no strict consistency needed)
-    const siblings = await this.query({ constraints: [where('bomId', '==', revision.bomId), where('status', '==', 'approved')] });
-    for (const sib of siblings) {
-      if (sib.id === id) continue;
-      await this.update(sib.id, { status: 'superseded' } as Partial<BomRevision> & Record<string, unknown>).catch(() => {});
-    }
   }
 
+  /**
+   * Withdraw a revision. `draft` is the "cancel my draft" path (the revision
+   * never drove anything); `approved` is the "replace the one in force" path,
+   * which is normally driven by approving a newer revision. Terminal
+   * `superseded` is refused so a double click cannot rewrite history, and the
+   * re-read happens inside the transaction.
+   */
   async supersedeRevision(id: string): Promise<void> {
-    const revision = await this.getById(id);
-    if (!revision) throw new Error('Revision not found');
-    await this.update(id, { status: 'superseded' } as Partial<BomRevision> & Record<string, unknown>);
+    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.BOM_REVISIONS, id);
+        const snap = await ctx.get(ref);
+        const data = snap.data() as { status?: string } | undefined;
+        if (!data) throw new Error('Revision not found');
+        if (data.status !== 'draft' && data.status !== 'approved') {
+          throw new Error(`Only draft or approved revisions can be superseded (this one is ${data.status})`);
+        }
+        ctx.update(ref, { status: 'superseded', updatedAt: serverTimestamp() });
+      },
+      audit: {
+        action: 'BOM_REVISION_SUPERSEDED',
+        resource: COLLECTIONS.BOM_REVISIONS,
+        resourceId: id,
+      },
+    });
   }
 }
 

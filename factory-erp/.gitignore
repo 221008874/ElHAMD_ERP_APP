@@ -41,6 +41,7 @@ scripts/fake-service-account.json
 scripts/*-backup*.json
 backup-*.json
 *.firestore-dump.json
+backups/
 
 # Local scratch / editor junk
 .freebuff/

@@ -5,6 +5,7 @@ import { customerInvoiceService } from './CustomerInvoiceService';
 import { fxRateService } from './FxRateService';
 import { where, Timestamp } from 'firebase/firestore';
 import type { Account, AccountCategory } from '../types/firebase/accounts';
+import type { JournalEntry } from '../types/firebase/journal_entries';
 import type { ArAgingDetailRow } from '../types/firebase/customer_invoices';
 import type { ApAgingDetailRow } from '../types/firebase/supplier_invoices';
 import type {
@@ -19,6 +20,11 @@ import type {
   FxExposureRow,
   DunningRow,
 } from '../types/firebase/accounting_reports';
+
+type ReportAccount = Omit<
+  Pick<Account, 'id' | 'code' | 'name' | 'isGroup' | 'allowPosting' | 'category' | 'cashFlowCategory' | 'isInventory'>,
+  'accountType'
+> & { accountType: Account['accountType'] | '' };
 
 class AccountingReportService {
   private static instance: AccountingReportService;
@@ -35,7 +41,7 @@ class AccountingReportService {
    * legacy / user-created accounts without metadata are still classified
    * without relying on any account-code prefix convention.
    */
-  private resolveCategory(acc: Account): AccountCategory {
+  private resolveCategory(acc: ReportAccount): AccountCategory {
     if (acc.category) return acc.category;
     switch (acc.accountType) {
       case 'revenue': return 'revenue';
@@ -44,8 +50,27 @@ class AccountingReportService {
       case 'expense': return 'operating_expense';
       case 'asset':
       default:
-        return acc.isInventory ? 'current_asset' : 'current_asset';
+        return 'current_asset';
     }
+  }
+
+  private async getReportAccounts(entries: JournalEntry[]): Promise<ReportAccount[]> {
+    const accounts = await accountingService.getReportAccounts();
+    const accountMap = new Map<string, ReportAccount>(accounts.map((account) => [account.id, account]));
+    for (const entry of entries) {
+      for (const line of entry.lines) {
+        if (accountMap.has(line.accountId)) continue;
+        accountMap.set(line.accountId, {
+          id: line.accountId,
+          code: line.accountCode || line.accountId,
+          name: line.accountName || line.accountId,
+          accountType: '',
+          isGroup: false,
+          allowPosting: true,
+        });
+      }
+    }
+    return [...accountMap.values()].sort((a, b) => a.code.localeCompare(b.code));
   }
 
   private lineMatchesCostCenter(line: { dimensions?: Record<string, string> }, costCenterId?: string): boolean {
@@ -58,9 +83,9 @@ class AccountingReportService {
   static readonly GL_ROW_LIMIT = 2000;
 
   async getGeneralLedger(from: Date, to: Date, costCenterId?: string): Promise<{ rows: GeneralLedgerRow[]; truncated: boolean }> {
-    const entries = await journalService.getPostedEntriesByDateRangeSimple(from, to);
-    const accounts = await accountingService.getChart();
-    const accountMap = new Map<string, Account>();
+    const entries = await journalService.getAllPostedEntriesByDateRange(from, to);
+    const accounts = await this.getReportAccounts(entries);
+    const accountMap = new Map<string, ReportAccount>();
     for (const a of accounts) accountMap.set(a.id, a);
 
     const rows: GeneralLedgerRow[] = [];
@@ -105,8 +130,8 @@ class AccountingReportService {
     totalDebit: number;
     totalCredit: number;
   }> {
-    const entries = await journalService.getPostedEntriesByDateRangeSimple(from, to);
-    const accounts = await accountingService.getChart();
+    const entries = await journalService.getAllPostedEntriesByDateRange(from, to);
+    const accounts = await this.getReportAccounts(entries);
     const postingAccounts = accounts.filter((a) => a.allowPosting && !a.isGroup);
 
     const debitMap = new Map<string, number>();
@@ -144,8 +169,8 @@ class AccountingReportService {
 
   // ────────── Income Statement ──────────
   async getIncomeStatement(from: Date, to: Date, costCenterId?: string): Promise<IncomeStatementData> {
-    const entries = await journalService.getPostedEntriesByDateRangeSimple(from, to);
-    const accounts = await accountingService.getChart();
+    const entries = await journalService.getAllPostedEntriesByDateRange(from, to);
+    const accounts = await this.getReportAccounts(entries);
 
     const revenueAccounts = accounts.filter((a) => a.accountType === 'revenue' && a.allowPosting);
     const cogsAccounts = accounts.filter((a) => this.resolveCategory(a) === 'cogs' && a.allowPosting);
@@ -166,7 +191,7 @@ class AccountingReportService {
       }
     }
 
-    const getNet = (accs: Account[], debitNormal = false) =>
+    const getNet = (accs: ReportAccount[], debitNormal = false) =>
       accs.map((a) => {
         const debit = debitMap.get(a.id) ?? 0;
         const credit = creditMap.get(a.id) ?? 0;
@@ -203,8 +228,8 @@ class AccountingReportService {
   async getBalanceSheet(asOfDate: Date): Promise<BalanceSheetData> {
     // WI-5 (Spark): bound the read server-side — identical to the old
     // getPostedEntries() + client-side <= asOfDate filter.
-    const entries = (await journalService.getPostedEntriesByDateRange(new Date(0), asOfDate)).data;
-    const accounts = await accountingService.getChart();
+    const entries = await journalService.getAllPostedEntriesByDateRange(new Date(0), asOfDate);
+    const accounts = await this.getReportAccounts(entries);
 
     const debitMap = new Map<string, number>();
     const creditMap = new Map<string, number>();
@@ -215,7 +240,7 @@ class AccountingReportService {
       }
     }
 
-    const getNet = (accs: Account[]) =>
+    const getNet = (accs: ReportAccount[]) =>
       accs.map((a) => ({
         accountId: a.id,
         accountCode: a.code,
@@ -268,8 +293,8 @@ class AccountingReportService {
 
   // ────────── Cash Flow ──────────
   async getCashFlow(from: Date, to: Date): Promise<CashFlowData> {
-    const entries = await journalService.getPostedEntriesByDateRangeSimple(from, to);
-    const accounts = await accountingService.getChart();
+    const entries = await journalService.getAllPostedEntriesByDateRange(from, to);
+    const accounts = await this.getReportAccounts(entries);
 
     // debitMap/creditMap for the period
     const debitMap = new Map<string, number>();
@@ -494,12 +519,11 @@ class AccountingReportService {
 
   // ────────── Inventory Valuation ──────────
   async getInventoryValuation(): Promise<InventoryValuationRow[]> {
-    const accounts = await accountingService.getChart();
-    const inventoryAccounts = accounts.filter((a) => a.allowPosting && a.isInventory === true);
-
     // WI-5 (Spark): valuation is as-of-now — bound the read server-side.
     // (Excludes pathological future-dated entries the old full scan kept.)
-    const entries = (await journalService.getPostedEntriesByDateRange(new Date(0), new Date())).data;
+    const entries = await journalService.getAllPostedEntriesByDateRange(new Date(0), new Date());
+    const accounts = await this.getReportAccounts(entries);
+    const inventoryAccounts = accounts.filter((a) => a.allowPosting && a.isInventory === true);
     const debitMap = new Map<string, number>();
     const creditMap = new Map<string, number>();
     for (const entry of entries) {

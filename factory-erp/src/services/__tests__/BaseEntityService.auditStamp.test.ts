@@ -1,22 +1,38 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
 const mockGetById = vi.fn();
-const mockUpdate = vi.fn();
-const mockAudit = vi.fn();
+const mockRunBusinessTransaction = vi.hoisted(() => vi.fn());
+const mockCtx = vi.hoisted(() => ({
+  userId: 'u1',
+  get: vi.fn(),
+  set: vi.fn(),
+  update: vi.fn(),
+}));
 
-// Same isolation pattern as AuthService.changePassword.test.ts: stub the
-// persistence base so no Firestore/rules are touched; the firestore value
-// import in BaseEntityService is stubbed because it is never exercised here.
 vi.mock('firebase/firestore', () => ({
   where: vi.fn(),
+  doc: vi.fn((first: { collectionName?: string; id: string }, second?: string, third?: string) => ({
+    id: third ?? second ?? 'auto-1',
+    col: second ?? first.collectionName ?? first.id,
+  })),
   serverTimestamp: vi.fn(() => ({ __sentinel: 'serverTimestamp' })),
+}));
+
+vi.mock('../TransactionContext', () => ({
+  runBusinessTransaction: (...args: unknown[]) => mockRunBusinessTransaction(...args),
 }));
 
 vi.mock('../BaseService', () => ({
   BaseService: class {
+    protected collectionName: string;
+
+    constructor(collectionName: string) {
+      this.collectionName = collectionName;
+    }
+
+    getCollectionRef = () => ({ id: this.collectionName, collectionName: this.collectionName });
+    getDocRef = (id: string) => ({ id, col: this.collectionName });
     getById = (...args: unknown[]) => mockGetById(...args);
-    update = (...args: unknown[]) => mockUpdate(...args);
-    audit = (...args: unknown[]) => mockAudit(...args);
   },
 }));
 
@@ -34,33 +50,99 @@ class TestDocs extends BaseEntityService<TestDoc> {
   }
 }
 
-describe('BaseEntityService audit stamping (S1b)', () => {
+describe('BaseEntityService audited mutations', () => {
   let svc: TestDocs;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockRunBusinessTransaction.mockImplementation(
+      async ({ operation }: { operation: (ctx: typeof mockCtx) => Promise<unknown> }) => operation(mockCtx),
+    );
+    mockCtx.get.mockResolvedValue({
+      id: 'd1',
+      exists: () => true,
+      data: () => ({ id: 'd1', status: 'draft', notes: 'old' }),
+    });
     svc = new TestDocs();
   });
 
-  it('updateWithAudit stamps updatedBy into the written payload', async () => {
-    mockGetById.mockResolvedValue({ id: 'd1', status: 'draft' });
-    mockUpdate.mockResolvedValue(undefined);
-
+  it('writes updates and their audit in one transaction', async () => {
     await svc.updateWithAudit('d1', { notes: 'x' }, 'u1', 'u1@example.com');
 
-    expect(mockUpdate).toHaveBeenCalledWith('d1', { notes: 'x', updatedBy: 'u1' });
-    expect(mockAudit).toHaveBeenCalledWith(
-      'update',
-      'd1',
-      'u1',
-      'u1@example.com',
-      expect.objectContaining({}),
+    expect(mockRunBusinessTransaction).toHaveBeenCalledTimes(1);
+    expect(mockCtx.get).toHaveBeenCalledWith({ id: 'd1', col: 'test_docs' });
+    expect(mockCtx.update).toHaveBeenCalledWith(
+      { id: 'd1', col: 'test_docs' },
+      { notes: 'x', updatedBy: 'u1', updatedAt: { __sentinel: 'serverTimestamp' } },
     );
+    const options = mockRunBusinessTransaction.mock.calls[0]?.[0] as {
+      audit: { action: string; resource: string; resourceId: string; userId: string; userEmail: string; metadata: (result: unknown) => unknown };
+    };
+    expect(options.audit).toMatchObject({
+      action: 'update',
+      resource: 'test_docs',
+      resourceId: 'd1',
+      userId: 'u1',
+      userEmail: 'u1@example.com',
+    });
+    expect(options.audit.metadata({ before: { id: 'd1' }, after: { notes: 'x' } })).toEqual({
+      before: { id: 'd1' },
+      after: { notes: 'x' },
+    });
   });
 
-  it('updateWithAudit remains available to domain lifecycle flows', async () => {
-    mockGetById.mockResolvedValue({ id: 'd1', status: 'draft' });
-    mockUpdate.mockResolvedValue(undefined);
+  it('writes creations and their audit in one transaction', async () => {
+    mockGetById.mockResolvedValue({ id: 'auto-1', name: 'Item' });
+
+    const result = await svc.createWithAudit({ name: 'Item' }, 'u1', 'u1@example.com');
+
+    expect(result).toEqual({ id: 'auto-1', name: 'Item' });
+    expect(mockRunBusinessTransaction).toHaveBeenCalledTimes(1);
+    expect(mockCtx.set).toHaveBeenCalledWith(
+      { id: 'auto-1', col: 'test_docs' },
+      {
+        name: 'Item',
+        deletedAt: null,
+        createdAt: { __sentinel: 'serverTimestamp' },
+        updatedAt: { __sentinel: 'serverTimestamp' },
+        createdBy: 'u1',
+      },
+    );
+    const options = mockRunBusinessTransaction.mock.calls[0]?.[0] as {
+      audit: { action: string; resource: string; userId: string; userEmail: string; metadata: { data: Record<string, unknown> } };
+    };
+    expect(options.audit).toMatchObject({
+      action: 'create',
+      resource: 'test_docs',
+      userId: 'u1',
+      userEmail: 'u1@example.com',
+      metadata: { data: { name: 'Item' } },
+    });
+  });
+
+  it('writes soft deletes and their audit in one transaction', async () => {
+    await svc.softDeleteWithAudit('d1', 'u1', 'u1@example.com');
+
+    expect(mockRunBusinessTransaction).toHaveBeenCalledTimes(1);
+    expect(mockCtx.get).toHaveBeenCalledWith({ id: 'd1', col: 'test_docs' });
+    expect(mockCtx.update).toHaveBeenCalledWith(
+      { id: 'd1', col: 'test_docs' },
+      { deletedAt: { __sentinel: 'serverTimestamp' }, updatedAt: { __sentinel: 'serverTimestamp' } },
+    );
+    const options = mockRunBusinessTransaction.mock.calls[0]?.[0] as {
+      audit: { action: string; resource: string; resourceId: string; userId: string; userEmail: string; metadata: (result: unknown) => unknown };
+    };
+    expect(options.audit).toMatchObject({
+      action: 'soft-delete',
+      resource: 'test_docs',
+      resourceId: 'd1',
+      userId: 'u1',
+      userEmail: 'u1@example.com',
+    });
+    expect(options.audit.metadata({ id: 'd1' })).toEqual({ deleted: { id: 'd1' } });
+  });
+
+  it('keeps lifecycle updates available', async () => {
     const lifecyclePayload = {
       status: 'posted',
       postedBy: 'u1',
@@ -70,25 +152,27 @@ describe('BaseEntityService audit stamping (S1b)', () => {
 
     await svc.updateWithAudit('d1', lifecyclePayload, 'u1', 'u1@example.com');
 
-    expect(mockUpdate).toHaveBeenCalledWith('d1', { ...lifecyclePayload, updatedBy: 'u1' });
+    expect(mockCtx.update).toHaveBeenCalledWith(
+      { id: 'd1', col: 'test_docs' },
+      { ...lifecyclePayload, updatedBy: 'u1', updatedAt: { __sentinel: 'serverTimestamp' } },
+    );
   });
 
-  it('updateWithAuditGuarded refuses terminal states without writing', async () => {
+  it('refuses terminal guarded states without starting a transaction', async () => {
     mockGetById.mockResolvedValue({ id: 'd1', status: 'posted' });
 
     await expect(svc.updateWithAuditGuarded('d1', { notes: 'x' }, 'u1', 'u1@example.com')).rejects.toThrow(
       /already posted/,
     );
-    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(mockRunBusinessTransaction).not.toHaveBeenCalled();
   });
 
-  it('updateWithAuditGuarded allows working states and stamps updatedBy', async () => {
-    mockGetById.mockResolvedValue({ id: 'd1', status: 'draft' });
-    mockUpdate.mockResolvedValue(undefined);
+  it('uses an explicit guarded status without an extra read', async () => {
+    await svc.updateWithAuditGuarded('d1', { notes: 'x' }, 'u1', 'u1@example.com', 'approved');
 
-    await svc.updateWithAuditGuarded('d1', { notes: 'x' }, 'u1', 'u1@example.com', undefined, 'Invoice');
-
-    expect(mockUpdate).toHaveBeenCalledWith('d1', { notes: 'x', updatedBy: 'u1' });
+    expect(mockGetById).not.toHaveBeenCalled();
+    expect(mockRunBusinessTransaction).toHaveBeenCalledTimes(1);
+    expect(mockCtx.get).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -112,26 +196,11 @@ describe('BaseEntityService audit stamping (S1b)', () => {
     'bounceReason',
     'reversedByEntryId',
     'reversesEntryId',
-  ])('updateWithAuditGuarded rejects lifecycle field %s', async (field) => {
+  ])('rejects lifecycle field %s before starting a transaction', async (field) => {
     await expect(
       svc.updateWithAuditGuarded('d1', { [field]: 'value' }, 'u1', 'u1@example.com', 'draft'),
     ).rejects.toThrow(new RegExp(`lifecycle fields: ${field}`));
     expect(mockGetById).not.toHaveBeenCalled();
-    expect(mockUpdate).not.toHaveBeenCalled();
-  });
-
-  it('updateWithAuditGuarded trusts an explicit status without re-reading', async () => {
-    mockUpdate.mockResolvedValue(undefined);
-
-    await svc.updateWithAuditGuarded('d1', { notes: 'x' }, 'u1', 'u1@example.com', 'approved');
-
-    // Exactly one read: the before-snapshot inside updateWithAudit. The guard
-    // itself must not add a second read when the status is supplied.
-    expect(mockGetById).toHaveBeenCalledTimes(1);
-    expect(mockUpdate).toHaveBeenCalledWith('d1', { notes: 'x', updatedBy: 'u1' });
-
-    await expect(
-      svc.updateWithAuditGuarded('d1', { notes: 'x' }, 'u1', 'u1@example.com', 'cancelled'),
-    ).rejects.toThrow(/already cancelled/);
+    expect(mockRunBusinessTransaction).not.toHaveBeenCalled();
   });
 });

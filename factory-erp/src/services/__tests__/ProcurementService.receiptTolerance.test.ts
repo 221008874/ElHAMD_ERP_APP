@@ -145,6 +145,9 @@ function seedSupplier() {
   mockStore.data[COLLECTIONS.SUPPLIERS] = {
     'supplier-1': { id: 'supplier-1', name: 'Test Supplier', code: 'SUP-001', createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
+  mockStore.data[COLLECTIONS.PRODUCTS] = {
+    'prod-1': { id: 'prod-1', code: 'PC-1', name: 'Widget', unit: 'pcs', baseUnit: 'pcs', unitPrice: 5, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+  };
 }
 
 async function setupSentPO(service: ProcurementService, qty: number, tolerance?: number) {

@@ -1,26 +1,22 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   useReactTable,
   getCoreRowModel,
   getSortedRowModel,
-  getPaginationRowModel,
   type ColumnDef,
+  type PaginationState,
   type SortingState,
+  type Updater,
 } from '@tanstack/react-table';
 import { useAuthStore } from '../../../stores/authStore';
 import { useProductList, useProduct, useCreateProduct, useUpdateProduct, useDeleteProduct } from '../../../hooks/useProducts';
-import { useCreateQueryParam } from '../../../hooks/useCreateQueryParam';
-import { useCategoryList } from '../../../hooks/useCategories';
+import { useCategory, useCategoryOptions } from '../../../hooks/useCategories';
+import { CATEGORY_PICKER_MAX_LIMIT, CATEGORY_PICKER_PAGE_LIMIT } from '../../../services/CategoriesService';
 import { productFormSchema, type ProductFormData } from '../../../schemas/productSchema';
-import { DataTable } from '../../../components/data-table/DataTable';
-import { TableToolbar } from '../../../components/data-table/TableToolbar';
-import { PaginationControls } from '../../../components/data-table/PaginationControls';
+import { PageTemplate } from '../../../components/page/PageTemplate';
 import { ActionsMenu } from '../../../components/data-table/ActionsMenu';
-import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
-import { FormDialog } from '../../../components/feedback/FormDialog';
-import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -29,7 +25,7 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { unitOptions } from '../../../components/forms/unitOptions';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useToast } from '../../../components/feedback/toast/Toast';
-import { nextCode } from '../../../lib/codeGenerator';
+import { isCodeTakenError, nextCode } from '../../../lib/codeGenerator';
 import { registerNumber } from '../../../lib/formNumber';
 import type { Product } from '../../../types/firebase/products';
 
@@ -38,12 +34,13 @@ export default function ProductsPage() {
   const [page, setPage] = useState(0);
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
   const [sorting, setSorting] = useState<SortingState>([]);
-  const [formOpen, setFormOpen] = useCreateQueryParam();
+  const [categorySearch, setCategorySearch] = useState('');
+  const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
 
-  const pageSize = 20;
+  const [pageSize, setPageSize] = useState(20);
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('products:write');
   const { toast } = useToast();
@@ -52,20 +49,21 @@ export default function ProductsPage() {
     search: search || undefined,
     cursor: page > 0 ? pageCursors[page - 1] : undefined,
     pageSize,
+    includeInactive: true,
   });
 
   const { data: detailsProduct } = useProduct(detailsId);
-  const { data: categoriesData } = useCategoryList({ pageSize: 200 });
+
+  const categoryMapQuery = useCategoryOptions({ pageSize: CATEGORY_PICKER_MAX_LIMIT });
+  const categorySearchQuery = useCategoryOptions({
+    search: categorySearch,
+    pageSize: CATEGORY_PICKER_PAGE_LIMIT,
+    enabled: formOpen && categorySearch.trim().length > 0,
+  });
 
   const createMutation = useCreateProduct();
   const updateMutation = useUpdateProduct();
   const deleteMutation = useDeleteProduct();
-
-  useEffect(() => {
-    if (listData?.lastCursor && !isLoading) {
-      setPageCursors((prev) => ({ ...prev, [page]: listData.lastCursor }));
-    }
-  }, [listData?.lastCursor, page, isLoading]);
 
   const handleSearch = useCallback((value: string) => {
     setSearch(value);
@@ -73,24 +71,52 @@ export default function ProductsPage() {
     setPageCursors({});
   }, []);
 
-  const categoryOptions = useMemo(() => (categoriesData?.data ?? []).map((c) => ({
-    value: c.id,
-    label: c.name,
-  })), [categoriesData]);
-
-  const categoryMap = useMemo(() => {
-    const map: Record<string, string> = {};
-    (categoriesData?.data ?? []).forEach((c) => { map[c.id] = c.name; });
-    return map;
-  }, [categoriesData]);
+  const handlePaginationChange = useCallback((updater: Updater<PaginationState>) => {
+    const previous = { pageIndex: page, pageSize };
+    const next = typeof updater === 'function' ? updater(previous) : updater;
+    if (next.pageSize !== previous.pageSize) {
+      setPageSize(next.pageSize);
+      setPage(0);
+      setPageCursors({});
+      return;
+    }
+    if (next.pageIndex > previous.pageIndex && listData?.lastCursor) {
+      setPageCursors((current) => ({ ...current, [previous.pageIndex]: listData.lastCursor }));
+    }
+    setPage(next.pageIndex);
+  }, [listData?.lastCursor, page, pageSize]);
 
   const form = useForm<ProductFormData>({
     resolver: zodResolver(productFormSchema),
     defaultValues: { code: '', name: '', categoryId: '', unit: '', abcClass: undefined, description: '', barcode: '', notes: '', packageSize: undefined, packageUnit: '' },
   });
 
+  const selectedCategoryId = form.watch('categoryId') || null;
+  const { data: selectedCategory } = useCategory(selectedCategoryId);
+
+  const categoryRows = useMemo(
+    () => (categorySearch.trim() ? categorySearchQuery.data?.data : categoryMapQuery.data?.data) ?? [],
+    [categorySearch, categorySearchQuery.data?.data, categoryMapQuery.data?.data],
+  );
+
+  const categoryOptions = useMemo(() => {
+    const rows = [...categoryRows];
+    if (selectedCategory && !rows.some((c) => c.id === selectedCategory.id)) rows.push(selectedCategory);
+    return rows.map((c) => ({ value: c.id, label: c.name }));
+  }, [categoryRows, selectedCategory]);
+
+  const categoryMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const c of categoryMapQuery.data?.data ?? []) map[c.id] = c.name;
+    if (selectedCategory) map[selectedCategory.id] = selectedCategory.name;
+    return map;
+  }, [categoryMapQuery.data?.data, selectedCategory]);
+
+  const categoryOptionsError = (categorySearch.trim() ? categorySearchQuery.error : categoryMapQuery.error) ?? null;
+
   const openCreate = useCallback(() => {
     setEditingId(null);
+    setCategorySearch('');
     const autoCode = nextCode((listData?.data ?? []).map((p) => p.code), { prefix: 'PRD' });
     form.reset({ code: autoCode, name: '', categoryId: '', unit: '', abcClass: undefined, description: '', barcode: '', notes: '', packageSize: undefined, packageUnit: '' });
     setFormOpen(true);
@@ -98,6 +124,7 @@ export default function ProductsPage() {
 
   const openEdit = useCallback((prod: Product) => {
     setEditingId(prod.id);
+    setCategorySearch('');
     form.reset({
       code: prod.code,
       name: prod.name,
@@ -121,7 +148,7 @@ export default function ProductsPage() {
     const userEmail = user?.email ?? '';
     try {
       if (editingId) {
-        await updateMutation.mutateAsync({ id: editingId, values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
+        await updateMutation.mutateAsync({ id: editingId, values: values as unknown as Record<string, unknown>, userId, userEmail });
         toast({ type: 'success', title: 'تم التحديث', description: 'تم تحديث بيانات المنتج بنجاح.' });
       } else {
         await createMutation.mutateAsync({ values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
@@ -130,6 +157,10 @@ export default function ProductsPage() {
       setFormOpen(false);
       setEditingId(null);
     } catch (e) {
+      if (!editingId && isCodeTakenError(e)) {
+        form.setError('code', { message: e instanceof Error ? e.message : 'الكود مستخدم بالفعل.' });
+        return;
+      }
       toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشلت العملية.' });
     }
   }, [form, editingId, user, createMutation, updateMutation, toast, setFormOpen]);
@@ -176,19 +207,20 @@ export default function ProductsPage() {
     },
   ], [canWrite, openEdit, categoryMap]);
 
+  const pageCount = listData?.hasMore ? page + 2 : page + 1;
+
   const table = useReactTable({
     data: listData?.data ?? [],
     columns,
-    state: { sorting },
+    state: { sorting, pagination: { pageIndex: page, pageSize } },
     onSortingChange: setSorting,
+    onPaginationChange: handlePaginationChange,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    pageCount: listData?.hasMore ? -1 : 1,
+    pageCount,
     manualPagination: true,
+    autoResetPageIndex: false,
   });
-
-  const pageCount = listData?.hasMore ? page + 2 : page + 1;
 
   const detailsFields: DetailField[] = detailsProduct ? [
     { label: 'الكود', value: detailsProduct.code },
@@ -214,75 +246,88 @@ export default function ProductsPage() {
     : 'سيتم حذف هذا المنتج. يمكن استعادته لاحقاً.';
 
   return (
-    <EntityPageLayout
+    <PageTemplate<Product>
       title="المنتجات"
       description="إدارة كتالوج المنتجات"
-      actions={canWrite ? <button onClick={openCreate} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">إضافة منتج</button> : undefined}
-    >
-      <TableToolbar searchValue={search} onSearchChange={handleSearch} searchPlaceholder="بحث في المنتجات..." />
-      <DataTable table={table} isLoading={isLoading} error={error instanceof Error ? error : null} onRefresh={refetch} />
-      <PaginationControls
-        pageIndex={page}
-        pageCount={pageCount}
-        totalItems={-1}
-        pageSize={pageSize}
-        onPageChange={setPage}
-        onPageSizeChange={() => {}}
-      />
-
-      <FormDialog
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        title={editingId ? 'تعديل منتج' : 'إضافة منتج'}
-        onSave={handleSave}
-        isLoading={mutationLoading}
-        size="lg"
-      >
-        <div className="grid grid-cols-2 gap-4">
-          <TextField label="الكود (SKU)" error={form.formState.errors.code?.message} {...form.register('code')} disabled title="يُنشأ تلقائياً" />
-          <SelectField label="الفئة" options={categoryOptions} placeholder="اختر الفئة..." error={form.formState.errors.categoryId?.message} {...form.register('categoryId')} />
-        </div>
-        <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />
-        <div className="grid grid-cols-2 gap-4">
-          <SelectField label="الوحدة" options={unitOptions} placeholder="اختر الوحدة..." error={form.formState.errors.unit?.message} {...form.register('unit')} />
-          <TextField label="الباركود" error={form.formState.errors.barcode?.message} {...form.register('barcode')} />
-        </div>
-        <div className="grid grid-cols-2 gap-4">
-          <TextField label="سعر الوحدة" type="number" min={0} step="any" error={form.formState.errors.unitPrice?.message} {...form.register('unitPrice', registerNumber)} />
-          <TextField label="تكلفة الوحدة" type="number" min={0} step="any" error={form.formState.errors.costPrice?.message} {...form.register('costPrice', registerNumber)} />
-        </div>
-        <SelectField
-          label="فئة الجرد الدوري (ABC)"
-          options={[
-            { value: '', label: 'بدون تصنيف (تُعامل كـ C)' },
-            { value: 'A', label: 'A — جرد متكرر' },
-            { value: 'B', label: 'B — جرد متوسط' },
-            { value: 'C', label: 'C — جرد متباعد' },
-          ]}
-          value={form.watch('abcClass') ?? ''}
-          onChange={(e) => form.setValue('abcClass', (e.target.value || undefined) as 'A' | 'B' | 'C' | undefined)}
+      createLabel="إضافة منتج"
+      dialogTitle={editingId ? 'تعديل منتج' : 'إضافة منتج'}
+      canCreate={canWrite}
+      createOpen={formOpen}
+      onOpenChange={setFormOpen}
+      onCreateOpen={openCreate}
+      onSave={handleSave}
+      createLoading={mutationLoading}
+      createSize="lg"
+      createChildren={
+        <>
+          <div className="grid grid-cols-2 gap-4">
+            <TextField label="الكود (SKU)" error={form.formState.errors.code?.message} {...form.register('code')} title="يُنشأ تلقائياً، ويمكنك تعديله" />
+            <SelectField
+              label="الفئة"
+              options={categoryOptions}
+              placeholder="اختر الفئة..."
+              error={form.formState.errors.categoryId?.message}
+              onSearchChange={setCategorySearch}
+              {...form.register('categoryId')}
+            />
+          </div>
+          {categoryOptionsError && (
+            <p role="alert" className="text-sm text-destructive">
+              تعذّر تحميل الفئات: {categoryOptionsError.message}
+            </p>
+          )}
+          <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />
+          <div className="grid grid-cols-2 gap-4">
+            <SelectField label="الوحدة" options={unitOptions} placeholder="اختر الوحدة..." error={form.formState.errors.unit?.message} {...form.register('unit')} />
+            <TextField label="الباركود" error={form.formState.errors.barcode?.message} {...form.register('barcode')} />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <TextField label="سعر الوحدة" type="number" min={0} step="any" error={form.formState.errors.unitPrice?.message} {...form.register('unitPrice', registerNumber)} />
+            <TextField label="تكلفة الوحدة" type="number" min={0} step="any" error={form.formState.errors.costPrice?.message} {...form.register('costPrice', registerNumber)} />
+          </div>
+          <SelectField
+            label="فئة الجرد الدوري (ABC)"
+            options={[
+              { value: '', label: 'بدون تصنيف (تُعامل كـ C)' },
+              { value: 'A', label: 'A — جرد متكرر' },
+              { value: 'B', label: 'B — جرد متوسط' },
+              { value: 'C', label: 'C — جرد متباعد' },
+            ]}
+            value={form.watch('abcClass') ?? ''}
+            onChange={(e) => form.setValue('abcClass', (e.target.value || undefined) as 'A' | 'B' | 'C' | undefined)}
+          />
+          <TextAreaField label="الوصف" error={form.formState.errors.description?.message} {...form.register('description')} />
+          <TextAreaField label="ملاحظات" error={form.formState.errors.notes?.message} {...form.register('notes')} />
+        </>
+      }
+      confirmOpen={!!deleteId}
+      confirmTitle="حذف المنتج"
+      confirmDescription={deleteDescription}
+      confirmLabel="حذف"
+      confirmVariant="destructive"
+      onConfirm={handleDelete}
+      confirmLoading={deleteMutation.isPending}
+      onConfirmClose={() => setDeleteId(null)}
+      searchValue={search}
+      onSearchChange={handleSearch}
+      searchPlaceholder="بحث في المنتجات..."
+      table={table}
+      isLoading={isLoading}
+      error={error instanceof Error ? error : null}
+      onRefresh={refetch}
+      pageIndex={page}
+      pageCount={pageCount}
+      pageSize={pageSize}
+      onPageChange={(pageIndex) => table.setPageIndex(pageIndex)}
+      onPageSizeChange={(size) => table.setPageSize(size)}
+      extra={
+        <DetailsDrawer
+          open={!!detailsId}
+          onOpenChange={() => setDetailsId(null)}
+          title={detailsProduct?.name ?? 'تفاصيل المنتج'}
+          fields={detailsFields}
         />
-        <TextAreaField label="الوصف" error={form.formState.errors.description?.message} {...form.register('description')} />
-        <TextAreaField label="ملاحظات" error={form.formState.errors.notes?.message} {...form.register('notes')} />
-      </FormDialog>
-
-      <ConfirmDialog
-        open={!!deleteId}
-        onOpenChange={() => setDeleteId(null)}
-        title="حذف المنتج"
-        description={deleteDescription}
-        variant="destructive"
-        confirmLabel="حذف"
-        onConfirm={handleDelete}
-        isLoading={deleteMutation.isPending}
-      />
-
-      <DetailsDrawer
-        open={!!detailsId}
-        onOpenChange={() => setDetailsId(null)}
-        title={detailsProduct?.name ?? 'تفاصيل المنتج'}
-        fields={detailsFields}
-      />
-    </EntityPageLayout>
+      }
+    />
   );
 }

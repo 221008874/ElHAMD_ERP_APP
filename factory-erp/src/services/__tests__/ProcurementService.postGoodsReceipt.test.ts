@@ -210,6 +210,7 @@ vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
 const { AuthorizationService } = await import('../AuthorizationService');
 const { ProcurementService } = await import('../ProcurementService');
+const { qualityService } = await import('../QualityService');
 
 function getAuditLogs(): Record<string, unknown>[] {
   const col = mockStore.data[COLLECTIONS.AUDIT_LOGS];
@@ -226,6 +227,14 @@ function seedAccount(id: string, code: string, name: string) {
     id, code, name, accountType: 'asset', level: 3,
     isGroup: false, allowPosting: true, isActive: true,
     deletedAt: null, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
+}
+function seedProduct(id: string, code: string, name: string) {
+  if (!mockStore.data[COLLECTIONS.PRODUCTS]) mockStore.data[COLLECTIONS.PRODUCTS] = {};
+  mockStore.data[COLLECTIONS.PRODUCTS][id] = {
+    id, code, name, unit: 'pcs', baseUnit: 'pcs', categoryId: 'cat-1',
+    unitPrice: 5, costPrice: 5, isActive: true,
+    createdAt: mockTimestamp, updatedAt: mockTimestamp,
   };
 }
 function seedAccountingConfig() {
@@ -259,6 +268,7 @@ describe('ProcurementService.postGoodsReceipt', () => {
     vi.clearAllMocks();
     // Accounting configuration for the inline (Option A) journal posting.
     seedAccountingConfig();
+    seedProduct('prod-1', 'PC-1', 'Test Widget');
     // Initialize supplier data
     mockStore.data[COLLECTIONS.SUPPLIERS] = {
       'supplier-1': {
@@ -372,6 +382,37 @@ describe('ProcurementService.postGoodsReceipt', () => {
     expect(movement.referenceId).toBe(gr.id);
   });
 
+  it('aggregates duplicate product lines before receiving inventory', async () => {
+    mockStore.data[COLLECTIONS.STOCK_LEVELS] = {};
+
+    const po = await service.createPurchaseOrder({
+      supplierId: 'supplier-1',
+      items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test Widget', quantity: 5, unit: 'pcs', unitPrice: 10, totalPrice: 50 }],
+      subtotal: 50, tax: 0, total: 50,
+    });
+
+    const poApproverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+    vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(poApproverCtx);
+    vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(poApproverCtx);
+    await service.approvePurchaseOrder(po.id);
+    await service.sendPurchaseOrder(po.id);
+
+    const gr = await service.createGoodsReceipt({
+      purchaseOrderId: po.id,
+      warehouseId: 'wh-1',
+      receivedBy: 'user-1',
+      items: [
+        { productId: 'prod-1', productCode: 'PC-1', productName: 'Test Widget', quantity: 2, unit: 'pcs', unitPrice: 10, totalPrice: 20 },
+        { productId: 'prod-1', productCode: 'PC-1', productName: 'Test Widget', quantity: 3, unit: 'pcs', unitPrice: 10, totalPrice: 30 },
+      ],
+    });
+
+    await service.postGoodsReceipt(gr.id);
+
+    const levels = Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS] ?? {});
+    expect(levels).toHaveLength(1);
+    expect(levels[0]!.quantity).toBe(5);
+  });
   it('should post the purchase_receipt journal entry inline (atomic with the business transaction)', async () => {
     mockStore.data[COLLECTIONS.STOCK_LEVELS] = {};
 
@@ -418,6 +459,52 @@ describe('ProcurementService.postGoodsReceipt', () => {
     const balances = Object.values(mockStore.data[COLLECTIONS.ACCOUNT_BALANCES] || {});
     expect(balances.some((b) => (b as any).accountId === 'acc-inv' && (b as any).periodDebit === 50)).toBe(true);
     expect(balances.some((b) => (b as any).accountId === 'acc-ap' && (b as any).periodCredit === 50)).toBe(true);
+  });
+
+  // A posted journal entry is denied by the deployed `journal_entries` create
+  // rule unless it carries the posting actor and instant:
+  //   validPostedJournalEntryFields() -> keys().hasAll(['periodId','postedBy','postedAt'])
+  //                                      && postedBy == request.auth.uid
+  //                                      && postedAt is timestamp
+  // The atomic inline write bypasses JournalService.postEntry, so it must carry
+  // them itself or the whole commit is rejected with a bare 403 and nothing is
+  // posted (observed live: GR stuck at draft, "Missing or insufficient
+  // permissions", while the fiscal period was open).
+  it('stamps postedBy/postedAt on the inline purchase_receipt entry so the journal create rule admits it', async () => {
+    mockStore.data[COLLECTIONS.STOCK_LEVELS] = {};
+
+    const po = await service.createPurchaseOrder({
+      supplierId: 'supplier-1',
+      items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test Widget', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
+      subtotal: 50, tax: 0, total: 50,
+    });
+    const poApproverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+    vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(poApproverCtx);
+    vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(poApproverCtx);
+    await service.approvePurchaseOrder(po.id);
+    await service.sendPurchaseOrder(po.id);
+
+    const gr = await service.createGoodsReceipt({
+      purchaseOrderId: po.id,
+      warehouseId: 'wh-1',
+      receivedBy: 'user-1',
+      items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Test Widget', quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50 }],
+    });
+
+    await service.postGoodsReceipt(gr.id);
+
+    const jes = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] || {});
+    const grJe = jes.find((j) => (j as any).sourceDocumentType === 'purchase_receipt') as any;
+    expect(grJe).toBeDefined();
+    expect(grJe.status).toBe('posted');
+    expect(grJe.periodId).toBe('fp-1');
+    expect(grJe.postedBy).toBe(mockAuthCtx.userId);
+    expect(grJe.postedAt).toBeDefined();
+    // Resolved defensively: the real SDK yields a Timestamp, test doubles a Date.
+    const postedAtMillis = grJe.postedAt instanceof Date
+      ? grJe.postedAt.getTime()
+      : (grJe.postedAt?.toDate?.() as Date).getTime();
+    expect(Number.isFinite(postedAtMillis)).toBe(true);
   });
 
   it('should fail loudly (no GR/PO/inventory mutation) when the accounting journal cannot be resolved', async () => {
@@ -506,9 +593,52 @@ describe('ProcurementService.postGoodsReceipt', () => {
       expect(postedLine.lotNumber).toBe('LOT-2026-001');
       expect(postedLine.serialNumber).toBe('SN-42');
       expect(postedLine.expiryDate).toEqual(expiry);
+      const lots = Object.values(mockStore.data[COLLECTIONS.STOCK_LOTS] ?? {});
+      expect(lots).toHaveLength(1);
+      expect(lots[0]).toMatchObject({ lotNumber: 'LOT-2026-001', quantity: 10, availableQuantity: 10 });
+      expect(Object.values(mockStore.data[COLLECTIONS.SERIAL_NUMBERS] ?? {})).toHaveLength(1);
+      expect(Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS] ?? {})[0]).toMatchObject({ quantity: 10, availableQuantity: 10 });
     });
 
-    it('trims lot/serial, coerces a form-boundary expiry string, and drops empties', async () => {
+     it('holds controlled incoming stock until the linked inspection passes', async () => {
+       const po = await setupSentPo();
+       mockStore.data[COLLECTIONS.INSPECTION_PLANS] = {
+         'plan-1': {
+           id: 'plan-1', planNumber: 'IP-000001', name: 'Incoming', productId: 'prod-1',
+           inspectionType: 'incoming', checks: [{ parameter: 'Visual', expectedValue: 'Good', required: true }],
+           samplingMethod: 'full', samplingValue: 100, isActive: true, createdBy: 'user-1',
+         },
+       };
+       const gr = await service.createGoodsReceipt({
+         purchaseOrderId: po.id,
+         warehouseId: 'wh-1',
+         receivedBy: 'user-1',
+         items: [{
+           productId: 'prod-1', productCode: 'PC-1', productName: 'Test Widget',
+           quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50,
+           lotNumber: 'LOT-QA', serialNumber: 'SN-QA',
+         }],
+       });
+
+       await service.postGoodsReceipt(gr.id);
+       expect(mockStore.data[COLLECTIONS.STOCK_LEVELS]!['prod-1_wh-1']).toMatchObject({ quantity: 10, quarantinedQuantity: 10, availableQuantity: 0 });
+       const lot = Object.values(mockStore.data[COLLECTIONS.STOCK_LOTS] ?? {}).find((candidate) => (candidate as Record<string, unknown>).lotNumber === 'LOT-QA') as Record<string, unknown>;
+       expect(lot).toMatchObject({ status: 'quarantine', qualityStatus: 'pending', availableQuantity: 0 });
+       const serial = Object.values(mockStore.data[COLLECTIONS.SERIAL_NUMBERS] ?? {})[0] as Record<string, unknown>;
+       expect(serial).toMatchObject({ status: 'in_stock', qualityStatus: 'pending' });
+       const inspection = Object.values(mockStore.data[COLLECTIONS.QUALITY_INSPECTIONS] ?? {})[0] as Record<string, unknown>;
+       expect(inspection).toMatchObject({ referenceType: 'purchase_receipt', referenceId: gr.id, qualityHoldQuantity: 10 });
+
+       await qualityService.startInspection(inspection!.id as string);
+       await qualityService.completeInspection(inspection!.id as string, 'pass', [], 10, 0, 0);
+       expect(mockStore.data[COLLECTIONS.STOCK_LEVELS]!['prod-1_wh-1']).toMatchObject({ quantity: 10, quarantinedQuantity: 0, availableQuantity: 10 });
+       const releasedLot = Object.values(mockStore.data[COLLECTIONS.STOCK_LOTS] ?? {}).find((candidate) => (candidate as Record<string, unknown>).lotNumber === 'LOT-QA') as Record<string, unknown>;
+       expect(releasedLot).toMatchObject({ status: 'active', qualityStatus: 'passed', availableQuantity: 10 });
+       const releasedSerial = Object.values(mockStore.data[COLLECTIONS.SERIAL_NUMBERS] ?? {})[0] as Record<string, unknown>;
+       expect(releasedSerial).toMatchObject({ qualityStatus: 'passed' });
+     });
+
+     it('trims lot/serial, coerces a form-boundary expiry string, and drops empties', async () => {
       const po = await setupSentPo();
 
       const gr = await service.createGoodsReceipt({

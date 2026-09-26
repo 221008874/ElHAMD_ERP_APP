@@ -20,7 +20,9 @@ import {
 import { db } from '../lib/firebase';
 import { AuditService } from './AuditService';
 import { AuthorizationService } from './AuthorizationService';
+import { runBusinessTransaction } from './TransactionContext';
 import { assertHardDeleteForbidden } from '../types/firebase/business_document';
+import { redactAuditMetadata } from './auditRedaction';
 
 export interface QueryOptions {
   constraints?: QueryConstraint[];
@@ -99,29 +101,50 @@ export class BaseService<T extends { id: string }> {
     };
   }
 
+  /**
+   * Plain (non-audited) create.
+   *
+   * The actor is resolved from the live session and is REQUIRED: an earlier
+   * version swallowed a failed lookup and wrote `createdBy: null`, which
+   * produced business documents whose author can never be established — an
+   * unfalsifiable record that later reads as "nobody did this". A write whose
+   * actor cannot be resolved now fails loudly instead of committing.
+   */
   async create(data: Partial<T> & Record<string, unknown>): Promise<T> {
-    const authCtx = await AuthorizationService.resolveAuthContext().catch(() => null);
+    const authCtx = await this.resolveActorForWrite('create');
     const docRef = await addDoc(this.getCollectionRef(), {
       ...data,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-      createdBy: authCtx?.userId ?? null,
+      createdBy: authCtx.userId,
     });
     const newDoc = await getDoc(docRef);
     return { id: docRef.id, ...newDoc.data() } as T;
   }
 
   async createWithId(id: string, data: Partial<T> & Record<string, unknown>): Promise<T> {
-    const authCtx = await AuthorizationService.resolveAuthContext().catch(() => null);
+    const authCtx = await this.resolveActorForWrite('createWithId');
     const docRef = this.getDocRef(id);
     await setDoc(docRef, {
       ...data,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-      createdBy: authCtx?.userId ?? null,
+      createdBy: authCtx.userId,
     });
     const newDoc = await getDoc(docRef);
     return { id, ...newDoc.data() } as T;
+  }
+
+  private async resolveActorForWrite(operation: 'create' | 'createWithId'): Promise<{ userId: string }> {
+    try {
+      return await AuthorizationService.resolveAuthContext();
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `${operation} refused: the acting user could not be resolved, so the record would have no verifiable author (${reason})`,
+        { cause: error },
+      );
+    }
   }
 
   async update(id: string, data: Partial<T> & Record<string, unknown>): Promise<void> {
@@ -186,7 +209,7 @@ export class BaseService<T extends { id: string }> {
       resourceId,
       userId,
       userEmail,
-      details: details ?? {},
+      details: redactAuditMetadata(details ?? {}, this.collectionName),
     });
   }
 
@@ -195,9 +218,29 @@ export class BaseService<T extends { id: string }> {
     userId: string,
     userEmail: string,
   ): Promise<T> {
-    const result = await this.create(data);
-    await this.audit('create', result.id, userId, userEmail, { data });
-    return result;
+    const ref = doc(this.getCollectionRef());
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        ctx.set(ref, {
+          ...data,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          createdBy: ctx.userId,
+        });
+        return ref.id;
+      },
+      audit: {
+        action: 'create',
+        resource: this.collectionName,
+        resourceId: (result) => result,
+        metadata: { data: redactAuditMetadata(data, this.collectionName) },
+        userId,
+        userEmail,
+      },
+    });
+
+    const result = await this.getById(ref.id);
+    return result ?? ({ id: ref.id, ...data } as T);
   }
 
   protected async updateWithAudit(
@@ -206,14 +249,29 @@ export class BaseService<T extends { id: string }> {
     userId: string,
     userEmail: string,
   ): Promise<void> {
-    const old = await this.getById(id);
-    // S1b — stamp the editor so the audit trail answers "who" directly.
-    // Low-level `update()` (notifications mark-read, put-away progress) is
-    // intentionally untouched: those paths are bound by `hasOnly` rules
-    // allowlists that would reject an extra key.
-    const payload = { ...data, updatedBy: userId };
-    await this.update(id, payload);
-    await this.audit('update', id, userId, userEmail, { before: old, after: payload });
+    const ref = this.getDocRef(id);
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const snapshot = await ctx.get(ref);
+        const before = snapshot.exists()
+          ? ({ id: snapshot.id, ...snapshot.data() } as T)
+          : null;
+        const after = { ...data, updatedBy: userId };
+        ctx.update(ref, { ...after, updatedAt: serverTimestamp() });
+        return { before, after };
+      },
+      audit: {
+        action: 'update',
+        resource: this.collectionName,
+        resourceId: id,
+        metadata: ({ before, after }) => ({
+          before: redactAuditMetadata(before, this.collectionName),
+          after: redactAuditMetadata(after, this.collectionName),
+        }),
+        userId,
+        userEmail,
+      },
+    });
   }
 
   protected async deleteWithAudit(
@@ -223,6 +281,6 @@ export class BaseService<T extends { id: string }> {
   ): Promise<void> {
     const old = await this.getById(id);
     await this.delete(id);
-    await this.audit('delete', id, userId, userEmail, { deleted: old });
+    await this.audit('delete', id, userId, userEmail, { deleted: redactAuditMetadata(old, this.collectionName) });
   }
 }

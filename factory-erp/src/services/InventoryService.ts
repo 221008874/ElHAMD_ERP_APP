@@ -21,6 +21,32 @@ import type { GoodsReceipt } from '../types/firebase/goods_receipts';
 import type { InventoryMovementType, TransferStatus } from '../types/firebase/common';
 import { lotService, LotService } from './LotService';
 import { serialNumberService } from './SerialNumberService';
+import { canonicalValue } from '../lib/canonicalValue';
+
+const domainOwnedManualMovementTypes = new Set<InventoryMovementType>(['adjustment', 'transfer_in', 'transfer_out']);
+
+function validateTransferData(data: StockTransferCreate): void {
+  if (typeof data.sourceWarehouseId !== 'string' || !data.sourceWarehouseId.trim()) {
+    throw new Error('Source warehouse is required');
+  }
+  if (typeof data.destinationWarehouseId !== 'string' || !data.destinationWarehouseId.trim()) {
+    throw new Error('Destination warehouse is required');
+  }
+  if (data.sourceWarehouseId.trim() === data.destinationWarehouseId.trim()) {
+    throw new Error('Source and destination warehouses must be different');
+  }
+  if (!Array.isArray(data.items) || data.items.length === 0) {
+    throw new Error('Transfer must contain at least one item');
+  }
+  for (const item of data.items) {
+    if (typeof item?.productId !== 'string' || !item.productId.trim()) {
+      throw new Error('Transfer item product is required');
+    }
+    if (!Number.isFinite(item.quantity) || item.quantity <= 0) {
+      throw new Error('Transfer item quantity must be a positive finite number');
+    }
+  }
+}
 
 export interface InventorySummary {
   totalProducts: number;
@@ -55,6 +81,41 @@ export interface CycleCountDue {
   daysSinceCount: number | null;
   dueInDays: number;
   overdue: boolean;
+}
+
+type LotState = Pick<StockLot, 'quantity' | 'reservedQuantity' | 'quarantinedQuantity' | 'availableQuantity' | 'lotNumber' | 'status' | 'qualityStatus' | 'expiryDate'>;
+
+function nextLotState(
+  lot: LotState,
+  movementType: InventoryMovementType,
+  quantity: number,
+  opts: { overrideReason?: string },
+): { quantity: number; availableQuantity: number; overridden: boolean } {
+  const currentQuantity = InventoryTransactionService.num(lot.quantity);
+  const reservedQuantity = InventoryTransactionService.num(lot.reservedQuantity);
+  const quarantinedQuantity = InventoryTransactionService.num(lot.quarantinedQuantity);
+  const currentAvailable = typeof lot.availableQuantity === 'number'
+    ? lot.availableQuantity
+    : currentQuantity - reservedQuantity - quarantinedQuantity;
+  let overridden = false;
+  let nextQuantity: number;
+  if (movementType === 'in' || movementType === 'transfer_in') {
+    nextQuantity = currentQuantity + quantity;
+  } else if (movementType === 'out' || movementType === 'transfer_out') {
+    overridden = LotService.assertLotPickable(lot, opts).overridden;
+    if (currentAvailable < quantity) {
+      throw new Error(`Insufficient available quantity in lot ${lot.lotNumber}. Available: ${currentAvailable}, Requested: ${quantity}`);
+    }
+    nextQuantity = currentQuantity - quantity;
+  } else {
+    nextQuantity = currentQuantity + quantity;
+  }
+  if (nextQuantity < 0) throw new Error(`Insufficient quantity in lot ${lot.lotNumber}`);
+  return {
+    quantity: nextQuantity,
+    availableQuantity: nextQuantity - reservedQuantity - quarantinedQuantity,
+    overridden,
+  };
 }
 
 export class InventoryService {
@@ -128,12 +189,31 @@ export class InventoryService {
   }
 
   async getStockSummary(): Promise<InventorySummary> {
-    const allLevels = await this.stockLevels.getAll();
-    const uniqueProducts = new Set(allLevels.map((l) => l.productId));
-    const totalItems = allLevels.reduce((sum, l) => sum + l.quantity, 0);
-    const lowStockCount = allLevels.filter((l) => l.quantity <= l.minimumStockLevel).length;
-    const negativeStockCount = allLevels.filter((l) => l.quantity < 0).length;
-    const dueCounts = await this.getDueCycleCounts().catch(() => []);
+    // Firestore has no distinct-count and no cross-field comparison, so
+    // `totalProducts` (distinct productId) and `lowStockCount`
+    // (quantity <= minimumStockLevel) are not expressible as aggregations and
+    // still need the levels themselves. Everything else is a count/aggregate
+    // query, the levels are read exactly ONCE (they used to be downloaded
+    // twice: once here, once inside getDueCycleCounts), and the ABC class map
+    // is a single bounded product fetch instead of one getById per product.
+    const [levels, negativeStockCount, settings] = await Promise.all([
+      this.stockLevels.getAll(),
+      this.stockLevels.count([where('quantity', '<', 0)]).catch(() => 0),
+      settingsService.getGeneralSettings().catch(() => null),
+    ]);
+
+    const uniqueProducts = new Set<string>();
+    let totalItems = 0;
+    let lowStockCount = 0;
+    for (const level of levels) {
+      uniqueProducts.add(level.productId);
+      totalItems += level.quantity;
+      if (level.quantity <= level.minimumStockLevel) lowStockCount += 1;
+    }
+
+    const dueCounts = await InventoryService.loadAbcClassByProduct([...uniqueProducts])
+      .then((classByProduct) => this.computeDueCycleCounts(levels, settings, new Date(), classByProduct))
+      .catch(() => [] as CycleCountDue[]);
     return {
       totalProducts: uniqueProducts.size,
       totalItems,
@@ -213,6 +293,10 @@ export class InventoryService {
 
   async createMovement(data: StockMovementCreate): Promise<StockMovement> {
     await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+    InventoryTransactionService.validateMovementData(data);
+    if (domainOwnedManualMovementTypes.has(data.movementType)) {
+      throw new Error(`Movement type ${data.movementType} must be created through its inventory workflow`);
+    }
 
     const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(data.productId, data.warehouseId);
 
@@ -295,6 +379,7 @@ export class InventoryService {
 
   async createTransfer(data: StockTransferCreate): Promise<StockTransfer> {
     await AuthorizationService.requirePermission(Permissions.INVENTORY_TRANSFER);
+    validateTransferData(data);
 
     // Issued OUTSIDE the batch — same pattern as GR `grNumber` / PO `poNumber`:
     // the counter runs in its own transaction (gaps on retry are acceptable,
@@ -364,8 +449,13 @@ export class InventoryService {
 
     await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
 
+    const aggregatedItems = InventoryTransactionService.aggregateByProduct(
+      transfer.items,
+      (item) => item.quantity,
+      (item, quantity) => ({ ...item, quantity }),
+    );
     const preFetched = await Promise.all(
-      transfer.items.map(async (item) => {
+      aggregatedItems.map(async (item) => {
         const src = await InventoryTransactionService.resolveStockLevelId(item.productId, transfer.sourceWarehouseId);
         const dst = await InventoryTransactionService.resolveStockLevelId(item.productId, transfer.destinationWarehouseId);
         return { ...item, srcLevelId: src.id, dstLevelId: dst.id };
@@ -374,6 +464,20 @@ export class InventoryService {
 
     await runBusinessTransaction({
       operation: async (ctx) => {
+        const transferRef = ctx.docRef(COLLECTIONS.STOCK_TRANSFERS, id);
+        const transferSnap = await ctx.get(transferRef);
+        const currentTransfer = transferSnap.data() as StockTransfer | undefined;
+        if (!currentTransfer) throw new Error('Transfer not found');
+        if (currentTransfer.status !== 'approved') throw new Error('Only approved transfers can be completed');
+        validateTransferData(currentTransfer);
+        if (
+          currentTransfer.sourceWarehouseId !== transfer.sourceWarehouseId
+          || currentTransfer.destinationWarehouseId !== transfer.destinationWarehouseId
+          || canonicalValue(currentTransfer.items) !== canonicalValue(transfer.items)
+        ) {
+          throw new Error('Transfer changed after validation; refresh and retry');
+        }
+
         // READ phase — every transactional read happens before the first
         // write (the real client SDK rejects read-after-write inside a
         // transaction). ensureAndUpdateStock reads the dst level internally,
@@ -454,7 +558,9 @@ export class InventoryService {
               ctx.update(dstRef, { quantity: newQuantity, availableQuantity: newQuantity - dstReserved - dstHeld });
             }
           }
+        }
 
+        for (const item of transfer.items) {
           InventoryTransactionService.createMovement(ctx, {
             productId: item.productId,
             warehouseId: transfer.sourceWarehouseId,
@@ -476,7 +582,7 @@ export class InventoryService {
           });
         }
 
-        ctx.update(ctx.docRef(COLLECTIONS.STOCK_TRANSFERS, id), {
+        ctx.update(transferRef, {
           status: 'completed',
           completedBy: ctx.userId,
           completedAt: serverTimestamp(),
@@ -571,6 +677,9 @@ export class InventoryService {
     productCode?: string,
   ): Promise<void> {
     await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+    if (!Number.isFinite(newQuantity) || newQuantity < 0) {
+      throw new Error('Adjusted quantity must be a non-negative finite number');
+    }
 
     const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(productId, warehouseId);
 
@@ -1273,26 +1382,41 @@ export class InventoryService {
   }
 
   /**
-   * Due/overdue blind counts per product/warehouse. Never-counted levels are
-   * due immediately (but only overdue past 2× frequency). Frequencies come
-   * from GeneralSettings.cycleCountDays with A:30/B:90/C:180 defaults.
+   * One bounded product fetch for the ABC class map. The previous shape issued
+   * one products.getById per distinct product id, which turned a dashboard load
+   * into an N+1 read storm. A capped alphabetical page is enough: products past
+   * the cap fall back to the conservative default class 'C', exactly as a
+   * missing product document did before.
    */
-  async getDueCycleCounts(
-    warehouseId?: string,
-    asOf: Date = new Date(),
-  ): Promise<CycleCountDue[]> {
-    const [levels, settings] = await Promise.all([
-      warehouseId ? this.getStockLevelsByWarehouse(warehouseId) : this.stockLevels.getAll(),
-      settingsService.getGeneralSettings(),
-    ]);
+  private static async loadAbcClassByProduct(productIds: string[]): Promise<Map<string, 'A' | 'B' | 'C'>> {
+    const map = new Map<string, 'A' | 'B' | 'C'>();
+    if (productIds.length === 0) return map;
     const products = new BaseService<Product>(COLLECTIONS.PRODUCTS);
-    const classByProduct = new Map<string, 'A' | 'B' | 'C'>();
-    await Promise.all([...new Set(levels.map((l) => l.productId))].map(async (pid) => {
-      const product = await products.getById(pid).catch(() => null);
-      const cls = product?.abcClass;
-      classByProduct.set(pid, cls === 'A' || cls === 'B' || cls === 'C' ? cls : 'C');
-    }));
+    const page = await products
+      .query({
+        orderByField: 'name',
+        orderDirection: 'asc',
+        limitCount: InventoryService.ABC_CLASS_FETCH_LIMIT,
+      })
+      .catch(() => [] as Product[]);
+    for (const product of page) {
+      const cls = product.abcClass;
+      map.set(product.id, cls === 'A' || cls === 'B' || cls === 'C' ? cls : 'C');
+    }
+    for (const pid of productIds) {
+      if (!map.has(pid)) map.set(pid, 'C');
+    }
+    return map;
+  }
 
+  static readonly ABC_CLASS_FETCH_LIMIT = 500;
+
+  private computeDueCycleCounts(
+    levels: StockLevel[],
+    settings: { cycleCountDays?: { A?: number; B?: number; C?: number } } | null,
+    asOf: Date,
+    classByProduct: Map<string, 'A' | 'B' | 'C'>,
+  ): CycleCountDue[] {
     const asOfTime = asOf.getTime();
     const due: CycleCountDue[] = [];
     for (const level of levels) {
@@ -1319,6 +1443,25 @@ export class InventoryService {
     }
     due.sort((a, b) => Number(b.overdue) - Number(a.overdue) || a.dueInDays - b.dueInDays);
     return due;
+  }
+
+  /**
+   * Due/overdue blind counts per product/warehouse. Never-counted levels are
+   * due immediately (but only overdue past 2× frequency). Frequencies come
+   * from GeneralSettings.cycleCountDays with A:30/B:90/C:180 defaults.
+   */
+  async getDueCycleCounts(
+    warehouseId?: string,
+    asOf: Date = new Date(),
+  ): Promise<CycleCountDue[]> {
+    const [levels, settings] = await Promise.all([
+      warehouseId ? this.getStockLevelsByWarehouse(warehouseId) : this.stockLevels.getAll(),
+      settingsService.getGeneralSettings(),
+    ]);
+    const classByProduct = await InventoryService.loadAbcClassByProduct(
+      [...new Set(levels.map((l) => l.productId))],
+    );
+    return this.computeDueCycleCounts(levels, settings, asOf, classByProduct);
   }
 
   /**
@@ -1371,67 +1514,90 @@ export class InventoryService {
     opts: { overrideReason?: string } = {},
   ): Promise<StockLot> {
     await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+    if (movementType === 'adjustment' ? quantity === 0 : !(quantity > 0)) {
+      throw new Error('Lot movement quantity must be positive');
+    }
+    const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(productId, warehouseId);
+    const allowNegativeStock = await InventoryTransactionService.resolveNegativeStockAllowed(warehouseId);
 
     await runBusinessTransaction({
       operation: async (ctx) => {
-        const ref = ctx.docRef(COLLECTIONS.STOCK_LOTS, lotId);
-        const snap = await ctx.get(ref);
-        const data = snap.data();
-        if (!data) throw new Error('Lot not found');
-
-        const lotNumber = data.lotNumber as string;
-        const reservedQuantity = (data.reservedQuantity as number) ?? 0;
-        let newQuantity = data.quantity as number;
-        let availableQuantity = data.availableQuantity as number;
-        let overridden = false;
-
-        if (movementType === 'in' || movementType === 'transfer_in') {
-          newQuantity += quantity;
-          availableQuantity += quantity;
-        } else if (movementType === 'out' || movementType === 'transfer_out') {
-          if (quantity > 0) {
-            overridden = LotService.assertLotPickable(
-              {
-                lotNumber,
-                status: data.status as StockLot['status'],
-                qualityStatus: data.qualityStatus as StockLot['qualityStatus'],
-                expiryDate: data.expiryDate as StockLot['expiryDate'],
-              },
-              opts,
-            ).overridden;
-          }
-          if (availableQuantity < quantity) {
-            throw new Error(`Insufficient available quantity in lot ${lotNumber}. Available: ${availableQuantity}, Requested: ${quantity}`);
-          }
-          newQuantity -= quantity;
-          availableQuantity -= quantity;
-        } else if (movementType === 'adjustment') {
-          newQuantity += quantity;
-          availableQuantity = newQuantity - reservedQuantity;
+        const lotRef = ctx.docRef(COLLECTIONS.STOCK_LOTS, lotId);
+        const stockRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId);
+        const [lotSnap, stockSnap] = await Promise.all([ctx.get(lotRef), ctx.get(stockRef)]);
+        const lot = lotSnap.data() as StockLot | undefined;
+        const stock = stockSnap.data() as StockLevel | undefined;
+        if (!lot) throw new Error('Lot not found');
+        if (lot.productId !== productId || lot.warehouseId !== warehouseId) {
+          throw new Error(`Lot ${lot.lotNumber} does not match product ${productId} in warehouse ${warehouseId}`);
         }
 
-        ctx.update(ref, { quantity: newQuantity, availableQuantity });
+        const lotNext = nextLotState(lot, movementType, movementType === 'adjustment' ? quantity : Math.abs(quantity), opts);
+        const stockDelta = movementType === 'in' || movementType === 'transfer_in'
+          ? Math.abs(quantity)
+          : movementType === 'out' || movementType === 'transfer_out'
+            ? -Math.abs(quantity)
+            : quantity;
+        if (stockDelta < 0 && !stock) {
+          throw new Error(`Stock level not found for product ${productId} in warehouse ${warehouseId}`);
+        }
+        const stockQuantity = InventoryTransactionService.num(stock?.quantity);
+        const stockReserved = InventoryTransactionService.num(stock?.reservedQuantity);
+        const stockHeld = InventoryTransactionService.num(stock?.quarantinedQuantity) + InventoryTransactionService.num(stock?.blockedQuantity);
+        const stockAvailable = stock
+          ? typeof stock.availableQuantity === 'number'
+            ? stock.availableQuantity
+            : stockQuantity - stockReserved - stockHeld
+          : 0;
+        if (stockDelta < 0 && !allowNegativeStock && stockAvailable < -stockDelta) {
+          throw new Error(`Insufficient unreserved stock for product ${productId}: have ${stockAvailable} available, need ${-stockDelta}`);
+        }
+        const stockNextQuantity = stockQuantity + stockDelta;
+        if (!allowNegativeStock && stockNextQuantity < 0) {
+          throw new Error(`Stock quantity cannot be negative for product ${productId}`);
+        }
+
+        ctx.update(lotRef, { quantity: lotNext.quantity, availableQuantity: lotNext.availableQuantity });
+        if (stock) {
+          ctx.update(stockRef, {
+            quantity: stockNextQuantity,
+            availableQuantity: stockNextQuantity - stockReserved - stockHeld,
+          });
+        } else {
+          ctx.set(stockRef, {
+            productId,
+            warehouseId,
+            productName: lot.productName ?? '',
+            productCode: lot.productCode ?? '',
+            quantity: stockNextQuantity,
+            reservedQuantity: 0,
+            availableQuantity: stockNextQuantity,
+            quarantinedQuantity: 0,
+            blockedQuantity: 0,
+            minimumStockLevel: 0,
+          });
+        }
 
         InventoryTransactionService.createMovement(ctx, {
           productId,
           warehouseId,
           movementType,
-          quantity,
+          quantity: Math.abs(quantity),
           referenceType: referenceType || 'lot_adjustment',
           referenceId: referenceId || lotId,
-          notes: notes || `Lot ${lotNumber} ${movementType}`,
+          notes: notes || `Lot ${lot.lotNumber} ${movementType}`,
         });
 
-        if (overridden) {
+        if (lotNext.overridden) {
           ctx.addAuditEntry('LOT_ISSUE_OVERRIDE', COLLECTIONS.STOCK_LOTS, lotId, {
-            lotNumber,
+            lotNumber: lot.lotNumber,
             movementType,
             quantity,
-            overrideReason: opts.overrideReason!.trim(),
+            overrideReason: opts.overrideReason?.trim() ?? '',
           });
         }
 
-        return { lotId, lotNumber };
+        return { lotId, lotNumber: lot.lotNumber };
       },
       audit: {
         action: 'LOT_MOVEMENT',
@@ -1451,7 +1617,11 @@ export class InventoryService {
   ): Promise<{ lot: StockLot; stockLevel: StockLevel }> {
     await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
 
-    const existingLot = await lotService.getLotByNumber(data.lotNumber);
+    const existingLot = await lotService.getStockLot(
+      data.lotNumber,
+      data.productId,
+      data.warehouseId,
+    );
     const extra = data as StockLotCreate & { quantity: number; productName?: string; productCode?: string };
     const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(data.productId, data.warehouseId);
 
@@ -1611,18 +1781,63 @@ export class InventoryService {
   ): Promise<Array<{ lotId: string; lotNumber: string; take: number }>> {
     await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
     const picks = await lotService.pickFefoLots(productId, warehouseId, quantity);
-    for (const pick of picks) {
-      await this.createLotMovement(
-        pick.lotId,
-        'out',
-        pick.take,
-        productId,
-        warehouseId,
-        referenceType,
-        referenceId,
-        notes || `FEFO consumption from lot ${pick.lotNumber}`,
-      );
-    }
+    const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(productId, warehouseId);
+    const allowNegativeStock = await InventoryTransactionService.resolveNegativeStockAllowed(warehouseId);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const stockRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId);
+        const reads = await Promise.all([
+          ctx.get(stockRef),
+          ...picks.map((pick) => ctx.get(ctx.docRef(COLLECTIONS.STOCK_LOTS, pick.lotId))),
+        ]);
+        const stockSnap = reads[0];
+        const lotSnaps = reads.slice(1);
+        const stock = stockSnap?.data() as StockLevel | undefined;
+        if (!stock) throw new Error(`Stock level not found for product ${productId} in warehouse ${warehouseId}`);
+        const stockQuantity = InventoryTransactionService.num(stock.quantity);
+        const stockReserved = InventoryTransactionService.num(stock.reservedQuantity);
+        const stockHeld = InventoryTransactionService.num(stock.quarantinedQuantity) + InventoryTransactionService.num(stock.blockedQuantity);
+        const stockAvailable = typeof stock.availableQuantity === 'number'
+          ? stock.availableQuantity
+          : stockQuantity - stockReserved - stockHeld;
+        if (!allowNegativeStock && stockAvailable < quantity) {
+          throw new Error(`Insufficient unreserved stock for product ${productId}: have ${stockAvailable} available, need ${quantity}`);
+        }
+
+        const next = picks.map((pick, index) => {
+          const lot = lotSnaps[index]?.data() as StockLot | undefined;
+          if (!lot) throw new Error('Lot not found');
+          if (lot.productId !== productId || lot.warehouseId !== warehouseId) {
+            throw new Error(`Lot ${lot.lotNumber} does not match product ${productId} in warehouse ${warehouseId}`);
+          }
+          return { pick, lot, next: nextLotState(lot, 'out', pick.take, {}) };
+        });
+
+        const nextStockQuantity = stockQuantity - quantity;
+        for (const { pick, lot, next: lotNext } of next) {
+          ctx.update(ctx.docRef(COLLECTIONS.STOCK_LOTS, pick.lotId), {
+            quantity: lotNext.quantity,
+            availableQuantity: lotNext.availableQuantity,
+          });
+          InventoryTransactionService.createMovement(ctx, {
+            productId,
+            warehouseId,
+            movementType: 'out',
+            quantity: pick.take,
+            referenceType: referenceType || 'fefo_consumption',
+            referenceId: referenceId || lot.productId,
+            notes: notes || `FEFO consumption from lot ${lot.lotNumber}`,
+          });
+        }
+        ctx.update(stockRef, {
+          quantity: nextStockQuantity,
+          availableQuantity: nextStockQuantity - stockReserved - stockHeld,
+        });
+        return picks;
+      },
+    });
+
     return picks;
   }
 
@@ -1672,31 +1887,292 @@ export class InventoryService {
     },
   ): Promise<StockTransfer> {
     await AuthorizationService.requirePermission(Permissions.INVENTORY_TRANSFER);
-
-    const transfer = await this.createTransfer(data);
-
-    if (data.lotIds && data.lotIds.length > 0) {
-      for (const lotId of data.lotIds) {
-        await this.createLotMovement(
-          lotId,
-          'transfer_out',
-          0,
-          transfer.items[0]?.productId || '',
-          data.sourceWarehouseId,
-          'stock_transfers',
-          transfer.id,
-          `Transfer OUT to ${data.destinationWarehouseId}`,
-        );
-      }
+    const globalLots = data.lotIds ?? [];
+    const globalSerials = data.serialNumberIds ?? [];
+    if (globalLots.length > 0 && globalLots.length !== data.items.length) {
+      throw new Error('lotIds must map one-to-one to transfer items; otherwise set lotId on each item');
     }
+    if (globalSerials.length > 0 && globalSerials.length !== data.items.length) {
+      throw new Error('serialNumberIds must map one-to-one to transfer items; otherwise set serialNumberId on each item');
+    }
+    const items = data.items.map((item, index) => {
+      const lotId = item.lotId ?? globalLots[index];
+      const serialNumberId = item.serialNumberId ?? globalSerials[index];
+      return {
+        ...item,
+        ...(lotId ? { lotId } : {}),
+        ...(serialNumberId ? { serialNumberId } : {}),
+      };
+    });
+    const selectedLots = items.flatMap((item) => item.lotId ? [item.lotId] : []);
+    const selectedSerials = items.flatMap((item) => item.serialNumberId ? [item.serialNumberId] : []);
+    if (new Set(selectedLots).size !== selectedLots.length) {
+      throw new Error('A lot cannot be selected more than once in one transfer');
+    }
+    if (new Set(selectedSerials).size !== selectedSerials.length) {
+      throw new Error('A serial number cannot be selected more than once in one transfer');
+    }
+    if ((selectedLots.length > 0 || selectedSerials.length > 0) && data.sourceWarehouseId === data.destinationWarehouseId) {
+      throw new Error('Lot and serial transfers require different source and destination warehouses');
+    }
+    const [lots, serials] = await Promise.all([
+      Promise.all(selectedLots.map((id) => lotService.getById(id))),
+      Promise.all(selectedSerials.map((id) => serialNumberService.getById(id))),
+    ]);
+    items.forEach((item) => {
+      const lot = item.lotId ? lots.find((candidate) => candidate?.id === item.lotId) : null;
+      if (item.lotId && (!lot || lot.productId !== item.productId || lot.warehouseId !== data.sourceWarehouseId)) {
+        throw new Error(`Lot ${item.lotId} is not available for ${item.productName ?? item.productId} in the source warehouse`);
+      }
+      const serial = item.serialNumberId ? serials.find((candidate) => candidate?.id === item.serialNumberId) : null;
+      if (item.serialNumberId && (!serial || serial.productId !== item.productId || serial.warehouseId !== data.sourceWarehouseId || serial.status !== 'in_stock')) {
+        throw new Error(`Serial ${item.serialNumberId} is not available for ${item.productName ?? item.productId} in the source warehouse`);
+      }
+      if (item.serialNumberId && item.quantity !== 1) {
+        throw new Error('A serial-number transfer line must have quantity 1');
+      }
+    });
 
-    return transfer;
+    return this.createTransfer({ ...data, items });
   }
 
   async completeTransferWithLots(
     id: string,
   ): Promise<void> {
-    await this.completeTransfer(id);
+    const transfer = await this.stockTransfers.getById(id);
+    if (!transfer) throw new Error('Transfer not found');
+    if (transfer.status !== 'approved') throw new Error('Only approved transfers can be completed');
+    const tracedItems = transfer.items.filter((item) => item.lotId || item.serialNumberId);
+    if (tracedItems.length === 0) {
+      await this.completeTransfer(id);
+      return;
+    }
+    if (transfer.sourceWarehouseId === transfer.destinationWarehouseId) {
+      throw new Error('Lot and serial transfers require different source and destination warehouses');
+    }
+
+    await AuthorizationService.requirePermission(Permissions.INVENTORY_WRITE);
+    const preFetched = await Promise.all(
+      transfer.items.map(async (item) => {
+        const [src, dst] = await Promise.all([
+          InventoryTransactionService.resolveStockLevelId(item.productId, transfer.sourceWarehouseId),
+          InventoryTransactionService.resolveStockLevelId(item.productId, transfer.destinationWarehouseId),
+        ]);
+        return { item, srcLevelId: src.id, dstLevelId: dst.id };
+      }),
+    );
+    const tracePrefetched = await Promise.all(
+      tracedItems.map(async (item) => {
+        const sourceLot = item.lotId ? await lotService.getById(item.lotId) : null;
+        const destinationLots = item.lotId && sourceLot
+          ? await lotService.getLotsByProduct(item.productId, transfer.destinationWarehouseId)
+          : [];
+        const destinationLot = sourceLot
+          ? destinationLots.find((candidate) => candidate.lotNumber === sourceLot.lotNumber) ?? null
+          : null;
+        const serial = item.serialNumberId ? await serialNumberService.getById(item.serialNumberId) : null;
+        return {
+          item,
+          sourceLot,
+          destinationLot,
+          destinationLotId: destinationLot?.id ?? `${item.lotId ?? item.serialNumberId}_${transfer.destinationWarehouseId}`,
+          serial,
+        };
+      }),
+    );
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const transferRef = ctx.docRef(COLLECTIONS.STOCK_TRANSFERS, id);
+        const transferSnap = await ctx.get(transferRef);
+        const stockSnapshots = await Promise.all(
+          preFetched.map(async ({ item, srcLevelId, dstLevelId }) => ({
+            item,
+            srcRef: ctx.docRef(COLLECTIONS.STOCK_LEVELS, srcLevelId),
+            dstRef: ctx.docRef(COLLECTIONS.STOCK_LEVELS, dstLevelId),
+            srcSnap: await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LEVELS, srcLevelId)),
+            dstSnap: await ctx.get(ctx.docRef(COLLECTIONS.STOCK_LEVELS, dstLevelId)),
+          })),
+        );
+        const sourceLotSnapshots = await Promise.all(
+          tracePrefetched.map((allocation) => ctx.get(
+            ctx.docRef(COLLECTIONS.STOCK_LOTS, allocation.item.lotId ?? 'unused'),
+          )),
+        );
+        const destinationLotSnapshots = await Promise.all(
+          tracePrefetched.map((allocation) => ctx.get(
+            ctx.docRef(COLLECTIONS.STOCK_LOTS, allocation.destinationLotId),
+          )),
+        );
+        const serialSnapshots = await Promise.all(
+          tracePrefetched.map((allocation) => ctx.get(
+            ctx.docRef(COLLECTIONS.SERIAL_NUMBERS, allocation.item.serialNumberId ?? 'unused'),
+          )),
+        );
+        if (transferSnap.data()?.status !== 'approved') {
+          throw new Error('Only approved transfers can be completed');
+        }
+
+        for (const { item, srcSnap } of stockSnapshots) {
+          const source = srcSnap.data() as StockLevel | undefined;
+          if (!source) throw new Error(`Source stock level not found for product ${item.productId}`);
+          const sourceQuantity = InventoryTransactionService.num(source.quantity);
+          const sourceReserved = InventoryTransactionService.num(source.reservedQuantity);
+          const sourceHeld = InventoryTransactionService.num(source.quarantinedQuantity) + InventoryTransactionService.num(source.blockedQuantity);
+          const sourceAvailable = typeof source.availableQuantity === 'number'
+            ? source.availableQuantity
+            : sourceQuantity - sourceReserved - sourceHeld;
+          if (sourceAvailable < item.quantity) {
+            throw new Error(`Insufficient source stock for ${item.productName}: have ${sourceAvailable} available, need ${item.quantity}`);
+          }
+        }
+
+        const sourceLotNext = new Map<string, { quantity: number; availableQuantity: number; lot: StockLot }>();
+        const destinationLotNext = new Map<string, { quantity: number; availableQuantity: number; lot: StockLot | null }>();
+        for (let index = 0; index < tracePrefetched.length; index += 1) {
+          const allocation = tracePrefetched[index]!;
+          const sourceLotSnap = sourceLotSnapshots[index]?.data() as StockLot | undefined;
+          const destinationLotSnap = destinationLotSnapshots[index]?.data() as StockLot | undefined;
+          const serial = serialSnapshots[index]?.data() as SerialNumber | undefined;
+          if (allocation.item.lotId) {
+            if (!sourceLotSnap) throw new Error('Source lot not found');
+            if (sourceLotSnap.productId !== allocation.item.productId || sourceLotSnap.warehouseId !== transfer.sourceWarehouseId) {
+              throw new Error(`Lot ${sourceLotSnap.lotNumber} is not available for transfer`);
+            }
+            const next = nextLotState(sourceLotSnap, 'transfer_out', allocation.item.quantity, {});
+            sourceLotNext.set(allocation.item.lotId, { ...next, lot: sourceLotSnap });
+            if (destinationLotSnap) {
+              if (destinationLotSnap.productId !== allocation.item.productId || destinationLotSnap.warehouseId !== transfer.destinationWarehouseId) {
+                throw new Error(`Destination lot ${destinationLotSnap.lotNumber} does not match the transfer`);
+              }
+              const destinationQuantity = destinationLotSnap.quantity + allocation.item.quantity;
+              destinationLotNext.set(allocation.destinationLotId, {
+                lot: destinationLotSnap,
+                quantity: destinationQuantity,
+                availableQuantity: destinationQuantity - destinationLotSnap.reservedQuantity,
+              });
+            } else {
+              destinationLotNext.set(allocation.destinationLotId, {
+                lot: null,
+                quantity: allocation.item.quantity,
+                availableQuantity: allocation.item.quantity,
+              });
+            }
+          }
+          if (allocation.item.serialNumberId) {
+            if (!serial || serial.productId !== allocation.item.productId || serial.warehouseId !== transfer.sourceWarehouseId || serial.status !== 'in_stock') {
+              throw new Error(`Serial ${serial?.serialNumber ?? allocation.item.serialNumberId} is not available for transfer`);
+            }
+            if (allocation.item.quantity !== 1) {
+              throw new Error('A serial-number transfer line must have quantity 1');
+            }
+          }
+        }
+
+        for (const { item, srcRef, dstRef, srcSnap, dstSnap } of stockSnapshots) {
+          const source = srcSnap.data() as StockLevel;
+          const destination = dstSnap.data() as StockLevel | undefined;
+          const sourceQuantity = InventoryTransactionService.num(source.quantity);
+          const sourceReserved = InventoryTransactionService.num(source.reservedQuantity);
+          const sourceHeld = InventoryTransactionService.num(source.quarantinedQuantity) + InventoryTransactionService.num(source.blockedQuantity);
+          ctx.update(srcRef, {
+            quantity: sourceQuantity - item.quantity,
+            availableQuantity: sourceQuantity - item.quantity - sourceReserved - sourceHeld,
+          });
+          if (destination) {
+            const destinationReserved = InventoryTransactionService.num(destination.reservedQuantity);
+            const destinationHeld = InventoryTransactionService.num(destination.quarantinedQuantity) + InventoryTransactionService.num(destination.blockedQuantity);
+            const destinationQuantity = InventoryTransactionService.num(destination.quantity) + item.quantity;
+            ctx.update(dstRef, {
+              quantity: destinationQuantity,
+              availableQuantity: destinationQuantity - destinationReserved - destinationHeld,
+            });
+          } else {
+            ctx.set(dstRef, {
+              productId: item.productId,
+              warehouseId: transfer.destinationWarehouseId,
+              productName: item.productName,
+              productCode: '',
+              quantity: item.quantity,
+              reservedQuantity: 0,
+              availableQuantity: item.quantity,
+              quarantinedQuantity: 0,
+              blockedQuantity: 0,
+              minimumStockLevel: 0,
+            });
+          }
+        }
+
+        for (const allocation of tracePrefetched) {
+          if (allocation.item.lotId) {
+            const source = sourceLotNext.get(allocation.item.lotId)!;
+            const destination = destinationLotNext.get(allocation.destinationLotId)!;
+            ctx.update(ctx.docRef(COLLECTIONS.STOCK_LOTS, allocation.item.lotId), {
+              quantity: source.quantity,
+              availableQuantity: source.availableQuantity,
+            });
+            const destinationRef = ctx.docRef(COLLECTIONS.STOCK_LOTS, allocation.destinationLotId);
+            if (destination.lot) {
+              ctx.update(destinationRef, {
+                quantity: destination.quantity,
+                availableQuantity: destination.availableQuantity,
+              });
+            } else {
+              const sourceFields = Object.fromEntries(
+                Object.entries(source.lot).filter(([key]) => key !== 'id'),
+              );
+              ctx.set(destinationRef, {
+                ...sourceFields,
+                warehouseId: transfer.destinationWarehouseId,
+                quantity: destination.quantity,
+                reservedQuantity: 0,
+                availableQuantity: destination.availableQuantity,
+              });
+            }
+          }
+          if (allocation.item.serialNumberId) {
+            ctx.update(ctx.docRef(COLLECTIONS.SERIAL_NUMBERS, allocation.item.serialNumberId), {
+              warehouseId: transfer.destinationWarehouseId,
+              status: 'in_stock',
+              lastLocationChange: serverTimestamp(),
+            });
+          }
+        }
+
+        for (const item of transfer.items) {
+          InventoryTransactionService.createMovement(ctx, {
+            productId: item.productId,
+            warehouseId: transfer.sourceWarehouseId,
+            movementType: 'transfer_out',
+            quantity: item.quantity,
+            referenceType: 'stock_transfers',
+            referenceId: id,
+            notes: `Transfer OUT to ${transfer.destinationWarehouseId}`,
+          });
+          InventoryTransactionService.createMovement(ctx, {
+            productId: item.productId,
+            warehouseId: transfer.destinationWarehouseId,
+            movementType: 'transfer_in',
+            quantity: item.quantity,
+            referenceType: 'stock_transfers',
+            referenceId: id,
+            notes: `Transfer IN from ${transfer.sourceWarehouseId}`,
+          });
+        }
+
+        ctx.update(transferRef, {
+          status: 'completed',
+          completedBy: ctx.userId,
+          completedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      },
+      audit: {
+        action: 'TRANSFER_COMPLETED',
+        resource: COLLECTIONS.STOCK_TRANSFERS,
+        resourceId: id,
+        metadata: { transferId: id, items: transfer.items },
+      },
+    });
   }
 }
 

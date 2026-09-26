@@ -165,3 +165,18 @@ export interface ArAgingDetailRow {
   currency: string;
   bucket: ArAgingBucketKey;
 }
+
+export interface CustomerCreditReservationEntry {
+  amount: number;
+  expiresAt: number;
+}
+
+export interface CustomerCreditReservation extends Omit<Timestamps, 'deletedAt'> {
+  id: string;
+  customerId: string;
+  limit: number | null;
+  reservedAmount: number;
+  reservations: Record<string, CustomerCreditReservationEntry>;
+  lastExposureAt: number;
+  deletedAt: null;
+}

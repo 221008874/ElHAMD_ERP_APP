@@ -5,6 +5,7 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 import {
   useProductionOrderById, useStagesByOrder, useActiveBoms, useRoutingById,
   useApproveProductionOrder, useStartProduction, useCompleteProduction, useCancelProductionOrder,
+  useShortCloseProductionOrder,
 } from '../hooks/useProduction';
 import { useProductList } from '../../../hooks/useProducts';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
@@ -90,13 +91,20 @@ export default function ProductionOrderDetailPage() {
   const startMutation = useStartProduction();
   const completeMutation = useCompleteProduction();
   const cancelMutation = useCancelProductionOrder();
+  const shortCloseMutation = useShortCloseProductionOrder();
 
   const [approveOpen, setApproveOpen] = useState(false);
   const [startOpen, setStartOpen] = useState(false);
   const [completeOpen, setCompleteOpen] = useState(false);
   const [completeQty, setCompleteQty] = useState(0);
   const [completeWarehouse, setCompleteWarehouse] = useState('');
+  const [completeScrap, setCompleteScrap] = useState('');
+  const [completeScrapReason, setCompleteScrapReason] = useState('');
+  const [completeRework, setCompleteRework] = useState('');
+  const [completeReworkNotes, setCompleteReworkNotes] = useState('');
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [shortCloseOpen, setShortCloseOpen] = useState(false);
+  const [shortCloseReason, setShortCloseReason] = useState('');
 
   if (orderLoading || stagesLoading) return <LoadingState />;
   if (!order) return <div className="p-8 text-center text-muted-foreground">أمر الإنتاج غير موجود</div>;
@@ -153,19 +161,40 @@ export default function ProductionOrderDetailPage() {
 
   const handleComplete = async () => {
     if (!user || completeQty <= 0 || !completeWarehouse) return;
+    const scrapQuantity = Number(completeScrap) || 0;
+    const reworkQuantity = Number(completeRework) || 0;
     try {
       await completeMutation.mutateAsync({
         id: order.id,
         producedQuantity: completeQty,
         warehouseId: completeWarehouse,
+        scrapQuantity: scrapQuantity > 0 ? scrapQuantity : undefined,
+        scrapReason: scrapQuantity > 0 ? completeScrapReason : undefined,
+        reworkQuantity: reworkQuantity > 0 ? reworkQuantity : undefined,
+        reworkNotes: reworkQuantity > 0 ? completeReworkNotes : undefined,
         userId: user.id,
         userEmail: user.email,
       });
       setCompleteOpen(false);
       setCompleteQty(0);
       setCompleteWarehouse('');
+      setCompleteScrap('');
+      setCompleteScrapReason('');
+      setCompleteRework('');
+      setCompleteReworkNotes('');
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إكمال أمر الإنتاج.' });
+    }
+  };
+
+  const handleShortClose = async () => {
+    if (!user || !shortCloseReason.trim()) return;
+    try {
+      await shortCloseMutation.mutateAsync({ id: order.id, reason: shortCloseReason.trim(), userId: user.id, userEmail: user.email });
+      setShortCloseOpen(false);
+      setShortCloseReason('');
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إغلاق أمر الإنتاج مبكراً.' });
     }
   };
 
@@ -201,15 +230,23 @@ export default function ProductionOrderDetailPage() {
               بدء
             </button>
           )}
-          {order.status === 'processing' && canWrite && (
+          {(order.status === 'processing' || order.status === 'partially_completed') && canWrite && (
             <button
-              onClick={() => { setCompleteOpen(true); setCompleteQty(order.quantity); setCompleteWarehouse(''); }}
+              onClick={() => { setCompleteOpen(true); setCompleteQty(remaining); setCompleteWarehouse(''); setCompleteScrap(''); setCompleteScrapReason(''); setCompleteRework(''); setCompleteReworkNotes(''); }}
               className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
             >
               إكمال
             </button>
           )}
-          {(order.status === 'pending' || order.status === 'approved' || order.status === 'processing') && canWrite && (
+          {(order.status === 'processing' || order.status === 'partially_completed') && canWrite && (
+            <button
+              onClick={() => { setShortCloseOpen(true); setShortCloseReason(''); }}
+              className="rounded-md border border-amber-500 px-4 py-2 text-sm font-medium text-amber-700 hover:bg-amber-500/10 dark:text-amber-400"
+            >
+              إغلاق مبكر
+            </button>
+          )}
+          {(order.status === 'pending' || order.status === 'approved' || order.status === 'processing' || order.status === 'partially_completed') && canWrite && (
             <button
               onClick={() => setCancelOpen(true)}
               className="rounded-md border border-destructive px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive/10"
@@ -598,6 +635,7 @@ export default function ProductionOrderDetailPage() {
           <select
             value={completeWarehouse}
             onChange={(e) => setCompleteWarehouse(e.target.value)}
+            aria-label="مستودع استلام المنتجات النهائية"
             className="flex h-9 w-full rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <option value="">اختر المستودع...</option>
@@ -605,6 +643,50 @@ export default function ProductionOrderDetailPage() {
               <option key={w.value} value={w.value}>{w.label}</option>
             ))}
           </select>
+          <TextField
+            label="الكمية الهالكة (اختياري)"
+            type="number"
+            step="any"
+            value={completeScrap}
+            onChange={(e) => setCompleteScrap(e.target.value)}
+          />
+          {Number(completeScrap) > 0 && (
+            <TextField
+              label="سبب الهالك (مطلوب عند تسجيل الهالك)"
+              value={completeScrapReason}
+              onChange={(e) => setCompleteScrapReason(e.target.value)}
+            />
+          )}
+          <TextField
+            label="كمية إعادة التشغيل (اختياري)"
+            type="number"
+            step="any"
+            value={completeRework}
+            onChange={(e) => setCompleteRework(e.target.value)}
+          />
+          {Number(completeRework) > 0 && (
+            <TextField
+              label="ملاحظات إعادة التشغيل"
+              value={completeReworkNotes}
+              onChange={(e) => setCompleteReworkNotes(e.target.value)}
+            />
+          )}
+        </div>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={shortCloseOpen}
+        onOpenChange={setShortCloseOpen}
+        title="إغلاق أمر الإنتاج مبكراً"
+        description={`إغلاق الأمر ${order.orderNumber} مع ترك ${withUnit(remaining)} دون إنتاج. المواد المنصرفة والمنتجات النهائية المسجلة تبقى كما هي، ويصبح الأمر «مكتمل» مع علامة إغلاق مبكر.`}
+        onConfirm={handleShortClose}
+      >
+        <div className="mb-4">
+          <TextField
+            label="سبب الإغلاق المبكر (مطلوب)"
+            value={shortCloseReason}
+            onChange={(e) => setShortCloseReason(e.target.value)}
+          />
         </div>
       </ConfirmDialog>
 
@@ -612,7 +694,7 @@ export default function ProductionOrderDetailPage() {
         open={cancelOpen}
         onOpenChange={setCancelOpen}
         title="إلغاء أمر الإنتاج"
-        description={`إلغاء الأمر ${order.orderNumber} — المنتج ${productName}؟ المنتج حتى الآن ${withUnit(order.producedQuantity)}. سيتم إيقاف الأمر نهائيًا ولن يمكن تنفيذه بعد الإلغاء، وستُعالج المواد المنصرفة والتكاليف الجارية (WIP) محاسبيًا وفق الإعدادات.`}
+        description={`إلغاء الأمر ${order.orderNumber} — المنتج ${productName}؟ المنتج حتى الآن ${withUnit(order.producedQuantity)}. الإلغاء مسموح فقط لأمر لم يستهلك أي مواد. إذا كان الأمر قد أنتج أو استهلك مواد فاستخدم «إغلاق مبكر» بدلاً منه للحفاظ على المواد المنصرفة والمنتجات المسجلة.`}
         onConfirm={handleCancel}
         variant="destructive"
       />

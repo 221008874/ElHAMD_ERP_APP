@@ -1,9 +1,34 @@
 import { where, Timestamp, type QueryConstraint } from 'firebase/firestore';
 import { BaseService, type PaginatedResult } from './BaseService';
+import { AuthorizationService } from './AuthorizationService';
+import { Permissions } from '../constants/permissions';
 import { COLLECTIONS } from '../constants/collections';
 import type { ProductionRouting, ProductionRoutingCreate, ProductionRoutingUpdate, ProductionRoutingListParams } from '../types/firebase';
 import type { RoutingStep } from '../types/firebase/production_routings';
 import { workCenterService } from './WorkCenterService';
+
+function roundCost(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function toDate(value: unknown): Date | undefined {
+  const withToDate = value as { toDate?: () => Date };
+  if (typeof withToDate?.toDate === 'function') return withToDate.toDate();
+  if (value instanceof Date) return value;
+  return undefined;
+}
+
+/** A standard cost is a per-unit money amount: finite and never negative. */
+function requireStandardCost(label: string, value: unknown): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new Error(`Routing ${label} must be a finite number`);
+  }
+  if (value < 0) {
+    throw new Error(`Routing ${label} cannot be negative`);
+  }
+  return value;
+}
 
 export class RoutingService extends BaseService<ProductionRouting> {
   constructor() {
@@ -11,12 +36,23 @@ export class RoutingService extends BaseService<ProductionRouting> {
   }
 
   async createRouting(data: ProductionRoutingCreate): Promise<ProductionRouting> {
+    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
     if (data.effectiveFrom && data.effectiveTo && data.effectiveTo.getTime() <= data.effectiveFrom.getTime()) {
       throw new Error('Routing effectiveTo must be after effectiveFrom');
     }
+    const standardMaterialCostPerUnit = requireStandardCost('standardMaterialCostPerUnit', data.standardMaterialCostPerUnit);
+    const standardLaborCostPerUnit = requireStandardCost('standardLaborCostPerUnit', data.standardLaborCostPerUnit);
+    const standardOverheadCostPerUnit = requireStandardCost('standardOverheadCostPerUnit', data.standardOverheadCostPerUnit);
+    const estimatedInput = requireStandardCost('estimatedCostPerUnit', data.estimatedCostPerUnit);
     const stepsWithNames = await this.resolveWorkCenterNames(data.steps);
     const totals = this.calculateTotals(stepsWithNames);
     const totalStepsTime = totals.totalSetupTime + totals.totalRunTime;
+
+    const estimatedCostPerUnit = estimatedInput ?? roundCost(
+      (standardMaterialCostPerUnit ?? 0)
+      + (standardLaborCostPerUnit ?? 0)
+      + (standardOverheadCostPerUnit ?? 0),
+    );
 
     return this.create({
       ...data,
@@ -26,7 +62,10 @@ export class RoutingService extends BaseService<ProductionRouting> {
       totalSetupTime: totals.totalSetupTime,
       totalRunTime: totals.totalRunTime,
       totalLeadTime: totalStepsTime,
-      estimatedCostPerUnit: 0,
+      standardMaterialCostPerUnit,
+      standardLaborCostPerUnit,
+      standardOverheadCostPerUnit,
+      estimatedCostPerUnit,
       status: 'draft',
     } as Partial<ProductionRouting> & Record<string, unknown>);
   }
@@ -40,10 +79,35 @@ export class RoutingService extends BaseService<ProductionRouting> {
   }
 
   async updateRouting(id: string, data: ProductionRoutingUpdate): Promise<void> {
+    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
     const routing = await this.getById(id);
     if (!routing) throw new Error('Routing not found');
 
     const updateData: Partial<ProductionRouting> & Record<string, unknown> = { ...data };
+    if (data.standardMaterialCostPerUnit !== undefined) {
+      updateData.standardMaterialCostPerUnit = requireStandardCost('standardMaterialCostPerUnit', data.standardMaterialCostPerUnit);
+    }
+    if (data.standardLaborCostPerUnit !== undefined) {
+      updateData.standardLaborCostPerUnit = requireStandardCost('standardLaborCostPerUnit', data.standardLaborCostPerUnit);
+    }
+    if (data.standardOverheadCostPerUnit !== undefined) {
+      updateData.standardOverheadCostPerUnit = requireStandardCost('standardOverheadCostPerUnit', data.standardOverheadCostPerUnit);
+    }
+    const touchesStandardCost =
+      data.standardMaterialCostPerUnit !== undefined
+      || data.standardLaborCostPerUnit !== undefined
+      || data.standardOverheadCostPerUnit !== undefined;
+    if (touchesStandardCost && data.estimatedCostPerUnit === undefined) {
+      const next = {
+        material: updateData.standardMaterialCostPerUnit as number | undefined ?? routing.standardMaterialCostPerUnit,
+        labor: updateData.standardLaborCostPerUnit as number | undefined ?? routing.standardLaborCostPerUnit,
+        overhead: updateData.standardOverheadCostPerUnit as number | undefined ?? routing.standardOverheadCostPerUnit,
+      };
+      updateData.estimatedCostPerUnit = roundCost((next.material ?? 0) + (next.labor ?? 0) + (next.overhead ?? 0));
+    }
+    if (data.estimatedCostPerUnit !== undefined) {
+      updateData.estimatedCostPerUnit = requireStandardCost('estimatedCostPerUnit', data.estimatedCostPerUnit);
+    }
     if (data.steps) {
       const stepsWithNames = await this.resolveWorkCenterNames(data.steps);
       const totals = this.calculateTotals(stepsWithNames);
@@ -99,6 +163,7 @@ export class RoutingService extends BaseService<ProductionRouting> {
   }
 
   async activateRouting(id: string): Promise<void> {
+    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
     const routing = await this.getById(id);
     if (!routing) throw new Error('Routing not found');
     if (routing.status === 'active') throw new Error('Routing is already active');
@@ -133,12 +198,14 @@ export class RoutingService extends BaseService<ProductionRouting> {
   }
 
   async archiveRouting(id: string): Promise<void> {
+    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
     const routing = await this.getById(id);
     if (!routing) throw new Error('Routing not found');
     await this.update(id, { status: 'archived' } as Partial<ProductionRouting> & Record<string, unknown>);
   }
 
   async cloneRouting(sourceId: string, newVersion: string): Promise<ProductionRouting> {
+    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
     const source = await this.getById(sourceId);
     if (!source) throw new Error('Source routing not found');
     return this.createRouting({
@@ -146,6 +213,12 @@ export class RoutingService extends BaseService<ProductionRouting> {
       name: `${source.name} (copy)`,
       version: newVersion,
       steps: source.steps,
+      standardMaterialCostPerUnit: source.standardMaterialCostPerUnit,
+      standardLaborCostPerUnit: source.standardLaborCostPerUnit,
+      standardOverheadCostPerUnit: source.standardOverheadCostPerUnit,
+      plantId: source.plantId,
+      effectiveFrom: source.effectiveFrom ? toDate(source.effectiveFrom) : undefined,
+      effectiveTo: source.effectiveTo ? toDate(source.effectiveTo) : undefined,
       notes: `Cloned from ${source.name} v${source.version}`,
     });
   }

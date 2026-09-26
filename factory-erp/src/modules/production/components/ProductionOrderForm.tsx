@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
@@ -7,13 +7,17 @@ import { registerNumber } from '../../../lib/formNumber';
 import { productionOrderFormSchema, type ProductionOrderFormData } from '../../../schemas/productionOrderSchema';
 import { useUserList } from '../../../hooks/useUsers';
 import { useCostCenterList } from '../../../hooks/useCostCenters';
-import { costCenterOption, type SelectOption } from '../../../lib/selectLabels';
+import { useSelectedReferences } from '../../../hooks/useReferenceOptions';
+import { costCenterService } from '../../../services/CostCenterService';
+import { productsService } from '../../../services/ProductsService';
+import { costCenterOption, ensureOption, productOption, type SelectOption } from '../../../lib/selectLabels';
 import { inventoryService } from '../../../services/InventoryService';
 import { useRoutingsByProduct } from '../hooks/useProduction';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
 import { useDefaultWarehouseId } from '../../../hooks/useGeneralSettings';
 import type { Bom, BomItem } from '../../../types/firebase/boms';
+import type { Product } from '../../../types/firebase/products';
 
 export interface MaterialAvailabilityRow {
   productId: string;
@@ -56,19 +60,41 @@ export function computeMaterialAvailability(
   });
 }
 
+/**
+ * Active-BOM options narrowed to the selected product.
+ *
+ * Returns ONLY the BOMs that belong to the product. It never falls back to the
+ * full active list: a BOM for a different product would fail the
+ * `bom.productId === productId` guard in `createProductionOrder`, so showing it
+ * as selectable is a trap. When nothing matches, the list is empty and the
+ * caller tells the user to create/activate a BOM for that product.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function filterBomOptionsForProduct(
+  bomOptions: SelectOption[],
+  boms: Array<Pick<Bom, 'id' | 'productId'>>,
+  productId: string,
+): SelectOption[] {
+  if (!productId) return bomOptions;
+  const allowed = new Set(boms.filter((b) => b.productId === productId).map((b) => b.id));
+  return bomOptions.filter((o) => allowed.has(o.value));
+}
+
 interface ProductionOrderFormProps {
   defaultValues?: Partial<ProductionOrderFormData>;
   onSave: (data: ProductionOrderFormData) => void;
   isLoading?: boolean;
   productOptions: SelectOption[];
   bomOptions: SelectOption[];
+  /** Already-loaded product rows, used only to resolve a selected product that fell off the capped picker page. */
+  products?: Product[];
   /** Already-loaded active BOMs (display-only filtering + cost preview, no new queries). */
   boms?: Pick<Bom, 'id' | 'productId' | 'name' | 'version' | 'totalCost' | 'items' | 'effectiveFrom' | 'effectiveTo'>[];
   /** Optional receiving-warehouse options (already loaded by the caller). Rendered only when provided. */
   warehouseOptions?: SelectOption[];
 }
 
-export function ProductionOrderForm({ defaultValues, onSave, isLoading, productOptions, bomOptions, boms = [], warehouseOptions }: ProductionOrderFormProps) {
+export function ProductionOrderForm({ defaultValues, onSave, isLoading, productOptions, bomOptions, products = [], boms = [], warehouseOptions }: ProductionOrderFormProps) {
   const defaultWarehouseId = useDefaultWarehouseId();
   const { register, handleSubmit, control, setValue, getValues, formState: { errors } } = useForm<ProductionOrderFormData>({
     resolver: zodResolver(productionOrderFormSchema),
@@ -94,9 +120,19 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
   }, [defaultWarehouseId, getValues, setValue]);
 
   const { data: userList } = useUserList({ pageSize: 500 });
-  const userOptions = [{ value: '', label: 'اختياري' }, ...((userList?.data ?? []).map((u) => ({ value: u.displayName, label: u.displayName })))]
-  const { data: costCenters } = useCostCenterList({ pageSize: 200 });
-  const costCenterOptions = (costCenters?.data ?? []).filter((c) => c.isActive).map((c) => costCenterOption(c));
+  const userOptions = [{ value: '', label: 'غير محدد' }, ...((userList?.data ?? []).map((u) => ({ value: u.displayName, label: u.displayName })))];
+  const watchedCostCenterId = useWatch({ control, name: 'costCenterId' });
+  const [costCenterSearch, setCostCenterSearch] = useState('');
+  const { data: costCenters } = useCostCenterList({ pageSize: 200, search: costCenterSearch });
+  // The read is capped, so the held cost centre can sit off the page; resolve it
+  // by id or the field renders its placeholder and silently loses the value.
+  const costCenterRows = useSelectedReferences({
+    rows: costCenters?.data,
+    ids: [watchedCostCenterId],
+    service: costCenterService,
+    collection: 'costCenters',
+  });
+  const costCenterOptions = costCenterRows.map((c) => costCenterOption(c));
   const fmtCurrency = useFormatCurrency();
 
   const watchedProductId = useWatch({ control, name: 'productId' });
@@ -106,15 +142,23 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
   const { data: productRoutings } = useRoutingsByProduct(watchedProductId || null);
   const activeRouting = (productRoutings ?? []).find((r) => r.status === 'active') ?? null;
 
-  const filteredBomOptions = useMemo(() => {
-    if (!watchedProductId) return bomOptions;
-    const allowed = new Set(boms.filter((b) => b.productId === watchedProductId).map((b) => b.id));
-    const mine = bomOptions.filter((o) => allowed.has(o.value));
-    return mine.length > 0 ? mine : bomOptions;
-  }, [watchedProductId, bomOptions, boms]);
-  const bomFiltered = useMemo(
-    () => watchedProductId && filteredBomOptions.length !== bomOptions.length,
-    [watchedProductId, filteredBomOptions.length, bomOptions.length],
+  const filteredBomOptions = useMemo(
+    () => filterBomOptionsForProduct(bomOptions, boms, watchedProductId),
+    [watchedProductId, bomOptions, boms],
+  );
+  const noBomForProduct = watchedProductId && filteredBomOptions.length === 0 && bomOptions.length > 0;
+
+  // The product picker read is capped, so the held product can sit off the
+  // page; resolve it by id or the field renders its placeholder and loses the value.
+  const mergedProducts = useSelectedReferences({
+    rows: products,
+    ids: [watchedProductId],
+    service: productsService,
+    collection: 'products',
+  });
+  const productSelectOptions = useMemo(
+    () => mergedProducts.reduce<SelectOption[]>((acc, p) => ensureOption(acc, productOption(p)), productOptions),
+    [mergedProducts, productOptions],
   );
 
   const selectedBom = boms.find((b) => b.id === watchedBomId) ?? null;
@@ -158,7 +202,7 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
     <form onSubmit={handleSubmit(onSave)} className="space-y-4">
       <SelectField
         label="المنتج"
-        options={productOptions}
+        options={productSelectOptions}
         placeholder="اختر المنتج"
         error={errors.productId?.message}
         {...register('productId')}
@@ -168,17 +212,20 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
         options={costCenterOptions}
         placeholder="اختر مركز التكلفة (اختياري)"
         error={errors.costCenterId?.message}
+        onSearchChange={setCostCenterSearch}
         {...register('costCenterId')}
       />
       <SelectField
         label="قائمة المواد"
         options={filteredBomOptions}
-        placeholder="اختر قائمة المواد"
+        placeholder={noBomForProduct ? 'لا توجد قائمة مواد نشطة لهذا المنتج' : 'اختر قائمة المواد'}
         error={errors.bomId?.message}
         {...register('bomId')}
       />
-      {watchedProductId && !bomFiltered && bomOptions.length > 0 && (
-        <p className="text-xs text-muted-foreground">لا توجد قائمة مواد نشطة لهذا المنتج — تُعرض كل القوائم النشطة.</p>
+      {noBomForProduct && (
+        <p className="text-xs text-muted-foreground">
+          لا توجد قائمة مواد نشطة لهذا المنتج — أنشئ وفعّل قائمة مواد لهذا المنتج أولاً. لن يتم عرض قوائم مواد لمنتج آخر.
+        </p>
       )}
       {selectedBom && previewQty > 0 && (
         <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">

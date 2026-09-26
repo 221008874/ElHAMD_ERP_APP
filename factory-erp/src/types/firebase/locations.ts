@@ -17,6 +17,7 @@ export interface LocationCreate {
 }
 
 export interface LocationUpdate {
+  code?: never;
   name?: string;
   isActive?: boolean;
   notes?: string;

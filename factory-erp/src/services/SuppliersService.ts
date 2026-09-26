@@ -1,11 +1,25 @@
 import { where } from 'firebase/firestore';
-import { BaseEntityService } from './BaseEntityService';
+import { CodedMasterDataService } from './MasterDataService';
 import { BaseService } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
-import type { Supplier } from '../types/firebase/suppliers';
+import {
+  canonicalSupplierPaymentTerms,
+  type Supplier,
+} from '../types/firebase/suppliers';
 
-export class SuppliersService extends BaseEntityService<Supplier> {
+function normalizePaymentTermsData(data: Record<string, unknown>): Record<string, unknown> {
+  if (!Object.prototype.hasOwnProperty.call(data, 'paymentTerms')) return data;
+  const normalized = { ...data };
+  const paymentTerms = canonicalSupplierPaymentTerms(data.paymentTerms);
+  if (paymentTerms) normalized.paymentTerms = paymentTerms;
+  else delete normalized.paymentTerms;
+  return normalized;
+}
+
+export class SuppliersService extends CodedMasterDataService<Supplier> {
   private static instance: SuppliersService;
+  protected readonly entityLabel = 'Supplier';
+  protected readonly codeLabel = 'Supplier';
 
   private constructor() {
     super(COLLECTIONS.SUPPLIERS);
@@ -16,6 +30,23 @@ export class SuppliersService extends BaseEntityService<Supplier> {
       SuppliersService.instance = new SuppliersService();
     }
     return SuppliersService.instance;
+  }
+
+  override async createWithAudit(
+    data: Record<string, unknown>,
+    userId: string,
+    userEmail: string,
+  ): Promise<Supplier> {
+    return super.createWithAudit(normalizePaymentTermsData(data), userId, userEmail);
+  }
+
+  override async updateWithAudit(
+    id: string,
+    data: Record<string, unknown>,
+    userId: string,
+    userEmail: string,
+  ): Promise<void> {
+    return super.updateWithAudit(id, normalizePaymentTermsData(data), userId, userEmail);
   }
 
   override async softDeleteWithAudit(id: string, userId: string, userEmail: string): Promise<void> {

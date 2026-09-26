@@ -35,6 +35,8 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { registerNumber, toInputDate } from '../../../lib/formNumber';
 import type { SupplierInvoice, SupplierInvoiceStatus, ThreeWayMatchResult } from '../../../types/firebase';
 import { useCostCenterList } from '../../../hooks/useCostCenters';
+import { useSelectedReferences } from '../../../hooks/useReferenceOptions';
+import { costCenterService } from '../../../services/CostCenterService';
 import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
 import { supplierOption, costCenterOption, purchaseOrderOption, goodsReceiptOption, productOption } from '../../../lib/selectLabels';
 import { toDateSafe } from '../../../lib/arLocale';
@@ -97,7 +99,7 @@ interface InvoiceLineRowProps {
   index: number;
   onRemove: (idx: number) => void;
   onUpdate: (idx: number, data: Partial<SupplierInvoiceFormData['lines'][0]>) => void;
-  products: Array<{ value: string; label: string; id?: string; code?: string; name?: string }>;
+  products: Array<{ value: string; label: string; id?: string; code?: string; name?: string; unit?: string }>;
 }
 
 function InvoiceLineRow({ line, index, onRemove, onUpdate, products }: InvoiceLineRowProps) {
@@ -107,9 +109,21 @@ function InvoiceLineRow({ line, index, onRemove, onUpdate, products }: InvoiceLi
         <span className="font-mono text-xs text-muted-foreground w-8">{index + 1}</span>
         <SelectField
           label=""
-          options={products.map(p => productOption({ id: p.id ?? '', code: p.code ?? '', name: p.name ?? '' }))}
+          ariaLabel="المنتج"
+          options={products.map(p => productOption({ id: p.id ?? '', code: p.code ?? '', name: p.name ?? '', unit: p.unit }))}
           value={line.productId}
-          onChange={(e) => onUpdate(index, { productId: e.target.value, productCode: products.find(p => p.id === e.target.value)?.code ?? '', productName: products.find(p => p.id === e.target.value)?.name ?? '' })}
+          onChange={(e) => {
+            const picked = products.find(p => p.id === e.target.value);
+            onUpdate(index, {
+              productId: e.target.value,
+              productCode: picked?.code ?? '',
+              productName: picked?.name ?? '',
+              // The unit is a REQUIRED line field, so carry the picked
+              // product's own unit across instead of leaving a blank the user
+              // has to retype. Never overwrite a unit already entered.
+              ...(picked?.unit && !line.unit ? { unit: picked.unit } : {}),
+            });
+          }}
           placeholder="منتج"
           className="flex-1"
         />
@@ -143,6 +157,33 @@ const emptyDefaults = (): SupplierInvoiceFormInput => ({
   lines: [],
   notes: '',
 });
+
+// Deepest-first message hunt over a react-hook-form error tree. A rejected
+// schema used to end the save with NOTHING on screen — the dialog stayed open
+// and silent, so neither the user nor automation could tell which field the
+// form was refusing.
+function firstFormError(node: unknown, depth = 0): string {
+  if (depth > 6 || !node || typeof node !== 'object') return '';
+  const record = node as Record<string, { message?: unknown }>;
+  for (const key of Object.keys(record)) {
+    const message = record[key]?.message;
+    if (typeof message === 'string' && message) return message;
+  }
+  for (const key of Object.keys(record)) {
+    const nested = firstFormError(record[key], depth + 1);
+    if (nested) return nested;
+  }
+  return '';
+}
+
+// react-hook-form only mirrors `formState` for subscribed renderers, so the
+// tree it reports straight after trigger() can be empty. The schema is the
+// authority on what was rejected — read its first issue as the fallback.
+function firstSchemaIssue(values: unknown): string {
+  const parsed = supplierInvoiceFormSchema.safeParse(values);
+  if (parsed.success) return '';
+  return parsed.error.issues[0]?.message ?? '';
+}
 
 export default function SupplierInvoicesPage() {
   const { hasPermission } = useAuthStore();
@@ -179,8 +220,9 @@ export default function SupplierInvoicesPage() {
   const { data: purchaseOrders } = usePurchaseOrders();
   const { data: goodsReceipts } = useGoodsReceipts();
   const { data: allProducts } = useProductList();
-  const { data: costCenterList } = useCostCenterList({ pageSize: 200 });
   const [inheritedCcFrom, setInheritedCcFrom] = useState<string | null>(null);
+  const [costCenterSearch, setCostCenterSearch] = useState('');
+  const { data: costCenterList } = useCostCenterList({ pageSize: 200, search: costCenterSearch });
   const createMutation = useCreateInvoice();
   const matchMutation = useMatchInvoice();
   const cancelMutation = useCancelInvoice();
@@ -191,7 +233,16 @@ export default function SupplierInvoicesPage() {
   });
 
   const supplierOptions = useMemo(() => suppliers?.map((s) => supplierOption(s)) ?? [], [suppliers]);
-  const costCenterOptions = useMemo(() => (costCenterList?.data ?? []).filter((c) => c.isActive).map((c) => costCenterOption(c)), [costCenterList]);
+  // The picker read is capped, so a cost centre inherited from the GR/PO can sit
+  // off the page; resolve it by id or the field would render its placeholder
+  // while still holding the inherited value.
+  const costCenterRows = useSelectedReferences({
+    rows: costCenterList?.data,
+    ids: [form.watch('costCenterId')],
+    service: costCenterService,
+    collection: 'costCenters',
+  });
+  const costCenterOptions = useMemo(() => costCenterRows.map((c) => costCenterOption(c)), [costCenterRows]);
   const supplierNameById = useMemo(() => {
     const m = new Map<string, string>();
     for (const s of suppliers ?? []) m.set(s.id, s.name);
@@ -285,8 +336,13 @@ export default function SupplierInvoicesPage() {
   }, [form]);
 
   const handleSave = useCallback(async () => {
+    setFormError(null);
     const valid = await form.trigger();
-    if (!valid) return;
+    if (!valid) {
+      const message = firstFormError(form.formState.errors) || firstSchemaIssue(form.getValues());
+      setFormError(message || 'تعذر حفظ الفاتورة: تحقق من الحقول المطلوبة.');
+      return;
+    }
     const input = form.getValues();
     const values = supplierInvoiceFormSchema.parse(input);
 
@@ -554,7 +610,7 @@ export default function SupplierInvoicesPage() {
           <TextField label="رقم فاتورة المورد" {...form.register('supplierInvoiceNumber')} placeholder="مثال: INV-2026-001" />
           <SelectField label="أمر الشراء" options={poOptions} value={form.watch('purchaseOrderId')} onChange={e => form.setValue('purchaseOrderId', e.target.value)} placeholder="اختر أمر الشراء (اختياري)" />
           <div>
-            <SelectField label="Cost Center" options={costCenterOptions} value={form.watch('costCenterId') ?? ''} onChange={e => { form.setValue('costCenterId', e.target.value); setInheritedCcFrom(null); }} placeholder="اختر مركز التكلفة (اختياري)" />
+            <SelectField label="Cost Center" options={costCenterOptions} onSearchChange={setCostCenterSearch} value={form.watch('costCenterId') ?? ''} onChange={e => { form.setValue('costCenterId', e.target.value); setInheritedCcFrom(null); }} placeholder="اختر مركز التكلفة (اختياري)" />
             {inheritedCcFrom && form.watch('costCenterId') ? (
               <p className="text-xs text-muted-foreground">Inherited from {inheritedCcFrom}</p>
             ) : null}

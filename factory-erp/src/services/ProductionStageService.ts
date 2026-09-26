@@ -4,11 +4,52 @@ import { BaseService, type PaginatedResult } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction } from './TransactionContext';
 import { COLLECTIONS } from '../constants/collections';
-import type { ProductionStage, ProductionStageCreate, ProductionStageUpdate, ProductionStageListParams } from '../types/firebase';
+import type { ProductionStage, ProductionStageCreate, ProductionStageUpdate, ProductionStageListParams, StageStatus } from '../types/firebase';
+import type { ProductionOrder } from '../types/firebase/production_orders';
+
+/** Once a stage reaches one of these, its run is over. */
+const TERMINAL_STAGE_STATUSES: readonly StageStatus[] = ['completed', 'failed', 'skipped'];
+
+/**
+ * Actuals, quantities and lifecycle stamps.
+ *
+ * A terminal stage is a closed record: the numbers it carries feed stage time
+ * variance, scrap and cost reporting, so letting a later edit rewrite
+ * `actualRunTimeMinutes` or `quantityScrapped` silently restates history. Notes
+ * and the quality outcome stay editable — a quality verdict legitimately lands
+ * after the run is closed.
+ */
+const STAGE_ACTUAL_FIELDS: readonly (keyof ProductionStage)[] = [
+  'status',
+  'startedAt',
+  'completedAt',
+  'quantityStarted',
+  'quantityCompleted',
+  'quantityScrapped',
+  'actualSetupTimeMinutes',
+  'actualRunTimeMinutes',
+  'actualQueueTimeMinutes',
+  'downtimeMinutes',
+  'downtimeReason',
+  'defectCount',
+];
+
+function isTerminalStageStatus(status: unknown): boolean {
+  return typeof status === 'string' && (TERMINAL_STAGE_STATUSES as readonly string[]).includes(status);
+}
+
+function assertFiniteNonNegative(value: number, label: string): void {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    throw new Error(`${label} must be a finite, non-negative number`);
+  }
+}
 
 export class ProductionStageService extends BaseService<ProductionStage> {
+  private readonly productionOrders: BaseService<ProductionOrder>;
+
   constructor() {
     super(COLLECTIONS.PRODUCTION_STAGES);
+    this.productionOrders = new BaseService<ProductionOrder>(COLLECTIONS.PRODUCTION_ORDERS);
   }
 
   async createStage(data: ProductionStageCreate): Promise<ProductionStage> {
@@ -18,7 +59,7 @@ export class ProductionStageService extends BaseService<ProductionStage> {
       quantityStarted: 0,
       quantityCompleted: 0,
       quantityScrapped: 0,
-    } as Partial<ProductionStage> & Record<string, unknown>);
+    });
   }
 
   async createStagesFromRouting(
@@ -45,10 +86,58 @@ export class ProductionStageService extends BaseService<ProductionStage> {
     return stages;
   }
 
+  /**
+   * Generic stage edit.
+   *
+   * Permission-checked and audited, and refuses to touch the run's actuals
+   * once the stage is closed — `updateStage` is a plain field write, so without
+   * the guard any caller (or a direct rules write) could restate the actual
+   * times and quantities of a completed stage after the fact.
+   */
   async updateStage(id: string, data: ProductionStageUpdate): Promise<void> {
-    const stage = await this.getById(id);
-    if (!stage) throw new Error('Production stage not found');
-    await this.update(id, data as Partial<ProductionStage> & Record<string, unknown>);
+    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, id);
+        const snap = await ctx.get(ref);
+        const stage = snap.data();
+        if (!stage) throw new Error('Production stage not found');
+
+        if (isTerminalStageStatus(stage.status)) {
+          const attempted = STAGE_ACTUAL_FIELDS.filter((field) => field in (data as Record<string, unknown>));
+          if (attempted.length > 0) {
+            throw new Error(
+              `Cannot change ${attempted.join(', ')} on a ${String(stage.status)} production stage`,
+            );
+          }
+        }
+
+        const before = {
+          status: stage.status ?? null,
+          quantityStarted: stage.quantityStarted ?? 0,
+          quantityCompleted: stage.quantityCompleted ?? 0,
+          quantityScrapped: stage.quantityScrapped ?? 0,
+          actualSetupTimeMinutes: stage.actualSetupTimeMinutes ?? null,
+          actualRunTimeMinutes: stage.actualRunTimeMinutes ?? null,
+          downtimeMinutes: stage.downtimeMinutes ?? null,
+        };
+
+        ctx.update(ref, {
+          ...(data),
+          updatedAt: serverTimestamp() as unknown as Date,
+          updatedBy: ctx.userId,
+        });
+
+        return { before, fields: Object.keys(data as Record<string, unknown>) };
+      },
+      audit: {
+        action: 'PRODUCTION_STAGE_UPDATED',
+        resource: COLLECTIONS.PRODUCTION_STAGES,
+        resourceId: id,
+        metadata: ({ before, fields }) => ({ before, fields }),
+      },
+    });
   }
 
   async listStages(params: ProductionStageListParams = {}): Promise<PaginatedResult<ProductionStage>> {
@@ -85,113 +174,215 @@ export class ProductionStageService extends BaseService<ProductionStage> {
      assignedTo?: string,
      assignedToName?: string,
      quantityStarted?: number,
-   ): Promise<void> {
-     await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+    ): Promise<void> {
+      await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+      if (quantityStarted !== undefined) {
+        assertFiniteNonNegative(quantityStarted, 'quantityStarted');
+      }
 
-     await runBusinessTransaction({
-       operation: async (ctx) => {
-         const ref = ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, id);
-         const snap = await ctx.get(ref);
-         const data = snap.data();
-         if (!data) throw new Error('Production stage not found');
-         if (data.status !== 'pending') {
-           throw new Error('Only pending stages can be started');
-         }
+      await runBusinessTransaction({
+        operation: async (ctx) => {
+          const ref = ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, id);
+          const snap = await ctx.get(ref);
+          const data = snap.data();
+          if (!data) throw new Error('Production stage not found');
+          if (data.status !== 'pending') {
+            throw new Error('Only pending stages can be started');
+          }
 
-ctx.update(ref, {
-              status: 'in_progress',
-              startedAt: serverTimestamp() as unknown as Date,
-           assignedTo,
-           assignedToName,
-           quantityStarted: quantityStarted ?? 0,
-         } as Partial<ProductionStage> & Record<string, unknown>);
-       },
-     });
-   }
+          ctx.update(ref, {
+            status: 'in_progress',
+            startedAt: serverTimestamp() as unknown as Date,
+            assignedTo,
+            assignedToName,
+            quantityStarted: quantityStarted ?? 0,
+            updatedAt: serverTimestamp() as unknown as Date,
+            updatedBy: ctx.userId,
+          });
+
+          return { assignedTo: assignedTo ?? null, quantityStarted: quantityStarted ?? 0 };
+        },
+        audit: {
+          action: 'PRODUCTION_STAGE_STARTED',
+          resource: COLLECTIONS.PRODUCTION_STAGES,
+          resourceId: id,
+          metadata: ({ assignedTo, quantityStarted: started }) => ({ assignedTo, quantityStarted: started }),
+        },
+      });
+    }
 
    async completeStage(
      id: string,
      quantityCompleted: number,
      quantityScrapped: number = 0,
-   ): Promise<void> {
-     await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+    ): Promise<void> {
+      await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+      assertFiniteNonNegative(quantityCompleted, 'quantityCompleted');
+      assertFiniteNonNegative(quantityScrapped, 'quantityScrapped');
 
-     await runBusinessTransaction({
-       operation: async (ctx) => {
-         const ref = ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, id);
-         const snap = await ctx.get(ref);
-         const data = snap.data();
-         if (!data) throw new Error('Production stage not found');
-         if (data.status !== 'in_progress') {
-           throw new Error('Only in-progress stages can be completed');
-         }
+      await runBusinessTransaction({
+        operation: async (ctx) => {
+          const ref = ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, id);
+          const snap = await ctx.get(ref);
+          const data = snap.data();
+          if (!data) throw new Error('Production stage not found');
+          if (data.status !== 'in_progress') {
+            throw new Error('Only in-progress stages can be completed');
+          }
 
-         ctx.update(ref, {
-           status: 'completed',
-           completedAt: new Date(),
-           quantityCompleted,
-           quantityScrapped,
-         } as Partial<ProductionStage> & Record<string, unknown>);
-       },
-     });
-   }
+          // `quantityStarted` is 0 on a stage that was started without
+          // recording a quantity, so it only caps the completion when the
+          // stage actually carries a started quantity.
+          const started = Number(data.quantityStarted ?? 0);
+          if (Number.isFinite(started) && started > 0 && quantityCompleted + quantityScrapped > started) {
+            throw new Error(
+              `Completed (${quantityCompleted}) plus scrapped (${quantityScrapped}) cannot exceed the started quantity (${started})`,
+            );
+          }
+
+          ctx.update(ref, {
+            status: 'completed',
+            completedAt: new Date(),
+            quantityCompleted,
+            quantityScrapped,
+            updatedAt: serverTimestamp() as unknown as Date,
+            updatedBy: ctx.userId,
+          });
+
+          return { quantityCompleted, quantityScrapped, quantityStarted: started };
+        },
+        audit: {
+          action: 'PRODUCTION_STAGE_COMPLETED',
+          resource: COLLECTIONS.PRODUCTION_STAGES,
+          resourceId: id,
+          metadata: ({ quantityCompleted: completed, quantityScrapped: scrapped, quantityStarted: started }) => ({
+            quantityCompleted: completed,
+            quantityScrapped: scrapped,
+            quantityStarted: started,
+          }),
+        },
+      });
+    }
 
    async failStage(id: string, reason: string): Promise<void> {
-     await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+      await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+      if (!reason || !reason.trim()) {
+        throw new Error('A failure reason is required');
+      }
 
-     await runBusinessTransaction({
-       operation: async (ctx) => {
-         const ref = ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, id);
-         const snap = await ctx.get(ref);
-         const data = snap.data();
-         if (!data) throw new Error('Production stage not found');
+      await runBusinessTransaction({
+        operation: async (ctx) => {
+          const ref = ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, id);
+          const snap = await ctx.get(ref);
+          const data = snap.data();
+          if (!data) throw new Error('Production stage not found');
+          if (isTerminalStageStatus(data.status)) {
+            throw new Error(`Cannot fail a stage that is already ${String(data.status)}`);
+          }
 
-         ctx.update(ref, {
-           status: 'failed',
-           completedAt: new Date(),
-           supervisorNotes: reason,
-         } as Partial<ProductionStage> & Record<string, unknown>);
-       },
-     });
-   }
+          ctx.update(ref, {
+            status: 'failed',
+            completedAt: new Date(),
+            supervisorNotes: reason,
+            updatedAt: serverTimestamp() as unknown as Date,
+            updatedBy: ctx.userId,
+          });
+
+          return { reason, previousStatus: data.status as string };
+        },
+        audit: {
+          action: 'PRODUCTION_STAGE_FAILED',
+          resource: COLLECTIONS.PRODUCTION_STAGES,
+          resourceId: id,
+          metadata: ({ reason: failureReason, previousStatus }) => ({ reason: failureReason, previousStatus }),
+        },
+      });
+    }
 
    async skipStage(id: string, reason?: string): Promise<void> {
-     await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+      await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
 
-     await runBusinessTransaction({
-       operation: async (ctx) => {
-         const ref = ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, id);
-         const snap = await ctx.get(ref);
-         const data = snap.data();
-         if (!data) throw new Error('Production stage not found');
+      await runBusinessTransaction({
+        operation: async (ctx) => {
+          const ref = ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, id);
+          const snap = await ctx.get(ref);
+          const data = snap.data();
+          if (!data) throw new Error('Production stage not found');
+          if (isTerminalStageStatus(data.status)) {
+            throw new Error(`Cannot skip a stage that is already ${String(data.status)}`);
+          }
 
-         ctx.update(ref, {
-           status: 'skipped',
-           completedAt: new Date(),
-           supervisorNotes: reason || 'Skipped',
-         } as Partial<ProductionStage> & Record<string, unknown>);
-       },
-     });
-   }
+          ctx.update(ref, {
+            status: 'skipped',
+            completedAt: new Date(),
+            supervisorNotes: reason || 'Skipped',
+            updatedAt: serverTimestamp() as unknown as Date,
+            updatedBy: ctx.userId,
+          });
+
+          return { reason: reason || 'Skipped', previousStatus: data.status as string };
+        },
+        audit: {
+          action: 'PRODUCTION_STAGE_SKIPPED',
+          resource: COLLECTIONS.PRODUCTION_STAGES,
+          resourceId: id,
+          metadata: ({ reason: skipReason, previousStatus }) => ({ reason: skipReason, previousStatus }),
+        },
+      });
+    }
 
    async recordDowntime(id: string, minutes: number, reason: string): Promise<void> {
-     await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+      await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+      assertFiniteNonNegative(minutes, 'Downtime minutes');
+      if (!reason || !reason.trim()) {
+        throw new Error('A downtime reason is required');
+      }
 
-     await runBusinessTransaction({
-       operation: async (ctx) => {
-         const ref = ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, id);
-         const snap = await ctx.get(ref);
-         const data = snap.data();
-         if (!data) throw new Error('Production stage not found');
+      await runBusinessTransaction({
+        operation: async (ctx) => {
+          const ref = ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, id);
+          const snap = await ctx.get(ref);
+          const data = snap.data();
+          if (!data) throw new Error('Production stage not found');
+          if (data.status !== 'in_progress') {
+            throw new Error('Downtime can only be recorded while a stage is in progress');
+          }
 
-         ctx.update(ref, {
-           downtimeMinutes: (data.downtimeMinutes || 0) + minutes,
-           downtimeReason: reason,
-         } as Partial<ProductionStage> & Record<string, unknown>);
-       },
-     });
-   }
+          const previous = Number(data.downtimeMinutes ?? 0);
+          const total = previous + minutes;
 
+          ctx.update(ref, {
+            downtimeMinutes: total,
+            downtimeReason: reason,
+            updatedAt: serverTimestamp() as unknown as Date,
+            updatedBy: ctx.userId,
+          });
+
+          return { minutes, previousDowntimeMinutes: previous, downtimeMinutes: total, reason };
+        },
+        audit: {
+          action: 'PRODUCTION_STAGE_DOWNTIME_RECORDED',
+          resource: COLLECTIONS.PRODUCTION_STAGES,
+          resourceId: id,
+          metadata: ({ minutes: added, previousDowntimeMinutes, downtimeMinutes, reason: downtimeNote }) => ({
+            minutes: added,
+            previousDowntimeMinutes,
+            downtimeMinutes,
+            reason: downtimeNote,
+          }),
+        },
+      });
+    }
+
+  /**
+   * M4: progress is quantity-based, not merely "how many stages are closed".
+   * A stage only reaches `completed` when it has absorbed the order's whole
+   * quantity, so a count of closed stages reported 0% for the entire working
+   * life of a partially completed order. Each stage contributes the share of the
+   * order quantity it has completed, and the order's progress is the mean of
+   * those shares. Falls back to the closed-stage ratio when the order document
+   * carries no positive quantity.
+   */
   async getOrderProgress(productionOrderId: string): Promise<{
     totalStages: number;
     completedStages: number;
@@ -202,12 +393,30 @@ ctx.update(ref, {
     const completedStages = stages.filter((s) => s.status === 'completed').length;
     const currentStage = stages.find((s) => s.status === 'in_progress') || null;
     const totalStages = stages.length;
-    return {
-      totalStages,
-      completedStages,
-      currentStage,
-      progressPercent: totalStages > 0 ? Math.round((completedStages / totalStages) * 100) : 0,
-    };
+    if (totalStages === 0) {
+      return { totalStages, completedStages, currentStage, progressPercent: 0 };
+    }
+
+    const order = await this.productionOrders.getById(productionOrderId);
+    const orderQuantity = order?.quantity ?? 0;
+    if (!(orderQuantity > 0)) {
+      return {
+        totalStages,
+        completedStages,
+        currentStage,
+        progressPercent: Math.round((completedStages / totalStages) * 100),
+      };
+    }
+
+    const shares = stages.map((stage) => {
+      const done = stage.quantityCompleted ?? 0;
+      if (stage.status === 'completed') return 1;
+      return Math.min(1, Math.max(0, done / orderQuantity));
+    });
+    const progressPercent = Math.round(
+      (shares.reduce((sum, share) => sum + share, 0) / totalStages) * 100,
+    );
+    return { totalStages, completedStages, currentStage, progressPercent };
   }
 }
 

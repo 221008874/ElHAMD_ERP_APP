@@ -1,6 +1,8 @@
-import { where, type QueryConstraint } from 'firebase/firestore';
+import { doc, where, type QueryConstraint } from 'firebase/firestore';
 import { BaseService, type PaginatedResult } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
+import { InventoryTransactionService } from './InventoryTransactionService';
+import { runBusinessTransaction } from './TransactionContext';
 import type { StockLot, StockLotCreate, StockLotUpdate, StockLotListParams } from '../types/firebase';
 
 export class LotService extends BaseService<StockLot> {
@@ -9,18 +11,44 @@ export class LotService extends BaseService<StockLot> {
   }
 
   async createLot(data: StockLotCreate): Promise<StockLot> {
-    const lotData = {
-      ...data,
-      quantity: data.quantity || 0,
-      reservedQuantity: 0,
-      availableQuantity: data.quantity || 0,
-      status: data.status || 'active',
-      qualityStatus: data.qualityStatus || 'pending',
-    };
-    return this.create(lotData as Partial<StockLot> & Record<string, unknown>);
+    if (!Number.isFinite(data.quantity) || data.quantity < 0) {
+      throw new Error('Lot quantity must be a non-negative number');
+    }
+
+    const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(
+      data.productId,
+      data.warehouseId,
+    );
+    const id = await runBusinessTransaction({
+      operation: async (ctx) => {
+        await InventoryTransactionService.ensureAndUpdateStock(
+          ctx,
+          stockLevelId,
+          data.productId,
+          data.warehouseId,
+          data.quantity,
+        );
+        const ref = doc(ctx.collectionRef(COLLECTIONS.STOCK_LOTS));
+         ctx.set(ref, {
+           ...data,
+           quantity: data.quantity,
+           reservedQuantity: 0,
+           availableQuantity: data.quantity,
+           status: data.status ?? 'active',
+          qualityStatus: data.qualityStatus ?? 'pending',
+        });
+        return ref.id;
+      },
+    });
+    const lot = await this.getById(id);
+    if (!lot) throw new Error('Lot not found');
+    return lot;
   }
 
   async updateLot(id: string, data: StockLotUpdate): Promise<void> {
+    if ('quantity' in data || 'reservedQuantity' in data || 'quarantinedQuantity' in data || 'availableQuantity' in data) {
+      throw new Error('Lot quantities cannot be edited directly; use inventory receive, consume, or transfer operations');
+    }
     const lot = await this.getById(id);
     if (!lot) throw new Error('Lot not found');
     await this.update(id, data as Partial<StockLot> & Record<string, unknown>);
@@ -57,6 +85,11 @@ export class LotService extends BaseService<StockLot> {
       limitCount: 1,
     });
     return lots[0] ?? null;
+  }
+
+  async getStockLot(lotNumber: string, productId: string, warehouseId: string): Promise<StockLot | null> {
+    const lots = await this.getLotsByProduct(productId, warehouseId);
+    return lots.find((lot) => lot.lotNumber === lotNumber) ?? null;
   }
 
   async getLotsByProduct(productId: string, warehouseId?: string): Promise<StockLot[]> {
@@ -118,12 +151,13 @@ export class LotService extends BaseService<StockLot> {
    * and must be audit-trailed by the caller path.
    */
   static assertLotPickable(
-    lot: Pick<StockLot, 'lotNumber' | 'status' | 'qualityStatus' | 'expiryDate'>,
+    lot: Pick<StockLot, 'lotNumber' | 'status' | 'qualityStatus' | 'quarantinedQuantity' | 'expiryDate'>,
     opts: { overrideReason?: string } = {},
   ): { overridden: boolean } {
     const blocks: string[] = [];
     if (lot.status !== 'active') blocks.push(`status is '${lot.status}'`);
     if (lot.qualityStatus === 'failed') blocks.push('quality status is failed');
+    if (InventoryTransactionService.num(lot.quarantinedQuantity) > 0) blocks.push('lot has quarantined quantity');
     if (this.isLotExpired(lot)) blocks.push('lot is expired');
     if (blocks.length === 0) return { overridden: false };
     if (!opts.overrideReason?.trim()) {
@@ -182,31 +216,65 @@ export class LotService extends BaseService<StockLot> {
     userEmail: string,
     opts: { overrideReason?: string } = {},
   ): Promise<void> {
-    const lot = await this.getById(lotId);
-    if (!lot) throw new Error('Lot not found');
-    const newQuantity = lot.quantity + quantityChange;
-    if (newQuantity < 0) throw new Error('Insufficient quantity');
-    let overridden = false;
-    if (quantityChange < 0) {
-      overridden = LotService.assertLotPickable(lot, opts).overridden;
-    }
-    const availableQuantity = newQuantity - lot.reservedQuantity;
-    await this.updateWithAudit(
-      lotId,
-      {
-        quantity: newQuantity,
-        availableQuantity,
-      },
-      userId,
-      userEmail,
+    const initial = await this.getById(lotId);
+    if (!initial) throw new Error('Lot not found');
+    const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(
+      initial.productId,
+      initial.warehouseId,
     );
-    if (overridden) {
-      await this.audit('LOT_ISSUE_OVERRIDE', lotId, userId, userEmail, {
-        lotNumber: lot.lotNumber,
-        quantityChange,
-        overrideReason: opts.overrideReason!.trim(),
-      });
-    }
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.STOCK_LOTS, lotId);
+        const snap = await ctx.get(ref);
+        const lot = snap.data() as StockLot | undefined;
+        if (!lot) throw new Error('Lot not found');
+        const newQuantity = lot.quantity + quantityChange;
+        if (newQuantity < 0) throw new Error('Insufficient quantity');
+        let overridden = false;
+        if (quantityChange < 0) {
+          overridden = LotService.assertLotPickable(lot, opts).overridden;
+        }
+        const availableQuantity = newQuantity - lot.reservedQuantity - InventoryTransactionService.num(lot.quarantinedQuantity);
+        await InventoryTransactionService.ensureAndUpdateStock(
+          ctx,
+          stockLevelId,
+          lot.productId,
+          lot.warehouseId,
+          quantityChange,
+          lot.productName,
+          lot.productCode,
+        );
+        ctx.update(ref, { quantity: newQuantity, availableQuantity, updatedBy: userId });
+        InventoryTransactionService.createMovement(ctx, {
+          productId: lot.productId,
+          warehouseId: lot.warehouseId,
+          movementType: quantityChange >= 0 ? 'in' : 'out',
+          quantity: quantityChange,
+          referenceType: 'lot_adjustment',
+          referenceId: lotId,
+          notes: `Lot ${lot.lotNumber} quantity adjustment`,
+        });
+        if (overridden) {
+          ctx.addAuditEntry('LOT_ISSUE_OVERRIDE', COLLECTIONS.STOCK_LOTS, lotId, {
+            lotNumber: lot.lotNumber,
+            quantityChange,
+            overrideReason: opts.overrideReason?.trim() ?? '',
+            userId,
+            userEmail,
+          });
+        }
+        return newQuantity;
+      },
+      audit: {
+        action: 'LOT_QUANTITY_UPDATED',
+        resource: COLLECTIONS.STOCK_LOTS,
+        resourceId: lotId,
+        metadata: { quantityChange },
+        userId,
+        userEmail,
+      },
+    });
   }
 
   async reserveLotQuantity(
@@ -216,27 +284,54 @@ export class LotService extends BaseService<StockLot> {
     userEmail: string,
     opts: { overrideReason?: string } = {},
   ): Promise<void> {
-    const lot = await this.getById(lotId);
-    if (!lot) throw new Error('Lot not found');
-    const { overridden } = LotService.assertLotPickable(lot, opts);
-    const available = lot.availableQuantity - quantity;
-    if (available < 0) throw new Error('Insufficient available quantity');
-    await this.updateWithAudit(
-      lotId,
-      {
-        reservedQuantity: lot.reservedQuantity + quantity,
-        availableQuantity: available,
-      },
-      userId,
-      userEmail,
+    if (!(quantity > 0)) throw new Error('Reserved quantity must be positive');
+    const initial = await this.getById(lotId);
+    if (!initial) throw new Error('Lot not found');
+    const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(
+      initial.productId,
+      initial.warehouseId,
     );
-    if (overridden) {
-      await this.audit('LOT_RESERVE_OVERRIDE', lotId, userId, userEmail, {
-        lotNumber: lot.lotNumber,
-        quantity,
-        overrideReason: opts.overrideReason!.trim(),
-      });
-    }
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.STOCK_LOTS, lotId);
+        const snap = await ctx.get(ref);
+        const lot = snap.data() as StockLot | undefined;
+        if (!lot) throw new Error('Lot not found');
+        const { overridden } = LotService.assertLotPickable(lot, opts);
+        const available = lot.availableQuantity - quantity;
+        if (available < 0) throw new Error('Insufficient available quantity');
+        await InventoryTransactionService.reserveStock(
+          ctx,
+          stockLevelId,
+          lot.productId,
+          quantity,
+          lot.productName,
+        );
+        ctx.update(ref, {
+          reservedQuantity: lot.reservedQuantity + quantity,
+          availableQuantity: available,
+          updatedBy: userId,
+        });
+        if (overridden) {
+          ctx.addAuditEntry('LOT_RESERVE_OVERRIDE', COLLECTIONS.STOCK_LOTS, lotId, {
+            lotNumber: lot.lotNumber,
+            quantity,
+            overrideReason: opts.overrideReason?.trim() ?? '',
+            userId,
+            userEmail,
+          });
+        }
+      },
+      audit: {
+        action: 'LOT_RESERVED',
+        resource: COLLECTIONS.STOCK_LOTS,
+        resourceId: lotId,
+        metadata: { quantity },
+        userId,
+        userEmail,
+      },
+    });
   }
 
   async releaseLotQuantity(
@@ -245,19 +340,49 @@ export class LotService extends BaseService<StockLot> {
     userId: string,
     userEmail: string,
   ): Promise<void> {
-    const lot = await this.getById(lotId);
-    if (!lot) throw new Error('Lot not found');
-    const newReserved = lot.reservedQuantity - quantity;
-    if (newReserved < 0) throw new Error('Cannot release more than reserved');
-    await this.updateWithAudit(
-      lotId,
-      {
-        reservedQuantity: newReserved,
-        availableQuantity: lot.quantity - newReserved,
-      },
-      userId,
-      userEmail,
+    if (!(quantity > 0)) throw new Error('Release quantity must be positive');
+    const initial = await this.getById(lotId);
+    if (!initial) throw new Error('Lot not found');
+    const { id: stockLevelId } = await InventoryTransactionService.resolveStockLevelId(
+      initial.productId,
+      initial.warehouseId,
     );
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const lotRef = ctx.docRef(COLLECTIONS.STOCK_LOTS, lotId);
+        const lotSnap = await ctx.get(lotRef);
+        const lot = lotSnap.data() as StockLot | undefined;
+        if (!lot) throw new Error('Lot not found');
+        const stockRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId);
+        const stockSnap = await ctx.get(stockRef);
+        const stock = stockSnap.data() as { reservedQuantity?: number; quantity?: number; quarantinedQuantity?: number; blockedQuantity?: number } | undefined;
+        if (!stock) throw new Error('Stock level not found for lot release');
+        const newReserved = InventoryTransactionService.num(lot.reservedQuantity) - quantity;
+        const stockReserved = InventoryTransactionService.num(stock.reservedQuantity);
+        if (newReserved < 0) throw new Error('Cannot release more than reserved');
+        if (stockReserved < quantity) throw new Error('Aggregate stock has insufficient reserved quantity for lot release');
+        const reservedQuantity = stockReserved - quantity;
+        const held = InventoryTransactionService.num(stock.quarantinedQuantity) + InventoryTransactionService.num(stock.blockedQuantity);
+        ctx.update(lotRef, {
+          reservedQuantity: newReserved,
+          availableQuantity: lot.quantity - newReserved - InventoryTransactionService.num(lot.quarantinedQuantity),
+          updatedBy: userId,
+        });
+        ctx.update(stockRef, {
+          reservedQuantity,
+          availableQuantity: InventoryTransactionService.num(stock.quantity) - reservedQuantity - held,
+        });
+      },
+      audit: {
+        action: 'LOT_RELEASED',
+        resource: COLLECTIONS.STOCK_LOTS,
+        resourceId: lotId,
+        metadata: { quantity },
+        userId,
+        userEmail,
+      },
+    });
   }
 
   async quarantineLot(
@@ -265,14 +390,15 @@ export class LotService extends BaseService<StockLot> {
     reason: string,
     userId: string,
     userEmail: string,
+    qualityStatus: StockLot['qualityStatus'] = 'failed',
   ): Promise<void> {
     const lot = await this.getById(lotId);
     if (!lot) throw new Error('Lot not found');
     await this.updateWithAudit(
       lotId,
       {
-        status: 'quarantine',
-        qualityStatus: 'failed',
+         status: 'quarantine',
+         qualityStatus,
         qualityNotes: reason,
       },
       userId,

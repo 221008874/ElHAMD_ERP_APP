@@ -341,4 +341,59 @@ describe('AccountingReportService — metadata-driven classification (non-standa
     expect(truncated).toBe(false);
     expect(rows).toHaveLength(2);
   });
+
+  it('reads all journal pages for accounting reports', async () => {
+    for (let i = 0; i < 1000; i += 1) {
+      seedEntry([
+        { accountId: 'acc-cash', accountCode: 'CA-1', accountName: 'Cash', debit: 1, credit: 0 },
+        { accountId: 'acc-ap', accountCode: 'PAY', accountName: 'Payables', debit: 0, credit: 1 },
+      ]);
+    }
+    seedEntry([
+      { accountId: 'acc-inv', accountCode: 'INVX', accountName: 'Inventory', debit: 25, credit: 0 },
+      { accountId: 'acc-cogs', accountCode: 'COGS', accountName: 'COGS', debit: 25, credit: 0 },
+      { accountId: 'acc-ap', accountCode: 'PAY', accountName: 'Payables', debit: 0, credit: 50 },
+    ]);
+    const allEntries = seededEntries();
+    const pageSpy = vi.mocked(journalService.getPostedEntriesByDateRange);
+    pageSpy.mockImplementation(async (_from, _to, params = {}) => {
+      if (!params.cursor) {
+        return { data: allEntries.slice(0, 1000), hasMore: true, nextCursor: 'page-2' };
+      }
+      return { data: allEntries.slice(1000), hasMore: false };
+    });
+
+    const [trialBalance, incomeStatement, balanceSheet, cashFlow, ledger, inventory] = await Promise.all([
+      accountingReportService.getTrialBalance(D('2026-01-01'), D('2026-12-31')),
+      accountingReportService.getIncomeStatement(D('2026-01-01'), D('2026-12-31')),
+      accountingReportService.getBalanceSheet(D('2026-12-31')),
+      accountingReportService.getCashFlow(D('2026-01-01'), D('2026-12-31')),
+      accountingReportService.getGeneralLedger(D('2026-01-01'), D('2026-12-31')),
+      accountingReportService.getInventoryValuation(),
+    ]);
+
+    expect(trialBalance.totalDebit).toBe(1050);
+    expect(incomeStatement.totalCogs).toBe(25);
+    expect(balanceSheet.totalCurrentAssets).toBe(1025);
+    expect(cashFlow).toBeDefined();
+    expect(ledger.rows).toHaveLength(2000);
+    expect(ledger.truncated).toBe(true);
+    expect(inventory[0]?.totalValue).toBe(25);
+    expect(pageSpy).toHaveBeenCalledTimes(12);
+  });
+
+  it('fails explicitly when journal pagination reaches its safety limit', async () => {
+    seedEntry([
+      { accountId: 'acc-cash', accountCode: 'CA-1', accountName: 'Cash', debit: 100, credit: 0 },
+      { accountId: 'acc-ap', accountCode: 'PAY', accountName: 'Payables', debit: 0, credit: 100 },
+    ]);
+    let page = 0;
+    vi.mocked(journalService.getPostedEntriesByDateRange).mockImplementation(async () => {
+      page += 1;
+      return { data: seededEntries(), hasMore: true, nextCursor: `page-${page}` };
+    });
+
+    await expect(journalService.getAllPostedEntriesByDateRange(D('2026-01-01'), D('2026-12-31'), { pageSize: 1, maxPages: 2 }))
+      .rejects.toThrow(/safe read limit/);
+  });
 });

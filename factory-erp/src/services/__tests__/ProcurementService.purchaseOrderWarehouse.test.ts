@@ -219,12 +219,25 @@ vi.mock('firebase/firestore', () => {
 
 vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
+const { AuthorizationService } = await import('../AuthorizationService');
 const { ProcurementService } = await import('../ProcurementService');
 
 const lineItem = {
   productId: 'prod-1', productCode: 'PC-1', productName: 'Test',
   quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50,
 };
+
+function seedProducts() {
+  mockStore.data[COLLECTIONS.PRODUCTS] = {
+    'prod-1': { id: 'prod-1', code: 'PC-1', name: 'Test', unit: 'pcs', baseUnit: 'pcs', unitPrice: 5, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+  };
+}
+
+function actAs(userId: string) {
+  const ctx = { ...mockAuthCtx, userId, userEmail: `${userId}@test.com` };
+  vi.mocked(AuthorizationService.requirePermission).mockResolvedValue(ctx);
+  vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValue(ctx);
+}
 
 describe('ProcurementService purchase-order warehouseId (optional)', () => {
   let service: any;
@@ -234,6 +247,7 @@ describe('ProcurementService purchase-order warehouseId (optional)', () => {
     mockStore.docCounter = 0;
     mockStore.calls = [];
     vi.clearAllMocks();
+    seedProducts();
     service = new ProcurementService();
   });
 
@@ -267,12 +281,13 @@ describe('ProcurementService purchase-order warehouseId (optional)', () => {
   });
 
   it('createPurchaseOrderFromRequisition persists warehouseId when provided', async () => {
+    actAs('user-2');
     const req = await service.createRequisition({
-      requestedBy: 'user-2', department: 'Engineering',
+      department: 'Engineering',
       items: [{ ...lineItem }],
     });
+    actAs('user-1');
     await service.submitRequisition(req.id);
-    // Requested by user-2; the default mock auth context (user-1) approves.
     await service.approveRequisition(req.id);
 
     const po = await service.createPurchaseOrderFromRequisition(req.id, 'supplier-1', undefined, undefined, 'wh-9');
@@ -284,12 +299,13 @@ describe('ProcurementService purchase-order warehouseId (optional)', () => {
   });
 
   it('createPurchaseOrderFromRequisition omits warehouseId cleanly when not provided', async () => {
+    actAs('user-2');
     const req = await service.createRequisition({
-      requestedBy: 'user-2', department: 'Engineering',
+      department: 'Engineering',
       items: [{ ...lineItem }],
     });
+    actAs('user-1');
     await service.submitRequisition(req.id);
-    // Requested by user-2; the default mock auth context (user-1) approves.
     await service.approveRequisition(req.id);
 
     const po = await service.createPurchaseOrderFromRequisition(req.id, 'supplier-1');

@@ -286,6 +286,23 @@ function getAuditLogs(): Record<string, unknown>[] {
   return Object.values(col);
 }
 
+function seedProducts() {
+  mockStore.data[COLLECTIONS.PRODUCTS] = {
+    'prod-1': { id: 'prod-1', code: 'PC-1', name: 'Widget', unit: 'pcs', baseUnit: 'pcs', unitPrice: 5, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+  };
+}
+
+function actAs(userId: string) {
+  const ctx = { ...mockAuthCtx, userId, userEmail: `${userId}@test.com` };
+  vi.mocked(AuthorizationService.requirePermission).mockResolvedValue(ctx);
+  vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValue(ctx);
+}
+
+const requisitionLine = {
+  productId: 'prod-1', productCode: 'PC-1', productName: 'Widget',
+  quantity: 10, unit: 'pcs', unitPrice: 5, totalPrice: 50,
+};
+
 describe('Rollback tests — no audit entries on failure', () => {
   let inventoryService: any;
   let procurementService: any;
@@ -296,6 +313,7 @@ describe('Rollback tests — no audit entries on failure', () => {
     mockStore.docCounter = 0;
     mockStore.calls = [];
     vi.clearAllMocks();
+    seedProducts();
     inventoryService = new InventoryService();
     procurementService = new ProcurementService();
     productionService = new ProductionService();
@@ -305,7 +323,7 @@ describe('Rollback tests — no audit entries on failure', () => {
     const transfer = await inventoryService.createTransfer({
       sourceWarehouseId: 'wh-src',
       destinationWarehouseId: 'wh-dst',
-      items: [],
+      items: [{ productId: 'prod-1', productName: 'Widget', quantity: 1 }],
       notes: 'Test',
     });
 
@@ -326,7 +344,7 @@ describe('Rollback tests — no audit entries on failure', () => {
     const transfer = await inventoryService.createTransfer({
       sourceWarehouseId: 'wh-src',
       destinationWarehouseId: 'wh-dst',
-      items: [],
+      items: [{ productId: 'prod-1', productName: 'Widget', quantity: 1 }],
       notes: 'Test',
     });
 
@@ -340,9 +358,11 @@ describe('Rollback tests — no audit entries on failure', () => {
   });
 
   it('should not create audit entries when requisition approval fails (wrong status)', async () => {
+    actAs('user-2');
     const req = await procurementService.createRequisition({
-      requestedBy: 'user-2', department: 'Engineering', items: [],
+      department: 'Engineering', items: [{ ...requisitionLine }],
     });
+    actAs('user-1');
 
     const auditsBefore = getAuditLogs().length;
 
@@ -368,8 +388,10 @@ describe('Rollback tests — no audit entries on failure', () => {
       productId: 'prod-finished',
       name: 'Assembly',
       version: '1.0',
-      items: [{ productId: 'prod-raw', productName: 'Raw', productCode: 'R-001', quantity: 5, unit: 'pcs', wastePercentage: 0 }],
+      items: [{ productId: 'prod-raw', productName: 'Raw', productCode: 'R-001', quantity: 5, unit: 'pcs', unitCost: 0, wastePercentage: 0 }],
     });
+    // An order may only be raised against an active BOM (createProductionOrder guard).
+    await productionService.activateBom(bom.id);
 
     const order = await productionService.createProductionOrder({
       productId: 'prod-finished', bomId: bom.id, quantity: 2, createdBy: 'user-1',
@@ -408,6 +430,7 @@ describe('Authorization failure tests', () => {
     vi.mocked(AuthorizationService.requirePermission).mockResolvedValue(mockAuthCtx);
     vi.mocked(AuthorizationService.resolveAuthContext).mockReset();
     vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValue(mockAuthCtx);
+    seedProducts();
     inventoryService = new InventoryService();
     procurementService = new ProcurementService();
     productionService = new ProductionService();
@@ -436,14 +459,16 @@ describe('Authorization failure tests', () => {
     vi.mocked(AuthorizationService.requirePermission).mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
 
     await expect(procurementService.createRequisition({
-      requestedBy: 'user-1', department: 'Engineering', items: [],
+      department: 'Engineering', items: [{ ...requisitionLine }],
     })).rejects.toThrow('PERMISSION_DENIED');
   });
 
   it('should reject procurement:approve operations when permission is denied', async () => {
+    actAs('user-2');
     const req = await procurementService.createRequisition({
-      requestedBy: 'user-2', department: 'Engineering', items: [],
+      department: 'Engineering', items: [{ ...requisitionLine }],
     });
+    actAs('user-1');
     await procurementService.submitRequisition(req.id);
     vi.mocked(AuthorizationService.requirePermission).mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
 
@@ -460,8 +485,13 @@ describe('Authorization failure tests', () => {
   });
 
   it('should reject production:approve operations when permission is denied', async () => {
+    const bom = await productionService.createBom({
+      productId: 'prod-1', name: 'Test', version: '1.0',
+      items: [{ productId: 'comp-1', productCode: 'C-1', productName: 'Comp', quantity: 1, unit: 'pcs', unitCost: 1 }],
+    });
+    await productionService.activateBom(bom.id);
     const order = await productionService.createProductionOrder({
-      productId: 'prod-1', bomId: 'bom-1', quantity: 1, createdBy: 'user-1',
+      productId: 'prod-1', bomId: bom.id, quantity: 1, createdBy: 'user-1',
     });
     vi.mocked(AuthorizationService.requirePermission).mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
 
@@ -480,7 +510,7 @@ describe('Authorization failure tests', () => {
 
   it('should reject self-approval for requisitions', async () => {
     const req = await procurementService.createRequisition({
-      requestedBy: 'user-1', department: 'Engineering', items: [],
+      department: 'Engineering', items: [{ ...requisitionLine }],
     });
 
     await expect(procurementService.approveRequisition(req.id))
@@ -490,8 +520,8 @@ describe('Authorization failure tests', () => {
   it('should reject self-approval for purchase orders', async () => {
     const po = await procurementService.createPurchaseOrder({
       supplierId: 'supplier-1',
-      items: [],
-      subtotal: 0, tax: 0, total: 0,
+      items: [{ ...requisitionLine }],
+      subtotal: 50, tax: 0, total: 50,
     });
 
     await expect(procurementService.approvePurchaseOrder(po.id))

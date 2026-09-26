@@ -1,14 +1,14 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { axe } from 'jest-axe';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { buildDocumentVerification, getCompanyIdentity, logExport } from '../../lib/documentVerification';
+import { buildDocumentVerification, getCompanyIdentity, recordExportAudit } from '../../lib/documentVerification';
 import { DocPrintDialog, type DocPrintProps } from './DocPrintDialog';
 import '@testing-library/jest-dom';
 
 const mocks = vi.hoisted(() => ({
   buildDocumentVerification: vi.fn(),
   getCompanyIdentity: vi.fn(),
-  logExport: vi.fn(),
+  recordExportAudit: vi.fn(),
   user: {
     id: 'user-1',
     displayName: 'مستخدم التحقق',
@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../../lib/documentVerification', () => ({
   buildDocumentVerification: mocks.buildDocumentVerification,
   getCompanyIdentity: mocks.getCompanyIdentity,
-  logExport: mocks.logExport,
+  recordExportAudit: mocks.recordExportAudit,
 }));
 
 vi.mock('../../stores/authStore', () => ({
@@ -85,6 +85,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.getCompanyIdentity.mockResolvedValue(company);
   mocks.buildDocumentVerification.mockResolvedValue(verification);
+  mocks.recordExportAudit.mockResolvedValue(undefined);
 });
 
 describe('DocPrintDialog verification QR', () => {
@@ -142,5 +143,76 @@ describe('DocPrintDialog verification QR', () => {
     });
     expect(screen.getByText('امسح الرمز للتحقق')).toBeInTheDocument();
     expect(await axe(document.body)).toHaveNoViolations();
+  });
+
+  test('records the print audit before it claims the document is verifiable', async () => {
+    render(
+      <DocPrintDialog
+        open
+        onClose={vi.fn()}
+        title={documentData.title}
+        docNumber={documentData.docNumber}
+        reportCode={documentData.reportCode}
+        lines={documentData.lines}
+      />,
+    );
+
+    const qr = await screen.findByRole('img', { name: 'رمز التحقق من المستند' });
+
+    expect(qr).toBeInTheDocument();
+    expect(mocks.recordExportAudit).toHaveBeenCalledWith(verification, {
+      reportName: documentData.title,
+      reportCode: documentData.reportCode,
+      exportFormat: 'print',
+      rowCount: 1,
+      requireReportExportPermission: false,
+    });
+  });
+
+  test('suppresses the verification footer and shows the failure when the audit cannot be recorded', async () => {
+    mocks.recordExportAudit.mockRejectedValue(new Error('Export audit refused (403)'));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    render(
+      <DocPrintDialog
+        open
+        onClose={vi.fn()}
+        title={documentData.title}
+        docNumber={documentData.docNumber}
+        reportCode={documentData.reportCode}
+        lines={documentData.lines}
+      />,
+    );
+
+    const alert = await screen.findByRole('alert');
+
+    expect(alert).toHaveTextContent('لم يتم توثيق هذه الطباعة في سجل التدقيق');
+    expect(alert).toHaveTextContent('Export audit refused (403)');
+    expect(screen.queryByRole('img', { name: 'رمز التحقق من المستند' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/hash سجل التدقيق/)).not.toBeInTheDocument();
+    expect(screen.queryByText(verification.exportId)).not.toBeInTheDocument();
+
+    errorSpy.mockRestore();
+  });
+
+  test('gates a report print on the server-side reports:export check', async () => {
+    render(
+      <DocPrintDialog
+        open
+        onClose={vi.fn()}
+        title={documentData.title}
+        docNumber={documentData.docNumber}
+        reportCode={documentData.reportCode}
+        lines={documentData.lines}
+        requireReportExportPermission
+      />,
+    );
+
+    await screen.findByRole('img', { name: 'رمز التحقق من المستند' });
+
+    expect(mocks.recordExportAudit).toHaveBeenCalledWith(
+      verification,
+      expect.objectContaining({ requireReportExportPermission: true }),
+    );
   });
 });

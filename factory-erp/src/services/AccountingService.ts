@@ -1,10 +1,11 @@
-import { where } from 'firebase/firestore';
+import { serverTimestamp, where } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { BaseService } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
 import { AuthorizationService } from './AuthorizationService';
 import { journalService } from './JournalService';
 import { accountBalanceService } from './AccountBalanceService';
+import { runBusinessTransaction } from './TransactionContext';
 import type {
   Account,
   AccountCreate,
@@ -78,6 +79,29 @@ const DEFAULT_CHART: SeedAccountDef[] = [
 
 const ACCOUNTING_SETTINGS_ID = 'default';
 
+const SETTING_ACCOUNT_TYPES: Record<string, readonly AccountType[]> = {
+  defaultCashAccountId: ['asset'],
+  defaultBankAccountId: ['asset'],
+  defaultReceivablesAccountId: ['asset'],
+  defaultPayablesAccountId: ['liability'],
+  defaultVatReceivableAccountId: ['asset'],
+  defaultVatPayableAccountId: ['liability'],
+  defaultInventoryAccountId: ['asset'],
+  defaultRetainedEarningsAccountId: ['equity'],
+  defaultRevenueAccountId: ['revenue'],
+  defaultCostOfGoodsSoldAccountId: ['expense'],
+  defaultWorkInProgressAccountId: ['asset'],
+  defaultFinishedGoodsAccountId: ['asset'],
+  defaultLaborClearingAccountId: ['liability'],
+  defaultManufacturingOverheadAccountId: ['expense'],
+  defaultScrapAccountId: ['expense'],
+  defaultProductionVarianceAccountId: ['expense'],
+  defaultAccumulatedDepreciationAccountId: ['asset'],
+  defaultDepreciationExpenseAccountId: ['expense'],
+  defaultDisposalGainLossAccountId: ['expense', 'revenue'],
+  defaultExchangeGainLossAccountId: ['expense', 'revenue'],
+};
+
 export class AccountingService extends BaseEntityService<Account> {
   private static instance: AccountingService;
 
@@ -98,6 +122,11 @@ export class AccountingService extends BaseEntityService<Account> {
       constraints: [where('deletedAt', '==', null)],
       orderByField: 'code',
     });
+  }
+
+  async getReportAccounts(): Promise<Account[]> {
+    const accounts = await this.getAll();
+    return accounts.sort((a, b) => a.code.localeCompare(b.code));
   }
 
   /** Posting (leaf) accounts eligible to carry journal postings. */
@@ -291,9 +320,9 @@ export class AccountingService extends BaseEntityService<Account> {
       );
     }
 
-    // Cannot delete account that has journal entries referencing it
-    const entries = await journalService.getEntriesBySource(id);
-    if (entries.length > 0) {
+    const sourceEntries = await journalService.getEntriesBySource(id);
+    const hasJournalLineReference = await journalService.hasJournalLineReference(id);
+    if (sourceEntries.length > 0 || hasJournalLineReference) {
       throw new Error(
         `لا يمكن حذف الحساب "${existing.code} - ${existing.name}" لأنه مرتبط بقيود محاسبية`
       );
@@ -369,22 +398,93 @@ export class AccountingSettingsService extends BaseService<AccountingSettings> {
   }
 
   async saveSettings(data: AccountingSettingsUpdate): Promise<AccountingSettings> {
-    const ctx = await AuthorizationService.resolveAuthContext().catch(() => null);
+    const auth = await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
     const raw: Record<string, unknown> = {
       ...data,
-      updatedBy: data.updatedBy ?? ctx?.userId ?? 'system',
+      updatedBy: data.updatedBy ?? auth.userId,
     };
-
-    // Firestore rejects undefined values — strip them
     const update = Object.fromEntries(
-      Object.entries(raw).filter(([, v]) => v !== undefined),
-    ) as AccountingSettingsUpdate & Record<string, unknown>;
+      Object.entries(raw).filter(([, value]) => value !== undefined),
+    ) as Record<string, unknown>;
 
-    const existing = await this.getById(ACCOUNTING_SETTINGS_ID);
-    if (!existing) {
-      return this.createWithId(ACCOUNTING_SETTINGS_ID, update as Partial<AccountingSettings> & Record<string, unknown>);
+    for (const field of ACCOUNT_SETTING_FIELDS) {
+      const value = update[field];
+      if (typeof value === 'string') update[field] = value.trim();
+      if (value !== undefined && value !== null && typeof value !== 'string') {
+        throw new Error(`قيمة ${ACCOUNT_FIELD_LABELS[field] ?? field} غير صالحة`);
+      }
     }
-    await this.update(ACCOUNTING_SETTINGS_ID, update);
+
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const settingsRef = ctx.docRef(COLLECTIONS.ACCOUNTING_SETTINGS, ACCOUNTING_SETTINGS_ID);
+        const snapshot = await ctx.get(settingsRef);
+        const before = snapshot.data() as Record<string, unknown> | undefined;
+        const effective = { ...(before ?? {}), ...update };
+        const configuredFields: Array<{ field: string; accountId: string }> = [];
+
+        for (const field of ACCOUNT_SETTING_FIELDS) {
+          const value = effective[field];
+          if (value === undefined || value === null || value === '') continue;
+          if (typeof value !== 'string') {
+            throw new Error(`قيمة ${ACCOUNT_FIELD_LABELS[field] ?? field} غير صالحة`);
+          }
+          const accountId = value.trim();
+          if (accountId) configuredFields.push({ field, accountId });
+        }
+
+        const accountIds = new Set(configuredFields.map(({ accountId }) => accountId));
+        const accountReads = await Promise.all(
+          [...accountIds].map(async (accountId) => {
+            const accountRef = ctx.docRef(COLLECTIONS.ACCOUNTS, accountId);
+            return { accountId, snapshot: await ctx.get(accountRef) };
+          }),
+        );
+        const accountById = new Map(
+          accountReads.map(({ accountId, snapshot }) => [accountId, snapshot]),
+        );
+
+        for (const { field, accountId } of configuredFields) {
+          const label = ACCOUNT_FIELD_LABELS[field] ?? field;
+          const accountSnapshot = accountById.get(accountId);
+          if (!accountSnapshot?.exists() || !accountSnapshot.data()) {
+            throw new Error(`${label}: الحساب غير موجود (${accountId})`);
+          }
+          const accountData = accountSnapshot.data() as Record<string, unknown>;
+          const account = { id: accountId, ...accountData } as Account;
+          if (!account.isActive || account.deletedAt != null) {
+            throw new Error(`${label}: الحساب غير نشط أو محذوف (${accountId})`);
+          }
+          if (account.isGroup || !account.allowPosting) {
+            throw new Error(`${label}: يجب أن يكون الحساب حساب ترحيل تفصيلي (${accountId})`);
+          }
+          const expectedTypes = SETTING_ACCOUNT_TYPES[field] ?? [];
+          if (!expectedTypes.includes(account.accountType)) {
+            throw new Error(
+              `${label}: نوع الحساب غير متوافق (${account.accountType})؛ الأنواع المتوقعة: ${expectedTypes.join('، ')}`,
+            );
+          }
+        }
+
+        if (before) {
+          ctx.update(settingsRef, { ...update, updatedAt: serverTimestamp() });
+        } else {
+          ctx.set(settingsRef, update);
+        }
+
+        return {
+          before: before ?? null,
+          after: { ...effective, id: ACCOUNTING_SETTINGS_ID },
+        };
+      },
+      audit: {
+        action: 'ACCOUNTING_SETTINGS_UPDATED',
+        resource: COLLECTIONS.ACCOUNTING_SETTINGS,
+        resourceId: ACCOUNTING_SETTINGS_ID,
+        metadata: (result) => ({ before: result.before, after: result.after }),
+      },
+    });
+
     const refreshed = await this.getById(ACCOUNTING_SETTINGS_ID);
     if (!refreshed) throw new Error('فشل حفظ إعدادات المحاسبة');
     return refreshed;

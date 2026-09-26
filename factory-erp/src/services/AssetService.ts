@@ -1,13 +1,21 @@
 import { where, Timestamp, serverTimestamp, doc } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
-import { runBusinessBatch } from './TransactionContext';
+import { runBusinessBatch, runBusinessTransaction } from './TransactionContext';
+import { assertPositiveConsumptionQuantity } from './sparePartConsumption';
 import { accountingEventHandler } from './AccountingEventHandler';
+import { accountingService, accountingSettingsService } from './AccountingService';
+import { accountBalanceService } from './AccountBalanceService';
+import { fiscalPeriodService } from './FiscalPeriodService';
+import { documentNumberService } from './DocumentNumberService';
 import { COLLECTIONS } from '../constants/collections';
 import { Permissions } from '../constants/permissions';
+import { AccountingPostingError } from '../types/errors';
 import type { Asset, AssetCreate, AssetUpdate, AssetStatus } from '../types/firebase/assets';
 import type { SparePart, SparePartCreate, SparePartUpdate } from '../types/firebase/spare_parts';
 import type { SparePartUsage } from '../types/firebase/spare_parts';
+import type { JournalLine, JournalEntryStatus } from '../types/firebase/journal_entries';
+import type { Account } from '../types/firebase/accounts';
 
 export class AssetService {
   readonly assets: BaseService<Asset>;
@@ -163,19 +171,23 @@ export class AssetService {
   }
 
   async deductSparePartStock(id: string, quantity: number): Promise<void> {
-    const part = await this.spareParts.getById(id);
-    if (!part) throw new Error('Spare part not found');
-    if (part.stockQuantity < quantity) throw new Error('Insufficient stock');
+    await AuthorizationService.requirePermission(Permissions.ASSETS_WRITE);
+    const qty = assertPositiveConsumptionQuantity(quantity, id);
 
-    await runBusinessBatch({
+    await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.SPARE_PARTS, id);
+        const snap = await ctx.get(ref);
+        const part = snap.data() as SparePart | undefined;
+        if (!part) throw new Error('Spare part not found');
+        const currentStock = part.stockQuantity ?? 0;
+        if (currentStock < qty) throw new Error('Insufficient stock');
         ctx.update(ref, {
-          stockQuantity: part.stockQuantity - quantity,
+          stockQuantity: currentStock - qty,
           updatedAt: serverTimestamp(),
         });
       },
-      audit: { action: 'deduct_stock', resource: COLLECTIONS.SPARE_PARTS, resourceId: () => id, metadata: { quantity } },
+      audit: { action: 'deduct_stock', resource: COLLECTIONS.SPARE_PARTS, resourceId: () => id, metadata: { quantity: qty } },
     });
   }
 
@@ -225,26 +237,45 @@ export class AssetService {
   async recordSparePartUsage(usage: Omit<SparePartUsage, 'id' | 'createdAt' | 'updatedAt' | 'createdBy'>): Promise<SparePartUsage> {
     await AuthorizationService.requirePermission(Permissions.ASSETS_WRITE);
 
-    // Read current stock before batch (WriteBatch can't do reads)
-    const partDoc = await this.spareParts.getById(usage.sparePartId);
-    const currentStock = partDoc?.stockQuantity ?? 0;
+    const quantityUsed = assertPositiveConsumptionQuantity(
+      usage.quantityUsed,
+      usage.sparePartCode || usage.sparePartId,
+    );
 
-    return runBusinessBatch({
+    return runBusinessTransaction({
       operation: async (ctx) => {
+        const partRef = ctx.docRef(COLLECTIONS.SPARE_PARTS, usage.sparePartId);
+        const workOrderRef = ctx.docRef(COLLECTIONS.MAINTENANCE_WORK_ORDERS, usage.workOrderId);
+        const [partSnap, workOrderSnap] = await Promise.all([ctx.get(partRef), ctx.get(workOrderRef)]);
+        const part = partSnap.data() as SparePart | undefined;
+        if (!part) throw new Error(`Spare part not found: ${usage.sparePartId}`);
+        const workOrder = workOrderSnap.data() as
+          | { workOrderNumber?: string; assetName?: string }
+          | undefined;
+        if (!workOrder) throw new Error(`Work order not found: ${usage.workOrderId}`);
+
+        const currentStock = part.stockQuantity ?? 0;
+        if (currentStock < quantityUsed) {
+          throw new Error(
+            `Insufficient stock for spare part ${usage.sparePartCode || usage.sparePartId}: have ${currentStock}, need ${quantityUsed}`,
+          );
+        }
+
         const ref = doc(ctx.collectionRef(COLLECTIONS.SPARE_PART_USAGE));
         const docData: SparePartUsage = {
           ...usage,
+          quantityUsed,
           id: ref.id,
+          workOrderNumber: usage.workOrderNumber || workOrder.workOrderNumber || '',
+          assetName: usage.assetName || workOrder.assetName || '',
           createdBy: ctx.userId,
           createdAt: Timestamp.now(),
           updatedAt: Timestamp.now(),
         };
         ctx.set(ref, docData);
 
-        // Deduct stock
-        const partRef = ctx.docRef(COLLECTIONS.SPARE_PARTS, usage.sparePartId);
         ctx.update(partRef, {
-          stockQuantity: Math.max(0, currentStock - usage.quantityUsed),
+          stockQuantity: currentStock - quantityUsed,
           updatedAt: serverTimestamp(),
         });
 
@@ -254,7 +285,7 @@ export class AssetService {
         action: 'record_usage',
         resource: COLLECTIONS.SPARE_PART_USAGE,
         resourceId: (r) => r.id,
-        metadata: { sparePartId: usage.sparePartId, quantity: usage.quantityUsed },
+        metadata: { sparePartId: usage.sparePartId, quantity: quantityUsed },
       },
     });
   }
@@ -266,75 +297,168 @@ export class AssetService {
 
   // ── Phase F: Asset Accounting ──────────────────────────────────────
 
-  /**
-   * Capitalize an asset — create the acquisition journal entry.
-   * Dr Fixed Asset / Cr AP or Cash (determined by counterpartyAccountId).
-   */
+  private assertBalanced(lines: JournalLine[], message: string): void {
+    const totalDebit = lines.reduce((sum, line) => sum + line.debit, 0);
+    const totalCredit = lines.reduce((sum, line) => sum + line.credit, 0);
+    if (Math.abs(totalDebit - totalCredit) > 0.005) {
+      throw new AccountingPostingError(message, 'unbalancedJournalEntry');
+    }
+  }
+
+  private async getPostingAccounts(lines: JournalLine[]): Promise<Account[]> {
+    const accountIds = [...new Set(lines.map((line) => line.accountId))];
+    const accounts = await Promise.all(accountIds.map((accountId) => accountingService.getById(accountId)));
+    for (const [index, account] of accounts.entries()) {
+      if (!account) {
+        throw new AccountingPostingError(`Account not found: ${accountIds[index]}`, 'accountMissing');
+      }
+      if (account.isGroup || !account.allowPosting) {
+        throw new AccountingPostingError(`Account ${account.code} - ${account.name} is not a posting account`, 'accountNotPostable');
+      }
+      if (!account.isActive) {
+        throw new AccountingPostingError(`Account ${account.code} - ${account.name} is not active`, 'accountInactive');
+      }
+    }
+    return accounts as Account[];
+  }
+
   async capitalizeAsset(id: string, counterpartyAccountId: string): Promise<void> {
-    await AuthorizationService.requirePermission(Permissions.ASSETS_WRITE);
+    await AuthorizationService.requireAllPermissions([
+      Permissions.ASSETS_WRITE,
+      Permissions.ACCOUNTING_WRITE,
+      Permissions.ACCOUNTING_POST,
+    ]);
 
     const asset = await this.assets.getById(id);
     if (!asset) throw new Error('Asset not found');
     if (!asset.purchaseCost || asset.purchaseCost <= 0) throw new Error('Asset must have a purchase cost');
     if (!asset.linkedAccountId) throw new Error('Asset must have a linked fixed-asset account');
+    if (asset.acquisitionEntryId) throw new Error('Asset has already been capitalized');
+    if (asset.status === 'retired') throw new Error('Retired assets cannot be capitalized');
 
-    // Emit accounting event (accounting handler resolves accounts from settings)
-    await accountingEventHandler.emit({
+    const settings = await accountingSettingsService.getSettings();
+    if (!settings?.autoPostEnabled) {
+      throw new AccountingPostingError(
+        'Auto-posting is disabled. Enable in Accounting Settings or post journal entry manually.',
+        'autoPostDisabled',
+      );
+    }
+
+    const entryDate = asset.purchaseDate?.toDate() ?? new Date();
+    const period = await fiscalPeriodService.requireOpenPeriod(entryDate);
+    const entryNumber = await documentNumberService.next('JE');
+    const resolved = await accountingEventHandler.resolveEntry({
       eventType: 'ASSET_ACQUISITION',
       sourceDocumentId: id,
       sourceModule: 'assets',
       description: `Asset Acquisition - ${asset.assetTag} - ${asset.name}`,
-      entryDate: asset.purchaseDate?.toDate() ?? new Date(),
+      entryDate,
       data: {
         assetId: id,
         assetTag: asset.assetTag,
         assetName: asset.name,
-        // NOTE: the handler reads d.amount (canonical line-builder contract);
-        // purchaseCost is kept for readability but amount drives the JE.
         amount: asset.purchaseCost,
         purchaseCost: asset.purchaseCost,
         linkedAccountId: asset.linkedAccountId,
         counterpartyAccountId,
       },
     });
+    if (!resolved) {
+      throw new AccountingPostingError(
+        'Failed to post the accounting journal entry for this asset capitalization.',
+        'autoPostDisabledOrAccountMissing',
+      );
+    }
 
-    await runBusinessBatch({
+    const lines: JournalLine[] = resolved.lines.map((line, index) => ({ ...line, id: `line-${index + 1}` }));
+    this.assertBalanced(lines, 'Asset acquisition journal entry must balance.');
+    const accounts = await this.getPostingAccounts(lines);
+
+    await runBusinessTransaction({
       operation: async (ctx) => {
-        const ref = ctx.docRef(COLLECTIONS.ASSETS, id);
-        ctx.update(ref, {
-          currentValue: asset.purchaseCost,
-          accumulatedDepreciation: 0,
-          updatedAt: serverTimestamp(),
+        const assetRef = ctx.docRef(COLLECTIONS.ASSETS, id);
+        const assetSnap = await ctx.get(assetRef);
+        const fresh = assetSnap.data() as Asset | undefined;
+        if (!fresh) throw new Error('Asset not found');
+        if (fresh.status === 'retired') throw new Error('Retired assets cannot be capitalized');
+        if (fresh.acquisitionEntryId) throw new Error('Asset has already been capitalized');
+        if (fresh.purchaseCost !== asset.purchaseCost || fresh.linkedAccountId !== asset.linkedAccountId) {
+          throw new Error('Asset changed while capitalization was being prepared');
+        }
+
+        await fiscalPeriodService.requireOpenPeriodInTxn(ctx, period, entryDate);
+        await accountBalanceService.upsertBalances(period.id, lines, accounts, ctx);
+
+        const journalRef = doc(ctx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));
+        ctx.set(journalRef, {
+          entryNumber,
+          entryDate: Timestamp.fromDate(entryDate),
+          periodId: period.id,
+          status: 'posted' as JournalEntryStatus,
+          sourceModule: 'assets',
+          sourceDocumentId: id,
+          sourceDocumentType: 'asset_acquisition',
+          description: `Asset Acquisition - ${fresh.assetTag} - ${fresh.name}`,
+          currency: resolved.currency,
+          lines,
+          totalDebit: lines.reduce((sum, line) => sum + line.debit, 0),
+          totalCredit: lines.reduce((sum, line) => sum + line.credit, 0),
+          postedBy: ctx.userId,
+          postedAt: Timestamp.now(),
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+          deletedAt: undefined,
         });
+        ctx.update(assetRef, {
+          currentValue: fresh.purchaseCost,
+          accumulatedDepreciation: 0,
+          acquisitionEntryId: journalRef.id,
+          updatedAt: Timestamp.now(),
+        });
+        return { journalEntryId: journalRef.id };
       },
-      audit: { action: 'capitalize_asset', resource: COLLECTIONS.ASSETS, resourceId: () => id },
+      audit: {
+        action: 'capitalize_asset',
+        resource: COLLECTIONS.ASSETS,
+        resourceId: () => id,
+        metadata: (result) => ({ journalEntryId: result.journalEntryId }),
+      },
     });
   }
 
-  /**
-   * Retire (dispose) an asset — create disposal journal entry and set status to retired.
-   * gainLoss = proceeds - (cost - accumulatedDepreciation)
-   */
   async retireAsset(id: string, proceeds: number, counterpartyAccountId: string, disposalDate?: Date): Promise<void> {
-    await AuthorizationService.requirePermission(Permissions.ASSETS_WRITE);
+    await AuthorizationService.requireAllPermissions([
+      Permissions.ASSETS_WRITE,
+      Permissions.ACCOUNTING_WRITE,
+      Permissions.ACCOUNTING_POST,
+    ]);
 
     const asset = await this.assets.getById(id);
     if (!asset) throw new Error('Asset not found');
     if (asset.status === 'retired') throw new Error('Asset is already retired');
+    if (asset.disposalEntryId) throw new Error('Asset has already been retired');
     if (!asset.linkedAccountId) throw new Error('Asset must have a linked fixed-asset account');
 
     const cost = asset.purchaseCost ?? 0;
     const accumDep = asset.accumulatedDepreciation ?? 0;
-    const bookValue = cost - accumDep;
-    const gainLoss = proceeds - bookValue;
+    const gainLoss = proceeds - (cost - accumDep);
+    const settings = await accountingSettingsService.getSettings();
+    if (!settings?.autoPostEnabled) {
+      throw new AccountingPostingError(
+        'Auto-posting is disabled. Enable in Accounting Settings or post journal entry manually.',
+        'autoPostDisabled',
+      );
+    }
 
-    // Emit accounting event (accounting handler resolves accounts from settings)
-    await accountingEventHandler.emit({
+    const entryDate = disposalDate ?? new Date();
+    const period = await fiscalPeriodService.requireOpenPeriod(entryDate);
+    const entryNumber = await documentNumberService.next('JE');
+    const resolved = await accountingEventHandler.resolveEntry({
       eventType: 'ASSET_DISPOSAL',
       sourceDocumentId: id,
       sourceModule: 'assets',
       description: `Asset Disposal - ${asset.assetTag} - ${asset.name}`,
-      entryDate: disposalDate ?? new Date(),
+      entryDate,
       data: {
         assetId: id,
         assetTag: asset.assetTag,
@@ -345,23 +469,76 @@ export class AssetService {
         gainLoss,
         linkedAccountId: asset.linkedAccountId,
         counterpartyAccountId,
-        accumDepAccountId: undefined, // handler resolves from settings
+        accumDepAccountId: undefined,
         disposalAccountId: undefined,
       },
     });
+    if (!resolved) {
+      throw new AccountingPostingError(
+        'Failed to post the accounting journal entry for this asset retirement.',
+        'autoPostDisabledOrAccountMissing',
+      );
+    }
 
-    await runBusinessBatch({
+    const lines: JournalLine[] = resolved.lines.map((line, index) => ({ ...line, id: `line-${index + 1}` }));
+    this.assertBalanced(lines, 'Asset disposal journal entry must balance.');
+    const accounts = await this.getPostingAccounts(lines);
+
+    await runBusinessTransaction({
       operation: async (ctx) => {
-        const ref = ctx.docRef(COLLECTIONS.ASSETS, id);
-        ctx.update(ref, {
+        const assetRef = ctx.docRef(COLLECTIONS.ASSETS, id);
+        const assetSnap = await ctx.get(assetRef);
+        const fresh = assetSnap.data() as Asset | undefined;
+        if (!fresh) throw new Error('Asset not found');
+        if (fresh.status === 'retired') throw new Error('Asset is already retired');
+        if (fresh.disposalEntryId) throw new Error('Asset has already been retired');
+        if (
+          (fresh.purchaseCost ?? 0) !== cost ||
+          (fresh.accumulatedDepreciation ?? 0) !== accumDep ||
+          fresh.linkedAccountId !== asset.linkedAccountId
+        ) {
+          throw new Error('Asset changed while retirement was being prepared');
+        }
+
+        await fiscalPeriodService.requireOpenPeriodInTxn(ctx, period, entryDate);
+        await accountBalanceService.upsertBalances(period.id, lines, accounts, ctx);
+
+        const journalRef = doc(ctx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));
+        ctx.set(journalRef, {
+          entryNumber,
+          entryDate: Timestamp.fromDate(entryDate),
+          periodId: period.id,
+          status: 'posted' as JournalEntryStatus,
+          sourceModule: 'assets',
+          sourceDocumentId: id,
+          sourceDocumentType: 'asset_disposal',
+          description: `Asset Disposal - ${fresh.assetTag} - ${fresh.name}`,
+          currency: resolved.currency,
+          lines,
+          totalDebit: lines.reduce((sum, line) => sum + line.debit, 0),
+          totalCredit: lines.reduce((sum, line) => sum + line.credit, 0),
+          postedBy: ctx.userId,
+          postedAt: Timestamp.now(),
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+          deletedAt: undefined,
+        });
+        ctx.update(assetRef, {
           status: 'retired' as AssetStatus,
-          disposalDate: Timestamp.fromDate(disposalDate ?? new Date()),
+          disposalDate: Timestamp.fromDate(entryDate),
           disposalProceeds: proceeds,
           disposalGainLoss: gainLoss,
-          updatedAt: serverTimestamp(),
+          disposalEntryId: journalRef.id,
+          updatedAt: Timestamp.now(),
         });
+        return { journalEntryId: journalRef.id };
       },
-      audit: { action: 'retire_asset', resource: COLLECTIONS.ASSETS, resourceId: () => id, metadata: { proceeds, gainLoss } },
+      audit: {
+        action: 'retire_asset',
+        resource: COLLECTIONS.ASSETS,
+        resourceId: () => id,
+        metadata: (result) => ({ journalEntryId: result.journalEntryId, proceeds, gainLoss }),
+      },
     });
   }
 }

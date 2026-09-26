@@ -473,6 +473,101 @@ describe('F1 — Material Costing Service', () => {
   });
 
   // ───────────────────────────────────────────────────────────
+  // H5: unpriced components fail loud instead of yielding NaN
+  // ───────────────────────────────────────────────────────────
+
+  describe('computeMaterialCost fails loud on unpriced components', () => {
+    function seedRawProductWithoutCost(id: string) {
+      const col = COLLECTIONS.PRODUCTS;
+      if (!mockStore.data[col]) mockStore.data[col] = {};
+      mockStore.data[col][id] = {
+        id, code: 'RAW', name: 'Raw', unitPrice: 10, unit: 'kg', isActive: true,
+        createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      };
+    }
+
+    it('rejects a component with neither a product cost price nor a BOM unit cost', async () => {
+      seedRawProductWithoutCost('prod-raw');
+      seedBom('bom-1', 'prod-table', 'Table BOM', [
+        // The BOM item is missing unitCost entirely — previously the cost math
+        // produced NaN and the NaN flowed onto the production order.
+        { productId: 'prod-raw', productCode: 'RAW', productName: 'Raw', quantity: 2 } as never,
+      ]);
+      seedProductionOrder('po-1', 'PO-0001', 'bom-1', 'prod-table', 'completed', 5);
+
+      await expect(materialCostingService.computeMaterialCost('po-1'))
+        .rejects.toThrow(/no usable unit cost/);
+    });
+
+    it('rejects a NaN BOM unit cost', async () => {
+      seedRawProductWithoutCost('prod-raw');
+      seedBom('bom-1', 'prod-table', 'Table BOM', [
+        { productId: 'prod-raw', productCode: 'RAW', productName: 'Raw', quantity: 2, unitCost: Number.NaN },
+      ]);
+      seedProductionOrder('po-1', 'PO-0001', 'bom-1', 'prod-table', 'completed', 5);
+
+      await expect(materialCostingService.computeMaterialCost('po-1'))
+        .rejects.toThrow(/must be a finite number|no usable unit cost/);
+    });
+
+    it('rejects a negative BOM unit cost', async () => {
+      seedRawProductWithoutCost('prod-raw');
+      seedBom('bom-1', 'prod-table', 'Table BOM', [
+        { productId: 'prod-raw', productCode: 'RAW', productName: 'Raw', quantity: 2, unitCost: -3 },
+      ]);
+      seedProductionOrder('po-1', 'PO-0001', 'bom-1', 'prod-table', 'completed', 5);
+
+      await expect(materialCostingService.computeMaterialCost('po-1'))
+        .rejects.toThrow(/no usable unit cost/);
+    });
+
+    it('rejects a non-finite product cost price instead of silently falling back', async () => {
+      seedProduct('prod-steel', 'STEEL', 'Steel Sheet', Number.NaN);
+      seedBom('bom-1', 'prod-table', 'Table BOM', [
+        { productId: 'prod-steel', productCode: 'STEEL', productName: 'Steel Sheet', quantity: 1, unitCost: 50 },
+      ]);
+      seedProductionOrder('po-1', 'PO-0001', 'bom-1', 'prod-table', 'completed', 5);
+
+      await expect(materialCostingService.computeMaterialCost('po-1'))
+        .rejects.toThrow(/non-finite or negative cost price/);
+    });
+
+    it('rejects a negative product cost price', async () => {
+      seedProduct('prod-steel', 'STEEL', 'Steel Sheet', -10);
+      seedBom('bom-1', 'prod-table', 'Table BOM', [
+        { productId: 'prod-steel', productCode: 'STEEL', productName: 'Steel Sheet', quantity: 1, unitCost: 50 },
+      ]);
+      seedProductionOrder('po-1', 'PO-0001', 'bom-1', 'prod-table', 'completed', 5);
+
+      await expect(materialCostingService.computeMaterialCost('po-1'))
+        .rejects.toThrow(/non-finite or negative cost price/);
+    });
+
+    it('rejects a non-numeric BOM quantity', async () => {
+      seedRawProductWithoutCost('prod-raw');
+      seedBom('bom-1', 'prod-table', 'Table BOM', [
+        { productId: 'prod-raw', productCode: 'RAW', productName: 'Raw', quantity: Number.NaN, unitCost: 5 },
+      ]);
+      seedProductionOrder('po-1', 'PO-0001', 'bom-1', 'prod-table', 'completed', 5);
+
+      await expect(materialCostingService.computeMaterialCost('po-1'))
+        .rejects.toThrow(/non-numeric quantity/);
+    });
+
+    it('still allows an explicitly free component (unit cost 0)', async () => {
+      seedRawProductWithoutCost('prod-free');
+      seedBom('bom-1', 'prod-table', 'Table BOM', [
+        { productId: 'prod-free', productCode: 'FREE', productName: 'Free Part', quantity: 2, unitCost: 0 },
+      ]);
+      seedProductionOrder('po-1', 'PO-0001', 'bom-1', 'prod-table', 'completed', 5);
+
+      const result = await materialCostingService.computeMaterialCost('po-1');
+      expect(result.totalMaterialCost).toBe(0);
+      expect(result.items[0]!.unitCost).toBe(0);
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────
   // EMIT MATERIAL ISSUE
   // ───────────────────────────────────────────────────────────
 

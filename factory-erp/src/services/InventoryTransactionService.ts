@@ -1,12 +1,25 @@
-import { where, doc, collection, serverTimestamp } from 'firebase/firestore';
+import { where, doc, serverTimestamp } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
-import { db } from '../lib/firebase';
 import type { TransactionContext, BatchContext } from './TransactionContext';
 import type { StockLevel } from '../types/firebase/stock_levels';
 import type { Warehouse } from '../types/firebase/warehouses';
 import type { InventoryMovementType } from '../types/firebase/common';
 import { settingsService } from './SettingsService';
+
+const inventoryMovementTypes = new Set<InventoryMovementType>(['in', 'out', 'adjustment', 'transfer_in', 'transfer_out']);
+
+type MovementData = {
+  productId: string;
+  warehouseId: string;
+  movementType: InventoryMovementType;
+  quantity: number;
+  referenceType: string;
+  referenceId: string;
+  notes?: string;
+  oldQuantity?: number;
+  newQuantity?: number;
+};
 
 export class InventoryTransactionService {
   private static stockLevels = new BaseService<StockLevel>(COLLECTIONS.STOCK_LEVELS);
@@ -37,10 +50,35 @@ export class InventoryTransactionService {
     return this.num(data.quantity) - this.num(data.reservedQuantity) - this.num(data.quarantinedQuantity) - this.num(data.blockedQuantity);
   }
 
+  static stockLevelId(productId: string, warehouseId: string): string {
+    return `${productId}_${warehouseId}`;
+  }
+
+  static aggregateByProduct<T extends { productId: string }>(
+    lines: T[],
+    quantityOf: (line: T) => number,
+    withQuantity: (line: T, quantity: number) => T,
+  ): T[] {
+    const byProduct = new Map<string, T>();
+    for (const line of lines) {
+      const current = byProduct.get(line.productId);
+      if (!current) {
+        byProduct.set(line.productId, line);
+        continue;
+      }
+      byProduct.set(line.productId, withQuantity(current, quantityOf(current) + quantityOf(line)));
+    }
+    return [...byProduct.values()];
+  }
+
   static async resolveStockLevelId(
     productId: string,
     warehouseId: string,
   ): Promise<{ id: string; exists: boolean }> {
+    const deterministicId = this.stockLevelId(productId, warehouseId);
+    const deterministic = await this.stockLevels.getById(deterministicId);
+    if (deterministic) return { id: deterministicId, exists: true };
+
     const results = await this.stockLevels.query({
       constraints: [
         where('productId', '==', productId),
@@ -51,8 +89,7 @@ export class InventoryTransactionService {
     if (results.length > 0) {
       return { id: results[0]!.id, exists: true };
     }
-    const ref = doc(collection(db, COLLECTIONS.STOCK_LEVELS));
-    return { id: ref.id, exists: false };
+    return { id: deterministicId, exists: false };
   }
 
   static async ensureAndUpdateStock(
@@ -72,6 +109,11 @@ export class InventoryTransactionService {
     const allowNegativeStock = await this.resolveNegativeStockAllowed(warehouseId);
 
     if (!data) {
+      if (delta < 0 && !allowNegativeStock) {
+        throw new Error(
+          `Insufficient unreserved stock for product ${productName ?? productId}: have 0 available, need ${-delta}`
+        );
+      }
       ctx.set(ref, {
         productId,
         warehouseId,
@@ -171,7 +213,7 @@ export class InventoryTransactionService {
     kind: 'quarantine' | 'block',
     reason: string,
   ): Promise<{ quarantinedQuantity: number; blockedQuantity: number; availableQuantity: number }> {
-    if (!(quantity > 0)) throw new Error('Hold quantity must be positive');
+    if (!Number.isFinite(quantity) || quantity <= 0) throw new Error('Hold quantity must be positive and finite');
     if (!reason?.trim()) throw new Error('A hold reason is required');
     const ref = ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId);
     const snap = await ctx.get(ref);
@@ -203,7 +245,7 @@ export class InventoryTransactionService {
     quantity: number,
     kind: 'quarantine' | 'block',
   ): Promise<{ quarantinedQuantity: number; blockedQuantity: number; availableQuantity: number }> {
-    if (!(quantity > 0)) throw new Error('Release quantity must be positive');
+    if (!Number.isFinite(quantity) || quantity <= 0) throw new Error('Release quantity must be positive and finite');
     const ref = ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId);
     const snap = await ctx.get(ref);
     const data = snap.data();
@@ -225,20 +267,33 @@ export class InventoryTransactionService {
     return { ...next, availableQuantity };
   }
 
+  static validateMovementData(data: MovementData): void {
+    if (!inventoryMovementTypes.has(data.movementType)) {
+      throw new Error('Invalid inventory movement type');
+    }
+    if (!Number.isFinite(data.quantity) || data.quantity === 0) {
+      throw new Error('Inventory movement quantity must be finite and non-zero');
+    }
+    if (typeof data.productId !== 'string' || !data.productId.trim()) {
+      throw new Error('Inventory movement product is required');
+    }
+    if (typeof data.warehouseId !== 'string' || !data.warehouseId.trim()) {
+      throw new Error('Inventory movement warehouse is required');
+    }
+    if (typeof data.referenceType !== 'string' || !data.referenceType.trim()) {
+      throw new Error('Inventory movement reference type is required');
+    }
+    if (typeof data.referenceId !== 'string' || !data.referenceId.trim()) {
+      throw new Error('Inventory movement reference ID is required');
+    }
+  }
+
   static createMovement(
     ctx: TransactionContext | BatchContext,
-    data: {
-      productId: string;
-      warehouseId: string;
-      movementType: InventoryMovementType;
-      quantity: number;
-      referenceType: string;
-      referenceId: string;
-      notes?: string;
-      oldQuantity?: number;
-      newQuantity?: number;
-    },
+    data: MovementData,
   ) {
+    this.validateMovementData(data);
+
     const ref = doc(ctx.collectionRef(COLLECTIONS.STOCK_MOVEMENTS));
     ctx.set(ref, {
       productId: data.productId,

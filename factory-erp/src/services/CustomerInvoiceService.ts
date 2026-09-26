@@ -1,9 +1,9 @@
-import { where, Timestamp, doc, getDoc, type QueryConstraint } from 'firebase/firestore';
+import { where, Timestamp, doc, getDoc, serverTimestamp, type QueryConstraint } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { BaseService } from './BaseService';
 import { AuditService } from './AuditService';
 import { AuthorizationService } from './AuthorizationService';
-import { runBusinessBatch } from './TransactionContext';
+import { runBusinessBatch, runBusinessTransaction } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { journalService } from './JournalService';
 import { COLLECTIONS } from '../constants/collections';
@@ -15,6 +15,8 @@ import type {
   ArAgingBucket,
   ArAgingBucketKey,
   ArAgingDetailRow,
+  CustomerCreditReservation,
+  CustomerCreditReservationEntry,
 } from '../types/firebase/customer_invoices';
 import type { DunningNotice, DunningNoticeCreate, DunningChannel } from '../types/firebase/dunning_notices';
 import type { Customer } from '../types/firebase/customers';
@@ -22,6 +24,26 @@ import type { SalesOrder } from '../types/firebase/sales_orders';
 import type { Delivery } from '../types/firebase/deliveries';
 import { db } from '../lib/firebase';
 import { Permissions } from '../constants/permissions';
+
+const CREDIT_RESERVATION_TTL_MS = 5 * 60 * 1000;
+
+type CustomerExposure = {
+  limit: number | null;
+  arOpen: number;
+  ordersOpen: number;
+  total: number;
+};
+
+function roundCredit(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function creditLimitError(exposure: CustomerExposure, reservedAmount: number, additional: number): Error {
+  const effectiveExposure = roundCredit(exposure.total + reservedAmount);
+  return new Error(
+    `Credit limit exceeded for customer: exposure ${effectiveExposure} + ${roundCredit(additional)} exceeds limit ${exposure.limit} (AR open ${exposure.arOpen}, orders open ${exposure.ordersOpen})`,
+  );
+}
 
 export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
   private static instance: CustomerInvoiceService;
@@ -35,6 +57,131 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
       CustomerInvoiceService.instance = new CustomerInvoiceService();
     }
     return CustomerInvoiceService.instance;
+  }
+
+  private activeCreditReservations(data: unknown, now: number): Record<string, CustomerCreditReservationEntry> {
+    const ledger = data as { reservations?: unknown; lastExposureAt?: unknown } | undefined;
+    const value = ledger?.reservations;
+    if (value == null) return {};
+    if (typeof value !== 'object' || Array.isArray(value)) {
+      throw new Error('Customer credit reservation ledger is invalid; retry the operation');
+    }
+
+    const active: Record<string, CustomerCreditReservationEntry> = {};
+    for (const [key, rawEntry] of Object.entries(value)) {
+      if (!rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) {
+        throw new Error('Customer credit reservation ledger is invalid; retry the operation');
+      }
+      const entry = rawEntry as { amount?: unknown; expiresAt?: unknown };
+      if (
+        typeof entry.amount !== 'number'
+        || !Number.isFinite(entry.amount)
+        || entry.amount < 0
+        || typeof entry.expiresAt !== 'number'
+        || !Number.isFinite(entry.expiresAt)
+      ) {
+        throw new Error('Customer credit reservation ledger is invalid; retry the operation');
+      }
+      if (entry.expiresAt > now) {
+        active[key] = { amount: roundCredit(entry.amount), expiresAt: entry.expiresAt };
+      }
+    }
+    return active;
+  }
+
+  private activeCreditReservationAmount(entries: Record<string, CustomerCreditReservationEntry>): number {
+    return roundCredit(Object.values(entries).reduce((sum, entry) => sum + entry.amount, 0));
+  }
+
+  private creditReservationPayload(
+    limit: number,
+    reservations: Record<string, CustomerCreditReservationEntry>,
+    lastExposureAt: number,
+  ): Record<string, unknown> {
+    return {
+      limit,
+      reservedAmount: this.activeCreditReservationAmount(reservations),
+      reservations,
+      lastExposureAt,
+      updatedAt: serverTimestamp(),
+    };
+  }
+
+  async reserveCustomerCredit(
+    customerId: string,
+    additional: number,
+    opts: { excludeOrderId?: string; overrideReason?: string; reservationKey: string },
+  ): Promise<{ customerId: string; reservationKey: string; amount: number; expiresAt: number } | null> {
+    const preflightAt = Date.now();
+    const exposure = await this.assertWithinCreditLimit(customerId, additional, {
+      excludeOrderId: opts.excludeOrderId,
+      overrideReason: opts.overrideReason,
+    });
+    if (exposure.limit == null) return null;
+
+    return runBusinessTransaction({
+      operation: async (ctx) => {
+        const customerRef = ctx.docRef(COLLECTIONS.CUSTOMERS, customerId);
+        const ledgerRef = ctx.docRef(COLLECTIONS.CUSTOMER_CREDIT_RESERVATIONS, customerId);
+        const [customerSnap, ledgerSnap] = await Promise.all([ctx.get(customerRef), ctx.get(ledgerRef)]);
+        const customer = customerSnap.data() as Customer | undefined;
+        if (!customer) throw new Error('Customer not found');
+        const limit = typeof customer.creditLimit === 'number' ? customer.creditLimit : null;
+        if (limit == null) return null;
+
+        const ledger = ledgerSnap.data() as CustomerCreditReservation | undefined;
+        if (ledger && typeof ledger.lastExposureAt === 'number' && ledger.lastExposureAt > preflightAt) {
+          throw new Error('Credit exposure changed while the operation was being prepared; retry the operation');
+        }
+        const active = this.activeCreditReservations(ledger, Date.now());
+        if (active[opts.reservationKey]) {
+          throw new Error('Credit reservation already active for this operation; retry after it completes');
+        }
+        const reservedAmount = this.activeCreditReservationAmount(active);
+        if (!opts.overrideReason?.trim() && exposure.total + reservedAmount + additional > limit + 0.005) {
+          throw creditLimitError({ ...exposure, limit }, reservedAmount, additional);
+        }
+
+        const now = Date.now();
+        const reservations = {
+          ...active,
+          [opts.reservationKey]: { amount: roundCredit(additional), expiresAt: now + CREDIT_RESERVATION_TTL_MS },
+        };
+        const payload = this.creditReservationPayload(limit, reservations, now);
+        if (ledgerSnap.exists()) {
+          ctx.update(ledgerRef, payload);
+        } else {
+          ctx.set(ledgerRef, { id: customerId, customerId, ...payload, createdAt: serverTimestamp(), createdBy: ctx.userId, deletedAt: null });
+        }
+        return {
+          customerId,
+          reservationKey: opts.reservationKey,
+          amount: roundCredit(additional),
+          expiresAt: now + CREDIT_RESERVATION_TTL_MS,
+        };
+      },
+    });
+  }
+
+  async releaseCustomerCreditReservation(customerId: string, reservationKey: string): Promise<void> {
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const ref = ctx.docRef(COLLECTIONS.CUSTOMER_CREDIT_RESERVATIONS, customerId);
+        const snap = await ctx.get(ref);
+        if (!snap.exists()) return;
+        const ledger = snap.data() as CustomerCreditReservation | undefined;
+        if (!ledger) return;
+        const active = this.activeCreditReservations(ledger, Date.now());
+        if (!active[reservationKey]) return;
+        delete active[reservationKey];
+        ctx.update(ref, {
+          reservedAmount: this.activeCreditReservationAmount(active),
+          reservations: active,
+          lastExposureAt: Date.now(),
+          updatedAt: serverTimestamp(),
+        });
+      },
+    });
   }
 
   /** List invoices with pagination and filters. */
@@ -120,57 +267,64 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
 
     const invoiceNumber = await documentNumberService.next('CIN');
 
-    // Validate delivery/SO references if provided
+    let deliveryData: Delivery | undefined;
+    let salesOrderData: SalesOrder | undefined;
+    let deliverySalesOrder: SalesOrder | undefined;
+
     if (data.deliveryId) {
       const deliverySnap = await getDoc(doc(db, COLLECTIONS.DELIVERIES, data.deliveryId));
       if (!deliverySnap.exists()) throw new Error('Referenced Delivery not found');
 
-      // Guard: a delivery can only be invoiced once. Reject if a non-cancelled
-      // invoice already exists for it (prevents duplicate invoices).
+      deliveryData = deliverySnap.data() as Delivery;
+      if (deliveryData.status !== 'completed') {
+        throw new Error('Customer invoice requires a completed delivery');
+      }
+      if (deliveryData.customerId !== data.customerId) {
+        throw new Error('Delivery customer does not match invoice customer');
+      }
+      if (data.salesOrderId && deliveryData.salesOrderId !== data.salesOrderId) {
+        throw new Error('Sales order does not match delivery');
+      }
+
       const existing = await this.getInvoicesByDelivery(data.deliveryId);
       if (existing.some((inv) => inv.status !== 'cancelled')) {
         throw new Error('Delivery already invoiced');
       }
     }
+
     if (data.salesOrderId) {
       const soSnap = await getDoc(doc(db, COLLECTIONS.SALES_ORDERS, data.salesOrderId));
       if (!soSnap.exists()) throw new Error('Referenced Sales Order not found');
+      salesOrderData = soSnap.data() as SalesOrder;
+      if (salesOrderData.customerId !== data.customerId) {
+        throw new Error('Sales order customer does not match invoice customer');
+      }
     }
 
     const customer = await this.getCustomerById(data.customerId);
     if (!customer) throw new Error('Customer not found');
 
-    // Fetch delivery/SO info before batch (since batch doesn't support reads)
-    let deliveryNumber: string | undefined;
-    let salesOrderNumber: string | undefined;
+    const deliveryNumber = deliveryData?.deliveryNumber;
+    const salesOrderNumber = salesOrderData?.soNumber;
     let inheritedCostCenterId: string | undefined = (data as { costCenterId?: string }).costCenterId;
-    if (data.deliveryId) {
-      const deliverySnap = await getDoc(doc(db, COLLECTIONS.DELIVERIES, data.deliveryId));
-      if (deliverySnap.exists()) {
-        const deliveryData = deliverySnap.data() as { deliveryNumber: string; taxTotal?: number; totalPrice?: number; salesOrderId?: string };
-        deliveryNumber = deliveryData.deliveryNumber;
-        // GL/subledger reconciliation: the invoice must carry the same VAT
-        // the delivery JE recognized (revenue is booked at delivery).
-        const invoiceTax = data.lines.reduce((s, l) => s + (l.taxAmount ?? 0), 0);
-        const deliveryTax = deliveryData.taxTotal ?? 0;
-        if (Math.abs(invoiceTax - deliveryTax) > 0.005) {
-          throw new Error(
-            `Invoice tax ${invoiceTax} does not match delivery VAT ${deliveryTax} (delivery ${deliveryData.deliveryNumber})`,
-          );
-        }
-        if (!inheritedCostCenterId && deliveryData.salesOrderId) {
-          const soSnap2 = await getDoc(doc(db, COLLECTIONS.SALES_ORDERS, deliveryData.salesOrderId));
-          if (soSnap2.exists()) inheritedCostCenterId = (soSnap2.data() as { costCenterId?: string }).costCenterId;
-        }
+    if (deliveryData) {
+      const invoiceTax = data.lines.reduce((s, l) => s + (l.taxAmount ?? 0), 0);
+      const deliveryTax = deliveryData.taxTotal ?? 0;
+      if (Math.abs(invoiceTax - deliveryTax) > 0.005) {
+        throw new Error(
+          `Invoice tax ${invoiceTax} does not match delivery VAT ${deliveryTax} (delivery ${deliveryData.deliveryNumber})`,
+        );
+      }
+      if (!inheritedCostCenterId && deliveryData.salesOrderId && !salesOrderData) {
+        const soSnap = await getDoc(doc(db, COLLECTIONS.SALES_ORDERS, deliveryData.salesOrderId));
+        if (soSnap.exists()) deliverySalesOrder = soSnap.data() as SalesOrder;
       }
     }
-    if (data.salesOrderId) {
-      const soSnap = await getDoc(doc(db, COLLECTIONS.SALES_ORDERS, data.salesOrderId));
-      if (soSnap.exists()) {
-        const soData = soSnap.data() as { soNumber: string; costCenterId?: string };
-        salesOrderNumber = soData.soNumber;
-        if (!inheritedCostCenterId) inheritedCostCenterId = soData.costCenterId;
-      }
+    if (deliverySalesOrder && !inheritedCostCenterId) {
+      inheritedCostCenterId = deliverySalesOrder.costCenterId;
+    }
+    if (salesOrderData && !inheritedCostCenterId) {
+      inheritedCostCenterId = salesOrderData.costCenterId;
     }
 
     return runBusinessBatch({
@@ -293,7 +447,7 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
     if (!invoice) throw new Error('Invoice not found');
     if (invoice.status !== 'draft') throw new Error('Only draft invoices can be posted');
 
-    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
+    await AuthorizationService.requireAllPermissions([Permissions.ACCOUNTING_WRITE, Permissions.ACCOUNTING_POST]);
 
     // Credit-limit gate: posting recognizes the AR balance.
     const creditOverrideReason = opts.creditOverrideReason?.trim() || undefined;

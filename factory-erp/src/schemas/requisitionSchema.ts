@@ -12,7 +12,6 @@ const lineItemSchema = z.object({
 });
 
 export const requisitionFormSchema = z.object({
-  requestedBy: z.string().min(1, 'الطالب مطلوب'),
   department: z.string().min(1, 'القسم مطلوب'),
   notes: z.string().optional(),
   items: z.array(lineItemSchema).min(1, 'يجب إضافة عنصر واحد على الأقل'),

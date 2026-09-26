@@ -1,7 +1,14 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { documentChainService, type DocumentChainNode, type DocumentChainRelationKind, type DocumentChainType } from '../../services/DocumentChainService';
+import {
+  createDocumentChainService,
+  createPermissionScopedChainAccess,
+  type DocumentChainNode,
+  type DocumentChainRelationKind,
+  type DocumentChainType,
+} from '../../services/DocumentChainService';
+import { useAuthStore } from '../../stores/authStore';
 import { StatusBadge } from '../data-display/StatusBadge';
 
 const TYPE_LABELS: Record<DocumentChainType, string> = {
@@ -71,9 +78,19 @@ function ChainNode({ node, root }: { node: DocumentChainNode; root: boolean }) {
 }
 
 export function DocumentChain({ documentId, documentType, maxDepth = 6 }: DocumentChainProps) {
+  const service = useMemo(
+    () =>
+      createDocumentChainService(
+        createPermissionScopedChainAccess((permission) =>
+          useAuthStore.getState().hasPermission(permission),
+        ),
+      ),
+    [],
+  );
+
   const query = useQuery({
     queryKey: ['document-chain', documentType, documentId, maxDepth],
-    queryFn: () => documentChainService.getChain(documentId ?? '', documentType, { maxDepth }),
+    queryFn: () => service.getChain(documentId ?? '', documentType, { maxDepth }),
     enabled: Boolean(documentId),
   });
 
@@ -92,21 +109,44 @@ export function DocumentChain({ documentId, documentType, maxDepth = 6 }: Docume
       .map((node) => ({ node, relation: incoming.get(nodeKey(node)) as DocumentChainRelationKind | undefined }));
   }, [query.data]);
 
+  const restrictedTypes = query.data?.restrictedTypes ?? [];
+  const unresolvedRelations = query.data?.unresolvedRelations ?? [];
+
   if (!documentId) return null;
   if (query.isLoading) return <p className="text-sm text-muted-foreground">جارٍ تحميل سلسلة المستندات…</p>;
-  if (query.error) return <p className="text-sm text-destructive">تعذر تحميل سلسلة المستندات.</p>;
-  if (related.length === 0) return <p className="text-sm text-muted-foreground">لا توجد مستندات مرتبطة.</p>;
+  if (query.error) {
+    return (
+      <p className="text-sm text-destructive">
+        تعذر تحميل سلسلة المستندات: {(query.error as Error)?.message ?? 'خطأ غير معروف'}
+      </p>
+    );
+  }
+  if (related.length === 0 && restrictedTypes.length === 0 && unresolvedRelations.length === 0) {
+    return <p className="text-sm text-muted-foreground">لا توجد مستندات مرتبطة.</p>;
+  }
 
   return (
     <div className="space-y-2" dir="rtl">
-      <ul className="space-y-1 border-l border-border ps-3">
-        {related.map(({ node, relation }) => (
-          <li key={nodeKey(node)}>
-            <ChainNode node={node} root={false} />
-            {relation ? <span className="ms-2 text-xs text-muted-foreground">({RELATION_LABELS[relation]})</span> : null}
-          </li>
-        ))}
-      </ul>
+      {related.length > 0 && (
+        <ul className="space-y-1 border-l border-border ps-3">
+          {related.map(({ node, relation }) => (
+            <li key={nodeKey(node)}>
+              <ChainNode node={node} root={false} />
+              {relation ? <span className="ms-2 text-xs text-muted-foreground">({RELATION_LABELS[relation]})</span> : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      {restrictedTypes.length > 0 && (
+        <p role="status" className="text-xs text-muted-foreground">
+          توجد مستندات مرتبطة لا تملك صلاحية عرضها: {restrictedTypes.map((type) => TYPE_LABELS[type]).join('، ')}
+        </p>
+      )}
+      {unresolvedRelations.length > 0 && (
+        <p role="status" className="text-xs text-muted-foreground">
+          relations غير قابلة للاشتقاق: {unresolvedRelations.map((item) => item.field).join('، ')}
+        </p>
+      )}
     </div>
   );
 }

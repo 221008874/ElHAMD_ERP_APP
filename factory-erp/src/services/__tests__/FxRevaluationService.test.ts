@@ -141,6 +141,9 @@ describe('FxRevaluationService', () => {
     const je = jes[0] as Record<string, unknown>;
     expect(je.sourceDocumentType).toBe('fx_revaluation');
     expect(je.status).toBe('posted');
+    expect(je.periodId).toBe('fp-1');
+    expect(je.postedBy).toBe('user-1');
+    expect(je.postedAt).toEqual(mockTimestamp);
     expect(je.totalDebit).toBeCloseTo(je.totalCredit as number, 2);
     const lines = je.lines as Array<{ accountId: string; debit: number; credit: number }>;
     expect(lines.find((l) => l.accountId === 'acc-ar')!.credit).toBeCloseTo(46.3, 1);

@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { requirePermission } from '../lib/auth.js';
-import { isValidDocumentPath } from '../lib/document-path.js';
+import { requireAllPermissions, requirePermission } from '../lib/auth.js';
+import { parseDocumentPath } from '../lib/document-path.js';
+import { resolveDocumentAccess, type DocumentAccess } from '../lib/document-access.js';
 
 interface DeleteBody {
   repositoryPath: string;
@@ -19,6 +20,11 @@ function respond(res: ServerResponse, status: number, data: unknown): void {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json');
   res.end(JSON.stringify(data));
+}
+
+async function referenceAccess(module: string, referenceType: string, referenceId: string): Promise<DocumentAccess> {
+  const { getFirestore } = await import('firebase-admin/firestore');
+  return resolveDocumentAccess(getFirestore(), module, referenceType, referenceId);
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -59,9 +65,32 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  if (!isValidDocumentPath(repositoryPath)) {
+  const reference = parseDocumentPath(repositoryPath);
+  if (!reference) {
     respond(res, 400, { error: 'Invalid path' });
     return;
+  }
+
+  let access: DocumentAccess;
+  try {
+    access = await referenceAccess(reference.module, reference.referenceType, reference.referenceId);
+  } catch (err: unknown) {
+    console.error('Document reference lookup failed', {
+      path: repositoryPath,
+      message: err instanceof Error ? err.message : 'Unknown error',
+    });
+    respond(res, 500, { error: 'Failed to verify document access' });
+    return;
+  }
+
+  if (access.permissions.length > 0) {
+    try {
+      await requireAllPermissions(req, access.permissions);
+    } catch (err: unknown) {
+      const status = err instanceof Error && err.message.startsWith('Forbidden') ? 403 : 401;
+      respond(res, status, { error: 'Forbidden: read access to the attached record is required', required: access.permissions });
+      return;
+    }
   }
 
   const baseUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${repositoryPath}`;

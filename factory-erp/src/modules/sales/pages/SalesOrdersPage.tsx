@@ -20,6 +20,7 @@ import { exportToCsv } from '../../../lib/exportCsv';
 import type { SalesOrder } from '../../../types/firebase/sales_orders';
 import type { Delivery } from '../../../types/firebase/deliveries';
 import type { Timestamp } from 'firebase/firestore';
+import { normalizeSalesLineForQuantity } from '../../../services/SalesService';
 
 const fmtDate = (ts?: Timestamp) => (ts?.toDate ? ts.toDate().toLocaleDateString() : '—');
 // DISPLAY ONLY: frozen at page load for the "order age" display line (avoids impure Date.now() in render).
@@ -230,7 +231,7 @@ export default function SalesOrdersPage() {
   const handleCreateDelivery = async () => {
     if (!createDeliveryTarget || !user) return;
     const items = createDeliveryTarget.items
-      .map((it) => ({ ...it, quantity: deliveryQuantities[it.productId] ?? it.quantity, totalPrice: (deliveryQuantities[it.productId] ?? it.quantity) * it.unitPrice }))
+      .map((it) => normalizeSalesLineForQuantity(it, deliveryQuantities[it.productId] ?? it.quantity))
       .filter((it) => it.quantity > 0);
     if (items.length === 0) {
       toast({ type: 'error', title: 'خطأ', description: 'يجب تحديد كمية موجبة لسطر واحد على الأقل.' });

@@ -4,6 +4,8 @@ export { BaseEntityService } from './BaseEntityService';
 export { AuditService, auditService } from './AuditService';
 export { AuthService, authService } from './AuthService';
 export { RolesService, rolesService } from './RolesService';
+export { RolePermissionIndexService, rolePermissionIndexService } from './RolePermissionIndexService';
+export type { CompanionWrite } from './BaseEntityService';
 export { CategoriesService, categoriesService } from './CategoriesService';
 export { ProductsService, productsService } from './ProductsService';
 export { SuppliersService, suppliersService } from './SuppliersService';
@@ -34,7 +36,16 @@ export type { FactoryKpis, MrpDashboardSummary } from './AnalyticsService';
 export { SalesService, salesService } from './SalesService';
 export { InventoryTransactionService } from './InventoryTransactionService';
 export { DocumentService, documentService } from './DocumentService';
-export { DocumentChainService, documentChainService } from './DocumentChainService';
+export {
+  createDocumentChainService,
+  createPermissionScopedChainAccess,
+  CHAIN_TYPE_PERMISSIONS,
+  type DocumentChain,
+  type DocumentChainAccess,
+  type DocumentChainNode,
+  type DocumentChainReadError,
+  type DocumentChainType,
+} from './DocumentChainService';
 export { NotificationService, notificationService } from './NotificationService';
 export { SettingsService, settingsService } from './SettingsService';
 export { AuthorizationService } from './AuthorizationService';

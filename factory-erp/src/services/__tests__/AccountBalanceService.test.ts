@@ -11,6 +11,20 @@ const mockTimestamp = new Date('2026-06-21T00:00:00Z');
 
 vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
+// `carryForward` writes through `BaseService.createWithId`, which requires a
+// resolvable actor: a business write with no nameable author is refused rather
+// than stored with `createdBy: null`.
+vi.mock('../AuthorizationService', () => ({
+  AuthorizationService: {
+    resolveAuthContext: vi.fn(async () => ({
+      userId: 'actor-1',
+      userEmail: 'actor@test.com',
+      roleId: 'admin',
+      permissions: [],
+    })),
+  },
+}));
+
 vi.mock('firebase/firestore', () => {
   let activeConstraints: { field: string; op: string; value: unknown }[] = [];
 

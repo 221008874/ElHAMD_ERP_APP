@@ -48,7 +48,11 @@ export default function DeliveriesPage() {
   const postReturn = usePostSalesReturn();
   const { data: returns } = useSalesReturns();
   const canWrite = hasPermission('sales:write');
-  const canComplete = hasPermission('sales:write') && hasPermission('inventory:write');
+  const canReturn = canWrite && hasPermission('inventory:write');
+  const canComplete = canReturn
+    && hasPermission('accounting:write')
+    && hasPermission('accounting:post');
+  const completePermissionNotice = 'إتمام التوصيل يتطلب صلاحيات المبيعات والمخزون والمحاسبة والترحيل.';
   const { customerName, warehouseName } = useReferenceData();
   const { data: userList } = useUserList({ pageSize: 500 });
   const delivererName = useMemo(() => {
@@ -214,6 +218,12 @@ export default function DeliveriesPage() {
                 طباعة
               </button>
             )}
+            <Link
+              to={`/sales/deliveries/${d.id}/pick-list`}
+              className="text-xs text-indigo-700 hover:underline dark:text-indigo-400"
+            >
+              قائمة الالتقاط
+            </Link>
             {canWrite && d.status === 'pending' && (
               <button
                 onClick={() => { setShipTarget(d); setCarrier(d.carrier ?? ''); setTrackingNumber(d.trackingNumber ?? ''); }}
@@ -223,16 +233,17 @@ export default function DeliveriesPage() {
                 شحن
               </button>
             )}
-            {canComplete && (d.status === 'pending' || d.status === 'shipped') && (
+            {(d.status === 'pending' || d.status === 'shipped') && (
               <button
                 onClick={() => setCompleteTarget(d)}
-                disabled={completeDelivery.isPending}
+                disabled={!canComplete || completeDelivery.isPending}
+                title={!canComplete ? completePermissionNotice : undefined}
                 className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
               >
                 إتمام
               </button>
             )}
-            {canWrite && d.status === 'completed' && (
+            {canReturn && d.status === 'completed' && (
               <button
                 onClick={() => openReturn(d)}
                 disabled={createReturn.isPending}
@@ -421,6 +432,11 @@ export default function DeliveriesPage() {
         onSearchChange={handleSearch}
         searchPlaceholder="بحث في التوصيلات..."
       />
+      {!canComplete && (
+        <p role="status" className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-400">
+          {completePermissionNotice}
+        </p>
+      )}
       <DataTable
         table={table}
         isLoading={isLoading}
@@ -446,7 +462,7 @@ export default function DeliveriesPage() {
         confirmLabel="إتمام"
         onConfirm={handleComplete}
         isLoading={completeDelivery.isPending}
-        confirmDisabled={completeGate.loading || completeGate.blocked}
+        confirmDisabled={!canComplete || completeGate.loading || completeGate.blocked}
       >
         <PostingGateAlert issues={completeGate.issues} loading={completeGate.loading} />
         {completeTarget && (

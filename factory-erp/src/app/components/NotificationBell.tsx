@@ -3,42 +3,39 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../stores/authStore';
-import { notificationService } from '../../services/NotificationService';
+import { notificationService, NOTIFICATION_BELL_LIMIT } from '../../services/NotificationService';
 import { useTranslation } from '../../i18n';
 import type { Notification } from '../../types/firebase/notifications';
 
 export function NotificationBell() {
-  const { user } = useAuthStore();
+  const { user, firebaseUser } = useAuthStore();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
+  const uid = user?.firebaseUid ?? firebaseUser?.uid ?? null;
 
   const fetchUnread = useCallback(async () => {
-    if (!user?.firebaseUid) return;
+    if (!uid) return;
     try {
-      const count = await notificationService.getUnreadCount(user.firebaseUid);
-      setUnreadCount(count);
+      setUnreadCount(await notificationService.getUnreadCount(uid));
     } catch {
       // silent
     }
-  }, [user]);
+  }, [uid]);
 
   const fetchRecent = useCallback(async () => {
-    if (!user?.firebaseUid) return;
+    if (!uid) return;
     try {
-      const list = await notificationService.getByUser(user.firebaseUid);
-      setNotifications(list.slice(0, 10));
+      setNotifications(await notificationService.getByUser(uid, NOTIFICATION_BELL_LIMIT));
     } catch {
       // silent
     }
-  }, [user]);
+  }, [uid]);
 
   useEffect(() => {
-    let ignore = false;
     const load = async () => {
-      if (ignore) return;
       await fetchUnread();
       await fetchRecent();
     };
@@ -47,7 +44,7 @@ export function NotificationBell() {
       fetchUnread();
       fetchRecent();
     }, 30000);
-    return () => { ignore = true; clearInterval(interval); };
+    return () => clearInterval(interval);
   }, [fetchUnread, fetchRecent]);
 
   const handleMarkAsRead = async (id: string) => {
@@ -61,11 +58,11 @@ export function NotificationBell() {
   };
 
   const handleMarkAllAsRead = async () => {
-    if (!user?.firebaseUid) return;
+    if (!uid) return;
     try {
-      await notificationService.markAllAsRead(user.firebaseUid);
-      setUnreadCount(0);
+      await notificationService.markAllAsRead(uid);
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      await fetchUnread();
     } catch {
       // silent
     }

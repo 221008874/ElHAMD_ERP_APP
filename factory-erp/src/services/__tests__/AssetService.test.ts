@@ -19,6 +19,7 @@ const mockAuthCtx = vi.hoisted(() => ({
 vi.mock('../AuthorizationService', () => ({
   AuthorizationService: {
     requirePermission: vi.fn().mockResolvedValue(mockAuthCtx),
+    requireAllPermissions: vi.fn().mockResolvedValue(mockAuthCtx),
     resolveAuthContext: vi.fn().mockResolvedValue(mockAuthCtx),
   },
 }));
@@ -145,6 +146,35 @@ vi.mock('firebase/firestore', () => {
         },
         commit: async () => { ops.forEach(op => op()); },
       };
+    }),
+    runTransaction: vi.fn(async (_db: unknown, callback: (tx: Record<string, unknown>) => Promise<unknown>) => {
+      const ops: (() => void)[] = [];
+      const transaction = {
+        set: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          ops.push(() => {
+            if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {};
+            mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
+          });
+        },
+        update: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          ops.push(() => {
+            if (mockStore.data[ref.col]?.[ref.id]) {
+              mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp };
+            }
+          });
+        },
+        get: async (ref: { col: string; id: string }) => {
+          const docData = mockStore.data[ref.col]?.[ref.id];
+          if (!docData) return { id: ref.id, exists: () => false, data: () => undefined };
+          return { id: ref.id, exists: () => true, data: () => ({ ...docData }) };
+        },
+        delete: (ref: { col: string; id: string }) => {
+          ops.push(() => { delete mockStore.data[ref.col]?.[ref.id]; });
+        },
+      };
+      const result = await callback(transaction);
+      ops.forEach(op => op());
+      return result;
     }),
   };
 });
@@ -362,22 +392,76 @@ describe('AssetService', () => {
   });
 
   describe('capitalizeAsset', () => {
-    it('emits ASSET_ACQUISITION with amount == purchaseCost (handler contract)', async () => {
+    it('resolves ASSET_ACQUISITION and commits the asset and journal linkage', async () => {
       seedAsset('a-1', { purchaseCost: 1000, linkedAccountId: 'acc-1' });
       const { accountingEventHandler } = await import('../AccountingEventHandler');
-      const spy = vi.spyOn(accountingEventHandler, 'emit').mockResolvedValue(null);
+      const { accountingService, accountingSettingsService } = await import('../AccountingService');
+      const { accountBalanceService } = await import('../AccountBalanceService');
+      const { fiscalPeriodService } = await import('../FiscalPeriodService');
+      const { documentNumberService } = await import('../DocumentNumberService');
+      const settingsSpy = vi.spyOn(accountingSettingsService, 'getSettings').mockResolvedValue({ autoPostEnabled: true } as any);
+      const resolveSpy = vi.spyOn(accountingEventHandler, 'resolveEntry').mockResolvedValue({
+        currency: 'SAR',
+        lines: [
+          { accountId: 'acc-1', accountCode: '1220', accountName: 'Machinery', debit: 1000, credit: 0 },
+          { accountId: 'acc-cash', accountCode: '1110', accountName: 'Cash', debit: 0, credit: 1000 },
+        ],
+      });
+      const accountSpy = vi.spyOn(accountingService, 'getById').mockImplementation(async (accountId) => ({
+        id: accountId,
+        code: accountId === 'acc-1' ? '1220' : '1110',
+        name: accountId === 'acc-1' ? 'Machinery' : 'Cash',
+        accountType: 'asset',
+        level: 3,
+        isGroup: false,
+        allowPosting: true,
+        isActive: true,
+      } as any));
+      const balanceSpy = vi.spyOn(accountBalanceService, 'upsertBalances').mockResolvedValue();
+      const periodSpy = vi.spyOn(fiscalPeriodService, 'requireOpenPeriod').mockResolvedValue({ id: 'fp-1' } as any);
+      const periodTxnSpy = vi.spyOn(fiscalPeriodService, 'requireOpenPeriodInTxn').mockResolvedValue();
+      const numberSpy = vi.spyOn(documentNumberService, 'next').mockResolvedValue('JE-000001');
       try {
         await service.capitalizeAsset('a-1', 'acc-cash');
-        expect(spy).toHaveBeenCalledOnce();
-        const evt = spy.mock.calls[0]![0] as { eventType: string; data: Record<string, unknown> };
+        expect(resolveSpy).toHaveBeenCalledOnce();
+        const evt = resolveSpy.mock.calls[0]![0] as { eventType: string; data: Record<string, unknown> };
         expect(evt.eventType).toBe('ASSET_ACQUISITION');
         expect(evt.data.amount).toBe(1000);
+        const updated = mockStore.data[COLLECTIONS.ASSETS]!['a-1']!;
+        expect(updated.currentValue).toBe(1000);
+        expect(updated.accumulatedDepreciation).toBe(0);
+        expect(updated.acquisitionEntryId).toBe('mock-1');
+        const entries = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {});
+        expect(entries).toHaveLength(1);
+        expect((entries[0] as any).sourceDocumentType).toBe('asset_acquisition');
+        expect(balanceSpy).toHaveBeenCalledOnce();
+        expect(periodSpy).toHaveBeenCalledOnce();
+        expect(periodTxnSpy).toHaveBeenCalledOnce();
+        expect(numberSpy).toHaveBeenCalledWith('JE');
       } finally {
-        spy.mockRestore();
+        settingsSpy.mockRestore();
+        resolveSpy.mockRestore();
+        accountSpy.mockRestore();
+        balanceSpy.mockRestore();
+        periodSpy.mockRestore();
+        periodTxnSpy.mockRestore();
+        numberSpy.mockRestore();
       }
-      const updated = mockStore.data[COLLECTIONS.ASSETS]!['a-1']!;
-      expect(updated.currentValue).toBe(1000);
-      expect(updated.accumulatedDepreciation).toBe(0);
+    });
+
+    it('fails without mutating the asset when auto-posting is disabled', async () => {
+      seedAsset('a-1', { purchaseCost: 1000, linkedAccountId: 'acc-1' });
+      const { accountingSettingsService } = await import('../AccountingService');
+      const settingsSpy = vi.spyOn(accountingSettingsService, 'getSettings').mockResolvedValue({ autoPostEnabled: false } as any);
+      try {
+        await expect(service.capitalizeAsset('a-1', 'acc-cash')).rejects.toThrow(
+          'Auto-posting is disabled. Enable in Accounting Settings or post journal entry manually.',
+        );
+        expect(mockStore.data[COLLECTIONS.ASSETS]!['a-1']!.currentValue).toBeUndefined();
+        expect(Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {})).toHaveLength(0);
+      } finally {
+        settingsSpy.mockRestore();
+      }
     });
   });
 });

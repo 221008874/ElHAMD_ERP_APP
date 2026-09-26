@@ -1,9 +1,26 @@
 /**
- * WI-10: Firestore composite-index regression guard.
+ * Firestore composite-index regression guard.
  *
  * Scans src/services + src/hooks for executed query shapes
  * (method-level where() + orderBy() pairing) and asserts every shape that
- * needs a composite index has one in firestore.indexes.json.
+ * needs a composite index is served by an index that is actually DEPLOYED.
+ *
+ * WHY THE DEPLOYED SET AND NOT firestore.indexes.json
+ * ----------------------------------------------------
+ * `firestore.indexes.json` is a WISH LIST. It declared
+ * `(isActive, deletedAt, name)` composites for every master-data collection
+ * that were never deployed, so every supplier/customer/warehouse/location/
+ * product/category dropdown read failed at runtime with FAILED_PRECONDITION
+ * and rendered empty while the source, the index file and CI were all green.
+ * The ground truth is `scripts/deployed-indexes.snapshot.json`, a committed
+ * capture of `firebase firestore:indexes`. Refresh it with:
+ *
+ *   firebase firestore:indexes --project elhamd-erp-b755a \
+ *     | node scripts/snapshot-deployed-indexes.mjs
+ *
+ * `--wishlist` keeps the old behaviour (validate against the wish list) for the
+ * audit of what is still missing a deploy; the default validates against what
+ * is live, because that is what decides whether a dropdown works.
  *
  * Firestore rules applied:
  * - orderBy-only / single-equality-only / single-range-only: automatic.
@@ -16,7 +33,9 @@
  * Known-benign shapes (verified dead code / client-side filtering) live in
  * ALLOWLIST with reasons. Everything else missing fails the check.
  *
- * Usage: node scripts/check-indexes.mjs (exit 1 on gaps).
+ * Usage: node scripts/check-indexes.mjs [rootDir] [--wishlist] (exit 1 on gaps).
+ * `rootDir` defaults to the repository this script lives in; the guard's own
+ * test suite passes a sandbox root so it can prove the rules actually bite.
  */
 import { readdirSync, readFileSync } from 'fs';
 import { join, relative, dirname } from 'path';
@@ -25,11 +44,17 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const ROOT = join(__dirname, '..');
+const ROOT_ARG = process.argv.slice(2).find((a) => !a.startsWith('--'));
+const ROOT = ROOT_ARG ? ROOT_ARG : join(__dirname, '..');
 const INDEX_FILE = join(ROOT, 'firestore.indexes.json');
+const SNAPSHOT_FILE = join(ROOT, 'scripts', 'deployed-indexes.snapshot.json');
+const RULES_FILE = join(ROOT, 'firestore.rules');
+const COLLECTIONS_FILE = join(ROOT, 'src', 'constants', 'collections.ts');
+const WISHLIST_ONLY = process.argv.includes('--wishlist');
 
 const COLL = {
-  USERS: 'users', ROLES: 'roles', PRODUCTS: 'products', CATEGORIES: 'categories',
+  USERS: 'users', ROLES: 'roles', ROLE_PERMISSION_INDEX: 'role_permission_index',
+  PRODUCTS: 'products', CATEGORIES: 'categories',
   SUPPLIERS: 'suppliers', CUSTOMERS: 'customers', WAREHOUSES: 'warehouses',
   LOCATIONS: 'locations', STOCK_LEVELS: 'stock_levels', STOCK_BIN_BALANCES: 'stock_bin_balances',
   STOCKTAKES: 'stocktakes', STOCK_MOVEMENTS: 'stock_movements', STOCK_TRANSFERS: 'stock_transfers',
@@ -62,9 +87,17 @@ const COLL = {
 // Format: 'file#method' -> reason.
 const ALLOWLIST = {
   'src/services/SupplierScorecardService.ts#getScorecard':
-    'union of three separate single-where queries; no combined query executes',
+    'phantom merge of 5 separate server-filtered queries (supplierId==, purchaseOrderId in, status==+purchaseOrderId in, goodsReceiptId in, source==); every executed shape is single-equality or equality+in and covered by automatic/explicit indexes',
   'src/services/InventoryService.ts#getRunningBalance':
     'zero callers in src/',
+  'src/services/InventoryService.ts#getStockSummary':
+    'orderBy-only products page (name asc); the levels read is an unfiltered single read',
+  'src/services/QualityService.ts#listInspectionsPage':
+    'reports never pass a filter; orderBy-only (scheduledDate desc) is automatic',
+  'src/services/QualityService.ts#listNcrsPage':
+    'reports never pass a filter; orderBy-only (reportedDate desc) is automatic',
+  'src/services/SalesService.ts#listSalesOrders':
+    'executed subsets: orderBy-only (createdAt desc) and (status,createdAt) both added',
   'src/services/SerialNumberService.ts#getAvailableSerialNumbers':
     'zero callers in src/',
   'src/services/WarehouseLayoutService.ts#getBinsByZone': 'zero callers in src/',
@@ -96,10 +129,8 @@ const ALLOWLIST = {
     'only orderBy-only + same-field search execute; filter params dead',
   'src/services/SerialNumberService.ts#listSerialNumbers':
     'only orderBy-only + same-field search execute; filter params dead',
-  'src/services/MaintenanceService.ts#generateDueWorkOrders':
-    'executed: listPlans({isActive}) covered; per-plan check is single-field',
   'src/services/MaintenanceService.ts#getMetrics':
-    'singles + (status,scheduledDate) range without orderBy (reverse scan)',
+    'phantom merge: status in / status==+scheduledDate / status+completedDate range / status+maintenanceType are 4 separate single-query shapes, not one; executed subsets covered by (status,scheduledDate) both directions, (status,completedDate), (status,maintenanceType,completedDate)',
   'src/services/MaintenanceService.ts#listPlans':
     'executed: orderBy-only + (isActive,planNumber)',
   'src/services/MaintenanceService.ts#listWorkOrders':
@@ -125,6 +156,49 @@ const ALLOWLIST = {
   'src/services/WarehouseLayoutService.ts#listBins':
     'executed: orderBy-only + (warehouseId,code) added',
 };
+
+/**
+ * Shapes that are correct but whose composite is NOT deployed. Reported as a
+ * loud warning (never a silent pass) so the debt stays visible; each one needs
+ *   firebase deploy --only firestore:indexes --project elhamd-erp-b755a
+ * A shape must never be added here to silence a picker: an empty dropdown is a
+ * production incident, and the deploy-free fix (reshape onto a deployed shape)
+ * is always preferred.
+ */
+const NEEDS_DEPLOY = {
+  'src/services/InventoryService.ts#listStocktakes':
+    'stocktakes(status,createdAt) is declared in firestore.indexes.json but NOT deployed and the collection has no deployed composite at all. The status filter + createdAt-desc ordering cannot be reshaped deploy-free (filtering after a createdAt page would silently drop rows), so this one genuinely needs a deploy.',
+};
+
+/**
+ * Shapes that serve a master-data reference DROPDOWN, declared by hand.
+ *
+ * These cannot be found by the static scan: the read lives in the abstract
+ * `MasterDataService` base (and in `CostCenterService`), which has no
+ * `super(COLLECTIONS.X)` of its own, so the enumerator cannot attribute a
+ * collection to it. That blind spot is exactly how the
+ * `(isActive, deletedAt, name)` picker reads shipped and every dropdown rendered
+ * empty against the live project, so the dropdown shapes are asserted here
+ * explicitly instead of being inferred.
+ *
+ * `fields` is the Firestore query shape, filtered fields first then the
+ * orderBy. A shape with a single field is served by the automatic single-field
+ * index and needs no composite; anything longer must exist in the deployed set.
+ */
+const GOVERNED_PICKER_SHAPES = [
+  { read: 'MasterDataService.listForPicker / listActive', collection: 'categories', fields: ['deletedAt', 'name'] },
+  { read: 'MasterDataService.listForPicker / listActive', collection: 'suppliers', fields: ['deletedAt', 'name'] },
+  { read: 'MasterDataService.listForPicker / listActive', collection: 'customers', fields: ['deletedAt', 'name'] },
+  { read: 'MasterDataService.listForPicker / listActive', collection: 'warehouses', fields: ['deletedAt', 'name'] },
+  { read: 'MasterDataService.listForPicker / listActive', collection: 'locations', fields: ['deletedAt', 'name'] },
+  { read: 'MasterDataService.listForPicker / listActive', collection: 'products', fields: ['deletedAt', 'name'] },
+  { read: 'ProductsService.listActive (category-scoped)', collection: 'products', fields: ['deletedAt', 'categoryId', 'name'] },
+  { read: 'ProductsService.searchByCode', collection: 'products', fields: ['deletedAt', 'code'] },
+  { read: 'LocationsService.listByWarehouse', collection: 'locations', fields: ['deletedAt', 'warehouseId', 'name'] },
+  { read: 'UsersService.listActive (employee picker)', collection: 'users', fields: ['deletedAt', 'displayName'] },
+  { read: 'UsersService.getByFirebaseUid', collection: 'users', fields: ['firebaseUid'] },
+  { read: 'CostCenterService.listForPicker', collection: 'cost_centers', fields: ['name'] },
+];
 
 const RANGE = new Set(['<', '<=', '>', '>=', '!=', 'not-in']);
 const normDir = (d) => String(d || 'ASC').toUpperCase().startsWith('DESC') ? 'DESC' : 'ASC';
@@ -237,9 +311,13 @@ function requiredSig(m) {
     const o = [...ops[uniq[0]]];
     if (o.length === 1 && (o[0] === '==' || o[0] === 'in' || String(o[0]).startsWith('array') || RANGE.has(o[0]))) return { skip: true };
   }
+  // Same filtered field as the orderBy, and NOTHING else constrained or ordered:
+  // one field is involved, so Firestore's automatic single-field index serves it
+  // in either direction. A range PAIR on that one field (>= … <=) is still a
+  // single-field range, not two constraints.
   if (uniq.length === 1 && orderUniq.length === 1 && orderUniq[0] === uniq[0]) {
     const o = [...ops[uniq[0]]];
-    if (o.length === 1 && (o[0] === '==' || o[0] === 'in' || String(o[0]).startsWith('array') || RANGE.has(o[0]))) return { skip: true };
+    if (o.every((x) => x === '==' || x === 'in' || String(x).startsWith('array') || RANGE.has(x))) return { skip: true };
   }
   const eqF = uniq.filter((f) => [...ops[f]].every((o) => o === '==' || o === 'in' || String(o).startsWith('array')));
   const rF = uniq.filter((f) => [...ops[f]].some((o) => RANGE.has(o) || o === '!=' || o === 'not-in'));
@@ -281,13 +359,117 @@ function matchIndex(indexes, group, sig) {
   return null;
 }
 
+/**
+ * Firestore serves these without any composite (automatic single-field index):
+ * an orderBy-only query, a single equality, a single range, or one field that is
+ * both filtered and ordered.
+ */
+function servedAutomatically(fields) {
+  return new Set(fields).size === 1;
+}
+
+function governedPickerGaps(indexes) {
+  const gaps = [];
+  for (const entry of GOVERNED_PICKER_SHAPES) {
+    if (servedAutomatically(entry.fields)) continue;
+    const covered = indexes.some(
+      (i) => i.group === entry.collection && i.fields.map((f) => f.split(':')[0]).join(',') === entry.fields.join(','),
+    );
+    if (!covered) gaps.push(entry);
+  }
+  return gaps;
+}
+
+function loadIndexSet() {
+  if (WISHLIST_ONLY) {
+    return {
+      source: 'firestore.indexes.json (WISH LIST - not what is deployed)',
+      indexes: JSON.parse(readFileSync(INDEX_FILE, 'utf8')).indexes.map((e) => ({
+        group: e.collectionGroup,
+        fields: (e.fields || [])
+          .filter((f) => f.fieldPath !== '__name__')
+          .map((f) => `${f.fieldPath}:${normDir(f.order || f.direction)}`),
+      })),
+    };
+  }
+  let snapshot;
+  try {
+    snapshot = JSON.parse(readFileSync(SNAPSHOT_FILE, 'utf8'));
+  } catch {
+    console.error(
+      `index check FAILED: ${SNAPSHOT_FILE} is missing.\n` +
+        '  It is the committed capture of the LIVE deployed indexes and the only ground truth this ' +
+        'guard can use. Regenerate it with:\n' +
+        '    firebase firestore:indexes --project elhamd-erp-b755a | node scripts/snapshot-deployed-indexes.mjs',
+    );
+    process.exit(1);
+  }
+  return {
+    source: `${SNAPSHOT_FILE.replace(/\\/g, '/')} (deployed, project ${snapshot.project}, captured ${snapshot.capturedAt})`,
+    indexes: snapshot.indexes.map((e) => ({
+      group: e.collectionGroup,
+      fields: e.fields
+        .filter((f) => f.fieldPath !== '__name__')
+        .map((f) => `${f.fieldPath}:${normDir(f.order)}`),
+    })),
+  };
+}
+
+/**
+ * Every collection constant the app writes needs a `match /<collection>/` block
+ * in firestore.rules. A missing block is not a build or type error — it is a
+ * silent deny at runtime, which is how five collections (role_permission_index,
+ * inventory_reservations, bom_activation_claims, delivery_return_ledgers,
+ * customer_credit_reservations) ended up with a working client and no rules.
+ *
+ * The authoritative guard is the vitest suite
+ * (src/services/__tests__/firestoreRulesCoverage.test.ts); this mirrors its
+ * coverage so `node scripts/check-indexes.mjs` surfaces it in the same pass.
+ * The collection list is read from src/constants/collections.ts, never from a
+ * copy kept in this script.
+ */
+function checkRulesCoverage() {
+  const collections = [...readFileSync(COLLECTIONS_FILE, 'utf8')
+    .matchAll(/^\s*[A-Z][A-Z0-9_]*:\s*'([a-z0-9_]+)',/gm)]
+    .map((m) => m[1]);
+  const rules = readFileSync(RULES_FILE, 'utf8');
+  const blocks = new Set();
+  for (const line of rules.split(/\r?\n/)) {
+    const m = /^[ \t]*match \/([a-z0-9_]+)\/\{/.exec(line);
+    // `match /databases/{database}/documents` is the root and
+    // `match /{document=**}` is the deny-all catch-all; neither is coverage.
+    if (!m || line.includes('{database}') || line.includes('=**')) continue;
+    blocks.add(m[1]);
+  }
+  const missing = collections.filter((c) => !blocks.has(c)).sort();
+  const extra = [...blocks].filter((b) => !collections.includes(b)).sort();
+  if (missing.length || extra.length) {
+    console.error(`rules coverage FAILED: ${missing.length} collection(s) without rules, ${extra.length} stale block(s):`);
+    for (const c of missing) console.error(` - no match /${c}/ block for a collection the app writes`);
+    for (const b of extra) console.error(` - match /${b}/ has no collection constant (retired collection?)`);
+    console.error(
+      '\n  A deploy from HEAD would deny every read and write on the collections above.\n' +
+        '  Add the match block to firestore.rules, then deploy:\n' +
+        '    firebase deploy --only firestore:rules --project elhamd-erp-b755a',
+    );
+    process.exit(1);
+  }
+  console.log(`rules coverage OK: ${collections.length}/${collections.length} collection(s) have a match block in ${RULES_FILE.replace(/\\/g, '/')}`);
+}
+
 function main() {
-  const indexes = JSON.parse(readFileSync(INDEX_FILE, 'utf8')).indexes.map((e) => ({
-    group: e.collectionGroup,
-    fields: (e.fields || []).filter((f) => f.fieldPath !== '__name__').map((f) => `${f.fieldPath}:${normDir(f.order || f.direction)}`),
-  }));
+  const { source, indexes } = loadIndexSet();
   const files = [...walk(join(ROOT, 'src', 'services')), ...walk(join(ROOT, 'src', 'hooks'))];
   const gaps = [];
+  const pendingDeploy = [];
+  for (const entry of governedPickerGaps(indexes)) {
+    gaps.push({
+      key: `${entry.read} (governed picker shape)`,
+      collection: entry.collection,
+      required: entry.fields,
+      reason: 'NO-INDEX',
+    });
+  }
   for (const file of files) {
     for (const m of enumerate(file)) {
       const key = `${m.file}#${m.method}`;
@@ -297,18 +479,38 @@ function main() {
       const hit = matchIndex(indexes, m.collection, sig);
       if (hit === 'DIR-UNKNOWN' || hit === null) {
         if (ALLOWLIST[key]) continue;
-        gaps.push({ key, collection: m.collection, required: sig.seq, wheres: m.wheres, orderBys: m.orderBys, reason: hit === null ? 'NO-INDEX' : 'DIR-UNKNOWN' });
+        const entry = { key, collection: m.collection, required: sig.seq, wheres: m.wheres, orderBys: m.orderBys, reason: hit === null ? 'NO-INDEX' : 'DIR-UNKNOWN' };
+        if (NEEDS_DEPLOY[key]) pendingDeploy.push(entry);
+        else gaps.push(entry);
       }
     }
   }
   if (gaps.length) {
-    console.error(`index check FAILED: ${gaps.length} query shape(s) without a usable composite index:`);
+    console.error(`index check FAILED: ${gaps.length} query shape(s) not served by ${source}:`);
     for (const g of gaps) {
       console.error(` - [${g.reason}] ${g.collection} | ${(g.required || []).join(',')} <= ${g.key}`);
     }
+    if (!WISHLIST_ONLY) {
+      console.error(
+        '\n  These shapes would fail at runtime with FAILED_PRECONDITION (an empty dropdown / list).\n' +
+          '  Either reshape the query onto a deployed index, or deploy the missing composite:\n' +
+          '    firebase deploy --only firestore:indexes --project elhamd-erp-b755a',
+      );
+    }
     process.exit(1);
   }
-  console.log(`index check OK: firestore.indexes.json covers all enumerated query shapes.`);
+  for (const g of pendingDeploy) {
+    console.warn(
+      ` ! NEEDS-DEPLOY ${g.collection} | ${(g.required || []).join(',')} <= ${g.key}\n` +
+        `   ${NEEDS_DEPLOY[g.key]}\n` +
+        `   deploy: firebase deploy --only firestore:indexes --project elhamd-erp-b755a`,
+    );
+  }
+  console.log(
+    `index check OK: ${source} covers all enumerated query shapes` +
+      (pendingDeploy.length ? ` (${pendingDeploy.length} known shape(s) still need a deploy - see NEEDS_DEPLOY).` : '.'),
+  );
+  checkRulesCoverage();
 }
 
 main();

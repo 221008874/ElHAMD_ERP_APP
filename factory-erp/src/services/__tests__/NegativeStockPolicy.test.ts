@@ -135,6 +135,27 @@ describe('per-warehouse negative-stock policy', () => {
     expect((mockStore.data[COLLECTIONS.STOCK_LEVELS]!['lvl-wh-strict'] as Record<string, unknown>).quantity).toBe(5);
   });
 
+  it('does not create a missing stock level below zero on a strict warehouse', async () => {
+    seedBase(false);
+    await expect(service.updateStockQuantity('prod-missing', 'wh-deny', -1, 'Widget', 'PC-1')).rejects.toThrow(/Insufficient unreserved stock/);
+    expect(mockStore.data[COLLECTIONS.STOCK_LEVELS]?.['prod-missing_wh-deny']).toBeUndefined();
+  });
+
+  it('creates a missing negative stock level on a permissive warehouse', async () => {
+    seedBase(false);
+    const level = await service.updateStockQuantity('prod-missing', 'wh-loose', -1, 'Widget', 'PC-1');
+    expect(level).toMatchObject({ quantity: -1, availableQuantity: -1 });
+  });
+
+  it('rejects negative count adjustments even on a permissive warehouse', async () => {
+    seedBase(false);
+    await expect(
+      service.createAdjustment('prod-1', 'wh-loose', -1, 'COUNT_CORRECTION'),
+    ).rejects.toThrow('Adjusted quantity must be a non-negative finite number');
+    expect(mockStore.data[COLLECTIONS.STOCK_LEVELS]).toBeUndefined();
+    expect(mockStore.data[COLLECTIONS.STOCK_MOVEMENTS]).toBeUndefined();
+  });
+
   it('warehouse deny wins over a permissive global', async () => {
     seedBase(true);
     seedLevel('wh-deny');

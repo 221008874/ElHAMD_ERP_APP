@@ -1,10 +1,13 @@
+import { surfaceError } from './surfaceError';
 import {
   buildDocumentVerification,
-  logExport,
-  newExportId,
+  recordExportAudit,
   verificationFooterLines,
   type DocumentVerification,
+  type ExportAuditInput,
 } from './documentVerification';
+
+const EXPORT_FAILED_TITLE = 'تعذّر توثيق التصدير';
 
 /**
  * Governance metadata for one produced document (CSV, print, PDF).
@@ -16,9 +19,64 @@ export interface ExportMeta {
   reportName: string;
   /** Stable machine code for audit cross-reference, e.g. "stock-levels-report". */
   reportCode?: string;
+  /**
+   * Server-enforced `reports:export` gate. Set by the reports module; other
+   * list exports (deliveries, sales orders) only need a session.
+   */
+  requireReportExportPermission?: boolean;
 }
 
 export type { DocumentVerification } from './documentVerification';
+
+function writeCsvFile(filename: string, lines: string[]): void {
+  const csv = lines.join('\n');
+  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${filename}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+function buildCsvRows<T extends Record<string, unknown>>(
+  data: T[],
+  columns: { key: keyof T; label: string }[],
+): { header: string; rows: string[] } {
+  const header = columns.map((c) => `"${c.label}"`).join(',');
+  const rows = data.map((row) =>
+    columns
+      .map((c) => {
+        const val = row[c.key];
+        if (val === null || val === undefined) return '';
+        const str = String(val).replace(/"/g, '""');
+        return `"${str}"`;
+      })
+      .join(','),
+  );
+  return { header, rows };
+}
+
+async function writeGovernedCsv(
+  filename: string,
+  v: DocumentVerification,
+  auditInput: ExportAuditInput,
+  payloadLines: string[],
+): Promise<void> {
+  try {
+    await recordExportAudit(v, auditInput);
+  } catch (err) {
+    surfaceError({
+      title: EXPORT_FAILED_TITLE,
+      description: `${err instanceof Error ? err.message : 'Unknown error'} — تم تصدير الملف بدون كتلة التحقق.`,
+    });
+    writeCsvFile(filename, payloadLines);
+    return;
+  }
+  writeCsvFile(filename, [...payloadLines, ...verificationFooterLines(v)]);
+}
 
 /**
  * Pure line-builder shared by every export format: builds the verification
@@ -35,43 +93,27 @@ export async function exportToCsvWithIdentity<T extends Record<string, unknown>>
   filename: string,
   meta: ExportMeta,
 ): Promise<void> {
-  const rows = data.map((row) =>
-    columns.map((c) => {
-      const val = row[c.key];
-      if (val === null || val === undefined) return '';
-      const str = String(val).replace(/"/g, '""');
-      return `"${str}"`;
-    }),
-  );
-
   // Verify what we ship: hash the exact lines that will be written.
-  const payloadLines = [
-    columns.map((c) => `"${c.label}"`).join(','),
-    ...rows.map((r) => r.join(',')),
-  ];
+  const { header, rows } = buildCsvRows(data, columns);
+  const payloadLines = [header, ...rows];
   const v = await buildDocumentVerification({
     reportName: meta.reportName,
     reportCode: meta.reportCode,
     payloadLines,
   });
 
-  const csv = [...payloadLines, ...verificationFooterLines(v)].join('\n');
-  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${filename}.csv`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-
-  logExport(v, {
-    reportName: meta.reportName,
-    reportCode: meta.reportCode,
-    exportFormat: 'csv',
-    rowCount: data.length,
-  });
+  await writeGovernedCsv(
+    filename,
+    v,
+    {
+      reportName: meta.reportName,
+      reportCode: meta.reportCode,
+      exportFormat: 'csv',
+      rowCount: data.length,
+      requireReportExportPermission: meta.requireReportExportPermission,
+    },
+    payloadLines,
+  );
 }
 
 /** Sync path: environments without async (Web Crypto) support. */
@@ -79,47 +121,17 @@ export function exportToCsvSync<T extends Record<string, unknown>>(
   data: T[],
   columns: { key: keyof T; label: string }[],
   filename: string,
-  meta?: ExportMeta,
+  _meta?: ExportMeta,
 ): void {
-  const header = columns.map((c) => `"${c.label}"`).join(',');
-  const rows = data.map((row) =>
-    columns.map((c) => {
-      const val = row[c.key];
-      if (val === null || val === undefined) return '';
-      const str = String(val).replace(/"/g, '""');
-      return `"${str}"`;
-    }),
-  );
-  const csv = [header, ...rows.map((r) => r.join(','))].join('\n');
-  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${filename}.csv`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-
-  if (meta) {
-    logExport(
-      {
-        generatedAt: new Date().toISOString(),
-        generatedAtLabel: '',
-        exportId: newExportId(),
-        sha256: '',
-        rowCount: data.length,
-      },
-      { reportName: meta.reportName, reportCode: meta.reportCode, exportFormat: 'csv', rowCount: data.length },
-    );
-  }
+  const { header, rows } = buildCsvRows(data, columns);
+  writeCsvFile(filename, [header, ...rows]);
 }
 
 /**
  * Back-compat signature, now governance-aware: pass `meta` and the export
  * carries company identity, generator identity, a unique export id and an
- * integrity hash, and is logged to the audit trail (action `export`).
- * Without `meta` the export stays plain.
+ * integrity hash, and the export is recorded in the audit trail server-side
+ * (action `export`). Without `meta` the export stays plain and ungoverned.
  */
 export function exportToCsv<T extends Record<string, unknown>>(
   data: T[],
@@ -131,10 +143,12 @@ export function exportToCsv<T extends Record<string, unknown>>(
     exportToCsvSync(data, columns, filename);
     return;
   }
-  // Hashing is microseconds; the async hop keeps the click-gesture context
-  // for the programmatic download.
-  void exportToCsvWithIdentity(data, columns, filename, {
-    reportName: meta.reportName,
-    reportCode: meta.reportCode ?? filename,
+  // Hashing and the audit round trip are microseconds; the async hop keeps the
+  // click-gesture context for the programmatic download.
+  void exportToCsvWithIdentity(data, columns, filename, meta).catch((err: unknown) => {
+    surfaceError({
+      title: EXPORT_FAILED_TITLE,
+      description: err instanceof Error ? err.message : 'Unknown error',
+    });
   });
 }

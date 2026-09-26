@@ -24,6 +24,7 @@ export interface WarehouseCreate {
 }
 
 export interface WarehouseUpdate {
+  code?: never;
   name?: string;
   address?: Address;
   isActive?: boolean;

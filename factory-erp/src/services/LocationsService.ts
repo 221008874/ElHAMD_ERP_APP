@@ -1,10 +1,13 @@
 import { where } from 'firebase/firestore';
-import { BaseEntityService } from './BaseEntityService';
+import { CodedMasterDataService, requireActiveReference } from './MasterDataService';
 import { COLLECTIONS } from '../constants/collections';
 import type { Location } from '../types/firebase/locations';
+import type { TransactionContext } from './TransactionContext';
 
-export class LocationsService extends BaseEntityService<Location> {
+export class LocationsService extends CodedMasterDataService<Location> {
   private static instance: LocationsService;
+  protected readonly entityLabel = 'Location';
+  protected readonly codeLabel = 'Location';
 
   private constructor() {
     super(COLLECTIONS.LOCATIONS);
@@ -15,6 +18,26 @@ export class LocationsService extends BaseEntityService<Location> {
       LocationsService.instance = new LocationsService();
     }
     return LocationsService.instance;
+  }
+
+  protected override async validateCreateData(
+    data: Record<string, unknown>,
+    ctx: TransactionContext,
+  ): Promise<void> {
+    await requireActiveReference(ctx, COLLECTIONS.WAREHOUSES, data.warehouseId, 'Warehouse');
+  }
+
+  protected override async validateUpdateData(
+    id: string,
+    before: Location,
+    after: Location,
+    incoming: Record<string, unknown>,
+    ctx: TransactionContext,
+  ): Promise<void> {
+    if (Object.prototype.hasOwnProperty.call(incoming, 'warehouseId') && incoming.warehouseId !== before.warehouseId) {
+      throw new Error(`Location warehouse cannot be changed: ${id}`);
+    }
+    await requireActiveReference(ctx, COLLECTIONS.WAREHOUSES, after.warehouseId, 'Warehouse');
   }
 
   async listByWarehouse(warehouseId: string): Promise<Location[]> {

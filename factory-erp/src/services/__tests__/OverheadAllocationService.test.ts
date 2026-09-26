@@ -587,6 +587,68 @@ describe('F3 — Manufacturing Overhead Allocation', () => {
   });
 
   // ───────────────────────────────────────────────────────────
+  // H5: an unconfigured rate is a configuration error, not a NaN total
+  // ───────────────────────────────────────────────────────────
+
+  describe('computeOverheadCost fails loud on an unusable rate', () => {
+    function seedWorkCenterRaw(id: string, data: Record<string, unknown>) {
+      const col = COLLECTIONS.WORK_CENTERS;
+      if (!mockStore.data[col]) mockStore.data[col] = {};
+      mockStore.data[col][id] = {
+        id, code: 'WC-NA', name: 'Unconfigured WC', costPerHour: 40, overheadRate: 0,
+        capacity: 1, capacityUnit: 'hour', setupTimeMinutes: 15, status: 'active',
+        createdAt: mockTimestamp, updatedAt: mockTimestamp,
+        ...data,
+      };
+    }
+
+    function seedScenario(wcData: Record<string, unknown>) {
+      seedWorkCenterRaw('wc-na', wcData);
+      seedRouting('rt-1', 'prod-a', 'Routing', [
+        { stepNumber: 1, name: 'Step 1', workCenterId: 'wc-na', setupTimeMinutes: 10, runTimeMinutes: 20 },
+      ]);
+      seedBom('bom-1', 'prod-a', 'Widget BOM');
+      seedProductionOrder('po-1', 'PO-0001', 'bom-1', 'prod-a', 'completed', 10, 'rt-1');
+      seedStage('stg-1', 'po-1', 'PO-0001', 'rt-1', 1, 'Step 1', 'wc-na', 'completed', 10, 20);
+    }
+
+    it('rejects a work center with no overhead rate at all (was NaN)', async () => {
+      const col = COLLECTIONS.WORK_CENTERS;
+      if (!mockStore.data[col]) mockStore.data[col] = {};
+      seedScenario({});
+      delete (mockStore.data[col]!['wc-na'] as Record<string, unknown>).overheadRate;
+
+      await expect(overheadAllocationService.computeOverheadCost('po-1'))
+        .rejects.toThrow(/no usable overhead rate/);
+    });
+
+    it('rejects a NaN overhead rate', async () => {
+      seedScenario({ overheadRate: Number.NaN });
+      await expect(overheadAllocationService.computeOverheadCost('po-1'))
+        .rejects.toThrow(/no usable overhead rate/);
+    });
+
+    it('rejects a negative overhead rate', async () => {
+      seedScenario({ overheadRate: -10 });
+      await expect(overheadAllocationService.computeOverheadCost('po-1'))
+        .rejects.toThrow(/negative overhead rate/);
+    });
+
+    it('rejects an Infinity overhead rate', async () => {
+      seedScenario({ overheadRate: Number.POSITIVE_INFINITY });
+      await expect(overheadAllocationService.computeOverheadCost('po-1'))
+        .rejects.toThrow(/no usable overhead rate/);
+    });
+
+    it('still treats an explicit 0 rate as "no overhead"', async () => {
+      seedScenario({ overheadRate: 0 });
+      const result = await overheadAllocationService.computeOverheadCost('po-1');
+      expect(result.stages).toHaveLength(0);
+      expect(result.totalOverheadCost).toBe(0);
+    });
+  });
+
+  // ───────────────────────────────────────────────────────────
   // EMIT OVERHEAD ABSORPTION
   // ───────────────────────────────────────────────────────────
 

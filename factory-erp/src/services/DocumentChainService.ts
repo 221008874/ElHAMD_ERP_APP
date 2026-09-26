@@ -1,6 +1,7 @@
 import { where, type QueryConstraint } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
+import type { Permission } from '../constants/permissions';
 
 export type DocumentChainType =
   | 'purchase_requisition'
@@ -59,6 +60,14 @@ export interface DocumentChain {
   root: DocumentChainNode | null;
   nodes: DocumentChainNode[];
   relations: DocumentChainRelation[];
+  restrictedTypes: DocumentChainType[];
+  unresolvedRelations: DocumentChainUnresolvedRelation[];
+}
+
+export interface DocumentChainUnresolvedRelation {
+  type: DocumentChainType;
+  field: string;
+  reason: string;
 }
 
 export interface DocumentChainRelationCandidate {
@@ -74,6 +83,25 @@ export interface DocumentChainOptions {
   maxNodes?: number;
 }
 
+export interface DocumentChainAccess {
+  canRead(type: DocumentChainType): boolean;
+}
+
+export class DocumentChainReadError extends Error {
+  readonly documentType: DocumentChainType;
+  readonly documentId: string;
+
+  constructor(documentType: DocumentChainType, documentId: string, cause: unknown) {
+    super(
+      `Reading ${documentType} "${documentId}" failed; the chain cannot distinguish this from an empty result: ${cause instanceof Error ? cause.message : String(cause)}`,
+      { cause },
+    );
+    this.name = 'DocumentChainReadError';
+    this.documentType = documentType;
+    this.documentId = documentId;
+  }
+}
+
 export interface DocumentChainDataSource {
   getById(type: DocumentChainType, id: string): Promise<DocumentChainRecord | null>;
   find(
@@ -82,7 +110,6 @@ export interface DocumentChainDataSource {
     value: string,
     operator?: DocumentChainQueryOperator,
   ): Promise<DocumentChainRecord[]>;
-  getAll(type: DocumentChainType): Promise<DocumentChainRecord[]>;
 }
 
 type CollectionName =
@@ -115,6 +142,15 @@ type RouteDefinition = {
 
 type ResolvedRelationCandidate = DocumentChainRelationCandidate & {
   record?: DocumentChainRecord;
+};
+
+const PAYMENT_REVERSE_UNRESOLVED = {
+  unresolved: {
+    type: 'payment' as DocumentChainType,
+    field: 'allocations[].invoiceId',
+    reason:
+      'payments link to invoices only through allocations[].invoiceId, which has no indexable query; the reverse edge is reported as unresolved rather than resolved by a full-collection read',
+  },
 };
 
 const CHAIN_COLLECTIONS: Record<DocumentChainType, CollectionName> = {
@@ -488,15 +524,54 @@ class FirestoreDocumentChainDataSource implements DocumentChainDataSource {
     const constraints: QueryConstraint[] = [where(field, operator, value)];
     return this.services[type].query({ constraints });
   }
+}
 
-  async getAll(type: DocumentChainType): Promise<DocumentChainRecord[]> {
-    return this.services[type].getAll();
-  }
+export const CHAIN_TYPE_PERMISSIONS: Record<DocumentChainType, Permission> = {
+  purchase_requisition: 'procurement:read',
+  purchase_order: 'procurement:read',
+  goods_receipt: 'procurement:read',
+  supplier_invoice: 'accounting:read',
+  payment: 'accounting:read',
+  quotation: 'sales:read',
+  sales_order: 'sales:read',
+  delivery: 'sales:read',
+  customer_invoice: 'accounting:read',
+  production_order: 'production:read',
+  bom: 'production:read',
+  production_routing: 'production:read',
+  journal_entry: 'accounting:read',
+  quality_inspection: 'quality:read',
+  ncr: 'quality:read',
+  capa: 'quality:read',
+  stock_movement: 'inventory:read',
+  stock_transfer: 'inventory:read',
+  stocktake: 'inventory:read',
+  asset: 'assets:read',
+};
+
+export function createPermissionScopedChainAccess(
+  hasPermission: (permission: Permission) => boolean,
+): DocumentChainAccess {
+  return {
+    canRead: (type) => hasPermission(CHAIN_TYPE_PERMISSIONS[type]),
+  };
+}
+
+export const DENY_ALL_CHAIN_ACCESS: DocumentChainAccess = {
+  canRead: () => false,
+};
+
+export function createDocumentChainService(
+  access: DocumentChainAccess,
+  dataSource: DocumentChainDataSource = new FirestoreDocumentChainDataSource(),
+): DocumentChainService {
+  return new DocumentChainService(dataSource, access);
 }
 
 export class DocumentChainService {
   constructor(
-    private readonly dataSource: DocumentChainDataSource = new FirestoreDocumentChainDataSource(),
+    private readonly dataSource: DocumentChainDataSource,
+    private readonly access: DocumentChainAccess = DENY_ALL_CHAIN_ACCESS,
   ) {}
 
   async getDocumentChain(
@@ -504,29 +579,62 @@ export class DocumentChainService {
     documentType: string,
     options: DocumentChainOptions = {},
   ): Promise<DocumentChain> {
+    const empty: DocumentChain = {
+      root: null,
+      nodes: [],
+      relations: [],
+      restrictedTypes: [],
+      unresolvedRelations: [],
+    };
+
     const type = normalizeDocumentType(documentType);
-    if (!type || !documentId.trim()) return { root: null, nodes: [], relations: [] };
+    if (!type || !documentId.trim()) return empty;
+
+    if (!this.access.canRead(type)) {
+      return { ...empty, restrictedTypes: [type] };
+    }
 
     const root = await this.readNode(type, documentId);
-    if (!root) return { root: null, nodes: [], relations: [] };
+    if (!root) return empty;
 
     const maxDepth = Math.max(0, options.maxDepth ?? 8);
     const maxNodes = Math.max(1, options.maxNodes ?? 250);
     const nodes = new Map<string, DocumentChainNode>([[this.nodeKey(root), root]]);
     const relations: DocumentChainRelation[] = [];
     const relationKeys = new Set<string>();
+    const restricted = new Set<DocumentChainType>();
+    const unresolved = new Map<string, DocumentChainUnresolvedRelation>();
     const queue: Array<{ node: DocumentChainNode; depth: number }> = [{ node: root, depth: 0 }];
 
     while (queue.length > 0 && nodes.size < maxNodes) {
       const current = queue.shift();
       if (!current) break;
+      const reverse = await this.getReverseCandidates(current.node);
+      for (const item of reverse) {
+        if ('unresolved' in item) {
+          unresolved.set(`${current.node.type}:${item.unresolved.field}`, item.unresolved);
+        }
+      }
       const candidates = [
         ...getDocumentRelationCandidates(current.node.type, current.node.data),
-        ...(await this.getReverseCandidates(current.node)),
+        ...reverse.filter((item): item is ResolvedRelationCandidate => !('unresolved' in item)),
       ];
 
+      const readable: ResolvedRelationCandidate[] = [];
       for (const candidateValue of candidates) {
-        const target = await this.readCandidate(candidateValue);
+        if (this.access.canRead(candidateValue.targetType)) {
+          readable.push(candidateValue);
+        } else {
+          restricted.add(candidateValue.targetType);
+        }
+      }
+
+      const targets = await Promise.all(
+        readable.map((candidateValue) => this.readCandidate(candidateValue)),
+      );
+
+      for (const [index, candidateValue] of readable.entries()) {
+        const target = targets[index];
         if (!target) continue;
         const fromKey = this.nodeKey(current.node);
         const toKey = this.nodeKey(target);
@@ -551,7 +659,13 @@ export class DocumentChainService {
       }
     }
 
-    return { root, nodes: [...nodes.values()], relations };
+    return {
+      root,
+      nodes: [...nodes.values()],
+      relations,
+      restrictedTypes: [...restricted].filter((entry) => entry !== type),
+      unresolvedRelations: [...unresolved.values()],
+    };
   }
 
   async getChain(
@@ -568,12 +682,13 @@ export class DocumentChainService {
   }
 
   private async readNode(type: DocumentChainType, id: string): Promise<DocumentChainNode | null> {
+    let record: DocumentChainRecord | null;
     try {
-      const record = await this.dataSource.getById(type, id);
-      return createDocumentNode(type, record);
-    } catch {
-      return null;
+      record = await this.dataSource.getById(type, id);
+    } catch (err) {
+      throw new DocumentChainReadError(type, id, err);
     }
+    return createDocumentNode(type, record);
   }
 
   private async readCandidate(candidateValue: ResolvedRelationCandidate): Promise<DocumentChainNode | null> {
@@ -595,21 +710,13 @@ export class DocumentChainService {
     value: string,
     operator: DocumentChainQueryOperator = '==',
   ): Promise<DocumentChainRecord[]> {
+    let records: DocumentChainRecord[];
     try {
-      const records = await this.dataSource.find(type, field, value, operator);
-      return records.filter((record) => !isDeletedDocument(record) && stringValue(record.id));
-    } catch {
-      return [];
+      records = await this.dataSource.find(type, field, value, operator);
+    } catch (err) {
+      throw new DocumentChainReadError(type, field, err);
     }
-  }
-
-  private async getAll(type: DocumentChainType): Promise<DocumentChainRecord[]> {
-    try {
-      const records = await this.dataSource.getAll(type);
-      return records.filter((record) => !isDeletedDocument(record) && stringValue(record.id));
-    } catch {
-      return [];
-    }
+    return records.filter((record) => !isDeletedDocument(record) && stringValue(record.id));
   }
 
   private mapCandidates(
@@ -622,7 +729,9 @@ export class DocumentChainService {
     return records.map((record) => ({ targetType, targetId: record.id, kind, field, direction, record }));
   }
 
-  private async getReverseCandidates(node: DocumentChainNode): Promise<ResolvedRelationCandidate[]> {
+  private async getReverseCandidates(
+    node: DocumentChainNode,
+  ): Promise<Array<ResolvedRelationCandidate | { unresolved: DocumentChainUnresolvedRelation }>> {
     const { type, id, data } = node;
     const documentNumber = getDocumentNumber(type, data);
     const stockMovementCandidates = async (): Promise<ResolvedRelationCandidate[]> => {
@@ -682,11 +791,13 @@ export class DocumentChainService {
           'downstream',
         );
       case 'purchase_order': {
-        const receipts = await this.find('goods_receipt', 'purchaseOrderId', id);
-        const invoices = await this.find('supplier_invoice', 'purchaseOrderId', id);
-        const journals = await journalCandidates();
-        const stock = await stockMovementCandidates();
-        const entryAssets = data.postedEntryId ? await assetCandidates(String(data.postedEntryId)) : [];
+        const [receipts, invoices, journals, stock, entryAssets] = await Promise.all([
+          this.find('goods_receipt', 'purchaseOrderId', id),
+          this.find('supplier_invoice', 'purchaseOrderId', id),
+          journalCandidates(),
+          stockMovementCandidates(),
+          data.postedEntryId ? assetCandidates(String(data.postedEntryId)) : Promise.resolve([]),
+        ]);
         return [
           ...this.mapCandidates(receipts, 'goods_receipt', 'related', 'purchaseOrderId', 'downstream'),
           ...this.mapCandidates(invoices, 'supplier_invoice', 'related', 'purchaseOrderId', 'downstream'),
@@ -696,30 +807,28 @@ export class DocumentChainService {
         ];
       }
       case 'goods_receipt': {
-        const invoices = await this.find('supplier_invoice', 'goodsReceiptIds', id, 'array-contains');
-        const inspections = (await this.find('quality_inspection', 'referenceId', id)).filter((record) => {
-          const reference = referenceType(record.referenceType);
-          return reference === 'goods_receipt';
-        });
-        const journals = await journalCandidates();
-        const stock = await stockMovementCandidates();
+        const [invoices, inspections, journals, stock] = await Promise.all([
+          this.find('supplier_invoice', 'goodsReceiptIds', id, 'array-contains'),
+          this.find('quality_inspection', 'referenceId', id),
+          journalCandidates(),
+          stockMovementCandidates(),
+        ]);
         return [
           ...this.mapCandidates(invoices, 'supplier_invoice', 'related', 'goodsReceiptIds', 'downstream'),
-          ...this.mapCandidates(inspections, 'quality_inspection', 'quality', 'referenceId', 'downstream'),
+          ...this.mapCandidates(
+            inspections.filter((record) => referenceType(record.referenceType) === 'goods_receipt'),
+            'quality_inspection',
+            'quality',
+            'referenceId',
+            'downstream',
+          ),
           ...journals,
           ...stock,
         ];
       }
-      case 'supplier_invoice': {
-        const payments = (await this.getAll('payment')).filter((record) => {
-          const allocations = Array.isArray(record.allocations) ? record.allocations : [];
-          return allocations.some((allocation) => {
-            if (!allocation || typeof allocation !== 'object') return false;
-            return stringValue((allocation as { invoiceId?: unknown }).invoiceId) === id;
-          });
-        });
-        return this.mapCandidates(payments, 'payment', 'related', 'allocations', 'downstream');
-      }
+      case 'supplier_invoice':
+      case 'customer_invoice':
+        return [PAYMENT_REVERSE_UNRESOLVED];
       case 'payment':
         return [];
       case 'quotation':
@@ -731,9 +840,11 @@ export class DocumentChainService {
           'downstream',
         );
       case 'sales_order': {
-        const deliveries = await this.find('delivery', 'salesOrderId', id);
-        const invoices = await this.find('customer_invoice', 'salesOrderId', id);
-        const stock = await stockMovementCandidates();
+        const [deliveries, invoices, stock] = await Promise.all([
+          this.find('delivery', 'salesOrderId', id),
+          this.find('customer_invoice', 'salesOrderId', id),
+          stockMovementCandidates(),
+        ]);
         return [
           ...this.mapCandidates(deliveries, 'delivery', 'related', 'salesOrderId', 'downstream'),
           ...this.mapCandidates(invoices, 'customer_invoice', 'related', 'salesOrderId', 'downstream'),
@@ -741,32 +852,30 @@ export class DocumentChainService {
         ];
       }
       case 'delivery': {
-        const invoices = await this.find('customer_invoice', 'deliveryId', id);
-        const stock = await stockMovementCandidates();
+        const [invoices, stock] = await Promise.all([
+          this.find('customer_invoice', 'deliveryId', id),
+          stockMovementCandidates(),
+        ]);
         return [
           ...this.mapCandidates(invoices, 'customer_invoice', 'related', 'deliveryId', 'downstream'),
           ...stock,
         ];
       }
-      case 'customer_invoice': {
-        const payments = (await this.getAll('payment')).filter((record) => {
-          const allocations = Array.isArray(record.allocations) ? record.allocations : [];
-          return allocations.some((allocation) => {
-            if (!allocation || typeof allocation !== 'object') return false;
-            return stringValue((allocation as { invoiceId?: unknown }).invoiceId) === id;
-          });
-        });
-        return this.mapCandidates(payments, 'payment', 'related', 'allocations', 'downstream');
-      }
       case 'production_order': {
-        const inspections = (await this.find('quality_inspection', 'referenceId', id)).filter((record) => {
-          return referenceType(record.referenceType) === 'production_order';
-        });
-        const ncrs = await this.find('ncr', 'productionOrderId', id);
-        const journals = await journalCandidates();
-        const stock = await stockMovementCandidates();
+        const [inspections, ncrs, journals, stock] = await Promise.all([
+          this.find('quality_inspection', 'referenceId', id),
+          this.find('ncr', 'productionOrderId', id),
+          journalCandidates(),
+          stockMovementCandidates(),
+        ]);
         return [
-          ...this.mapCandidates(inspections, 'quality_inspection', 'quality', 'referenceId', 'downstream'),
+          ...this.mapCandidates(
+            inspections.filter((record) => referenceType(record.referenceType) === 'production_order'),
+            'quality_inspection',
+            'quality',
+            'referenceId',
+            'downstream',
+          ),
           ...this.mapCandidates(ncrs, 'ncr', 'quality', 'productionOrderId', 'downstream'),
           ...journals,
           ...stock,
@@ -788,23 +897,26 @@ export class DocumentChainService {
           'routingId',
           'downstream',
         );
-      case 'journal_entry': {
-        const acquired = await assetCandidates(id);
-        return acquired;
-      }
+      case 'journal_entry':
+        return assetCandidates(id);
       case 'quality_inspection': {
-        const inspections = await this.getAll('ncr');
-        const related = inspections.filter((record) => {
-          const inspectionId = stringValue(record.inspectionId);
-          if (inspectionId === id) return true;
-          const reference = referenceType(data.referenceType);
-          const referenceId = stringValue(data.referenceId);
-          if (!reference || !referenceId) return false;
-          if (reference === 'goods_receipt') return stringValue(record.goodsReceiptId) === referenceId;
-          if (reference === 'production_order') return stringValue(record.productionOrderId) === referenceId;
-          return false;
+        const reference = referenceType(data.referenceType);
+        const referenceId = stringValue(data.referenceId);
+        const byInspection = await this.find('ncr', 'inspectionId', id);
+        const byGoodsReceipt = reference === 'goods_receipt' && referenceId
+          ? await this.find('ncr', 'goodsReceiptId', referenceId)
+          : [];
+        const byProductionOrder = reference === 'production_order' && referenceId
+          ? await this.find('ncr', 'productionOrderId', referenceId)
+          : [];
+        const seen = new Set<string>();
+        const related = [...byInspection, ...byGoodsReceipt, ...byProductionOrder].filter((record) => {
+          const recordId = stringValue(record.id);
+          if (!recordId || seen.has(recordId)) return false;
+          seen.add(recordId);
+          return true;
         });
-        return this.mapCandidates(related, 'ncr', 'quality', 'referenceId', 'downstream');
+        return this.mapCandidates(related, 'ncr', 'quality', 'inspectionId', 'downstream');
       }
       case 'ncr':
         return this.mapCandidates(
@@ -828,5 +940,3 @@ export class DocumentChainService {
     }
   }
 }
-
-export const documentChainService = new DocumentChainService();

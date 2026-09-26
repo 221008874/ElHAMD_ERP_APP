@@ -10,6 +10,7 @@ export interface StockLot extends Timestamps {
   productCode?: string;
   quantity: number;
   reservedQuantity: number;
+  quarantinedQuantity?: number;
   availableQuantity: number;
   unitOfMeasure?: string;
   manufacturingDate?: Date;
@@ -50,6 +51,7 @@ export interface StockLotCreate {
 export interface StockLotUpdate {
   quantity?: number;
   reservedQuantity?: number;
+  quarantinedQuantity?: number;
   availableQuantity?: number;
   status?: LotStatus;
   qualityStatus?: QualityStatus;

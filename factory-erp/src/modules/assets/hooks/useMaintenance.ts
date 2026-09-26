@@ -41,43 +41,63 @@ export function useMaintenancePlan(id: string) {
 
 export function useCreateMaintenancePlan() {
   const qc = useQueryClient();
+  const onError = useMutationErrorToast();
   return useMutation({
     mutationFn: (data: Parameters<typeof maintenanceService.createPlan>[0]) => maintenanceService.createPlan(data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['maintenance', 'plans'] });
     },
+    onError,
   });
 }
 
 export function useUpdateMaintenancePlan() {
   const qc = useQueryClient();
+  const onError = useMutationErrorToast();
   return useMutation({
     mutationFn: (params: { id: string; data: Parameters<typeof maintenanceService.updatePlan>[1] }) =>
       maintenanceService.updatePlan(params.id, params.data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['maintenance', 'plans'] });
     },
+    onError,
   });
 }
 
 export function useToggleMaintenancePlan() {
   const qc = useQueryClient();
+  const onError = useMutationErrorToast();
   return useMutation({
     mutationFn: (params: { id: string; isActive: boolean }) =>
       maintenanceService.togglePlanActive(params.id, params.isActive),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['maintenance', 'plans'] });
     },
+    onError,
   });
 }
 
 export function useGenerateWorkOrder() {
   const qc = useQueryClient();
+  const onError = useMutationErrorToast();
   return useMutation({
     mutationFn: (planId: string) => maintenanceService.generateWorkOrder(planId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['maintenance'] });
     },
+    onError,
+  });
+}
+
+export function useGenerateDueWorkOrders() {
+  const qc = useQueryClient();
+  const onError = useMutationErrorToast();
+  return useMutation({
+    mutationFn: (asOf?: Date) => maintenanceService.generateDueWorkOrders(asOf),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['maintenance'] });
+    },
+    onError,
   });
 }
 
@@ -115,6 +135,19 @@ export function useCreateWorkOrder() {
   });
 }
 
+export function useUpdateWorkOrder() {
+  const qc = useQueryClient();
+  const onError = useMutationErrorToast();
+  return useMutation({
+    mutationFn: (params: { id: string; data: Parameters<typeof maintenanceService.updateWorkOrder>[1] }) =>
+      maintenanceService.updateWorkOrder(params.id, params.data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['maintenance'] });
+    },
+    onError,
+  });
+}
+
 export function useStartWorkOrder() {
   const qc = useQueryClient();
   const onError = useMutationErrorToast();
@@ -129,6 +162,7 @@ export function useStartWorkOrder() {
 
 export function useCompleteWorkOrder() {
   const qc = useQueryClient();
+  const onError = useMutationErrorToast();
   return useMutation({
     mutationFn: (params: {
       id: string;
@@ -141,6 +175,23 @@ export function useCompleteWorkOrder() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['maintenance'] });
     },
+    onError,
+  });
+}
+
+export function useRecordWorkOrderTask() {
+  const qc = useQueryClient();
+  const onError = useMutationErrorToast();
+  return useMutation({
+    mutationFn: (params: { id: string; taskId: string; isCompleted: boolean; notes?: string }) =>
+      maintenanceService.recordTaskProgress(params.id, params.taskId, {
+        isCompleted: params.isCompleted,
+        notes: params.notes,
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['maintenance'] });
+    },
+    onError,
   });
 }
 

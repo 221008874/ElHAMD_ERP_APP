@@ -11,6 +11,10 @@ export interface User extends Timestamps {
   photoURL?: string;
   contact?: ContactInfo;
   lastLoginAt?: Timestamp;
+  /**
+   * Set by the offboarding soft delete (inherited from `Timestamps`): a
+   * soft-deleted user has no access even though the Firebase token is valid.
+   */
   firebaseUid: string;
 }
 

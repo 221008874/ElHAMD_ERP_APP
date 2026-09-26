@@ -22,6 +22,7 @@ const DEFAULT_PAD_LENGTH = 6;
  */
 export class DocumentNumberService {
   private readonly padLength: number;
+  private readonly chains = new Map<string, Promise<unknown>>();
 
   constructor(padLength: number = DEFAULT_PAD_LENGTH) {
     this.padLength = padLength;
@@ -40,7 +41,22 @@ export class DocumentNumberService {
    */
   async next(prefix: string, sequenceId?: string, retries = 4): Promise<string> {
     const counterKey = sequenceId ?? prefix;
+    const previous = this.chains.get(counterKey) ?? Promise.resolve();
+    const run = previous.then(
+      () => this.allocate(prefix, counterKey, retries),
+      () => this.allocate(prefix, counterKey, retries),
+    );
+    this.chains.set(
+      counterKey,
+      run.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+    return run;
+  }
 
+  private async allocate(prefix: string, counterKey: string, retries: number): Promise<string> {
     let lastError: unknown = null;
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {

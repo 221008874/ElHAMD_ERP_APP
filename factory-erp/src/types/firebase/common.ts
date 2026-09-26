@@ -32,6 +32,11 @@ export type SerialStatus = 'in_stock' | 'shipped' | 'returned' | 'scrapped' | 'l
 export type QualityStatus = 'pending' | 'passed' | 'failed' | 'conditional';
 export type ZoneType = 'receiving' | 'storage' | 'picking' | 'shipping' | 'quarantine' | 'staging';
 
+export interface LineItemLotAllocation {
+  lotId: string;
+  quantity: number;
+}
+
 export interface LineItem {
   productId: string;
   productCode: string;
@@ -40,7 +45,10 @@ export interface LineItem {
   unit: string;
   unitPrice: number;
   totalPrice: number;
+  unitCost?: number;
   notes?: string;
+  lotAllocations?: LineItemLotAllocation[];
+  serialNumberIds?: string[];
   /** Supplier-assigned lot/batch number captured at goods receipt (G01/G02). Optional. */
   lotNumber?: string;
   /** Unit serial number captured at goods receipt (G01/G02). Optional. */

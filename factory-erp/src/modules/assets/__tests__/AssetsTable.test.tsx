@@ -36,6 +36,8 @@ const assets = vi.hoisted(() => [
     accumulatedDepreciation: 1000,
     status: 'active',
     serialNumber: 'SN-1',
+    lastPreventiveMaintenance: { seconds: 1735689600, toDate: () => new Date('2025-01-01T00:00:00Z') },
+    lastCorrectiveMaintenance: { seconds: 1743465600, toDate: () => new Date('2025-04-01T00:00:00Z') },
   },
   {
     id: 'a2',
@@ -113,5 +115,31 @@ describe('AssetsPage DataTable migration', () => {
   test('pagination reports the real total', () => {
     renderPage();
     expect(screen.getByText(/من 2/)).toBeInTheDocument();
+  });
+});
+
+describe('AssetsPage last service dates (M7)', () => {
+  test('surfaces the preventive and corrective dates the lifecycle writes', () => {
+    renderPage();
+    const preventive = new Date('2025-01-01T00:00:00Z').toLocaleDateString();
+    const corrective = new Date('2025-04-01T00:00:00Z').toLocaleDateString();
+    expect(screen.getByRole('columnheader', { name: 'آخر صيانة وقائية' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'آخر صيانة تصحيحية' })).toBeInTheDocument();
+    expect(screen.getByText(preventive)).toBeInTheDocument();
+    expect(screen.getByText(corrective)).toBeInTheDocument();
+  });
+
+  test('shows a dash for an asset that was never serviced', () => {
+    renderPage();
+    const row = screen.getByText('AST-002').closest('tr')!;
+    expect(row.textContent).toContain('—');
+  });
+
+  test('does not print NaN for a malformed legacy date', () => {
+    assets[1]!.lastPreventiveMaintenance = { seconds: Number.NaN } as never;
+    renderPage();
+    const row = screen.getByText('AST-002').closest('tr')!;
+    expect(row.textContent).not.toContain('NaN');
+    assets[1]!.lastPreventiveMaintenance = undefined;
   });
 });

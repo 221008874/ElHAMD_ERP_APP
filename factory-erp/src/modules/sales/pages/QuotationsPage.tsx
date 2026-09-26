@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import { addDays } from 'date-fns';
-import { useSalesQuotations, useSalesOrders, useSalesCustomers, useCreateQuotation, useConvertToOrder } from '../hooks/useSales';
+import { useSalesQuotations, useSalesOrders, useSalesCustomers, useCreateQuotation, useUpdateQuotation, useApproveQuotation, useConvertToOrder } from '../hooks/useSales';
 import { useCreateQueryParam } from '../../../hooks/useCreateQueryParam';
 import { useProductList } from '../../../hooks/useProducts';
 import { useStockLevelList } from '../../inventory/hooks/useInventory';
@@ -21,18 +21,18 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { useAuthStore } from '../../../stores/authStore';
 import { useCostCenterList } from '../../../hooks/useCostCenters';
+import { useSelectedReferences } from '../../../hooks/useReferenceOptions';
+import { costCenterService } from '../../../services/CostCenterService';
 import { customerOption, productOption, costCenterOption, warehouseOption } from '../../../lib/selectLabels';
 import { toDateSafe } from '../../../lib/arLocale';
 import { useFormatCurrency, useCurrencySymbol } from '../../../hooks/useCurrencySymbol';
-import type { Quotation } from '../../../types/firebase/quotations';
-import type { LineItem } from '../../../types/firebase/common';
+import type { Quotation, QuotationItem } from '../../../types/firebase/quotations';
 import { computeQuotationTotals } from '../../../services/SalesService';
 
 const EXPIRY_WARN_DAYS = 7;
 
 const quotationColumnHelper = createColumnHelper<Quotation>();
 
-// Display-only validity derived from the stored validUntil (never blocks conversion).
 function validityOf(validUntil: Quotation['validUntil']): { state: 'expired' | 'expiring' | 'valid'; daysLeft: number } {
   const t = validUntil?.toDate?.()?.getTime();
   if (t == null) return { state: 'valid', daysLeft: Number.POSITIVE_INFINITY };
@@ -44,12 +44,22 @@ function validityOf(validUntil: Quotation['validUntil']): { state: 'expired' | '
   return { state: 'valid', daysLeft };
 }
 
+function dateInputValue(value: Quotation['validUntil']): string {
+  const date = toDateSafe(value);
+  if (!date) return '';
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 interface QuoteFormLine {
   productId: string;
   quantity: string;
   unitPrice: string;
   discountRate: string;
   taxRate: string;
+  priceListOverrideReason: string;
 }
 
 const emptyLine = (): QuoteFormLine => ({
@@ -58,6 +68,7 @@ const emptyLine = (): QuoteFormLine => ({
   unitPrice: '0',
   discountRate: '',
   taxRate: '',
+  priceListOverrideReason: '',
 });
 
 const emptyForm = () => ({
@@ -80,12 +91,25 @@ export default function QuotationsPage() {
   const defaultWarehouseId = useDefaultWarehouseId();
   const [convertWarehouseId, setConvertWarehouseId] = useState('');
   const [convertCostCenterId, setConvertCostCenterId] = useState('');
-  const { data: costCenterList } = useCostCenterList({ pageSize: 200 });
-  const costCenterOptions = (costCenterList?.data ?? []).filter((c) => c.isActive).map((c) => costCenterOption(c));
+  const [costCenterSearch, setCostCenterSearch] = useState('');
+  const { data: costCenterList } = useCostCenterList({ pageSize: 200, search: costCenterSearch });
+  // The picker read is capped, so a cost centre chosen in a previous visit to
+  // this dialog can sit off the page; resolve it by id or the field would show
+  // its placeholder while still holding the value.
+  const costCenterRows = useSelectedReferences({
+    rows: costCenterList?.data,
+    ids: [convertCostCenterId],
+    service: costCenterService,
+    collection: 'costCenters',
+  });
+  const costCenterOptions = costCenterRows.map((c) => costCenterOption(c));
   const createQuotation = useCreateQuotation();
+  const updateQuotation = useUpdateQuotation();
+  const approveQuotation = useApproveQuotation();
   const convertToOrder = useConvertToOrder();
 
   const canWrite = hasPermission('sales:write');
+  const canApprove = hasPermission('sales:approve');
   const fmtCurrency = useFormatCurrency();
   const currencySymbol = useCurrencySymbol();
 
@@ -94,11 +118,37 @@ export default function QuotationsPage() {
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
   const [form, setForm] = useState(emptyForm);
   const [formError, setFormError] = useState<string | null>(null);
+  const [editingQuotationId, setEditingQuotationId] = useState<string | null>(null);
   const [convertTarget, setConvertTarget] = useState<Quotation | null>(null);
   const [convertError, setConvertError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
 
   const handleSearch = useCallback((value: string) => setSearch(value), []);
+
+  const resetQuotationForm = useCallback(() => {
+    setEditingQuotationId(null);
+    setForm(emptyForm());
+    setFormError(null);
+  }, []);
+
+  const openQuotationForEdit = useCallback((quotation: Quotation) => {
+    setEditingQuotationId(quotation.id);
+    setForm({
+      customerId: quotation.customerId,
+      lines: quotation.items.map((item) => ({
+        productId: item.productId,
+        quantity: String(item.quantity),
+        unitPrice: String(item.unitPrice),
+        discountRate: item.discountRate == null ? '' : String(item.discountRate),
+        taxRate: item.taxRate == null ? '' : String(item.taxRate),
+        priceListOverrideReason: item.priceListOverrideReason ?? '',
+      })),
+      validUntil: dateInputValue(quotation.validUntil),
+      notes: quotation.notes ?? '',
+    });
+    setFormError(null);
+    setCreateOpen(true);
+  }, [setCreateOpen]);
 
   const filteredQuotations = useMemo(() => {
     const list = quotations ?? [];
@@ -135,8 +185,6 @@ export default function QuotationsPage() {
     [customers, form.customerId],
   );
 
-  // Display-only context hints while quoting (warnings only, never gates;
-  // conversion never blocked). Read-only list hooks; no payload/permission change.
   const { data: stockListData } = useStockLevelList({ pageSize: 500 });
   const { data: priceListEntries } = usePriceLists();
 
@@ -154,9 +202,6 @@ export default function QuotationsPage() {
   const stockLoaded = stockListData != null;
   const stockPartial = (stockListData as { hasMore?: boolean } | undefined)?.hasMore === true;
 
-  // Display-only applicable price-list hint (mirrors PriceListService
-  // getEffectivePrice: customer-specific first, then default '*', active only,
-  // effective window must contain now). Never auto-fills or blocks.
   const priceHintOf = useCallback(
     (customerId: string, productId: string): { price: number; currency?: string; source: 'خاص' | 'افتراضي' } | null => {
       if (!customerId || !productId || !priceListEntries) return null;
@@ -205,9 +250,11 @@ export default function QuotationsPage() {
 
   const handleLineProductChange = (index: number, productId: string) => {
     const product = productById.get(productId);
+    const price = priceHintOf(form.customerId, productId)?.price ?? product?.unitPrice ?? 0;
     updateLine(index, {
       productId,
-      unitPrice: product ? String(product.unitPrice) : '0',
+      unitPrice: String(price),
+      priceListOverrideReason: '',
     });
   };
 
@@ -224,7 +271,7 @@ export default function QuotationsPage() {
 
   // Form lines → LineItem[] for the totals preview (lines without a product
   // are skipped; the service recomputes authoritatively on create).
-  const previewItems: LineItem[] = useMemo(
+  const previewItems: QuotationItem[] = useMemo(
     () =>
       form.lines
         .filter((l) => l.productId && productById.has(l.productId))
@@ -242,6 +289,7 @@ export default function QuotationsPage() {
             totalPrice: quantity * unitPrice,
             discountRate: l.discountRate === '' ? undefined : Number(l.discountRate),
             taxRate: l.taxRate === '' ? undefined : Number(l.taxRate),
+            priceListOverrideReason: l.priceListOverrideReason.trim() || undefined,
           };
         }),
     [form.lines, productById],
@@ -256,9 +304,13 @@ export default function QuotationsPage() {
     }
   }, [previewItems]);
 
-  const handleCreate = async () => {
+  const handleSave = async () => {
     if (!form.customerId) {
       setFormError('اختر العميل');
+      return;
+    }
+    if (!form.validUntil || Number.isNaN(new Date(form.validUntil).getTime())) {
+      setFormError('حدد تاريخ انتهاء صالحاً');
       return;
     }
     const filled = form.lines.filter((l) => l.productId);
@@ -267,20 +319,29 @@ export default function QuotationsPage() {
       return;
     }
     for (let i = 0; i < filled.length; i++) {
-      const l = filled[i]!;
-      if (!productById.has(l.productId)) {
+      const line = filled[i]!;
+      if (!productById.has(line.productId)) {
         setFormError(`تعذر العثور على المنتج في السطر ${i + 1}`);
         return;
       }
-      if ((Number(l.quantity) || 0) <= 0) {
+      if ((Number(line.quantity) || 0) <= 0) {
         setFormError(`الكمية في السطر ${i + 1} يجب أن تكون أكبر من صفر`);
+        return;
+      }
+      const listPrice = priceHintOf(form.customerId, line.productId)?.price;
+      if (
+        listPrice != null
+        && Math.abs((Number(line.unitPrice) || 0) - listPrice) > 0.005
+        && !line.priceListOverrideReason.trim()
+      ) {
+        setFormError(`سبب تجاوز سعر القائمة مطلوب في السطر ${i + 1}`);
         return;
       }
     }
     setFormError(null);
     try {
       const computed = computeQuotationTotals(previewItems);
-      await createQuotation.mutateAsync({
+      const payload = {
         customerId: form.customerId,
         validUntil: new Date(form.validUntil),
         items: computed.items,
@@ -289,12 +350,27 @@ export default function QuotationsPage() {
         total: computed.total,
         discountTotal: computed.discountTotal,
         notes: form.notes || undefined,
-      });
-      toast({ type: 'success', title: 'تم إنشاء عرض السعر', description: 'تم الحفظ بنجاح.' });
+      };
+      if (editingQuotationId) {
+        await updateQuotation.mutateAsync({ id: editingQuotationId, data: payload });
+        toast({ type: 'success', title: 'تم تحديث عرض السعر', description: 'تم حفظ المسودة بنجاح.' });
+      } else {
+        await createQuotation.mutateAsync(payload);
+        toast({ type: 'success', title: 'تم إنشاء عرض السعر', description: 'تم الحفظ بنجاح.' });
+      }
       setCreateOpen(false);
-      setForm(emptyForm());
+      resetQuotationForm();
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'فشل في إنشاء عرض السعر');
+      setFormError(e instanceof Error ? e.message : 'فشل في حفظ عرض السعر');
+    }
+  };
+
+  const handleApprove = async (quotation: Quotation) => {
+    try {
+      await approveQuotation.mutateAsync(quotation.id);
+      toast({ type: 'success', title: 'تم اعتماد عرض السعر', description: `تم اعتماد العرض ${quotation.quoteNumber}.` });
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل اعتماد عرض السعر.' });
     }
   };
 
@@ -322,8 +398,8 @@ export default function QuotationsPage() {
       setConvertWarehouseId('');
       setConvertCostCenterId('');
       navigate('/sales/orders');
-    } catch {
-      setConvertError('فشل في تحويل العرض إلى أمر');
+    } catch (e) {
+      setConvertError(e instanceof Error ? e.message : 'فشل في تحويل العرض إلى أمر');
     }
   };
 
@@ -406,29 +482,48 @@ export default function QuotationsPage() {
       cell: (info) => {
         const q = info.row.original;
         const validity = validityOf(q.validUntil);
-        return q.status === 'draft' && canWrite ? (
+        return (
           <span className="inline-flex flex-col items-start gap-1">
-            <button
-              onClick={() => {
-                setConvertTarget(q);
-                setConvertError(null);
-                // Prefill the configured default warehouse (General Settings).
-                setConvertWarehouseId(defaultWarehouseId ?? '');
-                setConvertCostCenterId('');
-              }}
-              className="text-xs text-blue-600 hover:underline"
-            >
-              تحويل لأمر
-            </button>
-            {validity.state === 'expired' && (
-              <span className="text-[10px] text-red-600">تنبيه: العرض منتهي الصلاحية</span>
+            {q.status === 'draft' && canWrite && (
+              <button
+                onClick={() => openQuotationForEdit(q)}
+                className="text-xs text-muted-foreground hover:underline"
+              >
+                تعديل
+              </button>
             )}
-            {validity.state === 'expiring' && (
-              <span className="text-[10px] text-amber-700">تنبيه: ينتهي خلال {validity.daysLeft} يوم</span>
+            {q.status === 'draft' && canApprove && validity.state !== 'expired' && (
+              <button
+                onClick={() => handleApprove(q)}
+                disabled={approveQuotation.isPending}
+                className="text-xs text-emerald-700 hover:underline disabled:opacity-50"
+              >
+                اعتماد
+              </button>
+            )}
+            {q.status === 'approved' && canWrite && validity.state !== 'expired' && (
+              <button
+                onClick={() => {
+                  setConvertTarget(q);
+                  setConvertError(null);
+                  setConvertWarehouseId(defaultWarehouseId ?? '');
+                  setConvertCostCenterId('');
+                }}
+                className="text-xs text-blue-600 hover:underline"
+              >
+                تحويل لأمر
+              </button>
+            )}
+            {(q.status === 'draft' || q.status === 'approved') && validity.state === 'expired' && (
+              <span className="text-[10px] text-red-600">منتهي الصلاحية</span>
+            )}
+            {q.status === 'draft' && validity.state === 'expiring' && (
+              <span className="text-[10px] text-amber-700">ينتهي خلال {validity.daysLeft} يوم</span>
+            )}
+            {q.status !== 'draft' && q.status !== 'approved' && (
+              <span className="text-xs text-muted-foreground">-</span>
             )}
           </span>
-        ) : (
-          <span className="text-xs text-muted-foreground">-</span>
         );
       },
     }),
@@ -453,8 +548,7 @@ export default function QuotationsPage() {
         canWrite && (
           <button
             onClick={() => {
-              setForm(emptyForm());
-              setFormError(null);
+              resetQuotationForm();
               setCreateOpen(true);
             }}
             className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
@@ -489,23 +583,21 @@ export default function QuotationsPage() {
         open={createOpen}
         onOpenChange={(open) => {
           setCreateOpen(open);
-          if (!open) {
-            setForm(emptyForm());
-            setFormError(null);
-          }
+          if (!open) resetQuotationForm();
         }}
-        title="عرض سعر جديد"
+        title={editingQuotationId ? 'تعديل عرض السعر' : 'عرض سعر جديد'}
         description="اختر العميل ثم أضف بنداً أو أكثر مع الخصم والضريبة لكل سطر"
-        onSave={handleCreate}
-        saveLabel="إنشاء العرض"
-        isLoading={createQuotation.isPending}
+        onSave={handleSave}
+        saveLabel={editingQuotationId ? 'حفظ المسودة' : 'إنشاء العرض'}
+        isLoading={createQuotation.isPending || updateQuotation.isPending}
         error={formError}
       >
         <SelectField
           label="العميل"
-          options={(customers ?? []).filter((c) => c.isActive).map((c) => customerOption({ id: c.id, code: c.code, name: c.name }))}
+          options={(customers ?? []).map((c) => customerOption({ id: c.id, code: c.code, name: c.name }))}
           value={form.customerId}
           onChange={(e) => setForm({ ...form, customerId: e.target.value })}
+          disabled={!!editingQuotationId}
           placeholder="اختر العميل"
         />
         {selectedCustomer && (selectedCustomer.creditLimit != null || selectedCustomer.paymentTerms) && (
@@ -525,6 +617,7 @@ export default function QuotationsPage() {
               <span className="w-8 font-mono text-xs text-muted-foreground">{idx + 1}</span>
               <SelectField
                 label=""
+                ariaLabel="المنتج"
                 options={productOptions}
                 value={line.productId}
                 onChange={(e) => handleLineProductChange(idx, e.target.value)}
@@ -578,7 +671,6 @@ export default function QuotationsPage() {
                 placeholder="0"
               />
             </div>
-            {/* Display-only quoting context (warnings only, never gates). */}
             {line.productId && (
               <div className="space-y-0.5 text-[11px] text-muted-foreground">
                 {!stockLoaded ? (
@@ -602,15 +694,24 @@ export default function QuotationsPage() {
                   <p>اختر العميل لعرض سعر القائمة المطبق.</p>
                 ) : (() => {
                   const hint = priceHintOf(form.customerId, line.productId);
-                  if (!hint) return <p>لا يوجد سعر خاص سارٍ — سيُستخدم سعر المنتج — استرشادي فقط.</p>;
+                  if (!hint) return <p>لا يوجد سعر خاص سارٍ — سيُستخدم سعر المنتج.</p>;
                   const entered = Number(line.unitPrice);
+                  const differs = Number.isFinite(entered) && Math.abs(entered - hint.price) > 0.005;
                   return (
-                    <p>
-                      سعر القائمة ({hint.source}): {hint.price.toLocaleString()} {hint.currency ?? ''} — سارٍ الآن
-                      {Number.isFinite(entered) && Math.abs(entered - hint.price) > 0.005 && (
-                        <span> — تنبيه: السعر المدخل يختلف عن سعر القائمة — استرشادي فقط.</span>
+                    <div className="space-y-1">
+                      <p>
+                        سعر القائمة ({hint.source}): {hint.price.toLocaleString()} {hint.currency ?? ''} — سارٍ الآن
+                        {differs && <span> — يختلف عن السعر المدخل.</span>}
+                      </p>
+                      {differs && (
+                        <TextField
+                          label="سبب تجاوز سعر القائمة"
+                          value={line.priceListOverrideReason}
+                          onChange={(e) => updateLine(idx, { priceListOverrideReason: e.target.value })}
+                          placeholder="مطلوب لحفظ السعر المختلف"
+                        />
                       )}
-                    </p>
+                    </div>
                   );
                 })()}
               </div>
@@ -710,6 +811,7 @@ export default function QuotationsPage() {
           value={convertCostCenterId}
           onChange={(e) => setConvertCostCenterId(e.target.value)}
           options={costCenterOptions}
+          onSearchChange={setCostCenterSearch}
           placeholder="اختر مركز التكلفة (اختياري)"
         />
         {convertError && (

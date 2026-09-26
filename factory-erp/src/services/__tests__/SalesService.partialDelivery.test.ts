@@ -138,7 +138,7 @@ vi.mock('firebase/firestore', () => {
 
 vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
-const { SalesService } = await import('../SalesService');
+const { SalesService, salesOrderReservationId } = await import('../SalesService');
 
 function seedBase() {
   mockStore.data[COLLECTIONS.CUSTOMERS] = {
@@ -167,7 +167,7 @@ function seedBase() {
   };
 }
 
-function seedOrder(status = 'approved') {
+function seedOrder(status = 'approved', reservationQty = 0) {
   mockStore.data[COLLECTIONS.SALES_ORDERS] = {
     'so-1': {
       id: 'so-1', soNumber: 'SO-000001', customerId: 'cust-1', status,
@@ -179,10 +179,22 @@ function seedOrder(status = 'approved') {
   mockStore.data[COLLECTIONS.STOCK_LEVELS] = {
     'sl-1': {
       id: 'sl-1', productId: 'prod-1', warehouseId: 'wh-1', productName: 'Widget', productCode: 'PC-1',
-      quantity: 10, reservedQuantity: 0, availableQuantity: 10, quarantinedQuantity: 0, blockedQuantity: 0, minimumStockLevel: 0,
+      quantity: 10, reservedQuantity: reservationQty, availableQuantity: 10 - reservationQty,
+      quarantinedQuantity: 0, blockedQuantity: 0, minimumStockLevel: 0,
       createdAt: mockTimestamp, updatedAt: mockTimestamp,
     },
   };
+  if (reservationQty > 0) {
+    const reservationId = salesOrderReservationId('so-1', 'sl-1');
+    mockStore.data[COLLECTIONS.INVENTORY_RESERVATIONS] = {
+      [reservationId]: {
+        id: reservationId, salesOrderId: 'so-1', salesOrderNumber: 'SO-000001',
+        productId: 'prod-1', warehouseId: 'wh-1', stockLevelId: 'sl-1',
+        originalQuantity: 10, reservedQuantity: reservationQty, consumedQuantity: 10 - reservationQty,
+        releasedQuantity: 0, status: 'active', createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      },
+    };
+  }
 }
 
 const delLine = (qty: number) => ({
@@ -211,13 +223,17 @@ describe('partial delivery + backorder + short-close + ship', () => {
   }
 
   it('delivers partially then completes, tracking the order status', async () => {
-    seedOrder('approved');
+    seedOrder('approved', 10);
     const d1 = await service.createDelivery({
       salesOrderId: 'so-1', customerId: 'cust-1', items: [delLine(6)], deliveredBy: 'user-1', warehouseId: 'wh-1',
     });
     await packDelivery(d1.id);
     await service.completeDelivery(d1.id);
     expect((await service.salesOrders.getById('so-1'))!.status).toBe('partially_delivered');
+    const reservationId = salesOrderReservationId('so-1', 'sl-1');
+    expect(mockStore.data[COLLECTIONS.INVENTORY_RESERVATIONS]![reservationId]).toMatchObject({
+      status: 'active', reservedQuantity: 4, consumedQuantity: 6,
+    });
 
     const backorder = await service.getSalesOrderBackorder('so-1');
     expect(backorder[0]).toMatchObject({ orderedQty: 10, deliveredQty: 6, remainingQty: 4 });
@@ -228,6 +244,9 @@ describe('partial delivery + backorder + short-close + ship', () => {
     await packDelivery(d2.id);
     await service.completeDelivery(d2.id);
     expect((await service.salesOrders.getById('so-1'))!.status).toBe('completed');
+    expect(mockStore.data[COLLECTIONS.INVENTORY_RESERVATIONS]![reservationId]).toMatchObject({
+      status: 'consumed', reservedQuantity: 0, consumedQuantity: 10,
+    });
     expect((await service.getSalesOrderBackorder('so-1'))[0]!.remainingQty).toBe(0);
   });
 
@@ -263,13 +282,7 @@ describe('partial delivery + backorder + short-close + ship', () => {
   });
 
   it('short-close releases the undelivered reservation back to availability', async () => {
-    seedOrder('approved');
-    // Simulate confirmSalesOrder's reservation of the undelivered remainder:
-    // 4 of 10 units reserved (6 already delivered in real flow).
-    const sl = mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-1'] as Record<string, unknown>;
-    sl.quantity = 10;
-    sl.reservedQuantity = 4;
-    sl.availableQuantity = 6;
+    seedOrder('approved', 4);
 
     await service.shortCloseSalesOrder('so-1', 'customer cancelled remainder');
 
@@ -279,22 +292,28 @@ describe('partial delivery + backorder + short-close + ship', () => {
     const so = await service.salesOrders.getById('so-1');
     expect(so!.status).toBe('completed');
     expect(so!.shortClosed).toBe(true);
+    const reservationId = salesOrderReservationId('so-1', 'sl-1');
+    expect(mockStore.data[COLLECTIONS.INVENTORY_RESERVATIONS]![reservationId]).toMatchObject({
+      status: 'released', reservedQuantity: 0, releasedQuantity: 4,
+    });
   });
 
-  it('short-close never releases more than is actually reserved', async () => {
-    seedOrder('approved');
-    // Reserved dropped to 1 (e.g. concurrent partial delivery released the
-    // rest) — releasing the full 10-unit remainder would corrupt availability.
-    const sl = mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-1'] as Record<string, unknown>;
-    sl.quantity = 10;
-    sl.reservedQuantity = 1;
-    sl.availableQuantity = 9;
+  it('short-close rejects inconsistent aggregate ownership without releasing stock', async () => {
+    seedOrder('approved', 4);
+    const stock = mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-1'] as Record<string, unknown>;
+    stock.reservedQuantity = 1;
+    stock.availableQuantity = 9;
 
-    await service.shortCloseSalesOrder('so-1', 'customer cancelled remainder');
+    await expect(service.shortCloseSalesOrder('so-1', 'customer cancelled remainder')).rejects.toThrow(
+      /reservation mismatch/i,
+    );
 
-    const after = mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-1'] as Record<string, unknown>;
-    expect(after.reservedQuantity).toBe(0);
-    expect(after.availableQuantity).toBe(10);
+    expect(mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-1']).toMatchObject({
+      quantity: 10,
+      reservedQuantity: 1,
+      availableQuantity: 9,
+    });
+    expect((await service.salesOrders.getById('so-1'))!.status).toBe('approved');
   });
 
   it('ships before completing and records carrier info', async () => {

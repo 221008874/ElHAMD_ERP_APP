@@ -1,6 +1,7 @@
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 import { axe, toHaveNoViolations } from 'jest-axe';
 import { ToastProvider, useToast } from './Toast';
+import { SURFACE_ERROR_EVENT } from '../../../lib/surfaceError';
 import { describe, test, beforeEach, afterEach, vi } from 'vitest';
 import '@testing-library/jest-dom';
 
@@ -66,6 +67,33 @@ describe('Toast accessibility', () => {
     act(() => {
       vi.advanceTimersByTime(4400);
     });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  test('surfaces an error raised from outside the component tree', async () => {
+    renderWithProvider();
+
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(SURFACE_ERROR_EVENT, {
+          detail: { title: 'تعذّر إرسال الإشعار', description: 'Fanout rejected (403)' },
+        }),
+      );
+    });
+
+    const status = await screen.findByRole('status');
+    expect(status).toHaveTextContent('تعذّر إرسال الإشعار');
+    expect(status).toHaveTextContent('Fanout rejected (403)');
+  });
+
+  test('stops listening for surfaced errors once unmounted', () => {
+    const { unmount } = renderWithProvider();
+    unmount();
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent(SURFACE_ERROR_EVENT, { detail: { title: 'late' } }));
+    });
+
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 });

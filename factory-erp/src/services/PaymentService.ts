@@ -257,6 +257,8 @@ export class PaymentService extends BaseEntityService<Payment> {
     }
     await AuthorizationService.requireAllPermissions([Permissions.ACCOUNTING_WRITE, Permissions.ACCOUNTING_POST]);
 
+    PaymentService.assertAllocationsValid(payment.allocations ?? [], payment.amount);
+
     const settings = await accountingSettingsService.getSettings();
     if (!settings?.autoPostEnabled) {
       throw new Error('Auto-posting is disabled.');
@@ -376,13 +378,37 @@ export class PaymentService extends BaseEntityService<Payment> {
         // Period race: re-validate inside the transaction before any write.
         await fiscalPeriodService.requireOpenPeriodInTxn(ctx, period, freshPayment.paymentDate.toDate());
 
+        const allocations = freshPayment.allocations ?? [];
+        PaymentService.assertAllocationsValid(allocations, freshPayment.amount);
+
+        const aggregateByInvoice = new Map<string, number>();
+        for (const alloc of allocations) {
+          aggregateByInvoice.set(
+            alloc.invoiceId,
+            (aggregateByInvoice.get(alloc.invoiceId) ?? 0) + alloc.amountAllocated,
+          );
+        }
+
         const invReads = await Promise.all(
-          payment.allocations.map(async (alloc) => {
-            const invRef = ctx.docRef(invCollection, alloc.invoiceId);
+          [...aggregateByInvoice.entries()].map(async ([invoiceId, amountAllocated]) => {
+            const invRef = ctx.docRef(invCollection, invoiceId);
             const invSnap = await ctx.get(invRef);
-            return { invRef, invSnap, alloc };
+            return { invRef, invSnap, amountAllocated };
           }),
         );
+        for (const { invRef, invSnap, amountAllocated } of invReads) {
+          if (!invSnap.exists()) throw new Error('Invoice not found: ' + invRef.id);
+          const inv = invSnap.data() as { paidAmount: number; total: number; balance: number; status: string };
+          if (inv.status === 'cancelled') {
+            throw new Error('Cannot apply payment to cancelled invoice');
+          }
+          const availableBalance = PaymentService.invoiceAvailableBalance(inv);
+          if (amountAllocated > availableBalance + 0.005) {
+            throw new Error(
+              `Invoice ${invRef.id} has insufficient balance at posting: have ${availableBalance}, need ${amountAllocated}`,
+            );
+          }
+        }
 
         // Upsert balances (reads balance docs, then writes them) — every
         // transaction read now precedes the first transaction write.
@@ -393,7 +419,7 @@ export class PaymentService extends BaseEntityService<Payment> {
         const jeRef = doc(ctx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));
         ctx.set(jeRef, {
           entryNumber,
-          entryDate: Timestamp.fromDate(payment.paymentDate.toDate()),
+          entryDate: Timestamp.fromDate(freshPayment.paymentDate.toDate()),
           status: 'posted' as const,
           periodId: period.id,
           postedBy: ctx.userId,
@@ -416,13 +442,9 @@ export class PaymentService extends BaseEntityService<Payment> {
         // G10: per-invoice before/after snapshots ride the payment audit entry
         // (no new audited actions — additive only).
         const invoiceChanges: Record<string, { before: Record<string, unknown>; after: Record<string, unknown> }> = {};
-        for (const { invRef, invSnap, alloc } of invReads) {
-          if (!invSnap.exists()) throw new Error('Invoice not found: ' + invRef.id);
+        for (const { invRef, invSnap, amountAllocated } of invReads) {
           const inv = invSnap.data() as { paidAmount: number; total: number; balance: number; status: string };
-          if (inv.status === 'cancelled') {
-            throw new Error('Cannot apply payment to cancelled invoice');
-          }
-          const newPaidAmount = inv.paidAmount + alloc.amountAllocated;
+          const newPaidAmount = inv.paidAmount + amountAllocated;
           const newBalance = inv.total - newPaidAmount;
           let newStatus: SupplierInvoiceStatus | CustomerInvoiceStatus;
           if (newBalance <= 0.005) {
@@ -448,21 +470,22 @@ export class PaymentService extends BaseEntityService<Payment> {
 
         // Mark the payment as posted inside the same transaction.
         // Advances (no allocations) keep their full amount as unallocated.
-        const totalAllocatedNow = payment.allocations.reduce((s, a) => s + a.amountAllocated, 0);
-        const writtenUnallocated = Math.max(0, payment.amount - totalAllocatedNow);
+        const totalAllocatedNow = allocations.reduce((s, a) => s + a.amountAllocated, 0);
+        const writtenUnallocated = Math.max(0, freshPayment.amount - totalAllocatedNow);
         ctx.update(paymentRef, {
           status: 'posted' as PaymentStatus,
           postedEntryId: jeRef.id,
           postedBy: ctx.userId,
           postedAt: Timestamp.now(),
+          totalAllocated: totalAllocatedNow,
           unallocatedAmount: writtenUnallocated,
           updatedAt: Timestamp.now(),
         });
 
         ctx.addAuditEntry('PAYMENT_POSTED', COLLECTIONS.PAYMENTS, id, {
-          paymentNumber: payment.paymentNumber,
-          amount: payment.amount,
-          allocations: payment.allocations.length,
+          paymentNumber: freshPayment.paymentNumber,
+          amount: freshPayment.amount,
+          allocations: allocations.length,
           postedEntryId: jeRef.id,
           before: { status: freshPayment.status },
           after: { status: 'posted' as PaymentStatus, postedEntryId: jeRef.id, unallocatedAmount: writtenUnallocated },
@@ -883,6 +906,33 @@ export class PaymentService extends BaseEntityService<Payment> {
       createdBy: userId,
       createdAt: Timestamp.now(),
     };
+  }
+
+  private static assertAllocationsValid(
+    allocations: Payment['allocations'],
+    amount: number,
+  ): void {
+    let totalAllocated = 0;
+    for (const alloc of allocations) {
+      if (!(alloc.amountAllocated > 0)) {
+        throw new Error(
+          `Allocation amount for invoice ${alloc.invoiceId} must be greater than zero`,
+        );
+      }
+      totalAllocated += alloc.amountAllocated;
+    }
+    if (totalAllocated > amount + 0.005) {
+      throw new Error(
+        `Total allocated amount (${totalAllocated}) exceeds payment amount (${amount})`,
+      );
+    }
+  }
+
+  private static invoiceAvailableBalance(inv: { total: number; paidAmount: number; balance: number }): number {
+    if (typeof inv.balance === 'number' && Number.isFinite(inv.balance)) {
+      return inv.balance;
+    }
+    return (inv.total ?? 0) - (inv.paidAmount ?? 0);
   }
 }
 

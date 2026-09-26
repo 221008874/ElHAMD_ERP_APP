@@ -93,6 +93,9 @@ const { SalesService } = await import('../SalesService');
 function seedBase() {
   mockStore.data[COLLECTIONS.SUPPLIERS] = { 'sup-1': { id: 'sup-1', name: 'Supplier A', code: 'SUP-1', createdAt: mockTimestamp, updatedAt: mockTimestamp } };
   mockStore.data[COLLECTIONS.CUSTOMERS] = { 'cust-1': { id: 'cust-1', name: 'Customer A', code: 'CUST-1', createdAt: mockTimestamp, updatedAt: mockTimestamp } };
+  mockStore.data[COLLECTIONS.PRODUCTS] = {
+    'prod-1': { id: 'prod-1', code: 'PC-1', name: 'Widget', unit: 'pcs', baseUnit: 'pcs', unitPrice: 5, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+  };
   mockStore.data[COLLECTIONS.ACCOUNTS] = {
     'acc-ar': { id: 'acc-ar', code: '1130', name: 'AR', accountType: 'asset', createdAt: mockTimestamp, updatedAt: mockTimestamp },
     'acc-rev': { id: 'acc-rev', code: '4100', name: 'Revenue', accountType: 'revenue', createdAt: mockTimestamp, updatedAt: mockTimestamp },

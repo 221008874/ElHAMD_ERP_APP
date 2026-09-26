@@ -45,6 +45,8 @@ export interface ProductionRoutingCreate {
   standardMaterialCostPerUnit?: number;
   standardLaborCostPerUnit?: number;
   standardOverheadCostPerUnit?: number;
+  /** Defaults to the sum of the standard costs above when omitted. */
+  estimatedCostPerUnit?: number;
   notes?: string;
   plantId?: string;
   effectiveFrom?: Date;
@@ -59,6 +61,7 @@ export interface ProductionRoutingUpdate {
   standardMaterialCostPerUnit?: number;
   standardLaborCostPerUnit?: number;
   standardOverheadCostPerUnit?: number;
+  estimatedCostPerUnit?: number;
   notes?: string;
   plantId?: string;
   effectiveFrom?: import('firebase/firestore').Timestamp;

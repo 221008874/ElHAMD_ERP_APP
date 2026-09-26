@@ -280,18 +280,18 @@ describe('QualityService', () => {
         inspection.id,
         'pass',
         [{ name: 'Visual', type: 'visual', expected: 'No defects', passed: true }],
-        98,
-        1,
-        1,
+         100,
+         0,
+         0,
         'Passed with minor hold',
       );
 
       const updated = await service.getInspectionById(inspection.id);
       expect(updated!.status).toBe('completed');
       expect(updated!.result).toBe('pass');
-      expect(updated!.passedQuantity).toBe(98);
-      expect(updated!.failedQuantity).toBe(1);
-      expect(updated!.holdQuantity).toBe(1);
+       expect(updated!.passedQuantity).toBe(100);
+       expect(updated!.failedQuantity).toBe(0);
+       expect(updated!.holdQuantity).toBe(0);
       expect(updated!.notes).toBe('Passed with minor hold');
 
       const audits = getAuditLogs();
@@ -386,7 +386,7 @@ describe('QualityService', () => {
       expect(ncrs[0]).toMatchObject({ source: 'inspection', goodsReceiptId: 'gr-1', affectedQuantity: 10 });
     });
 
-    it('conditional drafts a minor NCR and never quarantines', async () => {
+    it('conditional drafts a minor NCR and quarantines the lot', async () => {
       mockStore.data[COLLECTIONS.STOCK_LOTS] = {
         'lot-1': { id: 'lot-1', status: 'active', qualityStatus: 'passed', quantity: 50, reservedQuantity: 0, availableQuantity: 50 },
       };
@@ -394,8 +394,9 @@ describe('QualityService', () => {
 
       await service.completeInspection(inspection.id, 'conditional', [], 0, 0, 25);
 
-      expect(mockStore.data[COLLECTIONS.STOCK_LOTS]!['lot-1']!.status).toBe('active');
-      const ncrs = ncrsInStore();
+       expect(mockStore.data[COLLECTIONS.STOCK_LOTS]!['lot-1']!.status).toBe('quarantine');
+       expect(mockStore.data[COLLECTIONS.STOCK_LOTS]!['lot-1']!.qualityStatus).toBe('conditional');
+       const ncrs = ncrsInStore();
       expect(ncrs).toHaveLength(1);
       expect(ncrs[0]).toMatchObject({ source: 'inspection', severity: 'minor', affectedQuantity: 25 });
     });
@@ -430,6 +431,110 @@ describe('QualityService', () => {
       };
       const open = await service.getOpenNcrsForProduct('prod-1');
       expect(open.map((n) => n.id)).toEqual(['a']);
+    });
+  });
+
+  describe('quality stock holds and legal transitions', () => {
+    it('holds incoming controlled stock until a passing inspection releases it', async () => {
+      mockStore.data[COLLECTIONS.STOCK_LEVELS] = {
+        'prod-1_wh-1': {
+          id: 'prod-1_wh-1', productId: 'prod-1', warehouseId: 'wh-1',
+          quantity: 10, reservedQuantity: 0, quarantinedQuantity: 10, blockedQuantity: 0, availableQuantity: 0,
+        },
+      };
+      mockStore.data[COLLECTIONS.STOCK_LOTS] = {
+        'lot-1': {
+          id: 'lot-1', lotNumber: 'LOT-1', productId: 'prod-1', warehouseId: 'wh-1',
+          quantity: 10, reservedQuantity: 0, quarantinedQuantity: 10, availableQuantity: 0,
+          status: 'quarantine', qualityStatus: 'pending',
+        },
+      };
+      const inspection = await service.createInspection({
+        inspectionType: 'incoming', referenceType: 'purchase_receipt', referenceId: 'gr-1',
+        productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', lotNumber: 'LOT-1', warehouseId: 'wh-1',
+        inspectorId: 'inspector-1', inspectorName: 'Inspector', scheduledDate: new Date(),
+        checks: [], inspectedQuantity: 10, qualityHoldQuantity: 10,
+      } as any);
+
+      await service.startInspection(inspection.id);
+      await service.completeInspection(inspection.id, 'pass', [], 10, 0, 0);
+
+      expect(mockStore.data[COLLECTIONS.STOCK_LEVELS]!['prod-1_wh-1']).toMatchObject({ quantity: 10, quarantinedQuantity: 0, availableQuantity: 10 });
+      expect(mockStore.data[COLLECTIONS.STOCK_LOTS]!['lot-1']).toMatchObject({ status: 'active', qualityStatus: 'passed', availableQuantity: 10 });
+      expect((await service.getInspectionById(inspection.id))!.qualityHoldReleasedQuantity).toBe(10);
+    });
+
+    it('keeps incoming conditional stock unavailable', async () => {
+      mockStore.data[COLLECTIONS.STOCK_LEVELS] = {
+        'prod-1_wh-1': {
+          id: 'prod-1_wh-1', productId: 'prod-1', warehouseId: 'wh-1',
+          quantity: 10, reservedQuantity: 0, quarantinedQuantity: 10, blockedQuantity: 0, availableQuantity: 0,
+        },
+      };
+      mockStore.data[COLLECTIONS.STOCK_LOTS] = {
+        'lot-1': {
+          id: 'lot-1', lotNumber: 'LOT-1', productId: 'prod-1', warehouseId: 'wh-1',
+          quantity: 10, reservedQuantity: 0, quarantinedQuantity: 10, availableQuantity: 0,
+          status: 'quarantine', qualityStatus: 'pending',
+        },
+      };
+      const inspection = await service.createInspection({
+        inspectionType: 'incoming', referenceType: 'purchase_receipt', referenceId: 'gr-1',
+        productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', lotNumber: 'LOT-1', warehouseId: 'wh-1',
+        inspectorId: 'inspector-1', inspectorName: 'Inspector', scheduledDate: new Date(),
+        checks: [], inspectedQuantity: 10, qualityHoldQuantity: 10,
+      } as any);
+
+      await service.startInspection(inspection.id);
+      await service.completeInspection(inspection.id, 'conditional', [], 5, 0, 5);
+
+      expect(mockStore.data[COLLECTIONS.STOCK_LEVELS]!['prod-1_wh-1']).toMatchObject({ quantity: 10, quarantinedQuantity: 10, availableQuantity: 0 });
+       expect(mockStore.data[COLLECTIONS.STOCK_LOTS]!['lot-1']).toMatchObject({ status: 'quarantine' });
+    });
+
+    it('rejects invalid inspection completion inputs without changing status', async () => {
+      const inspection = await service.createInspection({
+        inspectionType: 'incoming', productId: 'prod-1', productName: 'Widget', productCode: 'PC-1',
+        scheduledDate: new Date(), checks: [], inspectedQuantity: 10,
+      } as any);
+      await service.startInspection(inspection.id);
+
+      await expect(service.completeInspection(inspection.id, 'pending', [], 0, 0, 0)).rejects.toThrow('Pending inspections cannot be completed');
+      await expect(service.completeInspection(inspection.id, 'pass', [], 9, 1, 0)).rejects.toThrow('passing inspection cannot include failed');
+      await expect(service.completeInspection(inspection.id, 'fail', [], 1, 9, 0)).rejects.toThrow('failed inspection cannot include passed');
+      await expect(service.completeInspection(inspection.id, 'pass', [], 6, 3, 3)).rejects.toThrow('cannot exceed inspected quantity');
+      await expect(service.completeInspection(inspection.id, 'pass', [], 10, 0, -1)).rejects.toThrow('non-negative finite');
+      expect((await service.getInspectionById(inspection.id))!.status).toBe('in_progress');
+    });
+
+    it('rejects non-positive inspected quantity at creation', async () => {
+      await expect(service.createInspection({
+        inspectionType: 'incoming', productId: 'prod-1', productName: 'Widget', productCode: 'PC-1',
+        scheduledDate: new Date(), checks: [], inspectedQuantity: 0,
+      } as any)).rejects.toThrow('positive and finite');
+    });
+
+    it('rejects illegal NCR and CAPA transitions and empty CAPA actions', async () => {
+      const ncr = await service.createNcr({
+        title: 'NCR', description: 'NCR', severity: 'minor', source: 'inspection', affectedQuantity: 1,
+        reportedBy: 'user-1', reportedByName: 'User',
+      });
+      await expect(service.updateNcrStatus(ncr.id, 'closed')).rejects.toThrow('Illegal NCR transition');
+      await service.updateNcrStatus(ncr.id, 'investigating');
+      await expect(service.closeNcr(ncr.id)).rejects.toThrow('Illegal NCR transition');
+      await service.dispositionNcr(ncr.id, 'use_as_is', 'user-1');
+      await service.closeNcr(ncr.id);
+
+      await expect(service.createCapa({
+        capaType: 'corrective', priority: 'medium', title: 'CAPA', description: 'CAPA', source: 'internal_review',
+        targetDate: new Date(), assignedTo: 'user-1', assignedToName: 'User', actions: [],
+      })).rejects.toThrow('at least one action');
+      const capa = await service.createCapa({
+        capaType: 'corrective', priority: 'medium', title: 'CAPA', description: 'CAPA', source: 'internal_review',
+        targetDate: new Date(), assignedTo: 'user-1', assignedToName: 'User',
+        actions: [{ description: 'Action', responsiblePerson: 'user-2', responsiblePersonName: 'User 2', dueDate: new Date() }],
+      });
+      await expect(service.updateCapaStatus(capa.id, 'verifying')).rejects.toThrow('Illegal CAPA transition');
     });
   });
 
@@ -697,7 +802,8 @@ describe('QualityService', () => {
         affectedQuantity: 10,
       } as any);
 
-      await service.dispositionNcr(ncr.id, 'rework', 'user-2', 'Rework by line 3');
+       await service.updateNcrStatus(ncr.id, 'investigating');
+       await service.dispositionNcr(ncr.id, 'rework', 'user-2', 'Rework by line 3');
 
       const updated = await service.getNcrById(ncr.id);
       expect(updated!.disposition).toBe('rework');
@@ -718,7 +824,9 @@ describe('QualityService', () => {
         affectedQuantity: 5,
       } as any);
 
-      await service.closeNcr(ncr.id, 250.5);
+       await service.updateNcrStatus(ncr.id, 'investigating');
+       await service.dispositionNcr(ncr.id, 'rework', 'user-2');
+       await service.closeNcr(ncr.id, 250.5);
 
       const updated = await service.getNcrById(ncr.id);
       expect(updated!.status).toBe('closed');
@@ -769,7 +877,8 @@ describe('QualityService', () => {
         ],
       } as any);
 
-      await service.completeCapaAction(capa.id, 'action-1', 'Done');
+       await service.updateCapaStatus(capa.id, 'action_planned');
+       await service.completeCapaAction(capa.id, 'action-1', 'Done');
 
       const updated = await service.getCapaById(capa.id);
       expect(updated!.actions[0].status).toBe('completed');
@@ -777,7 +886,7 @@ describe('QualityService', () => {
       expect(updated!.status).toBe('verifying');
     });
 
-    it('should keep status open when not all actions are completed', async () => {
+     it('should keep status action_planned when not all actions are completed', async () => {
       const capa = await service.createCapa({
         capaType: 'corrective',
         priority: 'high',
@@ -791,11 +900,12 @@ describe('QualityService', () => {
         ],
       } as any);
 
-      await service.completeCapaAction(capa.id, 'action-1', 'Done');
+       await service.updateCapaStatus(capa.id, 'action_planned');
+       await service.completeCapaAction(capa.id, 'action-1', 'Done');
 
-      const updated = await service.getCapaById(capa.id);
-      expect(updated!.status).toBe('open');
-      expect(updated!.actions[0].status).toBe('completed');
+       const updated = await service.getCapaById(capa.id);
+       expect(updated!.status).toBe('action_planned');
+       expect(updated!.actions[0].status).toBe('completed');
       expect(updated!.actions[1].status).toBe('pending');
     });
   });
@@ -812,7 +922,8 @@ describe('QualityService', () => {
         actions: [{ title: 'Do thing', assignedTo: 'user-3', dueDate: new Date('2026-07-01') }],
       } as any);
 
-      await service.completeCapaAction(capa.id, 'action-1', 'Done');
+       await service.updateCapaStatus(capa.id, 'action_planned');
+       await service.completeCapaAction(capa.id, 'action-1', 'Done');
       await service.verifyCapa(capa.id, 'effective', 'user-5');
 
       const updated = await service.getCapaById(capa.id);
@@ -832,8 +943,9 @@ describe('QualityService', () => {
         actions: [{ title: 'Do thing', assignedTo: 'user-3', dueDate: new Date('2026-07-01') }],
       } as any);
 
-      await service.completeCapaAction(capa.id, 'action-1', 'Done');
-      await service.verifyCapa(capa.id, 'not_effective', 'user-5');
+       await service.updateCapaStatus(capa.id, 'action_planned');
+       await service.completeCapaAction(capa.id, 'action-1', 'Done');
+       await service.verifyCapa(capa.id, 'ineffective', 'user-5');
 
       const updated = await service.getCapaById(capa.id);
       expect(updated!.status).toBe('open');

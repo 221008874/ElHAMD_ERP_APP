@@ -100,6 +100,10 @@ function seedBase() {
   mockStore.data[COLLECTIONS.SUPPLIERS] = {
     'sup-1': { id: 'sup-1', name: 'Supplier', code: 'SUP-1', createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
+  mockStore.data[COLLECTIONS.PRODUCTS] = {
+    'prod-1': { id: 'prod-1', code: 'prod-1', name: 'prod-1', unit: 'pcs', baseUnit: 'pcs', unitPrice: 100, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'prod-2': { id: 'prod-2', code: 'prod-2', name: 'prod-2', unit: 'pcs', baseUnit: 'pcs', unitPrice: 100, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+  };
   mockStore.data[COLLECTIONS.ACCOUNTS] = {
     'acc-inv': { id: 'acc-inv', code: '1141', name: 'Inv', accountType: 'asset', createdAt: mockTimestamp, updatedAt: mockTimestamp },
     'acc-ap': { id: 'acc-ap', code: '2110', name: 'AP', accountType: 'liability', createdAt: mockTimestamp, updatedAt: mockTimestamp },

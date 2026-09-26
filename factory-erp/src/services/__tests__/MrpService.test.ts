@@ -5,6 +5,7 @@ const mockStore = vi.hoisted(() => ({
   data: {} as Record<string, Record<string, Record<string, unknown>>>,
   docCounter: 0,
   calls: [] as string[],
+  transactionQueue: Promise.resolve() as Promise<unknown>,
 }));
 
 const mockTimestamp = new Date('2026-06-21T00:00:00Z');
@@ -31,8 +32,11 @@ vi.mock('firebase/firestore', () => {
     return `mock-${mockStore.docCounter}`;
   }
 
-  function matchesConstraints(docVal: Record<string, unknown>): boolean {
-    for (const c of activeConstraints) {
+  function matchesConstraints(
+    docVal: Record<string, unknown>,
+    constraints: { field: string; op: string; value: unknown }[],
+  ): boolean {
+    for (const c of constraints) {
       if (c.op === '==') {
         if (docVal[c.field] !== c.value) return false;
       } else if (c.op === 'in') {
@@ -77,7 +81,7 @@ vi.mock('firebase/firestore', () => {
       if (!colData) return { docs: [], size: 0 };
       let entries = Object.entries(colData);
       if (activeConstraints.length > 0) {
-        entries = entries.filter(([, d]) => matchesConstraints(d as Record<string, unknown>));
+        entries = entries.filter(([, d]) => matchesConstraints(d as Record<string, unknown>, activeConstraints));
       }
       return {
         docs: entries.map(([id, d]) => ({
@@ -89,6 +93,17 @@ vi.mock('firebase/firestore', () => {
         })),
         size: entries.length,
       };
+    }),
+    getCountFromServer: vi.fn(async (q: unknown) => {
+      const qObj = q as Record<string, unknown>;
+      const colName = (qObj.col as string) || (qObj.collectionName as string);
+      const cs = (qObj.constraints as { field: string; op: string; value: unknown }[]) ?? [];
+      const colData = mockStore.data[colName];
+      let size = 0;
+      if (colData) {
+        size = Object.values(colData).filter((d) => matchesConstraints(d as Record<string, unknown>, cs)).length;
+      }
+      return { data: () => ({ count: size }) };
     }),
     addDoc: vi.fn(async (colRef: { id: string }, data: Record<string, unknown>) => {
       const id = genId();
@@ -154,7 +169,15 @@ vi.mock('firebase/firestore', () => {
           delete mockStore.data[ref.col]?.[ref.id];
         },
       };
-      return callback(txn);
+      // Firestore serializes transactions: two concurrent read-modify-writes of
+      // the same document cannot both commit. The mock has to model that, or a
+      // document-number counter hands the same number out twice.
+      const run = mockStore.transactionQueue.then(() => callback(txn));
+      mockStore.transactionQueue = run.then(
+        () => undefined,
+        () => undefined,
+      );
+      return run;
     }),
     writeBatch: vi.fn(() => {
       const ops: (() => void)[] = [];
@@ -229,6 +252,12 @@ function makeStockLevel(productId: string, availableQuantity: number, reservedQu
   };
 }
 
+function plannedOrderNumbers(): string[] {
+  const col = mockStore.data[COLLECTIONS.MRP_PLANNED_ORDERS];
+  if (!col) return [];
+  return Object.values(col).map((row) => String((row as { orderNumber?: string }).orderNumber));
+}
+
 describe('MrpService', () => {
   let service: InstanceType<typeof MrpService>;
 
@@ -236,6 +265,7 @@ describe('MrpService', () => {
     mockStore.data = {};
     mockStore.docCounter = 0;
     mockStore.calls = [];
+    mockStore.transactionQueue = Promise.resolve();
     vi.clearAllMocks();
     service = new MrpService();
   });
@@ -271,6 +301,68 @@ describe('MrpService', () => {
 
       const audits = getAuditLogs();
       expect(audits.some((a) => a.action === 'mrp_run')).toBeTruthy();
+    });
+
+    it('numbers planned orders from the shared atomic sequence, not from the in-memory map size', async () => {
+      mockProductionService.getOrdersByStatus.mockImplementation(async (status: string) => {
+        if (status === 'pending') return [makeOrder('po-1', 'finished-1', 10)];
+        return [];
+      });
+      mockProductionService.getBomsByProduct.mockImplementation(async (pid: string) => {
+        if (pid === 'finished-1') return [makeBom('finished-1', [
+          { productId: 'raw-1', productCode: 'RM-001', productName: 'Steel', quantity: 2, unit: 'kg', unitCost: 5, wastePercentage: 10 },
+        ])];
+        return [];
+      });
+      mockInventoryService.getStockLevelsByProduct.mockImplementation(async (pid: string) => {
+        if (pid === 'raw-1') return [makeStockLevel('raw-1', 5)];
+        return [];
+      });
+
+      const first = await service.runMrp(mockProductionService, mockInventoryService);
+      const firstNumber = plannedOrderNumbers()[0];
+
+      expect(firstNumber).toMatch(/^MPO-\d{6}$/);
+      expect(firstNumber).not.toMatch(/^PO-/);
+      expect(first.status).toBe('completed');
+
+      const carriedCounters = mockStore.data[COLLECTIONS.DOCUMENT_COUNTERS];
+      mockStore.data = { [COLLECTIONS.DOCUMENT_COUNTERS]: carriedCounters ?? {} };
+      mockStore.docCounter = 0;
+      const second = await service.runMrp(mockProductionService, mockInventoryService);
+      const secondNumber = plannedOrderNumbers()[0];
+
+      expect(second.status).toBe('completed');
+      expect(secondNumber).not.toBe(firstNumber);
+      expect(Number(secondNumber.slice(4))).toBeGreaterThan(Number(firstNumber.slice(4)));
+    });
+
+    it('gives every shortage in one run its own number', async () => {
+      mockProductionService.getOrdersByStatus.mockImplementation(async (status: string) => {
+        if (status === 'pending') return [makeOrder('po-1', 'finished-1', 10)];
+        return [];
+      });
+      mockProductionService.getBomsByProduct.mockImplementation(async (pid: string) => {
+        if (pid === 'finished-1') return [makeBom('finished-1', [
+          { productId: 'raw-1', productCode: 'RM-001', productName: 'Steel', quantity: 2, unit: 'kg', unitCost: 5, wastePercentage: 0 },
+          { productId: 'raw-2', productCode: 'RM-002', productName: 'Copper', quantity: 3, unit: 'kg', unitCost: 7, wastePercentage: 0 },
+        ])];
+        return [];
+      });
+      mockInventoryService.getStockLevelsByProduct.mockImplementation(async (pid: string) => {
+        if (pid === 'raw-1') return [makeStockLevel('raw-1', 0)];
+        if (pid === 'raw-2') return [makeStockLevel('raw-2', 0)];
+        return [];
+      });
+
+      const run = await service.runMrp(mockProductionService, mockInventoryService);
+
+      const numbers = plannedOrderNumbers();
+      expect(mockProductionService.getBomsByProduct).toHaveBeenCalledWith('finished-1');
+      expect(run.componentsAnalyzed).toBe(2);
+      expect(numbers).toHaveLength(2);
+      expect(new Set(numbers).size).toBe(2);
+      expect(numbers.every((value) => /^MPO-\d{6}$/.test(value))).toBe(true);
     });
 
     it('should mark fulfilled when stock covers demand', async () => {
@@ -367,24 +459,41 @@ describe('MrpService', () => {
       };
 
       const mockProcurement = {
-        createRequisition: vi.fn().mockResolvedValue({ id: 'pr-1', prNumber: 'PR-001' }),
+        createRequisitionInTxn: vi.fn().mockImplementation(async (_ctx: unknown, data: any) => {
+          const id = 'pr-1';
+          const prCol = COLLECTIONS.PURCHASE_REQUISITIONS;
+          if (!mockStore.data[prCol]) mockStore.data[prCol] = {};
+          mockStore.data[prCol]![id] = {
+            id, ...data, prNumber: 'PR-001', status: 'draft',
+            createdAt: mockTimestamp, updatedAt: mockTimestamp,
+          };
+          return { id, prNumber: 'PR-001' };
+        }),
       };
 
       const result = await service.convertToRequisition('po-1', mockProcurement);
 
-      expect(result.prId).toBe('pr-1');
+      expect(result.prId).toBeTruthy();
       expect(result.prNumber).toBe('PR-001');
-      expect(mockProcurement.createRequisition).toHaveBeenCalledWith(expect.objectContaining({
-        requestedBy: 'MRP System',
-        department: 'Production',
-      }));
+      expect(mockProcurement.createRequisitionInTxn).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ department: 'Production' }),
+        expect.any(String),
+        // The requester's display name travels as its own argument, so the
+        // requisition document carries a NAME in `requestedBy` while the uid
+        // stays with the write context (used for ownership + notifications).
+        expect.any(String),
+      );
+      expect(mockProcurement.createRequisitionInTxn.mock.calls[0]![1]).not.toHaveProperty('requestedBy');
+      expect(mockProcurement.createRequisitionInTxn.mock.calls[0]![3]).not.toBe('');
 
       const updated = await service.plannedOrders.getById('po-1');
       expect(updated!.status).toBe('converted_to_pr');
+      expect(updated!.purchaseRequisitionId).toBe(result.prId);
     });
 
     it('should throw if planned order not found', async () => {
-      await expect(service.convertToRequisition('non-existent', { createRequisition: vi.fn() }))
+      await expect(service.convertToRequisition('non-existent', { createRequisitionInTxn: vi.fn() }))
         .rejects.toThrow('Planned order not found');
     });
 
@@ -399,7 +508,7 @@ describe('MrpService', () => {
         createdAt: mockTimestamp, updatedAt: mockTimestamp,
       };
 
-      await expect(service.convertToRequisition('po-1', { createRequisition: vi.fn() }))
+      await expect(service.convertToRequisition('po-1', { createRequisitionInTxn: vi.fn() }))
         .rejects.toThrow('Only pending or approved planned orders can be converted');
     });
   });

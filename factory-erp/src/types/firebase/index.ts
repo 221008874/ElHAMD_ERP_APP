@@ -13,6 +13,7 @@ export {
 } from './business_document';
 export type { User, UserCreate, UserUpdate } from './users';
 export type { Role } from './roles';
+export type { RolePermissionIndex } from './roles';
 export type { Product, ProductCreate, ProductUpdate, UomConversion } from './products';
 export type { Category, CategoryCreate, CategoryUpdate } from './categories';
 export type { Supplier, SupplierCreate, SupplierUpdate } from './suppliers';
@@ -24,6 +25,7 @@ export type { StockBinBalance, StockBinBalanceListParams } from './stock_bin_bal
 export type { Stocktake, StocktakeCreate, StocktakeCount, StocktakeLine, StocktakeStatus } from './stocktakes';
 export type { StockMovement, StockMovementCreate } from './stock_movements';
 export type { StockTransfer, StockTransferCreate, StockTransferUpdate, TransferItem } from './stock_transfers';
+export type { InventoryReservation, InventoryReservationStatus, InventoryReservationReleaseReason } from './inventory_reservations';
 export type { StockLot, StockLotCreate, StockLotUpdate, StockLotListParams } from './stock_lots';
 export type { SerialNumber, SerialNumberCreate, SerialNumberUpdate, SerialNumberListParams, SerialNumberScanResult, SerialNumberMovement } from './serial_numbers';
 export type { WarehouseZone, WarehouseZoneCreate, WarehouseZoneUpdate, WarehouseZoneListParams } from './warehouse_zones';
@@ -47,14 +49,27 @@ export type { Ncr, NcrCreate, NcrUpdate, NcrListParams, NcrSeverity, NcrSource }
 export type { Capa, CapaCreate, CapaUpdate, CapaListParams, CapaAction, CapaType, CapaStatus } from './capa';
 export type { QualityMetric, QualityMetricCreate, QualityDashboardSummary } from './quality_metrics';
 export type { Asset, AssetCreate, AssetUpdate, AssetListParams, AssetStatus, AssetCategory, DepreciationMethod, DepreciationRun, DepreciationRunLine, DepreciationRunCreate } from './assets';
-export type { MaintenancePlan, MaintenancePlanCreate, MaintenancePlanUpdate, MaintenanceWorkOrder, MaintenanceWorkOrderCreate, MaintenanceWorkOrderUpdate, MaintenanceWorkOrderListParams, MaintenanceMetrics, MaintenanceTask, MaintenanceWorkOrderTask, PartsUsed, MaintenanceType, MaintenancePriority, MaintenanceStatus } from './maintenance';
+export type { MaintenancePlan, MaintenancePlanCreate, MaintenancePlanUpdate, MaintenanceWorkOrder, MaintenanceWorkOrderCreate, MaintenanceWorkOrderScheduledEdit, MaintenanceMetrics, MaintenanceTask, MaintenanceWorkOrderTask, PartsUsed, MaintenanceType, MaintenancePriority, MaintenanceStatus } from './maintenance';
 export type { SparePart, SparePartCreate, SparePartUpdate, SparePartListParams, SparePartUsage } from './spare_parts';
 export type { ProductionOrder, ProductionOrderCreate, ProductionOrderUpdate } from './production_orders';
-export type { Quotation, QuotationCreate, QuotationUpdate, QuotationStatus } from './quotations';
+export type { Quotation, QuotationItem, QuotationCreate, QuotationUpdate, QuotationStatus } from './quotations';
 export type { SalesOrder, SalesOrderCreate, SalesOrderUpdate, SalesOrderBackorder } from './sales_orders';
 export type { Delivery, DeliveryCreate, DeliveryUpdate } from './deliveries';
-export type { SalesReturn, SalesReturnCreate, SalesReturnUpdate, SalesReturnStatus } from './sales_returns';
-export type { PickList, PickListLine, PickListStatus } from './pick_lists';
+export type {
+  SalesReturn,
+  SalesReturnCreate,
+  SalesReturnUpdate,
+  SalesReturnStatus,
+  DeliveryReturnEntryStatus,
+  DeliveryReturnProductBalance,
+  DeliveryReturnLotBalance,
+  DeliveryReturnSerialBalance,
+  DeliveryReturnEntryItem,
+  DeliveryReturnLedgerEntry,
+  DeliveryReturnLedger,
+  DeliveryReturnLedgerState,
+} from './sales_returns';
+export type { PickList, PickListLine, PickListLotAllocation, PickListStatus } from './pick_lists';
 export type { CreditNote, CreditNoteCreate, CreditNoteUpdate, CreditNoteStatus, CreditNoteDirection } from './credit_notes';
 export type { DunningNotice, DunningNoticeCreate, DunningChannel } from './dunning_notices';
 export type { TaxCode, TaxCodeCreate, TaxCodeUpdate, TaxCodeType } from './tax_codes';
@@ -88,6 +103,8 @@ export type {
   CustomerInvoiceStatus,
   CustomerInvoiceListParams,
   ArAgingBucket,
+  CustomerCreditReservation,
+  CustomerCreditReservationEntry,
 } from './customer_invoices';
 export type {
   Payment,
@@ -113,7 +130,7 @@ export type {
   Timestamps, Status,
   OrderStatus, InventoryMovementType, TransferStatus,
   LotStatus, SerialStatus, QualityStatus, ZoneType,
-  LineItem, Address, ContactInfo,
+  LineItem, LineItemLotAllocation, Address, ContactInfo,
 } from './common';
 export type { BankStatement, BankStatementCreate, BankTransaction, BankTransactionStatus, BankTransactionMatch } from './bank_statements';
 export type { MaterialCostItem, MaterialCostResult, MaterialCostSource } from './material_costing';

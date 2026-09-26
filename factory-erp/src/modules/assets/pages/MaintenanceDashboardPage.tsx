@@ -5,11 +5,18 @@ import { LoadingState } from '../../../components/feedback/LoadingState';
 import { useAuthStore } from '../../../stores/authStore';
 
 // Build a pre-filtered list URL: the list pages read `?search=` (space-separated
-// tokens, OR-matched) into their search state — navigation/display only.
+// tokens, OR-matched) into their search state — navigation/display only. The
+// identity lists are bounded slices of the metrics, so a card whose slice is
+// shorter than its count says so on the card rather than linking to a search
+// that quietly covers fewer orders than the number beside it.
 function searchFor(base: string, tokens: string[]): string {
-  const picked = tokens.filter(Boolean).slice(0, 25);
+  const picked = tokens.filter(Boolean);
   if (picked.length === 0) return base;
   return `${base}?search=${encodeURIComponent(picked.join(' '))}`;
+}
+
+function sliceHint(shown: number, total: number): string | undefined {
+  return total > shown ? `يعرض ${shown} من ${total}` : undefined;
 }
 
 function formatScheduledDate(ts: unknown): string {
@@ -27,7 +34,7 @@ function formatScheduledDate(ts: unknown): string {
 export default function MaintenanceDashboardPage() {
   const { hasPermission } = useAuthStore();
   const navigate = useNavigate();
-  const { data: metrics, isLoading } = useMaintenanceMetrics();
+  const { data: metrics, isLoading, error, refetch } = useMaintenanceMetrics();
   const canWrite = hasPermission('assets:write');
 
   const downAssets = metrics?.downAssets ?? [];
@@ -41,10 +48,21 @@ export default function MaintenanceDashboardPage() {
         { label: 'أصول نشطة', value: metrics.activeAssets, color: 'text-emerald-700 dark:text-emerald-400', hint: `من إجمالي ${metrics.totalAssets}` },
         { label: 'أصول قيد الصيانة', value: metrics.assetsInMaintenance, color: 'text-amber-700 dark:text-amber-400', hint: `من إجمالي ${metrics.totalAssets}` },
         { label: 'أصول متوقفة', value: metrics.assetsDown, color: 'text-red-600 dark:text-red-400', hint: `من إجمالي ${metrics.totalAssets}`, to: searchFor('/assets/list', downAssets.map((a) => a.assetTag)) },
-        { label: 'أوامر عمل مفتوحة', value: metrics.openWorkOrders, color: 'text-blue-600 dark:text-blue-400', hint: `منها ${metrics.overdueWorkOrders} متأخرة`, to: searchFor('/assets/work-orders', openItems.map((w) => w.workOrderNumber)) },
-        { label: 'أوامر عمل متأخرة', value: metrics.overdueWorkOrders, color: 'text-red-600 dark:text-red-400', to: searchFor('/assets/work-orders', overdueItems.map((w) => w.workOrderNumber)) },
-        { label: 'التوفر', value: `${metrics.availability}%`, color: 'text-emerald-700 dark:text-emerald-400' },
-        { label: 'MTBF', value: `${metrics.mtbf}h`, color: 'text-blue-600 dark:text-blue-400' },
+        {
+          label: 'أوامر عمل مفتوحة', value: metrics.openWorkOrders, color: 'text-blue-600 dark:text-blue-400',
+          hint: [
+            `منها ${metrics.overdueWorkOrders} متأخرة`,
+            sliceHint(openItems.length, metrics.openWorkOrders),
+          ].filter(Boolean).join(' · '),
+          to: searchFor('/assets/work-orders', openItems.map((w) => w.workOrderNumber)),
+        },
+        {
+          label: 'أوامر عمل متأخرة', value: metrics.overdueWorkOrders, color: 'text-red-600 dark:text-red-400',
+          hint: sliceHint(overdueItems.length, metrics.overdueWorkOrders),
+          to: searchFor('/assets/work-orders', overdueItems.map((w) => w.workOrderNumber)),
+        },
+        { label: 'التوفر', value: `${metrics.availability}%`, color: 'text-emerald-700 dark:text-emerald-400', hint: `ساعات توقف مسجلة ${metrics.downtimeHours}h خلال ${metrics.costPeriod}` },
+        { label: 'MTBF', value: `${metrics.mtbf}h`, color: 'text-blue-600 dark:text-blue-400', hint: metrics.mtbfSampleSize > 0 ? `من ${metrics.mtbfSampleSize} فترة بين الأعطال` : 'لا توجد أعطال متكررة كافية' },
         { label: 'MTTR', value: `${metrics.mttr}h`, color: 'text-amber-700 dark:text-amber-400' },
         { label: 'نسبة الوقاية', value: `${metrics.preventiveRatio}%`, color: 'text-purple-600 dark:text-purple-400' },
         // Period per MaintenanceMetrics docs ("total maintenance cost this month"); currency + period now come with the payload.
@@ -69,6 +87,19 @@ export default function MaintenanceDashboardPage() {
       <div className="space-y-6">
         {isLoading ? (
           <LoadingState />
+        ) : error ? (
+          <div role="alert" className="flex flex-col items-center justify-center rounded-lg border bg-card py-16 text-center">
+            <h3 className="text-lg font-medium">خطأ في تحميل مؤشرات الصيانة</h3>
+            <p className="mt-1 text-sm text-muted-foreground">{error.message}</p>
+            <button
+              onClick={() => { void refetch(); }}
+              className="mt-4 inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            >
+              حاول مرة أخرى
+            </button>
+          </div>
+        ) : !metrics ? (
+          <p className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">لا توجد مؤشرات صيانة لعرضها.</p>
         ) : (
           <>
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
@@ -99,17 +130,20 @@ export default function MaintenanceDashboardPage() {
                 <div className="rounded-lg border bg-card p-6 text-card-foreground shadow-sm">
                   <h4 className="text-sm font-medium text-muted-foreground">MTBF (متوسط الوقت بين الأعطال)</h4>
                   <p className="mt-2 text-3xl font-bold text-blue-600 dark:text-blue-400">{metrics.mtbf} ساعة</p>
-                  <p className="mt-1 text-xs text-muted-foreground">متوسط وقت التشغيل بين الأعطال</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    متوسط الفارق الزمني بين الأعطال التصحيحية المتتالية لنفس الأصل
+                    {metrics.mtbfSampleSize > 0 ? ` (${metrics.mtbfSampleSize} فترة)` : ' — لا توجد فترات كافية بعد'}
+                  </p>
                 </div>
                 <div className="rounded-lg border bg-card p-6 text-card-foreground shadow-sm">
                   <h4 className="text-sm font-medium text-muted-foreground">MTTR (متوسط وقت الإصلاح)</h4>
                   <p className="mt-2 text-3xl font-bold text-amber-700 dark:text-amber-400">{metrics.mttr} ساعة</p>
-                  <p className="mt-1 text-xs text-muted-foreground">متوسط وقت الاستعادة من العطل</p>
+                  <p className="mt-1 text-xs text-muted-foreground">متوسط ساعات التوقف المسجلة لأوامر العمل التصحيحية خلال {metrics.costPeriod}</p>
                 </div>
                 <div className="rounded-lg border bg-card p-6 text-card-foreground shadow-sm">
                   <h4 className="text-sm font-medium text-muted-foreground">توفر الأصول</h4>
                   <p className="mt-2 text-3xl font-bold text-emerald-700 dark:text-emerald-400">{metrics.availability}%</p>
-                  <p className="mt-1 text-xs text-muted-foreground">MTBF / (MTBF + MTTR) × 100</p>
+                  <p className="mt-1 text-xs text-muted-foreground">ساعات التوقف المسجلة ({metrics.downtimeHours}) مطروحة من ساعات الأسطول القابل للتشغيل خلال {metrics.costPeriod}</p>
                 </div>
               </div>
             )}
@@ -118,7 +152,10 @@ export default function MaintenanceDashboardPage() {
             {metrics && (
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
                 <div className="rounded-lg border bg-card p-6 text-card-foreground shadow-sm">
-                  <h4 className="text-lg font-semibold">الأصول المتوقفة ({downAssets.length})</h4>
+                  <h4 className="text-lg font-semibold">
+                    الأصول المتوقفة ({downAssets.length}
+                    {metrics.assetsDown > downAssets.length ? ` من ${metrics.assetsDown}` : ''})
+                  </h4>
                   {downAssets.length > 0 ? (
                     <ul className="mt-3 space-y-2">
                       {downAssets.map((a) => (
@@ -139,7 +176,10 @@ export default function MaintenanceDashboardPage() {
                   )}
                 </div>
                 <div className="rounded-lg border bg-card p-6 text-card-foreground shadow-sm">
-                  <h4 className="text-lg font-semibold">أوامر العمل المتأخرة ({overdueItems.length})</h4>
+                  <h4 className="text-lg font-semibold">
+                    أوامر العمل المتأخرة ({overdueItems.length}
+                    {metrics.overdueWorkOrders > overdueItems.length ? ` من ${metrics.overdueWorkOrders}` : ''})
+                  </h4>
                   {overdueItems.length > 0 ? (
                     <ul className="mt-3 space-y-2">
                       {overdueItems.map((w) => (
@@ -161,7 +201,10 @@ export default function MaintenanceDashboardPage() {
                   )}
                 </div>
                 <div className="rounded-lg border bg-card p-6 text-card-foreground shadow-sm">
-                  <h4 className="text-lg font-semibold">أوامر العمل المفتوحة ({openNonOverdue.length})</h4>
+                  <h4 className="text-lg font-semibold">
+                    أوامر العمل المفتوحة ({openNonOverdue.length}
+                    {metrics.openWorkOrders > openItems.length ? ` من ${metrics.openWorkOrders}` : ''})
+                  </h4>
                   {openNonOverdue.length > 0 ? (
                     <ul className="mt-3 space-y-2">
                       {openNonOverdue.map((w) => (

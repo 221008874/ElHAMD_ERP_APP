@@ -67,14 +67,34 @@ export class MaterialCostingService {
     const items: MaterialCostItem[] = bom.items.map((item) => {
       const wasteMultiplier = 1 + ((item.wastePercentage ?? 0) / 100);
       const requiredQuantity = Math.round(item.quantity * producedQuantity * wasteMultiplier * 100) / 100;
+      if (!Number.isFinite(requiredQuantity)) {
+        throw new Error(
+          `BOM "${bom.name}" (version ${bom.version}) has a non-numeric quantity for component ${item.productName} (${item.productId}) — material cost cannot be computed`,
+        );
+      }
 
       // Resolve cost: Product.costPrice (inventory cost) > BomItem.unitCost (snapshot)
       const product = productMap.get(item.productId);
-      const productCostPrice = product?.costPrice ?? 0;
-      const unitCost = productCostPrice > 0 ? productCostPrice : item.unitCost;
-      const costSource: MaterialCostItem['costSource'] = productCostPrice > 0 ? 'product' : 'bom_snapshot';
+      const productCostPrice = product?.costPrice;
+      if (productCostPrice != null && (typeof productCostPrice !== 'number' || !Number.isFinite(productCostPrice) || productCostPrice < 0)) {
+        throw new Error(
+          `Component ${item.productName} (${item.productId}) has a non-finite or negative cost price — material cost cannot be computed. Fix the product master record.`,
+        );
+      }
+      const unitCost = productCostPrice != null && productCostPrice > 0 ? productCostPrice : item.unitCost;
+      if (typeof unitCost !== 'number' || !Number.isFinite(unitCost) || unitCost < 0) {
+        throw new Error(
+          `Component ${item.productName} (${item.productId}) in BOM "${bom.name}" (version ${bom.version}) has no usable unit cost (resolved: ${String(unitCost)}). Set Product.costPrice or the BOM item unit cost — material cost cannot be computed.`,
+        );
+      }
+      const costSource: MaterialCostItem['costSource'] = productCostPrice != null && productCostPrice > 0 ? 'product' : 'bom_snapshot';
 
       const totalCost = Math.round(requiredQuantity * unitCost * 100) / 100;
+      if (!Number.isFinite(totalCost)) {
+        throw new Error(
+          `Component ${item.productName} (${item.productId}) produced a non-finite material cost — completion aborted rather than booking NaN to the ledger`,
+        );
+      }
 
       return {
         productId: item.productId,
@@ -91,6 +111,11 @@ export class MaterialCostingService {
     });
 
     const totalMaterialCost = Math.round(items.reduce((sum, i) => sum + i.totalCost, 0) * 100) / 100;
+    if (!Number.isFinite(totalMaterialCost)) {
+      throw new Error(
+        `Material cost for order ${order.orderNumber} is not a finite number — completion aborted rather than booking NaN to the ledger`,
+      );
+    }
 
     return {
       productionOrderId,

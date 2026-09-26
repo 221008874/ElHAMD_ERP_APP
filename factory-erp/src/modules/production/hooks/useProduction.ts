@@ -24,10 +24,11 @@ export function useActiveBoms() {
   });
 }
 
-export function useProductionOrderList(params: ListParams = {}) {
+export function useProductionOrderList(params: ListParams & { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: ['production', 'orders', 'list', params],
     queryFn: () => productionService.listProductionOrders(params),
+    enabled: params.enabled ?? true,
     placeholderData: (prev) => prev,
   });
 }
@@ -128,10 +129,20 @@ export function useCompleteProduction() {
       warehouseId: string;
       userId: string;
       userEmail: string;
+      scrapQuantity?: number;
+      scrapReason?: string;
+      reworkQuantity?: number;
+      reworkNotes?: string;
     }) => productionService.completeProduction(
       input.id,
       input.producedQuantity,
       input.warehouseId,
+      {
+        scrapQuantity: input.scrapQuantity,
+        scrapReason: input.scrapReason,
+        reworkQuantity: input.reworkQuantity,
+        reworkNotes: input.reworkNotes,
+      },
     ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['production', 'orders'] });
@@ -139,6 +150,18 @@ export function useCompleteProduction() {
       queryClient.invalidateQueries({ queryKey: ['stockLevels'] });
       queryClient.invalidateQueries({ queryKey: ['stockMovements'] });
       queryClient.invalidateQueries({ queryKey: ['inventory'] });
+    },
+  });
+}
+
+export function useShortCloseProductionOrder() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; reason: string; userId: string; userEmail: string }) =>
+      productionService.shortCloseProductionOrder(input.id, input.reason),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['production', 'orders'] });
+      queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
     },
   });
 }
@@ -187,6 +210,14 @@ export function useAvailableWorkCenters() {
   return useQuery({
     queryKey: ['production', 'workCenters', 'available'],
     queryFn: () => workCenterService.getAvailableWorkCenters(),
+  });
+}
+
+export function useSuggestedWorkCenterCode() {
+  return useQuery({
+    queryKey: ['production', 'workCenters', 'suggestedCode'],
+    queryFn: () => workCenterService.suggestNextCode(),
+    staleTime: 0,
   });
 }
 

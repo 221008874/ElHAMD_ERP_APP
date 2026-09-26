@@ -115,6 +115,7 @@ const navItems: NavItem[] = [
           { labelKey: 'sidebar.assetsDashboard', to: '/assets/dashboard' },
           { labelKey: 'sidebar.assetsList', to: '/assets/list' },
           { labelKey: 'sidebar.workOrders', to: '/assets/work-orders' },
+          { labelKey: 'sidebar.maintenancePlans', to: '/assets/maintenance-plans' },
           { labelKey: 'sidebar.spareParts', to: '/assets/spare-parts' },
           { labelKey: 'sidebar.depreciationSchedule', to: '/assets/depreciation', permission: Permissions.ACCOUNTING_READ },
         ],

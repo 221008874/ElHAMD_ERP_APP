@@ -38,3 +38,33 @@ export function fiscalYearLabel(range: { start: Date; end: Date }): string {
   const endYear = range.end.getFullYear();
   return startYear === endYear ? String(startYear) : `${startYear}/${endYear}`;
 }
+
+export type FiscalGranularity = 'monthly' | 'quarterly' | 'yearly';
+
+export function periodRangeForGranularity(
+  granularity: FiscalGranularity,
+  startMonth: number | undefined | null,
+  today: Date = new Date(),
+): { start: Date; end: Date } {
+  const month = clampFiscalMonth(startMonth);
+  if (granularity === 'yearly') return currentFiscalYearRange(month, today);
+
+  const currentMonth = today.getMonth() + 1;
+  const startYear = currentMonth >= month ? today.getFullYear() : today.getFullYear() - 1;
+  const monthIndex0 = month - 1;
+
+  if (granularity === 'quarterly') {
+    const fiscalStartMonth = startYear * 12 + monthIndex0;
+    const todayMonth = today.getFullYear() * 12 + today.getMonth();
+    const quarterStart = fiscalStartMonth + Math.floor((todayMonth - fiscalStartMonth) / 3) * 3;
+    return {
+      start: new Date(Math.floor(quarterStart / 12), quarterStart % 12, 1),
+      end: new Date(Math.floor(quarterStart / 12), (quarterStart % 12) + 3, 0),
+    };
+  }
+
+  return {
+    start: new Date(today.getFullYear(), today.getMonth(), 1),
+    end: new Date(today.getFullYear(), today.getMonth() + 1, 0),
+  };
+}

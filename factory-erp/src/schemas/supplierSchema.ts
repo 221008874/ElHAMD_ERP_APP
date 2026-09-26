@@ -9,6 +9,12 @@ const addressSchema = z.object({
   country: z.string().min(1, 'الدولة مطلوبة'),
 });
 
+const paymentTermsSchema = z.object({
+  type: z.string().optional(),
+  days: z.number({ message: 'عدد أيام السداد مطلوب' }).int().min(0, 'عدد الأيام لا يمكن أن يكون سالباً'),
+  discountPercent: z.number({ message: 'أدخل نسبة خصم صحيحة' }).min(0).max(100, 'نسبة الخصم يجب أن تكون بين 0 و 100').optional(),
+});
+
 export const supplierFormSchema = z.object({
   code: z.string().min(1, 'الكود مطلوب'),
   name: z.string().min(1, 'الاسم مطلوب'),
@@ -17,7 +23,7 @@ export const supplierFormSchema = z.object({
   phone: z.string().min(1, 'الهاتف مطلوب'),
   address: addressSchema,
   taxId: z.string().optional(),
-  paymentTerms: z.string().optional(),
+  paymentTerms: paymentTermsSchema.optional(),
   notes: z.string().optional(),
 });
 
