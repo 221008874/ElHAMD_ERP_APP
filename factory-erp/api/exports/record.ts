@@ -1,11 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { verifyAuth, type AuthResult } from '../lib/auth.js';
-import { respond, errorMessage, readJsonBody } from '../lib/http.js';
+import { verifyAuth, type AuthResult } from '../_lib/auth.js';
+import { respond, errorMessage, readJsonBody } from '../_lib/http.js';
 import {
   MAX_EXPORT_BODY_BYTES,
   parseExportAuditRequest,
   writeExportAudit,
-} from '../lib/exportAudit.js';
+} from '../_lib/exportAudit.js';
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method !== 'POST') {

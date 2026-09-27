@@ -53,7 +53,7 @@ vi.mock('firebase-admin/firestore', () => ({
 
 const recordHandler = (await import('../../../api/exports/record.js')).default;
 const reportExportHandler = (await import('../../../api/reports/export.js')).default;
-const { parseExportAuditRequest } = await import('../../../api/lib/exportAudit.js');
+const { parseExportAuditRequest } = await import('../../../api/_lib/exportAudit.js');
 
 const SERVICE_ACCOUNT = JSON.stringify({ project_id: 'demo', private_key: 'k', client_email: 'a@b.com' });
 

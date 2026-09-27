@@ -1,11 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { requireAllPermissions, type AuthResult } from '../lib/auth.js';
-import { respond, errorMessage, readJsonBody } from '../lib/http.js';
+import { requireAllPermissions, type AuthResult } from '../_lib/auth.js';
+import { respond, errorMessage, readJsonBody } from '../_lib/http.js';
 import {
   MAX_EXPORT_BODY_BYTES,
   parseExportAuditRequest,
   writeExportAudit,
-} from '../lib/exportAudit.js';
+} from '../_lib/exportAudit.js';
 
 const REPORT_EXPORT_PERMISSIONS = ['reports:read', 'reports:export'] as const;
 const FORBIDDEN = 'Forbidden: report export requires reports:read and reports:export';

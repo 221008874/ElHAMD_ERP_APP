@@ -103,7 +103,7 @@ vi.mock('firebase-admin/firestore', () => ({
 
 const fanoutHandler = (await import('../../../api/notifications/fanout.js')).default;
 const { parseFanoutRequest, grantsFanoutCapability, isDeliverableUser } = await import(
-  '../../../api/lib/notifications.js'
+  '../../../api/_lib/notifications.js'
 );
 
 const SERVICE_ACCOUNT = JSON.stringify({ project_id: 'demo', private_key: 'k', client_email: 'a@b.com' });
@@ -269,7 +269,7 @@ afterEach(() => {
   delete process.env.FIREBASE_SERVICE_ACCOUNT;
 });
 
-describe('api/lib/notifications capability check', () => {
+describe('api/_lib/notifications capability check', () => {
   it('grants the fanout only to the enumerated broadcast capabilities', () => {
     expect(grantsFanoutCapability(['settings:write'])).toBe(true);
     expect(grantsFanoutCapability(['procurement:approve'])).toBe(true);

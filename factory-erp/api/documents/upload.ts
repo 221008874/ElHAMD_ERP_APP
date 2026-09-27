@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { requireAllPermissions, requirePermission } from '../lib/auth.js';
-import { resolveDocumentAccess, type DocumentAccess } from '../lib/document-access.js';
+import { requireAllPermissions, requirePermission } from '../_lib/auth.js';
+import { resolveDocumentAccess, type DocumentAccess } from '../_lib/document-access.js';
 
 interface UploadBody {
   fileName: string;

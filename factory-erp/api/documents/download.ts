@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { URL } from 'node:url';
-import { requireAllPermissions, requirePermission } from '../lib/auth.js';
-import { parseDocumentPath } from '../lib/document-path.js';
-import { resolveDocumentAccess, type DocumentAccess } from '../lib/document-access.js';
+import { requireAllPermissions, requirePermission } from '../_lib/auth.js';
+import { parseDocumentPath } from '../_lib/document-path.js';
+import { resolveDocumentAccess, type DocumentAccess } from '../_lib/document-access.js';
 
 function respond(res: ServerResponse, status: number, data: unknown): void {
   res.statusCode = status;

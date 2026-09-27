@@ -41,7 +41,7 @@ export default function UsersPage() {
   const canWrite = hasPermission('users:write');
   const canDelete = hasPermission('users:delete');
   // Role assignment is a privilege, not a property of the role's name: only a
-  // holder of `roles:write` may pick any role (mirrors api/lib/roles.ts).
+  // holder of `roles:write` may pick any role (mirrors api/_lib/roles.ts).
   const canAssignRoles = hasPermission('roles:write');
 
   const queryClient = useQueryClient();

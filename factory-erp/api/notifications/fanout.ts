@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { verifyAuth, type AuthResult } from '../lib/auth.js';
-import { respond, errorMessage, readJsonBody } from '../lib/http.js';
-import { isOwnerRole, loadRolePermissions } from '../lib/roles.js';
+import { verifyAuth, type AuthResult } from '../_lib/auth.js';
+import { respond, errorMessage, readJsonBody } from '../_lib/http.js';
+import { isOwnerRole, loadRolePermissions } from '../_lib/roles.js';
 import {
   MAX_FANOUT_BODY_BYTES,
   deliverFanout,
@@ -9,7 +9,7 @@ import {
   grantsFanoutCapability,
   parseFanoutRequest,
   resolveRecipients,
-} from '../lib/notifications.js';
+} from '../_lib/notifications.js';
 
 const FORBIDDEN = 'Forbidden: insufficient permissions to fan out notifications';
 

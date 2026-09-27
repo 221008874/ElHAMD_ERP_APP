@@ -1,15 +1,15 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ServiceAccount } from 'firebase-admin/app';
-import { requirePermission, type AuthResult } from '../lib/auth.js';
-import { evaluateRoleAssignment } from '../lib/roles.js';
-import { createAuditRef, writeAuditInTransaction } from '../lib/audit.js';
-import { respond, errorMessage, readJsonBody } from '../lib/http.js';
+import { requirePermission, type AuthResult } from '../_lib/auth.js';
+import { evaluateRoleAssignment } from '../_lib/roles.js';
+import { createAuditRef, writeAuditInTransaction } from '../_lib/audit.js';
+import { respond, errorMessage, readJsonBody } from '../_lib/http.js';
 
 const USER_NOT_FOUND = 'USER_NOT_FOUND';
 
 // Role assignment is validated against the Firestore `roles` collection (the
 // single source of truth). 'owner' is bootstrap-only, and assigning ANY role
-// requires 'roles:write'. See api/lib/roles.ts.
+// requires 'roles:write'. See api/_lib/roles.ts.
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method !== 'POST') {

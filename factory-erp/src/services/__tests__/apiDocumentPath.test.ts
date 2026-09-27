@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { isValidDocumentPath, parseDocumentPath } from '../../../api/lib/document-path.js';
+import { isValidDocumentPath, parseDocumentPath } from '../../../api/_lib/document-path.js';
 
-describe('api/lib/document-path', () => {
+describe('api/_lib/document-path', () => {
   describe('isValidDocumentPath', () => {
     it('accepts the namespace the uploader writes', () => {
       expect(isValidDocumentPath('quality/general/inspection-1/1700000000000-report.pdf')).toBe(true);

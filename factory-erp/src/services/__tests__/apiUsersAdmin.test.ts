@@ -106,7 +106,7 @@ vi.mock('firebase-admin/firestore', () => ({
 
 const createHandler = (await import('../../../api/users/create.js')).default;
 const updateRoleHandler = (await import('../../../api/users/update-role.js')).default;
-const { evaluateRoleAssignment } = await import('../../../api/lib/roles.js');
+const { evaluateRoleAssignment } = await import('../../../api/_lib/roles.js');
 
 const SERVICE_ACCOUNT = JSON.stringify({ project_id: 'demo', private_key: 'k', client_email: 'a@b.com' });
 
@@ -218,7 +218,7 @@ afterEach(() => {
   delete process.env.FIREBASE_SERVICE_ACCOUNT;
 });
 
-describe('api/lib/roles privilege-based role assignment', () => {
+describe('api/_lib/roles privilege-based role assignment', () => {
   it('refuses the bootstrap owner role outright', async () => {
     expect(await evaluateRoleAssignment('owner', { uid: 'a', roleId: 'admin-role' })).toEqual({
       ok: false,

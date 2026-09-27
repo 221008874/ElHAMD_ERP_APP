@@ -61,8 +61,12 @@ describe('read-budget guard', () => {
       for (const rel of governed) {
         const dest = join(sandbox, rel);
         mkdirSync(dirname(dest), { recursive: true });
-        if (existsSync(join(ROOT, rel))) cpSync(join(ROOT, rel), dest);
-        else writeFileSync(dest, '');
+        const src = join(ROOT, rel);
+        if (existsSync(src)) {
+          writeFileSync(dest, readFileSync(src, 'utf8').replace(/\r\n/g, '\n'));
+        } else {
+          writeFileSync(dest, '');
+        }
       }
     });
 

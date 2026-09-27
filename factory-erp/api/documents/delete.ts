@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { requireAllPermissions, requirePermission } from '../lib/auth.js';
-import { parseDocumentPath } from '../lib/document-path.js';
-import { resolveDocumentAccess, type DocumentAccess } from '../lib/document-access.js';
+import { requireAllPermissions, requirePermission } from '../_lib/auth.js';
+import { parseDocumentPath } from '../_lib/document-path.js';
+import { resolveDocumentAccess, type DocumentAccess } from '../_lib/document-access.js';
 
 interface DeleteBody {
   repositoryPath: string;
