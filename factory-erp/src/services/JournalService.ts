@@ -18,6 +18,22 @@ import type {
 } from '../types/firebase/journal_entries';
 import type { Account } from '../types/firebase/accounts';
 
+/** Every `JournalEntryStatus`, listed explicitly so a new status fails loudly. */
+export const ALL_JOURNAL_ENTRY_STATUSES: readonly JournalEntryStatus[] = [
+  'draft', 'posted', 'reversed',
+];
+
+/**
+ * Normalise a requested status filter into the array for a `status in [...]`
+ * query. No status means "all statuses".
+ */
+export function journalStatusFilter(
+  status?: JournalEntryStatus | JournalEntryStatus[],
+): JournalEntryStatus[] {
+  if (!status) return [...ALL_JOURNAL_ENTRY_STATUSES];
+  return Array.isArray(status) ? [...status] : [status];
+}
+
 export class JournalService extends BaseEntityService<JournalEntry> {
   private static instance: JournalService;
 
@@ -103,6 +119,29 @@ export class JournalService extends BaseEntityService<JournalEntry> {
   async getDraftEntries(): Promise<JournalEntry[]> {
     return this.query({
       constraints: [where('status', '==', 'draft')],
+      orderByField: 'entryDate',
+      orderDirection: 'desc',
+    });
+  }
+
+  /**
+   * Get entries by lifecycle status, or across all statuses when none is given.
+   *
+   * Exists because the Journal Entries screen offers a `reversed` filter and an
+   * "all" filter, but the list hook only special-cased `draft` and sent every
+   * other value to `getPostedEntries` — so `reversed` and "all" both returned
+   * posted entries and a reversed entry was unreachable from the UI. Same
+   * `status` constraint shape as `getDraftEntries`, widened to an `in` list.
+   *
+   * The status set is listed explicitly (rather than "no constraint") so a new
+   * status added to `JournalEntryStatus` fails these filters loudly instead of
+   * silently appearing under "all".
+   */
+  async getEntriesByStatus(
+    status?: JournalEntryStatus | JournalEntryStatus[],
+  ): Promise<JournalEntry[]> {
+    return this.query({
+      constraints: [where('status', 'in', journalStatusFilter(status))],
       orderByField: 'entryDate',
       orderDirection: 'desc',
     });

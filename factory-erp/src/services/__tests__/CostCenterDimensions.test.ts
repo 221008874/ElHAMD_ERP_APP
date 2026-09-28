@@ -1,5 +1,11 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
+// `../InvoiceService` (via `../AccountingReportService`) imports
+// `src/lib/firebase.ts`, which constructs a Firestore client at IMPORT time.
+// Stub it so loading the graph under test cannot reach the SDK.
+// See audit/static/firebase-reachability.mjs.
+vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
+
 vi.mock('../AuthorizationService', () => ({
   AuthorizationService: { requirePermission: vi.fn().mockResolvedValue(undefined), requireAllPermissions: vi.fn().mockResolvedValue(undefined) },
 }));

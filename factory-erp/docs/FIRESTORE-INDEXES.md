@@ -203,9 +203,8 @@ non-picker filter.
 
 | Index | Fields | Sort | Reason |
 |-------|--------|------|--------|
-
-|-------|--------|------|--------|
 | 15 | `isActive` Asc | Single | SalesService.getCustomersByStatus |
+| 15a | `deletedAt` Asc + `name` Asc | Composite | **DEPLOYED** — the customer reference picker (quotation / sales-order / credit-note create) |
 
 ---
 
@@ -313,30 +312,134 @@ non-picker filter.
 
 ---
 
+<!-- BEGIN GENERATED: audit/static/generate-index-inventory-section.mjs -->
+
+## Declared index inventory (derived from `firestore.indexes.json`)
+
+Everything below is **generated** from `firestore.indexes.json` and nothing
+else - no deployed snapshot, no live project, no Firebase call. It exists so
+the gap between the 48 curated shapes above and the full declared set is
+explicit rather than implied: the curated tables are *rationale* for a shape,
+this table is *coverage* of the file.
+
+Regenerate and verify offline:
+
+```bash
+node audit/static/index-inventory.mjs --facts   # the numbers below
+node audit/static/index-inventory.mjs --md      # the table below
+node audit/static/fix-index-doc.mjs --check     # doc vs file, exits 1 on drift
+```
+
+| Property | Value |
+|---|---|
+| Declared composite indexes | **182** |
+| Collection groups | **58** |
+| Field-count distribution | 2 fields: 131 · 3 fields: 47 · 4 fields: 4 |
+| Three-or-more-field composites | 51 |
+| Duplicate shapes within the file | 0 |
+| `fieldOverrides` entries | 0 (the recorded "no TTL policy" decision) |
+| `queryScope` | omitted (defaults to COLLECTION): 181 · COLLECTION: 1 |
+
+> `queryScope` is omitted on 181 of 182 entries, which Firestore treats as
+> `COLLECTION`. It is normalised on exactly one entry. This is cosmetic, not a
+> defect, but it is recorded here so the inconsistency is not mistaken for a
+> hand-authored difference.
+
+| Collection group | Declared | Composite shapes |
+|---|---:|---|
+| `maintenance_work_orders` | 14 | `(assetId ASC + scheduledDate DESC)`<br>`(assignedTo ASC + scheduledDate DESC)`<br>`(maintenancePlanId ASC + status ASC)`<br>`(maintenanceType ASC + scheduledDate DESC)`<br>`(priority ASC + scheduledDate DESC)`<br>`(status ASC + completedDate DESC)`<br>`(status ASC + scheduledDate ASC)`<br>`(status ASC + scheduledDate DESC)`<br>`(status ASC + startedDate ASC)`<br>`(status ASC + assetId ASC + scheduledDate DESC)`<br>`(status ASC + assignedTo ASC + scheduledDate DESC)`<br>`(status ASC + maintenanceType ASC + completedDate ASC)`<br>`(status ASC + maintenanceType ASC + scheduledDate DESC)`<br>`(status ASC + priority ASC + scheduledDate DESC)` |
+| `supplier_invoices` | 9 | `(goodsReceiptIds ASC + invoiceDate DESC)`<br>`(invoiceNumber ASC + invoiceDate DESC)`<br>`(purchaseOrderId ASC + invoiceDate DESC)`<br>`(status ASC + dueDate ASC)`<br>`(status ASC + invoiceDate DESC)`<br>`(supplierId ASC + invoiceDate DESC)`<br>`(supplierId ASC + status ASC)`<br>`(status ASC + invoiceNumber ASC + invoiceDate DESC)`<br>`(supplierId ASC + status ASC + invoiceDate DESC)` |
+| `audit_logs` | 8 | `(action ASC + timestamp DESC)`<br>`(resource ASC + timestamp DESC)`<br>`(userId ASC + timestamp DESC)`<br>`(action ASC + resource ASC + timestamp DESC)`<br>`(action ASC + userId ASC + timestamp DESC)`<br>`(resource ASC + resourceId ASC + timestamp DESC)`<br>`(userId ASC + resource ASC + timestamp DESC)`<br>`(action ASC + userId ASC + resource ASC + timestamp DESC)` |
+| `customer_invoices` | 8 | `(customerId ASC + invoiceDate DESC)`<br>`(customerId ASC + status ASC)`<br>`(deliveryId ASC + invoiceDate DESC)`<br>`(invoiceNumber ASC + invoiceDate DESC)`<br>`(status ASC + dueDate ASC)`<br>`(status ASC + invoiceDate DESC)`<br>`(customerId ASC + status ASC + invoiceDate DESC)`<br>`(status ASC + invoiceNumber ASC + invoiceDate DESC)` |
+| `payments` | 8 | `(counterpartyId ASC + paymentDate DESC)`<br>`(direction ASC + paymentDate DESC)`<br>`(paymentNumber ASC + paymentDate DESC)`<br>`(status ASC + paymentDate DESC)`<br>`(direction ASC + paymentNumber ASC + paymentDate DESC)`<br>`(direction ASC + status ASC + paymentDate DESC)`<br>`(status ASC + paymentNumber ASC + paymentDate DESC)`<br>`(direction ASC + status ASC + paymentNumber ASC + paymentDate DESC)` |
+| `stock_movements` | 7 | `(movementType ASC + createdAt DESC)`<br>`(movementType ASC + referenceId ASC)`<br>`(productId ASC + createdAt DESC)`<br>`(referenceId ASC + createdAt DESC)`<br>`(referenceType ASC + referenceId ASC)`<br>`(warehouseId ASC + createdAt DESC)`<br>`(productId ASC + warehouseId ASC + createdAt DESC)` |
+| `quality_inspections` | 6 | `(inspectionType ASC + scheduledDate DESC)`<br>`(productId ASC + scheduledDate DESC)`<br>`(status ASC + performedDate DESC)`<br>`(status ASC + scheduledDate DESC)`<br>`(productId ASC + status ASC + scheduledDate DESC)`<br>`(status ASC + inspectionType ASC + scheduledDate DESC)` |
+| `serial_numbers` | 6 | `(lotNumber ASC + serialNumber ASC)`<br>`(productId ASC + serialNumber ASC)`<br>`(status ASC + serialNumber ASC)`<br>`(warehouseId ASC + serialNumber ASC)`<br>`(productId ASC + status ASC + serialNumber ASC)`<br>`(productId ASC + warehouseId ASC + serialNumber ASC)` |
+| `stock_lots` | 6 | `(productId ASC + expiryDate ASC)`<br>`(productId ASC + lotNumber ASC)`<br>`(status ASC + expiryDate ASC)`<br>`(warehouseId ASC + lotNumber ASC)`<br>`(productId ASC + warehouseId ASC + expiryDate ASC)`<br>`(productId ASC + warehouseId ASC + lotNumber ASC)` |
+| `ncrs` | 5 | `(productionOrderId ASC + reportedDate DESC)`<br>`(severity ASC + reportedDate DESC)`<br>`(severity ASC + status ASC)`<br>`(status ASC + reportedDate DESC)`<br>`(status ASC + severity ASC + reportedDate DESC)` |
+| `products` | 5 | `(deletedAt ASC + code ASC)`<br>`(deletedAt ASC + name ASC)`<br>`(deletedAt ASC + categoryId ASC + name ASC)`<br>`(isActive ASC + deletedAt ASC + name ASC)`<br>`(deletedAt ASC + isActive ASC + categoryId ASC + name ASC)` |
+| `bank_transactions` | 4 | `(bankAccountId ASC + externalId ASC)`<br>`(statementId ASC + transactionDate ASC)`<br>`(status ASC + transactionDate ASC)`<br>`(status ASC + bankAccountId ASC + transactionDate ASC)` |
+| `goods_receipts` | 4 | `(purchaseOrderId ASC + status ASC)`<br>`(status ASC + createdAt DESC)`<br>`(status ASC + grNumber ASC)`<br>`(status ASC + purchaseOrderId ASC)` |
+| `production_routings` | 4 | `(productId ASC + createdAt DESC)`<br>`(productId ASC + status ASC)`<br>`(status ASC + createdAt DESC)`<br>`(productId ASC + status ASC + createdAt DESC)` |
+| `stock_bin_balances` | 4 | `(productId ASC + binId ASC)`<br>`(productId ASC + warehouseId ASC)`<br>`(warehouseId ASC + binId ASC)`<br>`(productId ASC + warehouseId ASC + binId ASC)` |
+| `warehouse_zones` | 4 | `(isActive ASC + code ASC)`<br>`(warehouseId ASC + code ASC)`<br>`(type ASC + isActive ASC + code ASC)`<br>`(warehouseId ASC + type ASC + isActive ASC + code ASC)` |
+| `account_balances` | 3 | `(accountId ASC + periodId ASC)`<br>`(accountId ASC + periodId DESC)`<br>`(periodId ASC + accountCode ASC)` |
+| `assets` | 3 | `(status ASC + assetTag ASC)`<br>`(status ASC + name ASC)`<br>`(warehouseId ASC + name ASC)` |
+| `boms` | 3 | `(productId ASC + status ASC)`<br>`(status ASC + createdAt DESC)`<br>`(status ASC + name ASC)` |
+| `journal_entries` | 3 | `(sourceDocumentId ASC + entryDate DESC)`<br>`(status ASC + entryDate ASC)`<br>`(status ASC + entryDate DESC)` |
+| `locations` | 3 | `(deletedAt ASC + name ASC)`<br>`(deletedAt ASC + warehouseId ASC + name ASC)`<br>`(isActive ASC + deletedAt ASC + name ASC)` |
+| `production_orders` | 3 | `(status ASC + createdAt DESC)`<br>`(status ASC + endDate ASC)`<br>`(status ASC + orderNumber ASC)` |
+| `production_stages` | 3 | `(productionOrderId ASC + status ASC)`<br>`(productionOrderId ASC + stepNumber ASC)`<br>`(workCenterId ASC + status ASC + stepNumber ASC)` |
+| `purchase_orders` | 3 | `(poNumber ASC + createdAt DESC)`<br>`(status ASC + createdAt DESC)`<br>`(status ASC + poNumber ASC + createdAt DESC)` |
+| `purchase_requisitions` | 3 | `(requestedBy ASC + createdAt DESC)`<br>`(status ASC + createdAt DESC)`<br>`(status ASC + requestedBy ASC + createdAt DESC)` |
+| `supplier_prices` | 3 | `(productId ASC + isActive ASC)`<br>`(supplierId ASC + productId ASC + createdAt DESC)`<br>`(supplierId ASC + productId ASC + isActive ASC)` |
+| `users` | 3 | `(deletedAt ASC + displayName ASC)`<br>`(firebaseUid ASC + deletedAt ASC + displayName ASC)`<br>`(isActive ASC + deletedAt ASC + displayName ASC)` |
+| `bom_revisions` | 2 | `(bomId ASC + revisionNumber DESC)`<br>`(bomId ASC + status ASC)` |
+| `categories` | 2 | `(deletedAt ASC + name ASC)`<br>`(isActive ASC + deletedAt ASC + name ASC)` |
+| `customers` | 2 | `(deletedAt ASC + name ASC)`<br>`(isActive ASC + deletedAt ASC + name ASC)` |
+| `deliveries` | 2 | `(salesOrderId ASC + status ASC)`<br>`(status ASC + salesOrderId ASC)` |
+| `depreciation_runs` | 2 | `(status ASC + runDate ASC)`<br>`(period ASC + status ASC + runDate ASC)` |
+| `inspection_plans` | 2 | `(inspectionType ASC + isActive ASC)`<br>`(productId ASC + inspectionType ASC + isActive ASC)` |
+| `maintenance_plans` | 2 | `(assetId ASC + planNumber ASC)`<br>`(isActive ASC + planNumber ASC)` |
+| `mrp_planned_orders` | 2 | `(mrpRunId ASC + totalCost DESC)`<br>`(status ASC + requiredByDate ASC)` |
+| `notifications` | 2 | `(userId ASC + createdAt DESC)`<br>`(userId ASC + isRead ASC)` |
+| `purchase_returns` | 2 | `(goodsReceiptId ASC + status ASC)`<br>`(ncrId ASC + createdAt DESC)` |
+| `sales_orders` | 2 | `(customerId ASC + status ASC)`<br>`(status ASC + createdAt DESC)` |
+| `sales_returns` | 2 | `(deliveryId ASC + status ASC)`<br>`(ncrId ASC + createdAt DESC)` |
+| `stock_transfers` | 2 | `(status ASC + createdAt DESC)`<br>`(status ASC + notes ASC)` |
+| `suppliers` | 2 | `(deletedAt ASC + name ASC)`<br>`(isActive ASC + deletedAt ASC + name ASC)` |
+| `warehouse_bins` | 2 | `(warehouseId ASC + code ASC)`<br>`(zoneId ASC + code ASC)` |
+| `warehouses` | 2 | `(deletedAt ASC + name ASC)`<br>`(isActive ASC + deletedAt ASC + name ASC)` |
+| `accounts` | 1 | `(deletedAt ASC + code ASC)` |
+| `capas` | 1 | `(status ASC + targetDate ASC)` |
+| `cost_centers` | 1 | `(isActive ASC + name ASC)` |
+| `demand_forecasts` | 1 | `(isActive ASC + createdAt DESC)` |
+| `documents` | 1 | `(deletedAt ASC + name ASC)` |
+| `dunning_notices` | 1 | `(invoiceId ASC + sentAt DESC)` |
+| `fiscal_periods` | 1 | `(status ASC + startDate DESC)` |
+| `fx_rates` | 1 | `(baseCurrency ASC + targetCurrency ASC + effectiveDate DESC)` |
+| `mrp_results` | 1 | `(mrpRunId ASC + shortageCost DESC)` |
+| `pick_lists` | 1 | `(deliveryId ASC + createdAt ASC)` |
+| `price_lists` | 1 | `(customerId ASC + productId ASC + isActive ASC)` |
+| `spare_parts` | 1 | `(category ASC + name ASC)` |
+| `stock_levels` | 1 | `(productId ASC + warehouseId ASC)` |
+| `stocktakes` | 1 | `(status ASC + createdAt DESC)` |
+| `work_centers` | 1 | `(status ASC + code ASC)` |
+| **Total** | **182** | **58 collection groups** |
+
+<!-- END GENERATED -->
+---
+
 ## Index Summary
 
-`firestore.indexes.json` declares **182** composite indexes across 57 collection
+`firestore.indexes.json` declares **182** composite indexes across 58 collection
 groups. That is the **wish list**. The live project `elhamd-erp-b755a` has
 **151** deployed — see
 [`scripts/deployed-indexes.snapshot.json`](../scripts/deployed-indexes.snapshot.json)
 for the authoritative captured list.
 
 ```bash
-# declared
-node -e "console.log(require('./firestore.indexes.json').indexes.length)"
+# declared (offline, reproducible)
+node audit/static/index-inventory.mjs --facts
+
+# doc vs file, exits 1 on drift (offline, no Firebase)
+node audit/static/fix-index-doc.mjs --check
 
 # deployed (refresh the committed snapshot after every index deploy)
 firebase firestore:indexes --project elhamd-erp-b755a \
   | node scripts/snapshot-deployed-indexes.mjs
 ```
 
-Treat the tables in this document as the curated **rationale** for a shape, not
+Treat the curated tables in this document as the **rationale** for a shape, not
 as proof the shape exists. `scripts/check-indexes.mjs` is the proof: it validates
 every query shape against the *deployed* snapshot and fails with
 `FAILED_PRECONDITION` context when a shape is only in the wish list. The 1–48
-numbering below is the historical numbering of the original index batch, not the
-size of the file — read it as "which shape, and why", never as "how many indexes
-exist".
+numbering is the historical numbering of the original index batch, not the size
+of the file — read it as "which shape, and why", never as "how many indexes
+exist". For full coverage of the declared set, use the generated
+[Declared index inventory](#declared-index inventory-derived-from-firestoreindexesjson)
+above, which lists all **182** entries across all **58** collection groups and is
+regenerated from `firestore.indexes.json` alone.
 
 ### Known gap: one shape still needs a deploy
 

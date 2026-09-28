@@ -56,6 +56,15 @@ function PostPaymentButton({ payment }: { payment: Payment }) {
     entryDate: payment.paymentDate?.toDate?.() ?? null,
     extraAccounts: [{ id: payment.accountId, label: 'حساب الدفعة' }],
     extraRequiredFields: [
+      // PaymentService resolves the cash/bank leg from the method: it requires
+      // `defaultCashAccountId` for a cash payment and `defaultBankAccountId`
+      // otherwise, and throws "Payment account must be configured" when the
+      // resolved one is missing. `FLOW_REQUIREMENTS.payment` declares neither
+      // (the leg is method-dependent, so it cannot be a static list), which left
+      // the button enabled and the failure arriving only after the user committed
+      // to the post. Declaring the one that applies here makes the gate agree
+      // with the server instead of pre-empting it.
+      payment.method === 'cash' ? 'defaultCashAccountId' : 'defaultBankAccountId',
       payment.direction === 'payable' ? 'defaultPayablesAccountId' : 'defaultReceivablesAccountId',
     ],
   });

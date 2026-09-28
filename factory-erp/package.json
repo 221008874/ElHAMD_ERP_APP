@@ -10,11 +10,15 @@
     "typecheck:api": "tsc -p api/tsconfig.json",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "vitest run --project unit",
     "test:watch": "vitest",
     "dev:e2e": "vite --mode e2e",
     "seed:emulator": "tsx scripts/seed-emulator.ts",
-    "test:e2e": "firebase emulators:exec --project elhamd-erp-b755a --only auth,firestore \"tsx scripts/seed-emulator.ts && playwright test\""
+    "test:e2e": "firebase emulators:exec --project elhamd-erp-b755a --only auth,firestore \"tsx scripts/seed-emulator.ts && playwright test\"",
+    "audit:offline": "node audit/static/run-all.mjs",
+    "audit:offline:bite": "node audit/static/firestore-io-guard.sandbox.test.mjs",
+    "test:unit-only": "vitest run --project unit",
+    "test:emulator": "FACTORY_ERP_ALLOW_FIRESTORE_IO=1 vitest run --project emulator"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.4.0",

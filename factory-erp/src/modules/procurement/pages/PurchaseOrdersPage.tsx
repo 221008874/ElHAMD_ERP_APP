@@ -114,9 +114,13 @@ export default function PurchaseOrdersPage() {
     return m;
   }, [grData?.data]);
 
-  const isCountedReceipt = (gr: GoodsReceipt) => gr.status === 'received' || gr.status === 'posted';
+  // A posted goods receipt IS the arrival: `postGoodsReceipt` books the stock, the
+  // journal entry and the PO's partially_received/completed in one transaction, so
+  // there is no separate "received" receipt state (and `firestore.rules` has never
+  // permitted one — the legal transitions are draft->posted / draft->cancelled).
+  const isCountedReceipt = (gr: GoodsReceipt) => gr.status === 'posted';
 
-  // DISPLAY ONLY: received qty = sum of GR item quantities on received/posted receipts.
+  // DISPLAY ONLY: received qty = sum of GR item quantities on posted receipts.
   const receivedQtyByPO = useMemo(() => {
     const m = new Map<string, number>();
     for (const gr of grData?.data ?? []) {

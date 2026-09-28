@@ -22,6 +22,12 @@ const queryMock = vi.hoisted(() => vi.fn());
 const queryPaginatedMock = vi.hoisted(() => vi.fn());
 const superListActiveMock = vi.hoisted(() => vi.fn());
 
+// `../BaseService` imports `src/lib/firebase.ts`, which calls `initializeApp()` +
+// `initializeFirestore()` at IMPORT time. Stub it so loading the graph under test
+// cannot construct a live Firestore client.
+// See audit/static/firebase-reachability.mjs.
+vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
+
 vi.mock('firebase/firestore', () => ({
   where: vi.fn((field: string, op: string, value: unknown) => ({ field, op, value })),
   orderBy: vi.fn(() => ({})),

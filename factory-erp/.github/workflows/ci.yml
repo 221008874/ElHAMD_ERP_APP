@@ -25,9 +25,18 @@ jobs:
         run: node scripts/check-indexes.mjs
       - name: Read-budget guard (no unbounded read on a user-facing path)
         run: node scripts/check-read-budget.mjs
-      - name: Unit tests
-        run: npx vitest run
+      - name: Offline Firestore-I/O guard (static; no network)
+        run: npm run audit:offline
+      - name: Unit tests (Firestore-free project only)
+        # `vitest.config.ts` declares two projects. A bare `vitest run` selects
+        # BOTH, which includes the emulator-backed security rules, so
+        # `src/tests/firestore-io-gate.globalSetup.ts` refuses the session before
+        # any test file is collected. The Firestore-free project must be named.
+        run: npm run test:unit-only
       - name: Security rules on the Firestore emulator
-        run: npx firebase emulators:exec --project demo-factory-erp --only firestore "npx vitest run src/services/__tests__/SecurityRules.test.ts"
+        # This step genuinely performs Firestore I/O, so it must both select the
+        # `emulator` project explicitly and carry the gate's opt-in. The gate is a
+        # policy default, not a prohibition on the project that owns these tests.
+        run: npx firebase emulators:exec --project demo-factory-erp --only firestore "FACTORY_ERP_ALLOW_FIRESTORE_IO=1 npx vitest run --project emulator src/services/__tests__/SecurityRules.test.ts"
       - name: Build
         run: npm run build

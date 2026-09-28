@@ -22,6 +22,7 @@ const PATH_LABELS: Array<[string, string]> = [
   ['/inventory/lots', 'sidebar.lots'],
   ['/inventory/serial-numbers', 'sidebar.serialNumbers'],
   ['/inventory/warehouse-layout', 'sidebar.warehouseLayout'],
+  ['/inventory/stocktakes', 'sidebar.stocktakes'],
   ['/procurement', 'nav.procurement'],
   ['/procurement/dashboard', 'sidebar.procurementDashboard'],
   ['/procurement/requisitions', 'sidebar.requisitions'],

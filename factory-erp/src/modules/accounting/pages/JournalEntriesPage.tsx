@@ -212,14 +212,6 @@ export default function JournalEntriesPage() {
                           عكس
                         </button>
                       )}
-                      {entry.status === 'posted' && (
-                        <button
-                          onClick={(e) => { e.stopPropagation(); setReverseId(entry.id); }}
-                          className="inline-flex h-8 items-center justify-center rounded-md px-3 text-xs font-medium text-orange-600 hover:bg-orange-50"
-                        >
-                          إلغاء
-                        </button>
-                      )}
                     </div>
                   )}
                   {/* Source document link */}

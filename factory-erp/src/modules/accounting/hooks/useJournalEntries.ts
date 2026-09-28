@@ -15,10 +15,16 @@ export function useJournalEntries(params: {
       if (params.status === 'draft') {
         return journalService.getDraftEntries();
       }
-      return journalService.getPostedEntries({
-        cursor: params.cursor,
-        pageSize: params.pageSize,
-      });
+      if (params.status === 'posted') {
+        return journalService.getPostedEntries({
+          cursor: params.cursor,
+          pageSize: params.pageSize,
+        });
+      }
+      // `reversed` and the "all" filter (status undefined) both used to fall
+      // through to getPostedEntries, so reversed entries could never be seen and
+      // "all" silently meant "posted only". They now honour the requested status.
+      return journalService.getEntriesByStatus(params.status);
     },
     select: (data) => Array.isArray(data) ? data : data.data,
   });

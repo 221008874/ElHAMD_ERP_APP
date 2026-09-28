@@ -5,6 +5,7 @@ import type { PaginatedResult } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
 import type { Product } from '../types/firebase/products';
 import { BaseService } from './BaseService';
+import { ProductionService } from './ProductionService';
 import type { StockLevel } from '../types/firebase/stock_levels';
 import type { Bom } from '../types/firebase/boms';
 import type { SerialNumber } from '../types/firebase/serial_numbers';
@@ -156,8 +157,16 @@ export class ProductsService extends CodedMasterDataService<Product> {
     }
 
     const productionOrders = new BaseService<ProductionOrder>(COLLECTIONS.PRODUCTION_ORDERS);
+    // `ProductionService.OPEN_ORDER_STATUSES` is the canonical "every
+    // non-terminal production-order status" list. This guard used to spell out
+    // its own set and got it wrong twice: it listed 'in_progress', which is not a
+    // member of `OrderStatus` and is never written to `production_orders` (it
+    // belongs to `production_stages` / `maintenance_work_orders`), and it omitted
+    // the two statuses production actually writes while an order is in flight,
+    // 'processing' and 'partially_completed'. The result was a delete guard that
+    // silently never fired for in-flight production.
     const openProd = await productionOrders.query({
-      constraints: [where('status', 'in', ['pending', 'approved', 'in_progress'])],
+      constraints: [where('status', 'in', [...ProductionService.OPEN_ORDER_STATUSES])],
     });
     if (openProd.some((o) => o.productId === id)) {
       throw new Error(`لا يمكن حذف المنتج "${product.code} - ${product.name}" لأنه مرتبط بأوامر إنتاج مفتوحة`);

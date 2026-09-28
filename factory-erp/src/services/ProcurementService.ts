@@ -369,8 +369,20 @@ export class ProcurementService {
     });
 
     await notifyUsers({
-      userIds: req.requestedByUserId ? [req.requestedByUserId] : [],
-      permissions: [Permissions.PROCUREMENT_APPROVE],
+      // The requester is the sole intended audience (this is a notice that THEIR
+      // requisition was approved), so the `permissions` list that used to sit here
+      // was dead: the fanout contract is either/or
+      // (`docs/FIRESTORE-RULES.md:381`), so a non-empty `userIds` always wins and
+      // the permission audience was never enumerated. `rejectRequisition` below is
+      // the twin of this call and carries no `permissions` at all.
+      //
+      // `createdBy` is the documented fallback identity for requisitions written
+      // before `requestedByUserId` existed — the same rule `isOwnRequisition`
+      // uses. Without it, `userIds` was empty for those documents and (because the
+      // permission list was being dropped) the approver was notified about nothing.
+      userIds: [req.requestedByUserId ?? req.createdBy].filter(
+        (uid): uid is string => typeof uid === 'string' && uid.length > 0,
+      ),
       excludeUserIds: [authCtx.userId],
       title: 'تم اعتماد طلب شراء',
       message: `تم اعتماد طلب الشراء ${req.prNumber}.`,
@@ -2371,6 +2383,20 @@ export class ProcurementService {
     for (const line of rfq.lines) {
       if (!priceByProduct.has(line.productId)) {
         throw new Error(`Award blocked: winning quote is missing a price for ${line.productName ?? line.productId}`);
+      }
+      // `submitQuote` validates the price when the quote is submitted, but a quote
+      // is not only ever written that way: `firestore.rules` lets a
+      // `procurement:write` holder update a `sent` RFQ in place (the
+      // `prevStatus('sent') && newStatus('sent')` branch), and that branch
+      // validates only the status pair, not `quotes[].lines[].unitPrice`. So the
+      // positivity rule has to be re-asserted here, at the point the value is
+      // actually persisted. Same predicate and semantics as
+      // `SupplierPriceService.createPrice` - no new business rule.
+      const awarded = priceByProduct.get(line.productId);
+      if (!(awarded! > 0)) {
+        throw new Error(
+          `Award blocked: invalid price for ${line.productName ?? line.productId}: must be positive`,
+        );
       }
     }
 

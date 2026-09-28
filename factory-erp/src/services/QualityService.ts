@@ -843,12 +843,26 @@ export class QualityService {
   async getDashboardSummary(): Promise<QualityDashboardSummary> {
     const [openNcrs, openCapas, overdueCapas, scheduledThisWeek, pendingInspections, criticalNcrs] =
       await Promise.all([
-        this.ncrs.query({ constraints: [where('status', 'in', ['open', 'investigating', 'containment', 'corrective_action'])], limitCount: 100 }),
+        // `verified` counts as OPEN. A verified NCR means the corrective action is
+        // done but QA has not yet signed the goods off, and that is exactly the
+        // state in which the goods must stay blocked: `postGoodsReceipt` refuses
+        // to book a GR while `getOpenNcrsForGr` returns rows, and that guard
+        // treats `verified` as open. This KPI list was the only place that
+        // disagreed, so a `verified` NCR blocked posting while the dashboard
+        // reported 0 open. Mirrors `isOpenNcr` in modules/procurement/lib/dashboardAlerts.ts
+        // (which pins this rule in dashboardAlerts.test.ts) and
+        // `getOpenNcrsForGr` above.
+        this.ncrs.query({ constraints: [where('status', 'in', ['open', 'investigating', 'containment', 'corrective_action', 'verified'])], limitCount: 100 }),
+        // CAPA: whether `verifying` counts as open is a domain decision, so this
+        // list is left exactly as it was. See audit/ELHAMD-ERP-CURRENT-APP-STATUS.md.
         this.capas.query({ constraints: [where('status', 'in', ['open', 'investigating', 'action_planned', 'implementing'])], limitCount: 100 }),
         this.capas.query({ constraints: [where('status', 'in', ['open', 'investigating', 'action_planned', 'implementing']), where('targetDate', '<', Timestamp.now())], limitCount: 100 }),
         this.inspections.query({ constraints: [where('status', '==', 'scheduled')], limitCount: 100 }),
         this.inspections.query({ constraints: [where('status', '==', 'in_progress')], limitCount: 100 }),
-        this.ncrs.query({ constraints: [where('severity', '==', 'critical'), where('status', '!=', 'closed')], limitCount: 100 }),
+        // `!= 'closed'` also matches `cancelled`, so this counted cancelled NCRs
+        // as critical-open while the openNcrs query above did not. Pin it to the
+        // same explicit set.
+        this.ncrs.query({ constraints: [where('severity', '==', 'critical'), where('status', 'in', ['open', 'investigating', 'containment', 'corrective_action', 'verified'])], limitCount: 100 }),
       ]);
 
     // Compute first-pass yield from recent inspections

@@ -325,6 +325,16 @@ async function seedRoles() {
       'asset-inventory-role': assetInventoryRole,
       'asset-accountant-role': assetAccountantRole,
       'settings-reader-role': settingsReaderRole,
+      // Target roles referenced by the `users` documents created in the
+      // "User role escalation guards" block. A role assignment is only
+      // meaningful -- and only evaluable by the subset check in the `users`
+      // create rule -- when the target role document actually exists, so these
+      // are seeded here. 'manager-role' is deliberately a strict SUBSET of
+      // adminRole so the admin assignment is legitimately allowed; 'admin-role'
+      // exists so the hr (no roles:write) denial is decided by the
+      // roles:write gate rather than by a missing document.
+      'manager-role': { name: 'Manager', permissions: ['products:read', 'inventory:read'], isSystem: false },
+      'admin-role-target': { name: 'Admin Target', permissions: ['users:read'], isSystem: false },
     };
     for (const [roleId, data] of Object.entries(roles)) {
       await setDoc(doc(seedDb, 'roles', roleId), data);
@@ -386,10 +396,12 @@ afterAll(async () => {
 
   beforeAll(async () => {
     await seedRoles();
-    await setDoc(
-      doc(testEnv.authenticatedContext('admin', { roleId: 'admin-role' }).firestore(), 'roles', 'empty-role'),
-      { name: 'Empty', permissions: [], isSystem: false },
-    );
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(
+        doc(ctx.firestore(), 'roles', 'empty-role'),
+        { name: 'Empty', permissions: [], isSystem: false },
+      );
+    });
   });
 
   it('should deny read on protected collections', async () => {
@@ -463,9 +475,30 @@ afterAll(async () => {
   });
 
   it('should read and create stock movements (append-only)', async () => {
-    await assertSucceeds(setDoc(doc(db(), 'stock_movements', 'sm-1'), { productId: 'p1', warehouseId: 'wh-1', quantity: 5, movementType: 'in' }));
+    // SA-01: stock_movements create is no longer a bare `hasPerm('inventory:write')`.
+    // The fixture below now matches what InventoryService.createMovement() actually
+    // persists (validateMovementData + ctx.set stamping). The previous minimal
+    // fixture - no referenceType/referenceId and no createdAt/updatedAt/createdBy -
+    // was not a document the application can produce, and accepting it was the gap.
+    const movement = {
+      productId: 'p1', warehouseId: 'wh-1', quantity: 5, movementType: 'in',
+      referenceType: 'manual', referenceId: 'ref-1', notes: '',
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(), createdBy: 'admin-user',
+    };
+    await assertSucceeds(setDoc(doc(db(), 'stock_movements', 'sm-1'), movement));
     await assertFails(updateDoc(doc(db(), 'stock_movements', 'sm-1'), { quantity: 10 }));
     await assertFails(deleteDoc(doc(db(), 'stock_movements', 'sm-1')));
+
+    // A movement that omits the now-required fields, or carries a bogus
+    // movementType / zero quantity / impersonated createdBy, must be refused.
+    await assertFails(setDoc(doc(db(), 'stock_movements', 'sm-min'),
+      { productId: 'p1', warehouseId: 'wh-1', quantity: 5, movementType: 'in' }));
+    await assertFails(setDoc(doc(db(), 'stock_movements', 'sm-type'),
+      { ...movement, movementType: 'teleport' }));
+    await assertFails(setDoc(doc(db(), 'stock_movements', 'sm-zero'),
+      { ...movement, quantity: 0 }));
+    await assertFails(setDoc(doc(db(), 'stock_movements', 'sm-forge'),
+      { ...movement, createdBy: 'someone-else' }));
   });
 
   it('should read and write stock transfers', async () => {
@@ -1345,11 +1378,16 @@ maybeDescribe('Quality collection rules', () => {
   });
 
   it('should read and create stock movements', async () => {
-    await assertSucceeds(setDoc(doc(db(), 'stock_movements', 'sm-clerk'), { productId: 'p1', warehouseId: 'wh-1', quantity: 10, movementType: 'in' }));
+    // SA-01: the movement contract now mirrors InventoryService.createMovement().
+    await assertSucceeds(setDoc(doc(db(), 'stock_movements', 'sm-clerk'), {
+      productId: 'p1', warehouseId: 'wh-1', quantity: 10, movementType: 'in',
+      referenceType: 'manual', referenceId: 'ref-1', notes: '',
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(), createdBy: 'clerk-user',
+    }));
   });
 
   it('should read and create stock transfers', async () => {
-    await assertSucceeds(setDoc(doc(db(), 'stock_transfers', 'st-clerk'), { status: 'draft', createdBy: 'user-2' }));
+    await assertSucceeds(setDoc(doc(db(), 'stock_transfers', 'st-clerk'), { status: 'draft', createdBy: 'clerk-user' }));
   });
 
   it('should deny write to procurement docs', async () => {
@@ -2138,17 +2176,19 @@ function userCreateData(docId: string, data: Record<string, unknown>, actor = 'a
   beforeAll(async () => {
     await seedRoles();
     // role with users:write but NOT roles:write (cannot assign any role)
-    await setDoc(doc(adminDb(), 'roles', 'hr-role'), {
-      name: 'HR',
-      permissions: ['users:read', 'users:write', 'users:delete'],
-      isSystem: false,
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'roles', 'hr-role'), {
+        name: 'HR',
+        permissions: ['users:read', 'users:write', 'users:delete'],
+        isSystem: false,
+      });
     });
   });
 
   it('should allow admin to create a user with a normal role', async () => {
     await assertSucceeds(setDoc(
       doc(adminDb(), 'users', 'u-normal'),
-      userCreateData('u-normal', { email: 'u@x.com', displayName: 'U', roleId: 'manager', firebaseUid: 'u-normal', isActive: true }),
+      userCreateData('u-normal', { email: 'u@x.com', displayName: 'U', roleId: 'manager-role', firebaseUid: 'u-normal', isActive: true }),
     ));
   });
 
@@ -2164,7 +2204,7 @@ function userCreateData(docId: string, data: Record<string, unknown>, actor = 'a
     const hrDb = hrCtx.firestore();
     await assertFails(setDoc(
       doc(hrDb, 'users', 'u-admin'),
-      userCreateData('u-admin', { email: 'a@x.com', displayName: 'A', roleId: 'admin', firebaseUid: 'u-admin', isActive: true }),
+      userCreateData('u-admin', { email: 'a@x.com', displayName: 'A', roleId: 'admin-role-target', firebaseUid: 'u-admin', isActive: true }),
     ));
   });
 
@@ -2173,7 +2213,7 @@ function userCreateData(docId: string, data: Record<string, unknown>, actor = 'a
     const hrDb = hrCtx.firestore();
     await assertFails(setDoc(
       doc(hrDb, 'users', 'u-clerk'),
-      userCreateData('u-clerk', { email: 'c@x.com', displayName: 'C', roleId: 'manager', firebaseUid: 'u-clerk', isActive: true }),
+      userCreateData('u-clerk', { email: 'c@x.com', displayName: 'C', roleId: 'manager-role', firebaseUid: 'u-clerk', isActive: true }),
     ));
   });
 
@@ -2274,15 +2314,19 @@ function userCreateData(docId: string, data: Record<string, unknown>, actor = 'a
 
   beforeAll(async () => {
     await seedRoles();
-    await setDoc(doc(adminDb(), 'roles', 'hr-role'), {
-      name: 'HR',
-      permissions: ['users:read', 'users:write', 'users:delete'],
-      isSystem: false,
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'roles', 'hr-role'), {
+        name: 'HR',
+        permissions: ['users:read', 'users:write', 'users:delete'],
+        isSystem: false,
+      });
     });
-    await setDoc(doc(adminDb(), 'roles', 'custom-role'), {
-      name: 'Custom',
-      permissions: ['products:read'],
-      isSystem: false,
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'roles', 'custom-role'), {
+        name: 'Custom',
+        permissions: ['products:read'],
+        isSystem: false,
+      });
     });
   });
 
@@ -3960,7 +4004,15 @@ async function seedStage(id: string, data: Record<string, unknown>) {
   describe('document number counters', () => {
     it('denies reading a counter to a user with no document-producing capability', async () => {
       const noCounterRole = { name: 'No Counter', permissions: ['products:read'], isSystem: true };
-      await setDoc(doc(adminDb(), 'roles', 'no-counter-role'), noCounterRole);
+      // Seed the fixture role with rules disabled. After SA-02, `roles` create is
+      // constrained to a subset of the caller's own permissions, so a client-side
+      // fixture write is no longer a reliable way to plant a role - it depends on
+      // which permissions the acting role happens to hold. This mirrors how
+      // seedRoles() already plants roles, and keeps the test asserting the
+      // READ boundary (which is what it is for) rather than role creation.
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), 'roles', 'no-counter-role'), noCounterRole);
+      });
       await testEnv.withSecurityRulesDisabled(async (ctx) => {
         await setDoc(doc(ctx.firestore(), 'document_counters', 'PR'), { value: 7, updatedAt: new Date() });
       });
@@ -3970,6 +4022,17 @@ async function seedStage(id: string, data: Record<string, unknown>) {
     });
 
     it('allows a document-producing capability to read and advance a counter', async () => {
+      // Self-seed the counter. This test previously relied on the SIBLING test above
+      // having already written document_counters/PR = 7, so its result depended on
+      // test execution order and on how many writes earlier tests in this file
+      // happened to be allowed to make. The behaviour under test is the counter
+      // RULE (read allowed for a document-producing capability, +1 only), not the
+      // particular seed value, so seeding it here makes the test order-independent
+      // without weakening any assertion.
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), 'document_counters', 'PR'), { value: 7, updatedAt: new Date() });
+      });
+
       const snap = await getDoc(doc(clerkDb(), 'document_counters', 'PR'));
       expect(snap.data()?.value).toBe(7);
       await assertSucceeds(updateDoc(doc(clerkDb(), 'document_counters', 'PR'), { value: 8, updatedAt: serverTimestamp() }));
@@ -3982,16 +4045,18 @@ async function seedStage(id: string, data: Record<string, unknown>) {
     const legacyDb = () => testEnv.authenticatedContext('boundary-legacy-role', { roleId: 'legacy-flag-role' }).firestore();
 
     beforeAll(async () => {
-      await setDoc(doc(adminDb(), 'roles', 'deactivated-role'), {
-        name: 'Deactivated',
-        permissions: ['products:read', 'products:write', 'inventory:read', 'inventory:write', 'documents:read', 'documents:write', 'sales:write'],
-        isSystem: true,
-        isActive: false,
-      });
-      await setDoc(doc(adminDb(), 'roles', 'legacy-flag-role'), {
-        name: 'Legacy Without Flag',
-        permissions: ['products:read', 'products:write', 'inventory:read', 'inventory:write', 'documents:read', 'documents:write', 'sales:write'],
-        isSystem: true,
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), 'roles', 'deactivated-role'), {
+          name: 'Deactivated',
+          permissions: ['products:read', 'products:write', 'inventory:read', 'inventory:write', 'documents:read', 'documents:write', 'sales:write'],
+          isSystem: true,
+          isActive: false,
+        });
+        await setDoc(doc(ctx.firestore(), 'roles', 'legacy-flag-role'), {
+          name: 'Legacy Without Flag',
+          permissions: ['products:read', 'products:write', 'inventory:read', 'inventory:write', 'documents:read', 'documents:write', 'sales:write'],
+          isSystem: true,
+        });
       });
       await testEnv.withSecurityRulesDisabled(async (ctx) => {
         await setDoc(doc(ctx.firestore(), 'products', 'deactivated-prod'), { name: 'Widget' });

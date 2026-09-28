@@ -966,14 +966,34 @@ async completeProduction(
     // Fan out: production completion moves stock into the finished-goods
     // warehouse — inventory keepers track the receipt, the creator tracks progress.
     // (isFinal recomputed from the pre-transaction read: notification only.)
+    //
+    // TWO audiences, so TWO calls. The fanout contract is explicitly either/or
+    // (`docs/FIRESTORE-RULES.md:381`: "explicit `userIds` win when non-empty;
+    // otherwise every usable role granting any of the requested permissions"), and
+    // that is test-locked in apiNotificationsFanout.test.ts. Passing both in one
+    // request therefore delivered the notification to the creator ONLY and
+    // silently dropped the permission audience — inventory keepers were never told.
     const isFinalCompletion = priorProduced + producedQuantity - (order.quantity ?? 0) >= -1e-9;
+    const completionTitle = isFinalCompletion ? 'اكتمل أمر إنتاج' : 'إتمام جزئي لأمر إنتاج';
+    const completionMessage = isFinalCompletion
+      ? `اكتمل أمر الإنتاج ${order.orderNumber} بكمية ${producedQuantity} وتمت إضافتها للمخزون.`
+      : `تم إنجاز ${producedQuantity} من أمر الإنتاج ${order.orderNumber}.`;
+
+    // Audience 1: the creator, explicitly.
+    if (order.createdBy) {
+      await notifyUsers({
+        userIds: [order.createdBy],
+        title: completionTitle,
+        message: completionMessage,
+        type: 'info',
+        link: '/production/orders',
+      });
+    }
+    // Audience 2: inventory keepers, by capability.
     await notifyUsers({
       permissions: [Permissions.INVENTORY_WRITE],
-      userIds: order.createdBy ? [order.createdBy] : [],
-      title: isFinalCompletion ? 'اكتمل أمر إنتاج' : 'إتمام جزئي لأمر إنتاج',
-      message: isFinalCompletion
-        ? `اكتمل أمر الإنتاج ${order.orderNumber} بكمية ${producedQuantity} وتمت إضافتها للمخزون.`
-        : `تم إنجاز ${producedQuantity} من أمر الإنتاج ${order.orderNumber}.`,
+      title: completionTitle,
+      message: completionMessage,
       type: 'info',
       link: '/production/orders',
     });

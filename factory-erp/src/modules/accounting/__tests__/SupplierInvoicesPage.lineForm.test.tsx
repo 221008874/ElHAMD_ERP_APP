@@ -57,8 +57,10 @@ const mutation = (fn?: unknown) => ({
   error: null,
 });
 
+const invoiceRows = vi.hoisted(() => ({ data: [] as Array<Record<string, unknown>> }));
+
 vi.mock('../hooks/useInvoices', () => ({
-  useInvoices: () => ({ data: { data: [], hasMore: false, nextCursor: null }, isLoading: false, refetch: vi.fn() }),
+  useInvoices: () => ({ data: { data: invoiceRows.data, hasMore: false, nextCursor: null }, isLoading: false, refetch: vi.fn() }),
   useCreateInvoice: () => mutation(createMutate),
   useMatchInvoice: () => mutation(),
   usePostInvoice: () => mutation(),
@@ -223,7 +225,69 @@ describe('SupplierInvoicesPage validation feedback', () => {
     });
 
     expect(createMutate).toHaveBeenCalledTimes(1);
-    const payload = createMutate.mock.calls[0]?.[0] as { data: { lines: Array<{ unit: string }> } };
+    const payload = createMutate.mock.calls[0]?.[0] as {
+      data: { lines: Array<{ unit: string; quantity: number; unitPrice: number; totalPrice: number; taxAmount?: number }> };
+    };
     expect(payload.data.lines[0]?.unit).toBe('قطعة');
+  });
+
+  test('sends a NET line total so the service does not count the tax twice', async () => {
+    // `SupplierInvoiceLine.totalPrice` is documented as "Line total (qty × unitPrice)"
+    // and `InvoiceService` computes `subtotal = Σ totalPrice` then
+    // `total = subtotal + taxTotal`, while `AccountingEventHandler` debits inventory
+    // by `totalPrice` and VAT-input by `taxTotal`. The page used to fold the tax
+    // INTO `totalPrice`, so every tax-bearing supplier invoice carried the VAT
+    // twice: inventory and AP overstated while the entry still balanced, so
+    // nothing errored. The intended contract is pinned by VatPosting.test.ts
+    // (totalPrice 1000 + taxAmount 150 -> Dr Inventory 1000, Dr VAT 150, Cr AP 1150).
+    //
+    // Driven through the EDIT path, which is the only one that populates a
+    // non-zero `taxAmount` (the line form's own tax input writes `taxRate`, which
+    // no calculation reads). A create-from-blank fixture cannot detect the bug,
+    // because `taxAmount` is 0 there and `+ (l.taxAmount ?? 0)` is a no-op.
+    invoiceRows.data = [
+      {
+        id: 'inv-vat', invoiceNumber: 'SI-VAT-1', supplierInvoiceNumber: 'SI-VAT-1',
+        supplierId: 's1', supplierName: 'مورد الاختبار',
+        status: 'draft', invoiceDate: '2026-06-15', dueDate: '2026-07-15', currency: 'SAR',
+        // `openEdit` copies these straight onto the form; the schema requires
+        // `goodsReceiptIds` to be an array, and an undefined value fails the
+        // whole parse before the save handler ever runs.
+        goodsReceiptIds: [], purchaseOrderId: '', paymentTerms: '', costCenterId: 'cc-1',
+        subtotal: 1000, taxTotal: 150, total: 1150, discountAmount: 0,
+        paidAmount: 0, balance: 1150, createdAt: new Date('2026-06-15'), updatedAt: new Date('2026-06-15'),
+        lines: [
+          {
+            id: 'l1', productId: 'p1', productCode: 'PC-1', productName: 'ورق فولاذي',
+            quantity: 10, unit: 'pcs', unitPrice: 100, taxRate: 15, taxAmount: 150,
+          },
+        ],
+      },
+    ];
+    renderPage();
+
+    const editBtn = await screen.findByRole('button', { name: /تعديل|تعديل الفاتورة/ });
+    await act(async () => {
+      fireEvent.click(editBtn);
+    });
+    const dialog = await screen.findByRole('dialog');
+
+    const save = within(dialog).getByRole('button', { name: 'حفظ' });
+    await act(async () => {
+      fireEvent.click(save);
+    });
+
+    expect(createMutate).toHaveBeenCalledTimes(1);
+    const payload = createMutate.mock.calls[0]?.[0] as {
+      data: { lines: Array<{ quantity: number; unitPrice: number; totalPrice: number; taxAmount?: number }> };
+    };
+    const line = payload.data.lines[0]!;
+    expect(line.quantity).toBe(10);
+    expect(line.unitPrice).toBe(100);
+    expect(line.taxAmount).toBe(150);
+    // NET: 10 × 100. `InvoiceService` adds the 150 of taxTotal on top to reach 1150.
+    // The bug produced 1150 here, which would have made the service's total 1300.
+    expect(line.totalPrice).toBe(1000);
+    expect(line.totalPrice).toBe(line.quantity * line.unitPrice);
   });
 });

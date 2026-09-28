@@ -44,6 +44,15 @@ function refFor(name: string, id: string) {
   };
 }
 
+/**
+ * Provision the active `users` document that api/_lib/auth.ts now requires for
+ * every authenticated caller. Seeded per test so it cannot leak into other
+ * tests' permission-targeted recipient sets.
+ */
+function seedCaller(uid: string, roleId: string): void {
+  writeDoc('users', uid, { firebaseUid: uid, roleId, isActive: true, deletedAt: null });
+}
+
 function collectionFor(name: string) {
   return {
     doc: (id?: string) => refFor(name, id ?? `${name}-auto-${store.nextId++}`),
@@ -261,6 +270,14 @@ beforeEach(() => {
     isActive: true,
     deletedAt: null,
   });
+
+  // NOTE: api/_lib/auth.ts now refuses an inactive / deleted / unprovisioned
+  // account before any capability check runs, so a caller identity needs a
+  // `users` document or the expected 403 would surface as a 401 instead. Those
+  // documents are seeded inside the individual tests that need them (see
+  // `seedCaller` below) rather than here, because seeding them globally would
+  // add extra permission-targeted recipients and change the delivery counts
+  // the fanout tests assert.
 
   adminAuthState.verifyIdToken.mockResolvedValue({ uid: 'uid-actor', roleId: 'admin' });
 });
@@ -484,6 +501,7 @@ describe('POST /api/notifications/fanout', () => {
   });
 
   it('refuses a caller whose role has no fanout capability', async () => {
+    seedCaller('uid-viewer', 'viewer');
     adminAuthState.verifyIdToken.mockResolvedValue({ uid: 'uid-viewer', roleId: 'viewer' });
 
     const captured = await invoke(validBody);
@@ -498,6 +516,7 @@ describe('POST /api/notifications/fanout', () => {
   });
 
   it('refuses a caller with no role at all', async () => {
+    seedCaller('uid-orphan', 'orphan');
     adminAuthState.verifyIdToken.mockResolvedValue({ uid: 'uid-orphan', roleId: undefined });
 
     expect((await invoke(validBody)).status).toBe(403);
@@ -506,6 +525,7 @@ describe('POST /api/notifications/fanout', () => {
 
   it('refuses a deactivated caller role', async () => {
     writeDoc('roles', 'gone', { id: 'gone', permissions: ['sales:write'], isActive: false });
+    seedCaller('uid-gone', 'gone');
     adminAuthState.verifyIdToken.mockResolvedValue({ uid: 'uid-gone', roleId: 'gone' });
 
     expect((await invoke(validBody)).status).toBe(403);
@@ -543,6 +563,7 @@ describe('POST /api/notifications/fanout', () => {
   });
 
   it('lets the owner bypass the capability check', async () => {
+    seedCaller('uid-owner', 'owner');
     adminAuthState.verifyIdToken.mockResolvedValue({ uid: 'uid-owner', roleId: 'owner' });
 
     const captured = await invoke(validBody);

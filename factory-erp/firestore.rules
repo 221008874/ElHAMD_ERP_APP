@@ -59,10 +59,6 @@ service cloud.firestore {
       return isAuth() && request.auth.uid == resource.data[userIdField];
     }
 
-    function isOwnerRequest(userIdField) {
-      return isAuth() && request.auth.uid == request.resource.data[userIdField];
-    }
-
     function isSelf() {
       return isAuth() && request.auth.uid == resource.data.firebaseUid;
     }
@@ -300,9 +296,13 @@ service cloud.firestore {
         && (!data.keys().hasAny(['updatedBy']) || data.updatedBy == request.auth.uid);
     }
 
-    function validInventoryUpdateMetadata() {
+    // Body takes the already-computed affected-key set so a caller that has
+    // already paid for `diff()` does not pay for it twice. On the
+    // sales-reservation path `request.resource.data.diff(resource.data)
+    // .affectedKeys()` was being evaluated three times for a single write, which
+    // is what pushed the commit over Firestore's 1000-expression budget.
+    function validInventoryUpdateMetadataWith(affected) {
       let data = request.resource.data;
-      let affected = data.diff(resource.data).affectedKeys();
       return (!data.keys().hasAny(['createdAt']) || (
           data.createdAt is timestamp
           && resource.data.keys().hasAny(['createdAt'])
@@ -315,6 +315,12 @@ service cloud.firestore {
         ))
         && (!affected.hasAny(['updatedAt']) || data.updatedAt == request.time)
         && (!affected.hasAny(['updatedBy']) || data.updatedBy == request.auth.uid);
+    }
+
+    function validInventoryUpdateMetadata() {
+      return validInventoryUpdateMetadataWith(
+        request.resource.data.diff(resource.data).affectedKeys()
+      );
     }
 
     function validNonnegativeNumber(data, field) {
@@ -497,13 +503,18 @@ service cloud.firestore {
       ]);
     }
 
+    // The immutability check that used to sit here was DEAD: none of
+    // ['productId','warehouseId','createdAt','createdBy','deletedAt'] appears in
+    // the hasOnly([...]) allow-list below, so once hasOnly passes the
+    // immutableFields() check can never fail. Removing it drops one full
+    // diff() evaluation from every stock-level write and changes no outcome.
     function validStockReservationUpdate() {
       let data = request.resource.data;
-      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+      let affected = data.diff(resource.data).affectedKeys();
+      return affected.hasOnly([
           'reservedQuantity', 'availableQuantity', 'updatedAt', 'updatedBy'
         ])
-        && validInventoryUpdateMetadata()
-        && immutableFields(['productId', 'warehouseId', 'createdAt', 'createdBy', 'deletedAt'])
+        && validInventoryUpdateMetadataWith(affected)
         && validStockBalanceInvariant(data);
     }
 
@@ -514,7 +525,6 @@ service cloud.firestore {
           'stockLevelId', 'originalQuantity', 'reservedQuantity', 'consumedQuantity',
           'releasedQuantity', 'status'
         ])
-        && data.id == reservationId
         && isNonEmptyString(data.salesOrderId)
         && isNonEmptyString(data.salesOrderNumber)
         && isNonEmptyString(data.productId)
@@ -545,6 +555,35 @@ service cloud.firestore {
         'lastDeliveryId', 'releaseReason', 'releasedAt', 'consumedAt',
         'updatedAt', 'updatedBy'
       ]);
+    }
+
+    // SA-01: stock_movements create was a bare `hasPerm('inventory:write')` with
+    // no validation, and `allow update: if false` below means a forged movement
+    // can never be corrected through the client. This mirrors, rule-side, the
+    // validation the service already performs in
+    // InventoryTransactionService.validateMovementData() (a270-289) plus the
+    // domain-owned restriction in InventoryService.createMovement() (a297-299):
+    // a movement the service refuses to create manually is refused here too.
+    // `notes` is written as `data.notes ?? ''` so it is always a string.
+    // `id` is NOT required: createMovement writes docData without it and only
+    // adds it to the returned object.
+    function validStockMovementSchema() {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'productId', 'warehouseId', 'movementType', 'quantity',
+          'referenceType', 'referenceId'
+        ])
+        && isNonEmptyString(data.productId)
+        && isNonEmptyString(data.warehouseId)
+        && data.movementType in ['in', 'out', 'adjustment', 'transfer_in', 'transfer_out']
+        && data.quantity is number
+        && data.quantity != 0
+        && isNonEmptyString(data.referenceType)
+        && isNonEmptyString(data.referenceId)
+        && validOptionalString(data, 'notes')
+        && validNonnegativeNumber(data, 'oldQuantity')
+        && validNonnegativeNumber(data, 'newQuantity')
+        && validInventoryCreateMetadata();
     }
 
     function validStockLotSchema() {
@@ -914,7 +953,20 @@ service cloud.firestore {
       // documents with `get()`, which is not subject to these rules.
       allow read: if hasPerm('roles:read') || (isAuth() && roleDocId == roleId());
       // users cannot modify their own role document (prevents self-escalation)
-      allow create: if hasPerm('roles:write');
+      // SA-02: a bare `hasPerm('roles:write')` let any holder of roles:write mint a
+      // role carrying permissions they do not themselves hold (users:delete,
+      // roles:write, ...), own the system through that role, then assign it.
+      // Constrain the grant to a subset of what the caller already holds, mirroring
+      // the assignment chain used for `users` at L985-999. `owner` is never mintable
+      // and is exempt from the subset test so the bootstrap super-user path is
+      // preserved. Roles are additionally authored server-side by
+      // evaluateRoleAssignment() in api/_lib/roles.ts via the Admin SDK, which
+      // bypasses these rules; this closes the client path only.
+      allow create: if hasPerm('roles:write')
+        && request.resource.data.roleId != 'owner'
+        && request.resource.data.permissions is list
+        && (roleId() == 'owner'
+          || request.resource.data.permissions.hasOnly(rolePermissions()));
       // isSystem is immutable: it marks the bootstrap roles, so flipping it
       // would let a caller promote a role they are allowed to edit.
       allow update: if hasPerm('roles:write') && roleId() != roleDocId && immutableFields(['isSystem']);
@@ -948,14 +1000,41 @@ service cloud.firestore {
       // Role assignment is privilege-based, not name-based: minting ANY role
       // requires roles:write, and firebaseUid must equal the document id so a
       // users:write client cannot author a document that makes it "self" of a
-      // victim's uid. Mirrors api/lib/roles.ts.
+      // victim's uid. Mirrors api/_lib/roles.ts.
+      //
+      // In addition the assignment is a SUBSET rule: every permission the target
+      // role grants must already be granted to the caller. Without this a
+      // delegated role manager (users:write + roles:write) could create a role
+      // carrying users:delete / roles:write, assign it, and own the system.
+      // 'owner' is never assignable, and self-assignment is owner-only.
+      //
+      // The subset chain is written INLINE at rule level on purpose. The rules
+      // language raises an "evaluation error" (fail-closed deny) instead of
+      // returning false when an absent key is dereferenced, and that
+      // short-circuiting is only reliable for operands written directly in the
+      // rule expression -- not inside a helper function's return value, and not
+      // inside a parenthesised sub-group. Verified against the emulator in
+      // audit/a80-nullsafe-probe, audit/a81-ternary-probe and
+      // audit/a82-rulevel-probe. Consequence: if the target role document does
+      // not exist, this chain raises an evaluation error and the write is
+      // denied -- fail-closed, which is the correct outcome. The authoritative
+      // gate is evaluateRoleAssignment() in api/_lib/roles.ts, because role
+      // changes go through the Admin SDK (/api/users/*) and bypass rules.
       allow create: if hasPerm('users:write')
         && hasPerm('roles:write')
         && request.resource.data.roleId != 'owner'
         && request.resource.data.firebaseUid == userId
         && validCreateMetadata()
         && validUserSchema()
-        && validUserFieldWhitelist();
+        && validUserFieldWhitelist()
+        && (roleId() == 'owner' || (
+          userId != request.auth.uid
+          && rolePermissions().hasAny(['roles:write'])
+          && exists(/databases/$(database)/documents/roles/$(request.resource.data.roleId))
+          && get(/databases/$(database)/documents/roles/$(request.resource.data.roleId)).data.keys().hasAny(['permissions'])
+          && get(/databases/$(database)/documents/roles/$(request.resource.data.roleId)).data.permissions is list
+          && get(/databases/$(database)/documents/roles/$(request.resource.data.roleId)).data.permissions.hasOnly(rolePermissions())
+        ));
       allow update: if
         (hasPerm('users:write') &&
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['roleId', 'firebaseUid'])
@@ -1032,12 +1111,16 @@ service cloud.firestore {
       allow create: if hasPerm('inventory:write')
         && validInventoryCreateMetadata()
         && validStockLevelSchema();
+      // validStockLevelUpdateFields() already restricts the change set to a
+      // hasOnly([...]) allow-list that contains none of
+      // ['productId','warehouseId','createdAt','createdBy','deletedAt'], so the
+      // immutableFields() call that used to follow it was dead code costing a
+      // full diff() evaluation per write. Removed; no outcome changes.
       allow update: if (
         hasPerm('inventory:write')
         && validInventoryUpdateMetadata()
         && validStockLevelUpdateFields()
         && validStockLevelSchema()
-        && immutableFields(['productId', 'warehouseId', 'createdAt', 'createdBy', 'deletedAt'])
       ) || validStockReservationUpdate() && hasAnyPerm(['sales:write', 'sales:approve']);
       allow delete: if false;
     }
@@ -1046,7 +1129,8 @@ service cloud.firestore {
       allow read: if hasAnyPerm(['sales:read', 'inventory:read']);
       allow create: if hasAnyPerm(['sales:write', 'sales:approve', 'inventory:write'])
         && validInventoryCreateMetadata()
-        && validInventoryReservationSchema();
+        && validInventoryReservationSchema()
+        && request.resource.data.id == reservationId;
       allow update: if hasAnyPerm(['sales:write', 'inventory:write'])
         && validInventoryUpdateMetadata()
         && validInventoryReservationUpdateFields()
@@ -1054,7 +1138,8 @@ service cloud.firestore {
         && immutableFields([
           'id', 'salesOrderId', 'salesOrderNumber', 'productId', 'warehouseId',
           'stockLevelId', 'originalQuantity', 'createdAt', 'createdBy', 'deletedAt'
-        ]);
+        ])
+        && request.resource.data.id == reservationId;
       allow delete: if false;
     }
 
@@ -1150,7 +1235,7 @@ service cloud.firestore {
 
     match /stock_movements/{movementId} {
       allow read: if hasPerm('inventory:read');
-      allow create: if hasPerm('inventory:write');
+      allow create: if hasPerm('inventory:write') && validStockMovementSchema();
       allow update: if false;
       allow delete: if false;
     }

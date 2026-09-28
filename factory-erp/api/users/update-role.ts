@@ -51,7 +51,13 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  const roleCheck = await evaluateRoleAssignment(body.roleId, auth);
+  // `body.uid` is the EXISTING user being re-roled, so it must be passed as the
+  // self-assignment target. Without it `evaluateRoleAssignment` could not compare
+  // the target against `auth.uid` and its self-assignment guard was unreachable on
+  // the only path where a target user exists - which is precisely the case the
+  // guard's own comment says it closes. (`api/users/create.ts` is correctly
+  // argument-less: it creates a new user, so there is no existing target.)
+  const roleCheck = await evaluateRoleAssignment(body.roleId, auth, body.uid);
   if (!roleCheck.ok) {
     respond(res, roleCheck.status!, { error: roleCheck.error! });
     return;

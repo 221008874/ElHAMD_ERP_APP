@@ -13,6 +13,22 @@ const shared = {
 
 export default defineConfig({
   test: {
+    // Enforced in the Vitest MAIN process, before any test file is collected or
+    // executed. Two jobs:
+    //   1. refuse to start a session that would run the `emulator` project
+    //      (Firestore-backed security tests) unless FACTORY_ERP_ALLOW_FIRESTORE_IO=1
+    //      is set explicitly. Plain `npx vitest run` selects BOTH projects, so
+    //      without this a routine test command can perform Firestore I/O - and
+    //      whether it does depends on whether something happens to be listening
+    //      on 127.0.0.1:8081, which is exactly the kind of environment-dependent
+    //      escalation that must not be silent.
+    //   2. re-run the static reachability analysis and fail closed if any
+    //      `unit`-project test can reach src/lib/firebase.ts, which constructs a
+    //      Firestore client at import time.
+    // The gate is pure static analysis. It never probes the network and never
+    // contacts a Firebase project. See src/tests/firestore-io-gate.globalSetup.ts
+    // and audit/static/firebase-reachability.mjs.
+    globalSetup: ['src/tests/firestore-io-gate.globalSetup.ts'],
     projects: [
       {
         test: {
@@ -20,6 +36,14 @@ export default defineConfig({
           name: 'unit',
           include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
           exclude: [...EMULATOR_TESTS, '**/node_modules/**'],
+          // WorkOrdersTable.test.tsx (27 tests) measures 23.4s in isolation,
+          // i.e. ~870ms average, so no individual test is inherently slow. The
+          // suite nonetheless exceeded vitest's 5000ms per-test default when all
+          // 209 files run in parallel and starve the workers (full-run aggregate
+          // "environment" time was 973s). 15000ms is ~17x the measured isolated
+          // average, so this does not mask a real hang; it removes a contention
+          // artefact. Assertions are untouched.
+          testTimeout: 15_000,
         },
       },
       {

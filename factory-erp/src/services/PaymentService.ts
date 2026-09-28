@@ -16,7 +16,6 @@ import type {
   PaymentUpdate,
   PaymentStatus,
   PaymentListParams,
-  PaymentRun,
 } from '../types/firebase/payments';
 import type { SupplierInvoiceStatus } from '../types/firebase/supplier_invoices';
 import type { CustomerInvoiceStatus } from '../types/firebase/customer_invoices';
@@ -122,8 +121,9 @@ export class PaymentService extends BaseEntityService<Payment> {
             return {
               ...alloc,
               invoiceNumber: inv.invoiceNumber as string,
-              supplierId: (inv.supplierId ?? inv.customerId) as string,
-              supplierName: (inv.supplierName ?? inv.customerName) as string,
+              // See the note in the non-transactional path above: these two keys
+              // are not part of `PaymentAllocation`, have no reader, and put the
+              // customer's name under a supplier-named key for receivables.
               invoiceCurrency: inv.currency as string,
             };
           })
@@ -230,12 +230,17 @@ export class PaymentService extends BaseEntityService<Payment> {
           return {
             ...alloc,
             invoiceNumber: inv.invoiceNumber as string,
-            supplierId: (inv.supplierId ?? inv.customerId) as string,
-            supplierName: (inv.supplierName ?? inv.customerName) as string,
+            // `supplierId`/`supplierName` used to be derived here and are NOT
+            // part of `PaymentAllocation`, and nothing in the app ever read them.
+            // For a `receivable` payment they also stored the CUSTOMER's id and
+            // name under supplier-named keys, which is actively misleading data
+            // on an accounting document. The counterparty identity the app does
+            // use is `counterpartyId`/`counterpartyName`, supplied by the form.
             invoiceCurrency: inv.currency as string,
           };
         })
       );
+
       const totalAlloc = enrichedAllocations.reduce((s, a) => s + a.amountAllocated, 0);
       payload.allocations = enrichedAllocations;
       payload.totalAllocated = totalAlloc;
@@ -273,7 +278,17 @@ export class PaymentService extends BaseEntityService<Payment> {
       throw new Error('Cash or Bank account must be configured');
     }
 
-    const paymentAccountId = payment.method === 'cash' ? cashAccountId : bankAccountId;
+    // `PaymentCreate.accountId` ("Bank/Cash account used") is REQUIRED, is chosen
+    // by the operator on the payment form, is persisted on the document together
+    // with its code and name, and is validated by the pre-submit posting gate -
+    // but this method used to resolve the cash/bank leg from Accounting Settings
+    // instead. The journal entry therefore credited a different account than the
+    // one the payment record claims, and the two disagreed on the ledger. Honour
+    // the document's account; fall back to the settings default only for a
+    // payment that somehow has none, so the previous behaviour remains the
+    // safety net rather than the primary path.
+    const paymentAccountId =
+      payment.accountId || (payment.method === 'cash' ? cashAccountId : bankAccountId);
     if (!paymentAccountId) {
       throw new Error('Payment account must be configured');
     }
@@ -427,7 +442,11 @@ export class PaymentService extends BaseEntityService<Payment> {
           sourceModule,
           sourceDocumentId: payment.id,
           sourceDocumentType,
-          description: 'Payment - ' + payment.counterpartyName,
+          // Inside the transaction, so use the fresh read - this is the same
+          // snapshot `entryDate` above is taken from. The outer `payment` object
+          // is the pre-transaction read, so a counterparty renamed in between
+          // would leave the ledger description naming the old one.
+          description: 'Payment - ' + freshPayment.counterpartyName,
           currency: resolved.currency,
           lines: linesWithId,
           totalDebit,
@@ -581,7 +600,7 @@ export class PaymentService extends BaseEntityService<Payment> {
         const invRef = ctx.docRef(invCollection, invoiceId);
         const iSnap = await ctx.get(invRef);
         if (!iSnap.exists()) throw new Error('Invoice not found: ' + invoiceId);
-        const freshInv = iSnap.data() as { paidAmount: number; total: number; status: string; balance: number; invoiceNumber: string };
+        const freshInv = iSnap.data() as { paidAmount: number; total: number; status: string; balance: number; invoiceNumber: string; currency: string };
         if (freshInv.balance + 1e-9 < amount) throw new Error(`Invoice ${freshInv.invoiceNumber} has insufficient balance at commit`);
         if (freshInv.status === 'cancelled') throw new Error('Cannot apply payment to cancelled invoice');
 
@@ -607,10 +626,17 @@ export class PaymentService extends BaseEntityService<Payment> {
         const newAlloc = {
           invoiceId,
           invoiceNumber: freshInv.invoiceNumber as string,
-          supplierId: (fresh as { counterpartyId: string }).counterpartyId,
-          supplierName: (fresh as { counterpartyName: string }).counterpartyName,
+          // Same contract as the two sibling allocation writers in this file:
+          // `PaymentAllocation` declares `counterpartyId`/`counterpartyName` and
+          // does NOT declare `supplierId`/`supplierName` (which is what this path
+          // used to write - so `counterpartyId` was `undefined` and
+          // `PaymentsPage` blanks the counterparty when such a payment is edited).
+          counterpartyId: fresh.counterpartyId,
+          counterpartyName: fresh.counterpartyName,
           amountAllocated: amount,
-          invoiceCurrency: (fresh as { currency: string }).currency,
+          // The INVOICE's currency, documented as "Currency of the invoice" -
+          // not the payment's, which is what this used to read.
+          invoiceCurrency: freshInv.currency as string,
         };
         ctx.update(paymentRef, {
           allocations: [...fresh.allocations, newAlloc],
@@ -867,45 +893,6 @@ export class PaymentService extends BaseEntityService<Payment> {
     const updatedPayment = await this.getById(id);
     if (!updatedPayment) throw new Error('Payment not found after update');
     return { ...payment, ...updatedPayment, status: 'reversed' as PaymentStatus };
-  }
-
-  async createPaymentRun(
-    data: Omit<PaymentRun, 'id' | 'runNumber' | 'createdAt' | 'createdBy'>,
-    userId: string
-  ): Promise<PaymentRun> {
-    const perm = data.direction === 'payable' ? Permissions.PROCUREMENT_WRITE : Permissions.SALES_WRITE;
-    await AuthorizationService.requirePermission(perm);
-    const runNumber = await documentNumberService.next('PRN');
-
-    for (const pid of data.payments) {
-      const p = await this.getById(pid);
-      if (!p) throw new Error('Payment not found: ' + pid);
-      if (p.status !== 'draft') throw new Error('Payment is not draft');
-      if (p.direction !== data.direction) throw new Error('Payment has different direction');
-    }
-
-    const payments = await Promise.all(
-      data.payments.map((pid) => this.getById(pid))
-    );
-    const totalAmount = payments.reduce(
-      (sum, p) => sum + (p?.baseAmount ?? 0),
-      0
-    );
-
-    return {
-      id: 'run-' + Date.now(),
-      runNumber,
-      direction: data.direction,
-      paymentDate: data.paymentDate,
-      method: data.method,
-      accountId: data.accountId,
-      payments: data.payments,
-      totalAmount,
-      currency: data.currency,
-      status: 'draft' as const,
-      createdBy: userId,
-      createdAt: Timestamp.now(),
-    };
   }
 
   private static assertAllocationsValid(

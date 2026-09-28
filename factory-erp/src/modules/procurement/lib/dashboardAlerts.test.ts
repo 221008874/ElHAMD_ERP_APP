@@ -78,8 +78,10 @@ describe('findNcrBlockedGrs', () => {
   });
 
   it('ignores non-posted GRs even with an open NCR', () => {
+    // Only `posted` goods receipts count as an arrival (see
+    // `firestore.rules` goods_receipts transitions: draft->posted / draft->cancelled).
     const out = findNcrBlockedGrs(
-      [gr('gr-1', 'draft'), gr('gr-2', 'received'), gr('gr-3', 'cancelled')],
+      [gr('gr-1', 'draft'), gr('gr-2', 'draft'), gr('gr-3', 'cancelled')],
       [ncr('open', 'gr-1'), ncr('investigating', 'gr-2'), ncr('containment', 'gr-3')],
     );
     expect(out).toEqual([]);

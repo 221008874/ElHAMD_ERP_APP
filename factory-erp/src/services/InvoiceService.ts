@@ -203,7 +203,16 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
         action: 'INVOICE_CREATED',
         resource: COLLECTIONS.SUPPLIER_INVOICES,
         resourceId: (r) => r.id,
-        metadata: { invoiceNumber, supplierId: data.supplierId, total: data.lines.reduce((s, l) => s + l.totalPrice, 0) },
+        // Read the document's OWN `total` (subtotal - discount + tax) rather than
+        // re-summing `totalPrice`, which is the net subtotal. The two differ
+        // whenever the invoice carries tax or a discount, so the audit row could
+        // not be reconciled to the document it records. The operation returns
+        // `{ id, ...docData }`, so `r.total` is the persisted value.
+        metadata: (r) => ({
+          invoiceNumber,
+          supplierId: data.supplierId,
+          total: (r as unknown as SupplierInvoice).total,
+        }),
       },
     });
   }

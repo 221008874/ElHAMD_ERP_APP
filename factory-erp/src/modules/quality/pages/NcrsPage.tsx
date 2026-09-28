@@ -20,6 +20,7 @@ import { useCustomerList } from '../../../hooks/useCustomers';
 import { useSupplierList } from '../../../hooks/useSuppliers';
 import { useProductionOrderList } from '../../production/hooks/useProduction';
 import { useGoodsReceiptList, usePurchaseOrderList, usePurchaseReturnsForNcr } from '../../procurement/hooks/useProcurement';
+import { isOpenNcr } from '../../procurement/lib/dashboardAlerts';
 import { customerOption, productOption, productionOrderOption, userOption } from '../../../lib/selectLabels';
 import { buildNcrReceiptOption } from '../lib/ncrReceiptOptions';
 import { useSalesReturnsForNcr } from '../../sales/hooks/useSales';
@@ -231,12 +232,15 @@ export default function NcrsPage() {
     Math.max(0, Math.floor((new Date().getTime() - ncr.reportedDate.seconds * 1000) / 86400000));
   const toDateInputValue = (t?: { seconds: number }) =>
     t ? new Date(t.seconds * 1000).toISOString().slice(0, 10) : '';
-  // G04 overdue: due date past + status not closed/verified.
+  // G04 overdue: due date past + still open. The open rule is NOT re-inlined here
+  // — `isOpenNcr` is the single tested definition (dashboardAlerts.test.ts asserts
+  // that `verified` IS open). This page used to treat `verified` as closed, so a
+  // verified NCR past its target date was not drawn overdue even though it still
+  // blocks goods-receipt posting and delivery completion.
   const isOverdue = (ncr: Ncr) =>
     !!ncr.targetDate &&
     ncr.targetDate.seconds * 1000 < new Date().getTime() &&
-    ncr.status !== 'closed' &&
-    ncr.status !== 'verified';
+    isOpenNcr(ncr);
   const openInvestigate = (ncr: Ncr) => {
     setInvestigateTarget(ncr);
     setInvestigateForm({

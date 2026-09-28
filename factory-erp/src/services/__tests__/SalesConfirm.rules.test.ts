@@ -18,8 +18,26 @@
  *       && validInventoryCreateMetadata()
  *       && validInventoryReservationSchema();
  *
- * `it.fails` pins that blocker: it passes while the write is refused and turns
- * red the moment the rule is corrected — at which point flip it to `it`.
+ * RESOLVED (F4-01). The cause was `&& data.id == reservationId` inside
+ * `validInventoryReservationSchema()`: `{reservationId}` is a match wildcard
+ * and is not in scope inside a named function, so the reference resolved to
+ * null and the rule raised "Null value error" instead of returning a boolean.
+ * The fix removed that conjunct from the helper and added
+ * `&& request.resource.data.id == reservationId` at the create and update
+ * call sites, where the wildcard IS in scope. The rules emulator confirmed the
+ * identical expression is clean inline in the `match` block and errors inside a
+ * function (audit/a98, audit/a106).
+ *
+ * This test previously used `it.fails` to pin the blocker, per its own
+ * documented contract: "it passes while the write is refused and turns red the
+ * moment the rule is corrected - at which point flip it to `it`". The rule is
+ * corrected, so the pin is now a positive assertion. The assertion itself is
+ * unchanged.
+ *
+ * NOTE (F4-01, still open): a DENIED reservation create returns an
+ * "evaluation error" rather than a clean deny, because the emulator evaluates
+ * the sibling `allow update` rule during a CREATE. That is tracked separately
+ * as NO-GO / real-Firestore semantics unproven; it does not affect this test.
  * Requires the Firestore emulator on 127.0.0.1:8081; skipped without it.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -164,7 +182,7 @@ maybeDescribe('sales order confirm write set', () => {
     ).resolves.toBeUndefined();
   });
 
-  it.fails('BLOCKER: firestore.rules:1047 refuses the inventory reservation create', async () => {
+  it('ACCEPTED: the inventory reservation create is permitted for an authorized actor', async () => {
     const d = db();
     await expect(
       setDoc(doc(d, 'inventory_reservations', RESERVATION_ID), reservationBody(RESERVATION_ID) as never),

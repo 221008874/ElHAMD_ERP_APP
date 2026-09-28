@@ -8,6 +8,12 @@ import {
   type DocumentVerification,
 } from './documentVerification';
 
+// `./documentVerification` reaches `./apiAuth`, which reaches `src/lib/firebase.ts`.
+// That module calls `initializeApp()` + `initializeFirestore()` at IMPORT time, so
+// merely loading the graph under test would construct a live Firestore client.
+// Stub it so this suite cannot reach the SDK. See audit/static/firebase-reachability.mjs.
+vi.mock('./firebase', () => ({ db: {}, auth: {}, default: {} }));
+
 vi.mock('../services/AuditService', () => ({
   AuditService: { log: vi.fn().mockResolvedValue(undefined) },
 }));

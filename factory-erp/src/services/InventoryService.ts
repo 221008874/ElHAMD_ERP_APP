@@ -303,16 +303,33 @@ export class InventoryService {
     return runBusinessTransaction({
       operation: async (ctx) => {
         // A manual movement must affect stock, otherwise the ledger records
-        // activity the stock levels never reflect. The movement's signed
-        // quantity (negative for out/transfer_out) is applied to the level.
+        // activity the stock levels never reflect.
+        //
+        // The stock delta is DERIVED FROM THE MOVEMENT TYPE, never from the sign
+        // the caller happened to send. Previously the raw `data.quantity` was
+        // passed straight through, so a caller that sent the natural positive
+        // quantity with movementType 'out' silently INFLATED stock, and because
+        // `delta < 0` was never true the insufficient-stock and
+        // negative-quantity guards in ensureAndUpdateStock were unreachable from
+        // this path. The UI happens to pre-sign ('out' -> negative) and the lot
+        // path already normalises, so deriving it here is a no-op for correct
+        // callers and closes the hole for every other caller.
+        const magnitude = Math.abs(data.quantity);
+        const signedDelta = data.movementType === 'out' ? -magnitude : magnitude;
         await InventoryTransactionService.ensureAndUpdateStock(
           ctx, stockLevelId, data.productId, data.warehouseId,
-          data.quantity,
+          signedDelta,
         );
 
         const ref = doc(ctx.collectionRef(COLLECTIONS.STOCK_MOVEMENTS));
         const docData = {
           ...data,
+          // Persist the SAME sign that was applied to the stock level. Storing
+          // the caller's raw sign let the movement ledger disagree with the
+          // balance it produced: an 'out' movement sent as `quantity: 5` moved
+          // stock by -5 but was recorded as +5. The ledger row and the stock
+          // level must never contradict each other.
+          quantity: signedDelta,
           notes: data.notes ?? '',
           createdBy: ctx.userId,
           createdAt: serverTimestamp(),
@@ -1296,8 +1313,21 @@ export class InventoryService {
     });
 
     // Fan out: the counter learns their count posted; accounting tracks adjustments.
+    //
+    // TWO audiences, so TWO calls. The fanout contract is explicitly either/or
+    // (`docs/FIRESTORE-RULES.md:381`), so passing both in one request delivered to
+    // the counter ONLY and silently dropped the accounting audience — the
+    // accounting team that owns the stock adjustments was never told.
+    if (take.createdBy) {
+      await notifyUsers({
+        userIds: [take.createdBy],
+        title: 'تم اعتماد جرد',
+        message: `تم اعتماد الجرد ${take.takeNumber} وترحيل فروقات المخزون.`,
+        type: 'success',
+        link: '/inventory/stocktakes',
+      });
+    }
     await notifyUsers({
-      userIds: take.createdBy ? [take.createdBy] : [],
       permissions: [Permissions.ACCOUNTING_WRITE],
       title: 'تم اعتماد جرد',
       message: `تم اعتماد الجرد ${take.takeNumber} وترحيل فروقات المخزون.`,

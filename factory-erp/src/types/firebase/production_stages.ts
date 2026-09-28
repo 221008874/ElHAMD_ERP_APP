@@ -1,3 +1,4 @@
+﻿import type { Timestamp } from 'firebase/firestore';
 import type { Timestamps } from './common';
 
 export type StageStatus = 'pending' | 'in_progress' | 'completed' | 'skipped' | 'failed';
@@ -12,8 +13,13 @@ export interface ProductionStage extends Timestamps {
   workCenterId: string;
   workCenterName?: string;
   status: StageStatus;
-  startedAt?: Date;
-  completedAt?: Date;
+  // Stored as a Firestore Timestamp: `serverTimestamp()` produces one, and
+  // Firestore serialises a `Date` to one. Declaring these as `Date` made the
+  // type a lie and would break any consumer that trusted it (e.g.
+  // `.toISOString()`). Only `ProductionOrderDetailPage` reads them and it takes
+  // `unknown`, so nothing depends on the wrong declaration.
+  startedAt?: Timestamp;
+  completedAt?: Timestamp;
   assignedTo?: string;
   assignedToName?: string;
   quantityStarted: number;
@@ -48,8 +54,13 @@ export interface ProductionStageCreate {
 
 export interface ProductionStageUpdate {
   status?: StageStatus;
-  startedAt?: Date;
-  completedAt?: Date;
+  // Stored as a Firestore Timestamp: `serverTimestamp()` produces one, and
+  // Firestore serialises a `Date` to one. Declaring these as `Date` made the
+  // type a lie and would break any consumer that trusted it (e.g.
+  // `.toISOString()`). Only `ProductionOrderDetailPage` reads them and it takes
+  // `unknown`, so nothing depends on the wrong declaration.
+  startedAt?: Timestamp;
+  completedAt?: Timestamp;
   assignedTo?: string;
   assignedToName?: string;
   quantityStarted?: number;

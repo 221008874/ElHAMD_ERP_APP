@@ -44,7 +44,22 @@ export interface SupplierInvoiceLine {
   totalPrice: number;
   /** Tax amount for this line */
   taxAmount?: number;
-  /** Tax rate applied (e.g., 0.15 for 15%) */
+  /**
+   * Tax rate applied, PERCENT (0-100) — e.g. `15` for 15%, NOT `0.15`.
+   *
+   * The percent unit is fixed by three existing contracts, not by this comment:
+   * `supplierInvoiceSchema` bounds it with `.max(100)`, the line form labels it
+   * `الضريبة %` and stores the raw number, and the sales-side sibling
+   * `common.ts` `LineItem.taxRate` is documented `(0-100)` and consumed as
+   * `net * taxRate / 100` in `SalesService.getSalesLineAmounts`.
+   *
+   * KNOWN GAP: nothing reads this field. `InvoiceService` and
+   * `AccountingEventHandler` both derive the tax from `taxAmount` only, so the
+   * line form's tax input currently has no effect on the invoice total or the
+   * VAT posting. Deriving `taxAmount` from this rate is a domain decision
+   * (it would start booking VAT-input on invoices that post net today), so it is
+   * deliberately not done here.
+   */
   taxRate?: number;
   /** Reference to Purchase Order line (by productId + PO) */
   purchaseOrderId?: string;

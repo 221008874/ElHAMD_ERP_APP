@@ -396,6 +396,30 @@ describe('PaymentService.postPayment — atomic posting', () => {
     expect(inv.status).toBe('paid');
   });
 
+  it('posts the cash/bank leg to the account chosen ON THE PAYMENT, not the settings default', async () => {
+    // `PaymentCreate.accountId` is the operator's choice, is required, is stored
+    // on the document, and is what the pre-submit posting gate validates. It used
+    // to be ignored when building the journal entry, so the payment record and
+    // the ledger disagreed about which account moved. The settings default is now
+    // only a fallback for a payment that has no account.
+    seedAccount('acc-payroll-bank', '1132', 'Payroll Bank Account');
+    seedPayment({
+      method: 'bank_transfer', accountId: 'acc-payroll-bank',
+      accountCode: 'PAYROLL', accountName: 'Payroll Bank Account',
+    });
+    seedInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1', { total: 100, paidAmount: 0, status: 'posted' });
+
+    await service.postPayment('py-1', 'user-1', 'user@test.com');
+
+    const je = postedPaymentEntries()[0];
+    const lines = je.lines as Array<{ accountId: string; debit: number; credit: number }>;
+    const chosen = lines.find((l) => l.accountId === 'acc-payroll-bank');
+    expect(chosen, 'the chosen account must be the credited leg').toBeDefined();
+    expect(chosen!.credit).toBe(100);
+    // The settings default must NOT appear when a different account was chosen.
+    expect(lines.some((l) => l.accountId === 'acc-bank')).toBe(false);
+  });
+
   it('fails before any commit when accounting resolution yields nothing', async () => {
     seedPayment();
     seedInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1', { total: 100, paidAmount: 0, status: 'posted' });

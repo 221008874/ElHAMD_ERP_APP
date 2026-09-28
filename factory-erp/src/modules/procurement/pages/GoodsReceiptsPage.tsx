@@ -771,7 +771,6 @@ export default function GoodsReceiptsPage() {
       onStatusChange={(value) => { setStatusFilter(value); setPage(0); }}
       statusOptions={[
         { value: 'draft', label: 'مسودة' },
-        { value: 'received', label: 'تم الاستلام' },
         { value: 'posted', label: 'تم الترحيل' },
         { value: 'cancelled', label: 'ملغي' },
       ]}

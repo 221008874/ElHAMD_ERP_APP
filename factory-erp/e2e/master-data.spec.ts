@@ -70,11 +70,13 @@ test.describe('Master data', () => {
     await page.getByRole('button', { name: 'إضافة منتج' }).click();
     const dialog = page.getByRole('dialog');
 
-    // SKU (الكود) is auto-generated and disabled — assert it was prefilled
-    // with the next code (PRD-…) instead of filling it.
+    // SKU (الكود) is auto-generated from the next PRD-… code and is editable
+    // (the field's own title says "يُنشأ تلقائياً، ويمكنك تعديله"). Assert it was
+    // prefilled with the next code rather than filled by the test.
     const sku = dialog.getByLabel('الكود (SKU)');
-    await expect(sku).toBeDisabled();
+    await expect(sku).toBeEnabled();
     await expect(sku).not.toHaveValue('');
+    await expect(sku).toHaveValue(/^PRD-/);
 
     // الفئة and الوحدة are SelectField comboboxes: click the trigger, pick from the listbox.
     await dialog.getByLabel('الفئة').click();

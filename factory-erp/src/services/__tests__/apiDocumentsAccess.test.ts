@@ -88,8 +88,29 @@ async function invoke(
   return captured;
 }
 
-function signIn(roleId?: string): void {
+/**
+ * Seed the `users` document that api/_lib/auth.ts now requires. verifyAuth reads
+ * it after verifying the token and refuses an inactive / deleted / missing
+ * account, so every authenticated fixture must provision one.
+ */
+function seedUser(
+  uid: string,
+  overrides: Record<string, unknown> = {},
+): void {
+  store.docs.set(`users/${uid}`, {
+    firebaseUid: uid,
+    email: `${uid}@example.test`,
+    displayName: uid,
+    roleId: 'clerk',
+    isActive: true,
+    deletedAt: null,
+    ...overrides,
+  });
+}
+
+function signIn(roleId?: string, userOverrides: Record<string, unknown> = {}): void {
   authState.verifyIdToken.mockResolvedValue({ uid: 'actor-1', ...(roleId ? { roleId } : {}) });
+  seedUser('actor-1', { ...(roleId ? { roleId } : {}), ...userOverrides });
 }
 
 function role(id: string, permissions: string[], overrides: Record<string, unknown> = {}): void {

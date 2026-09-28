@@ -1,0 +1,54 @@
+{
+  "$comment": "Machine-readable quota-safety policy for REAL-FIRESTORE verification. null == UNAVAILABLE / NOT VERIFIED. The guard fails closed on any null it needs. Do not replace a null with 0: 0 would be a fabricated measurement.",
+  "environment": "real-firestore-f401-verification",
+  "projectId": "elhamd-erp-b755a",
+  "projectIdSource": ".firebaserc -> projects.default (verified)",
+  "baselineAt": "2026-09-27T00:00:00+03:00",
+  "baselineFile": "audit/firestore-quota-baseline.md",
+  "baselineFreshnessHours": 24,
+  "policy": {
+    "reserveFractionOfQuota": 0.1,
+    "reserveRationale": "Policy decision, not a measurement: keep 10% of the daily quota unspent so an in-flight real test can never be the reason a business operation fails.",
+    "maxTestCostRationale": "Policy decision, not a measurement: the F4-01 real test performs 5 probes (1 unauthorized CREATE, 1 malformed CREATE, 1 valid CREATE, 1 valid UPDATE, 1 minimal sibling reproduction) plus 2 role docs and 2 users. Budget allows generous per-request read amplification (rules evaluate roleDoc() per request) while staying far below the reserve."
+  },
+  "daily": {
+    "reads": {
+      "quota": 50000,
+      "quotaSource": "docs/go-live-checklist.md:177 - DOCUMENTED CLAIM, NOT console-verified",
+      "quotaVerified": false,
+      "baselineUsage": null,
+      "baselineUsageSource": "UNAVAILABLE - NOT VERIFIED (no console/CLI/API reading found locally)",
+      "reserve": 5000,
+      "reserveSource": "policy: 10% of documented quota",
+      "maxTestCost": 400
+    },
+    "writes": {
+      "quota": 20000,
+      "quotaSource": "docs/go-live-checklist.md:177 - DOCUMENTED CLAIM, NOT console-verified",
+      "quotaVerified": false,
+      "baselineUsage": null,
+      "baselineUsageSource": "UNAVAILABLE - NOT VERIFIED (no console/CLI/API reading found locally)",
+      "reserve": 2000,
+      "reserveSource": "policy: 10% of documented quota",
+      "maxTestCost": 120
+    },
+    "deletes": {
+      "quota": null,
+      "quotaVerified": false,
+      "baselineUsage": null,
+      "reserve": null,
+      "maxTestCost": 20,
+      "note": "Quota not stated in any local artifact. The harness cleanup deletes only its own <=8 documents, so the delete cap is a policy ceiling, not a headroom calculation."
+    }
+  },
+  "storage": { "quota": null, "quotaVerified": false, "baselineUsage": null, "reserve": null, "maxTestCost": null, "note": "UNAVAILABLE - NOT VERIFIED" },
+  "egress":  { "quota": null, "quotaVerified": false, "baselineUsage": null, "reserve": null, "maxTestCost": null, "note": "UNAVAILABLE - NOT VERIFIED" },
+  "plan": { "active": null, "verified": false, "note": "UNAVAILABLE - NOT VERIFIED. docs/go-live-checklist.md lists both Spark and Blaze as possibilities; the current plan is not determinable from local evidence." },
+  "hardStop": true,
+  "override": {
+    "envVar": "F401_IGNORE_QUOTA_GUARD",
+    "defaultEnabled": false,
+    "allowed": false,
+    "note": "No override is implemented. The guard exposes no bypass path by design. If a future emergency bypass is ever required it must be added as a separate, loudly-named, default-off switch with a printed warning - never as a silent continue."
+  }
+}

@@ -180,6 +180,39 @@ describe('supplier RFQ + pricing', () => {
     await expect(service.awardRfq(rfq.id, 'sup-a')).rejects.toThrow(/missing a price/);
   });
 
+  it('refuses to award a non-positive price into the supplier price history', async () => {
+    // `submitQuote` rejects a non-positive price, but a quote is not only ever
+    // written that way: `firestore.rules` lets a `procurement:write` holder
+    // update a `sent` RFQ in place, and that branch validates only the status
+    // pair. So plant a hostile quote the way that path would leave it and prove
+    // the award refuses it rather than persisting it to `supplier_prices` and on
+    // to the awarded PO. Regression test for the missing check in `awardRfq`.
+    const rfq = await setupSentRfq(service);
+    await service.submitQuote(rfq.id, {
+      supplierId: 'sup-a',
+      lines: [{ productId: 'prod-1', unitPrice: 100 }, { productId: 'prod-2', unitPrice: 50 }],
+    });
+
+    // Simulate the rules-permitted in-place quote rewrite.
+    const stored = await service.rfqs.getById(rfq.id);
+    const quotes = (stored!.quotes ?? []).map((q) =>
+      q.supplierId === 'sup-a'
+        ? { ...q, lines: q.lines.map((l) => (l.productId === 'prod-1' ? { ...l, unitPrice: 0 } : l)) }
+        : q,
+    );
+    mockStore.data[COLLECTIONS.RFQS]![rfq.id] = { ...stored, quotes };
+
+    vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approver);
+    await expect(service.awardRfq(rfq.id, 'sup-a')).rejects.toThrow(/must be positive/);
+
+    // Nothing was persisted: no price history, and the RFQ is not awarded.
+    const history = await prices.getPriceHistory('sup-a', 'prod-1');
+    expect(history).toHaveLength(0);
+    const after = await service.rfqs.getById(rfq.id);
+    expect(after!.status).toBe('sent');
+    expect(after!.awardedPurchaseOrderId).toBeUndefined();
+  });
+
   it('preserves history: new prices do not rewrite awarded POs', async () => {
     const rfq = await setupSentRfq(service);
     await service.submitQuote(rfq.id, {

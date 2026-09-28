@@ -129,6 +129,16 @@ beforeEach(() => {
     isSystem: true,
   });
   authState.verifyIdToken.mockResolvedValue({ uid: 'uid-actor', roleId: 'reporter' });
+  // api/_lib/auth.ts now refuses an inactive / deleted / unprovisioned account,
+  // so every authenticated actor needs a `users` document.
+  store.roles.set('users/uid-actor', {
+    firebaseUid: 'uid-actor', email: 'actor@example.test', displayName: 'Actor',
+    roleId: 'reporter', isActive: true, deletedAt: null,
+  });
+  store.roles.set('users/uid-reader', {
+    firebaseUid: 'uid-reader', email: 'reader@example.test', displayName: 'Reader',
+    roleId: 'reader', isActive: true, deletedAt: null,
+  });
 });
 
 afterEach(() => {

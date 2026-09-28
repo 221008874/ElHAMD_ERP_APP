@@ -1,5 +1,12 @@
-import { describe, test, expect } from 'vitest';
+import { describe, test, expect, vi } from 'vitest';
 import { computeMaterialAvailability, filterBomOptionsForProduct } from './ProductionOrderForm';
+
+// `./ProductionOrderForm` reaches `src/services/CostCenterService.ts` ->
+// `src/services/BaseService.ts` -> `src/lib/firebase.ts`, which calls
+// `initializeApp()` + `initializeFirestore()` at IMPORT time. Stub it so
+// importing the module under test cannot construct a live Firestore client.
+// See audit/static/firebase-reachability.mjs.
+vi.mock('../../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
 const items = [
   { productId: 'rm-a', productName: 'خامة أ', unit: 'kg', quantity: 2, unitCost: 10 },

@@ -115,12 +115,14 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
     adminAuth = getAuth() as unknown as AdminAuth;
 
-    // Idempotency: a retry after a transient failure (auth account created but
-    // the Firestore write never landed) must not stop at
-    // "email-already-exists" and leave the account orphaned. The existing
-    // account is adopted and the rest of the flow (claim + document + audit)
-    // re-runs, converging on the same state.
+    // Adoption is a narrow recovery path, NOT a way to claim an existing
+    // account. It is permitted only when the Auth account exists AND the
+    // `users` document is a verified ORPHAN -- i.e. this exact request created
+    // the Auth identity but the Firestore write never landed. Anything else
+    // (a real user, a soft-deleted user, a disabled user) is refused, so a
+    // caller can never resurrect an offboarded account or re-role it.
     let uid: string;
+    let adoptedOrphan = false;
     try {
       const userRecord = await adminAuth.createUser({
         email: body.email,
@@ -133,15 +135,42 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       if (!isEmailAlreadyExists(err)) throw err;
       const existing = await adminAuth.getUserByEmail(body.email);
       uid = existing.uid;
+
+      const { getFirestore: getDb } = await import('firebase-admin/firestore');
+      const probeDb = getDb();
+      const existingUserDoc = await probeDb.collection('users').doc(uid).get();
+      if (existingUserDoc.exists) {
+        const prior = (existingUserDoc.data() ?? {}) as Record<string, unknown>;
+        const isRetryOfSameRequest =
+          prior.email === body.email
+          && prior.roleId === body.roleId
+          && prior.isActive === true
+          && (prior.deletedAt === null || prior.deletedAt === undefined);
+        if (!isRetryOfSameRequest) {
+          respond(res, 409, {
+            error: 'This email belongs to an existing account. Use the update or reactivation flow instead.',
+          });
+          return;
+        }
+        // Exact retry of a request that already completed: converge, do not
+        // re-apply a role or re-enable anything.
+        respond(res, 200, { uid, email: body.email, adoptedExistingAuthAccount: false });
+        return;
+      }
+      adoptedOrphan = true;
     }
 
     await adminAuth.setCustomUserClaims(uid, { roleId: body.roleId });
 
     const db = getFirestore();
+    let previousRoleId: string | null = null;
     await db.runTransaction(async (transaction) => {
       const userRef = db.collection('users').doc(uid);
       const existing = await transaction.get(userRef);
       const existingData = (existing.data() ?? {}) as Record<string, unknown>;
+      if (existing.exists) {
+        previousRoleId = typeof existingData.roleId === 'string' ? existingData.roleId : null;
+      }
       transaction.set(
         userRef,
         {
@@ -151,7 +180,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           roleId: body.roleId,
           phone: body.phone ?? '',
           isActive: true,
-          createdBy: auth.uid,
+          createdBy: existingData.createdBy ?? auth.uid,
           updatedBy: auth.uid,
           createdAt: existing.exists ? existingData.createdAt : FieldValue.serverTimestamp(),
           updatedAt: FieldValue.serverTimestamp(),
@@ -166,7 +195,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         userId: auth.uid,
         details: {
           roleId: body.roleId,
-          adoptedExistingAuthAccount: createdUid === null,
+          previousRoleId,
+          adoptedExistingAuthAccount: adoptedOrphan,
         },
       });
     });
@@ -174,21 +204,43 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     respond(res, 201, {
       uid,
       email: body.email,
-      adoptedExistingAuthAccount: createdUid === null,
+      adoptedExistingAuthAccount: adoptedOrphan,
     });
   } catch (err) {
     // An auth account carrying a live role claim but no user document is the
     // worst outcome: the token grants access the application can neither show
-    // nor revoke. Undo the identity created by THIS request (an adopted
-    // pre-existing account is left alone), then report the real failure so the
-    // caller can retry -- the retry adopts whatever survived.
-    await rollbackAuthUser(adminAuth, createdUid);
+    // nor revoke. Undo the identity created by THIS request -- but only if
+    // this request still owns it. A concurrent request may have adopted the
+    // same uid and already committed a live user document; deleting the Auth
+    // account underneath it would leave that document pointing at a dead
+    // identity. Ownership is decided by the `users` document's createdBy.
+    await rollbackAuthUser(adminAuth, createdUid, auth.uid);
     respond(res, 500, { error: 'Failed to create user', detail: errorMessage(err) });
   }
 }
 
-async function rollbackAuthUser(adminAuth: AdminAuth | null, uid: string | null): Promise<void> {
+async function rollbackAuthUser(
+  adminAuth: AdminAuth | null,
+  uid: string | null,
+  requesterUid: string,
+): Promise<void> {
   if (!adminAuth || !uid) return;
+
+  // Refuse to delete an identity that now belongs to somebody else.
+  try {
+    const { getFirestore } = await import('firebase-admin/firestore');
+    const owner = await getFirestore().collection('users').doc(uid).get();
+    if (owner.exists) {
+      const createdBy = (owner.data() ?? {}).createdBy;
+      if (createdBy !== requesterUid) return;
+    }
+  } catch {
+    // If ownership cannot be established, do not delete. Failing closed here
+    // leaves at worst an orphaned Auth account, which the next create adopts;
+    // deleting risks destroying a live, role-bearing account.
+    return;
+  }
+
   try {
     await adminAuth.setCustomUserClaims(uid, {});
   } catch {

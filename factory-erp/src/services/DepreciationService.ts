@@ -375,6 +375,11 @@ export class DepreciationService extends BaseEntityService<DepreciationRun> {
     const reversalDate = this.runDate(run);
     await fiscalPeriodService.requireOpenPeriod(reversalDate);
     const reversalNumber = await documentNumberService.next('JE');
+    // The period document that `postRun` claimed. Its marker key is the run's
+    // `period` string but the document lives at `period.id`, so resolve the same
+    // period from the same date rather than guessing an id. Read outside the
+    // transaction, matching the `requireOpenPeriod` pattern already used here.
+    const claimedPeriod = await fiscalPeriodService.getPeriodForDate(reversalDate);
 
     await runBusinessTransaction({
       operation: async (ctx) => {
@@ -423,6 +428,30 @@ export class DepreciationService extends BaseEntityService<DepreciationRun> {
           status: 'reversed',
           updatedAt: Timestamp.now(),
         });
+
+        // Release the period claim that `postRun` took. Reversing the journal
+        // entry and restoring accumulated depreciation is not a full reversal if
+        // the period is still marked as owned: `postRun` refuses with
+        // "Depreciation for period X has already been posted" whenever
+        // `depreciationPeriods[period]` names a different run id, so leaving the
+        // marker behind bricked the period for depreciation permanently - no new
+        // run could ever be posted for it and no UI path could clear it. Only
+        // release a marker this run actually owns, so a concurrent run's claim is
+        // never stolen.
+        const period = freshRun.period;
+        if (period && claimedPeriod) {
+          const pRef = ctx.docRef(COLLECTIONS.FISCAL_PERIODS, claimedPeriod.id);
+          const pSnap = await ctx.get(pRef);
+          const pData = pSnap.data() as { depreciationPeriods?: Record<string, string> } | undefined;
+          if (pData?.depreciationPeriods?.[period] === id) {
+            const remaining = { ...(pData.depreciationPeriods ?? {}) };
+            delete remaining[period];
+            ctx.update(pRef, {
+              depreciationPeriods: remaining,
+              updatedAt: Timestamp.now(),
+            });
+          }
+        }
         return { journalEntryId };
       },
       audit: {

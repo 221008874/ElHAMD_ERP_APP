@@ -12,6 +12,12 @@ import { describe, test, afterEach, expect, vi } from 'vitest';
 import '@testing-library/jest-dom';
 import { BomForm } from './BomForm';
 
+// `./BomForm` reaches `src/services/ProductsService.ts` -> `src/services/BaseService.ts`
+// -> `src/lib/firebase.ts`, which calls `initializeApp()` + `initializeFirestore()`
+// at IMPORT time. Stub it so rendering the form cannot construct a live Firestore
+// client. See audit/static/firebase-reachability.mjs.
+vi.mock('../../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
+
 afterEach(() => cleanup());
 
 const productOptions = [

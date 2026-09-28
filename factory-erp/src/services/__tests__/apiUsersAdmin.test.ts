@@ -192,6 +192,18 @@ beforeEach(() => {
   store.failTransaction = false;
   store.setTransactionDocMissing = false;
 
+  // api/_lib/auth.ts now refuses an inactive / deleted / unprovisioned account,
+  // so the authenticated CALLER (uid 'actor-1', per the verifyIdToken mocks
+  // below) needs an active `users` document of its own.
+  writeDoc('users', 'actor-1', {
+    firebaseUid: 'actor-1',
+    email: 'actor@example.com',
+    displayName: 'Actor',
+    roleId: 'admin-role',
+    isActive: true,
+    deletedAt: null,
+  }, false);
+
   writeDoc('users', 'uid-1', {
     firebaseUid: 'uid-1',
     email: 'existing@example.com',
@@ -202,7 +214,12 @@ beforeEach(() => {
     deletedAt: null,
   }, false);
   writeDoc('roles', 'viewer-role', { id: 'viewer-role', name: 'Viewer', permissions: ['products:read'], isSystem: true }, false);
-  writeDoc('roles', 'admin-role', { id: 'admin-role', name: 'Admin', permissions: ['users:read', 'users:write', 'roles:write'], isSystem: true }, false);
+  // A real admin role carries the full permission set. `products:read` is
+  // present so that `viewer-role` ([products:read]) is a genuine SUBSET of
+  // admin-role -- role assignment is now a subset rule, so an admin that does
+  // not itself hold the target role's permissions must not be able to grant
+  // them.
+  writeDoc('roles', 'admin-role', { id: 'admin-role', name: 'Admin', permissions: ['users:read', 'users:write', 'roles:write', 'products:read'], isSystem: true }, false);
   writeDoc('roles', 'hr-role', { id: 'hr-role', name: 'HR', permissions: ['users:read', 'users:write'], isSystem: true }, false);
   writeDoc('roles', 'superuser', { id: 'superuser', name: 'Superuser', permissions: ['users:read', 'users:write', 'users:delete', 'roles:write'], isSystem: false }, false);
   writeDoc('roles', 'owner', { id: 'owner', name: 'Owner', permissions: [], isSystem: true }, false);
@@ -507,7 +524,9 @@ describe('POST /api/users/create', () => {
   it('still authorizes a role document written before the isActive flag existed', async () => {
     writeDoc('roles', 'legacy-admin', {
       id: 'legacy-admin', name: 'Legacy Admin',
-      permissions: ['users:read', 'users:write', 'roles:write'],
+      // `products:read` so viewer-role is a subset -- this test is about the
+      // missing isActive flag, not about the subset rule.
+      permissions: ['users:read', 'users:write', 'roles:write', 'products:read'],
       isSystem: true,
     }, false);
     expect(store.docs.get('roles/legacy-admin')?.data.isActive).toBeUndefined();
@@ -565,6 +584,32 @@ describe('POST /api/users/update-role', () => {
     expect(captured.status).toBe(404);
     expect(captured.body).toMatchObject({ code: 'USER_NOT_FOUND' });
     expect(store.claims.has('ghost')).toBe(false);
+    expect(store.auditWrites).toHaveLength(0);
+  });
+
+  it('refuses a role manager re-roling their OWN account', async () => {
+    // `evaluateRoleAssignment` implements a self-assignment guard, but it can only
+    // fire when the caller passes the target uid. `update-role` omitted that
+    // argument, so the guard was unreachable on the only path where an EXISTING
+    // target user exists - exactly the case its own comment says it closes. A
+    // delegated role manager could therefore hand themselves any role the subset
+    // check allowed (after widening their own role document first).
+    //
+    // The default caller is actor-1 with `admin-role`, which holds `roles:write`.
+    // The target is `viewer-role` = ['products:read'], a strict SUBSET of
+    // admin-role's permissions, so the subset check allows it. The ONLY thing that
+    // can deny this request is the self-assignment guard - and if the guard were
+    // missing, actor-1's own role would silently change from admin-role to
+    // viewer-role, which is the escalation.
+    const captured = await invoke(updateRoleHandler, { uid: 'actor-1', roleId: 'viewer-role' });
+
+    expect(captured.status).toBe(403);
+    expect(captured.body).toMatchObject({
+      error: 'You cannot assign a role to your own account',
+    });
+    // Nothing changed: no claim written and the document untouched.
+    expect(store.claims.has('actor-1')).toBe(false);
+    expect(userDoc('actor-1')?.roleId).toBe('admin-role');
     expect(store.auditWrites).toHaveLength(0);
   });
 

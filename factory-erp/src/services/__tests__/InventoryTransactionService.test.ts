@@ -1,6 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { serverTimestamp } from 'firebase/firestore';
 
+// `../TransactionContext` imports `src/lib/firebase.ts`, which calls
+// `initializeApp()` + `initializeFirestore()` at IMPORT time. Stub it so loading
+// the graph under test cannot construct a live Firestore client.
+// See audit/static/firebase-reachability.mjs.
+vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
+
 vi.mock('firebase/firestore', async (importOriginal) => {
   const actual = await importOriginal<typeof import('firebase/firestore')>();
   return {

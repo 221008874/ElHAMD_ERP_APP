@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Suspense } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar';
 import { Breadcrumbs } from '../components/Breadcrumbs';
@@ -6,6 +6,7 @@ import { NotificationBell } from '../components/NotificationBell';
 import { ToastProvider } from '../../components/feedback/toast/Toast';
 import { QuickCreateFab } from '../../components/layout/QuickCreateFab';
 import { ThemeToggle } from '../../components/layout/ThemeToggle';
+import { PageSpinner } from '../../components/layout/PageSpinner';
 
 export function AppLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -77,7 +78,17 @@ export function AppLayout() {
             </div>
           </header>
           <div id="main-content" tabIndex={-1} className="flex-1 overflow-auto p-6 focus:outline-none">
-            <Outlet />
+            {/* Every page under this outlet is React.lazy(). Routes that are not
+                nested inside one of the section outlets (e.g. /dashboard,
+                /master-data/*, /settings/*, /users, /roles, /audit-logs,
+                /documents, /reports, /user-manual and the 404) had no
+                Suspense boundary above them, so a cold load suspended with no
+                fallback and surfaced as the full-page ErrorBoundary error
+                screen instead of a spinner. One boundary here covers all of
+                them, present and future. */}
+            <Suspense fallback={<PageSpinner />}>
+              <Outlet />
+            </Suspense>
           </div>
           <QuickCreateFab />
         </main>

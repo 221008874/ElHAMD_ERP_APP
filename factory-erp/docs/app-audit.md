@@ -50,7 +50,20 @@ Generated from current codebase state (2026-08-02).
 | `mrp_planned_orders` | Yes | Yes | MrpService (reads/writes) | None |
 | `stock_lots` | Yes | Yes | InventoryService (partial) | LotsPage (read-only list) |
 | `serial_numbers` | Yes | Yes | InventoryService (partial) | SerialNumbersPage (read-only list) |
-| `quality_metrics` | Yes | Yes | AnalyticsService + QualityService | No dedicated metrics page |
+| `quality_metrics` | Yes | Yes | **None** — no writer anywhere | None |
+| `bank_statements` | Yes | Yes | **None** — writer (`BankReconciliationService`) removed 2026-09-24 in `e6b8c9a` | None (route + page removed with it) |
+| `bank_transactions` | Yes | Yes | **None** — same removal as `bank_statements` | None |
+
+- `quality_metrics` was previously listed here as written by "AnalyticsService +
+  QualityService". That was wrong: both files only `import type` the
+  `QualityDashboardSummary` shape and compute the summary from *other*
+  collections. `COLLECTIONS.QUALITY_METRICS` has zero references in `src/`, and
+  nothing in `api/` writes it. A production backup taken 2026-09-26 records
+  `quality_metrics: 0` documents. Verified by exhaustive whole-repo search; see
+  `audit/static/` and the SA-03 audit.
+- The three collections above are the subject of an SA-03 "dead rule" decision —
+  see `audit/SA-03-CREATE-RULE-STATIC-AUDIT.md` for why the `match` blocks were
+  deliberately NOT removed in the offline phase.
 
 - **production_stages**: The `ProductionOrder` lifecycle (pending→approved→processing→completed) has no stage tracking despite the collection and rules existing.
 - **bom_revisions**: ✅ ADDRESSED (2026-08-16) — `BomRevisionsDialog` on BomsPage: list, create new revision (version + reason), approve/supersede.
@@ -101,10 +114,13 @@ Generated from current codebase state (2026-08-02).
 - **Impact**: Over-selling or over-committing inventory is possible.
 
 ### 2.5 Quality Metrics Dashboard
-- `quality_metrics` collection has rules and types.
-- AnalyticsService and QualityService read metrics.
+- `quality_metrics` collection has rules and types, but **no writer and no reader**.
+  AnalyticsService and QualityService do not read it — they import the
+  `QualityDashboardSummary` *type* and compute the summary from inspections, NCRs
+  and CAPAs. Corrected 2026-09-27; the previous version of this document claimed
+  they read the collection.
 - No dedicated metrics page or dashboard widget in the Quality section.
-- The QualityDashboardPage may show some metrics but there's no drill-down.
+- The QualityDashboardPage shows computed metrics but has no drill-down.
 
 ### 2.6 Documents API — Vercel-only
 - The `api/documents/*` routes use GitHub API for file storage (per design doc).

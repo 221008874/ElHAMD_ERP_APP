@@ -998,6 +998,71 @@ describe('QualityService', () => {
     });
   });
 
+  /**
+   * G-nc: `getDashboardSummary` must agree with the rest of the app about which
+   * NCRs are open.
+   *
+   * `verified` means the corrective action is finished but QA has not signed the
+   * goods off, and that is precisely the state in which goods must stay blocked:
+   * `getOpenNcrsForGr` (posting guard) and `isOpenNcr` in
+   * modules/procurement/lib/dashboardAlerts.ts (tested in dashboardAlerts.test.ts)
+   * both count `verified` as OPEN. The dashboard KPI list was the only dissenter,
+   * so a `verified` NCR blocked goods-receipt posting while the dashboard
+   * reported 0 open NCRs.
+   */
+  describe('getDashboardSummary open-NCR set', () => {
+    function seedNcr(id: string, status: string, severity = 'major'): void {
+      const col = COLLECTIONS.NCRS;
+      mockStore.data[col] = mockStore.data[col] ?? {};
+      // `reportedDate` is required because getDashboardSummary also builds the
+      // 6-month NCR trend, whose `reportedDate >= ...` constraint this file's
+      // firebase mock does not filter on (it only implements ==, in, < and !=),
+      // so every seeded row reaches the trend loop.
+      mockStore.data[col]![id] = {
+        ncrNumber: id, status, severity, reportedDate: mockTimestamp, createdAt: mockTimestamp,
+      };
+    }
+
+    it('counts a verified NCR as open', async () => {
+      seedNcr('ncr-verified', 'verified');
+      seedNcr('ncr-closed', 'closed');
+      seedNcr('ncr-cancelled', 'cancelled');
+
+      const summary = await service.getDashboardSummary();
+      expect(summary.openNcrs).toBe(1);
+    });
+
+    it('agrees with isOpenNcr for every NCR status', async () => {
+      // The exact 7 members of Ncr['status'] (src/types/firebase/ncr.ts). A
+      // pinned literal rather than an import, so the test also fails if someone
+      // adds a status to the type without deciding whether it counts as open.
+      const statuses = [
+        'open', 'investigating', 'containment', 'corrective_action',
+        'verified', 'closed', 'cancelled',
+      ] as const;
+      // isOpenNcr is the single tested definition of "open" (everything except
+      // closed/cancelled). Seed one NCR per status and assert the KPI matches.
+      const { isOpenNcr } = await import('../../modules/procurement/lib/dashboardAlerts');
+      const expected = statuses.filter((s) => isOpenNcr({ status: s } as never)).length;
+      expect(expected).toBe(5);
+
+      statuses.forEach((s, i) => seedNcr(`ncr-${i}`, s));
+
+      const summary = await service.getDashboardSummary();
+      expect(summary.openNcrs).toBe(expected);
+    });
+
+    it('counts a critical verified NCR as critical-open', async () => {
+      seedNcr('ncr-verified-critical', 'verified', 'critical');
+      seedNcr('ncr-cancelled-critical', 'cancelled', 'critical');
+
+      const summary = await service.getDashboardSummary();
+      // The critical query used `status != 'closed'`, which also matched
+      // 'cancelled' and so disagreed with the openNcrs count for the same rows.
+      expect(summary.criticalNcrs).toBe(1);
+    });
+  });
+
   describe('permission check', () => {
     it('should throw if user lacks quality:write', async () => {
       vi.mocked(AuthorizationService.requirePermission).mockRejectedValueOnce(new Error('Permission denied'));

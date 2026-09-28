@@ -133,6 +133,26 @@ describe('Payment advances and reconciliation', () => {
     const updatedPay = await service.getById(pay.id);
     expect(updatedPay!.unallocatedAmount).toBe(400);
     expect(updatedPay!.totalAllocated).toBe(600);
+
+    // The allocation this path appends must satisfy the `PaymentAllocation`
+    // contract the UI actually reads. It used to write `supplierId`/`supplierName`
+    // (not declared on `PaymentAllocation`), leaving `counterpartyId` undefined so
+    // `PaymentsPage` blanks the counterparty when such a payment is edited, and it
+    // labelled `invoiceCurrency` with the PAYMENT's currency instead of the
+    // invoice's.
+    expect(updatedPay!.allocations).toHaveLength(1);
+    expect(updatedPay!.allocations[0]).toMatchObject({
+      invoiceId: 'inv-1',
+      invoiceNumber: 'SI-001',
+      counterpartyId: 'sup-1',
+      amountAllocated: 600,
+      invoiceCurrency: 'SAR',
+    });
+    const alloc = updatedPay!.allocations[0] as unknown as Record<string, unknown>;
+    expect(alloc.counterpartyId).toBeDefined();
+    expect(alloc).not.toHaveProperty('supplierId');
+    expect(alloc).not.toHaveProperty('supplierName');
+
     await expect(service.applyAdvanceToInvoice(pay.id, 'inv-1', 500, 'user-1', 'user@test.com')).rejects.toThrow(/Insufficient unallocated/);
   });
 

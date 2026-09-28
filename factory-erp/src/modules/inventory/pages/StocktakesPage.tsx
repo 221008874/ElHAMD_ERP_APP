@@ -52,8 +52,15 @@ function varianceColor(v: number): string {
 }
 
 export default function StocktakesPage() {
-  const { hasPermission } = useAuthStore();
-  const canWrite = hasPermission('inventory:write');
+const { hasPermission, firebaseUser } = useAuthStore();
+const canWrite = hasPermission('inventory:write');
+// Separation of duties, mirrored from InventoryService.approveStocktake:
+// a stocktake cannot be approved by the user who created it. Surfacing it on
+// the button means the (expected) rejection is not discovered by clicking and
+// waiting for a list that never changes.
+const currentUserId = firebaseUser?.uid ?? null;
+const isOwnStocktake = (t: Stocktake) =>
+  Boolean(currentUserId) && Boolean(t.createdBy) && t.createdBy === currentUserId;
   const warehousesMap = useWarehousesMap();
 
   const [statusFilter, setStatusFilter] = useState<StocktakeStatus | ''>('');
@@ -194,14 +201,16 @@ export default function StocktakesPage() {
                 <>
                   <button
                     onClick={() => approveTake.mutate(t.id)}
-                    disabled={approveTake.isPending}
-                    title="الاعتماد يتطلب مستخدماً مختلفاً عن منشئ الجرد"
-                    className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
+                    disabled={approveTake.isPending || isOwnStocktake(t)}
+                    title={isOwnStocktake(t)
+                      ? 'لا يمكنك اعتماد جرد أنشأته بنفسك — اطلب من مستخدم آخر اعتماده'
+                      : 'اعتماد الجرد'}
+                    className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     اعتماد
                   </button>
                   <button onClick={() => openCount(t)} className="text-xs text-muted-foreground hover:underline">
-                    تعديل العدّ
+                    تعديل العد
                   </button>
                 </>
               )}

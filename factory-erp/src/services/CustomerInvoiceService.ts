@@ -377,7 +377,15 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
         action: 'CUSTOMER_INVOICE_CREATED',
         resource: COLLECTIONS.CUSTOMER_INVOICES,
         resourceId: (r) => r.id,
-        metadata: { invoiceNumber, customerId: data.customerId, total: data.lines.reduce((s, l) => s + l.totalPrice, 0) },
+        // See the note in `InvoiceService.createInvoice`: re-summing `totalPrice`
+        // yields the net subtotal, not the document's `total`
+        // (subtotal - discount + tax), so the audit row could not be reconciled
+        // to the invoice it records.
+        metadata: (r) => ({
+          invoiceNumber,
+          customerId: data.customerId,
+          total: (r as unknown as CustomerInvoice).total,
+        }),
       },
     });
   }

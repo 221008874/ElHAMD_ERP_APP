@@ -23,6 +23,12 @@ vi.mock('../BaseEntityService', () => ({
   },
 }));
 
+// `../AuthorizationService` imports `src/lib/firebase.ts`, which calls
+// `initializeApp()` + `initializeFirestore()` at IMPORT time. Stub it so loading
+// the graph under test cannot construct a live Firestore client.
+// See audit/static/firebase-reachability.mjs.
+vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
+
 vi.mock('../../lib/apiAuth', () => ({
   getAuthHeaders: async () => ({ 'Content-Type': 'application/json', Authorization: 'Bearer test-token' }),
 }));

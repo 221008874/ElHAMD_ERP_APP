@@ -349,7 +349,16 @@ export default function SupplierInvoicesPage() {
     const lines = values.lines.map((l, idx) => ({
       ...l,
       id: l.id ?? `line-${idx + 1}`,
-      totalPrice: l.quantity * l.unitPrice + (l.taxAmount ?? 0),
+      // `totalPrice` is the NET line total (qty × unitPrice). It must NOT include
+      // the tax: `InvoiceService` computes `subtotal = Σ totalPrice` and then
+      // `total = subtotal + taxTotal`, and `AccountingEventHandler` debits
+      // inventory by `totalPrice` while debiting VAT-input by `taxTotal`. Folding
+      // the tax in here therefore counted every VAT amount twice — inventory and
+      // AP overstated by the VAT while the entry still balanced, so nothing
+      // errored. The intended contract is pinned by
+      // `src/services/__tests__/VatPosting.test.ts` (totalPrice 1000 +
+      // taxAmount 150 -> Dr Inventory 1000, Dr VAT 150, Cr AP 1150).
+      totalPrice: l.quantity * l.unitPrice,
     }));
 
     const payload = {

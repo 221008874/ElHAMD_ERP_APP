@@ -23,7 +23,7 @@ export type RequisitionStatus = 'draft' | 'submitted' | 'approved' | 'rejected' 
 
 export type PurchaseOrderStatus = 'draft' | 'approved' | 'sent' | 'partially_received' | 'completed' | 'cancelled';
 
-export type GoodsReceiptStatus = 'draft' | 'received' | 'posted' | 'cancelled';
+export type GoodsReceiptStatus = 'draft' | 'posted' | 'cancelled';
 
 export type InventoryMovementType = 'in' | 'out' | 'adjustment' | 'transfer_in' | 'transfer_out';
 
