@@ -18,16 +18,20 @@ import type {
 } from '../types/firebase/journal_entries';
 import type { Account } from '../types/firebase/accounts';
 
-/** Every `JournalEntryStatus`, listed explicitly so a new status fails loudly. */
-export const ALL_JOURNAL_ENTRY_STATUSES: readonly JournalEntryStatus[] = [
+/**
+ * Every `JournalEntryStatus`, listed explicitly so a new status fails loudly.
+ * Module-private: nothing outside this file consumes it, so exporting it would
+ * be dead public surface.
+ */
+const ALL_JOURNAL_ENTRY_STATUSES: readonly JournalEntryStatus[] = [
   'draft', 'posted', 'reversed',
 ];
 
 /**
  * Normalise a requested status filter into the array for a `status in [...]`
- * query. No status means "all statuses".
+ * query. No status means "all statuses". Module-private for the same reason.
  */
-export function journalStatusFilter(
+function journalStatusFilter(
   status?: JournalEntryStatus | JournalEntryStatus[],
 ): JournalEntryStatus[] {
   if (!status) return [...ALL_JOURNAL_ENTRY_STATUSES];

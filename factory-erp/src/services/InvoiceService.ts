@@ -31,6 +31,68 @@ import type { JournalLine, JournalEntryStatus } from '../types/firebase/journal_
 const DEFAULT_PRICE_TOLERANCE_PCT = 2; // 2%
 const DEFAULT_QTY_TOLERANCE_PCT = 5; // 5%
 
+/**
+ * Derive a supplier-invoice line's tax amount.
+ *
+ * Approved contract: `taxRate -> taxAmount -> taxTotal -> total`.
+ *
+ * Mirrors the sales-side rule in `SalesService.getSalesLineAmounts`
+ * (`SalesService.ts:74-85`) — percent rate, clamped to 0-100, rounded to 2dp —
+ * with one deliberate difference in precedence. Sales lets an explicit
+ * `taxAmount` win; here the **rate** wins when present, because the AP line form
+ * (`SupplierInvoicesPage.tsx:131-134`) exposes `taxRate` as its only tax control
+ * and seeds `taxAmount: 0` (`:652`). With sales precedence the seed `0` would
+ * always win and the rate the user typed would stay inert, which is the defect
+ * this replaces. An explicit `taxAmount` is therefore honoured only when no
+ * positive rate is supplied — which is exactly the shape used by programmatic
+ * callers, imports and `VatPosting.test.ts` (which set `taxAmount` with no
+ * `taxRate`, and are unaffected).
+ *
+ * `totalPrice` is the NET line total (`quantity x unitPrice`), so the tax is
+ * computed on the net and added once by the caller - it is never folded into
+ * `totalPrice`, which would double-count it (see the note at
+ * `SupplierInvoicesPage.tsx:352-360`).
+ */
+export function getSupplierInvoiceLineTax(line: {
+  totalPrice?: number;
+  taxAmount?: number;
+  taxRate?: number;
+}): number {
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  const totalPrice = num(line.totalPrice);
+  const taxRate = Math.min(100, Math.max(0, num(line.taxRate)));
+  const rawTax = line.taxRate != null && taxRate > 0
+    ? (totalPrice * taxRate) / 100
+    : num(line.taxAmount);
+  return round2(Math.max(0, rawTax));
+}
+
+/**
+ * Apply {@link getSupplierInvoiceLineTax} to every line, returning the lines with
+ * a settled `taxAmount` plus the document totals.
+ *
+ * Settling `taxAmount` on the line - rather than adjusting `taxTotal` separately -
+ * is what keeps the VAT-input journal line correct: `AccountingEventHandler
+ * .supplierInvoice` (`:316-317`) sums `l.taxAmount`, so it picks up the very same
+ * figure. Deriving the amount in one place means the total and the VAT line can
+ * never disagree, and the tax is added exactly once.
+ */
+export function priceSupplierInvoiceLines(lines: SupplierInvoiceLine[]): {
+  lines: SupplierInvoiceLine[];
+  subtotal: number;
+  taxTotal: number;
+  total: number;
+} {
+  const priced = lines.map((l) => {
+    const taxAmount = getSupplierInvoiceLineTax(l);
+    return taxAmount === (l.taxAmount ?? 0) ? l : { ...l, taxAmount };
+  });
+  const subtotal = priced.reduce((sum, l) => sum + l.totalPrice, 0);
+  const taxTotal = priced.reduce((sum, l) => sum + (l.taxAmount ?? 0), 0);
+  return { lines: priced, subtotal, taxTotal, total: subtotal + taxTotal };
+}
+
 export class InvoiceService extends BaseEntityService<SupplierInvoice> {
   private static instance: InvoiceService;
 
@@ -138,10 +200,12 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
           matchResult: 'pending',
         }));
 
-        // Calculate totals
-        const subtotal = linesWithId.reduce((sum, l) => sum + l.totalPrice, 0);
-        const taxTotal = linesWithId.reduce((sum, l) => sum + (l.taxAmount ?? 0), 0);
-        const total = subtotal + taxTotal;
+        // Calculate totals. `taxRate` -> `taxAmount` happens here, on the line, so
+        // the same settled amount feeds both the document total and the
+        // VAT-input line in AccountingEventHandler (which sums `taxAmount`).
+        const priced = priceSupplierInvoiceLines(linesWithId);
+        const lines = priced.lines;
+        const { subtotal, taxTotal, total } = priced;
 
         let poNumber: string | undefined;
         let inheritedCostCenterId: string | undefined;
@@ -177,7 +241,8 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
       purchaseOrderId: data.purchaseOrderId,
       purchaseOrderNumber: poNumber,
       goodsReceiptIds: data.goodsReceiptIds,
-      lines: linesWithId,
+      // the PRICED lines, so the persisted `taxAmount` matches `taxTotal` above
+      lines,
       costCenterId: data.costCenterId ?? inheritedCostCenterId,
       subtotal,
       taxTotal,
@@ -236,12 +301,16 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
       matchResult: 'pending', // reset match on update
     }));
 
-    const subtotal = linesWithId.reduce((sum, l) => sum + l.totalPrice, 0);
-    const taxTotal = linesWithId.reduce((sum, l) => sum + (l.taxAmount ?? 0), 0);
-    const total = subtotal + taxTotal;
+    // `taxRate` -> `taxAmount`, exactly as on create. Re-pricing is confined to
+    // DRAFT invoices by the guard above (`Only draft invoices can be updated`),
+    // so an already-posted invoice is never silently repriced: `postInvoice`
+    // moves it out of `draft` and it becomes immutable to this method.
+    const priced = priceSupplierInvoiceLines(linesWithId);
+    const { subtotal, taxTotal, total } = priced;
 
     const payload: Record<string, unknown> = {
-      lines: linesWithId,
+      // the PRICED lines, so the persisted `taxAmount` matches `taxTotal`
+      lines: priced.lines,
       subtotal,
       taxTotal,
       total,

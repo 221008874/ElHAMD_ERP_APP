@@ -14,6 +14,7 @@ import type {
 import type { Ncr, NcrCreate } from '../types/firebase/ncr';
 import type { Capa, CapaCreate, CapaAction } from '../types/firebase/capa';
 import type { QualityDashboardSummary } from '../types/firebase/quality_metrics';
+import { OPEN_CAPA_STATUSES } from '../lib/capaOpenStatus';
 import { InventoryTransactionService } from './InventoryTransactionService';
 import { serialNumberService } from './SerialNumberService';
 import type { StockLevel } from '../types/firebase/stock_levels';
@@ -853,10 +854,13 @@ export class QualityService {
         // (which pins this rule in dashboardAlerts.test.ts) and
         // `getOpenNcrsForGr` above.
         this.ncrs.query({ constraints: [where('status', 'in', ['open', 'investigating', 'containment', 'corrective_action', 'verified'])], limitCount: 100 }),
-        // CAPA: whether `verifying` counts as open is a domain decision, so this
-        // list is left exactly as it was. See audit/ELHAMD-ERP-CURRENT-APP-STATUS.md.
-        this.capas.query({ constraints: [where('status', 'in', ['open', 'investigating', 'action_planned', 'implementing'])], limitCount: 100 }),
-        this.capas.query({ constraints: [where('status', 'in', ['open', 'investigating', 'action_planned', 'implementing']), where('targetDate', '<', Timestamp.now())], limitCount: 100 }),
+        // CAPA: `verifying` IS open (approved decision) — the corrective actions
+        // are done but the CAPA is not signed off, and `capaTransitions` lets it
+        // fall back to `open`, so it is unresolved work. Both queries read the one
+        // shared list in src/lib/capaOpenStatus.ts, so the KPI and the CAPA page
+        // can no longer disagree about what "open" means.
+        this.capas.query({ constraints: [where('status', 'in', [...OPEN_CAPA_STATUSES])], limitCount: 100 }),
+        this.capas.query({ constraints: [where('status', 'in', [...OPEN_CAPA_STATUSES]), where('targetDate', '<', Timestamp.now())], limitCount: 100 }),
         this.inspections.query({ constraints: [where('status', '==', 'scheduled')], limitCount: 100 }),
         this.inspections.query({ constraints: [where('status', '==', 'in_progress')], limitCount: 100 }),
         // `!= 'closed'` also matches `cancelled`, so this counted cancelled NCRs

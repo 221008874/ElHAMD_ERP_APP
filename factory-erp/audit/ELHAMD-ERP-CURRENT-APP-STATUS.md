@@ -28,7 +28,8 @@
 | **VERIFIED OFFLINE** | Firestore-I/O guard; index documentation; `WorkOrdersTable`; the whole Firestore-free suite |
 | **LANDED — UNVERIFIED** | SA-01, **SA-02** |
 | **BLOCKED — REQUIRES FIRESTORE** | SA-03 (38 rules), SA-06, E2E, F4-01 §3 reqs 2/3, F4-02 |
-| **BLOCKED — REQUIRES DOMAIN DECISION** | 4 remaining decisions (§6) — CAPA "open", sales-order "open", invoice `taxRate` derivation, dead exports/unreachable files. **Not resolved by assumption** |
+| **BLOCKED — REQUIRES DOMAIN DECISION** | 2 remaining (§7.1): supplier-invoice `taxRate` (a taxed supplier invoice is unreachable through the UI), CAPA "open". Sales-order "open" and the dead-file claim were **re-verified and found not to be defects** |
+| **BLOCKED — NO SAFE RUNTIME ENVIRONMENT** | SA-02 / SA-03 / SA-06 / F4-01 — RULE 0 conditions all fail (§7.2); the quota guard denies offline |
 | **NOT FIXED — not a gap** | SA-04 / SA-05 redundant `get()` calls (§1) |
 
 ---
@@ -180,7 +181,7 @@ cannot construct a client.
 | Command | Exit | Result |
 |---|---|---|
 | `npm run audit:offline` | **0** | **9/9 guards clean** |
-| `npm run test:unit-only` | **0** | **212/212 files, 2419/2419 tests** (181 s) |
+| `npm run test:unit-only` | **0** | **214/214 files, 2443/2443 tests** (final run; 212/2419 before §8) |
 | `npx tsc -b` | **0** | — |
 | `npx tsc -p api/tsconfig.json` | **0** | — |
 | `npx eslint .` | **0** | 0 problems |
@@ -279,13 +280,311 @@ Each new test was re-run with its fix reverted to confirm it fails, then restore
 | `src/modules/accounting/hooks/useJournalEntries.statusFilter.test.tsx` (5) | the real hook (via `renderHook`) routes `draft`/`posted`/`reversed`/all to the right query, and a reversed entry is reachable |
 | `src/modules/procurement/lib/dashboardAlerts.test.ts` (edited) | a fixture used the removed `'received'` as a non-posted stand-in |
 
-### Unresolved — needs a human decision, not a patch
+---
 
-1. **CAPA "open"** — does `verifying` count as open/overdue? `QualityService` and `CapasPage` disagree today.
-2. **Sales-order "open"** — two divergent status lists; no contract decides.
-3. **Invoice `taxRate`** — should it derive `taxAmount` (i.e. start booking VAT-input), and is a taxed customer invoice reachable?
-4. **Dead exports / unreachable files** — safe to remove? Doing so requires updating `check-indexes.mjs`, `check-read-budget.mjs` and the `SupplierPriceService` test.
-5. **SA-02 / SA-03 / SA-06** — unchanged: `LANDED — UNVERIFIED` / `BLOCKED — REQUIRES FIRESTORE`.
+## 7. Second verification pass — BUSINESS SEMANTICS / RUNTIME / USER-FACING
+
+A second pass re-derived the four open questions from current code only, and
+re-examined whether runtime security verification is safe. **No Firestore I/O was
+performed in this pass** — see §7.2 for why it is not possible here at all.
+
+### 7.1 BUSINESS SEMANTICS — VERIFIED OFFLINE
+
+> **2 DOMAIN DECISIONS REQUIRED.** Both are packaged with evidence, options and
+> consequences in **[`DOMAIN-DECISIONS.md`](./DOMAIN-DECISIONS.md)**.
+>
+> **Both have since been approved and are IMPLEMENTED — see §8.**
+
+#### A. `taxRate` — `BLOCKED — DOMAIN DECISION REQUIRED`
+
+The intended contract is **not** "informational only", and the evidence is
+stronger than "the field is unused":
+
+| Evidence | Finding |
+|---|---|
+| `SalesService.getSalesLineAmounts` (`SalesService.ts:74-85`) | `taxAmount` wins; **else** `netAmount * taxRate / 100`. So on the sales side `taxRate` is a *functional* derivation input, not metadata |
+| `SupplierInvoicesPage` line form (`:131-134`) | The **only** tax input is `الضريبة %` → `taxRate`. There is **no** `taxAmount` input; a new line seeds `taxAmount: 0` (`:652`) and nothing can change it |
+| `InvoiceService` (`:142-144`, `:239-241`) | `taxTotal = Σ (l.taxAmount ?? 0)`, `total = subtotal + taxTotal`. `taxRate` is **never read** |
+| `AccountingEventHandler` / `VatPosting.test.ts` | VAT-input is debited from `taxTotal` (i.e. from `taxAmount`) |
+
+**Conclusion: a supplier invoice entered through the UI can never carry tax at
+all.** The single tax field the user fills in is inert, `taxTotal` is always 0,
+and Dr VAT-input is always 0. The sales sibling implements exactly the
+`taxRate → taxAmount → total` precedence, which is the clearest statement of the
+intended product contract in the codebase.
+
+**Not fixed, deliberately.** Making it work changes money: it would start booking
+VAT-input on invoices that have always posted net, and it raises two questions
+only the business can answer — (a) should the fix derive `taxAmount` from
+`taxRate`, or should the form instead gain a `taxAmount` input (the sales form's
+own precedent is derivation, but VAT recoverability is a tax-regime question);
+(b) what happens to invoices already entered with a rate that was silently
+ignored. Choosing either remedy by assumption would invent a business rule.
+
+#### B. CAPA "open" — `BLOCKED — DOMAIN DECISION REQUIRED`
+
+`CapaStatus` has 8 members (`capa.ts:12`).
+
+| Layer | "Open" definition | `verifying` open? |
+|---|---|---|
+| `CapasPage:238,251` | not `closed` / `effective` / `cancelled` | **yes** |
+| `QualityService.getDashboardSummary:858-859` | `open, investigating, action_planned, implementing` | **no** |
+
+The divergence is exactly one status, `verifying`. Unlike the NCR case (fixed
+earlier), **there is no enforcing guard** anywhere that depends on CAPA
+openness — no posting path queries open CAPAs. Both consumers are reporting
+only: one KPI and one overdue badge. With no third authority to break the tie and
+no test pinning either list, this is a reporting-semantics choice, not a proven
+correctness bug. Not fixed.
+
+#### C. Sales Order "open" — `VERIFIED (no defect found)`
+
+The earlier claim of "two divergent open sales-order lists" does **not** hold up.
+All four consumers, grouped by what they mean by "open":
+
+| Consumer | List | Category |
+|---|---|---|
+| `ProductsService:145` (product delete guard) | `pending, approved, partially_delivered` | reference integrity |
+| `CustomersService:27` (customer delete guard) | `pending, approved, partially_delivered` | reference integrity |
+| `CustomerInvoiceService:805` (credit limit) | `approved, partially_delivered` | financial commitment |
+| `CommitmentReportService:124` (open commitments) | `approved, partially_delivered` | financial commitment |
+
+The two delete guards are **identical to each other**, and the two financial
+checks are **identical to each other**. The only axis of difference is `pending`,
+and it is semantically coherent: a `pending` order is a real *reference* that
+must not be orphaned, but not yet a *commitment* that should consume credit.
+
+I also chased the statuses absent from these lists, using the phantom-status
+reasoning that justified the `GoodsReceiptStatus.'received'` removal. Of the 9
+`OrderStatus` members, `SalesService` only ever writes `draft`, `pending`,
+`approved`, `partially_delivered` (`:1859`), `completed` and `cancelled`.
+`processing`, `partially_completed` and `shipped` are **never written to a sales
+order** — `shipped` is written to `DELIVERIES` (`:1079`) and to serials (`:1806`),
+and `processing`/`partially_completed` belong to production orders. So their
+absence from the sales-order lists is correct, exactly as a phantom status should
+be. No inconsistency; nothing to fix.
+
+#### D. Dead journal exports / unreachable files — `VERIFIED (mostly not dead)`
+
+A reachability scan over every `src/services/*.ts` file (imports, re-exports,
+dynamic `import()`, and `require()` across `src/` and `api/`) found exactly **5**
+service files with zero production importers — matching the audit's count. But
+they are **not dead**:
+
+| File | Test importers | Pinned by an offline guard? |
+|---|---|---|
+| `CommitmentReportService.ts` | `CommitmentReport.test.ts`, `readBudgetCommitments.test.ts` | **yes** (`check-read-budget.mjs` H7 `files:`) |
+| `SupplierScorecardService.ts` | `SupplierScorecardService.test.ts`, `readBudgetCommitments.test.ts` | **yes** (`check-read-budget.mjs` H7 `files:`) |
+| `SmartDefaultsService.ts` | `SmartDefaultsService.readBudget.test.ts` | **yes** |
+| `SupplierPriceService.ts` | `RfqPricing.test.ts` | no |
+| `services/index.ts` (barrel) | none | no |
+
+So 4 of the 5 are exercised by **6 live test files**, and 3 are additionally named
+by the read-budget guard. Deleting any of them would break the test suite and/or
+`audit:offline` — which is a stronger reason to keep them than "it might be used".
+`check-indexes.mjs` additionally allowlists `file#method` pairs (e.g.
+`WorkCenterService.ts#getWorkCenterByCode`), so deleting a method would leave a
+stale allowlist entry.
+
+**Nothing removed.** The one genuinely unreferenced file is the `services/index.ts`
+barrel; it is a conventional re-export surface, removing it has no functional
+benefit, and it is type-checked by the build, so it was left in place.
+
+**One dead export found and removed — my own, from the previous pass.**
+`JournalService.ALL_JOURNAL_ENTRY_STATUSES` and `journalStatusFilter` were both
+`export`ed but consumed only inside `JournalService.ts` itself. They are now
+module-private, which removes dead public surface with no behaviour change
+(`tsc -b` clean; the 5 journal-filter tests still pass). A stale header comment in
+`useJournalEntries.statusFilter.test.tsx` that claimed the test exercised
+`journalStatusFilter` — it does not, it exercises hook routing — was corrected.
+
+### 7.2 RUNTIME FIRESTORE SECURITY — `BLOCKED — SAFE RUNTIME ENVIRONMENT UNAVAILABLE`
+
+Inspected before attempting anything, per RULE 0. **No Firestore read, write,
+transaction, rule execution or emulator operation was performed, and
+production was not accessed.**
+
+The quota guard is a pure-local, fail-closed function (it reads the budget JSON
+and makes no network call), so its verdict can be evaluated offline. Executed
+directly, it **denied both candidate runs**:
+
+```
+[DENIED] production project (the only configured one)
+         [QUOTA GUARD] DENIED: target project "elhamd-erp-b755a" is the
+         PRODUCTION project. Real-Firestore verification is blocked by default.
+[DENIED] hypothetical disposable project demo-verify
+         [QUOTA GUARD] DENIED: run refused (9 unmet condition(s))
+```
+
+Against RULE 0's six conditions:
+
+| Condition | Status | Evidence |
+|---|---|---|
+| Disposable non-production project | **FAIL** | The only project anywhere is `elhamd-erp-b755a` (`.firebaserc` `projects.default`) — production. No `F401_TEST_PROJECT_ID` is configured; `audit/f401-external/verify.mjs` refuses to start without one |
+| Verified quota baseline | **FAIL** | `baselineUsage: null` for reads and writes, `quotaVerified: false`, `plan.verified: false`; the file states "UNAVAILABLE - NOT VERIFIED (no console/CLI/API reading found locally)" |
+| Existing quota guard passes | **FAIL** | Denied, 9 unmet conditions. It is also fail-closed with **no override** (`override.allowed: false`) |
+| Isolated test data | **FAIL** | The only credentials present are `scripts/service-account.json` / `fake-service-account.json`, which are the production project's |
+| Deterministic teardown | n/a | Never reached — the guard denies first |
+| No production credentials/project ID | **FAIL** | Production project id and its service account are the only ones present |
+
+`allowProduction: true` exists in the guard signature but was **not** used: it
+requires a "separately approved final F4-01 run", and RULE 0 forbids production.
+
+Therefore **SA-02, SA-03, SA-06 and F4-01 remain unverified at runtime** and no
+partial substitute was attempted. `npm run test:emulator` and `npm run test:e2e`
+were not run either (both are outside the permitted command set).
+
+### 7.3 USER-FACING IMPACT — `REMAINING RISKS`
+
+Zero risk is **not** claimed, because runtime security was not verified.
+
+| # | Risk | Severity | Status |
+|---|---|---|---|
+| 1 | **A supplier invoice cannot carry tax through the UI.** The only tax field the user fills in (`الضريبة %`) is ignored; `taxTotal`, the invoice `total` and the Dr VAT-input line are always 0. A user entering a 15% rate gets a silently untaxed invoice, and no warning is shown | **High** — silent financial error, and it is the *normal* path, not an edge case | `BLOCKED — DOMAIN DECISION REQUIRED` |
+| 2 | **Quality dashboard under-reports open CAPAs.** A CAPA in `verifying` (action complete, awaiting effectiveness sign-off) is drawn overdue on the CAPA page but counted 0 in `openCapas`/`overdueCapas` | Low — reporting inconsistency only; nothing is blocked on it | `BLOCKED — DOMAIN DECISION REQUIRED` |
+| 3 | **SA-03 — 38 bare-permission `create` rules** and **SA-06 — `stock_levels` reservation path** remain uncharacterised at runtime | High if real | `BLOCKED — SAFE RUNTIME ENVIRONMENT UNAVAILABLE` |
+| 4 | **SA-02 — `roles` create permission subset** rule is landed but never executed | Medium | `LANDED — UNVERIFIED` |
+
+Not a risk, for the record: sales-order "open" semantics (§7.1C) — verified
+consistent; dead service files (§7.1D) — verified not dead; the journal
+`reversed`/"all" filters and the phantom `GoodsReceiptStatus` — already fixed and
+regression-covered.
+
+**Business semantics: 1 VERIFIED, 3 determined (1 fixed defect in my own prior
+change). Runtime security: BLOCKED, not attempted. Therefore the overall verdict
+is `REMAINING RISKS: 4` — not `NO KNOWN USER-FACING RISK IDENTIFIED`.**
+
+**Superseded by §8:** risks 1 and 2 above (supplier-invoice tax, CAPA
+open-status) have since been decided and implemented.
+
+---
+
+## 8. APPROVED DOMAIN DECISIONS — IMPLEMENTED
+
+Both questions in [`DOMAIN-DECISIONS.md`](./DOMAIN-DECISIONS.md) were decided and
+implemented. **No Firestore I/O was performed**; verification is Firestore-free.
+
+### 8.1 Supplier invoice tax — **IMPLEMENTED**
+
+**Approved:** `taxRate -> taxAmount -> taxTotal -> total`, reusing the sales
+calculation and rounding pattern.
+
+`InvoiceService.ts` gained two pure functions:
+
+- `getSupplierInvoiceLineTax(line)` — clamps the rate to 0-100, computes
+  `totalPrice × rate / 100` on the **net**, rounds to 2dp, floors at 0. Mirrors
+  `SalesService.getSalesLineAmounts` (`SalesService.ts:74-85`).
+- `priceSupplierInvoiceLines(lines)` — settles `taxAmount` on each line and
+  returns `{ lines, subtotal, taxTotal, total }`.
+
+Both `createInvoice` and `updateInvoice` now price through it, and both persist
+the **priced** lines, so the stored `taxAmount` matches `taxTotal`.
+
+Precedence note: the rate wins **when present**, otherwise an explicit
+`taxAmount` is honoured. This differs deliberately from sales ("explicit amount
+wins") because the AP form seeds `taxAmount: 0` and exposes no control for it
+(`SupplierInvoicesPage.tsx:652`); under sales precedence the seed `0` would always
+win and the typed rate would stay inert. Programmatic callers that set
+`taxAmount` with no rate — including the `VatPosting.test.ts` fixtures — are
+unaffected.
+
+| Requirement | How it is met |
+|---|---|
+| `taxRate` affects `taxAmount` | derived in `getSupplierInvoiceLineTax` |
+| `taxTotal` reflects the calculated tax | summed from the settled `taxAmount` |
+| `total` includes the tax **exactly once** | `total = subtotal + taxTotal`; `totalPrice` stays **net**, so VAT is never compounded into its own base |
+| Existing VAT-input behaviour preserved | `AccountingEventHandler.supplierInvoice` is **unchanged** — it still sums `l.taxAmount` (`:316-317`) and still refuses to post when `taxTotal > 0.005` with no VAT account (`:319`) |
+| No duplicate VAT | the handler reads the same settled `taxAmount` the total was computed from, so the two cannot diverge or double-count |
+
+**No historical repricing.** Re-pricing is reachable only through
+`createInvoice`/`updateInvoice`, and `updateInvoice` already refuses anything not
+in `draft` (`InvoiceService.ts:231`, "Only draft invoices can be updated").
+`postInvoice` moves a document out of `draft`, so **an already-posted invoice can
+never be repriced by this change.** Drafts that a user re-saves are repriced, which
+is correct — they are still editable.
+
+Note: `PostSupplierInvoiceButton`'s `hasTax` gate (`SupplierInvoicesPage.tsx:53`)
+reads the **persisted** `taxAmount`, so it now becomes true for a taxed invoice
+with no page change. If `defaultVatReceivableAccountId` is unconfigured, posting
+is blocked by the existing posting gate — the designed readiness behaviour, rather
+than the previous silent zero-tax post.
+
+**Tests** — `src/services/__tests__/InvoiceService.supplierTax.test.ts` (13):
+non-zero rate derives (`15%` of 1 000 -> 150, asserted against the
+`VatPosting` fixture), explicit amount preserved without a rate, zero/absent rate
+-> no tax, 2dp rounding, rate clamping, net-base assertion, per-line summing,
+identity when nothing to price, and non-mutation of caller lines.
+**Verified non-vacuous:** reverting the derivation produced 6 failures
+(`expected +0 to be 150`), restored -> green.
+
+### 8.2 CAPA open status — **IMPLEMENTED**
+
+**Approved:** `verifying` **IS** open.
+
+New shared module `src/lib/capaOpenStatus.ts`:
+
+- `OPEN_CAPA_STATUSES` — `['open','investigating','action_planned','implementing','verifying']`
+- `isOpenCapa(status)` — the predicate
+- `isSettledCapa(status)` — the exact inverse
+
+It lives in `src/lib/` (next to `postingGates.ts`) because it is consumed by both a
+service and a page, and `src/services/*` must not import from `src/modules/*`
+(0 services do today).
+
+Applied at every place CAPA openness is calculated — **three** call sites, all
+previously separate copies:
+
+| Call site | Before | After |
+|---|---|---|
+| `QualityService.ts` `openCapas` KPI | allow-list of 4, **no `verifying`** | `[...OPEN_CAPA_STATUSES]` |
+| `QualityService.ts` `overdueCapas` KPI | allow-list of 4, **no `verifying`** | `[...OPEN_CAPA_STATUSES]` |
+| `CapasPage.tsx` `isOverdue` | deny-list of 3 (incl. `verifying`) | `isOpenCapa(...)` |
+| `CapasPage.tsx` `isTerminal` | deny-list of 3 | `isSettledCapa(...)` |
+| `CapasPage.tsx` close-action guard | deny-list of 3, inlined | `isOpenCapa(...)` |
+
+Because the KPI's `in [...]` list and the page's predicate are the same exported
+array, they can no longer disagree.
+
+**Preserved:** `closed` and `cancelled` are terminal and not open; `effective` is
+settled. `capaTransitions` (`QualityService.ts:34-43`) and all transition legality
+are untouched.
+
+**Tests** — `src/lib/capaOpenStatus.test.ts` (11): `verifying` is open; the four
+in-flight states are open; `closed`/`cancelled`/`effective` are not; **every**
+member of `CapaStatus` is classified against a pinned map (so a status added to the
+type without a decision fails here); the list and the predicate agree for all
+statuses; the complement is exactly `['effective','closed','cancelled']`;
+`isSettledCapa` is the exact inverse; missing status handled safely.
+**Verified non-vacuous:** removing `verifying` from the list produced 2 failures,
+restored -> green.
+
+### 8.3 Verification
+
+| Command | Result |
+|---|---|
+| `npm run test:unit-only` | **214/214 files, 2443/2443 tests** (was 212 / 2419) |
+| `npm run audit:offline` | **9/9 guards clean** |
+| `npx tsc -b` | exit 0 |
+| `npx tsc -p api/tsconfig.json` | exit 0 |
+| `npx eslint .` | exit 0 |
+| `npm run build` | built (pre-existing >500 kB chunk warning only) |
+
+Files touched: `src/services/InvoiceService.ts`, `src/lib/capaOpenStatus.ts` (new),
+`src/services/QualityService.ts`, `src/modules/quality/pages/CapasPage.tsx`,
+plus 2 new test files. No rules, schema, workflow, or unrelated module changed.
+
+### 8.4 Runtime-Firestore blockers — UNCHANGED
+
+`RUNTIME FIRESTORE VERIFICATION BLOCKED — SAFE ENVIRONMENT UNAVAILABLE` stands,
+untouched and not re-litigated by this work. SA-02 (`LANDED — UNVERIFIED`),
+SA-03, SA-06, F4-01 and F4-02 remain unverified at runtime for the same reasons
+(§7.2): the only configured project is production `elhamd-erp-b755a`, the quota
+budget carries `baselineUsage: null` / `quotaVerified: false`, the fail-closed
+guard denies with 9 unmet conditions and has no override, and the only
+credentials present are the production service account. **No Firestore I/O was
+performed in this pass.**
+
+
 
 
 ---
@@ -334,30 +633,32 @@ Each new test was re-run with its fix reverted to confirm it fails, then restore
 Every defect that could be fixed without Firestore has been fixed, and each one is
 covered by a **regression test proven non-vacuous** — each was re-run with its fix
 reverted to confirm it fails, then restored. The Firestore-free suite is green
-(**212/212 files, 2419/2419 tests**), all 9 offline guards pass, and typecheck
+(**214/214 files, 2443/2443 tests**), all 9 offline guards pass, and typecheck
 (frontend + api), lint and build are clean.
 
 The five previously-`NOT FIXED` items are now **2 fully fixed** (notification
-fanout, phantom `GoodsReceiptStatus`), **3 partially fixed with the remainder
-explicitly blocked on a domain decision** (invoice `taxRate`, CAPA/sales-order
-"open" semantics, dead exports/unreachable files). No behaviour was invented to
-close a gap that had no existing contract to decide it — see section 6.
+fanout, phantom `GoodsReceiptStatus`), and the other three were re-verified in §7:
+one fixed (journal `reversed`/"all" filters), two found **not to be defects**
+(sales-order "open" semantics; the "dead files" claim — 4 of 5 are test-covered
+and 3 are guard-pinned). No behaviour was invented to close a gap that had no
+existing contract to decide it — see §6 and §7.
 
 **Runtime-unverifiable (correctness genuinely requires Firestore execution):** SA-01,
 SA-02, SA-03 (38 create rules), SA-06, E2E, F4-01 §3 reqs 2/3, F4-02.
 
-**Still open, deliberately not actioned, each requiring a product or domain decision
-rather than a patch (§6). None of these was resolved by assumption:**
+**Still open, deliberately not actioned. None was resolved by assumption (§7).
+Both application-domain decisions have since been approved and implemented (§8):**
 
-1. **CAPA "open" semantics** — does `verifying` count as open/overdue? `QualityService`
-   and `CapasPage` disagree today.
-2. **Sales-order "open" semantics** — two divergent status lists, no deciding contract.
-3. **Invoice `taxRate`** — should it derive `taxAmount` (i.e. begin booking VAT-input),
-   and is a taxed customer invoice reachable from the UI?
-4. **Dead exports and 5 unreachable files** — safe to remove? Doing so requires updating
-   `check-indexes.mjs:116`, `check-read-budget.mjs:105` and the `SupplierPriceService` test.
+1. ~~**Supplier-invoice `taxRate`**~~ — **IMPLEMENTED (§8.1)**. A supplier invoice
+   can now carry tax: `taxRate -> taxAmount -> taxTotal -> total`, with the
+   VAT-input journal line reading the same settled amount. Already-posted invoices
+   are unaffected (draft-only update guard).
+2. ~~**CAPA "open" semantics**~~ — **IMPLEMENTED (§8.2)**. `verifying` is now
+   open, defined once in `src/lib/capaOpenStatus.ts` and consumed by the KPI and
+   the page, so the dashboard and the CAPA list can no longer disagree.
 
-**The application is offline-clean. It is not runtime-clean:** SA-03 and SA-06 remain
-real, open, security-relevant defects that could be characterised precisely but not
-closed without performing Firestore I/O — and none of them was closed by assertion
+**The application is offline-clean. It is not runtime-clean, and it is not
+risk-free.** SA-03 and SA-06 remain real, open, security-relevant defects that
+could be characterised precisely but not closed without performing Firestore I/O —
+and none of them was closed by assertion
 alone.

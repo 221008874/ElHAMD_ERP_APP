@@ -26,6 +26,7 @@ import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useAuthStore } from '../../../stores/authStore';
 import type { Capa, CapaType, Ncr } from '../../../types/firebase';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { isOpenCapa, isSettledCapa } from '../../../lib/capaOpenStatus';
 
 const capaTypeOptions = [
   { value: 'corrective', label: 'تصحيحي' },
@@ -234,8 +235,13 @@ export default function CapasPage() {
     }
   };
 
+  // `isOpenCapa` is the single tested definition of "open"
+  // (src/lib/capaOpenStatus.ts): `verifying` counts as open, `closed`,
+  // `cancelled` and `effective` do not. The KPI in `QualityService` reads the
+  // same list, so this page and the dashboard cannot report different numbers for
+  // the same documents.
   const isOverdue = (capa: Capa) => {
-    if (capa.status === 'closed' || capa.status === 'effective' || capa.status === 'cancelled') return false;
+    if (!isOpenCapa(capa.status)) return false;
     return new Date(capa.targetDate.seconds * 1000) < new Date();
   };
 
@@ -247,8 +253,7 @@ export default function CapasPage() {
   const daysRemaining = (capa: Capa) =>
     Math.ceil((capa.targetDate.seconds * 1000 - new Date().getTime()) / 86400000);
 
-  const isTerminal = (capa: Capa) =>
-    capa.status === 'closed' || capa.status === 'effective' || capa.status === 'cancelled';
+  const isTerminal = (capa: Capa) => isSettledCapa(capa.status);
 
   // Read-only progress computed from the actions array.
   const actionProgress = (capa: Capa) => {
@@ -375,7 +380,7 @@ export default function CapasPage() {
                         التحقق من الفعالية
                       </button>
                     )}
-                    {canWrite && capa.status !== 'closed' && capa.status !== 'effective' && capa.status !== 'cancelled' && (
+                    {canWrite && isOpenCapa(capa.status) && (
                       <button
                         onClick={() => setCloseTarget(capa)}
                         disabled={updateStatusMutation.isPending}

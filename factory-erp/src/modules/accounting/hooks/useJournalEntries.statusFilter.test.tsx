@@ -9,8 +9,9 @@
  * The hook is rendered for real (renderHook + QueryClient) so its routing is
  * exercised, not re-implemented here.
  *
- * ZERO Firestore I/O. `lib/firebase` and the service collaborators are mocked;
- * `journalStatusFilter` is the real implementation.
+ * ZERO Firestore I/O. `lib/firebase` is mocked; `useJournalEntries` and the hook
+ * it wraps are the real implementations, and the `JournalService` it calls is
+ * mocked so the routing each status filter takes can be observed.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
