@@ -16,12 +16,9 @@
  *  - The verification block, with the export id and full SHA-256.
  */
 
-import { fontFamily, palette, titles } from './theme';
-import {
-  factoryHeaderFields,
-  verificationFields,
-  type FactoryDocumentIdentity,
-} from './identity';
+import { fontFamily, palette, rhythm, typeScale } from './theme';
+import { buildFacts, buildFooter, buildLetterhead } from './chrome';
+import type { FactoryDocumentIdentity } from './identity';
 import type { CanonicalDocumentModel } from './model';
 
 /** Registered pdfmake family name. */
@@ -65,41 +62,61 @@ export function buildPdfDocDefinition(
   identity: FactoryDocumentIdentity,
 ): PdfDocDefinition {
   const content: PdfContent[] = [];
+  const letterhead = buildLetterhead(identity);
+  const facts = buildFacts(model, identity);
+  const footer = buildFooter(identity);
 
-  // ── Factory letterhead (only when configured) ─────────────────────────────
-  const factory = factoryHeaderFields(identity.company);
-  if (factory.length > 0) {
-    content.push({ text: identity.company?.name ?? '', style: 'factoryName' });
-    const secondary = factory
-      .filter((f) => f.label !== 'اسم المصنع')
-      .map((f) => `${f.label}: ${f.value}`);
-    if (secondary.length > 0) {
-      content.push({ text: secondary.join('   •   '), style: 'factoryMeta' });
-    }
+  // ── 1. Letterhead: name + registration right, contact left, strong rule ──
+  if (letterhead.name) {
     content.push({
-      canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 1, lineColor: palette.ink }],
-      margin: [0, 4, 0, 10],
+      columns: [
+        {
+          stack: [
+            { text: letterhead.name, style: 'letterheadName' },
+            ...letterhead.details.map((d) => ({ text: d, style: 'letterheadDetail' })),
+          ],
+        },
+        {
+          stack: letterhead.contact.map((c) => ({ text: c, style: 'letterheadContact' })),
+          alignment: 'left' as const,
+        },
+      ],
+      margin: [0, 0, 0, rhythm.afterLetterhead],
+    });
+    content.push({
+      canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 2, lineColor: palette.ink }],
+      margin: [0, 0, 0, 4],
     });
   }
 
-  // ── Document title block ──────────────────────────────────────────────────
-  content.push({ text: model.title, style: 'docTitle' });
-  if (model.subtitle) content.push({ text: model.subtitle, style: 'docSubtitle' });
-
-  if (model.meta.length > 0) {
-    content.push({
-      text: model.meta.map((m) => `${m.label}: ${m.value}`).join('   •   '),
-      style: 'docMeta',
-    });
-  }
-
+  // ── 2. What this document is ──────────────────────────────────────────────
   content.push({
-    text: `رقم التصدير: ${identity.exportId}   •   التاريخ: ${identity.generatedAtLabel}   •   عدد الصفوف: ${identity.rowCount}`,
-    style: 'docMeta',
-    margin: [0, 0, 0, 8],
+    text: model.title,
+    style: 'docTitle',
+    margin: [0, 6, 0, rhythm.afterTitle],
   });
+  if (model.subtitle) {
+    content.push({ text: model.subtitle, style: 'docSubtitle', margin: [0, 0, 0, rhythm.afterSubtitle] });
+  }
 
-  // ── The table ─────────────────────────────────────────────────────────────
+  // ── 3. Facts that scope it, one band, label above value ──────────────────
+  if (facts.length > 0) {
+    content.push({
+      columns: facts.map((fact) => ({
+        stack: [
+          { text: fact.label, style: 'factLabel', alignment: 'center' as const },
+          { text: fact.value, style: 'factValue', alignment: 'center' as const },
+        ],
+      })),
+      columnGap: 18,
+      margin: [0, 0, 0, rhythm.afterFacts],
+    });
+    content.push({
+      canvas: [{ type: 'line', x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 0.5, lineColor: palette.rule }],
+    });
+  }
+
+  // ── 4. Data ───────────────────────────────────────────────────────────────
   const headerCells = reverseRow(
     model.columns.map((column) => ({ text: column.label, style: 'th' })),
   );
@@ -141,37 +158,57 @@ export function buildPdfDocDefinition(
     },
   });
 
-  // ── Verification block ────────────────────────────────────────────────────
-  const verify = verificationFields(identity);
-  const note = verify.find((f) => f.label === 'verify')?.value;
+  // ── 5. Proof: one discreet reference line, mirroring the printed sheet ────
   content.push({
-    text: titles.verificationTitle,
-    style: 'verifyHeading',
-    margin: [0, 14, 0, 2],
+    text: `${footer.status}`,
+    style: 'footerStatus',
+    margin: [0, rhythm.beforeFooter, 0, 1],
   });
-  for (const field of verify) {
-    if (field.label === 'verify') continue;
-    content.push({ text: `${field.label}: ${field.value}`, style: 'verifyLine' });
+  content.push({
+    text: [
+      { text: `${footer.exportIdLabel}: ` },
+      { text: footer.exportId },
+      { text: '   •   ' },
+      { text: `${footer.hashLabel}: ` },
+      { text: footer.hash },
+    ],
+    style: 'footerRef',
+  });
+  if (footer.note) {
+    content.push({ text: footer.note, style: 'footerNote', margin: [0, 2, 0, 0] });
   }
-  if (note) content.push({ text: note, style: 'verifyNote', margin: [0, 4, 0, 0] });
 
   return {
     content,
     styles: {
-      factoryName: { fontSize: 14, bold: true, alignment: 'right', color: palette.ink },
-      factoryMeta: { fontSize: 8, alignment: 'right', color: palette.muted },
-      docTitle: { fontSize: 15, bold: true, alignment: 'right', color: palette.ink, margin: [0, 0, 0, 2] },
-      docSubtitle: { fontSize: 10, alignment: 'right', color: palette.body, margin: [0, 0, 0, 2] },
-      docMeta: { fontSize: 8, alignment: 'right', color: palette.muted },
-      th: { fontSize: 9, bold: true, alignment: 'center', fillColor: palette.headerFill, color: palette.ink },
-      totalCell: { fontSize: 9, bold: true, alignment: 'right', fillColor: palette.totalFill, color: palette.ink },
-      verifyHeading: { fontSize: 10, bold: true, alignment: 'right', color: palette.ink },
-      verifyLine: { fontSize: 7, alignment: 'right', color: palette.muted },
-      verifyNote: { fontSize: 8, bold: true, alignment: 'right', color: palette.ink },
+      letterheadName: { fontSize: typeScale.letterheadName, bold: true, alignment: 'right', color: palette.ink },
+      letterheadDetail: { fontSize: typeScale.letterheadDetail, alignment: 'right', color: palette.muted },
+      letterheadContact: { fontSize: typeScale.letterheadDetail, alignment: 'left', color: palette.muted },
+      docTitle: { fontSize: typeScale.docTitle, bold: true, alignment: 'right', color: palette.ink },
+      docSubtitle: { fontSize: typeScale.docSubtitle, alignment: 'right', color: palette.body },
+      factLabel: { fontSize: typeScale.factLabel, alignment: 'center', color: palette.muted },
+      factValue: { fontSize: typeScale.factValue, bold: true, alignment: 'center', color: palette.ink },
+      th: {
+        fontSize: typeScale.tableHeader,
+        bold: true,
+        alignment: 'center',
+        fillColor: palette.headerFill,
+        color: palette.ink,
+      },
+      totalCell: {
+        fontSize: typeScale.totalsCell,
+        bold: true,
+        alignment: 'right',
+        fillColor: palette.totalFill,
+        color: palette.ink,
+      },
+      footerStatus: { fontSize: typeScale.footerRef, bold: true, alignment: 'right', color: palette.ink },
+      footerRef: { fontSize: typeScale.footerRef, alignment: 'right', color: palette.muted },
+      footerNote: { fontSize: typeScale.footerNote, bold: true, alignment: 'right', color: palette.ink },
     },
     defaultStyle: {
       font: PDF_FONT_FAMILY,
-      fontSize: 9,
+      fontSize: typeScale.tableCell,
       // Right alignment throughout: the document is Arabic, and numeric cells
       // are individually flipped to the left edge where they line up in a column.
       alignment: 'right',
@@ -183,9 +220,9 @@ export function buildPdfDocDefinition(
     pageMargins: [28, 30, 34, 28],
     footer: (currentPage: number, pageCount: number) => ({
       columns: [
-        { text: identity.exportId, style: 'footCell', alignment: 'right' },
-        { text: `${model.title} — ${identity.company?.name ?? ''}`.trim(), style: 'footCell', alignment: 'center' },
-        { text: `صفحة ${currentPage} من ${pageCount}`, style: 'footCell', alignment: 'left' },
+        { text: identity.exportId, style: 'pageFoot', alignment: 'right' },
+        { text: `${model.title} — ${identity.company?.name ?? ''}`.trim(), style: 'pageFoot', alignment: 'center' },
+        { text: `صفحة ${currentPage} من ${pageCount}`, style: 'pageFoot', alignment: 'left' },
       ],
       margin: [28, 6, 28, 0],
     }),

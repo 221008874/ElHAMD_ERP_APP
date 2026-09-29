@@ -28,9 +28,11 @@ import {
   pageGeometry,
   rtlAlign,
   titles,
+  typeScale,
   xlsxNumberFormat,
 } from './theme';
-import { factoryHeaderFields, verificationFields, type FactoryDocumentIdentity } from './identity';
+import { buildFacts, buildFooter, buildLetterhead } from './chrome';
+import { verificationFields, type FactoryDocumentIdentity } from './identity';
 import type { CanonicalDocumentModel } from './model';
 
 const ARABIC_SHEET_SAFE = /[\\/*?:[\]]/g;
@@ -123,57 +125,55 @@ export function buildXlsxWorkbook(
 
   let row = 1;
 
-  // Title block. Skipped entirely for an unconfigured install, so no blank
-  // band appears above the table.
-  const factory = factoryHeaderFields(identity.company);
-  if (factory.length > 0) {
+  // ── 1. Letterhead: name + registration, then a strong rule ───────────────
+  const letterhead = buildLetterhead(identity);
+  if (letterhead.name) {
     const start = business.getCell(row, 1);
     business.mergeCells(row, 1, row, colCount);
-    start.value = identity.company?.name ?? '';
-    start.font = { name: fontFamily, size: 16, bold: true, color: { argb: palette.ink } };
-    start.alignment = align('center');
+    start.value = letterhead.name;
+    start.font = { name: fontFamily, size: typeScale.letterheadName, bold: true, color: { argb: palette.ink } };
+    start.alignment = align('right');
+    business.getRow(row).height = 26;
     row += 1;
 
-    const details = factory
-      .filter((f) => f.label !== 'اسم المصنع')
-      .map((f) => `${f.label}: ${f.value}`)
-      .join('   •   ');
-    if (details) {
+    for (const line of letterhead.details) {
       const detailCell = business.getCell(row, 1);
       business.mergeCells(row, 1, row, colCount);
-      detailCell.value = details;
-      detailCell.font = { name: fontFamily, size: 9, color: { argb: palette.muted } };
-      detailCell.alignment = align('center');
+      detailCell.value = line;
+      detailCell.font = { name: fontFamily, size: typeScale.letterheadDetail, color: { argb: palette.muted } };
+      detailCell.alignment = align('right');
       row += 1;
     }
     row += 1;
   }
 
-  const titleRow = row;
+  // ── 2. What this document is ─────────────────────────────────────────────
   const titleCell = business.getCell(row, 1);
   business.mergeCells(row, 1, row, colCount);
   titleCell.value = model.title;
-  titleCell.font = { name: fontFamily, size: 14, bold: true, color: { argb: palette.ink } };
+  titleCell.font = { name: fontFamily, size: typeScale.docTitle, bold: true, color: { argb: palette.ink } };
   titleCell.alignment = align('center');
+  business.getRow(row).height = 22;
   row += 1;
 
   if (model.subtitle) {
     const sub = business.getCell(row, 1);
     business.mergeCells(row, 1, row, colCount);
     sub.value = model.subtitle;
-    sub.font = { name: fontFamily, size: 10, color: { argb: palette.body } };
+    sub.font = { name: fontFamily, size: typeScale.docSubtitle, color: { argb: palette.body } };
     sub.alignment = align('center');
     row += 1;
   }
 
-  // The document's own metadata (period, filters) belongs WITH the document,
-  // above the table where it reads as context rather than as data.
-  for (const entry of model.meta) {
-    const cell = business.getCell(row, 1);
+  // ── 3. Facts that scope it, as one band: "label: value" ─────────────────
+  const facts = buildFacts(model, identity);
+  if (facts.length > 0) {
+    const bandCell = business.getCell(row, 1);
     business.mergeCells(row, 1, row, colCount);
-    cell.value = `${entry.label}: ${entry.value}`;
-    cell.font = { name: fontFamily, size: 9, color: { argb: palette.body } };
-    cell.alignment = align('center');
+    bandCell.value = facts.map((f) => `${f.label}: ${f.value}`).join('     •     ');
+    bandCell.font = { name: fontFamily, size: typeScale.factValue, color: { argb: palette.body } };
+    bandCell.alignment = align('center');
+    bandCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: palette.totalFill } };
     row += 1;
   }
 
@@ -270,31 +270,30 @@ export function buildXlsxWorkbook(
   // Repeat the header on every printed page.
   business.pageSetup.printTitlesRow = `${headerRowIndex}:${headerRowIndex}`;
 
-  // ── Verification strip: below the table, outside it ───────────────────────
+  // ── Proof: one discreet reference line, mirroring the printed sheet ──────
   row += 2;
   const stripStart = row;
+  const footer = buildFooter(identity);
   const strip = business.getCell(row, 1);
   business.mergeCells(row, 1, row, colCount);
-  strip.value = `رقم التصدير: ${identity.exportId}   •   تاريخ الإنشاء: ${identity.generatedAtLabel}   •   عدد الصفوف: ${identity.rowCount}`;
-  strip.font = { name: fontFamily, size: 8, color: { argb: palette.muted } };
-  strip.alignment = align('center');
+  strip.value = `✓ ${footer.status}   •   ${footer.exportIdLabel}: ${footer.exportId}   •   ${footer.hashLabel}: ${footer.hash}`;
+  strip.font = { name: fontFamily, size: typeScale.footerRef, color: { argb: palette.muted } };
+  strip.alignment = align('right');
   row += 1;
-  const stripHash = business.getCell(row, 1);
+  const stripNote = business.getCell(row, 1);
   business.mergeCells(row, 1, row, colCount);
-  stripHash.value = `SHA-256: ${identity.sha256}`;
-  stripHash.font = { name: fontFamily, size: 8, color: { argb: palette.muted } };
-  stripHash.alignment = align('center');
+  stripNote.value = footer.note;
+  stripNote.font = { name: fontFamily, size: typeScale.footerNote, bold: true, color: { argb: palette.ink } };
+  stripNote.alignment = align('right');
 
   // Print area covers the title block, the table and the strip; the dedicated
   // metadata sheet is never part of the business printout.
   business.pageSetup.printArea = `A1:${lastCol}${stripStart + 1}`;
   business.headerFooter = {
-    oddHeader: `&L&"${fontFamily}"&9${model.title}&R&"${fontFamily}"&9${identity.company?.name ?? ''}`,
+    oddHeader: `&L&"${fontFamily}"&9${model.title}&R&"${fontFamily}"&9${letterhead.name}`,
     oddFooter:
-      `&L&"${fontFamily}"&8${identity.exportId}&C&"${fontFamily}"&8صفحة &P من &N&R&"${fontFamily}"&8${identity.sha256.slice(0, 16)}…`,
+      `&L&"${fontFamily}"&8${identity.exportId}&C&"${fontFamily}"&8صفحة &P من &N&R&"${fontFamily}"&8${footer.hashPreview}`,
   };
-
-  void titleRow;
 
   // ── Sheet 2: export metadata ─────────────────────────────────────────────
   addMetadataSheet(workbook, model, identity);
@@ -361,11 +360,13 @@ function addMetadataSheet(
   };
 
   section(titles.factoryTitle);
-  const factory = factoryHeaderFields(identity.company);
-  if (factory.length === 0) {
+  const letterhead = buildLetterhead(identity);
+  if (!letterhead.name) {
     pair('حالة الإعداد', 'لم يتم إعداد بيانات المصنع في الإعدادات العامة');
   } else {
-    for (const field of factory) pair(field.label, field.value);
+    pair('اسم المصنع', letterhead.name);
+    for (const line of letterhead.details) pair('السجل الضريبي', line);
+    for (const line of letterhead.contact) pair('بيانات التواصل', line);
   }
 
   blank();

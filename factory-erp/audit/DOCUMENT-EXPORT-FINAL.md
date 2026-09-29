@@ -157,7 +157,47 @@ Not caused by this work, but `npm run build` could not pass with them present:
 
 ---
 
-## 4. Monochrome printability
+## 4. Document design — second pass
+
+The first pass was functionally correct but read poorly: the letterhead, title,
+subtitle, metadata and table cells were all near the same size, the factory's
+identity was a run-on bullet-separated line, and an eight-line `snake_case` audit
+dump sat under every table. It was machine output wearing a document's clothes.
+
+The redesign encodes an explicit descent, shared by all three renderers through
+`theme.ts` (`typeScale`, `rhythm`) and `chrome.ts`:
+
+| Rank | Block | Size | Content |
+|---|---|---|---|
+| 1 | **Letterhead** | 18pt | Factory name, right; contact (address / phone / email) one per line, left; strong rule |
+| 2 | **Title** | 15pt | The document's own name, centred, with subtitle |
+| 3 | **Facts** | 7/9pt | Period, filters, **who issued it** and **when** — label above value |
+| 4 | **Data** | 9pt | The table, with a totals row |
+| 5 | **Proof** | 7pt | One discreet line: status, export id, full SHA-256, the audit claim, small QR |
+
+Two decisions worth stating:
+
+- **Attribution moved up.** Author and issue date are facts about the document,
+  so they belong in the title block, where a formal document puts them — not
+  buried in a machine-readable footer.
+- **Integrity moved down and shrank.** The full 64-character hash is still
+  printed, because truncating it would make the audit claim impossible to check
+  by hand. It is now one small monospace line instead of a block, and the verbose
+  `snake_case` keys live only on the `معلومات التصدير` sheet.
+
+Also fixed in this pass: the tax/CR number keeps its label instead of floating
+bare, the QR caption no longer repeats the status text beside it, the letterhead
+stacks below `sm` (side by side, a long Arabic company name was breaking across
+four lines at 320px), and a wide table scrolls in the on-screen preview while
+still printing at full width.
+
+Verified visually across all five families in colour, greyscale and at 320px.
+Six new tests lock the hierarchy in (size descent, labelled registration,
+attribution placement, the discreet footer, the scroll override, the stacking).
+
+---
+
+## 5. Monochrome printability
 
 `theme.ts` contains **no hue** — every colour is a pure grey, and a test asserts
 `R === G === B` for every fill in a generated workbook and every style in the PDF
@@ -170,7 +210,7 @@ disappears on a worn toner cartridge.
 
 ---
 
-## 5. Verification
+## 6. Verification
 
 | Check | Result |
 |---|---|
@@ -180,7 +220,7 @@ disappears on a worn toner cartridge.
 | `npm run build` | **succeeds** |
 | `npx vitest run --project unit` | **239 files / 2 879 tests, all pass** |
 | `npx vitest run --project emulator` | **2 files / 446 tests, all pass** |
-| New export tests | **64** (was 0) |
+| New export tests | **70** (was 0) |
 | Visual: 5 families × colour / greyscale / 320px | **done, defects fixed** |
 | Real XLSX round-trip (write → read back) | **passes** |
 | Real PDF generation (pdfmake + embedded TTF, 5 pages) | **passes** |
@@ -213,7 +253,7 @@ The `>500 kB` warning is pre-existing and refers to the main chunk only.
 
 ---
 
-## 6. The verification contract, preserved
+## 7. The verification contract, preserved
 
 - SHA-256 is computed over the **canonical business data only** — column header
   plus one line per data row — and **never** over the XLSX XML, the PDF bytes,
@@ -226,7 +266,7 @@ The `>500 kB` warning is pre-existing and refers to the main chunk only.
 
 ---
 
-## 7. Known limitations
+## 8. Known limitations
 
 1. **PDF was not screenshotted as an image.** There is no PDF rasteriser in this
    environment. The PDF is verified structurally (definition assertions) and by
@@ -247,7 +287,7 @@ The `>500 kB` warning is pre-existing and refers to the main chunk only.
 
 ---
 
-## 8. Reproduction of the visual check
+## 9. Reproduction of the visual check
 
 The harness was temporary and has been removed. To repeat it: render
 `DocumentPrintSheet` for one document per family via

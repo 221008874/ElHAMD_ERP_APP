@@ -39,12 +39,19 @@ interface PdfOutput {
 }
 
 interface PdfContent {
-  text?: string;
+  /**
+   * A string, or an array of spans. The array form is how a single logical
+   * line mixes scripts or weights (e.g. an Arabic label followed by an LTR
+   * machine token), so it is part of the API rather than a convenience.
+   */
+  text?: string | PdfContent[];
   style?: string;
   table?: PdfTable;
   columns?: PdfContent[];
+  stack?: PdfContent[];
   canvas?: PdfCanvasLine[];
   width?: string | number;
+  columnGap?: number;
   alignment?: 'left' | 'right' | 'center' | 'justify';
   margin?: number | [number, number, number, number];
   pageBreak?: 'before' | 'after';

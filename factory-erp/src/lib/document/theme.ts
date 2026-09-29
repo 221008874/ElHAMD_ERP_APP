@@ -142,3 +142,58 @@ export function pageGeometry(orientation: 'portrait' | 'landscape'): PageGeometr
     margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.25, footer: 0.25 },
   };
 }
+
+// ── Document hierarchy ───────────────────────────────────────────────────────
+
+/**
+ * One type scale for all three renderers.
+ *
+ * The first design pass gave the letterhead, the title, the subtitle, the
+ * metadata and the table cells almost the same size, so nothing led the eye and
+ * the page read as a wall of small text. A formal corporate document has a
+ * clear descent -- identity, then what the document is, then the facts about
+ * it, then the data -- and the sizes below encode that descent explicitly.
+ *
+ * XLSX, PDF and print all read these values, so a hierarchy change lands
+ * identically in every format.
+ */
+export const typeScale = {
+  /** The factory's own name. The largest type on the page. */
+  letterheadName: 18,
+  letterheadDetail: 8,
+  /** The document's name. */
+  docTitle: 15,
+  docSubtitle: 10,
+  /** Caption above a fact value in the title block. */
+  factLabel: 7,
+  factValue: 9,
+  tableHeader: 9,
+  tableCell: 9,
+  totalsCell: 9,
+  /** Machine reference line under the table. */
+  footerRef: 7,
+  footerNote: 7,
+} as const;
+
+/** Vertical rhythm, in points. Shared so the three formats align. */
+export const rhythm = {
+  afterLetterhead: 10,
+  afterTitle: 2,
+  afterSubtitle: 8,
+  afterFacts: 10,
+  beforeFooter: 14,
+} as const;
+
+/** The verification block, reduced to what a reader can actually use. */
+export const footerCopy = {
+  verified: 'مُوثَّق في سجل التدقيق',
+  scanToVerify: 'امسح الرمز للتحقق',
+  exportId: 'رقم التصدير',
+  hash: 'SHA-256',
+  issuedBy: 'أصدره',
+  issuedAt: 'تاريخ الإصدار',
+  printedAt: 'طُبع في',
+} as const;
+
+/** How many leading/trailing hash characters stay visible on the page. */
+export const HASH_PREVIEW = 16;

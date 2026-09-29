@@ -218,6 +218,67 @@ describe('print sheet', () => {
     }
   });
 
+  it('renders a formal hierarchy: letterhead, title, facts, data, proof', async () => {
+    const { model, identity } = await sheet();
+    const { container } = render(<DocumentPrintSheet model={model} identity={identity} />);
+    const root = container.querySelector('.doc-print-sheet')!;
+
+    // 1. Letterhead: the factory name is the largest type on the page.
+    const name = root.querySelector('header h1')!;
+    expect(name.textContent).toBe(identity.company?.name);
+    const nameSize = Number(getComputedStyle(name).fontSize.replace('px', ''));
+    const titleSize = Number(getComputedStyle(root.querySelector('h2')!).fontSize.replace('px', ''));
+    const cellSize = Number(
+      getComputedStyle(root.querySelector('tbody td')!).fontSize.replace('px', ''),
+    );
+    expect(nameSize).toBeGreaterThan(titleSize);
+    expect(titleSize).toBeGreaterThan(cellSize);
+
+    // 2. The registration number keeps its label, rather than floating bare.
+    expect(root.textContent).toContain('السجل الضريبي: 3001234567');
+
+    // 3. Attribution belongs in the facts band, above the data.
+    const facts = root.querySelector('dl')!;
+    expect(facts.textContent).toContain('أصدره');
+    expect(facts.textContent).toContain(identity.user!.displayName);
+    expect(facts.textContent).toContain('تاريخ الإصدار');
+  });
+
+  it('reduces the integrity block to one discreet reference line', async () => {
+    const { model, identity } = await sheet();
+    const { container } = render(<DocumentPrintSheet model={model} identity={identity} />);
+    const footer = container.querySelector('footer')!;
+    const text = footer.textContent ?? '';
+    // Present: the status, the export id, the FULL hash, the claim.
+    expect(text).toContain('مُوثَّق في سجل التدقيق');
+    expect(text).toContain(identity.exportId);
+    expect(text).toContain(identity.sha256);
+    expect(text).toContain('لا يُعتبر هذا المستند صحيحاً');
+    // Absent: the machine-key dump that dominated the first design.
+    for (const key of ['export_id', 'generated_at_utc', 'generated_by_role', 'company_tax_id', 'rows:']) {
+      expect(text).not.toContain(key);
+    }
+    // The QR caption must not repeat the status line beside it.
+    expect(text.match(/مُوثَّق في سجل التدقيق/g)).toHaveLength(1);
+  });
+
+  it('lets a wide table scroll in the preview without clipping when printed', async () => {
+    const { model, identity } = await sheet();
+    const { container } = render(<DocumentPrintSheet model={model} identity={identity} />);
+    const scroller = container.querySelector('.overflow-x-auto');
+    expect(scroller).not.toBeNull();
+    // The override must be present or the printed page gets clipped.
+    expect(scroller!.className).toContain('print:overflow-visible');
+  });
+
+  it('stacks the letterhead on narrow screens so a long name is not shredded', async () => {
+    const { model, identity } = await sheet();
+    const { container } = render(<DocumentPrintSheet model={model} identity={identity} />);
+    const header = container.querySelector('.doc-print-sheet header')!;
+    expect(header.className).toContain('flex-col');
+    expect(header.className).toContain('sm:flex-row');
+  });
+
   it('renders an empty report without throwing', async () => {
     const model = buildCanonicalDocument({ ...data(), rows: [] });
     const identity = await buildFactoryDocumentIdentity(model);

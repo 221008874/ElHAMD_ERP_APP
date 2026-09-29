@@ -62,11 +62,27 @@ function tableOf(doc: PdfDocDefinition) {
   return node!.table!;
 }
 
+/** Collect every string in the document, recursing through nested nodes. */
 function allText(nodes: PdfContent[]): string {
-  return nodes
-    .map((n) => (typeof n.text === 'string' ? n.text : ''))
-    .filter(Boolean)
-    .join(' | ');
+  const out: string[] = [];
+  const walk = (node: unknown): void => {
+    if (node === null || node === undefined) return;
+    if (typeof node === 'string') {
+      out.push(node);
+      return;
+    }
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
+    if (typeof node === 'object') {
+      const rec = node as Record<string, unknown>;
+      // A table's `body` is an array of arrays of cells; walk it like anything else.
+      Object.values(rec).forEach(walk);
+    }
+  };
+  nodes.forEach(walk);
+  return out.join(' | ');
 }
 
 describe('PDF document definition', () => {
@@ -132,17 +148,26 @@ describe('PDF document definition', () => {
     expect(text).toContain(identity.exportId);
   });
 
-  it('prints the full verification block including the SHA-256 and the audit sentence', async () => {
+  it('prints a discreet integrity reference: status, export id, full hash, audit sentence', async () => {
     const { doc, identity } = await build();
     const text = allText(doc.content);
+    // Formal-document footer: one reference line, not a machine-key dump.
+    expect(text).toContain('مُوثَّق في سجل التدقيق');
     expect(text).toContain(identity.exportId);
     expect(text).toContain(identity.sha256);
     expect(text).toContain('لا يُعتبر هذا المستند صحيحاً');
+    // The verbose snake_case keys belong on the export-info sheet, not here.
+    expect(text).not.toContain('generated_by_role');
+    expect(text).not.toContain('company_tax_id');
+    expect(text).not.toContain('export_id');
   });
 
-  it('states the data-row count, not the hashed-line count', async () => {
-    const { doc } = await build(2);
-    expect(allText(doc.content)).toContain('عدد الصفوف: 2');
+  it('carries attribution in the facts band, not buried in the footer', async () => {
+    const { doc, identity } = await build();
+    const text = allText(doc.content);
+    expect(text).toContain('أصدره');
+    expect(text).toContain(identity.user!.displayName);
+    expect(text).toContain('تاريخ الإصدار');
   });
 
   it('uses greyscale only', async () => {
