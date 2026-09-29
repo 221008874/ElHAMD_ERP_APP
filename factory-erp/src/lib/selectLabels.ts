@@ -44,7 +44,9 @@ function fmtNum(n: number | undefined | null): string {
 }
 
 function opt(value: string, label: string, secondary = '', code?: string, keywords: string[] = []): SelectOption {
-  const kw = [label, secondary, code ?? '', ...keywords].filter((k) => k.trim().length > 0);
+  const kw = [label, secondary, code ?? '', ...keywords].filter(
+    (k): k is string => typeof k === 'string' && k.trim().length > 0,
+  );
   return {
     value,
     label,

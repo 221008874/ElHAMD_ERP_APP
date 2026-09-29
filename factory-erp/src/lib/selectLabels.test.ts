@@ -196,3 +196,49 @@ describe('selectLabels: ensureOption keeps a selected reference label visible', 
     expect(merged[0]?.label).toBe('Production');
   });
 });
+
+describe('selectLabels: legacy documents with absent optional fields', () => {
+  // Regression: a production purchase-order line stored no `productCode`, which
+  // flowed into productOption's keywords and crashed the whole supplier-invoices
+  // page with "can't access property trim, e is undefined". Callers legitimately
+  // pass raw document fields, so a missing one must be tolerated, not fatal.
+  test('productOption survives a line with no productCode', () => {
+    const o = productOption({ id: 'PRODWF2-20260928-cut3g-prod', code: undefined as unknown as string, name: 'Probe Widget', unit: 'pcs' });
+    expect(o.value).toBe('PRODWF2-20260928-cut3g-prod');
+    expect(o.label).toBe('Probe Widget');
+    expect(o.code).toBeUndefined();
+    expect(o.keywords).toContain('Probe Widget');
+    expect(o.keywords).not.toContain(undefined as unknown as string);
+  });
+
+  test('every keyword is a string, never undefined/null', () => {
+    const builders = [
+      () => supplierOption({ id: 's1', code: undefined as unknown as string, name: 'ACME' }),
+      () => customerOption({ id: 'c1', code: undefined as unknown as string, name: 'Globex' }),
+      () => productOption({ id: 'p1', code: undefined as unknown as string, name: 'Widget' }),
+      () => warehouseOption({ id: 'w1', code: undefined as unknown as string, name: 'Main' }),
+      () => zoneOption({ id: 'z1', code: undefined as unknown as string, name: 'Zone A' }),
+      () => binOption({ id: 'b1', code: undefined as unknown as string, name: 'Bin 1' }),
+      () => costCenterOption({ id: 'cc1', code: undefined as unknown as string, name: 'Prod' }),
+      () => workCenterOption({ id: 'wc1', code: undefined as unknown as string, name: 'Line 1' }),
+    ];
+    for (const build of builders) {
+      const o = build();
+      expect(o.keywords).toBeDefined();
+      for (const k of o.keywords ?? []) expect(typeof k).toBe('string');
+    }
+  });
+
+  test('blank and whitespace-only fields are dropped from keywords', () => {
+    const o = productOption({ id: 'p2', code: '   ', name: 'Widget', unit: '' });
+    expect(o.keywords).toContain('Widget');
+    expect(o.keywords).not.toContain('   ');
+    expect(o.keywords).not.toContain('');
+  });
+
+  test('a fully absent name/code still yields a usable option', () => {
+    const o = productOption({ id: 'p3', code: undefined as unknown as string, name: undefined as unknown as string });
+    expect(o.value).toBe('p3');
+    expect(o.keywords).toEqual([]);
+  });
+});
