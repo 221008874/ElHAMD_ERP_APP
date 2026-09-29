@@ -21,7 +21,11 @@
         "reports:read", "reports:export",
         "audit:read",
         "settings:read", "settings:write",
-        "documents:read", "documents:write"
+        "documents:read", "documents:write",
+        "quality:read", "quality:write",
+        "assets:read", "assets:write",
+        "maintenance:read", "maintenance:write",
+        "admin:read", "admin:write"
       ]
     },
     "manager-role": {

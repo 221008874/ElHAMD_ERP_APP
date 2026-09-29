@@ -163,6 +163,76 @@ service cloud.firestore {
       ]);
     }
 
+    // ── Accounting settings (event -> GL account mapping) ────────────────────
+    // Field set mirrors AccountingSettings, plus the metadata keys
+    // TransactionContext.set stamps on the create path (AccountingService
+    // .saveSettings uses ctx.set when the singleton does not exist yet, and
+    // ctx.update once it does, so `createdAt`/`createdBy` are present on the
+    // resulting document either way). Anything outside this set is rejected so
+    // the singleton cannot carry arbitrary injected data.
+    function validAccountingSettingsKeys() {
+      return request.resource.data.keys().hasOnly([
+        'currency', 'fiscalYearStartMonth', 'autoPostEnabled', 'updatedBy', 'updatedAt',
+        'createdAt', 'createdBy',
+        'defaultCashAccountId', 'defaultBankAccountId',
+        'defaultReceivablesAccountId', 'defaultPayablesAccountId',
+        'defaultInventoryAccountId', 'defaultRetainedEarningsAccountId',
+        'defaultRevenueAccountId', 'defaultCostOfGoodsSoldAccountId',
+        'defaultWorkInProgressAccountId', 'defaultFinishedGoodsAccountId',
+        'defaultLaborClearingAccountId', 'defaultManufacturingOverheadAccountId',
+        'defaultScrapAccountId', 'defaultProductionVarianceAccountId',
+        'defaultAccumulatedDepreciationAccountId', 'defaultDepreciationExpenseAccountId',
+        'defaultDisposalGainLossAccountId', 'defaultVatReceivableAccountId',
+        'defaultVatPayableAccountId', 'defaultExchangeGainLossAccountId'
+      ]);
+    }
+
+    // A mapping field that is PRESENT must point at a leaf account which is
+    // active, allows posting and is not soft-deleted -- the same three checks
+    // AccountingService.saveSettings runs. An absent field is left alone so a
+    // partial save cannot clear a mapping. No existence guard is needed: get()
+    // on a missing document raises an evaluation error, which denies the write
+    // (fail-closed), and a mapping onto a deleted account is exactly what must
+    // be refused.
+    function isPostingAccountDoc(acc) {
+      return acc.keys().hasAll(['accountType'])
+        && acc.accountType is string
+        && acc.allowPosting == true
+        && acc.isGroup != true
+        && (!acc.keys().hasAny(['isActive']) || acc.isActive == true)
+        && (!acc.keys().hasAny(['deletedAt']) || acc.deletedAt == null);
+    }
+
+    function isPostingAccountRef(data, field) {
+      return !data.keys().hasAny([field])
+        || (isNonEmptyString(data[field])
+          && isPostingAccountDoc(get(/databases/$(database)/documents/accounts/$(data[field])).data));
+    }
+
+    function validAccountingSettingsAccountRefs() {
+      let data = request.resource.data;
+      return isPostingAccountRef(data, 'defaultCashAccountId')
+        && isPostingAccountRef(data, 'defaultBankAccountId')
+        && isPostingAccountRef(data, 'defaultReceivablesAccountId')
+        && isPostingAccountRef(data, 'defaultPayablesAccountId')
+        && isPostingAccountRef(data, 'defaultInventoryAccountId')
+        && isPostingAccountRef(data, 'defaultRetainedEarningsAccountId')
+        && isPostingAccountRef(data, 'defaultRevenueAccountId')
+        && isPostingAccountRef(data, 'defaultCostOfGoodsSoldAccountId')
+        && isPostingAccountRef(data, 'defaultWorkInProgressAccountId')
+        && isPostingAccountRef(data, 'defaultFinishedGoodsAccountId')
+        && isPostingAccountRef(data, 'defaultLaborClearingAccountId')
+        && isPostingAccountRef(data, 'defaultManufacturingOverheadAccountId')
+        && isPostingAccountRef(data, 'defaultScrapAccountId')
+        && isPostingAccountRef(data, 'defaultProductionVarianceAccountId')
+        && isPostingAccountRef(data, 'defaultAccumulatedDepreciationAccountId')
+        && isPostingAccountRef(data, 'defaultDepreciationExpenseAccountId')
+        && isPostingAccountRef(data, 'defaultDisposalGainLossAccountId')
+        && isPostingAccountRef(data, 'defaultVatReceivableAccountId')
+        && isPostingAccountRef(data, 'defaultVatPayableAccountId')
+        && isPostingAccountRef(data, 'defaultExchangeGainLossAccountId');
+    }
+
     function validRolePermissionIndex(data, id) {
       return data.keys().hasOnly(['roleId', 'permissions', 'createdAt', 'updatedAt', 'createdBy'])
         && data.roleId == id
@@ -376,11 +446,21 @@ service cloud.firestore {
       return stageActualsFrozenWhenTerminal()
         && (
           // pending → in_progress (the run starts)
+          // The quantity fields are allowed here so a completion that lands on
+          // an order with no stage running (a `processing` order whose first
+          // stage was never started -- legacy or partially written state) can
+          // promote the earliest step and record the output in the same write.
+          // Both remain range-checked.
           (validTransition('pending', 'in_progress')
             && affected.hasOnly([
               'status', 'startedAt', 'assignedTo', 'assignedToName', 'quantityStarted',
+              'quantityCompleted', 'quantityScrapped',
               'operatorNotes', 'updatedAt', 'updatedBy'
-            ]))
+            ])
+            && (!affected.hasAny(['quantityCompleted'])
+              || (data.quantityCompleted is number && data.quantityCompleted >= 0))
+            && (!affected.hasAny(['quantityScrapped'])
+              || (data.quantityScrapped is number && data.quantityScrapped >= 0)))
           ||
           // in_progress → completed (quantities + actuals reported together)
           (validTransition('in_progress', 'completed')
@@ -410,17 +490,32 @@ service cloud.firestore {
             && data.downtimeMinutes >= 0)
           ||
           // in-progress bookkeeping: actuals/notes/assignment on a running stage
+          // `quantityCompleted` / `quantityScrapped` are included because a
+          // partial order completion reports progress and scrap against the
+          // stage that is actually running, and that is a same-status write:
+          // the stage stays in_progress until it has absorbed the whole order
+          // quantity. Without them here, completeProduction could not record
+          // anything about an in-flight stage, because the only other place
+          // they are writable is the final `in_progress` -> `completed`
+          // update. Both are still range-checked.
           (validTransition('in_progress', 'in_progress')
             && affected.hasOnly([
               'actualSetupTimeMinutes', 'actualRunTimeMinutes', 'actualQueueTimeMinutes',
               'defectCount', 'qualityStatus', 'operatorNotes', 'supervisorNotes',
-              'machineId', 'assignedTo', 'assignedToName', 'updatedAt', 'updatedBy'
+              'machineId', 'assignedTo', 'assignedToName',
+              'quantityCompleted', 'quantityScrapped',
+              'updatedAt', 'updatedBy'
             ])
             && affected.hasAny([
               'actualSetupTimeMinutes', 'actualRunTimeMinutes', 'actualQueueTimeMinutes',
               'defectCount', 'qualityStatus', 'operatorNotes', 'supervisorNotes',
-              'machineId', 'assignedTo', 'assignedToName'
-            ]))
+              'machineId', 'assignedTo', 'assignedToName',
+              'quantityCompleted', 'quantityScrapped'
+            ])
+            && (!affected.hasAny(['quantityCompleted'])
+              || (data.quantityCompleted is number && data.quantityCompleted >= 0))
+            && (!affected.hasAny(['quantityScrapped'])
+              || (data.quantityScrapped is number && data.quantityScrapped >= 0)))
           ||
           // planning edit on a stage that has not started
           (validTransition('pending', 'pending')
@@ -586,8 +681,22 @@ service cloud.firestore {
         && validInventoryCreateMetadata();
     }
 
+    // A lot carries the same four-way availability split as a stock level:
+    // available = quantity - reserved - quarantined - blocked. The stock_levels
+    // model (validStockBalanceInvariant) has always included the quarantine
+    // term; this schema did not, and `quarantinedQuantity` was missing from
+    // the update allow-list below. Both defects hit the same real path: posting
+    // a goods receipt whose line carries a lotNumber writes
+    // `quarantinedQuantity` and a reduced `availableQuantity`
+    // (ProcurementService.postGoodsReceipt), and releasing that lot writes the
+    // field again (QualityService.releaseIncomingStock /
+    // releaseCustomerReturnStock). Every such write was denied by the rules, so
+    // lot-traced receipts could not be received and quarantined stock could
+    // never be released back to available. Tolerated when absent so lots
+    // written before the field existed still validate (absent == 0).
     function validStockLotSchema() {
       let data = request.resource.data;
+      let quarantined = data.keys().hasAny(['quarantinedQuantity']) ? data.quarantinedQuantity : 0;
       return data.keys().hasAll([
           'lotNumber', 'productId', 'warehouseId', 'quantity',
           'reservedQuantity', 'availableQuantity', 'status', 'qualityStatus'
@@ -601,7 +710,8 @@ service cloud.firestore {
         && data.reservedQuantity >= 0
         && data.availableQuantity is number
         && data.availableQuantity >= 0
-        && data.availableQuantity == data.quantity - data.reservedQuantity
+        && (data.keys().hasAny(['quarantinedQuantity']) ? data.quarantinedQuantity >= 0 : true)
+        && data.availableQuantity == data.quantity - data.reservedQuantity - quarantined
         && data.status in ['active', 'quarantine', 'expired', 'recalled']
         && data.qualityStatus in ['pending', 'passed', 'failed', 'conditional']
         && validNonnegativeNumber(data, 'shelfLife')
@@ -620,7 +730,8 @@ service cloud.firestore {
 
     function validStockLotUpdateFields() {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-        'quantity', 'reservedQuantity', 'availableQuantity', 'status', 'qualityStatus',
+        'quantity', 'reservedQuantity', 'quarantinedQuantity', 'availableQuantity',
+        'status', 'qualityStatus',
         'qualityNotes', 'certificateOfAnalysis', 'locationZone', 'locationBin',
         'updatedAt', 'updatedBy'
       ]);
@@ -962,14 +1073,42 @@ service cloud.firestore {
       // preserved. Roles are additionally authored server-side by
       // evaluateRoleAssignment() in api/_lib/roles.ts via the Admin SDK, which
       // bypasses these rules; this closes the client path only.
+      // The document id IS the role id (rolePermissions() resolves
+      // `roles/{claim.roleId}`), so the owner-minting gate reads `roleDocId`
+      // rather than a `roleId` field. The field form raised a fail-closed
+      // evaluation error whenever it was absent, and RolesService.createRole
+      // never wrote one -- so role creation from the UI was denied outright.
       allow create: if hasPerm('roles:write')
-        && request.resource.data.roleId != 'owner'
+        && roleDocId != 'owner'
         && request.resource.data.permissions is list
         && (roleId() == 'owner'
           || request.resource.data.permissions.hasOnly(rolePermissions()));
       // isSystem is immutable: it marks the bootstrap roles, so flipping it
       // would let a caller promote a role they are allowed to edit.
-      allow update: if hasPerm('roles:write') && roleId() != roleDocId && immutableFields(['isSystem']);
+      //
+      // SA-02 was applied to `create` only. The UPDATE branch was left as a
+      // bare `roles:write`, which is the same escalation one write later: a
+      // delegated role manager adds `users:delete` / `accounting:post` /
+      // `roles:write` to any role they can edit, and every current holder of
+      // that role is instantly over-privileged. rolePermissions() reads the
+      // role document live, so the widening applies to the very next request
+      // with no token refresh. Two further holes closed here:
+      //   - the subset test below (same predicate as `create`); and
+      //   - `roleDocId != 'owner'`, without which a non-owner holding
+      //     `roles:write` could rewrite the owner role's permissions.
+      // The subset test is skipped when the resulting document has no
+      // `permissions` key at all, so a partial field edit on a role written
+      // before permissions existed is not denied on a missing-key evaluation
+      // error; once the key is present it must be a list of strings drawn from
+      // the caller's own set.
+      allow update: if hasPerm('roles:write')
+        && roleId() != roleDocId
+        && roleDocId != 'owner'
+        && immutableFields(['isSystem'])
+        && (roleId() == 'owner'
+          || !request.resource.data.keys().hasAny(['permissions'])
+          || (request.resource.data.permissions is list
+            && request.resource.data.permissions.hasOnly(rolePermissions())));
       // Roles are never hard-deleted: a delete silently strips the permissions
       // of every user holding the role. Deactivate (isActive: false) instead.
       allow delete: if false;
@@ -2384,14 +2523,32 @@ service cloud.firestore {
       allow read: if hasPerm('accounting:read');
       allow create: if hasPerm('accounting:write');
       allow update: if hasPerm('accounting:write');
-      allow delete: if hasPerm('accounting:write');
+      // No hard delete. Posted journal entries reference account ids, and
+      // AccountingReportService.getReportAccounts() synthesises a placeholder
+      // with an empty accountType for any account id missing from the chart;
+      // every report section filter requires a real accountType, so a deleted
+      // account's balance silently vanishes from the balance sheet and income
+      // statement while remaining in the trial balance. AccountingService only
+      // ever soft-deletes, and it refuses first when the account has journal
+      // references or a non-zero balance.
+      allow delete: if false;
     }
 
     // ── Accounting Settings (singleton: settings/accounting) ─────────────────────
 
     match /accounting_settings/{settingId} {
       allow read: if hasPerm('accounting:read') || hasPerm('accounting:write');
-      allow create, update: if hasPerm('accounting:write');
+      // The event -> GL account mapping is what every automated posting
+      // resolves its debit/credit legs from, so it is a ledger control, not
+      // preferences. Two gates close the direct-write bypass of
+      // AccountingService.saveSettings' type checks (isGroup / allowPosting /
+      // isActive), which a bare `accounting:write` could otherwise skip by
+      // pointing e.g. defaultInventoryAccountId at a group account and having
+      // every goods receipt book a ledger line against it. The key allow-list
+      // also stops arbitrary fields being injected into the singleton.
+      allow create, update: if hasPerm('accounting:write')
+        && validAccountingSettingsKeys()
+        && validAccountingSettingsAccountRefs();
       allow delete: if false;
     }
 
@@ -2425,6 +2582,24 @@ service cloud.firestore {
         && line.debit >= 0
         && line.credit >= 0;
     }
+    // KNOWN LIMITATION (not fixable in this rule language): only lines[0] is
+    // shape-checked, so lines[1..n] are trusted. A full check is impossible
+    // here -- the Firestore rules `List` type has no iteration and no
+    // `filter()` (verified against the emulator: it reports "Function not
+    // found error: Name: [filter]" at EVALUATION time, so a probe appears to
+    // compile and only fails on the first real write). The available List
+    // methods are size/hasAll/hasAny/hasOnly/removeAll/toSet/union/
+    // intersection/difference, none of which can visit every element.
+    //
+    // The only rule-side options are a bounded explicit index sweep or a hard
+    // `size()` cap, and both are worse than the current state: a cap would
+    // reject legitimate long entries (a depreciation run posts one line pair
+    // per asset, so its length is unbounded by design), and a partial sweep
+    // gives the illusion of validation. The real enforcement therefore lives
+    // in JournalService.postEntry, which validates every line -- account
+    // exists, is a posting leaf, is active -- before it writes, and in
+    // AccountingEventHandler, which is the only producer of automated lines.
+    // Revisit if a bounded maximum entry length is ever agreed.
     function validJournalEntryLines(data) {
       return data.lines is list
         && data.lines.size() > 0
@@ -2524,10 +2699,42 @@ service cloud.firestore {
 
     // ── Fiscal Periods ──────────────────────────────────────────────────────────
 
+    // ── Fiscal Periods ──────────────────────────────────────────────────────────
+    // `fiscal_periods` is the gate every posting service defers to
+    // (FiscalPeriodService.requireOpenPeriod) and that postedRequiresOpenPeriod()
+    // trusts for journal entries. It was previously a bare
+    // `hasPerm('accounting:write')` on update, so a write-permission holder
+    // could set a closed period back to 'open' (defeating every posting gate
+    // for that month) or widen `endDate` so a closed window read as open. The
+    // lifecycle moves (open -> closed -> open, -> locked) require
+    // accounting:post, matching closePeriod/lockPeriod in the service, and the
+    // period window freezes the moment the period leaves 'open' so a closed
+    // period can never be re-opened by editing its dates. A 'locked' period is
+    // terminal: it is neither 'open' nor a source of any valid transition.
     match /fiscal_periods/{periodId} {
       allow read: if hasPerm('accounting:read');
       allow create: if hasPerm('accounting:write');
-      allow update: if hasPerm('accounting:write');
+      allow update: if hasPerm('accounting:write')
+        && (
+          !resource.data.keys().hasAny(['status'])
+          || resource.data.status == 'open'
+          || (
+            hasPerm('accounting:post')
+            && (
+              validTransition('open', 'closed')
+              || validTransition('closed', 'open')
+              || validTransition('open', 'locked')
+              || validTransition('closed', 'locked')
+            )
+          )
+        )
+        && (
+          !resource.data.keys().hasAny(['status'])
+          || resource.data.status == 'open'
+          || immutableFields([
+            'startDate', 'endDate', 'periodNumber', 'granularity', 'createdAt', 'createdBy'
+          ])
+        );
       allow delete: if false;
     }
 
@@ -2551,10 +2758,51 @@ service cloud.firestore {
 
     // ── Customer Invoices ───────────────────────────────────────────────────────
 
+    // Once an invoice is recognised on the ledger, three things are frozen:
+    // the billed amount (`total`), the billed detail (`lines`), and the FX rate
+    // it was translated at. A recognised invoice may also never be walked back
+    // to a pre-posting state.
+    //
+    // Those are exactly the fields that let a holder of plain `sales:write`
+    // restate a posted invoice: change `total`, or flip `posted` back to
+    // `draft` and re-post it at a different figure, and every downstream report
+    // plus the AR aging and the credit limit follows the new number.
+    // `postedRequiresPostPerm()` is trivially true for any status other than
+    // `posted`, so it never caught any of that.
+    //
+    // `paidAmount` and `balance` are deliberately NOT frozen, and cannot be:
+    // five legitimate flows move them, several without changing status --
+    //   postPayment / applyAdvanceToInvoice  (paid up, balance down)
+    //   postSalesReturn                      (balance down, status unchanged)
+    //   CreditNoteService AR credit note     (credited back, status unchanged)
+    //   reversePayment                       (unwinds, status sometimes unchanged
+    //                                          and the amount DECREASES)
+    // A monotonic or "only on transition" rule denies one of those, and a
+    // reversal that cannot be written is worse than the exposure it prevents.
+    // Their integrity rests on `total` being immutable, so the receivable can
+    // never exceed what was actually billed.
+    function customerInvoiceIsRecognised() {
+      return resource.data.keys().hasAny(['status'])
+        && resource.data.status in ['posted', 'partially_paid', 'paid'];
+    }
+
+    function customerInvoiceStaysRecognised() {
+      return !customerInvoiceIsRecognised()
+        || request.resource.data.status in ['posted', 'partially_paid', 'paid', 'cancelled'];
+    }
+
+    function customerInvoiceBilledAmountImmutable() {
+      return !customerInvoiceIsRecognised()
+        || immutableFields(['total', 'lines', 'exchangeRate']);
+    }
+
     match /customer_invoices/{invoiceId} {
       allow read: if hasPerm('accounting:read') || hasPerm('sales:read');
       allow create: if (hasPerm('accounting:write') || hasPerm('sales:write')) && postedRequiresPostPerm();
-      allow update: if (hasPerm('accounting:write') || hasPerm('sales:write')) && postedRequiresPostPerm();
+      allow update: if (hasPerm('accounting:write') || hasPerm('sales:write'))
+        && postedRequiresPostPerm()
+        && customerInvoiceStaysRecognised()
+        && customerInvoiceBilledAmountImmutable();
       allow delete: if false;
     }
 
@@ -2580,10 +2828,36 @@ service cloud.firestore {
 
     // ── Payments ────────────────────────────────────────────────────────────────
 
+    // A payment's own amount is settled the moment it is posted: `amount` /
+    // `baseAmount` move only with a status change. Allocations, totalAllocated
+    // and unallocatedAmount are deliberately NOT frozen, because
+    // applyAdvanceToInvoice rewrites them while the payment stays 'posted'.
+    // A reversed or cancelled payment is terminal and accepts no change at all
+    // -- previously an accounting:write holder without accounting:post could
+    // set status back to 'posted' or re-point a posted payment's amount, with
+    // no reversing journal entry.
+    function paymentAmountsFrozenOnceSettled() {
+      return !resource.data.keys().hasAny(['status'])
+        || !(resource.data.status in ['posted', 'cleared', 'bounced', 'reversed', 'cancelled'])
+        || request.resource.data.status != resource.data.status
+        || request.resource.data.diff(resource.data).affectedKeys().hasNone([
+          'amount', 'baseAmount', 'exchangeRate', 'valueDate', 'paymentDate', 'accountId'
+        ]);
+    }
+
+    function paymentIsTerminal() {
+      return resource.data.keys().hasAny(['status'])
+        && resource.data.status in ['reversed', 'cancelled']
+        && request.resource.data.status == resource.data.status;
+    }
+
     match /payments/{paymentId} {
       allow read: if hasPerm('accounting:read') || hasPerm('sales:read') || hasPerm('procurement:read');
       allow create: if (hasPerm('accounting:write') || hasPerm('sales:write') || hasPerm('procurement:write')) && postedRequiresPostPerm();
-      allow update: if hasPerm('accounting:write') && postedRequiresPostPerm();
+      allow update: if hasPerm('accounting:write')
+        && postedRequiresPostPerm()
+        && paymentAmountsFrozenOnceSettled()
+        && !paymentIsTerminal();
       allow delete: if false;
     }
 
