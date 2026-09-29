@@ -74,7 +74,7 @@ const DEFAULT_CHART: SeedAccountDef[] = [
   { code: '5600', name: 'البواقي الإنتاجية', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'تكلفة المواد والمنتجات التالفة أثناء الإنتاج', category: 'operating_expense', cashFlowCategory: 'operating' },
   { code: '5700', name: 'فروقات التكلفة الإنتاجية', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'الفرق بين التكلفة الفعلية والتكلفة المعيارية', category: 'operating_expense', cashFlowCategory: 'operating' },
   { code: '5800', name: 'مصروف الإهلاك', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'تكلفة إهلاك الأصول الثابتة', category: 'other_income' },
-  { code: '5900', name: 'خسارة التخلص من الأصول', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'الخسارة الناتجة عن التخلص من أصل低于القيمة الدفترية', category: 'other_expense' },
+  { code: '5900', name: 'خسارة التخلص من الأصول', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'الخسارة الناتجة عن التخلص من أصل أقل من القيمة الدفترية', category: 'other_expense' },
 ];
 
 const ACCOUNTING_SETTINGS_ID = 'default';
@@ -148,13 +148,18 @@ export class AccountingService extends BaseEntityService<Account> {
       parent = chart.find((a) => a.id === data.parentId) ?? (await this.getById(data.parentId)) ?? undefined;
       if (!parent) throw new Error('الحساب الأب غير موجود');
       level = parent.level + 1;
-
-      // Validate child code must start with parent code (hierarchy prefix rule)
-      if (!code.startsWith(parent.code)) {
-        throw new Error(
-          `رقم الحساب "${code}" يجب أن يبدأ بـ "${parent.code}" (رمز الحساب الأب)`
-        );
-      }
+      // NOTE: the hierarchy is defined by the explicit `parentId` edge, not by
+      // code arithmetic. A "child code must start with the parent code" rule was
+      // enforced here previously, but it contradicts the chart this application
+      // itself ships and seeds: DEFAULT_CHART violates it in 35 of its 39
+      // parented pairs (e.g. 1110 under 1100, 5100 under 5000), `seedDefaultChart`
+      // bypassed `createAccount` to write them, and the live production chart
+      // violates it in 10 of 19 resolvable pairs. Account codes are labels;
+      // classification is metadata-driven (category / cashFlowCategory /
+      // isInventory). The real integrity invariants — parent existence, matching
+      // accountType, no cycles, and the group/leaf allowPosting rule — are
+      // enforced below and, for the posting invariant, independently in
+      // firestore.rules via isPostingAccountDoc.
     }
 
     const isGroup = data.isGroup ?? !data.parentId;
@@ -199,18 +204,11 @@ export class AccountingService extends BaseEntityService<Account> {
 
     const parentId = data.parentId !== undefined ? (data.parentId || null) : (existing.parentId ?? null);
 
-    // Validate code-prefix when reparenting or changing code
-    if (parentId || data.code) {
-      const effectiveParentId = parentId ?? existing.parentId;
-      if (effectiveParentId) {
-        const parent = chart.find(a => a.id === effectiveParentId);
-        if (parent && !code.startsWith(parent.code)) {
-          throw new Error(
-            `رقم الحساب "${code}" يجب أن يبدأ بـ "${parent.code}" (رمز الحساب الأب)`
-          );
-        }
-      }
-    }
+    // NOTE: no code-prefix constraint on reparent or code change. The hierarchy
+    // is the explicit `parentId` graph; see the note in createAccount for why
+    // the previous "child code must start with parent code" rule was invalid.
+    // Parent existence, accountType agreement, cycle prevention and the
+    // group/leaf allowPosting invariant are all still enforced below.
 
     const children = chart.filter((a) => a.parentId === id);
     if (children.length > 0 && data.accountType && data.accountType !== existing.accountType) {
