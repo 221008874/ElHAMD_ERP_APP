@@ -192,7 +192,7 @@ export default function PurchaseOrdersPage() {
         ) : null}
         <div><span className="text-muted-foreground">البنود: </span>{po.items?.length ?? 0}<span className="text-muted-foreground"> · الفرعي: </span>{fmtCurrency(po.subtotal)}<span className="text-muted-foreground"> · الضريبة: </span>{fmtCurrency(po.tax)}<span className="text-muted-foreground"> · الإجمالي: </span>{fmtCurrency(po.total)}</div>
         {(po.items?.length ?? 0) > 0 ? (
-          <ul className="mt-1 list-disc space-y-0.5 pr-5 text-xs">
+                  <ul className="mt-1 list-disc space-y-0.5 pe-5 text-xs">
             {po.items.map((it) => (
               <li key={it.productId}>
                 {it.productName || it.productCode} — الكمية {it.quantity} {it.unit} × {fmtCurrency(it.unitPrice)} = {fmtCurrency(it.totalPrice)}
@@ -446,11 +446,20 @@ export default function PurchaseOrdersPage() {
       header: 'إجراءات',
       cell: (info) => {
         const row = info.row.original;
-        const items: Array<{ label: string; onClick: () => void; variant?: 'default' | 'destructive'; disabled?: boolean }> = [];
+        const items: Array<{ label: string; onClick: () => void; variant?: 'default' | 'destructive'; disabled?: boolean; disabledReason?: string }> = [];
         // Stakeholder document: printable, verification-stamped PO.
         items.push({ label: 'مستند أمر الشراء', onClick: () => setPrintDoc({ kind: 'purchase-order', po: row }) });
         if (row.status === 'draft' && canWrite) {
-          items.push({ label: 'موافقة', onClick: () => setApproveId(row.id), disabled: !canApprove });
+          // `procurement:approve` is a separate capability from
+          // `procurement:write`, so a user who can edit a PO can still be
+          // unable to approve one. Without the reason the action is simply
+          // greyed out and indistinguishable from a bug.
+          items.push({
+            label: 'موافقة',
+            onClick: () => setApproveId(row.id),
+            disabled: !canApprove,
+            disabledReason: canApprove ? undefined : 'يتطلب صلاحية اعتماد المشتريات (procurement:approve)',
+          });
           items.push({ label: 'إلغاء', onClick: () => setCancelId(row.id), variant: 'destructive' });
         }
         if (row.status === 'approved' && canWrite) {

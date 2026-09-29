@@ -102,6 +102,25 @@ const statusVariants: Record<string, string> = {
   file: 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-400',
   passed: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400',
   failed: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
+  // 3-way match progression: fully matched is a settled success, partial is
+  // in-flight, and unmatched still needs work.
+  matched: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400',
+  partially_matched: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400',
+  unmatched: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
+  // Stocktake lifecycle.
+  counted: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
+  frozen: 'bg-sky-100 text-sky-800 dark:bg-sky-900/30 dark:text-sky-400',
+  // Inventory reservation lifecycle.
+  reserved: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-400',
+  consumed: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400',
+  released: 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-400',
+  // Procurement / sales progression.
+  awarded: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400',
+  converted: 'bg-violet-100 text-violet-800 dark:bg-violet-900/30 dark:text-violet-400',
+  partially_delivered: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
+  partially_completed: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
+  exhausted: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
+  reconciled: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400',
 };
 
 const statusLabelsAr: Record<string, string> = {
@@ -222,6 +241,24 @@ const statusLabelsAr: Record<string, string> = {
   warning: 'تحذير',
   success: 'نجاح',
   error: 'خطأ',
+  // 3-way match progression.
+  matched: 'مطابق',
+  partially_matched: 'مطابق جزئياً',
+  unmatched: 'غير مطابق',
+  // Stocktake lifecycle.
+  counted: 'تم الجرد',
+  frozen: 'مجمّد',
+  // Inventory reservation lifecycle.
+  reserved: 'محجوز',
+  consumed: 'مستهلك',
+  released: 'محرر',
+  // Procurement / sales progression.
+  awarded: 'تم الترسية',
+  converted: 'محوَّل',
+  partially_delivered: 'تسليم جزئي',
+  partially_completed: 'إنجاز جزئي',
+  exhausted: 'مستنفد',
+  reconciled: 'تمت التسوية',
 };
 
 interface StatusBadgeProps {
@@ -231,7 +268,18 @@ interface StatusBadgeProps {
 
 export function StatusBadge({ status, className }: StatusBadgeProps) {
   const variant = statusVariants[status.toLowerCase()] ?? statusVariants.inactive;
-  const label = statusLabelsAr[status] ?? statusLabelsAr[status.toLowerCase()] ?? status;
+  const label = statusLabelsAr[status] ?? statusLabelsAr[status.toLowerCase()];
+
+  // A status with no Arabic label used to render as the raw English token with
+  // no signal that anything was wrong, so an unlabelled status shipped
+  // unnoticed (14 of them did: `matched`, `consumed`, `frozen`, ...). It is now
+  // marked so the gap is visible on screen, and logged in development so it is
+  // caught before release rather than after.
+  if (label === undefined && import.meta.env.DEV) {
+    console.warn(
+      `[StatusBadge] no Arabic label for status "${status}" — add it to statusLabelsAr in src/components/data-display/StatusBadge.tsx`,
+    );
+  }
 
   return (
     <span
@@ -241,7 +289,7 @@ export function StatusBadge({ status, className }: StatusBadgeProps) {
         className,
       )}
     >
-      {label}
+      {label ?? `⚠ ${status}`}
     </span>
   );
 }

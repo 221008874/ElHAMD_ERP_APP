@@ -65,8 +65,24 @@ export interface JournalEntry extends Timestamps, BusinessDocumentAudit {
   sourceDocumentType: string;
   /** Human-readable description of the entry. */
   description: string;
-  /** Currency code (from AccountingSettings at time of posting). */
+  /** Currency code (from AccountingSettings at time of posting). Always the
+   *  base currency: the ledger is single-currency, so a foreign source document
+   *  is converted to base at its transaction-time rate BEFORE posting. */
   currency: string;
+  /**
+   * The currency the SOURCE document was denominated in, when it was not the
+   * base currency. Undefined for a base-currency entry.
+   *
+   * The foreign amount itself is never lost: it stays on the source document
+   * (e.g. `SupplierInvoice.total`), and together with `exchangeRate` this pair
+   * records exactly how the base figures on `lines` were derived. It is what
+   * lets `AccountingReportService.getFxExposure` compute the SUBSEQUENT
+   * unrealized difference at a later rate, instead of revaluing the original
+   * transaction a second time.
+   */
+  foreignCurrency?: string;
+  /** Base-currency amount per one unit of `foreignCurrency`, at posting time. */
+  exchangeRate?: number;
   /** Journal lines - must balance (sum debit === sum credit). */
   lines: JournalLine[];
   /** Total debit amount (denormalized for quick display). */

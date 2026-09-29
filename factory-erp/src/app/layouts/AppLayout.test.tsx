@@ -9,11 +9,20 @@ expect.extend(toHaveNoViolations);
 
 // Avoid firebase init at import time.
 vi.mock('../../stores/authStore', () => ({
-  useAuthStore: () => ({ user: null, hasPermission: () => false }),
+  useAuthStore: () => ({ user: null, role: null, roleMissing: false, hasPermission: () => false }),
 }));
 
 vi.mock('../components/NotificationBell', () => ({
   NotificationBell: () => null,
+}));
+
+// StatusBanners is stubbed for the same reason NotificationBell is: this suite
+// asserts the LAYOUT's landmarks and a11y, and the banner has its own suite
+// (src/app/components/__tests__/StatusBanners.test.tsx) covering its content.
+// Left mounted it would need the auth store mock above to carry the real
+// MISSING_ROLE_ERROR and hasNoUsableRole exports.
+vi.mock('../components/StatusBanners', () => ({
+  StatusBanners: () => null,
 }));
 
 beforeEach(() => {

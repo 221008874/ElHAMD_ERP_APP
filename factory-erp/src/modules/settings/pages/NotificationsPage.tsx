@@ -60,7 +60,7 @@ export default function NotificationsPage() {
 
   return (
     <EntityPageLayout title={t('settings.notifications.title')} description={`${unreadCount} ${t('settings.notifications.unread')}`}>
-      <div className="flex items-center gap-3 mb-6">
+      <div className="flex items-center gap-3">
         <button
           type="button"
           onClick={handleMarkAllAsRead}

@@ -1,4 +1,5 @@
-import { forwardRef, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import { cn } from '../../lib/utils';
 import { matchesOptionQuery, optionHaystack, type SelectOption } from '../../lib/selectLabels';
 
@@ -17,6 +18,12 @@ interface SelectFieldProps extends Omit<React.SelectHTMLAttributes<HTMLSelectEle
    * screen-reader and automation users cannot identify it at all.
    */
   ariaLabel?: string;
+  /**
+   * The option list was truncated by the server-side page limit (see
+   * `referencePicker`). When true the listbox says so, so a capped list is never
+   * mistaken for a complete one. `false`/omitted means the list is complete.
+   */
+  hasMore?: boolean;
 }
 
 function toSyntheticEvent(name: string | undefined, value: string) {
@@ -62,6 +69,7 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
       disabled,
       required,
       ariaLabel,
+      hasMore = false,
       ...rest
     },
     ref,
@@ -109,6 +117,36 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
 
     const containerRef = useRef<HTMLDivElement>(null);
     const searchRef = useRef<HTMLInputElement>(null);
+    // The open listbox, and the measured geometry used to place it.
+    const panelRef = useRef<HTMLDivElement>(null);
+    const [panelStyle, setPanelStyle] = useState<CSSProperties | null>(null);
+    const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
+
+    /**
+     * Where the listbox is portalled to.
+     *
+     * Inside a dialog, the nearest `[role="dialog"]` ancestor is used rather than
+     * `document.body`. Both are needed and they are not interchangeable:
+     *
+     *  - Escaping the dialog BODY is what fixes the clipping. `FormDialog` renders
+     *    its form in `min-h-0 flex-1 overflow-y-auto`, and a `position: absolute`
+     *    descendant is clipped by that scroller, so a picker near the bottom of a
+     *    long form had its option list sliced off with no way to reach the lower
+     *    rows. `position: fixed` ignores overflow entirely, so re-parenting
+     *    anywhere outside the scroller solves it.
+     *  - Re-parenting to `document.body` would NOT be safe, because the dialog
+     *    carries `aria-modal="true"`. Assistive technology treats everything
+     *    outside a modal dialog as inert, so a listbox living on `body` would be
+     *    invisible to a screen-reader user while remaining visible to everyone
+     *    else. Keeping the panel inside the dialog element preserves the
+     *    accessibility tree.
+     *
+     * Outside a dialog there is no such constraint, so `body` is used.
+     */
+    const resolvePortalTarget = useCallback((): HTMLElement => {
+      const trigger = containerRef.current?.querySelector<HTMLElement>('button');
+      return trigger?.closest<HTMLElement>('[role="dialog"]') ?? document.body;
+    }, []);
 
     const selected = useMemo(
       () => options.find((o) => o.value === currentValue) ?? null,
@@ -143,11 +181,67 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
       }
     }, [open ]);
 
-    // Close on outside click.
+    // Position the portalled listbox against the trigger.
+    //
+    // The listbox used to be `absolute` inside this container, which meant any
+    // ancestor with `overflow-y: auto` clipped it — and `FormDialog`'s body is
+    // exactly that (`min-h-0 flex-1 overflow-y-auto`). In a create/edit dialog
+    // the product, supplier and customer pickers sit in a scrolling form, so a
+    // field near the bottom had its option list sliced off at the form edge with
+    // no way to reach the lower rows. 27 pages render a SelectField inside a
+    // FormDialog, several of them with seven or more pickers in one form.
+    //
+    // Rendering into a portal at `position: fixed` escapes every scroll
+    // container. `useLayoutEffect` measures before paint so the panel never
+    // visibly jumps into place.
+    const reposition = useCallback(() => {
+      const trigger = containerRef.current?.querySelector<HTMLElement>('button');
+      if (!trigger) return;
+      const r = trigger.getBoundingClientRect();
+      // Flip above the trigger when there is not enough room below, so the list
+      // is never pushed off the bottom of the viewport.
+      const spaceBelow = window.innerHeight - r.bottom;
+      const flip = spaceBelow < 260 && r.top > spaceBelow;
+      const maxHeight = Math.max(160, Math.min(320, flip ? r.top - 16 : spaceBelow - 16));
+      setPanelStyle({
+        position: 'fixed',
+        top: flip ? undefined : r.bottom + 4,
+        bottom: flip ? window.innerHeight - r.top + 4 : undefined,
+        left: r.left,
+        width: r.width,
+        maxHeight,
+      });
+    }, []);
+
+    useLayoutEffect(() => {
+      if (!open) {
+        setPanelStyle(null);
+        setPortalTarget(null);
+        return;
+      }
+      setPortalTarget(resolvePortalTarget());
+      reposition();
+      // Capture phase so scrolling ANY ancestor (the dialog body) updates the
+      // position, not just the window.
+      window.addEventListener('scroll', reposition, true);
+      window.addEventListener('resize', reposition);
+      return () => {
+        window.removeEventListener('scroll', reposition, true);
+        window.removeEventListener('resize', reposition);
+      };
+    }, [open, reposition, resolvePortalTarget]);
+
+    // Close on outside click. The panel lives in a portal, so it is no longer a
+    // DOM descendant of `containerRef` and must be tested separately — otherwise
+    // every click on an option read as "outside" and closed the list before the
+    // selection was applied.
     useEffect(() => {
       if (!open) return;
       const onPointerDown = (e: PointerEvent) => {
-        if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        const target = e.target as Node;
+        const inTrigger = containerRef.current?.contains(target);
+        const inPanel = panelRef.current?.contains(target);
+        if (!inTrigger && !inPanel) {
           setOpen(false);
           onBlur?.(toBlurEvent(name, currentValue));
         }
@@ -268,8 +362,17 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
           </svg>
         </button>
 
-        {open && !disabled && (
-          <div className="absolute inset-x-0 top-full z-50 mt-1 overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md">
+        {/*
+          Portalled to document.body and positioned `fixed` against the trigger
+          (see `reposition` above). This is what stops the list being clipped by
+          a scrolling dialog body. z-[60] sits above the dialogs' z-50.
+        */}
+        {open && !disabled && panelStyle && portalTarget && createPortal(
+          <div
+            ref={panelRef}
+            style={panelStyle}
+            className="z-[60] flex flex-col overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md"
+          >
             <div className="border-b bg-background p-2" onClick={(e) => e.stopPropagation()}>
               <span id={searchLabelId} className="sr-only">بحث</span>
               <input
@@ -282,10 +385,26 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
                 className="flex h-8 w-full rounded-md border border-input bg-background px-3 py-1 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             </div>
-            <ul role="listbox" id={listboxId} aria-labelledby={searchLabelId} className="max-h-64 overflow-auto p-1">
+            {/* The list itself scrolls; the panel's maxHeight is set inline by
+                `reposition` so the whole panel (search box included) fits the
+                space available above or below the trigger. */}
+            <ul role="listbox" id={listboxId} aria-labelledby={searchLabelId} className="min-h-0 flex-1 overflow-auto p-1">
               {filtered.length === 0 && (
                 <li aria-disabled="true" className="px-3 py-4 text-center text-sm text-muted-foreground">
-                  لا توجد نتائج مطابقة
+                  {query ? 'لا توجد نتائج مطابقة' : 'لا توجد عناصر لعرضها'}
+                </li>
+              )}
+              {/*
+                `referencePicker` caps a page at 25 and reports `hasMore`, and
+                its own docblock states it is "never silently truncated" — but
+                this component had no way to receive that flag, so a 500-product
+                dropdown showed 25 rows and gave the user no indication that 475
+                more existed. Server-side range search still finds a record by
+                typing, so this is specifically about the scroll-only path.
+              */}
+              {hasMore && filtered.length > 0 && (
+                <li aria-disabled="true" className="px-3 py-2 text-center text-xs text-muted-foreground">
+                  يُعرض أول {filtered.length} عنصر فقط — استخدم البحث للوصول إلى بقية العناصر.
                 </li>
               )}
               {filtered.map((o) => {
@@ -322,7 +441,8 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
                 );
               })}
             </ul>
-          </div>
+          </div>,
+          portalTarget,
         )}
 
         {/* Hidden native select keeps react-hook-form registration + form submit working. */}

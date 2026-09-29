@@ -1,19 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { requireAllPermissions, requirePermission } from '../_lib/auth.js';
+import { readJsonBody } from '../_lib/http.js';
 import { parseDocumentPath } from '../_lib/document-path.js';
 import { resolveDocumentAccess, type DocumentAccess } from '../_lib/document-access.js';
 
 interface DeleteBody {
   repositoryPath: string;
-}
-
-function readBody(req: IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    req.on('data', (chunk: Buffer) => chunks.push(chunk));
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf-8')));
-    req.on('error', reject);
-  });
 }
 
 function respond(res: ServerResponse, status: number, data: unknown): void {
@@ -50,15 +42,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  let body: DeleteBody;
-  try {
-    body = JSON.parse(await readBody(req));
-  } catch {
-    respond(res, 400, { error: 'Invalid JSON body' });
-    return;
-  }
-
-  const { repositoryPath } = body;
+  const parsed = await readJsonBody(req, res);
+  if (!parsed) return;
+  const { repositoryPath } = parsed as unknown as DeleteBody;
 
   if (!repositoryPath) {
     respond(res, 400, { error: 'Missing required field' });

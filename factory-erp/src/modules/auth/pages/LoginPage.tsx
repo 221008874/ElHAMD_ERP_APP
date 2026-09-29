@@ -11,7 +11,17 @@ export default function LoginPage() {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     clearError();
-    await login(email, password);
+    try {
+      await login(email, password);
+    } catch {
+      // `authStore.login` sets the store error before rethrowing, so the red
+      // box below already renders it. React does not await an onSubmit handler
+      // and there is no window 'unhandledrejection' listener, so without this
+      // catch every failed attempt produced an unhandled rejection in the
+      // console. Swallowing here is safe precisely because the store owns the
+      // message; the throw exists to abort the post-login navigation in
+      // `useAuth`, not to reach the browser.
+    }
   };
 
   return (

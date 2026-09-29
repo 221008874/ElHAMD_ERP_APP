@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
 import { useGoodsReceiptList, useGoodsReceiptById, useCreateGoodsReceipt, usePostGoodsReceipt, useCancelGoodsReceipt, useCreatePurchaseReturn, usePostPurchaseReturn } from '../hooks/useProcurement';
@@ -16,6 +16,7 @@ import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { GoodsReceiptForm, type PoDisplayHint } from '../components/GoodsReceiptForm';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { useDialogDismiss } from '../../../lib/useDialogDismiss';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import { useQuery } from '@tanstack/react-query';
 import { invoiceService } from '../../../services/InvoiceService';
@@ -327,6 +328,20 @@ export default function GoodsReceiptsPage() {
     ? tableRows.find((g) => g.id === putAwayGrId) ?? null
     : null;
   const { data: putAwayBins } = useWarehouseBinList(putAwayGr ? { warehouseId: putAwayGr.warehouseId } : {});
+
+  // Escape-to-dismiss for the two hand-rolled overlays on this page (Put Away and
+  // Purchase Return). They predate FormDialog, so they had no Escape, no
+  // backdrop click and no X — the small footer button was the only exit, and
+  // the Put Away dialog's item list can be long enough to push it off-screen.
+  const closePutAway = useCallback(() => {
+    setPutAwayGrId(null);
+    setPutAwayItemIdx(0);
+    setPutAwayQty(0);
+    setPutAwayBinId('');
+  }, []);
+  const closeReturn = useCallback(() => setReturnTarget(null), []);
+  useDialogDismiss(!!putAwayGr, closePutAway);
+  useDialogDismiss(!!returnTarget, closeReturn);
 
   const putAwayDoneOf = (gr: GoodsReceipt): Record<string, number> => (gr as unknown as { putAway?: Record<string, number> }).putAway ?? {};
   const putAwayRemaining = (gr: GoodsReceipt): number => {
@@ -745,7 +760,7 @@ export default function GoodsReceiptsPage() {
             <div className="space-y-2">
               {postSummary && <GrConfirmSummary {...postSummary} />}
               {postId && <PostNcrLine grId={postId} />}
-              <PostingGateAlert issues={postGate.issues} loading={postGate.loading} />
+              <PostingGateAlert issues={postGate.issues} loading={postGate.loading} onRetry={postGate.retryPeriodCheck} />
             </div>
           ),
         },
@@ -823,8 +838,18 @@ export default function GoodsReceiptsPage() {
             ]}
           />
           {putAwayGr && putAwayItem && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-              <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg bg-background p-6">
+            // Backdrop + panel split: the container is no longer the dim
+            // background, so it can be a plain flex wrapper and the dimming
+            // layer becomes its own click-to-dismiss sibling — this overlay
+            // previously had no backdrop click, no Escape and no X, leaving the
+            // small footer button as the only exit.
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+              <div
+                className="fixed inset-0 bg-black/50"
+                aria-hidden="true"
+                onClick={closePutAway}
+              />
+              <div role="dialog" aria-modal="true" className="relative z-50 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg bg-background p-6">
                 <h3 className="mb-1 text-lg font-semibold">Put Away — Received → Put Away</h3>
                 <p className="mb-4 text-sm text-muted-foreground">استلام {putAwayGr.grNumber}</p>
                 <div className="space-y-2 rounded border p-3 text-sm">
@@ -893,8 +918,13 @@ export default function GoodsReceiptsPage() {
             </div>
           )}
           {returnTarget && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-              <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg bg-background p-6">
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+              <div
+                className="fixed inset-0 bg-black/50"
+                aria-hidden="true"
+                onClick={closeReturn}
+              />
+              <div role="dialog" aria-modal="true" className="relative z-50 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg bg-background p-6">
                 <h3 className="mb-1 text-lg font-semibold">إرجاع مشتريات</h3>
                 <p className="mb-4 text-sm text-muted-foreground">إرجاع من الاستلام {returnTarget.grNumber} — حدد الكميات والسبب، واربط NCR مفتوحاً عند الحاجة (الترحيل يسجل تصرف الإرجاع للمورد تلقائياً).</p>
                 <div className="space-y-2 rounded border p-2">
@@ -931,7 +961,7 @@ export default function GoodsReceiptsPage() {
                     <label className="block text-xs font-medium mb-1">سبب الإرجاع *</label>
                     <textarea value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="سبب الإرجاع..." rows={2} className="w-full rounded-md border bg-background px-3 py-1.5 text-sm" />
                   </div>
-                  <PostingGateAlert issues={returnGate.issues} loading={returnGate.loading} />
+                  <PostingGateAlert issues={returnGate.issues} loading={returnGate.loading} onRetry={returnGate.retryPeriodCheck} />
                 </div>
                 <div className="mt-4 flex justify-end gap-2">
                   <button onClick={() => setReturnTarget(null)} className="rounded-md border px-4 py-2 text-sm">إلغاء</button>

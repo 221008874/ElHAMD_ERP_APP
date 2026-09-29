@@ -513,6 +513,17 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
         supplierName: invoice.supplierName,
         total: invoice.total,
         costCenterId: resolvedCostCenterId,
+        // The ledger is kept in the base currency, so a foreign supplier
+        // invoice must be converted at its transaction-time rate before it is
+        // posted. `exchangeRate` is base-per-foreign (the same convention
+        // `SupplierInvoice` stores it in and `getFxExposure` reads it with).
+        // The handler refuses to post a foreign document without one rather
+        // than booking face value into a base-currency ledger. The original
+        // `invoice.total` and this rate are preserved on the invoice and on the
+        // journal entry, so period-end revaluation only ever books the
+        // subsequent difference against this carrying value.
+        currency: invoice.currency,
+        exchangeRate: invoice.exchangeRate,
         lines: invoice.lines.map((line) => ({
           productId: line.productId,
           productName: line.productName,
@@ -604,6 +615,12 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
           sourceDocumentType: 'supplier_invoice',
           description: `Supplier Invoice ${invoice.invoiceNumber} - ${invoice.supplierName}`,
           currency: resolved.currency,
+          // FX provenance: recorded only for a converted entry, so the base
+          // figures on `lines` can always be traced back to the foreign amount
+          // and the transaction-time rate. Absent for a base-currency invoice.
+          ...(resolved.foreignCurrency
+            ? { foreignCurrency: resolved.foreignCurrency, exchangeRate: resolved.exchangeRate }
+            : {}),
           lines: supplierLines,
           totalDebit: supplierLines.reduce((s, l) => s + l.debit, 0),
           totalCredit: supplierLines.reduce((s, l) => s + l.credit, 0),

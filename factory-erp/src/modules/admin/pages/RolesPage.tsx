@@ -138,16 +138,27 @@ export default function RolesPage() {
 
   return (
     <EntityPageLayout title="الأدوار" description="إدارة أدوار النظام والصلاحيات">
-      <div className="mb-6 flex items-center gap-3">
+      <div className="flex items-center gap-3">
         <button
           type="button"
           onClick={handleCreate}
           disabled={!canWrite}
+          title={canWrite ? undefined : 'يتطلب صلاحية إدارة الأدوار (roles:write)'}
           className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90 disabled:opacity-50"
         >
           إضافة دور
         </button>
       </div>
+
+      {/* Without this the "إضافة دور" button is permanently greyed out with no
+          explanation anywhere on the page, which reads as a broken control
+          rather than a permission boundary. Mirrors the read-only banner in
+          GeneralSettingsPage. */}
+      {!canWrite && (
+        <div role="status" className="mb-4 rounded-md bg-muted p-3 text-sm text-muted-foreground">
+          العرض للقراءة فقط. تحتاج صلاحية roles:write لإضافة أو تعديل الأدوار.
+        </div>
+      )}
 
       {isLoading ? (
         <div className="flex items-center justify-center py-12">
@@ -171,7 +182,7 @@ export default function RolesPage() {
                     </span>
                   )}
                   {role.isActive === false && (
-                    <span className="mt-1 ml-2 inline-block rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">
+                    <span className="mt-1 ms-2 inline-block rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">
                       معطّل
                     </span>
                   )}
@@ -221,8 +232,16 @@ export default function RolesPage() {
       )}
 
       {formOpen && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="w-full max-w-md rounded-lg border bg-background p-6 shadow-lg">
+        // `p-4` gutter + `max-h-[85dvh]` + `overflow-y-auto`. This dialog
+        // renders ~50 permission checkboxes, so on a 768px-tall laptop the
+        // "حفظ" button was pushed below the fold with no scrollbar and no way
+        // to reach it. It also had no Escape handler, no backdrop click and no
+        // close button, so the small footer Cancel was the only exit.
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div
+            className="flex max-h-[85dvh] w-full max-w-md flex-col overflow-y-auto rounded-lg border bg-background p-6 shadow-lg"
+            onKeyDown={(e) => { if (e.key === 'Escape') setFormOpen(false); }}
+          >
             <h2 className="mb-4 text-lg font-semibold">
               {editingId ? 'تعديل الدور' : 'إنشاء دور'}
             </h2>

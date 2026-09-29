@@ -8,6 +8,8 @@
  * from the same constant.
  */
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { Permissions, ALL_PERMISSIONS as ENFORCED_PERMISSIONS } from '../../constants/permissions';
 import { ALL_PERMISSIONS, PERMISSION_KEYS } from '../../types/firebase/roles';
 import { PERMISSION_LABELS } from '../../modules/admin/permissionLabels';
@@ -36,5 +38,56 @@ describe('permission vocabulary', () => {
     const extra = (Object.keys(PERMISSION_LABELS) as Array<keyof typeof PERMISSION_LABELS>)
       .filter((k) => !(ENFORCED_PERMISSIONS as string[]).includes(k));
     expect(extra).toEqual([]);
+  });
+});
+
+/**
+ * The seeded role documents must track `constants/permissions`.
+ *
+ * `firestore-seed/role-seed.json` is the canonical bootstrap referenced by
+ * first-admin-setup.md, deployment-verification.md and go-live-checklist.md,
+ * but nothing connected it to the enforced permission list, so it drifted:
+ * `admin-role` was missing `quality:*`, `assets:*`, `maintenance:*` and
+ * `admin:*` while describing itself as "all permissions granted". Every
+ * permission gate in the app is claim-based, and only the `owner` role
+ * short-circuits, so the consequence was that the entire Quality, Assets and
+ * Maintenance modules were unreachable for every administrator on a freshly
+ * seeded install — a dead feature, not a misconfiguration the UI could reveal.
+ * These three assertions make the drift fail loudly instead.
+ */
+describe('seeded role documents', () => {
+  const seed = JSON.parse(
+    readFileSync(resolve(__dirname, '../../../firestore-seed/role-seed.json'), 'utf8'),
+  ) as { roles: Record<string, { name: string; description: string; isSystem: boolean; permissions: string[] }> };
+
+  const roles = Object.entries(seed.roles);
+  const everyPermission = new Set<string>(ENFORCED_PERMISSIONS);
+
+  it('parses and declares at least one role', () => {
+    expect(roles.length).toBeGreaterThan(0);
+  });
+
+  it('grants only permissions the system actually enforces', () => {
+    const bogus = roles.flatMap(([id, role]) =>
+      role.permissions.filter((p) => !everyPermission.has(p)).map((p) => `${id}: ${p}`),
+    );
+    expect(bogus).toEqual([]);
+  });
+
+  it('gives admin-role every enforced permission, as its description claims', () => {
+    const admin = seed.roles['admin-role'];
+    expect(admin).toBeDefined();
+    const missing = (ENFORCED_PERMISSIONS as string[]).filter((p) => !admin.permissions.includes(p));
+    expect(missing).toEqual([]);
+  });
+
+  it('leaves every module reachable to at least one seeded role', () => {
+    // A module with no seeded grant is a module no non-owner can open, because
+    // only `owner` bypasses the permission check. Derived from the enforced
+    // list so a new module's read permission is covered automatically.
+    const readPermissions = (ENFORCED_PERMISSIONS as string[]).filter((p) => p.endsWith(':read'));
+    const granted = new Set(roles.flatMap(([, role]) => role.permissions));
+    const orphaned = readPermissions.filter((p) => !granted.has(p));
+    expect(orphaned).toEqual([]);
   });
 });

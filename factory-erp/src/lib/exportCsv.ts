@@ -20,8 +20,11 @@ export interface ExportMeta {
   /** Stable machine code for audit cross-reference, e.g. "stock-levels-report". */
   reportCode?: string;
   /**
-   * Server-enforced `reports:export` gate. Set by the reports module; other
-   * list exports (deliveries, sales orders) only need a session.
+   * Server-enforced gate. `true` is required by api/reports/export.ts
+   * (`reports:read` + `reports:export`); the default goes to
+   * api/exports/record.ts, which requires `documents:read` OR both report
+   * permissions. Either way the audit round trip is the authorization check:
+   * if it is refused, no file is written. Set by the reports module.
    */
   requireReportExportPermission?: boolean;
 }
@@ -38,7 +41,11 @@ function writeCsvFile(filename: string, lines: string[]): void {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  // Revoking in the same tick as click() can cancel the download in some
+  // browsers: the navigation the click schedules may not have been handed to
+  // the download manager yet. Deferring one macrotask lets the click complete
+  // first, and the blob is released immediately afterwards.
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 function buildCsvRows<T extends Record<string, unknown>>(
@@ -65,14 +72,25 @@ async function writeGovernedCsv(
   auditInput: ExportAuditInput,
   payloadLines: string[],
 ): Promise<void> {
+  // Fail CLOSED. The audit call is the server-side authorization gate
+  // (`documents:read`, or `reports:read` + `reports:export` -- see
+  // api/reports/export.ts and api/exports/record.ts), not a bookkeeping step.
+  // This used to write the file anyway on a rejected audit, which meant a
+  // caller holding neither permission still received the complete report and
+  // the only thing missing was the trail. It is also a self-defeating
+  // fallback: the file carries a verification block with a SHA-256 hash that
+  // asserts a governed export, and documentVerification states the invariant
+  // directly -- a document that claims audit verifiability while no audit row
+  // exists is a false claim. A transient network failure blocks the export
+  // too, which is the correct direction for an auditable artifact: the user
+  // retries, and nothing unrecorded is ever produced.
   try {
     await recordExportAudit(v, auditInput);
   } catch (err) {
     surfaceError({
       title: EXPORT_FAILED_TITLE,
-      description: `${err instanceof Error ? err.message : 'Unknown error'} — تم تصدير الملف بدون كتلة التحقق.`,
+      description: `${err instanceof Error ? err.message : 'Unknown error'} — لم يتم تصدير الملف.`,
     });
-    writeCsvFile(filename, payloadLines);
     return;
   }
   writeCsvFile(filename, [...payloadLines, ...verificationFooterLines(v)]);

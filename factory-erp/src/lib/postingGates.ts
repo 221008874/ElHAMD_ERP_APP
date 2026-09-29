@@ -105,6 +105,14 @@ export interface ReadinessInput {
   extraAccounts?: Array<{ id: string | undefined | null; label: string }>;
   /** False when no open fiscal period covers the entry date; null while loading. */
   openPeriodFound: boolean | null;
+  /**
+   * True when the open-period query itself failed, so `openPeriodFound` is
+   * meaningless. Without this the hook cannot tell "no open period covers this
+   * date" (a real business block the user can fix by opening a period) apart
+   * from "the read failed" (a transient fault, and there is nothing to fix).
+   * The previous behaviour collapsed both into the period-closed message.
+   */
+  periodCheckFailed?: boolean;
   entryDate: Date | null;
 }
 
@@ -148,7 +156,16 @@ export function checkPostingReadiness(input: ReadinessInput): ReadinessIssue[] {
     }
   }
 
-  if (input.openPeriodFound === false) {
+  // A failed lookup is reported as its own condition, checked first. Telling a
+  // user their fiscal period is closed when the truth is that the read failed
+  // sends them to open a period that may already be open, and hides the real
+  // fault. `openPeriodFound` is explicitly ignored in this case.
+  if (input.periodCheckFailed) {
+    issues.push({
+      code: 'period-check-failed',
+      message: 'تعذر التحقق من الفترة المحاسبية المفتوحة — تحقق من الاتصال ثم أعد المحاولة.',
+    });
+  } else if (input.openPeriodFound === false) {
     const when = input.entryDate ? ` بتاريخ ${fmtDate(input.entryDate)}` : '';
     issues.push({
       code: 'no-open-period',

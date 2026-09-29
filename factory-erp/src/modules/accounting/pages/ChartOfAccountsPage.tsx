@@ -428,7 +428,7 @@ export default function ChartOfAccountsPage() {
         </>
       }
     >
-      <div className="mb-4 flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}

@@ -122,6 +122,13 @@ export class CreditNoteService extends BaseService<CreditNote> {
         amount: credit.amount,
         taxAmount: credit.taxAmount ?? 0,
         total: credit.total,
+        // Same contract as the supplier-invoice path: a credit note that
+        // relieves a foreign-currency invoice is converted to base at its
+        // transaction-time rate before posting, and the handler refuses to post
+        // a foreign document without a valid rate. The foreign amount stays on
+        // the credit note itself.
+        currency: credit.currency,
+        exchangeRate: credit.exchangeRate,
       },
     });
     if (!resolved) {
@@ -172,6 +179,10 @@ export class CreditNoteService extends BaseService<CreditNote> {
           sourceDocumentType: eventType.toLowerCase(),
           description: `Credit Note ${fresh.creditNoteNumber} - ${fresh.counterpartyName}`,
           currency: resolved.currency,
+      // FX provenance for a converted entry; absent for a base-currency note.
+      ...(resolved.foreignCurrency
+        ? { foreignCurrency: resolved.foreignCurrency, exchangeRate: resolved.exchangeRate }
+        : {}),
           lines,
           totalDebit: lines.reduce((s, l) => s + l.debit, 0),
           totalCredit: lines.reduce((s, l) => s + l.credit, 0),

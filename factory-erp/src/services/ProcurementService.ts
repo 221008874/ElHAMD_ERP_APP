@@ -8,6 +8,7 @@ import { InventoryTransactionService } from './InventoryTransactionService';
 import { lotService } from './LotService';
 import { serialNumberService } from './SerialNumberService';
 import { accountingEventHandler } from './AccountingEventHandler';
+import { surfaceError } from '../lib/surfaceError';
 import { accountingSettingsService, accountingService } from './AccountingService';
 import { accountBalanceService } from './AccountBalanceService';
 import { fiscalPeriodService } from './FiscalPeriodService';
@@ -1532,6 +1533,16 @@ export class ProcurementService {
       link: '/procurement/goods-receipts',
     });
 
+    // Failures here are collected rather than swallowed per-item. The goods
+    // receipt itself is already committed at this point (stock, journal entry
+    // and PO status are written in one transaction further up), so throwing
+    // would be wrong — the user would see a failure for an operation that
+    // actually succeeded. But logging to the console is not enough either:
+    // material arrives, moves into stock, and is never inspected, with nobody
+    // told. A received batch with a required incoming inspection and no
+    // inspection record is a traceability gap, so it is reported explicitly.
+    const inspectionFailures: Array<{ productId: string; reason: string }> = [];
+
     for (const item of gr.items) {
       try {
         const plan = inspectionPlans.get(item.productId);
@@ -1563,8 +1574,20 @@ export class ProcurementService {
           notes: `Auto-created from GR ${gr.grNumber} via plan ${plan.planNumber}`,
         });
       } catch (e) {
+        const reason = e instanceof Error ? e.message : String(e);
+        inspectionFailures.push({ productId: item.productId, reason });
         console.error('Auto incoming inspection skipped for', item.productId, e);
       }
+    }
+
+    if (inspectionFailures.length > 0) {
+      surfaceError({
+        title: 'تعذّر إنشاء بعض فحوصات الاستلام',
+        description:
+          `تم ترحيل الاستلام بنجاح، لكن تعذّر إنشاء ${inspectionFailures.length} من فحوصات `
+          + `الاستلام الآلية. راجع فحص الاستلام يدويًا لهذه الأصناف. السبب: `
+          + inspectionFailures[0]!.reason,
+      });
     }
   }
 

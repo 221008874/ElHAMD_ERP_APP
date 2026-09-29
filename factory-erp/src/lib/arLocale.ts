@@ -51,13 +51,25 @@ export function fmtCurrency(n: number | undefined | null): string {
 }
 
 /**
- * Formats a number as percentage with Arabic (Egypt) locale (1 decimal place).
- * @param n Number to format (e.g., 0.15 for 15%)
+ * Formats a number as a percentage.
+ *
+ * The input is a RATIO, matching the convention of the sales-side
+ * `LineItem.taxRate` / `getSalesLineAmounts` derivation (`net * taxRate / 100`),
+ * so 0.15 renders as 15%. Pass an already-percentage value (15) only after
+ * dividing by 100 first.
+ *
+ * Note: this helper had no live caller, because
+ * `src/modules/production/components/BomCostSheetDialog.tsx` declared a
+ * module-local `fmtPct` that shadowed it and did NOT multiply — which is why
+ * the off-by-100 here survived so long unnoticed. The local one remains, since
+ * its inputs (`sharePct`, `wastePercentage`) are already percentages.
+ *
+ * @param n Ratio to format (e.g., 0.15 for 15%)
  * @returns Formatted string (e.g., "١٥٫٠٪")
  */
 export function fmtPct(n: number | undefined | null): string {
   if (n === undefined || n === null || Number.isNaN(n)) return '—';
-  return Number(n).toLocaleString(AR_EG, PCT_OPTS) + '٪';
+  return Number(n * 100).toLocaleString(AR_EG, PCT_OPTS) + '٪';
 }
 
 /**

@@ -944,7 +944,7 @@ describe('ProductionService', () => {
       expect(stages[1]!.status).toBe('pending');
     });
 
-    it('should complete open stages when production completes', async () => {
+    it('completes the running stage and skips the routing steps never reached', async () => {
       const bom = await createActiveBom({
         productId: 'prod-finished',
         name: 'Widget Assembly',
@@ -964,6 +964,8 @@ describe('ProductionService', () => {
       vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approverCtx);
       vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(approverCtx);
       await service.approveProductionOrder(order.id);
+      // startProduction opens only the FIRST routing step; steps 2..N stay
+      // pending because nothing in the app advances them per-step.
       await service.startProduction(order.id);
 
       seedStockLevel('prod-raw-1', 'wh-1', 50, { productName: 'Raw Material A', productCode: 'RMA-001' });
@@ -973,8 +975,18 @@ describe('ProductionService', () => {
 
       const stages = await productionStageService.getStagesByOrder(order.id);
       expect(stages).toHaveLength(2);
-      expect(stages.every((s) => s.status === 'completed')).toBe(true);
+      // The running stage absorbed the output.
+      expect(stages[0]!.status).toBe('completed');
       expect(stages[0]!.quantityCompleted).toBe(5);
+      // The step that was never started is recorded as SKIPPED, not completed.
+      // firestore.rules refuses `pending` -> `completed` on purpose (a stage
+      // must be started before it can be reported done), and the previous
+      // code marked every open stage completed, which the server denied
+      // outright -- so no order with a multi-step routing could ever be
+      // completed -- while also crediting unreached steps with the produced
+      // quantity. Only the running stage is credited now.
+      expect(stages[1]!.status).toBe('skipped');
+      expect(stages[1]!.quantityCompleted).toBe(0);
     });
 
     it('should skip open stages when the order is cancelled', async () => {

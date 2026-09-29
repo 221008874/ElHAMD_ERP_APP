@@ -250,7 +250,7 @@ const isOwnStocktake = (t: Stocktake) =>
         ) : null
       }
     >
-      <div className="mb-4 flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <select
           aria-label="تصفية بالحالة"
           value={statusFilter}

@@ -9,10 +9,16 @@ export default function ProfilePage() {
   // the role your own token points at, while reading the full role catalogue
   // is a `roles:read` capability — so the profile resolves its own role name
   // from the session instead of listing every role in the system.
-  const { user, role, isLoading: isAuthLoading } = useAuthStore();
+  const { user, role, roleMissing, isLoading: isAuthLoading } = useAuthStore();
   const updateProfile = useUpdateProfile();
 
-  const roleName = role?.name ?? user?.roleId ?? '—';
+  // The `?? user?.roleId` fallback used to print the raw Firestore document id
+  // (e.g. "QpWWjAnT3J1XpVlNMoOf") in the place where a human-readable role name
+  // belongs, with nothing indicating anything was wrong — which is precisely
+  // what happens when the role document is missing. An em dash plus the
+  // dedicated missing-role banner communicates "unknown" without leaking an
+  // internal identifier to the user.
+  const roleName = role?.name ?? (user?.roleId === 'owner' ? 'المالك' : '—');
 
   const {
     register,
@@ -73,6 +79,11 @@ export default function ProfilePage() {
             <div className="space-y-1">
               <label className="text-sm font-medium leading-none">الدور</label>
               <p className="text-sm text-muted-foreground">{roleName}</p>
+              {roleMissing && (
+                <p className="text-xs text-destructive">
+                  دورك غير مُسجَّل في النظام. راجع مدير النظام.
+                </p>
+              )}
             </div>
             <div className="space-y-1">
               <label className="text-sm font-medium leading-none">أنشئ في</label>

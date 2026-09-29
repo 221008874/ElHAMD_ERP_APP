@@ -115,10 +115,12 @@ function saveButton(dialog: HTMLElement): HTMLElement {
 }
 
 function chooseOption(trigger: HTMLElement, optionText: string) {
-  const container = trigger.parentElement;
-  if (!container) throw new Error('SelectField container not found');
   fireEvent.click(trigger);
-  fireEvent.click(within(within(container).getByRole('listbox')).getByText(optionText));
+  // The option list is portalled out of the SelectField (so a scrolling dialog
+  // body cannot clip it), so it is queried from `screen` rather than from the
+  // trigger's container. Inside a dialog the panel is portalled to the dialog
+  // element, which keeps it visible to assistive technology under `aria-modal`.
+  fireEvent.click(within(screen.getByRole('listbox')).getByText(optionText));
 }
 
 beforeEach(() => {

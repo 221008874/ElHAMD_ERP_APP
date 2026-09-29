@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useCallback } from 'react';
 import { useRevisionsByBom } from '../hooks/useProduction';
 import { computeCostSheet, bomItemsToCostInput } from '../../../lib/bomCostSheet';
+import { useDialogDismiss } from '../../../lib/useDialogDismiss';
 import type { Bom } from '../../../types/firebase/boms';
 import type { Product } from '../../../types/firebase/products';
 
@@ -28,6 +29,11 @@ const fmtPct = (n: number) => `${n.toLocaleString('en-US', { maximumFractionDigi
 export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialogProps) {
   const [sourceId, setSourceId] = useState<string>('live');
   const { data: revisions = [], isLoading: revisionsLoading } = useRevisionsByBom(bom?.id ?? null);
+  // Escape-to-dismiss. This is a `max-w-5xl` panel holding a full cost sheet —
+  // exactly the large dialog where Escape is expected, and it previously had a
+  // backdrop click and a close button but no Escape at all.
+  const close = useCallback(() => onClose(), [onClose]);
+  useDialogDismiss(!!bom, close);
 
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const finished = bom ? productById.get(bom.productId) : undefined;

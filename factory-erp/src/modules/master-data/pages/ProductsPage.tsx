@@ -268,6 +268,9 @@ export default function ProductsPage() {
               placeholder="اختر الفئة..."
               error={form.formState.errors.categoryId?.message}
               onSearchChange={setCategorySearch}
+              // The untyped list is capped at CATEGORY_PICKER_MAX_LIMIT, so a
+              // long category tree was silently presented as if complete.
+              hasMore={!!categoryMapQuery.data?.hasMore}
               {...form.register('categoryId')}
             />
           </div>

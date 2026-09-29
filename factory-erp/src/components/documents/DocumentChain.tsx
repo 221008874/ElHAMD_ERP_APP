@@ -59,7 +59,7 @@ function ChainNode({ node, root }: { node: DocumentChainNode; root: boolean }) {
     <>
       <span className="font-medium">{label}</span>
       <span className="text-muted-foreground"> · {typeLabel}</span>
-      {node.status ? <StatusBadge status={node.status} className="ml-1 inline-flex" /> : null}
+      {node.status ? <StatusBadge status={node.status} className="ms-1 inline-flex" /> : null}
     </>
   );
 
@@ -128,7 +128,11 @@ export function DocumentChain({ documentId, documentType, maxDepth = 6 }: Docume
   return (
     <div className="space-y-2" dir="rtl">
       {related.length > 0 && (
-        <ul className="space-y-1 border-l border-border ps-3">
+        // `border-s`, not `border-l`. The list is inside dir="rtl" and the
+        // content is indented with logical `ps-3` (from the right), so the rail
+        // has to be on the same edge — a physical `border-l` drew it on the far
+        // left, detached from the root node it is supposed to connect to.
+        <ul className="space-y-1 border-s border-border ps-3">
           {related.map(({ node, relation }) => (
             <li key={nodeKey(node)}>
               <ChainNode node={node} root={false} />

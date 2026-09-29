@@ -453,7 +453,7 @@ export default function DeliveryPickListPage() {
         isLoading={completeMutation.isPending}
         confirmDisabled={!canOpenComplete}
       >
-        <PostingGateAlert issues={completeGate.issues} loading={completeGate.loading} />
+        <PostingGateAlert issues={completeGate.issues} loading={completeGate.loading} onRetry={completeGate.retryPeriodCheck} />
       </ConfirmDialog>
     </EntityPageLayout>
   );

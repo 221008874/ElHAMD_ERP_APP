@@ -101,7 +101,7 @@ export default function FinancialMastersPage() {
         </button>
       ) : undefined}
     >
-      <div className="mb-4 flex gap-1 rounded-lg border bg-muted p-1 w-fit">
+      <div className="flex gap-1 rounded-lg border bg-muted p-1 w-fit">
         {tabs.map((t) => (
           <button key={t.key} onClick={() => setSection(t.key)} className={`rounded-md px-4 py-1.5 text-sm ${section === t.key ? 'bg-background shadow font-medium' : 'text-muted-foreground'}`}>
             {t.label}

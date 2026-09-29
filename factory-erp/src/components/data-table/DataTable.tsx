@@ -2,7 +2,22 @@ import { flexRender, type Table as TanStackTable } from '@tanstack/react-table';
 import { cn } from '../../lib/utils';
 import { TableSkeleton } from '../feedback/Skeleton';
 import { EmptyState } from '../feedback/EmptyState';
-import { useEffect, type DOMAttributes } from 'react';
+import { useEffect, useState, type DOMAttributes } from 'react';
+
+/**
+ * How long the skeleton may animate before the table admits it cannot load.
+ *
+ * A Firestore `onSnapshot` that is offline against an EMPTY cache neither
+ * resolves nor rejects — it simply never fires. TanStack Query therefore stays
+ * `pending` forever, `retry` never triggers because nothing was rejected, and
+ * the `error` branch below is unreachable in exactly that scenario. The user
+ * saw a spinner with no way to tell whether the app was working.
+ *
+ * 15s is long enough that a genuinely slow first load (cold Firestore stream,
+ * a big collection) still shows the skeleton rather than a premature error, and
+ * short enough that a stuck read is reported instead of hanging.
+ */
+const LOADING_TIMEOUT_MS = 15_000;
 
 interface ColumnResizeApi {
   getColumnResizeState?: () => Record<string, number>;
@@ -43,12 +58,39 @@ export function DataTable<TData>({
     }
   }, [enableColumnResizing, onColumnResizingChange, columnResizeState]);
 
-  if (isLoading) {
+  // Lifts the skeleton to the error state once the load has clearly stalled, so
+  // an offline-with-empty-cache read cannot spin indefinitely.
+  //
+  // `stalled` is reset during render (the React-recommended "adjust state when a
+  // prop changes" pattern) rather than inside the effect, because a setState in
+  // an effect body causes a cascading render. `wasLoading` records the previous
+  // value so the reset happens exactly on the loading -> not-loading transition
+  // and not on every render.
+  const [wasLoading, setWasLoading] = useState(!!isLoading);
+  const [stalled, setStalled] = useState(false);
+  if (wasLoading !== !!isLoading) {
+    setWasLoading(!!isLoading);
+    if (!isLoading) setStalled(false);
+  }
+
+  useEffect(() => {
+    if (!isLoading) return;
+    const timer = window.setTimeout(() => setStalled(true), LOADING_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [isLoading]);
+
+  if (isLoading && !stalled) {
     const cols = table.getAllColumns().length || 4;
     return <TableSkeleton rows={5} cols={cols} />;
   }
 
-  if (error) {
+  // `stalled` deliberately falls through to the error branch: a read that
+  // never resolves is a failure the user needs to see and be able to retry, and
+  // it must not be rendered as an empty table.
+  const effectiveError = error
+    ?? (stalled ? new Error('تعذّر تحميل البيانات — قد يكون الاتصال بالإنترنت منقطعًا.') : null);
+
+  if (effectiveError) {
     return (
       <div role="alert" className="flex flex-col items-center justify-center py-16 text-center">
         <svg
@@ -69,7 +111,7 @@ export function DataTable<TData>({
           <line x1="12" y1="16" x2="12.01" y2="16" />
         </svg>
         <h3 className="text-lg font-medium">خطأ في تحميل البيانات</h3>
-        <p className="mt-1 text-sm text-muted-foreground max-w-sm">{error.message}</p>
+        <p className="mt-1 text-sm text-muted-foreground max-w-sm">{effectiveError.message}</p>
         {onRefresh && (
           <button
             onClick={onRefresh}
@@ -147,16 +189,27 @@ export function DataTable<TData>({
                     />
                   ) : null;
                   return (
-                    <th
-                      key={header.id}
-                      scope="col"
-                      aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : canSort ? 'none' : undefined}
-                      className={cn(
-                        'h-12 px-4 text-start align-middle font-semibold text-muted-foreground relative',
-                        metaClass,
-                        enableColumnResizing && 'pr-4',
-                      )}
-                    >
+                      <th
+                        key={header.id}
+                        scope="col"
+                        aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : canSort ? 'none' : undefined}
+                        className={cn(
+                          // `py-4` rather than the previous `h-12`. A fixed
+                          // height cannot agree with the body: `td` is `p-4`
+                          // (16 + line + 16 ≈ 52px) while `h-12` is a hard 48px,
+                          // so the header band was 4px SHORTER than the rows
+                          // beneath it on every table in the app and the two no
+                          // longer read as one grid. Same vertical padding on
+                          // both now means they match at any font size.
+                          'px-4 py-4 text-start align-middle font-semibold text-muted-foreground relative',
+                          metaClass,
+                          // Logical `pe-4`, not physical `pr-4`. The resize handle
+                          // is positioned at `end-0`, which in this RTL app is the
+                          // left edge — so physical right padding reserved space on
+                          // the wrong side and the handle overlapped the header text.
+                          enableColumnResizing && 'pe-4',
+                        )}
+                      >
                       {canSort ? (
                         <button
                           type="button"

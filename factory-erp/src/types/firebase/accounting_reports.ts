@@ -70,6 +70,31 @@ export interface BalanceSheetData {
   totalLiabilities: number;
   equity: BalanceSheetLine[];
   totalEquity: number;
+  /**
+   * Earnings of the current fiscal year that have NOT yet been transferred to
+   * retained earnings, i.e. net income of periods still open, measured through
+   * the report cutoff. Presented on the equity side with a credit-normal sign
+   * (a profit is positive), so the statement balances as
+   * `totalAssets === -(totalLiabilities + totalEquity) + currentPeriodEarnings`
+   * — `totalLiabilities` / `totalEquity` are reported as `debit - credit` and so
+   * are negative for a credit-normal balance, while this figure and the assets
+   * side are positive.
+   *
+   * It becomes part of `equity` (retained earnings) only when a fiscal period is
+   * closed -- `FiscalPeriodService.closePeriod` posts the `period_closing`
+   * entry that zeroes the P&L accounts and credits retained earnings, after
+   * which this figure is 0 for that period by construction.
+   */
+  currentPeriodEarnings: number;
+  /** YTD window the figure above covers, for display and audit. */
+  currentPeriod: { fiscalYearStart: Date; asOf: Date; periodId: string | null };
+  /**
+   * The arithmetic residual `totalAssets + totalLiabilities + totalEquity -
+   * currentPeriodEarnings`. Should be 0; a non-zero value means posted journal
+   * lines reference accounts outside the report chart, and is surfaced rather
+   * than absorbed into any other figure or hidden by a sign change.
+   */
+  imbalance: number;
 }
 
 export interface CashFlowLine {
@@ -145,8 +170,23 @@ export interface FxExposureRow {
   bookedBase: number;
   currentBase: number | null;
   /**
-   * currentBase − bookedBase. Positive on AR = unrealized gain, on AP =
-   * unrealized loss (you owe more base currency than booked).
+   * The base amount this invoice's carrying value has ALREADY been uplifted (or
+   * down) to by prior FX revaluation runs. The ledger holds
+   * `bookedBase + revaluedBase`, so this is what stops a second run from
+   * re-booking the movement the first one already recognised — without it,
+   * every run would revalue from the transaction rate again and compound.
+   */
+  revaluedBase: number;
+  /**
+   * The invoice's current carrying value in base currency:
+   * `bookedBase + revaluedBase`.
+   */
+  carryingBase: number;
+  /**
+   * `currentBase − carryingBase` — the SUBSEQUENT movement only. Positive on
+   * AR = unrealized gain, on AP = unrealized loss (you owe more base currency
+   * than currently carried). Because the original transaction is translated
+   * exactly once, at posting, this can never contain a second full translation.
    */
   unrealized: number | null;
 }

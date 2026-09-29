@@ -102,6 +102,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
   let adminAuth: AdminAuth | null = null;
   let createdUid: string | null = null;
+  // An ADOPTED orphan is an Auth identity this request did not create, so it
+  // must never be deleted -- but it must not keep the role claim written
+  // below either. See the catch block.
+  let adoptedOrphanUid: string | null = null;
 
   try {
     const { initializeApp, getApps, cert } = await import('firebase-admin/app');
@@ -158,6 +162,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         return;
       }
       adoptedOrphan = true;
+      adoptedOrphanUid = uid;
     }
 
     await adminAuth.setCustomUserClaims(uid, { roleId: body.roleId });
@@ -214,8 +219,38 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     // same uid and already committed a live user document; deleting the Auth
     // account underneath it would leave that document pointing at a dead
     // identity. Ownership is decided by the `users` document's createdBy.
+    //
+    // An ADOPTED orphan takes the other branch. `createdUid` is null there, so
+    // the delete below was skipped entirely and the identity kept the claim
+    // written at L163 -- the exact worst outcome above, left in place by
+    // construction. It cannot be deleted (this request never created it, and a
+    // concurrent request may be mid-adoption), so the claim is cleared
+    // instead: roleId() then resolves to null, which every permission helper
+    // in firestore.rules treats as "no permissions", and the identity is also
+    // unreachable through the API because assertUserIsActive() requires a
+    // provisioned `users` document. This is the fail-closed direction.
+    if (adoptedOrphanUid) {
+      await clearAuthClaims(adminAuth, adoptedOrphanUid);
+    }
     await rollbackAuthUser(adminAuth, createdUid, auth.uid);
     respond(res, 500, { error: 'Failed to create user', detail: errorMessage(err) });
+  }
+}
+
+/**
+ * Strip every custom claim from an identity this request does not own.
+ *
+ * Best effort by design: once the claim clears, `roleId()` is null and the
+ * caller holds no permissions, so a failure here leaves an identity that is
+ * already unable to reach Firestore. Never propagates -- it runs from the
+ * error path, where a second throw would replace the real diagnostic.
+ */
+async function clearAuthClaims(adminAuth: AdminAuth | null, uid: string): Promise<void> {
+  if (!adminAuth) return;
+  try {
+    await adminAuth.setCustomUserClaims(uid, {});
+  } catch {
+    // Intentionally swallowed; see the doc comment.
   }
 }
 

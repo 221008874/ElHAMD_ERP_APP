@@ -158,14 +158,14 @@ export default function JournalEntriesPage() {
                 tabIndex={0}
                 onClick={() => setExpandedId(expandedId === entry.id ? null : entry.id)}
                 onKeyDown={(e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpandedId(expandedId === entry.id ? null : entry.id); } }}
-                className="flex w-full cursor-pointer items-center justify-between p-4 text-right hover:bg-muted/30 transition-colors"
+                className="flex w-full cursor-pointer items-center justify-between p-4 text-start hover:bg-muted/30 transition-colors"
               >
                 <div className="flex items-center gap-4">
                   <span
                     role="button"
                     tabIndex={0}
                     onClick={(e) => { e.stopPropagation(); navigate(`/accounting/journal-entries/${entry.id}`); }}
-                    className="font-mono text-xs text-primary hover:underline w-24 text-right cursor-pointer"
+                    className="font-mono text-xs text-primary hover:underline w-24 text-start cursor-pointer"
                   >
                     {entry.entryNumber}
                   </span>
@@ -231,33 +231,33 @@ export default function JournalEntriesPage() {
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="text-xs text-muted-foreground border-b">
-                        <th className="py-2 text-right font-medium">الحساب</th>
-                        <th className="py-2 text-right font-medium">الكود</th>
-                        <th className="py-2 text-right font-medium">مدين</th>
-                        <th className="py-2 text-right font-medium">دائن</th>
-                        <th className="py-2 text-right font-medium">الوصف</th>
+                        <th className="px-3 py-2 text-start font-medium">الحساب</th>
+                        <th className="px-3 py-2 text-start font-medium">الكود</th>
+                        <th className="px-3 py-2 text-start font-medium">مدين</th>
+                        <th className="px-3 py-2 text-start font-medium">دائن</th>
+                        <th className="px-3 py-2 text-start font-medium">الوصف</th>
                       </tr>
                     </thead>
                     <tbody>
                       {entry.lines.map((line: JournalLine) => (
                         <tr key={line.id} className="border-b last:border-0">
-                          <td className="py-2">{line.accountName}</td>
-                          <td className="py-2 font-mono text-xs">{line.accountCode}</td>
-                          <td className="py-2 font-mono text-xs">
+                          <td className="px-3 py-2">{line.accountName}</td>
+                          <td className="px-3 py-2 font-mono text-xs">{line.accountCode}</td>
+                          <td className="px-3 py-2 font-mono text-xs">
                             {line.debit > 0 ? formatMoney(line.debit) : ''}
                           </td>
-                          <td className="py-2 font-mono text-xs">
+                          <td className="px-3 py-2 font-mono text-xs">
                             {line.credit > 0 ? formatMoney(line.credit) : ''}
                           </td>
-                          <td className="py-2 text-xs text-muted-foreground">{line.description ?? ''}</td>
+                          <td className="px-3 py-2 text-xs text-muted-foreground">{line.description ?? ''}</td>
                         </tr>
                       ))}
                     </tbody>
                     <tfoot>
                       <tr className="font-medium border-t">
-                        <td colSpan={2} className="py-2 text-right">المجموع</td>
-                        <td className="py-2 font-mono text-xs">{formatMoney(entry.totalDebit)}</td>
-                        <td className="py-2 font-mono text-xs">{formatMoney(entry.totalCredit)}</td>
+                        <td colSpan={2} className="px-3 py-2 text-start">المجموع</td>
+                        <td className="px-3 py-2 font-mono text-xs">{formatMoney(entry.totalDebit)}</td>
+                        <td className="px-3 py-2 font-mono text-xs">{formatMoney(entry.totalCredit)}</td>
                         <td></td>
                       </tr>
                     </tfoot>

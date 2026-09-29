@@ -22,6 +22,15 @@ export const accountingSettingsSchema = z.object({
   defaultDisposalGainLossAccountId: z.string().optional(),
   defaultVatReceivableAccountId: z.string().optional(),
   defaultVatPayableAccountId: z.string().optional(),
+  // FX revaluation posts the unrealized difference between an invoice's
+  // carrying value and its value at the closing rate, so it needs a gain/loss
+  // account of its own. It was declared on AccountingSettings and hard-required
+  // by FxRevaluationService, but was missing from this schema, from the form
+  // defaults and from the JSX -- so `saveSettings` could never set it and FX
+  // revaluation always failed with "Exchange gain/loss account is not
+  // configured". Until it can be set here, the FX posting path has no way to
+  // produce a revaluation.
+  defaultExchangeGainLossAccountId: z.string().optional(),
   autoPostEnabled: z.boolean(),
 });
 

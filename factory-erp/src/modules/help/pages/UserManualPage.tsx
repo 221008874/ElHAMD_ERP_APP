@@ -55,7 +55,11 @@ export default function UserManualPage() {
   // Diagram wrapper component (inside component so it can use isRtl)
   const DiagramWrapper = ({ title, children }: { title: string; children: React.ReactNode }) => (
     <div className="my-6 relative group">
-      <div className="absolute -top-8 right-0 bg-primary/90 text-primary-foreground text-[10px] px-2 py-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-10 pointer-events-none">
+      {/* `end-0`, not `right-0`. This page flips to dir="ltr" for English
+          (see the container further down), and a physical `right-0` anchored the
+          caption to the right in BOTH modes, so it detached from the diagram in
+          RTL — where the caption belongs on the left. */}
+      <div className="pointer-events-none absolute -top-8 end-0 z-10 whitespace-nowrap rounded bg-primary/90 px-2 py-0.5 text-[10px] text-primary-foreground opacity-0 transition-opacity group-hover:opacity-100">
         {title}
       </div>
       <div className="rounded-xl border bg-card p-2 shadow-sm">
@@ -228,8 +232,11 @@ export default function UserManualPage() {
                   className={cn(
                     'w-full text-start px-2 py-1.5 rounded-md text-sm transition-colors',
                     h.level === 1 ? 'font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground',
-                    h.level === 2 && 'pl-6',
-                    h.level === 3 && 'pl-10 text-xs',
+                    // Logical `ps-*` to match the `text-start` above: in this RTL
+                    // sidebar the nesting indent must grow from the right margin
+                    // where the text begins, not the physical left edge.
+                    h.level === 2 && 'ps-6',
+                    h.level === 3 && 'ps-10 text-xs',
                     activeHeading === h.id && 'bg-primary/10 text-primary font-medium'
                   )}
                 >

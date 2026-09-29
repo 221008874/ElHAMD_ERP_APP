@@ -55,14 +55,18 @@ function kpiErrorMessage(error: unknown): string {
 }
 
 /** Arabic names for KPI domains, used to explain hidden cards. */
-const KPI_DOMAIN_LABELS: Record<string, string> = {
-  inventory: 'المخزون',
+const KPI_DOMAIN_LABELS: Record<string, string> = {  inventory: 'المخزون',
   procurement: 'المشتريات',
   production: 'الإنتاج',
   quality: 'الجودة',
   maintenance: 'الأصول والصيانة',
   mrp: 'تخطيط المتطلبات (MRP)',
 };
+
+/** Every domain the KPI query can skip, for the all-skipped check below. */
+const ALL_KPI_DOMAINS = [
+  'inventory', 'procurement', 'production', 'quality', 'sales', 'maintenance', 'mrp',
+] as const;
 
 export default function DashboardPage() {
   const { user, hasPermission } = useAuthStore();
@@ -93,7 +97,18 @@ export default function DashboardPage() {
               { label: 'إجمالي المنتجات', value: kpis.inventory.totalProducts, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950' },
               { label: 'عناصر المخزون', value: kpis.inventory.totalItems.toLocaleString(), color: 'text-emerald-700 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-950' },
               { label: 'مخزون منخفض', value: kpis.inventory.lowStockCount, color: 'text-amber-700 dark:text-amber-400', bg: 'bg-amber-50 dark:bg-amber-950', alert: kpis.inventory.lowStockCount > 0 },
-              { label: 'مخزون سالب', value: kpis.inventory.negativeStockCount, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', alert: kpis.inventory.negativeStockCount > 0 },
+              // `negativeStockCount` is `null` when the count query failed, which
+              // is not the same as zero. Rendering `null` here would print "null"
+              // and, via `> 0`, raise no alert — so an em dash is used and the
+              // alert is suppressed rather than invented.
+              {
+                label: 'مخزون سالب',
+                value: kpis.inventory.negativeStockCount ?? '—',
+                color: 'text-red-600 dark:text-red-400',
+                bg: 'bg-red-50 dark:bg-red-950',
+                alert: (kpis.inventory.negativeStockCount ?? 0) > 0,
+                title: kpis.inventory.negativeStockCount === null ? 'تعذّر حساب المخزون السالب' : undefined,
+              },
             ]
           : []),
         ...(kpis.production
@@ -131,6 +146,14 @@ export default function DashboardPage() {
     .map((d) => KPI_DOMAIN_LABELS[d] ?? d)
     .join('، ');
 
+  // Every domain is skipped when the account has no usable role at all, not
+  // merely when it lacks a few read permissions. Saying "some indicators are
+  // hidden" in that case sends an operator to fix a permissions configuration
+  // when the real cause is a missing role document — which is exactly what
+  // happened after the 2026-09-28 incident, where users saw this message while
+  // the `roles` collection held a single orphaned document.
+  const allDomainsSkipped = ALL_KPI_DOMAINS.every((d) => (kpis?.skippedDomains ?? []).includes(d));
+
   const visibleModules = MODULE_LINKS.filter((m) => !m.permission || hasPermission(m.permission as never));
 
   return (
@@ -147,11 +170,18 @@ export default function DashboardPage() {
           <DashboardSkeleton />
         ) : (
           <>
+            {/* `sm:` not `md:` on the KPI grid below. Every sibling dashboard
+                keys its grid off the `sm` breakpoint (Inventory, Quality,
+                Procurement, Sales, Production, MRP, Maintenance); this page
+                alone used `md`, so across 640-767px the home dashboard showed a
+                single column while every other dashboard showed two to four,
+                and card widths changed by up to 4x as the window crossed `sm`. */}
             {kpiCards.length > 0 ? (
-              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 {kpiCards.map((card) => (
                   <div
                     key={card.label}
+                    title={'title' in card ? card.title : undefined}
                     className={`rounded-xl border bg-card p-5 shadow-sm transition-all hover:shadow-md hover:-translate-y-0.5 ${card.alert ? 'border-destructive/30 bg-destructive/5' : ''}`}
                   >
                     <p className="text-sm font-medium text-muted-foreground">{card.label}</p>
@@ -176,14 +206,16 @@ export default function DashboardPage() {
 
             {skippedDomainLabels && (
               <p className="rounded-lg border border-dashed p-3 text-center text-xs text-muted-foreground">
-                بعض المؤشرات مخفية لأن حسابك لا يملك صلاحية قراءة الوحدات: {skippedDomainLabels}.
+                {allDomainsSkipped
+                  ? 'تعذّر عرض أي مؤشر لأن حسابك لا يملك دوراً صالحاً. راجع مدير النظام لإعادة تعيين صلاحياتك.'
+                  : `بعض المؤشرات مخفية لأن حسابك لا يملك صلاحية قراءة الوحدات: ${skippedDomainLabels}.`}
               </p>
             )}
 
             <div>
               <h2 className="mb-4 text-lg font-semibold">الوحدات</h2>
               {visibleModules.length > 0 ? (
-                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {visibleModules.map((mod) => (
                     <button
                       key={mod.to}

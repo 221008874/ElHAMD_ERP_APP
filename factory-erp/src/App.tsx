@@ -1,16 +1,40 @@
 import { useEffect } from 'react';
 import { RouterProvider } from 'react-router-dom';
-import { QueryClient, QueryClientProvider, MutationCache } from '@tanstack/react-query';
+import {
+  QueryClient,
+  QueryClientProvider,
+  MutationCache,
+  QueryCache,
+} from '@tanstack/react-query';
 import { router } from './app/routes';
 import { useAuthStore } from './stores/authStore';
 import { ErrorBoundary } from './app/components/ErrorBoundary';
 import { surfaceError } from './lib/surfaceError';
 
+/**
+ * A read that fails is the harder half of this problem, because TanStack Query
+ * resolves a query with `data === undefined` on rejection, and the dashboards
+ * and list pages then treat undefined as "empty". `AuditLogsPage` rendered
+ * "there are no logs" whenever the audit trail could not be read — a false
+ * negative on a compliance surface — and the five dashboards collapsed to an
+ * empty card grid plus "no low-stock products" / "لا توجد…". Nothing threw, so
+ * nothing was caught.
+ *
+ * Handling it once here means a failed read always reaches the user as a
+ * message, without touching the 26 individual hooks. Per-query `isError`
+ * handling still works and still takes precedence where a page renders its own
+ * error state; this is the floor, not a replacement.
+ */
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 1000 * 60 * 5,
       retry: 1,
+      // Deliberately false. `persistentLocalCache` in src/lib/firebase.ts keeps
+      // serving the last snapshot when the connection drops, so this is what
+      // makes offline reads free of Firestore charges — at the cost of a stale
+      // read on tab focus. The offline banner in AppLayout is what makes that
+      // trade visible to the user; see src/app/components/StatusBanners.tsx.
       refetchOnWindowFocus: false,
     },
     // 128 of the app's useMutation definitions declared no onError/onSettled, so
@@ -24,6 +48,15 @@ const queryClient = new QueryClient({
       retry: false,
     },
   },
+  queryCache: new QueryCache({
+    onError: (error) => {
+      const message = error instanceof Error ? error.message : String(error);
+      surfaceError({
+        title: 'تعذّر تحميل البيانات',
+        description: message,
+      });
+    },
+  }),
   mutationCache: new MutationCache({
     onError: (error) => {
       const message = error instanceof Error ? error.message : String(error);

@@ -9,6 +9,14 @@ interface ActionsMenuProps {
     onClick: () => void;
     variant?: 'default' | 'destructive';
     disabled?: boolean;
+    /**
+     * Why this action is unavailable, in Arabic. A disabled row action with no
+     * explanation is a dead end: the user sees a greyed "اعتماد" and has no way
+     * to learn that it needs a permission they do not hold. Omitting it keeps
+     * the item disabled, so this improves the message rather than gating the
+     * behaviour.
+     */
+    disabledReason?: string;
   }>;
 }
 
@@ -52,6 +60,8 @@ export function ActionsMenu({ items }: ActionsMenuProps) {
                 role="menuitem"
                 onClick={() => { setOpen(false); item.onClick(); }}
                 disabled={item.disabled}
+                aria-disabled={item.disabled || undefined}
+                title={item.disabled ? item.disabledReason : undefined}
                 className={cn(
                   'block w-full px-3 py-2.5 text-start text-sm transition-colors min-h-[44px]',
                   item.variant === 'destructive'

@@ -3,6 +3,7 @@ import { Outlet } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar';
 import { Breadcrumbs } from '../components/Breadcrumbs';
 import { NotificationBell } from '../components/NotificationBell';
+import { StatusBanners } from '../components/StatusBanners';
 import { ToastProvider } from '../../components/feedback/toast/Toast';
 import { QuickCreateFab } from '../../components/layout/QuickCreateFab';
 import { ThemeToggle } from '../../components/layout/ThemeToggle';
@@ -46,7 +47,7 @@ export function AppLayout() {
           <Sidebar onNavigate={() => setSidebarOpen(false)} />
         </div>
         <main className="relative flex flex-1 flex-col overflow-hidden" inert={sidebarOpen ? '' as unknown as boolean : undefined}>
-          <header className="flex h-14 shrink-0 items-center gap-3 border-b px-4 md:hidden">
+          <header className="flex h-14 shrink-0 items-center gap-3 border-b px-6 md:hidden">
             <button
               onClick={() => setSidebarOpen(true)}
               aria-label="فتح القائمة"
@@ -68,7 +69,7 @@ export function AppLayout() {
               <ThemeToggle className="ms-auto text-muted-foreground hover:bg-accent hover:text-accent-foreground md:ms-0" />
             </div>
           </header>
-          <header className="hidden h-14 shrink-0 items-center gap-3 border-b px-4 md:flex">
+          <header className="hidden h-14 shrink-0 items-center gap-3 border-b px-6 md:flex">
             <div className="min-w-0 flex-1">
               <Breadcrumbs />
             </div>
@@ -77,6 +78,7 @@ export function AppLayout() {
               <ThemeToggle className="text-muted-foreground hover:bg-accent hover:text-accent-foreground" />
             </div>
           </header>
+          <StatusBanners />
           <div id="main-content" tabIndex={-1} className="flex-1 overflow-auto p-6 focus:outline-none">
             {/* Every page under this outlet is React.lazy(). Routes that are not
                 nested inside one of the section outlets (e.g. /dashboard,

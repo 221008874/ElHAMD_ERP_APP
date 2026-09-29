@@ -1,11 +1,81 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 
-const app = initializeApp({ projectId: 'elhamd-erp-b755a' });
-const auth = getAuth(app);
-const db = getFirestore(app);
-// gRPC (default) bypasses security rules when connected to emulator
+/** The live production project. This script must NEVER be able to target it. */
+export const PRODUCTION_PROJECT_ID = 'elhamd-erp-b755a';
+
+export class SeedTargetError extends Error {}
+
+/**
+ * Fail-closed target resolution for the emulator seeder.
+ *
+ * WHY THIS EXISTS
+ * ---------------
+ * This script previously called `initializeApp({ projectId: 'elhamd-erp-b755a' })`
+ * with NO credential, so it silently picked up the ambient application-default
+ * credentials on the machine. Because the Admin SDK bypasses security rules, running
+ * it without an emulator would have written roles, users, products, suppliers,
+ * customers, warehouses, locations and stock levels straight into PRODUCTION — the
+ * file name notwithstanding.
+ *
+ * It now refuses to run unless every one of these holds:
+ *   1. `ERP_SEED_ALLOW=1` — explicit, so it can never run by accident or from a
+ *      stray npm/cron invocation.
+ *   2. `ERP_SEED_PROJECT_ID` is set and is NOT the production project (and does not
+ *      merely contain it).
+ *   3. `FIRESTORE_EMULATOR_HOST` is set — the Admin SDK then targets the local
+ *      emulator, so even a production-shaped project id cannot be reached.
+ *   4. If `GOOGLE_APPLICATION_CREDENTIALS` points at a service-account JSON, that
+ *      file's `project_id` must not be the production project.
+ *
+ * Pure and side-effect free, so it is unit-testable; see
+ * `scripts/__tests__/seed-emulator.target.test.ts`.
+ */
+export function resolveSeedTarget(env: NodeJS.ProcessEnv = process.env): {
+  projectId: string;
+  emulatorHost: string;
+} {
+  const die = (m: string): never => { throw new SeedTargetError(m); };
+
+  if (env.ERP_SEED_ALLOW !== '1') {
+    die('ERP_SEED_ALLOW=1 is not set. The emulator seeder refuses to run implicitly.');
+  }
+  const projectId = (env.ERP_SEED_PROJECT_ID || '').trim();
+  if (!projectId) {
+    die('ERP_SEED_PROJECT_ID is not set. Name the DISPOSABLE emulator project explicitly.');
+  }
+  if (projectId === PRODUCTION_PROJECT_ID || projectId.includes(PRODUCTION_PROJECT_ID)) {
+    die(`refusing to seed: ERP_SEED_PROJECT_ID ("${projectId}") is the PRODUCTION project.`);
+  }
+  const emulatorHost = (env.FIRESTORE_EMULATOR_HOST || '').trim();
+  if (!emulatorHost) {
+    die('FIRESTORE_EMULATOR_HOST is not set. The Admin SDK bypasses security rules, so this script must only ever target the local emulator.');
+  }
+  const creds = (env.GOOGLE_APPLICATION_CREDENTIALS || '').trim();
+  if (creds) {
+    const p = resolve(creds);
+    if (!existsSync(p)) die(`GOOGLE_APPLICATION_CREDENTIALS not found: ${p}`);
+    let parsed: { project_id?: string };
+    try { parsed = JSON.parse(readFileSync(p, 'utf8')); }
+    catch { die(`credentials file is not readable JSON: ${p}`); }
+    if (parsed.project_id === PRODUCTION_PROJECT_ID || String(parsed.project_id ?? '').includes(PRODUCTION_PROJECT_ID)) {
+      die(`refusing to seed: credentials ${p} belong to the PRODUCTION project (${parsed.project_id}).`);
+    }
+  }
+  return { projectId, emulatorHost };
+}
+
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+
+let app: ReturnType<typeof initializeApp> | undefined;
+if (isMain) {
+  const { projectId } = resolveSeedTarget();
+  app = initializeApp({ projectId });
+}
 
 
 const ROLES = [
@@ -88,6 +158,9 @@ const STOCK = [
 ];
 
 async function seed() {
+  if (!app) throw new SeedTargetError('seeder was imported without being run directly; refusing to seed.');
+  const auth = getAuth(app);
+  const db = getFirestore(app);
   console.log('--- Seeding emulator with Admin SDK ---\n');
 
   for (const r of ROLES) {
@@ -158,4 +231,6 @@ async function seed() {
   USERS.forEach(u => console.log(`  ${u.email} / ${u.password}  (${u.roleId})`));
 }
 
-seed().catch((err) => { console.error(err); process.exit(1); });
+if (isMain) {
+  seed().catch((err) => { console.error(err); process.exit(1); });
+}

@@ -368,9 +368,17 @@ export default function RequisitionsPage() {
       onPageChange={setPage}
       extra={
         createPORequisitionId && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center">
+          // `p-4` gutter + `max-h-[85dvh]` + `overflow-y-auto` on the panel.
+          // This dialog renders an UNBOUNDED list of requisition lines, so
+          // without a height cap a 40-line requisition pushed the primary
+          // action ("إنشاء أمر شراء") below the fold with no scrollbar and no
+          // way to reach it. The other 11 shared dialogs already use exactly
+          // these three classes; this one was the outlier. The `pr-5` on the
+          // list below also had to become `pe-5` so the bullet markers sit on
+          // the same edge as the rest of the RTL text.
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
             <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={() => { setCreatePORequisitionId(null); setSupplierId(''); }} />
-            <div className="relative z-50 w-full max-w-md rounded-lg border bg-card p-6 shadow-xl">
+            <div className="relative z-50 flex max-h-[85dvh] w-full max-w-md flex-col overflow-y-auto rounded-lg border bg-card p-6 shadow-xl">
               <h2 className="text-lg font-semibold mb-4">إنشاء أمر شراء من الطلب</h2>
               <p className="text-sm text-muted-foreground mb-4">
                 سيتم نقل بنود الطلب المعتمد إلى أمر شراء جديد. اختر المورد أولاً.
@@ -379,7 +387,7 @@ export default function RequisitionsPage() {
                 <div className="mb-4 rounded-md border bg-muted/30 p-3 text-sm">
                   <div><span className="text-muted-foreground">الطلب المصدر: </span><span className="font-medium">{createPOReq.prNumber}</span></div>
                   <div className="mt-1"><span className="text-muted-foreground">البنود ({createPOReq.items?.length ?? 0}) · الإجمالي التقديري: </span>{reqTotal(createPOReq)}</div>
-                  <ul className="mt-1 list-disc space-y-0.5 pr-5 text-xs">
+                  <ul className="mt-1 list-disc space-y-0.5 pe-5 text-xs">
                     {(createPOReq.items ?? []).map((it) => (
                       <li key={it.productId}>{it.productName || it.productCode} — الكمية {it.quantity} {it.unit}</li>
                     ))}

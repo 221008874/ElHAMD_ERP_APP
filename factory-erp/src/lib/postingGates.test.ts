@@ -142,3 +142,74 @@ describe('postingGates: pre-submit readiness (WI-2)', () => {
     expect(FLOW_REQUIREMENTS.payment.fields).toEqual([]);
   });
 });
+
+/**
+ * A failed open-period read is not the same as a closed period.
+ *
+ * `usePostingGate` reads the period through a query that can be denied, offline
+ * or missing an index. On rejection `openPeriod` is `undefined`, which was
+ * previously indistinguishable from "no open period covers this date" — so the
+ * user was told their fiscal period was closed and sent to open one that may
+ * already have been open, while the actual fault (a denied read) went
+ * unreported.
+ */
+describe('postingGates: failed period check vs closed period', () => {
+  const base = {
+    settings: settings() as never,
+    accountExists: exists(ALL),
+    requiredFields: FLOW_REQUIREMENTS.goodsReceipt.fields,
+    entryDate: new Date('2026-01-15'),
+  };
+
+  test('a failed lookup reports period-check-failed, NOT no-open-period', () => {
+    const issues = checkPostingReadiness({
+      ...base,
+      // The query rejected, so `openPeriod` is undefined and the hook passes
+      // openPeriodFound: false — exactly the ambiguous pre-fix state.
+      openPeriodFound: false,
+      periodCheckFailed: true,
+    });
+
+    expect(issues.some((i) => i.code === 'period-check-failed')).toBe(true);
+    // The old message must NOT be shown, because it asserts something untrue.
+    expect(issues.some((i) => i.code === 'no-open-period')).toBe(false);
+  });
+
+  test('a confirmed closed period still reports no-open-period', () => {
+    const issues = checkPostingReadiness({
+      ...base,
+      openPeriodFound: false,
+      periodCheckFailed: false,
+    });
+
+    expect(issues.some((i) => i.code === 'no-open-period')).toBe(true);
+    expect(issues.some((i) => i.code === 'period-check-failed')).toBe(false);
+  });
+
+  test('a successful lookup reports neither', () => {
+    const issues = checkPostingReadiness({
+      ...base,
+      openPeriodFound: true,
+      periodCheckFailed: false,
+    });
+
+    expect(issues.filter((i) => i.code === 'no-open-period' || i.code === 'period-check-failed')).toHaveLength(0);
+  });
+
+  test('periodCheckFailed is opt-in, so omitting it preserves the old contract', () => {
+    // Every other caller in the app passes no `periodCheckFailed`; the
+    // behaviour for them must be unchanged.
+    const issues = checkPostingReadiness({ ...base, openPeriodFound: false });
+    expect(issues.some((i) => i.code === 'no-open-period')).toBe(true);
+  });
+
+  test('both issues are never reported together', () => {
+    for (const [found, failed] of [[true, true], [false, true], [true, false], [false, false]] as const) {
+      const issues = checkPostingReadiness({ ...base, openPeriodFound: found, periodCheckFailed: failed });
+      const periodIssues = issues.filter(
+        (i) => i.code === 'no-open-period' || i.code === 'period-check-failed',
+      );
+      expect(periodIssues.length).toBeLessThanOrEqual(1);
+    }
+  });
+});

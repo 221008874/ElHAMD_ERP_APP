@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '../../lib/utils';
+import { pushModal, popModal, isTopModal, createModalId, type ModalId } from '../../lib/modalStack';
 
 interface FormDialogProps {
   open: boolean;
@@ -40,16 +41,31 @@ export function FormDialog({
   const uid = useId();
   const titleId = `dialog-title-${uid}`;
   const closeRef = useRef(onOpenChange);
+  const loadingRef = useRef(isLoading);
+  const modalId = useRef<ModalId | null>(null);
   useEffect(() => {
     closeRef.current = onOpenChange;
+    loadingRef.current = isLoading;
   });
 
   useEffect(() => {
     if (!open) return;
+    const id = (modalId.current = createModalId());
+    pushModal(id);
     const previouslyFocused = document.activeElement as HTMLElement | null;
+
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Only the topmost dialog reacts. Without this, a ConfirmDialog opened
+      // over this one shares the same document-level keydown channel and a
+      // single Escape press closed BOTH layers, discarding the form below.
+      if (!isTopModal(id)) return;
+
       if (e.key === 'Escape') {
-        closeRef.current(false);
+        // `loadingRef` mirrors what the backdrop (:96) and the close button
+        // already honour via `isLoading`. Escape previously bypassed that guard,
+        // so a save in flight could be closed out from under the user, losing
+        // both the result and the error banner.
+        if (!loadingRef.current) closeRef.current(false);
         return;
       }
       if (e.key !== 'Tab') return;
@@ -75,6 +91,9 @@ export function FormDialog({
     document.addEventListener('keydown', handleKeyDown);
     // Focus first input when opened
     const timer = setTimeout(() => {
+      // Only if still on top: a dialog that opened another above itself must
+      // not steal focus back out of the child.
+      if (!isTopModal(id)) return;
       dialogRef.current
         ?.querySelector<HTMLElement>('input, select, textarea')
         ?.focus();
@@ -82,6 +101,7 @@ export function FormDialog({
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
       clearTimeout(timer);
+      popModal(id);
       previouslyFocused?.focus?.();
     };
   }, [open]);
@@ -108,13 +128,17 @@ export function FormDialog({
         )}
       >
         <div className="flex items-start justify-between gap-4 border-b bg-muted/30 px-6 py-4">
-          <div>
-            <h2 id={titleId} className="text-lg font-bold leading-none">{title}</h2>
+          {/* `min-w-0` + truncate: the close button is `shrink-0`, so without a
+              width constraint on this column a long title pushed the button off
+              the panel edge. */}
+          <div className="min-w-0">
+            <h2 id={titleId} className="truncate text-lg font-bold leading-none">{title}</h2>
             {description && (
               <p id={`${titleId}-desc`} className="mt-1.5 text-sm text-muted-foreground">{description}</p>
             )}
           </div>
           <button
+            type="button"
             onClick={() => onOpenChange(false)}
             disabled={isLoading}
             className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

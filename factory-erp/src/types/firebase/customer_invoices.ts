@@ -96,6 +96,15 @@ export interface CustomerInvoiceCreate {
   dueDate: Date;
   currency?: string;
   exchangeRate?: number;
+  /**
+   * Base-currency amount this invoice's carrying value has ALREADY been
+   * adjusted to by FX revaluation runs (cumulative, signed). The ledger holds
+   * `balance x exchangeRate + revaluedBaseAmount`, so a later revaluation can
+   * book only the movement since the previous run instead of re-translating
+   * the original transaction. Maintained by FxRevaluationService in the same
+   * transaction as the revaluation journal entry. Absent == 0.
+   */
+  revaluedBaseAmount?: number;
   paymentTerms?: string;
   deliveryId?: string;
   salesOrderId?: string;

@@ -45,6 +45,110 @@ function zeroAmount(amount: unknown): boolean {
 }
 
 /**
+ * The application's rounding policy, used verbatim so FX conversion does not
+ * introduce a second, different notion of a cent: round to 2 decimal places.
+ */
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * How a business event's monetary amounts relate to the base currency.
+ *
+ * `rate` is base-per-foreign, matching how `SupplierInvoice.exchangeRate` and
+ * `CustomerInvoice.exchangeRate` are already defined and how
+ * `AccountingReportService.getFxExposure` reads them ("FxRate stores
+ * target-per-base; invoices book base-per-foreign").
+ */
+export interface CurrencyConversion {
+  /** Currency the event's amounts are denominated in, or null when unstated. */
+  foreignCurrency: string | null;
+  /** Base-currency amount per one unit of `foreignCurrency`. 1 when unstated. */
+  rate: number;
+}
+
+/**
+ * Resolve the conversion an event requires, and REFUSE to guess.
+ *
+ * A missing or nonsensical `exchangeRate` on a genuinely foreign event is a
+ * posting error, not something to paper over: posting face value into a
+ * base-currency ledger silently restates every downstream report, and
+ * revaluation then layers a second translation on top of the first. So the
+ * rate is mandatory whenever the declared currency is not the base currency.
+ *
+ * An event that does not declare a currency, or declares the base currency, is
+ * taken at face value (rate 1) — that is the whole of the base-currency
+ * majority of the app, and it must stay byte-identical to its previous
+ * behaviour.
+ */
+function resolveCurrencyConversion(
+  data: Record<string, unknown>,
+  baseCurrency: string,
+): CurrencyConversion {
+  const declared = typeof data.currency === 'string' ? data.currency.trim().toUpperCase() : '';
+  if (!declared || declared === baseCurrency) {
+    return { foreignCurrency: null, rate: 1 };
+  }
+  const rate = data.exchangeRate;
+  if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0) {
+    throw new Error(
+      `Cannot post a ${declared} document to a ${baseCurrency} ledger without a valid exchangeRate `
+      + `(base per ${declared}). Received: ${String(rate)}.`,
+    );
+  }
+  return { foreignCurrency: declared, rate };
+}
+
+/**
+ * Convert resolved lines from their transaction currency into the base
+ * currency the ledger is kept in.
+ *
+ * Amounts are converted, never re-derived: the original foreign amount stays on
+ * the source document and the transaction-time rate is carried alongside the
+ * entry for provenance, which is what lets `getFxExposure` compute the
+ * subsequent, incremental revaluation instead of a second full translation.
+ *
+ * Rounding: each amount is rounded to 2dp using the same policy the rest of
+ * this handler already uses. Because the two sides of a balanced entry are
+ * rounded independently, a sub-cent residual can appear that did not exist in
+ * the foreign currency. `firestore.rules` requires `totalDebit == totalCredit`
+ * exactly, so the residual is absorbed on the largest line of the short side
+ * (never by negating an amount) — a documented, deterministic adjustment rather
+ * than a silent one.
+ */
+function convertLinesToBase<T extends { debit: number; credit: number }>(
+  lines: T[],
+  rate: number,
+): T[] {
+  if (rate === 1) return lines;
+  const converted = lines.map((l) => ({
+    ...l,
+    debit: round2(l.debit * rate),
+    credit: round2(l.credit * rate),
+  }));
+
+  const totalDebit = converted.reduce((s, l) => s + l.debit, 0);
+  const totalCredit = converted.reduce((s, l) => s + l.credit, 0);
+  const residual = totalDebit - totalCredit;
+  if (residual === 0) return converted;
+
+  // Absorb on the largest line of the SHORT side, which is why the adjustment
+  // is added to (never subtracted from) an amount: no leg can be driven
+  // negative by a rounding residual. The exact float difference is used and only
+  // the result is rounded, so a pure float-epsilon residual (10.05 x 3 summing
+  // to 30.150000000000002 against a 30.15 credit) is cleaned up to 30.15 rather
+  // than being rounded away to zero and leaving the entry unbalanced.
+  const key: 'debit' | 'credit' = residual > 0 ? 'credit' : 'debit';
+  let target = 0;
+  for (let i = 1; i < converted.length; i += 1) {
+    if (Math.abs(converted[i]![key]) > Math.abs(converted[target]![key])) target = i;
+  }
+  return converted.map((l, i) => (
+    i === target ? { ...l, [key]: round2(l[key] + residual) } : l
+  ));
+}
+
+/**
  * AccountingEventHandler — processes AccountingEvents and posts Journal Entries.
  *
  * Business modules emit events; this handler resolves accounts from
@@ -115,6 +219,13 @@ class AccountingEventHandler {
   async resolveEntry(event: AccountingEvent): Promise<{
     lines: Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number; description?: string; dimensions?: Record<string, string> }>;
     currency: string;
+    /**
+     * Provenance for a converted entry, so the journal records what it was
+     * converted FROM and AT rather than only the base result. Undefined for a
+     * base-currency event, in which case the entry needs no FX annotation.
+     */
+    foreignCurrency?: string;
+    exchangeRate?: number;
   } | null> {
     const settings = await accountingSettingsService.getSettings();
     if (!settings?.autoPostEnabled) return null;
@@ -130,8 +241,27 @@ class AccountingEventHandler {
 
     const rawLines = await this.buildLines(event, settings, resolveAccount);
     if (!rawLines) return null;
-    const lines = this.applyCostCenter(rawLines as unknown as Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number; description?: string; dimensions?: Record<string, string> }>, (event.data as Record<string, unknown>).costCenterId);
-    return { lines, currency: settings.currency ?? 'SAR' };
+    const costCentred = this.applyCostCenter(rawLines as unknown as Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number; description?: string; dimensions?: Record<string, string> }>, (event.data as Record<string, unknown>).costCenterId);
+
+    // The ledger is single-currency. Every posting is expressed in the base
+    // currency from accounting settings, so the entry's `currency` is the base
+    // currency -- and a foreign-currency source document is converted HERE,
+    // once, at its transaction-time rate, before anything is written. Doing it
+    // at this single choke point (rather than inside each of the ~20 line
+    // builders) is what makes it impossible for a new event type to forget.
+    const baseCurrency = (settings.currency ?? 'SAR').trim().toUpperCase();
+    const conversion = resolveCurrencyConversion(event.data, baseCurrency);
+    const lines = convertLinesToBase(costCentred, conversion.rate);
+
+    if (conversion.rate === 1) {
+      return { lines, currency: baseCurrency };
+    }
+    return {
+      lines,
+      currency: baseCurrency,
+      foreignCurrency: conversion.foreignCurrency!,
+      exchangeRate: conversion.rate,
+    };
   }
 
   private async buildLines(

@@ -464,7 +464,7 @@ export default function DeliveriesPage() {
         isLoading={completeDelivery.isPending}
         confirmDisabled={!canComplete || completeGate.loading || completeGate.blocked}
       >
-        <PostingGateAlert issues={completeGate.issues} loading={completeGate.loading} />
+        <PostingGateAlert issues={completeGate.issues} loading={completeGate.loading} onRetry={completeGate.retryPeriodCheck} />
         {completeTarget && (
           <div className="mt-2 space-y-2 text-xs">
             <div>
@@ -524,7 +524,7 @@ export default function DeliveriesPage() {
         isLoading={createReturn.isPending || postReturn.isPending}
         confirmDisabled={returnGate.loading || returnGate.blocked}
       >
-        <PostingGateAlert issues={returnGate.issues} loading={returnGate.loading} />
+        <PostingGateAlert issues={returnGate.issues} loading={returnGate.loading} onRetry={returnGate.retryPeriodCheck} />
         <div className="space-y-3 mt-2 max-h-[50vh] overflow-y-auto">
           {returnTarget && (
             <div className="space-y-2 rounded border p-2">

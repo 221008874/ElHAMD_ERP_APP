@@ -107,7 +107,7 @@ export default function DepreciationSchedulePage() {
                 tabIndex={0}
                 onClick={() => setExpandedId(expandedId === run.id ? null : run.id)}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpandedId(expandedId === run.id ? null : run.id); } }}
-                className="flex w-full cursor-pointer items-center justify-between p-4 text-right hover:bg-muted/30 transition-colors"
+                className="flex w-full cursor-pointer items-center justify-between p-4 text-start hover:bg-muted/30 transition-colors"
               >
                 <div className="flex items-center gap-4">
                   <span className="font-mono text-xs text-muted-foreground w-24">{run.runNumber}</span>
@@ -140,36 +140,36 @@ export default function DepreciationSchedulePage() {
                   <table className="mt-2 w-full text-sm">
                     <thead>
                       <tr className="text-xs text-muted-foreground border-b">
-                        <th className="py-2 text-right font-medium">رقم الأصل</th>
-                        <th className="py-2 text-right font-medium">الاسم</th>
-                        <th className="py-2 text-right font-medium">التكلفة</th>
-                        <th className="py-2 text-right font-medium">القيمة المتبقية</th>
-                        <th className="py-2 text-right font-medium">الإهلاك قبل</th>
-                        <th className="py-2 text-right font-medium">الإهلاك本次</th>
-                        <th className="py-2 text-right font-medium">الإهلاك بعد</th>
-                        <th className="py-2 text-right font-medium">القيمة الدفترية</th>
-                        <th className="py-2 text-right font-medium">مكتمل</th>
+                        <th className="px-3 py-2 text-start font-medium">رقم الأصل</th>
+                        <th className="px-3 py-2 text-start font-medium">الاسم</th>
+                        <th className="px-3 py-2 text-start font-medium">التكلفة</th>
+                        <th className="px-3 py-2 text-start font-medium">القيمة المتبقية</th>
+                        <th className="px-3 py-2 text-start font-medium">الإهلاك قبل</th>
+                        <th className="px-3 py-2 text-start font-medium">الإهلاك خلال الفترة</th>
+                        <th className="px-3 py-2 text-start font-medium">الإهلاك بعد</th>
+                        <th className="px-3 py-2 text-start font-medium">القيمة الدفترية</th>
+                        <th className="px-3 py-2 text-start font-medium">مكتمل</th>
                       </tr>
                     </thead>
                     <tbody>
                       {run.lines.map((line: DepreciationRunLine) => (
                         <tr key={line.assetId} className="border-b last:border-0">
-                          <td className="py-2 font-mono text-xs">{line.assetTag}</td>
-                          <td className="py-2">{line.assetName}</td>
-                          <td className="py-2 font-mono text-xs">{formatMoney(line.cost)}</td>
-                          <td className="py-2 font-mono text-xs">{formatMoney(line.cost - line.salvageValue)}</td>
-                          <td className="py-2 font-mono text-xs">{formatMoney(line.accumulatedBefore)}</td>
-                          <td className="py-2 font-mono text-xs text-green-600">{formatMoney(line.depreciationAmount)}</td>
-                          <td className="py-2 font-mono text-xs">{formatMoney(line.accumulatedAfter)}</td>
-                          <td className="py-2 font-mono text-xs">{formatMoney(line.bookValueAfter)}</td>
-                          <td className="py-2 text-center">{line.fullyDepreciated ? '✓' : ''}</td>
+                          <td className="px-3 py-2 font-mono text-xs">{line.assetTag}</td>
+                          <td className="px-3 py-2">{line.assetName}</td>
+                          <td className="px-3 py-2 font-mono text-xs">{formatMoney(line.cost)}</td>
+                          <td className="px-3 py-2 font-mono text-xs">{formatMoney(line.cost - line.salvageValue)}</td>
+                          <td className="px-3 py-2 font-mono text-xs">{formatMoney(line.accumulatedBefore)}</td>
+                          <td className="px-3 py-2 font-mono text-xs text-green-600">{formatMoney(line.depreciationAmount)}</td>
+                          <td className="px-3 py-2 font-mono text-xs">{formatMoney(line.accumulatedAfter)}</td>
+                          <td className="px-3 py-2 font-mono text-xs">{formatMoney(line.bookValueAfter)}</td>
+                          <td className="px-3 py-2 text-center">{line.fullyDepreciated ? '✓' : ''}</td>
                         </tr>
                       ))}
                     </tbody>
                     <tfoot>
                       <tr className="font-medium border-t">
-                        <td colSpan={5} className="py-2 text-right">إجمالي الإهلاك</td>
-                        <td className="py-2 font-mono text-xs text-green-600">{formatMoney(run.totalAmount)}</td>
+                        <td colSpan={5} className="px-3 py-2 text-start">إجمالي الإهلاك</td>
+                        <td className="px-3 py-2 font-mono text-xs text-green-600">{formatMoney(run.totalAmount)}</td>
                         <td colSpan={3}></td>
                       </tr>
                     </tfoot>

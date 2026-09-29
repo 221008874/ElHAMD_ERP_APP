@@ -178,7 +178,7 @@ export default function FiscalPeriodsPage() {
       }
     >
       {/* Fiscal year derived from the configured start month */}
-      <p className="mb-4 text-xs text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         السنة المالية الحالية: <span className="font-medium text-foreground">{fiscalYearLabel(fiscalRange)}</span>
         {' '}({fiscalRange.start.toLocaleDateString('ar-EG')} - {fiscalRange.end.toLocaleDateString('ar-EG')}) —{' '}
         <Link to="/accounting/settings" className="text-primary hover:underline">

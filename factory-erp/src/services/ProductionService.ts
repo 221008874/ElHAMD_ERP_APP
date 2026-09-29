@@ -700,7 +700,7 @@ async completeProduction(
           openStages.map(async (stage) => ({
             stage,
             data: (await ctx.get(ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, stage.id))).data() as
-              { status?: string; quantityCompleted?: number } | undefined,
+              { status?: string; quantityCompleted?: number; quantityScrapped?: number } | undefined,
           })),
         );
 
@@ -924,23 +924,92 @@ async completeProduction(
         // completion. The order then reported 0% progress for its whole working
         // life and the work-center load view showed a stage that had already
         // absorbed most of the order as still the one to start. A partial
-        // completion now advances the stages: work has demonstrably started
-        // (pending → in_progress) and a stage that has absorbed the whole order
-        // quantity is closed.
+        // completion now advances the stages.
+        //
+        // Each open stage is routed onto a transition firestore.rules actually
+        // permits, and only the RUNNING stage is credited with output:
+        //   - in_progress + absorbed the order (or this is the final
+        //     completion) -> `completed` with the produced quantity. This is
+        //     the only stage that did the work.
+        //   - in_progress + still running -> same-status `quantityCompleted`
+        //     bump (allowed by the in-progress bookkeeping branch in the
+        //     rules, which now includes that field).
+        //   - pending + the order is finishing -> `skipped`. It was never
+        //     started, and the rules deliberately refuse `pending` ->
+        //     `completed`: a stage must be started before it can be reported
+        //     done, which is the shop-floor control that stops a completion
+        //     being filed for work that never ran. Marking it skipped records
+        //     the truth without weakening that invariant.
+        //
+        // The previous code wrote `status: 'completed'` onto every open stage
+        // regardless of its own status, which the server denied outright for
+        // any routing with two or more steps -- so no such order could ever be
+        // completed -- and it also credited the full produced quantity to each
+        // open stage, reporting progress on steps that had not been reached.
+        // The RUNNING stage is the one that absorbs this completion's output.
+        // `startProduction` starts the first routing step and
+        // `completeProduction` refuses an order that is not `processing`, so in
+        // the normal flow exactly one stage is in_progress. The fallback covers
+        // a `processing` order whose first stage was never started (legacy or
+        // partially written state): without it the produced output would be
+        // recorded on no stage at all and the order would report 0% progress
+        // after goods had been received.
+        const openStagesInOrder = stageReads.map(({ stage, data }) => ({
+          stage,
+          data,
+          status: (data?.status ?? stage.status) as string,
+        }));
+        const running = openStagesInOrder.find((s) => s.status === 'in_progress')
+          ?? openStagesInOrder.find((s) => s.status === 'pending');
+
         const orderQuantity = orderData.quantity ?? 0;
-        for (const { stage, data } of stageReads) {
-          const stageCompleted = (data?.quantityCompleted ?? 0) + producedQuantity;
+        for (const { stage, data, status } of openStagesInOrder) {
+          const stageRef = ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, stage.id);
+          const isRunner = stage.id === running?.stage.id;
+          const stageCompleted = (data?.quantityCompleted ?? 0) + (isRunner ? producedQuantity : 0);
+          const stageScrapped = (data?.quantityScrapped ?? 0) + (isRunner ? scrapQty : 0);
           const stageAbsorbedOrder = orderQuantity > 0 && stageCompleted >= orderQuantity - 1e-9;
-          const advance =
-            isFinal || stageAbsorbedOrder
-              ? { status: 'completed', completedAt: new Date() }
-              : (data?.status ?? stage.status) === 'pending'
-                ? { status: 'in_progress', startedAt: new Date() }
-                : {};
-          ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, stage.id), {
-            ...advance,
-            quantityCompleted: stageCompleted,
-          });
+
+          if (!isRunner) {
+            // A later routing step that was never reached. Record the truth on a
+            // final completion: `skipped`, not `completed`. firestore.rules
+            // refuses `pending` -> `completed` precisely because a stage must
+            // be started before it can be reported done, and completing an
+            // unreached step is exactly the shop-floor falsification that
+            // invariant exists to prevent.
+            if (status === 'pending' && isFinal) {
+              ctx.update(stageRef, {
+                status: 'skipped',
+                completedAt: new Date(),
+                supervisorNotes:
+                  'Not started; the order completed at an earlier routing step.',
+                updatedAt: serverTimestamp(),
+                updatedBy: ctx.userId,
+              });
+            }
+            continue;
+          }
+
+          if (isFinal || stageAbsorbedOrder) {
+            ctx.update(stageRef, {
+              status: 'completed',
+              completedAt: new Date(),
+              quantityCompleted: stageCompleted,
+              quantityScrapped: stageScrapped,
+              updatedAt: serverTimestamp(),
+              updatedBy: ctx.userId,
+            });
+          } else {
+            // Still running: same-status progress write. The rules allow the
+            // quantity fields on a running stage precisely so this exists.
+            ctx.update(stageRef, {
+              ...(status === 'pending' ? { status: 'in_progress', startedAt: new Date() } : {}),
+              quantityCompleted: stageCompleted,
+              quantityScrapped: stageScrapped,
+              updatedAt: serverTimestamp(),
+              updatedBy: ctx.userId,
+            });
+          }
         }
       },
       audit: {

@@ -32,7 +32,18 @@ const KPI_DOMAIN_PERMISSIONS = {
 } as const satisfies Record<keyof Omit<FactoryKpis, 'generatedAt' | 'skippedDomains'>, Permission>;
 
 function zeroInventory(): InventorySummary {
-  return { totalProducts: 0, totalItems: 0, lowStockCount: 0, negativeStockCount: 0, cycleDueCount: 0, cycleOverdueCount: 0 };
+  // `null` / `false` for the two figures that depend on a separate read, so a
+  // domain that was skipped or that failed cannot render a confident 0. The
+  // dashboard shows an em dash for these, which is the honest answer.
+  return {
+    totalProducts: 0,
+    totalItems: 0,
+    lowStockCount: 0,
+    negativeStockCount: null,
+    cycleDueCount: 0,
+    cycleOverdueCount: 0,
+    cycleCountsAvailable: false,
+  };
 }
 
 function zeroProcurement(): ProcurementDashboardSummary {

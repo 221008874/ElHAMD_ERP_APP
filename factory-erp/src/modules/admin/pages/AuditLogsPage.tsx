@@ -179,7 +179,7 @@ export default function AuditLogsPage() {
 
   return (
     <EntityPageLayout title={t('settings.auditLogs.title')} description={t('settings.auditLogs.description')}>
-      <div className="flex flex-wrap items-center gap-3 mb-6">
+      <div className="flex flex-wrap items-center gap-3">
         <SelectField
           value={userFilter}
           onChange={(e) => { setUserFilter(e.target.value); resetPaging(); }}

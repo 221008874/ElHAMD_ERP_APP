@@ -15,7 +15,10 @@ let testEnv: RulesTestEnvironment | undefined;
 const PROJECT_ID = 'demo-factory-erp';
 
 const EMULATOR_HOST = '127.0.0.1';
-const EMULATOR_PORT = 8081;
+// Overridable so the suite can run while port 8081 is occupied by an unrelated
+// local service. Defaults to the project's documented emulator port, and the
+// emulator must be started on whichever port is used here.
+const EMULATOR_PORT = Number(process.env.FACTORY_ERP_EMULATOR_PORT ?? 8081);
 
 function masterCreateData(userId: string, data: Record<string, unknown>) {
   return {
@@ -911,6 +914,92 @@ maybeDescribe('Inventory collection rules', () => {
     ]) {
       await assertFails(deleteDoc(doc(adminDb(), collectionName, id)));
     }
+  });
+
+  // SA-06: BOTH stock_levels update paths, executed against the emulator.
+  // The rule has two independent branches (firestore.rules:1119-1124):
+  //   A. hasPerm('inventory:write') && validInventoryUpdateMetadata()
+  //      && validStockLevelUpdateFields() && validStockLevelSchema()
+  //   B. validStockReservationUpdate() && hasAnyPerm(['sales:write','sales:approve'])
+  // `sales-writer-role` holds sales:write but NOT inventory:write, so it can only
+  // ever be admitted by branch B — which is what makes the reservation path
+  // independently observable.
+  describe('stock_levels update paths', () => {
+    const viewerUser = 'stock-viewer';
+    const salesWriterUser = 'stock-sales-writer';
+    // inventory:read only — neither inventory:write nor sales:write.
+    const viewerStockDb = () =>
+      testEnv.authenticatedContext(viewerUser, { roleId: 'viewer-role' }).firestore();
+    // sales:write, no inventory:write -> branch B only.
+    const salesWriterDb = () =>
+      testEnv.authenticatedContext(salesWriterUser, { roleId: 'sales-writer-role' }).firestore();
+
+    it('path A: a scoped inventory:write update is ALLOWED, and an unauthorized caller is DENIED', async () => {
+      await assertSucceeds(
+        setDoc(doc(adminDb(), 'stock_levels', 'path-a'), inventoryCreateData(adminUser, stockData(10))),
+      );
+
+      // ALLOW: the clerk holds inventory:write and touches only scoped fields.
+      await assertSucceeds(updateDoc(doc(clerkDb(), 'stock_levels', 'path-a'), {
+        quantity: 12,
+        availableQuantity: 12,
+        updatedAt: serverTimestamp(),
+        updatedBy: clerkUser,
+      }));
+
+      // DENY: a reader-only role holds neither inventory:write nor sales:write, so
+      // neither branch admits it.
+      await assertFails(updateDoc(doc(viewerStockDb(), 'stock_levels', 'path-a'), {
+        quantity: 999,
+        updatedAt: serverTimestamp(),
+        updatedBy: viewerUser,
+      }));
+    });
+
+    it('path B: a sales:write reservation update holding the balance invariant is ALLOWED', async () => {
+      await assertSucceeds(
+        setDoc(doc(adminDb(), 'stock_levels', 'path-b-ok'), inventoryCreateData(adminUser, stockData(10))),
+      );
+
+      // quantity 10, reserve 3 -> available must be 7 for the invariant to hold.
+      await assertSucceeds(updateDoc(doc(salesWriterDb(), 'stock_levels', 'path-b-ok'), {
+        reservedQuantity: 3,
+        availableQuantity: 7,
+        updatedAt: serverTimestamp(),
+        updatedBy: salesWriterUser,
+      }));
+    });
+
+    it('path B: a reservation update that breaks the balance invariant is DENIED', async () => {
+      await assertSucceeds(
+        setDoc(doc(adminDb(), 'stock_levels', 'path-b-bad'), inventoryCreateData(adminUser, stockData(10))),
+      );
+
+      // reservedQuantity 3 but availableQuantity 9 violates
+      // availableQuantity == quantity - reservedQuantity - quarantined - blocked
+      // (10 - 3 == 7, not 9), so validStockBalanceInvariant() must reject it.
+      await assertFails(updateDoc(doc(salesWriterDb(), 'stock_levels', 'path-b-bad'), {
+        reservedQuantity: 3,
+        availableQuantity: 9,
+        updatedAt: serverTimestamp(),
+        updatedBy: salesWriterUser,
+      }));
+    });
+
+    it('path B: a sales:write caller cannot smuggle a non-reservation field change', async () => {
+      await assertSucceeds(
+        setDoc(doc(adminDb(), 'stock_levels', 'path-b-field'), inventoryCreateData(adminUser, stockData(10))),
+      );
+
+      // validStockReservationUpdate() restricts the affected set to
+      // reservedQuantity / availableQuantity / updatedAt / updatedBy, so `quantity`
+      // is out of scope for this branch.
+      await assertFails(updateDoc(doc(salesWriterDb(), 'stock_levels', 'path-b-field'), {
+        quantity: 500,
+        updatedAt: serverTimestamp(),
+        updatedBy: salesWriterUser,
+      }));
+    });
   });
 });
 
@@ -2375,6 +2464,469 @@ function userCreateData(docId: string, data: Record<string, unknown>, actor = 'a
     }));
   });
 
+  // SA-02: the `roles` create permission-subset rule (firestore.rules:965-969).
+  //
+  //   allow create: if hasPerm('roles:write')
+  //     && request.resource.data.roleId != 'owner'
+  //     && request.resource.data.permissions is list
+  //     && (roleId() == 'owner'
+  //       || request.resource.data.permissions.hasOnly(rolePermissions()));
+  //
+  // The pre-existing case above only proves the FIRST gate (a caller without
+  // roles:write). The subset, owner-minting and malformed-permissions gates were
+  // never executed. `admin-role` holds every permission, so it can never trip the
+  // subset test — a `roles:write` holder with a RESTRICTED set is required, and is
+  // seeded below through the same `withSecurityRulesDisabled` mechanism
+  // `seedRoles()` uses.
+  describe('roles create permission subset (SA-02)', () => {
+    const restrictedRoleId = 'roles-writer-role';
+    const restrictedUser = 'restricted-roles-writer';
+    // Holds roles:write but NOT users:delete / roles:write beyond itself, so a
+    // grant outside this set must be refused.
+    const restrictedPermissions = ['roles:write', 'roles:read', 'products:read'];
+    const restrictedDb = () =>
+      testEnv.authenticatedContext(restrictedUser, { roleId: restrictedRoleId }).firestore();
+
+    beforeAll(async () => {
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), 'roles', restrictedRoleId), {
+          roleId: restrictedRoleId,
+          name: 'Roles Writer',
+          permissions: restrictedPermissions,
+          isSystem: false,
+          isActive: true,
+        });
+      });
+    });
+
+    it('ALLOWS a grant that is a genuine subset of the caller permissions', async () => {
+      // admin-role holds every permission, so ['products:read'] is a subset.
+      await assertSucceeds(setDoc(doc(adminDb(), 'roles', 'subset-ok'), {
+        roleId: 'subset-ok',
+        name: 'Subset OK',
+        permissions: ['products:read', 'products:write'],
+        isSystem: false,
+      }));
+    });
+
+    it('DENIES a grant containing a permission the caller does not hold', async () => {
+      // restrictedDb holds roles:write/roles:read/products:read only.
+      await assertFails(setDoc(doc(restrictedDb(), 'roles', 'subset-escalation'), {
+        roleId: 'subset-escalation',
+        name: 'Escalation',
+        permissions: [...restrictedPermissions, 'users:delete'],
+        isSystem: false,
+      }));
+    });
+
+    it('DENIES minting the owner role', async () => {
+      // `request.resource.data.roleId != 'owner'` is an unconditional gate: no
+      // caller, however privileged, may create the owner role.
+      await assertFails(setDoc(doc(adminDb(), 'roles', 'owner'), {
+        roleId: 'owner',
+        name: 'Owner',
+        permissions: ['users:delete', 'roles:write'],
+        isSystem: false,
+      }));
+    });
+
+    it('DENIES malformed permissions that are not a list', async () => {
+      await assertFails(setDoc(doc(adminDb(), 'roles', 'malformed-perms'), {
+        roleId: 'malformed-perms',
+        name: 'Malformed',
+        permissions: 'products:read',
+        isSystem: false,
+      }));
+
+      await assertFails(setDoc(doc(adminDb(), 'roles', 'malformed-perms-object'), {
+        roleId: 'malformed-perms-object',
+        name: 'Malformed',
+        permissions: { read: 'products:read' },
+        isSystem: false,
+      }));
+    });
+  });
+
+  // SA-03: the bare-permission `create` rules, highest-risk tranche.
+  //
+  // 38 collections use a bare permission check on create with no payload
+  // validation (`create-rule-inventory.mjs --bare`). The pre-existing emulator
+  // suite exercised 10 of them. This tranche executes the FINANCIAL ones first,
+  // because those are the ones where a forged record silently corrupts the books:
+  // accounts, accounting_settings, account_balances, fx_rates, fx_revaluations,
+  // credit_notes, cost_centers, tax_codes, bank_transactions, bank_statements,
+  // depreciation_runs.
+  //
+  // What is asserted here is the AUTHORIZATION boundary only — a permitted caller
+  // may create, an unpermitted caller may not. Whether a bare rule should also
+  // validate the payload is the open SA-03 question and is deliberately NOT
+  // asserted as DENY, so this test cannot be read as either endorsing or
+  // condemning the bare design. It establishes only that the permission gate
+  // itself holds.
+  describe('bare create rules, financial tranche (SA-03)', () => {
+    const adminCtx = () => testEnv.authenticatedContext('sa03-admin', { roleId: 'admin-role' }).firestore();
+    // Holds inventory:read + sales:read but no accounting or settings permission.
+    const outsiderCtx = () => testEnv.authenticatedContext('sa03-outsider', { roleId: 'viewer-role' }).firestore();
+
+    beforeAll(async () => {
+      await seedRoles();
+    });
+
+    const FINANCIAL_BARE_CREATES: Array<[string, string]> = [
+      // collection, permission the rule actually requires
+      ['accounts', 'accounting:write'],
+      // accounting_settings is NOT listed: it is no longer a bare permission
+      // check. The event -> GL account mapping is a ledger control, so the rule
+      // now allow-lists its keys and requires every account reference to
+      // resolve to a real, active, non-group posting account. See the
+      // "accounting_settings account mapping" suite below for those assertions.
+      ['account_balances', 'accounting:write'],
+      ['fx_rates', 'accounting:write'],
+      ['fx_revaluations', 'accounting:write + accounting:post'],
+      ['cost_centers', 'accounting:write'],
+      ['tax_codes', 'accounting:write'],
+      ['bank_statements', 'accounting:write'],
+      ['bank_transactions', 'accounting:write'],
+      ['depreciation_runs', 'accounting:write or assets:write'],
+      ['credit_notes', 'sales:write or procurement:write'],
+    ];
+
+    for (const [collection, requirement] of FINANCIAL_BARE_CREATES) {
+      it(`permits the required permission (${requirement}) and refuses a caller without it — ${collection}`, async () => {
+        // ALLOW: the caller holds the permission the rule names.
+        await assertSucceeds(setDoc(doc(adminCtx(), collection, `sa03-ok-${collection}`), {
+          name: `SA03 ${collection}`,
+          code: `SA03-${collection}`,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }));
+
+        // DENY: a caller holding none of the required permissions.
+        await assertFails(setDoc(doc(outsiderCtx(), collection, `sa03-no-${collection}`), {
+          name: `SA03 ${collection}`,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }));
+      });
+    }
+  });
+
+  // accounting_settings is the singleton every automated posting resolves its
+  // debit/credit legs from (AccountingEventHandler.resolveAccount), so a
+  // reference onto a group / non-posting / missing account silently books
+  // ledger lines that could never have been created by hand. These assertions
+  // execute the gates that close that path, which a bare `hasPerm('accounting:write')`
+  // did not have.
+  describe('accounting_settings account mapping (SA-03 remediation)', () => {    const adminCtx = () => testEnv.authenticatedContext('sa03-admin', { roleId: 'admin-role' }).firestore();
+    const outsiderCtx = () => testEnv.authenticatedContext('sa03-outsider', { roleId: 'viewer-role' }).firestore();
+
+    const settings = (extra: Record<string, unknown> = {}) => ({
+      currency: 'EGP',
+      autoPostEnabled: true,
+      updatedAt: serverTimestamp(),
+      ...extra,
+    });
+
+    beforeAll(async () => {
+      await seedRoles();
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        // A real posting leaf account.
+        await setDoc(doc(db, 'accounts', 'acc-1010'), {
+          code: '1010', name: 'Cash', accountType: 'asset',
+          isGroup: false, allowPosting: true, isActive: true, deletedAt: null,
+        });
+        // A group account: valid target for nothing, but a realistic mis-pick.
+        await setDoc(doc(db, 'accounts', 'acc-1000'), {
+          code: '1000', name: 'Current Assets', accountType: 'asset',
+          isGroup: true, allowPosting: false, isActive: true, deletedAt: null,
+        });
+        // A posting account that has been deactivated.
+        await setDoc(doc(db, 'accounts', 'acc-1020'), {
+          code: '1020', name: 'Bank (closed)', accountType: 'asset',
+          isGroup: false, allowPosting: true, isActive: false, deletedAt: null,
+        });
+      });
+    });
+
+    it('ALLOWS a mapping onto a real, active, non-group posting account', async () => {
+      await assertSucceeds(setDoc(doc(adminCtx(), 'accounting_settings', 'default'), settings({
+        defaultCashAccountId: 'acc-1010',
+        defaultReceivablesAccountId: 'acc-1010',
+      })));
+    });
+
+    it('DENIES a mapping onto a group account (allowPosting: false)', async () => {
+      await assertFails(setDoc(doc(adminCtx(), 'accounting_settings', 'default'), settings({
+        defaultInventoryAccountId: 'acc-1000',
+      })));
+    });
+
+    it('DENIES a mapping onto a deactivated account', async () => {
+      await assertFails(setDoc(doc(adminCtx(), 'accounting_settings', 'default'), settings({
+        defaultBankAccountId: 'acc-1020',
+      })));
+    });
+
+    it('DENIES a mapping onto a non-existent account', async () => {
+      await assertFails(setDoc(doc(adminCtx(), 'accounting_settings', 'default'), settings({
+        defaultRevenueAccountId: 'acc-does-not-exist',
+      })));
+    });
+
+    it('DENIES an unknown key injected into the settings singleton', async () => {
+      await assertFails(setDoc(doc(adminCtx(), 'accounting_settings', 'default'), settings({
+        defaultCashAccountId: 'acc-1010',
+        rogueOverride: true,
+      })));
+    });
+
+    it('DENIES the whole document to a caller without accounting:write', async () => {
+      await assertFails(setDoc(doc(outsiderCtx(), 'accounting_settings', 'default'), settings({
+        defaultCashAccountId: 'acc-1010',
+      })));
+    });
+
+    // Regression guard: TransactionContext.set stamps createdAt/createdBy on the
+    // create path, so the allow-list MUST include them. Omitting them made every
+    // settings save fail with a permission error -- a silent, total outage of
+    // the accounting configuration screen.
+    it('ALLOWS the metadata keys TransactionContext.set stamps on the create path', async () => {
+      await assertSucceeds(setDoc(doc(adminCtx(), 'accounting_settings', 'default'), {
+        currency: 'EGP',
+        autoPostEnabled: true,
+        updatedBy: 'sa03-admin',
+        updatedAt: serverTimestamp(),
+        createdBy: 'sa03-admin',
+        createdAt: serverTimestamp(),
+        defaultCashAccountId: 'acc-1010',
+      }));
+    });
+
+    it('ALLOWS a partial update that leaves the mapped accounts untouched', async () => {
+      // AccountingService.saveSettings uses ctx.update once the singleton
+      // exists, so the resulting document carries the previously stored keys.
+      await assertSucceeds(setDoc(doc(adminCtx(), 'accounting_settings', 'default'), {
+        currency: 'EGP',
+        createdBy: 'sa03-admin',
+        createdAt: new Date(),
+      }));
+      await assertSucceeds(updateDoc(doc(adminCtx(), 'accounting_settings', 'default'), {
+        currency: 'USD',
+        updatedBy: 'sa03-admin',
+        updatedAt: serverTimestamp(),
+      }));
+    });
+  });
+
+  // customer_invoices: once recognised, the billed amount and detail are frozen
+  // and the invoice cannot be walked back to a pre-posting state. `paidAmount`
+  // and `balance` must stay writable, because five legitimate flows move them
+  // without changing status -- a rule that froze them would have made payment
+  // application, sales returns, credit notes and payment reversal all fail.
+  describe('customer_invoices settlement integrity', () => {
+    const salesCtx = () => testEnv.authenticatedContext('inv-writer', { roleId: 'admin-role' }).firestore();
+
+    const recognised = (over: Record<string, unknown> = {}) => ({
+      invoiceNumber: 'CIN-1',
+      customerId: 'cust-1',
+      invoiceDate: new Date('2026-03-01'),
+      dueDate: new Date('2026-04-01'),
+      currency: 'EGP',
+      total: 1000,
+      paidAmount: 300,
+      balance: 700,
+      status: 'partially_paid',
+      lines: [{ productId: 'p-1', quantity: 2, unitPrice: 500, totalPrice: 1000 }],
+      exchangeRate: 1,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      createdBy: 'inv-writer',
+      ...over,
+    });
+
+    beforeAll(async () => {
+      await seedRoles();
+    });
+
+    it('DENIES restating the billed total on a posted invoice', async () => {
+      await assertFails(updateDoc(doc(salesCtx(), 'customer_invoices', 'ci-total'), { total: 100 }));
+      await assertFails(updateDoc(doc(salesCtx(), 'customer_invoices', 'ci-total'), {
+        total: 100,
+        paidAmount: 300,
+        balance: 700,
+        status: 'partially_paid',
+        updatedAt: new Date(),
+      }));
+    });
+
+    it('DENIES rewriting the billed lines on a posted invoice', async () => {
+      await assertFails(updateDoc(doc(salesCtx(), 'customer_invoices', 'ci-lines'), {
+        lines: [{ productId: 'p-9', quantity: 1, unitPrice: 100, totalPrice: 100 }],
+      }));
+    });
+
+    it('DENIES changing the rate a posted invoice was translated at', async () => {
+      await assertFails(updateDoc(doc(salesCtx(), 'customer_invoices', 'ci-rate'), { exchangeRate: 50 }));
+    });
+
+    it('DENIES walking a posted invoice back to draft so it can be re-posted', async () => {
+      await assertFails(updateDoc(doc(salesCtx(), 'customer_invoices', 'ci-draft'), { status: 'draft' }));
+    });
+
+    it('ALLOWS settling a posted invoice further (paid up, balance down)', async () => {
+      await assertSucceeds(updateDoc(doc(salesCtx(), 'customer_invoices', 'ci-pay'), {
+        paidAmount: 800,
+        balance: 200,
+        status: 'partially_paid',
+        updatedAt: new Date(),
+      }));
+    });
+
+    it('ALLOWS a sales return to reduce the balance with no status change', async () => {
+      // SalesService.postSalesReturn writes { balance, status, updatedAt } and
+      // recomputes the same status for a partly-paid invoice. A rule that
+      // required a status transition to touch `balance` would break this.
+      await assertSucceeds(updateDoc(doc(salesCtx(), 'customer_invoices', 'ci-return'), {
+        balance: 500,
+        status: 'partially_paid',
+        updatedAt: new Date(),
+      }));
+    });
+
+    it('ALLOWS a payment reversal to unwind a partial payment (amount DECREASES)', async () => {
+      // PaymentService.reversePayment reduces paidAmount and raises balance
+      // while the status can stay 'partially_paid'. A monotonic rule would
+      // deny this and make reversals impossible.
+      await assertSucceeds(updateDoc(doc(salesCtx(), 'customer_invoices', 'ci-unwind'), {
+        paidAmount: 100,
+        balance: 900,
+        status: 'partially_paid',
+        updatedAt: new Date(),
+      }));
+    });
+
+    it('ALLOWS cancelling a posted invoice', async () => {
+      await assertSucceeds(updateDoc(doc(salesCtx(), 'customer_invoices', 'ci-cancel'), {
+        status: 'cancelled',
+        updatedAt: new Date(),
+      }));
+    });
+
+    it('ALLOWS editing a draft invoice freely (nothing is recognised yet)', async () => {
+      await assertSucceeds(setDoc(doc(salesCtx(), 'customer_invoices', 'ci-draft-ok'), {
+        invoiceNumber: 'CIN-9',
+        customerId: 'cust-1',
+        invoiceDate: new Date('2026-03-01'),
+        dueDate: new Date('2026-04-01'),
+        currency: 'EGP',
+        total: 250,
+        paidAmount: 0,
+        balance: 250,
+        status: 'draft',
+        lines: [],
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        createdBy: 'inv-writer',
+      }));
+      await assertSucceeds(updateDoc(doc(salesCtx(), 'customer_invoices', 'ci-draft-ok'), {
+        total: 400,
+        lines: [{ productId: 'p-2', quantity: 1, unitPrice: 400, totalPrice: 400 }],
+        updatedAt: new Date(),
+      }));
+    });
+
+    beforeEach(async () => {
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        await setDoc(doc(db, 'customer_invoices', 'ci-total'), recognised());
+        await setDoc(doc(db, 'customer_invoices', 'ci-lines'), recognised());
+        await setDoc(doc(db, 'customer_invoices', 'ci-rate'), recognised());
+        await setDoc(doc(db, 'customer_invoices', 'ci-draft'), recognised());
+        await setDoc(doc(db, 'customer_invoices', 'ci-pay'), recognised());
+        await setDoc(doc(db, 'customer_invoices', 'ci-return'), recognised());
+        await setDoc(doc(db, 'customer_invoices', 'ci-unwind'), recognised());
+        await setDoc(doc(db, 'customer_invoices', 'ci-cancel'), recognised());
+      });
+    });
+  });
+
+  // SA-03: the remaining 17 lower-risk bare `create` rules, completing 38/38.
+  //
+  // Each rule was read directly from `firestore.rules` before these assertions
+  // were written; all 17 are a single bare permission check with no payload
+  // validation, so a business-shaped document is accepted and the same document
+  // from a caller lacking the permission is refused. `admin-role` holds every
+  // permission; `viewer-role` holds only `:read` permissions, so it satisfies the
+  // "without permission" side of every rule here.
+  //
+  // Deliberately NOT asserted: malformed-payload rejection. These rules accept any
+  // payload from a permitted caller, which is the open payload-integrity question
+  // (see audit/SA-03-CREATE-RULE-STATIC-AUDIT.md), not an authorization defect.
+  describe('bare create rules, remaining tranche (SA-03)', () => {
+    // The holder is chosen PER PERMISSION, not assumed. `admin-role` is not a
+    // cross-module superuser: its seeded permission list contains no `quality:*`
+    // entry at all, so it is denied on `quality:write` rules. Each mapping below
+    // names a seeded role that demonstrably holds the required permission.
+    const HOLDER_FOR: Record<string, string> = {
+      'procurement:write': 'admin-role',
+      'inventory:write': 'admin-role',
+      'production:write': 'admin-role',
+      'sales:write': 'admin-role',
+      'quality:write': 'quality-writer-role',
+    };
+    const holderDb = (roleId: string) =>
+      testEnv.authenticatedContext('sa03b-holder', { roleId }).firestore();
+    const readOnlyCtx = () => testEnv.authenticatedContext('sa03b-readonly', { roleId: 'viewer-role' }).firestore();
+
+    beforeAll(async () => {
+      await seedRoles();
+    });
+
+    const REMAINING: Array<[string, string]> = [
+      ['blanket_orders', 'procurement:write'],
+      ['purchase_returns', 'procurement:write'],
+      ['rfqs', 'procurement:write'],
+      ['supplier_prices', 'procurement:write'],
+      ['stocktakes', 'inventory:write'],
+      ['stock_bin_balances', 'inventory:write'],
+      ['work_centers', 'production:write'],
+      ['production_routings', 'production:write'],
+      ['mrp_runs', 'production:write'],
+      ['mrp_results', 'production:write'],
+      ['mrp_planned_orders', 'production:write'],
+      ['demand_forecasts', 'production:write'],
+      ['inspection_plans', 'quality:write'],
+      ['quality_metrics', 'quality:write'],
+      ['pick_lists', 'sales:write'],
+      ['price_lists', 'sales:write'],
+      ['dunning_notices', 'sales:write'],
+    ];
+
+    for (const [collection, permission] of REMAINING) {
+      it(`authorizes only ${permission} — ${collection}`, async () => {
+        const allowed = holderDb(HOLDER_FOR[permission]!);
+        const payload = masterCreateData('sa03b-holder', {
+          code: `SA03B-${collection}`,
+          name: `SA03B ${collection}`,
+          status: 'draft',
+          quantity: 1,
+          unit: 'pcs',
+          productId: 'product-1',
+          warehouseId: 'warehouse-1',
+          partnerId: 'partner-1',
+        });
+
+        // ALLOW: a business-shaped document from a caller holding the permission.
+        await assertSucceeds(setDoc(doc(allowed, collection, `sa03b-ok-${collection}`), payload));
+
+        // DENY: the identical write from a read-only caller.
+        await assertFails(setDoc(doc(readOnlyCtx(), collection, `sa03b-no-${collection}`),
+          masterCreateData('sa03b-readonly', payload)));
+      });
+    }
+  });
+
   it('should refuse a user with no role claim any access to role documents', async () => {
     // Reading the whole permission catalogue is role administration
     // (`roles:read`), and a caller with no role claim has no role at all, so it
@@ -3727,6 +4279,46 @@ async function seedStage(id: string, data: Record<string, unknown>) {
       status: 'completed',
       completedAt: new Date(),
       quantityCompleted: 1,
+      updatedAt: serverTimestamp(),
+      updatedBy: 'prod-admin',
+    }));
+  });
+
+  // A partial order completion reports progress against the stage that is
+  // actually running, and that is a SAME-STATUS write: the stage stays
+  // in_progress until it has absorbed the whole order quantity. Before
+  // quantityCompleted joined the in-progress bookkeeping allow-list there was no
+  // legal way to record that progress, so completeProduction could only ever
+  // write it on the final `in_progress` -> `completed` update -- which is what
+  // made a partial completion impossible for any order whose routing left a
+  // stage running.
+  it('allows a running stage to record progress without changing status', async () => {
+    await seedStage('st-progress', stageCreateData('prod-admin', { status: 'in_progress', quantityStarted: 10 }));
+    await assertSucceeds(updateDoc(doc(adminDb(), 'production_stages', 'st-progress'), {
+      quantityCompleted: 4,
+      quantityScrapped: 1,
+      updatedAt: serverTimestamp(),
+      updatedBy: 'prod-admin',
+    }));
+  });
+
+  it('denies a negative progress quantity on a running stage', async () => {
+    await seedStage('st-progress-neg', stageCreateData('prod-admin', { status: 'in_progress' }));
+    await assertFails(updateDoc(doc(adminDb(), 'production_stages', 'st-progress-neg'), {
+      quantityCompleted: -5,
+      updatedAt: serverTimestamp(),
+      updatedBy: 'prod-admin',
+    }));
+  });
+
+  it('denies restating completed quantity once the stage is already closed', async () => {
+    // stageActualsFrozenWhenTerminal must still win: the new field is part of
+    // stageActuals(), so a closed stage cannot have its history rewritten.
+    await seedStage('st-progress-closed', stageCreateData('prod-admin', {
+      status: 'completed', quantityStarted: 10, quantityCompleted: 10,
+    }));
+    await assertFails(updateDoc(doc(adminDb(), 'production_stages', 'st-progress-closed'), {
+      quantityCompleted: 3,
       updatedAt: serverTimestamp(),
       updatedBy: 'prod-admin',
     }));

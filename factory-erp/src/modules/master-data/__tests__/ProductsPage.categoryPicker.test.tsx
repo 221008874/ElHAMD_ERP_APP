@@ -81,14 +81,29 @@ function triggerFor(name: string): HTMLButtonElement {
   return trigger as HTMLButtonElement;
 }
 
-function searchBoxFor(name: string): HTMLInputElement {
-  const box = fieldFor(name).querySelector('input');
-  if (!box) throw new Error(`no search box for ${name}`);
+function searchBoxFor(_name: string): HTMLInputElement {
+  // `screen`, not the field container. The search box is part of the portalled
+  // panel (see `optionsFor` below), so it is no longer a descendant of the
+  // SelectField element. The `_name` parameter is retained so existing call
+  // sites keep their intent.
+  const box = screen.getByPlaceholderText(/بحث بالاسم أو الكود/);
+  if (!box) throw new Error(`no search box for ${_name}`);
   return box as HTMLInputElement;
 }
 
-function optionsFor(name: string): HTMLElement[] {
-  return within(fieldFor(name)).queryAllByRole('option');
+function optionsFor(_name: string): HTMLElement[] {
+  // `screen`, not the field container. The open option list is portalled out of
+  // the SelectField so that a scrolling ancestor (`FormDialog`'s body is
+  // `overflow-y-auto`) cannot clip it — the previous in-field list was sliced in
+  // half for any picker near the bottom of the form. Inside a dialog the panel
+  // is portalled to the DIALOG element rather than to `document.body`, because
+  // `aria-modal` makes anything outside the dialog inert to assistive tech.
+  //
+  // Scoped to the single open listbox so that, when one picker is opened while
+  // another's list is still mounted, options from both are not merged.
+  const listboxes = screen.queryAllByRole('listbox');
+  if (listboxes.length === 0) return [];
+  return within(listboxes[listboxes.length - 1]!).queryAllByRole('option');
 }
 
 function namedOption(name: string, field: string): HTMLElement {

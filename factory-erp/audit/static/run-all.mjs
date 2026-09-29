@@ -26,6 +26,7 @@ const GUARDS = [
   { name: 'index-doc-inventory-block', argv: ['audit/static/generate-index-inventory-section.mjs', '--check'], what: 'the generated inventory block is not stale' },
   { name: 'indexes-guard', argv: ['scripts/check-indexes.mjs'], what: 'every enumerated query shape has a deployed index' },
   { name: 'read-budget-guard', argv: ['scripts/check-read-budget.mjs'], what: 'HIGH-tranche paths stay bounded; pickers stay on a deployed shape' },
+  { name: 'text-encoding-guard', argv: ['audit/static/text-encoding-guard.mjs'], what: 'no U+FFFD or stray CJK in user-facing source text' },
 ];
 
 let failed = 0;

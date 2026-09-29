@@ -1,4 +1,4 @@
-import { Timestamp, doc } from 'firebase/firestore';
+import { Timestamp, doc, where } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction } from './TransactionContext';
@@ -36,6 +36,28 @@ export class FxRevaluationService extends BaseService<FxRevaluation> {
       throw new Error('Exchange gain/loss account is not configured in Accounting Settings.');
     }
 
+    // Revaluation is a one-shot adjustment per reporting date. The service
+    // computes the difference between the invoice's BOOKED carrying value
+    // (foreign balance x its transaction-time rate, which is what the ledger
+    // now actually holds) and its value at the current rate, so re-running it
+    // for a date already revalued would post that same difference a second
+    // time and overstate the exchange gain/loss. `fx_revaluations` is
+    // append-only in firestore.rules, so nothing would catch it downstream.
+    //
+    // Matched on the `asOfDate` calendar key rather than a range over the
+    // `asOf` timestamp: an equality on one field uses Firestore's automatic
+    // index, while a range would need a deployed composite.
+    const asOfDateKey = asOfDate.toISOString().slice(0, 10);
+    const priorRuns = await this.query({
+      constraints: [where('asOfDate', '==', asOfDateKey)],
+    });
+    if (priorRuns.length > 0) {
+      throw new Error(
+        `FX revaluation for ${asOfDateKey} has already been posted `
+        + `(run ${priorRuns[0]!.runNumber}). Revaluing the same date again would double-book the adjustment.`,
+      );
+    }
+
     const rows = await accountingReportService.getFxExposure(asOfDate);
     const valued = rows.filter((r) => r.unrealized != null && Math.abs(r.unrealized) > 0.005);
     if (valued.length === 0) {
@@ -63,6 +85,20 @@ export class FxRevaluationService extends BaseService<FxRevaluation> {
     const apDebit = round(apGain), apCredit = round(apLoss);
     const fxDebit = round(arLoss + apLoss), fxCredit = round(arGain + apGain);
     const netUnrealized = round(arGain - arLoss - apLoss + apGain);
+
+    // Per-invoice cumulative uplift to persist alongside the aggregate entry.
+    // `unrealized` is the movement since the invoice's previous carrying value,
+    // so ADDING it to what has already been recognised gives the new carrying
+    // value. This is what makes a second run incremental: it will measure from
+    // the new carrying value rather than re-translating from the transaction
+    // rate, so the original conversion is never booked twice.
+    const revaluationByInvoice = valued.map((r) => ({
+      kind: r.kind,
+      invoiceId: r.invoiceId,
+      // carryingBase is the value the ledger holds for this invoice today.
+      nextCarryingBase: round(r.carryingBase + (r.unrealized ?? 0)),
+      unrealized: round(r.unrealized ?? 0),
+    }));
 
     const entryNumber = await documentNumberService.next('JE');
     const runNumber = await documentNumberService.next('FV');
@@ -114,9 +150,31 @@ export class FxRevaluationService extends BaseService<FxRevaluation> {
         });
 
         const runRef = doc(ctx.collectionRef(COLLECTIONS.FX_REVALUATIONS));
+        // Persist each invoice's new carrying value in the SAME transaction as
+        // the revaluation journal entry, so the two can never diverge: if the
+        // entry rolls back, the invoices are untouched, and the next run
+        // measures from the same value this one did.
+        //
+        // `revaluedBaseAmount` stores the UPLIFT only (carrying value minus the
+        // transaction's own base amount), because that is the quantity
+        // `getFxExposure` adds back to `balance x exchangeRate` to reconstruct
+        // the carrying value on the next run.
+        for (const { kind, invoiceId, nextCarryingBase } of revaluationByInvoice) {
+          const collection = kind === 'AR' ? COLLECTIONS.CUSTOMER_INVOICES : COLLECTIONS.SUPPLIER_INVOICES;
+          const invoiceRef = ctx.docRef(collection, invoiceId);
+          const snap = await ctx.get(invoiceRef);
+          if (!snap.exists()) continue;
+          const invoice = snap.data() as { balance: number; exchangeRate?: number };
+          const bookedBase = round(invoice.balance * (invoice.exchangeRate ?? 1));
+          ctx.update(invoiceRef, {
+            revaluedBaseAmount: round(nextCarryingBase - bookedBase),
+            updatedAt: Timestamp.now(),
+          });
+        }
         const runData = {
           runNumber,
           asOf: Timestamp.fromDate(asOfDate),
+          asOfDate: asOfDateKey,
           revaluedInvoices: valued.length,
           skippedCurrencies,
           arGain, arLoss, apGain, apLoss,

@@ -91,6 +91,7 @@ export default function AccountingSettingsPage() {
       defaultLaborClearingAccountId: settings?.defaultLaborClearingAccountId ?? '',
       defaultVatReceivableAccountId: settings?.defaultVatReceivableAccountId ?? '',
       defaultVatPayableAccountId: settings?.defaultVatPayableAccountId ?? '',
+      defaultExchangeGainLossAccountId: settings?.defaultExchangeGainLossAccountId ?? '',
       autoPostEnabled: settings?.autoPostEnabled ?? true,
     }),
     [settings],
@@ -136,6 +137,10 @@ export default function AccountingSettingsPage() {
         defaultLaborClearingAccountId: data.defaultLaborClearingAccountId || null,
         defaultVatReceivableAccountId: data.defaultVatReceivableAccountId || null,
         defaultVatPayableAccountId: data.defaultVatPayableAccountId || null,
+        // Required by FxRevaluationService and AccountingEventHandler
+        // (FX_REVALUATION posts the unrealized movement against it), so it has
+        // to be saveable from here or revaluation can never run.
+        defaultExchangeGainLossAccountId: data.defaultExchangeGainLossAccountId || null,
       };
       if (user?.email) payload.updatedBy = user.email;
       await saveSettings.mutateAsync(payload as AccountingSettingsUpdate);
@@ -424,6 +429,37 @@ export default function AccountingSettingsPage() {
                   options={accountOptions}
                   placeholder="غير محدد"
                   {...register('defaultDisposalGainLossAccountId')}
+                />
+              </Field>
+            </div>
+          </div>
+        </div>
+
+        {/* FX revaluation target. Deliberately a separate card from the disposal
+            account: it serves a different movement. At period end this account
+            absorbs the unrealized difference between an invoice's carrying value
+            and its value at the closing rate. FxRevaluationService refuses to
+            post without it, and it was not on this form at all, so revaluation
+            could never be enabled. */}
+        <div className="rounded-lg border bg-card">
+          <div className="p-6">
+            <h2 className="text-lg font-semibold">حساب فروق أسعار الصرف</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              يُستخدم في قيد إعادة تقييم العملة عند إقفال الفترة، لتسجيل الفرق بين
+              القيمة الدفترية للفاتورة وقيمتها بسعر الإقفال. بدونه لا يمكن إعادة
+              التقييم.
+            </p>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <Field
+                id="defaultExchangeGainLossAccountId"
+                label="حساب الربح/الخسارة من فروق الصرف"
+              >
+                <SelectField
+                  id="defaultExchangeGainLossAccountId"
+                  className={inputCls}
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  {...register('defaultExchangeGainLossAccountId')}
                 />
               </Field>
             </div>

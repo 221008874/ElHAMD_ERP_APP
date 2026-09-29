@@ -479,6 +479,59 @@ describe('PaymentService.postPayment — atomic posting', () => {
     expect(inv.status).toBe('cancelled');
   });
 
+  it('aborts when an allocated invoice is still a draft', async () => {
+    // A draft invoice has no journal entry: nothing recognised it as a
+    // payable, and postInvoice's gates (credit limit, permission, posting
+    // period) can never run once the status leaves 'draft'. Settling it would
+    // book cash against a document the ledger never carried, and its balance
+    // would then count towards AP/AR aging as a real liability.
+    seedPayment();
+    seedInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1', { total: 100, paidAmount: 0, status: 'draft' });
+
+    await expect(service.postPayment('py-1', 'user-1', 'user@test.com')).rejects.toThrow(
+      /while it is still a draft/,
+    );
+
+    expect(getPayment().status).toBe('draft');
+    expect(postedPaymentEntries().length).toBe(0);
+    const inv = getInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1');
+    expect(inv.paidAmount).toBe(0);
+    expect(inv.status).toBe('draft');
+  });
+
+  it('aborts when an allocated supplier invoice is only matched, not posted', async () => {
+    // 'matched' is the AP-specific pre-posting state: three-way matched but
+    // not yet recognised on the ledger, same reasoning as the draft case.
+    seedPayment();
+    seedInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1', { total: 100, paidAmount: 0, status: 'matched' });
+
+    await expect(service.postPayment('py-1', 'user-1', 'user@test.com')).rejects.toThrow(
+      /while it is only matched/,
+    );
+
+    expect(getPayment().status).toBe('draft');
+    expect(postedPaymentEntries().length).toBe(0);
+    expect(getInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1').status).toBe('matched');
+  });
+
+  it('rejects creating a payment against a draft invoice, before any write', async () => {
+    seedInvoice(COLLECTIONS.CUSTOMER_INVOICES, 'cinv-1', { total: 80, paidAmount: 0, status: 'draft' });
+
+    await expect(
+      service.createPayment({
+        direction: 'receivable',
+        counterpartyId: 'cust-1',
+        counterpartyType: 'customer',
+        accountId: 'acc-cash',
+        amount: 80,
+        paymentDate: new Date('2026-06-01'),
+        allocations: [{ invoiceId: 'cinv-1', amountAllocated: 80 }],
+      } as never, 'user-1', 'user@test.com'),
+    ).rejects.toThrow(/while it is still a draft/);
+
+    expect(Object.keys(mockStore.data[COLLECTIONS.PAYMENTS] ?? {})).toHaveLength(0);
+  });
+
   it('rejects posting a payment that is not a draft', async () => {
     seedPayment({ status: 'posted' });
     seedInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1', { total: 100, paidAmount: 100, status: 'paid' });

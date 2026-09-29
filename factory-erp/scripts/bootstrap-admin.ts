@@ -7,6 +7,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { ALL_PERMISSIONS, Permissions } from '../src/constants/permissions';
 
 // ── Helpers ───────────────────────────────────────────────────
 
@@ -26,6 +27,25 @@ Environment Variables (fallback if --service-account not provided):
 Examples:
   npx tsx scripts/bootstrap-admin.ts admin@company.com --service-account ./service-account.json
   FIREBASE_SERVICE_ACCOUNT='{...}' npx tsx scripts/bootstrap-admin.ts admin@company.com
+
+  ──────────────────────────────────────────────────────────────────────
+  NOT RECOMMENDED FOR RECOVERY. USE scripts/bootstrap-owner.ts INSTEAD.
+  ──────────────────────────────────────────────────────────────────────
+  This script creates a real role document holding all ${Object.keys(Permissions).length} permissions in
+  src/constants/permissions.ts, which is what the application actually
+  enforces. It is a genuine, revocable, auditable grant.
+
+  scripts/bootstrap-owner.ts instead sets the roleId=owner custom claim,
+  which short-circuits authorization in firestore.rules, the client auth
+  store, and AuthorizationService without reading any role document. An
+  owner therefore still has full access when the 'roles' collection is
+  empty or damaged, which is exactly the situation that makes recovery
+  scripts necessary in the first place.
+
+  Prefer owner for break-glass access. Use this script only when you want
+  an ordinary, fully-privileged role that an administrator can later edit
+  or revoke.
+  ──────────────────────────────────────────────────────────────────────
 `);
   process.exit(1);
 }
@@ -124,16 +144,34 @@ async function main() {
 
   if (roleSnap.exists) {
     console.log(`  ℹ️   Role 'admin' already exists — skipping creation (idempotent).`);
+    // An existing role may still carry the legacy `permissions: ['*']` grant,
+    // which is NOT a member of the enforced vocabulary and therefore grants
+    // nothing: hasPerm() compares against a literal list with no wildcard
+    // branch. Report it rather than leaving a working-looking role that
+    // silently authorises no one.
+    const existing = roleSnap.data() as { permissions?: unknown };
+    const perms = Array.isArray(existing.permissions) ? existing.permissions : [];
+    if (perms.length === 1 && perms[0] === '*') {
+      console.error(
+        `  ❌  Role 'admin' still has the legacy permissions: ['*'] grant, which grants NOTHING.` +
+          `\n      Delete this role document and re-run, or update it with the real permission list.`,
+      );
+      process.exit(1);
+    }
   } else {
+    // Expanded from the real constant rather than the literal ['*'] this used
+    // to write. ['*'] is not a member of the enforced vocabulary, so the role
+    // looked like a full-access administrator while authorising nothing — a
+    // silent lockout that is very hard to diagnose from the UI.
     await roleRef.set({
       name: 'Administrator',
-      permissions: ['*'],
+      permissions: ALL_PERMISSIONS,
       description: 'Full system access',
       isSystem: true,
       createdAt: new Date(),
       updatedAt: new Date(),
     });
-    console.log(`  ✅  Role 'admin' created successfully.`);
+    console.log(`  ✅  Role 'admin' created with all ${ALL_PERMISSIONS.length} permissions.`);
   }
 
   // ── Step 3: Assign admin custom claim ───────────────────────

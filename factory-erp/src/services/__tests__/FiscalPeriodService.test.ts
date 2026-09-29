@@ -624,6 +624,46 @@ describe('FiscalPeriodService', () => {
       expect(journalService.postEntry).not.toHaveBeenCalled();
     });
 
+    // The transfer of current earnings into retained earnings happens HERE and
+    // only here. `AccountingReportService.getBalanceSheet` presents unclosed
+    // profit as a separate credit-normal `currentPeriodEarnings` line precisely
+    // so that closing a period is the single event that moves it into equity;
+    // this test pins the shape of that move so the two cannot drift apart.
+    it('credits retained earnings with the period net income and zeroes the P&L accounts', async () => {
+      seedPeriod('p1');
+      seedRetainedEarnings();
+      setupNetIncome(1000, 600);
+
+      await service.closePeriod('p1', 'user-1', 'user@test.com');
+
+      const lines = journalLines(getClosingEntries()[0]);
+      // Revenue is debited out and expenses credited out, so both P&L accounts
+      // end the period at zero.
+      const rev = lines.find((l: any) => l.accountId === 'rev-1')!;
+      const exp = lines.find((l: any) => l.accountId === 'exp-1')!;
+      expect(rev.debit).toBe(1000);
+      expect(rev.credit).toBe(0);
+      expect(exp.debit).toBe(0);
+      expect(exp.credit).toBe(600);
+      // Net income 400 is credited to retained earnings.
+      const re = lines.find((l: any) => l.accountId === 're-1')!;
+      expect(re.credit).toBe(400);
+      expect(re.debit).toBe(0);
+    });
+
+    it('debits retained earnings for a net loss, on the same rule', async () => {
+      seedPeriod('p1');
+      seedRetainedEarnings();
+      setupNetIncome(600, 1000);
+
+      await service.closePeriod('p1', 'user-1', 'user@test.com');
+
+      const lines = journalLines(getClosingEntries()[0]);
+      const re = lines.find((l: any) => l.accountId === 're-1')!;
+      expect(re.debit).toBe(400);
+      expect(re.credit).toBe(0);
+    });
+
     it('uses the configured default retained earnings account metadata', async () => {
       seedPeriod('p1');
       seedRetainedEarnings();

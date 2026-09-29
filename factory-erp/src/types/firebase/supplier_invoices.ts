@@ -96,6 +96,15 @@ export interface SupplierInvoice extends Timestamps, BusinessDocumentAudit {
   currency: string;
   /** Exchange rate to base currency (if foreign currency) */
   exchangeRate?: number;
+  /**
+   * Base-currency amount this invoice's carrying value has ALREADY been
+   * adjusted to by FX revaluation runs (cumulative, signed). The ledger holds
+   * `balance x exchangeRate + revaluedBaseAmount`, so a later revaluation can
+   * book only the movement since the previous run instead of re-translating
+   * the original transaction. Maintained by FxRevaluationService in the same
+   * transaction as the revaluation journal entry. Absent == 0.
+   */
+  revaluedBaseAmount?: number;
   /** Payment terms (e.g., "Net 30", "2/10 Net 30") */
   paymentTerms?: string;
   /** Reference Purchase Order */

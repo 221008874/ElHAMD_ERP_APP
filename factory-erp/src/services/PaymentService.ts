@@ -96,7 +96,8 @@ export class PaymentService extends BaseEntityService<Payment> {
       const { getDoc } = await import('firebase/firestore');
       const snap = await getDoc(doc(db, collectionName, alloc.invoiceId));
       if (!snap.exists()) throw new Error('Invoice not found: ' + alloc.invoiceId);
-      const inv = snap.data() as { balance: number; invoiceNumber: string };
+      const inv = snap.data() as { balance: number; invoiceNumber: string; status: string };
+      PaymentService.assertInvoiceSettleable(inv.status, inv.invoiceNumber);
       if (inv.balance < alloc.amountAllocated - 0.005) {
         throw new Error('Invoice ' + inv.invoiceNumber + ' has insufficient balance');
       }
@@ -414,9 +415,7 @@ export class PaymentService extends BaseEntityService<Payment> {
         for (const { invRef, invSnap, amountAllocated } of invReads) {
           if (!invSnap.exists()) throw new Error('Invoice not found: ' + invRef.id);
           const inv = invSnap.data() as { paidAmount: number; total: number; balance: number; status: string };
-          if (inv.status === 'cancelled') {
-            throw new Error('Cannot apply payment to cancelled invoice');
-          }
+          PaymentService.assertInvoiceSettleable(inv.status, (inv as { invoiceNumber?: string }).invoiceNumber);
           const availableBalance = PaymentService.invoiceAvailableBalance(inv);
           if (amountAllocated > availableBalance + 0.005) {
             throw new Error(
@@ -602,7 +601,7 @@ export class PaymentService extends BaseEntityService<Payment> {
         if (!iSnap.exists()) throw new Error('Invoice not found: ' + invoiceId);
         const freshInv = iSnap.data() as { paidAmount: number; total: number; status: string; balance: number; invoiceNumber: string; currency: string };
         if (freshInv.balance + 1e-9 < amount) throw new Error(`Invoice ${freshInv.invoiceNumber} has insufficient balance at commit`);
-        if (freshInv.status === 'cancelled') throw new Error('Cannot apply payment to cancelled invoice');
+        PaymentService.assertInvoiceSettleable(freshInv.status, freshInv.invoiceNumber);
 
         const newPaidAmount = freshInv.paidAmount + amount;
         const newBalance = freshInv.total - newPaidAmount;
@@ -786,6 +785,17 @@ export class PaymentService extends BaseEntityService<Payment> {
     }
     await AuthorizationService.requireAllPermissions([Permissions.ACCOUNTING_WRITE, Permissions.ACCOUNTING_POST]);
 
+    // The reversal number is allocated OUTSIDE the business transaction below:
+    // documentNumberService.next runs its own runTransaction, so allocating it
+    // while this transaction is open would nest two transactions, stall the
+    // outer one and abort it on deadline with nothing committed. reverseEntry
+    // used to do exactly that internally, which made every payment reversal
+    // fail; reverseEntries is the in-transaction entry point that takes the
+    // pre-fetched number. It also re-checks ACCOUNTING_POST and the open
+    // period, preserving the validation this method used to get from
+    // reverseEntry.
+    const reversalNumber = await documentNumberService.next('JE');
+
     await runBusinessTransaction({
       operation: async (ctx) => {
         // Re-read the payment inside the transaction so a concurrently-reversed
@@ -819,10 +829,13 @@ export class PaymentService extends BaseEntityService<Payment> {
           }
         }
 
-        // Reverse the journal entry for this payment next (its own read phase
-        // then its writes). Runs inside THIS transaction via ctx so a failure
+        // Reverse the journal entry for this payment (its own read phase then
+        // its writes). Runs inside THIS transaction via ctx so a failure
         // anywhere rolls back the reversal too.
-        await journalService.reverseEntry(freshPayment.postedEntryId, reversalDate, ctx, reason);
+        await journalService.reverseEntries(
+          [{ id: freshPayment.postedEntryId, reversalDate, reversalNumber, reason }],
+          ctx,
+        );
 
         // WRITE phase: recalculate each invoice's paid amount, balance, status.
         // G10: per-invoice unwind snapshots (no new audited actions).
@@ -893,6 +906,48 @@ export class PaymentService extends BaseEntityService<Payment> {
     const updatedPayment = await this.getById(id);
     if (!updatedPayment) throw new Error('Payment not found after update');
     return { ...payment, ...updatedPayment, status: 'reversed' as PaymentStatus };
+  }
+
+  /**
+   * An invoice may only be settled once it has been RECOGNIZED on the ledger.
+   *
+   * `posted` is the point at which the invoice's journal entry exists; a
+   * `draft` (or, on the AP side, `matched`) invoice has no receivable/payable
+   * in the general ledger and has not passed `postInvoice`'s gates -- notably
+   * the credit-limit check, which only ever runs there and can never run again
+   * once the status has moved off `draft`.
+   *
+   * The allocation paths used to reject only `cancelled`, so paying a draft
+   * invoice succeeded and its inline write set the status to
+   * `partially_paid`/`paid`. From that point the invoice counted towards
+   * `getArAging`, `getCustomerExposure` and AR aging reports as a real
+   * receivable, while `postInvoice` was permanently unreachable -- cash
+   * recognised against a document the ledger never carried. `paid` is accepted
+   * because a residual sub-tolerance balance is settled by the existing
+   * balance check; anything else is refused with the reason.
+   */
+  private static assertInvoiceSettleable(
+    status: string,
+    invoiceNumber: string | undefined,
+  ): void {
+    if (status === 'posted' || status === 'partially_paid' || status === 'paid') return;
+    const label = invoiceNumber ? `Invoice ${invoiceNumber}` : 'Invoice';
+    if (status === 'cancelled') {
+      throw new Error('Cannot apply payment to cancelled invoice');
+    }
+    if (status === 'draft') {
+      throw new Error(
+        `Cannot apply payment to ${label} while it is still a draft. Post the invoice first.`,
+      );
+    }
+    if (status === 'matched') {
+      throw new Error(
+        `Cannot apply payment to ${label} while it is only matched. Post the invoice first.`,
+      );
+    }
+    throw new Error(
+      `Cannot apply payment to ${label} in status '${status}'. Only a posted invoice can be settled.`,
+    );
   }
 
   private static assertAllocationsValid(

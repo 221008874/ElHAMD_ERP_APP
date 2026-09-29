@@ -398,13 +398,15 @@ export class JournalService extends BaseEntityService<JournalEntry> {
   }
 
   /**
-   * Reverse a posted entry by creating a new reversing entry.
+   * Reverse a posted entry by creating a new reversing entry, in this
+   * method's own transaction.
    *
-   * When a `ctx` is supplied, the reversal writes (reversal doc, original
-   * mark, balance upsert, audit) are performed inside the CALLER's
-   * transaction — so a caller that reverses within its own business
-   * transaction (`reversePayment`, `postInvoice`) is fully atomic. Without
-   * `ctx` the reversal runs in its own transaction.
+   * A caller that must reverse inside ITS OWN business transaction uses
+   * `reverseEntries` instead, which takes a reversal number the caller
+   * pre-fetched. Passing a `ctx` here is rejected: allocating the reversal
+   * number needs `documentNumberService.next`, which runs its own
+   * `runTransaction`, and nesting that inside an open transaction deadlocks
+   * the outer one and aborts it on deadline with nothing committed.
    */
   async reverseEntry(
     id: string,
@@ -412,6 +414,14 @@ export class JournalService extends BaseEntityService<JournalEntry> {
     ctx?: TransactionContext,
     reason?: string,
   ): Promise<JournalEntry> {
+    if (ctx) {
+      throw new Error(
+        'reverseEntry cannot allocate a reversal number inside a caller transaction. '
+        + 'Pre-fetch it with documentNumberService.next("JE") outside the transaction and call '
+        + 'reverseEntries([{ id, reversalDate, reversalNumber }], ctx) instead.',
+      );
+    }
+
     const original = await this.getById(id);
     if (!original) throw new Error('Journal entry not found');
     if (original.status !== 'posted') throw new Error('Only posted entries can be reversed');
@@ -425,11 +435,9 @@ export class JournalService extends BaseEntityService<JournalEntry> {
     const reversalNumber = await documentNumberService.next('JE');
 
     const items = [{ id, reversalDate, reversalNumber, reason }];
-    const created = ctx
-      ? await this.doReverseEntries(items, ctx)
-      : await runBusinessTransaction({
-        operation: (tx) => this.doReverseEntries(items, tx),
-      });
+    const created = await runBusinessTransaction({
+      operation: (tx) => this.doReverseEntries(items, tx),
+    });
     const result = created[0];
     if (!result) throw new Error('Reversal could not be created');
     return result;

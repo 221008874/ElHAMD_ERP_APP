@@ -35,7 +35,16 @@ export function DetailsDrawer({ open, onOpenChange, title, fields }: DetailsDraw
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative z-50 flex h-full max-h-[85dvh] w-full max-w-md flex-col border-l bg-card shadow-xl"
+        // `border-s`, not `border-l`. The parent uses `justify-end`, which in
+        // this RTL app resolves to the LEFT, so the drawer sits at the left edge
+        // and the side facing the backdrop is its logical START (right). A
+        // physical `border-l` drew the divider on the window edge instead, so
+        // the panel looked detached with a line at the far side of the screen.
+        //
+        // `h-full` without `max-h-[85dvh]`: the cap left a 15%-height strip of
+        // un-dismissable backdrop below the drawer. The body already scrolls
+        // (`min-h-0 flex-1 overflow-y-auto` at line 53), so full height is safe.
+        className="relative z-50 flex h-full w-full max-w-md flex-col border-s bg-card shadow-xl"
       >
         <div className="flex h-14 shrink-0 items-center justify-between border-b px-6">
           <h2 id={titleId} className="text-lg font-semibold">{title}</h2>

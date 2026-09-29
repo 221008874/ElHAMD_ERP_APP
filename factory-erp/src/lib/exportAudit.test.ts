@@ -154,20 +154,34 @@ describe('exportToCsv', () => {
     expect(surfaces).toHaveLength(0);
   });
 
-  it('exports the rows without the unverifiable claim and tells the operator when the audit fails', async () => {
+  it('writes NO file when the audit write is refused, and says so', async () => {
+    // The audit round trip is the server-side authorization gate
+    // (reports:read + reports:export, or documents:read). When it is refused
+    // the export must fail closed: producing the file anyway let a caller with
+    // neither permission walk away with the whole report, and the file it
+    // produced carried a verification block asserting a governed export that
+    // was never recorded. Nothing unrecorded is written.
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => ({ ok: false, status: 500, json: async () => ({ error: 'audit write failed' }) })),
+      vi.fn(async () => ({ ok: false, status: 403, json: async () => ({ error: 'Forbidden' }) })),
     );
 
     exportToCsv([{ code: 'A', qty: 1 }], [{ key: 'code', label: 'الكود' }], 'rows', { reportName: 'تقرير' });
     await vi.waitFor(() => expect(surfaces).toHaveLength(1));
 
-    expect(downloads).toHaveLength(1);
-    expect(downloads[0]).toBe('rows.csv');
+    expect(downloads).toHaveLength(0);
     expect(surfaces[0]?.title).toBe('تعذّر توثيق التصدير');
-    expect(surfaces[0]?.description).toMatch(/audit write failed/);
-    expect(surfaces[0]?.description).toMatch(/بدون كتلة التحقق/);
+    expect(surfaces[0]?.description).toMatch(/Forbidden/);
+    expect(surfaces[0]?.description).toMatch(/لم يتم تصدير الملف/);
+  });
+
+  it('writes NO file when the audit write fails on a network error', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('Network request failed'); }));
+
+    exportToCsv([{ code: 'A', qty: 1 }], [{ key: 'code', label: 'الكود' }], 'rows', { reportName: 'تقرير' });
+    await vi.waitFor(() => expect(surfaces).toHaveLength(1));
+
+    expect(downloads).toHaveLength(0);
   });
 
   it('stays plain and ungoverned when no metadata is supplied', async () => {

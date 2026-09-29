@@ -203,13 +203,20 @@ const reversalDate = new Date('2026-06-22T00:00:00Z');
 
 describe('PaymentService.reversePayment — status types + atomic reversal', () => {
   let service: PaymentService;
-  let reverseEntrySpy: ReturnType<typeof vi.spyOn>;
+  // reversePayment reverses the payment's journal entry inside its own
+  // transaction, so it uses the in-transaction entry point (reverseEntries)
+  // with a reversal number pre-fetched outside it. reverseEntry is the
+  // standalone variant that allocates the number itself and therefore cannot
+  // be nested inside a caller's transaction.
+  let reverseEntriesSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
     mockStore.data = {};
     mockStore.docCounter = 0;
     vi.clearAllMocks();
-    reverseEntrySpy = vi.spyOn(journalService, 'reverseEntry').mockResolvedValue({ id: 'REV-1' } as never);
+    reverseEntriesSpy = vi
+      .spyOn(journalService, 'reverseEntries')
+      .mockResolvedValue([{ id: 'REV-1' }] as never);
     service = PaymentService.getInstance();
   });
 
@@ -237,12 +244,10 @@ describe('PaymentService.reversePayment — status types + atomic reversal', () 
     expect(inv.status).toBe('posted');
 
     // Journal reversed exactly once, inside the payment's transaction (ctx passed).
-    expect(reverseEntrySpy).toHaveBeenCalledTimes(1);
-    expect(reverseEntrySpy).toHaveBeenCalledWith(
-      'JE-1',
-      reversalDate,
+    expect(reverseEntriesSpy).toHaveBeenCalledTimes(1);
+    expect(reverseEntriesSpy).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: 'JE-1', reversalDate, reason: 'Payment recalled' })],
       expect.objectContaining({ userId: 'user-1' }),
-      'Payment recalled',
     );
   });
 
@@ -263,7 +268,7 @@ describe('PaymentService.reversePayment — status types + atomic reversal', () 
     expect(inv.balance).toBe(50);
     expect(inv.status).toBe('partially_paid');
 
-    expect(reverseEntrySpy).toHaveBeenCalledTimes(1);
+    expect(reverseEntriesSpy).toHaveBeenCalledTimes(1);
   });
 
   it('recalculates a fully-paid receivable back to paid when a prior payment remains', async () => {
@@ -303,7 +308,7 @@ describe('PaymentService.reversePayment — status types + atomic reversal', () 
     ).rejects.toThrow('Only posted payments can be reversed');
 
     // The journal was reversed exactly once across both calls.
-    expect(reverseEntrySpy).toHaveBeenCalledTimes(1);
+    expect(reverseEntriesSpy).toHaveBeenCalledTimes(1);
   });
 
   it('rejects reversing a non-posted payment without touching anything', async () => {
@@ -314,7 +319,7 @@ describe('PaymentService.reversePayment — status types + atomic reversal', () 
       service.reversePayment('py-1', reversalDate, 'user-1', 'user@test.com'),
     ).rejects.toThrow('Only posted payments can be reversed');
 
-    expect(reverseEntrySpy).not.toHaveBeenCalled();
+    expect(reverseEntriesSpy).not.toHaveBeenCalled();
     expect(getPayment().status).toBe('draft');
   });
 
@@ -338,11 +343,9 @@ describe('PaymentService.reversePayment — status types + atomic reversal', () 
 
     await service.reversePayment('py-1', reversalDate, 'user-1', 'user@test.com');
 
-    expect(reverseEntrySpy).toHaveBeenCalledWith(
-      'JE-fresh',
-      reversalDate,
+    expect(reverseEntriesSpy).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: 'JE-fresh', reversalDate, reason: undefined })],
       expect.objectContaining({ userId: 'user-1' }),
-      undefined,
     );
     expect(getInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-supplier').paidAmount).toBe(30);
     expect(getInvoice(COLLECTIONS.CUSTOMER_INVOICES, 'cinv-1').paidAmount).toBe(0);
@@ -355,7 +358,7 @@ describe('PaymentService.reversePayment — status types + atomic reversal', () 
       service.reversePayment('py-1', reversalDate, 'user-1', 'user@test.com'),
     ).rejects.toThrow('Posted payment has no journal entry to reverse');
 
-    expect(reverseEntrySpy).not.toHaveBeenCalled();
+    expect(reverseEntriesSpy).not.toHaveBeenCalled();
     expect(getPayment().status).toBe('posted');
   });
 
@@ -368,7 +371,7 @@ describe('PaymentService.reversePayment — status types + atomic reversal', () 
       service.reversePayment('py-1', reversalDate, 'user-1', 'user@test.com'),
     ).rejects.toThrow('Invoice not found: missing-invoice');
 
-    expect(reverseEntrySpy).not.toHaveBeenCalled();
+    expect(reverseEntriesSpy).not.toHaveBeenCalled();
     expect(getPayment().status).toBe('posted');
   });
 
@@ -383,7 +386,7 @@ describe('PaymentService.reversePayment — status types + atomic reversal', () 
       service.reversePayment('py-1', reversalDate, 'user-1', 'user@test.com'),
     ).rejects.toThrow('Payment allocation exceeds invoice paid amount for inv-1');
 
-    expect(reverseEntrySpy).not.toHaveBeenCalled();
+    expect(reverseEntriesSpy).not.toHaveBeenCalled();
     expect(getInvoice(COLLECTIONS.SUPPLIER_INVOICES, 'inv-1').paidAmount).toBe(20);
     expect(getPayment().status).toBe('posted');
   });

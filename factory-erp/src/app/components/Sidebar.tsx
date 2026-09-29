@@ -201,7 +201,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   });
 
   return (
-    <aside aria-label="الشريط الجانبي" className="relative flex h-full w-64 flex-col border-l bg-sidebar sidebar-texture overflow-hidden">
+    <aside aria-label="الشريط الجانبي" className="sidebar-texture relative flex h-full w-64 flex-col overflow-hidden border-e bg-sidebar">
       <div className="relative z-10 flex h-16 items-center gap-2 border-b border-sidebar-accent/40 px-6">
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-linear-to-br from-primary to-accent text-sm font-bold text-white shadow-md shadow-primary/40">
           {t('appName').charAt(0)}

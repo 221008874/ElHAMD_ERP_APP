@@ -488,6 +488,192 @@ describe('AccountingReportService — comprehensive invariants', () => {
   });
 
   // ─────────────────────────────────────────────────────────
+  // 2b. Current-period earnings
+  // ─────────────────────────────────────────────────────────
+  // A balance sheet only balances if the profit that has not yet been
+  // transferred to retained earnings is shown somewhere. Revenue and expense
+  // accounts are not balance-sheet accounts, so their net up to the cutoff is
+  // presented as a single credit-normal equity line. The transfer into
+  // retained earnings happens ONLY when a fiscal period is closed.
+  describe('Balance Sheet — current period earnings', () => {
+    /** Assets 6000, liabilities 2000, capital 1000, revenue 5000, expenses 2000. */
+    function seedMixedLedger() {
+      seedEntry([
+        { accountId: 'a-cash', accountCode: 'CA-1', accountName: 'Cash', debit: 6000, credit: 0 },
+        { accountId: 'l-ap', accountCode: 'PAY', accountName: 'Payables', debit: 0, credit: 2000 },
+        { accountId: 'e-cap', accountCode: 'CAP1', accountName: 'Capital', debit: 0, credit: 1000 },
+        { accountId: 'r-sales', accountCode: 'REV1', accountName: 'Sales', debit: 0, credit: 5000 },
+        { accountId: 'x-cogs', accountCode: 'COGS', accountName: 'COGS', debit: 2000, credit: 0 },
+      ], { id: 'je-open', date: '2026-06-30' });
+    }
+
+    it('balances once current-period earnings are included', async () => {
+      seedMixedLedger();
+      const bs = await accountingReportService.getBalanceSheet(D('2026-12-31'));
+
+      // YTD net income: 5000 revenue - 2000 expenses.
+      expect(bs.currentPeriodEarnings).toBe(3000);
+
+      // Assets 6000; liabilities 2000 and equity 1000 are credit-normal (negative).
+      expect(bs.totalAssets).toBe(6000);
+      expect(bs.totalLiabilities).toBe(-2000);
+      expect(bs.totalEquity).toBe(-1000);
+
+      // The statement balances. Assets are debit-normal (positive); liabilities
+      // and equity are reported as debit-credit so a credit balance is negative;
+      // current-period earnings is credit-normal so a profit is positive:
+      //   assets = -(liabilities + equity) + currentPeriodEarnings
+      expect(bs.totalAssets).toBeCloseTo(-(bs.totalLiabilities + bs.totalEquity) + bs.currentPeriodEarnings, 6);
+      expect(bs.imbalance).toBe(0);
+    });
+
+    it('current-period earnings equals the income statement net income for the year', async () => {
+      seedMixedLedger();
+      const bs = await accountingReportService.getBalanceSheet(D('2026-12-31'));
+      const is = await accountingReportService.getIncomeStatement(D('2026-01-01'), D('2026-12-31'));
+      expect(bs.currentPeriodEarnings).toBeCloseTo(is.netIncome, 6);
+    });
+
+    it('is 0 when there is no revenue or expense activity', async () => {
+      seedEntry([
+        { accountId: 'a-cash', accountCode: 'CA-1', accountName: 'Cash', debit: 1000, credit: 0 },
+        { accountId: 'e-cap', accountCode: 'CAP1', accountName: 'Capital', debit: 0, credit: 1000 },
+      ]);
+      const bs = await accountingReportService.getBalanceSheet(D('2026-12-31'));
+      expect(bs.currentPeriodEarnings).toBe(0);
+      expect(bs.imbalance).toBe(0);
+    });
+
+    it('excludes periods after the report cutoff', async () => {
+      seedMixedLedger();
+      // A later entry that would change the P&L must not leak into an earlier
+      // as-of date.
+      seedEntry([
+        { accountId: 'a-cash', accountCode: 'CA-1', accountName: 'Cash', debit: 900, credit: 0 },
+        { accountId: 'r-sales', accountCode: 'REV1', accountName: 'Sales', debit: 0, credit: 900 },
+      ], { id: 'je-future', date: '2026-11-01' });
+
+      const atCutoff = await accountingReportService.getBalanceSheet(D('2026-06-30'));
+      expect(atCutoff.currentPeriodEarnings).toBe(3000); // the November entry is excluded
+
+      const afterCutoff = await accountingReportService.getBalanceSheet(D('2026-12-31'));
+      expect(afterCutoff.currentPeriodEarnings).toBe(3900); // 5000 + 900 - 2000
+    });
+
+    it('is a loss when expenses exceed revenue', async () => {
+      seedEntry([
+        { accountId: 'a-cash', accountCode: 'CA-1', accountName: 'Cash', debit: 100, credit: 0 },
+        { accountId: 'r-sales', accountCode: 'REV1', accountName: 'Sales', debit: 0, credit: 100 },
+        { accountId: 'x-cogs', accountCode: 'COGS', accountName: 'COGS', debit: 700, credit: 0 },
+        { accountId: 'l-ap', accountCode: 'PAY', accountName: 'Payables', debit: 0, credit: 700 },
+      ]);
+      const bs = await accountingReportService.getBalanceSheet(D('2026-12-31'));
+      expect(bs.currentPeriodEarnings).toBe(-600);
+      // Still balances with the loss included.
+      expect(bs.imbalance).toBe(0);
+      expect(bs.totalAssets).toBe(
+        -(bs.totalLiabilities + bs.totalEquity) + bs.currentPeriodEarnings,
+      );
+    });
+
+    it('reports the fiscal period containing the report date as the cutoff context', async () => {
+      seedMixedLedger();
+      const bs = await accountingReportService.getBalanceSheet(D('2026-12-31'));
+      // No fiscal period is configured in this harness, so the context is
+      // reported as unknown rather than invented.
+      expect(bs.currentPeriod.asOf).toEqual(D('2026-12-31'));
+      expect(bs.currentPeriod.periodId).toBeNull();
+      // With no `fiscalYearStartMonth` configured, the fiscal year starts in January.
+      expect(bs.currentPeriod.fiscalYearStart.getFullYear()).toBe(2026);
+      expect(bs.currentPeriod.fiscalYearStart.getMonth()).toBe(0);
+    });
+
+    it('excludes draft and reversed entries from current-period earnings', async () => {
+      // Only the first entry below is posted.
+      seedEntry([
+        { accountId: 'a-cash', accountCode: 'CA-1', accountName: 'Cash', debit: 1000, credit: 0 },
+        { accountId: 'r-sales', accountCode: 'REV1', accountName: 'Sales', debit: 0, credit: 1000 },
+      ], { id: 'je-posted', date: '2026-02-01' });
+      seedEntry([
+        { accountId: 'a-cash', accountCode: 'CA-1', accountName: 'Cash', debit: 400, credit: 0 },
+        { accountId: 'r-sales', accountCode: 'REV1', accountName: 'Sales', debit: 0, credit: 400 },
+      ], { id: 'je-draft', date: '2026-03-01', status: 'draft' });
+      seedEntry([
+        { accountId: 'a-cash', accountCode: 'CA-1', accountName: 'Cash', debit: 700, credit: 0 },
+        { accountId: 'r-sales', accountCode: 'REV1', accountName: 'Sales', debit: 0, credit: 700 },
+      ], { id: 'je-rev', date: '2026-04-01', status: 'reversed' });
+
+      const bs = await accountingReportService.getBalanceSheet(D('2026-12-31'));
+      expect(bs.currentPeriodEarnings).toBe(1000);
+      expect(bs.totalAssets).toBe(1000);
+      expect(bs.imbalance).toBe(0);
+    });
+
+    it('closing the period moves the earnings into retained earnings, not before', async () => {
+      // A retained-earnings account must exist for the transfer to land in.
+      seedAccount({ id: 'e-re', code: 'RE', name: 'Retained Earnings', accountType: 'equity', category: 'equity' });
+      seedMixedLedger();
+
+      // Before closing: the profit sits on its own line, and equity is capital only.
+      const before = await accountingReportService.getBalanceSheet(D('2026-12-31'));
+      expect(before.currentPeriodEarnings).toBe(3000);
+      expect(before.equity.map((l) => l.accountCode)).toEqual(['CAP1']);
+      expect(before.totalEquity).toBe(-1000);
+
+      // Now the `period_closing` entry, in exactly the shape
+      // FiscalPeriodService.buildClosingLines produces: Dr revenue, Cr expenses,
+      // Cr retained earnings for the net income.
+      seedEntry([
+        { accountId: 'r-sales', accountCode: 'REV1', accountName: 'Sales', debit: 5000, credit: 0 },
+        { accountId: 'x-cogs', accountCode: 'COGS', accountName: 'COGS', debit: 0, credit: 2000 },
+        { accountId: 'e-re', accountCode: 'RE', accountName: 'Retained Earnings', debit: 0, credit: 3000 },
+      ], { id: 'je-closing', date: '2026-12-31', balanced: true });
+
+      const after = await accountingReportService.getBalanceSheet(D('2026-12-31'));
+      // The earnings are now inside equity, and the separate line is empty --
+      // so nothing is counted twice.
+      expect(after.currentPeriodEarnings).toBe(0);
+      expect(after.equity.map((l) => l.accountCode).sort()).toEqual(['CAP1', 'RE']);
+      expect(after.totalEquity).toBe(-4000);
+      // Total assets are unchanged, and the statement still balances.
+      expect(after.totalAssets).toBe(6000);
+      expect(after.imbalance).toBe(0);
+      expect(after.totalAssets).toBeCloseTo(
+        -(after.totalLiabilities + after.totalEquity) + after.currentPeriodEarnings,
+        6,
+      );
+    });
+
+    it('a closed period contributes nothing, so only the open period is reported', async () => {
+      seedAccount({ id: 'e-re', code: 'RE', name: 'Retained Earnings', accountType: 'equity', category: 'equity' });
+      // January: revenue 1000, closed.
+      seedEntry([
+        { accountId: 'a-cash', accountCode: 'CA-1', accountName: 'Cash', debit: 1000, credit: 0 },
+        { accountId: 'r-sales', accountCode: 'REV1', accountName: 'Sales', debit: 0, credit: 1000 },
+      ], { id: 'je-jan', date: '2026-01-15' });
+      seedEntry([
+        { accountId: 'r-sales', accountCode: 'REV1', accountName: 'Sales', debit: 1000, credit: 0 },
+        { accountId: 'e-re', accountCode: 'RE', accountName: 'Retained Earnings', debit: 0, credit: 1000 },
+      ], { id: 'je-jan-close', date: '2026-01-31' });
+      // June: revenue 2000 less expenses 500, still open.
+      seedEntry([
+        { accountId: 'a-cash', accountCode: 'CA-1', accountName: 'Cash', debit: 1500, credit: 0 },
+        { accountId: 'r-sales', accountCode: 'REV1', accountName: 'Sales', debit: 0, credit: 2000 },
+        { accountId: 'x-opex', accountCode: 'OPX', accountName: 'Operating Expense', debit: 500, credit: 0 },
+      ], { id: 'je-jun', date: '2026-06-15' });
+
+      const bs = await accountingReportService.getBalanceSheet(D('2026-12-31'));
+      // Only the OPEN period's earnings are on the current-earnings line: the
+      // closed January profit is already in retained earnings and is not
+      // reported a second time.
+      expect(bs.currentPeriodEarnings).toBe(1500);
+      expect(bs.totalEquity).toBe(-1000);
+      expect(bs.totalAssets).toBe(2500);
+      expect(bs.imbalance).toBe(0);
+    });
+  });
+
+  // ─────────────────────────────────────────────────────────
   // 3. Income Statement
   // ─────────────────────────────────────────────────────────
   describe('Income Statement', () => {

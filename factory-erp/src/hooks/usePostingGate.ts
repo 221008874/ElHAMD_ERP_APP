@@ -34,7 +34,12 @@ export function usePostingGate(flow: PostingFlowKey, options: PostingGateOptions
   const { data: settings, isLoading: settingsLoading } = useAccountingSettings();
   const { data: chart, isLoading: chartLoading } = useChartOfAccounts();
   const dateKey = entryDate ? toDateKey(entryDate) : null;
-  const { data: openPeriod, isLoading: periodLoading } = useQuery({
+  const {
+    data: openPeriod,
+    isLoading: periodLoading,
+    isError: periodError,
+    refetch: refetchPeriod,
+  } = useQuery({
     queryKey: ['posting-gate', 'open-period', dateKey],
     queryFn: () => fiscalPeriodService.getOpenPeriodForDate(entryDate!),
     enabled: entryDate !== null,
@@ -52,14 +57,20 @@ export function usePostingGate(flow: PostingFlowKey, options: PostingGateOptions
       vatField: req.vatField,
       hasTax: options.hasTax,
       extraAccounts: options.extraAccounts,
+      // A failed query leaves `openPeriod` undefined, which is indistinguishable
+      // from "no open period covers this date" unless the error is carried
+      // through — and the second reading is a false business block.
+      periodCheckFailed: periodError,
       openPeriodFound: entryDate === null ? null : openPeriod ? true : false,
       entryDate,
     });
-  }, [settings, existingIds, flow, options.hasTax, options.extraAccounts, options.extraRequiredFields, openPeriod, entryDate, settingsLoading, chartLoading, periodLoading]);
+  }, [settings, existingIds, flow, options.hasTax, options.extraAccounts, options.extraRequiredFields, openPeriod, entryDate, settingsLoading, chartLoading, periodLoading, periodError]);
 
   return {
     issues,
     blocked: issues.length > 0,
     loading: settingsLoading || chartLoading || (entryDate !== null && periodLoading),
+    /** Re-read the open period, used by the retry affordance on the gate alert. */
+    retryPeriodCheck: refetchPeriod,
   };
 }

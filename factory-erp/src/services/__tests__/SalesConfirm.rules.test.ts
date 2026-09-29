@@ -50,6 +50,9 @@ import net from 'net';
 let testEnv: RulesTestEnvironment | undefined;
 
 const PROJECT_ID = 'demo-factory-erp';
+// Overridable so the suite can run while port 8081 is occupied by an unrelated
+// local service. Defaults to the project's documented emulator port.
+const EMULATOR_PORT = Number(process.env.FACTORY_ERP_EMULATOR_PORT ?? 8081);
 const OWNER = 'owner-user';
 const SO_ID = 'so-confirm-1';
 const SO_NUMBER = 'SO-000002';
@@ -72,7 +75,7 @@ function probeEmulator(timeoutMs = 1000): Promise<boolean> {
     socket.once('connect', () => finish(true));
     socket.once('timeout', () => finish(false));
     socket.once('error', () => finish(false));
-    socket.connect(8081, '127.0.0.1');
+    socket.connect(EMULATOR_PORT, '127.0.0.1');
   });
 }
 
@@ -133,7 +136,7 @@ maybeDescribe('sales order confirm write set', () => {
       projectId: PROJECT_ID,
       firestore: {
         host: '127.0.0.1',
-        port: 8081,
+        port: EMULATOR_PORT,
         rules: fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8'),
       },
     });

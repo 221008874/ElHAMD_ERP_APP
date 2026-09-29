@@ -15,6 +15,14 @@ export interface CreditNote extends Timestamps {
   invoiceId?: string;
   invoiceNumber?: string;
   currency: string;
+  /**
+   * Base-currency amount per one unit of `currency`, captured when the note was
+   * created. Required by the accounting handler when `currency` is not the base
+   * currency: a credit note that relieves a foreign invoice is converted to base
+   * at this rate before it is posted, exactly as the invoice itself was. The
+   * foreign amount stays on the note (`amount` / `total`).
+   */
+  exchangeRate?: number;
   /** Net amount before tax. */
   amount: number;
   taxAmount?: number;
@@ -33,6 +41,8 @@ export interface CreditNoteCreate {
   counterpartyId: string;
   invoiceId?: string;
   currency?: string;
+  /** Base-per-foreign rate at creation; see `CreditNote.exchangeRate`. */
+  exchangeRate?: number;
   amount: number;
   taxAmount?: number;
   reason: string;

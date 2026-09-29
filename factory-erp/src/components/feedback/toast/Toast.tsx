@@ -54,7 +54,12 @@ function ToastItem({ toast: t, onDismiss }: { toast: Toast; onDismiss: (id: stri
     <div
       role="status"
       aria-live="polite"
-      className={`pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-lg border p-4 shadow-lg transition-all duration-300 ${removing ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'} ${bgMap[t.type]}`}
+      // `rtl:translate-x-[-1rem]` on exit: the toast container is anchored to
+      // `end-4`, which is the LEFT in this RTL app, so sliding toward the
+      // positive X moved the toast AWAY from its anchor and across the screen
+      // instead of dismissing it off the near edge. AppLayout's sidebar handles
+      // the same class correctly with an explicit `rtl:` variant.
+      className={`pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-lg border p-4 shadow-lg transition-all duration-300 ${removing ? 'translate-x-4 opacity-0 rtl:-translate-x-4' : 'translate-x-0 opacity-100'} ${bgMap[t.type]}`}
     >
       <div className="shrink-0 pt-0.5">{iconMap[t.type]}</div>
       <div className="flex-1 space-y-1">
@@ -104,8 +109,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={{ toast: addToast, dismiss, dismissAll }}>
       {children}
       {/* No aria-live here: each ToastItem already announces itself via role="status".
-          A live region on the container would double-announce every toast. */}
-      <div className="fixed bottom-4 end-4 z-[100] flex flex-col gap-2">
+          A live region on the container would double-announce every toast.
+
+          z-[200] deliberately, not z-[100]: DocPrintDialog's screen overlay is
+          also z-[100] and is createPortal'd to document.body, i.e. appended
+          AFTER this container, so at equal z-index the overlay painted over the
+          toast. That made DocPrintDialog's own surfaceError() at line 145
+          ("تعذّر توثيق الطباعة — تمت الطباعة بدون رمز تحقق") invisible: the user
+          printed a document with no verification code and was never told.
+          A transient notification must outrank a modal it was raised from. */}
+      <div className="fixed bottom-4 end-4 z-[200] flex flex-col gap-2">
         {toasts.map((t) => (
           <ToastItem key={t.id} toast={t} onDismiss={dismiss} />
         ))}

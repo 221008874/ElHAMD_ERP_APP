@@ -52,9 +52,21 @@ export interface InventorySummary {
   totalProducts: number;
   totalItems: number;
   lowStockCount: number;
-  negativeStockCount: number;
+  /**
+   * `null` means the count query FAILED (permission denied, offline, missing
+   * index), which is not the same as zero. `0` is a real, healthy reading.
+   *
+   * The distinction matters because a negative stock level is a serious data
+   * fault: it is what a stock balance is supposed to make impossible, and it
+   * blocks posting. Silently coercing a failed read to 0 turned "I could not
+   * check" into "there are none", which is the worst possible answer to give an
+   * inventory manager.
+   */
+  negativeStockCount: number | null;
   cycleDueCount: number;
   cycleOverdueCount: number;
+  /** True when the ABC-class fetch failed, so the cycle counts are unknown. */
+  cycleCountsAvailable: boolean;
 }
 
 export interface MovementFilters {
@@ -198,7 +210,11 @@ export class InventoryService {
     // is a single bounded product fetch instead of one getById per product.
     const [levels, negativeStockCount, settings] = await Promise.all([
       this.stockLevels.getAll(),
-      this.stockLevels.count([where('quantity', '<', 0)]).catch(() => 0),
+      // A failure here is recorded as `null` (unknown), NOT coerced to 0. A 0
+      // here would be read as "no stock level has a negative quantity", i.e. a
+      // clean bill of health on the single most important data-integrity check
+      // in the inventory module.
+      this.stockLevels.count([where('quantity', '<', 0)]).catch(() => null),
       settingsService.getGeneralSettings().catch(() => null),
     ]);
 
@@ -211,16 +227,20 @@ export class InventoryService {
       if (level.quantity <= level.minimumStockLevel) lowStockCount += 1;
     }
 
+    // Distinguishes "the cycle counts are genuinely zero" from "the ABC-class
+    // fetch failed", so the dashboard can show an em dash instead of a
+    // reassuring 0 it cannot stand behind.
     const dueCounts = await InventoryService.loadAbcClassByProduct([...uniqueProducts])
-      .then((classByProduct) => this.computeDueCycleCounts(levels, settings, new Date(), classByProduct))
-      .catch(() => [] as CycleCountDue[]);
+      .then((classByProduct) => ({ rows: this.computeDueCycleCounts(levels, settings, new Date(), classByProduct), available: true }))
+      .catch(() => ({ rows: [] as CycleCountDue[], available: false }));
     return {
       totalProducts: uniqueProducts.size,
       totalItems,
       lowStockCount,
       negativeStockCount,
-      cycleDueCount: dueCounts.length,
-      cycleOverdueCount: dueCounts.filter((d) => d.overdue).length,
+      cycleDueCount: dueCounts.rows.length,
+      cycleOverdueCount: dueCounts.rows.filter((d) => d.overdue).length,
+      cycleCountsAvailable: dueCounts.available,
     };
   }
 
@@ -1674,9 +1694,20 @@ export class InventoryService {
           const lotData = snap.data();
           if (!lotData) throw new Error('Lot not found');
           lotNumber = lotData.lotNumber as string;
+          // Recompute from the lot's own components rather than adding the
+          // delta to its stored availability. `availableQuantity + delta` is
+          // wrong twice over: it ignores reserved and quarantined quantities
+          // (so a held lot inflates its availability on every receipt, and
+          // the value stops satisfying the lot availability invariant
+          // quantity - reserved - quarantined that firestore.rules enforces),
+          // and `lotData.availableQuantity` is undefined on any lot written
+          // before the field existed, which produced NaN and a denied write.
+          const nextLotQuantity = InventoryTransactionService.num(lotData.quantity) + data.quantity;
           ctx.update(ref, {
-            quantity: (lotData.quantity as number) + data.quantity,
-            availableQuantity: (lotData.availableQuantity as number) + data.quantity,
+            quantity: nextLotQuantity,
+            availableQuantity: nextLotQuantity
+              - InventoryTransactionService.num(lotData.reservedQuantity)
+              - InventoryTransactionService.num(lotData.quarantinedQuantity),
           });
         } else {
           lotId = doc(ctx.collectionRef(COLLECTIONS.STOCK_LOTS)).id;
@@ -2078,7 +2109,14 @@ export class InventoryService {
               destinationLotNext.set(allocation.destinationLotId, {
                 lot: destinationLotSnap,
                 quantity: destinationQuantity,
-                availableQuantity: destinationQuantity - destinationLotSnap.reservedQuantity,
+                // Same invariant as the source lot next to it (and as
+                // nextLotState): availability excludes the lot's reserved and
+                // quarantined quantities, which the stock_levels branch below
+                // already honours via `destinationHeld`.
+                availableQuantity:
+                  destinationQuantity
+                  - InventoryTransactionService.num(destinationLotSnap.reservedQuantity)
+                  - InventoryTransactionService.num(destinationLotSnap.quarantinedQuantity),
               });
             } else {
               destinationLotNext.set(allocation.destinationLotId, {

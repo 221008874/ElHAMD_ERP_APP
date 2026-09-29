@@ -1,6 +1,7 @@
-import { useState, useMemo, Fragment } from 'react';
+import { useState, useMemo, useCallback, Fragment } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { useDialogDismiss } from '../../../lib/useDialogDismiss';
 import { exportReportToCsv as exportToCsv } from '../services/reportExport';
 import { resolveSourceDocument, sourceModuleLabel, sourceDocumentTypeLabel } from '../../../lib/sourceDocumentResolver';
 import { LoadingState } from '../../../components/feedback/LoadingState';
@@ -377,7 +378,18 @@ export function BalanceSheetTab({ canExport }: { canExport: boolean }) {
 
   if (isLoading) return <LoadingState />;
 
+  // AccountingReportService.getBalanceSheet reports EVERY account as
+  // `debit - credit`, so assets arrive with their natural (positive) debit
+  // balance and liabilities/equity arrive negative. The assets side must keep
+  // that sign -- accumulated depreciation is a contra-asset and is ADDED to
+  // total non-current assets precisely because it is negative -- but a
+  // credit-normal balance shown as a negative "total liabilities" is simply
+  // wrong, and it was being rendered (and exported) that way: a balance sheet
+  // that reads
+  //   total assets 100,000 | total liabilities -40,000 | equity -60,000
+  // is unreadable to an accountant and wrong in the CSV an auditor gets.
   const fmt = (v: number) => v.toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmtCredit = (v: number) => Math.abs(v).toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   return (
     <div className="space-y-4">
@@ -389,9 +401,10 @@ export function BalanceSheetTab({ canExport }: { canExport: boolean }) {
             [
               ...data.currentAssets.map((l) => ({ section: 'الأصول المتداولة', accountCode: l.accountCode, accountName: l.accountName, amount: l.amount })),
               ...data.nonCurrentAssets.map((l) => ({ section: 'الأصول غير المتداولة', accountCode: l.accountCode, accountName: l.accountName, amount: l.amount })),
-              ...data.currentLiabilities.map((l) => ({ section: 'الخصوم المتداولة', accountCode: l.accountCode, accountName: l.accountName, amount: l.amount })),
-              ...data.nonCurrentLiabilities.map((l) => ({ section: 'الخصوم غير المتداولة', accountCode: l.accountCode, accountName: l.accountName, amount: l.amount })),
-              ...data.equity.map((l) => ({ section: 'حقوق الملكية', accountCode: l.accountCode, accountName: l.accountName, amount: l.amount })),
+              ...data.currentLiabilities.map((l) => ({ section: 'الخصوم المتداولة', accountCode: l.accountCode, accountName: l.accountName, amount: Math.abs(l.amount) })),
+              ...data.nonCurrentLiabilities.map((l) => ({ section: 'الخصوم غير المتداولة', accountCode: l.accountCode, accountName: l.accountName, amount: Math.abs(l.amount) })),
+              ...data.equity.map((l) => ({ section: 'حقوق الملكية', accountCode: l.accountCode, accountName: l.accountName, amount: Math.abs(l.amount) })),
+              { section: 'حقوق الملكية', accountCode: '', accountName: 'أرباح الفترة الحالية', amount: Math.abs(data.currentPeriodEarnings) },
             ],
             [{ key: 'section', label: 'القسم' }, { key: 'accountCode', label: 'رقم الحساب' }, { key: 'accountName', label: 'الحساب' }, { key: 'amount', label: 'المبلغ' }],
             'balance-sheet',
@@ -413,15 +426,36 @@ export function BalanceSheetTab({ canExport }: { canExport: boolean }) {
         <div className="space-y-4">
           <div className="rounded-lg border bg-card p-4">
             <h3 className="mb-3 font-semibold">الخصوم</h3>
-            <ReportSection title="الخصوم المتداولة" lines={data?.currentLiabilities ?? []} total={data?.totalCurrentLiabilities} totalLabel="إجمالي المتداولة" fmt={fmt} />
-            <ReportSection title="الخصوم غير المتداولة" lines={data?.nonCurrentLiabilities ?? []} total={data?.totalNonCurrentLiabilities} totalLabel="إجمالي غير المتداولة" fmt={fmt} />
+            <ReportSection title="الخصوم المتداولة" lines={data?.currentLiabilities ?? []} total={data?.totalCurrentLiabilities} totalLabel="إجمالي المتداولة" fmt={fmtCredit} />
+            <ReportSection title="الخصوم غير المتداولة" lines={data?.nonCurrentLiabilities ?? []} total={data?.totalNonCurrentLiabilities} totalLabel="إجمالي غير المتداولة" fmt={fmtCredit} />
             <div className="mt-3 flex items-center justify-between border-t-2 pt-2 text-sm font-bold">
               <span>إجمالي الخصوم</span>
-              <span className="font-mono">{fmt(data?.totalLiabilities ?? 0)}</span>
+              <span className="font-mono">{fmtCredit(data?.totalLiabilities ?? 0)}</span>
             </div>
           </div>
           <div className="rounded-lg border bg-card p-4">
-            <ReportSection title="حقوق الملكية" lines={data?.equity ?? []} total={data?.totalEquity} totalLabel="إجمالي حقوق الملكية" fmt={fmt} />
+            <ReportSection title="حقوق الملكية" lines={data?.equity ?? []} total={data?.totalEquity} totalLabel="إجمالي حقوق الملكية" fmt={fmtCredit} />
+            {/* Current-period earnings: profit that has NOT yet been transferred
+                to retained earnings. FiscalPeriodService.closePeriod posts the
+                `period_closing` entry that does that transfer, so until a period
+                is closed this amount lives here and nowhere else -- which is
+                what makes the statement balance. Presented credit-normal, like
+                the rest of the equity side. */}
+            <div className="mt-3 flex items-center justify-between border-t pt-2 text-sm">
+              <span>أرباح الفترة الحالية (أرباح محققة لم تُرحّل)</span>
+              <span className="font-mono">{fmtCredit(data?.currentPeriodEarnings ?? 0)}</span>
+            </div>
+            <div className="mt-1 flex items-center justify-between text-sm font-bold">
+              <span>إجمالي الخصوم وحقوق الملكية</span>
+              <span className="font-mono">
+                {fmtCredit((data?.totalLiabilities ?? 0) + (data?.totalEquity ?? 0) + (data?.currentPeriodEarnings ?? 0))}
+              </span>
+            </div>
+            {Math.abs(data?.imbalance ?? 0) > 0.005 && (
+              <p className="mt-2 text-xs text-destructive">
+                فرق غير مفسّر: {fmtCredit(data?.imbalance ?? 0)} — راجع قيودًا تشير إلى حسابات خارج شجرة الحسابات.
+              </p>
+            )}
           </div>
         </div>
       </div>
@@ -840,6 +874,11 @@ export function DunningTab({ canExport }: { canExport: boolean }) {
   const [channel, setChannel] = useState<DunningChannel>('email');
   const [noticeNotes, setNoticeNotes] = useState('');
   const [noticeError, setNoticeError] = useState('');
+  // Escape-to-dismiss for the hand-rolled "تسجيل إشعار تحصيل" overlay, which
+  // had no Escape, no backdrop click and no close button. Declared before the
+  // `isLoading` early return to satisfy the rules of hooks.
+  const closeNotice = useCallback(() => setNoticeTarget(null), []);
+  useDialogDismiss(!!noticeTarget, closeNotice);
 
   if (isLoading) return <LoadingState />;
 
@@ -916,8 +955,11 @@ export function DunningTab({ canExport }: { canExport: boolean }) {
         </div>
       )}
       {noticeTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-lg bg-background p-6">
+        // Backdrop split out so it can be a click-to-dismiss sibling; this
+        // overlay previously had no Escape, no backdrop click and no X.
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-black/50" aria-hidden="true" onClick={() => setNoticeTarget(null)} />
+          <div role="dialog" aria-modal="true" className="relative z-50 w-full max-w-md rounded-lg bg-background p-6">
             <h3 className="mb-1 text-lg font-semibold">تسجيل إشعار تحصيل</h3>
             {noticeRow && (
               <p className="mb-2 rounded-md border bg-muted/50 px-3 py-2 text-sm">
@@ -961,6 +1003,10 @@ export function FxExposureTab({ canExport }: { canExport: boolean }) {
   const [confirming, setConfirming] = useState(false);
   const [revalueError, setRevalueError] = useState('');
   const [revalueDone, setRevalueDone] = useState('');
+  // Escape-to-dismiss for the hand-rolled "ترحيل إعادة التقييم" confirmation,
+  // which had no Escape, no backdrop click and no close button.
+  const closeConfirming = useCallback(() => setConfirming(false), []);
+  useDialogDismiss(confirming, closeConfirming);
 
   if (isLoading) return <LoadingState />;
 
@@ -1045,8 +1091,9 @@ export function FxExposureTab({ canExport }: { canExport: boolean }) {
       )}
       {revalueDone && <p className="text-sm text-emerald-700">{revalueDone}</p>}
       {confirming && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-lg bg-background p-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-black/50" aria-hidden="true" onClick={() => setConfirming(false)} />
+          <div role="dialog" aria-modal="true" className="relative z-50 w-full max-w-md rounded-lg bg-background p-6">
             <h3 className="mb-1 text-lg font-semibold">ترحيل إعادة التقييم</h3>
             <p className="mb-2 text-sm text-muted-foreground">سيتم إنشاء قيد إجمالي واحد بالأرباح/الخسائر غير المحققة بتاريخ التقرير. الفواتير نفسها لا تتغير (غير محقق).</p>
             <div className="mb-4 rounded-md border bg-muted/50 px-3 py-2 text-sm">

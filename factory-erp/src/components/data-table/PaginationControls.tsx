@@ -31,7 +31,12 @@ export function PaginationControls({
   const to = totalItems === 0 ? 0 : hasTotal ? Math.min((pageIndex + 1) * pageSize, totalItems) : (pageIndex + 1) * pageSize;
 
   return (
-    <nav aria-label={label} className="flex flex-col sm:flex-row items-center justify-between gap-4 px-2 py-4">
+    // `pt-4` only, and no `px-2`. The `px-2` made the pagination row the only
+    // table-adjacent block that was inset, so it sat 8px inside an otherwise
+    // flush toolbar/table stack; removing it aligns the page-size control and
+    // the row range with the table's own edges. `pt-4` matches the 16px that
+    // TableToolbar now leaves below itself, so the three blocks share one rhythm.
+    <nav aria-label={label} className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4">
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         <span id={pageSizeLabelId}>صفوف لكل صفحة</span>
         <select

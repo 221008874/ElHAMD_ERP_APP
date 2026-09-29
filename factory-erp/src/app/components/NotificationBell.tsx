@@ -5,44 +5,65 @@ import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../stores/authStore';
 import { notificationService, NOTIFICATION_BELL_LIMIT } from '../../services/NotificationService';
 import { useTranslation } from '../../i18n';
+import { useToast } from '../../components/feedback/toast/Toast';
 import type { Notification } from '../../types/firebase/notifications';
 
 export function NotificationBell() {
   const { user, firebaseUser } = useAuthStore();
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const { toast } = useToast();
   const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
   const uid = user?.firebaseUid ?? firebaseUser?.uid ?? null;
+
+  // These were four `catch { // silent }` blocks, which produced two real
+  // dead-ends rather than being merely quiet:
+  //   - a failed read left the badge at 0, which is indistinguishable from
+  //     "you have no notifications";
+  //   - `handleMarkAsRead` applied its state updates AFTER the await inside the
+  //     try, so a failure left the row still unread with zero feedback — the
+  //     user clicked, nothing happened, nothing was said.
+  const reportLoadFailure = useCallback(() => {
+    setLoadFailed(true);
+    toast({
+      type: 'error',
+      title: 'تعذّر تحميل الإشعارات',
+      description: 'تحقق من الاتصال ثم أعد المحاولة.',
+    });
+  }, [toast]);
 
   const fetchUnread = useCallback(async () => {
     if (!uid) return;
     try {
       setUnreadCount(await notificationService.getUnreadCount(uid));
+      setLoadFailed(false);
     } catch {
-      // silent
+      reportLoadFailure();
     }
-  }, [uid]);
+  }, [uid, reportLoadFailure]);
 
   const fetchRecent = useCallback(async () => {
     if (!uid) return;
     try {
       setNotifications(await notificationService.getByUser(uid, NOTIFICATION_BELL_LIMIT));
+      setLoadFailed(false);
     } catch {
-      // silent
+      reportLoadFailure();
     }
-  }, [uid]);
+  }, [uid, reportLoadFailure]);
 
   useEffect(() => {
     const load = async () => {
       await fetchUnread();
       await fetchRecent();
     };
-    load();
+    void load();
     const interval = setInterval(() => {
-      fetchUnread();
-      fetchRecent();
+      void fetchUnread();
+      void fetchRecent();
     }, 30000);
     return () => clearInterval(interval);
   }, [fetchUnread, fetchRecent]);
@@ -53,7 +74,13 @@ export function NotificationBell() {
       setUnreadCount((prev) => Math.max(0, prev - 1));
       setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
     } catch {
-      // silent
+      // The local state is deliberately NOT mutated on failure, so the row
+      // stays unread and can be retried. The user is told why nothing happened.
+      toast({
+        type: 'error',
+        title: 'تعذّر تعليم الإشعار كمقروء',
+        description: 'لم يتم حفظ التغيير. حاول مرة أخرى.',
+      });
     }
   };
 
@@ -64,7 +91,11 @@ export function NotificationBell() {
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
       await fetchUnread();
     } catch {
-      // silent
+      toast({
+        type: 'error',
+        title: 'تعذّر تعليم كل الإشعارات كمقروءة',
+        description: 'لم يتم حفظ التغيير. حاول مرة أخرى.',
+      });
     }
   };
 
@@ -107,7 +138,23 @@ export function NotificationBell() {
             </div>
             <div className="max-h-80 overflow-y-auto">
               {notifications.length === 0 ? (
-                <div className="p-4 text-center text-sm text-muted-foreground">{t('settings.notifications.noNotifications')}</div>
+                // A failed load must not read as "you have no notifications".
+                // This is the same false-negative class as the audit-log page
+                // rendering "there are no logs" when the read was denied.
+                loadFailed ? (
+                  <div className="p-4 text-center">
+                    <p className="text-sm font-medium text-destructive">تعذّر تحميل الإشعارات</p>
+                    <button
+                      type="button"
+                      onClick={() => { void fetchUnread(); void fetchRecent(); }}
+                      className="mt-2 text-xs font-medium text-primary hover:underline"
+                    >
+                      إعادة المحاولة
+                    </button>
+                  </div>
+                ) : (
+                  <div className="p-4 text-center text-sm text-muted-foreground">{t('settings.notifications.noNotifications')}</div>
+                )
               ) : (
                 notifications.map((n) => (
                   <button

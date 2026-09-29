@@ -3,6 +3,7 @@ import { accountingService, accountingSettingsService } from './AccountingServic
 import { invoiceService } from './InvoiceService';
 import { customerInvoiceService } from './CustomerInvoiceService';
 import { fxRateService } from './FxRateService';
+import { fiscalPeriodService } from './FiscalPeriodService';
 import { where, Timestamp } from 'firebase/firestore';
 import type { Account, AccountCategory } from '../types/firebase/accounts';
 import type { JournalEntry } from '../types/firebase/journal_entries';
@@ -274,6 +275,56 @@ class AccountingReportService {
     const equity = getNet(equityAccounts);
     const totalEquity = Math.round(equity.reduce((s, l) => s + l.amount, 0) * 100) / 100;
 
+    // ── Current-period earnings ────────────────────────────────────────────
+    // A balance sheet has to balance, and the only balance-sheet account that
+    // can carry un-transferred profit is equity. Revenue and expense accounts
+    // are deliberately not shown here, so the net of every P&L account up to the
+    // cutoff is added as a single credit-normal equity line.
+    //
+    // This does NOT double-count closed periods, and does not need to: closing a
+    // period posts a `period_closing` entry that zeroes its P&L accounts and
+    // credits retained earnings, so a closed period contributes 0 here and its
+    // earnings are already inside `totalEquity`. That is exactly the required
+    // behaviour — current earnings move into retained earnings ONLY at closing,
+    // and before that they sit on their own line.
+    //
+    // Bounds respected: `entries` is already limited to `entryDate <= asOfDate`,
+    // so no future period can contribute, and the figures are the cumulative
+    // posted balance of each P&L account rather than a re-scan.
+    const pnlAccounts = accounts.filter(
+      (a) => (a.accountType === 'revenue' || a.accountType === 'expense') && a.allowPosting && !a.isGroup,
+    );
+    const revenueTotal = pnlAccounts
+      .filter((a) => a.accountType === 'revenue')
+      .reduce((s, a) => s + (creditMap.get(a.id) ?? 0) - (debitMap.get(a.id) ?? 0), 0);
+    const expenseTotal = pnlAccounts
+      .filter((a) => a.accountType === 'expense')
+      .reduce((s, a) => s + (debitMap.get(a.id) ?? 0) - (creditMap.get(a.id) ?? 0), 0);
+    const currentPeriodEarnings = Math.round((revenueTotal - expenseTotal) * 100) / 100;
+
+    // Cutoff context: the fiscal period containing the report date, and the
+    // start of the fiscal year it belongs to (from `fiscalYearStartMonth`).
+    const periodId = await this.findPeriodIdForDate(asOfDate);
+    const settings = await accountingSettingsService.getSettings();
+    const startMonth = (settings?.fiscalYearStartMonth ?? 1) - 1;
+    let fiscalYearStart = new Date(asOfDate.getFullYear(), startMonth, 1);
+    if (asOfDate < fiscalYearStart) {
+      fiscalYearStart = new Date(asOfDate.getFullYear() - 1, startMonth, 1);
+    }
+
+    // Sign conventions, stated explicitly because they differ by design:
+    //   assets               debit-normal  -> a debit balance is POSITIVE
+    //   liabilities, equity  the service reports `debit - credit`, so a
+    //                         credit balance is NEGATIVE
+    //   currentPeriodEarnings credit-normal  -> a profit is POSITIVE
+    // Therefore the balancing identity is
+    //     assets = -(liabilities + equity) + currentPeriodEarnings
+    // and `imbalance` is the residual of exactly that, with no sign flipping and
+    // no absolute value used to force it to zero.
+    const imbalance = Math.round(
+      (totalAssets + totalLiabilities + totalEquity - currentPeriodEarnings) * 100,
+    ) / 100;
+
     return {
       asOfDate,
       currentAssets,
@@ -288,7 +339,29 @@ class AccountingReportService {
       totalLiabilities,
       equity,
       totalEquity,
+      currentPeriodEarnings,
+      currentPeriod: { fiscalYearStart, asOf: asOfDate, periodId },
+      imbalance,
     };
+  }
+
+  /**
+   * The fiscal period whose window contains `date`, or null when none is
+   * configured. Read non-transactionally: a missing period only costs the
+   * balance sheet its cutoff *label*, never a figure.
+   */
+  private async findPeriodIdForDate(date: Date): Promise<string | null> {
+    try {
+      const periods = await fiscalPeriodService.getAllActive();
+      for (const p of periods) {
+        const start = (p.startDate as Timestamp).toDate();
+        const end = (p.endDate as Timestamp).toDate();
+        if (date >= start && date <= end) return p.id;
+      }
+    } catch {
+      return null;
+    }
+    return null;
   }
 
   // ────────── Cash Flow ──────────
@@ -487,6 +560,7 @@ class AccountingReportService {
       inv: {
         id: string; invoiceNumber: string; currency: string;
         balance: number; status: string; exchangeRate?: number;
+        revaluedBaseAmount?: number;
         customerId?: string; customerName?: string; supplierId?: string; supplierName?: string;
       },
     ) => {
@@ -496,6 +570,13 @@ class AccountingReportService {
       const bookedRate = inv.exchangeRate ?? 1;
       const currentRate = await currentBasePerForeign(inv.currency);
       const bookedBase = Math.round(inv.balance * bookedRate * 100) / 100;
+      // The ledger carries the transaction's base amount PLUS whatever prior
+      // revaluation runs have already recognised. Measuring the movement
+      // against the CARRYING value rather than the booked one is what keeps a
+      // revaluation incremental: the original transaction is translated once, at
+      // posting, and each run only books the difference since the last run.
+      const revaluedBase = Math.round((inv.revaluedBaseAmount ?? 0) * 100) / 100;
+      const carryingBase = Math.round((bookedBase + revaluedBase) * 100) / 100;
       const currentBase = currentRate == null ? null : Math.round(inv.balance * currentRate * 100) / 100;
       rows.push({
         kind,
@@ -509,7 +590,9 @@ class AccountingReportService {
         currentRate,
         bookedBase,
         currentBase,
-        unrealized: currentBase == null ? null : Math.round((currentBase - bookedBase) * 100) / 100,
+        revaluedBase,
+        carryingBase,
+        unrealized: currentBase == null ? null : Math.round((currentBase - carryingBase) * 100) / 100,
       });
     };
     for (const inv of customerInvoices) await collect('AR', inv);

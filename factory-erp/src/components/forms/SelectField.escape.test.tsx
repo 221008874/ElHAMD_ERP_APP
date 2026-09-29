@@ -100,7 +100,15 @@ describe('SelectField escape handling', () => {
       <SelectField label="الوحدة" options={OPTIONS} placeholder="اختر" onChange={onChange} />,
     );
     fireEvent.click(container.querySelector('button[aria-haspopup="listbox"]') as HTMLButtonElement);
-    fireEvent.click(within(container).getByRole('option', { name: /كجم/ }));
+    // `screen`, not `within(container)`: the open listbox is portalled out of the
+    // component so it is not clipped by a scrolling ancestor (FormDialog's body is
+    // `overflow-y-auto`, which sliced the option list in half). Outside a dialog
+    // the portal target is `document.body`, so the options are no longer inside
+    // the render container. The tests above still scope to the dialog element,
+    // because inside a dialog the panel is portalled to the DIALOG rather than
+    // to body — which is deliberate, since `aria-modal` makes anything outside
+    // the dialog inert to assistive technology.
+    fireEvent.click(screen.getByRole('option', { name: /كجم/ }));
 
     expect(onChange).toHaveBeenCalledTimes(1);
     expect((onChange.mock.calls[0]?.[0] as { target: { value: string } }).target.value).toBe('kg');
@@ -117,7 +125,7 @@ describe('SelectField escape handling', () => {
 
     expect(trigger()).toHaveAttribute('aria-label', 'المنتج');
     fireEvent.click(trigger());
-    fireEvent.click(within(container).getByRole('option', { name: /كجم/ }));
+    fireEvent.click(screen.getByRole('option', { name: /كجم/ }));
 
     rerender(<SelectField label="" ariaLabel="المنتج" options={OPTIONS} placeholder="اختر المنتج" value="kg" />);
     expect(trigger()).toHaveAccessibleName('المنتج');
