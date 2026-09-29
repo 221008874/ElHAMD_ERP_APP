@@ -27,6 +27,7 @@ const GUARDS = [
   { name: 'indexes-guard', argv: ['scripts/check-indexes.mjs'], what: 'every enumerated query shape has a deployed index' },
   { name: 'read-budget-guard', argv: ['scripts/check-read-budget.mjs'], what: 'HIGH-tranche paths stay bounded; pickers stay on a deployed shape' },
   { name: 'text-encoding-guard', argv: ['audit/static/text-encoding-guard.mjs'], what: 'no U+FFFD or stray CJK in user-facing source text' },
+  { name: 'font-hosting-guard', argv: ['audit/static/font-hosting-guard.mjs'], what: 'the Arabic typeface is self-hosted, not fetched from Google' },
 ];
 
 let failed = 0;

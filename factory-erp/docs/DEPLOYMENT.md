@@ -28,9 +28,21 @@ four more. `api/_lib/` is underscore-prefixed and therefore not routed.
 The Content-Security-Policy is deployed in **report-only** mode. It is inert: the
 browser evaluates it, logs violations to the console, and blocks nothing.
 
+`report-uri /api/security/csp-report` points the browser at a collector, so
+violations are also logged server-side. Without it Chrome prints
+*"a Report-Only policy without a report-uri directive nor a report-to directive …
+cannot report violations"* — the reports exist only in the console of whoever
+has devtools open. That is not a hypothetical gap: the missing font origins were
+found exactly that way, by a human reading the console.
+
+The collector is deliberately unauthenticated (a browser posts these without
+credentials, so an authenticated collector would never receive anything),
+rate-limited per IP, body-capped, and **write-only** — reports are logged, never
+persisted to Firestore, so it cannot be used to inject documents.
+
 To finish the rollout:
 
-1. Deploy as-is and exercise the app with the console open. Watch for
+1. Deploy as report-only and exercise the app with the console open. Watch for
    violations. The current policy is deliberately permissive on `script-src`
    (`'unsafe-inline' 'unsafe-eval'`) because the Firebase SDK and the Vite build
    both need them.
@@ -43,11 +55,33 @@ To finish the rollout:
 `worker-src` white-screens a Firebase app, because Firestore streams over
 WebChannel and authenticates through `*.googleapis.com`.
 
-The current policy is a backstop, not a hard boundary. The Markdown surface in
-`src/modules/help/pages/UserManualPage.tsx` renders through `react-markdown`
-**without** `rehype-raw`, so raw HTML is escaped by default, and its single
-`dangerouslySetInnerHTML` is a static CSS literal with no interpolation. Both are
-safe today; the policy is what keeps them safe if that ever changes.
+The Markdown surface in `src/modules/help/pages/UserManualPage.tsx` renders
+through `react-markdown` **without** `rehype-raw`, so raw HTML is escaped by
+default, and its single `dangerouslySetInnerHTML` is a static CSS literal with no
+interpolation. Both are safe today; the policy is what keeps them safe if that
+ever changes.
+
+### Fonts are self-hosted
+
+The Arabic typeface (IBM Plex Sans Arabic) is served from `/public/fonts`, not
+from `fonts.googleapis.com`. `public/fonts/index.css` declares ten `@font-face`
+blocks — the `arabic` and `latin` subsets at weights 300–700, both required
+because the app is `dir="rtl"` but also renders account codes and Latin
+identifiers.
+
+This was originally three `<link>` tags to Google. Nothing in the build, `tsc`, or
+the test suite noticed; the first report of it was the CSP violations in the
+console. Beyond the policy, it meant the app could not render its own font at all
+if Google was unreachable — a real failure mode on a factory floor.
+
+`/fonts/*` is served `immutable` for a year; the file names are content-stable,
+so a rename is required to bust a cache.
+
+Regenerate with `node audit/vendor-font.mjs` (requires network). The
+`font-hosting-guard` offline audit guard fails the build if an external font host
+reappears in `index.html`, a referenced file goes missing, the `latin` subset is
+dropped, or a `.woff2` is not actually a woff2 payload.
+
 
 ### Deploys and open tabs
 
