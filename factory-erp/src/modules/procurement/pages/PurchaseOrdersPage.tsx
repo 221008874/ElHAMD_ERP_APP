@@ -20,6 +20,7 @@ import { getPurchaseOrderWarehouseNames } from '../../../types/firebase/purchase
 import type { GoodsReceipt } from '../../../types/firebase/goods_receipts';
 import type { PurchaseOrderFormData } from '../../../schemas/purchaseOrderSchema';
 import { supplierOption, productOption, warehouseOption } from '../../../lib/selectLabels';
+import { arDate } from '../../../lib/arLocale';
 
 const columnHelper = createColumnHelper<PurchaseOrder>();
 
@@ -200,8 +201,8 @@ export default function PurchaseOrdersPage() {
             ))}
           </ul>
         ) : null}
-        {po.expectedDelivery?.toDate ? (
-          <div><span className="text-muted-foreground">التسليم المتوقع: </span>{po.expectedDelivery.toDate().toLocaleDateString()}</div>
+        {po.expectedDelivery ? (
+          <div><span className="text-muted-foreground">التسليم المتوقع: </span>{arDate(po.expectedDelivery)}</div>
         ) : null}
         {po.notes ? (
           <div><span className="text-muted-foreground">ملاحظات: </span>{po.notes}</div>
@@ -298,6 +299,16 @@ export default function PurchaseOrdersPage() {
 
   const isMutationLoading = createMutation.isPending || approveMutation.isPending || sendMutation.isPending || cancelMutation.isPending;
 
+  // A 13-column table with NO column hidden at any breakpoint is unusable below
+  // `lg`: at 390px at most four columns are legible and the reader has to scroll
+  // past all of them to reach the actions. `DataTable` applies `meta.className`
+  // to BOTH the `th` and the `td`, so `hidden md:table-cell` / `hidden
+  // lg:table-cell` removes the column outright below the breakpoint. Kept
+  // always-visible: رقم الأمر (identity), الحالة (status), الإجمالي (the figure
+  // the whole page exists for) and الإجراءات. Audit E2/E12.
+  const SECONDARY = 'hidden lg:table-cell' as const;
+  const SECONDARY_MD = 'hidden md:table-cell' as const;
+
   const columns = [
     columnHelper.accessor('poNumber', { header: 'رقم الأمر', enableSorting: true }),
     columnHelper.accessor('supplierId', {
@@ -305,11 +316,12 @@ export default function PurchaseOrdersPage() {
       cell: (info) => {
         const id = info.getValue();
         const name = supplierMap.get(id) ?? supplierCodeMap.get(id) ?? '—';
-        return <Link to="/master-data/suppliers" className="text-primary hover:underline text-xs">{name}</Link>;
+        return <Link to="/master-data/suppliers" className="text-xs text-primary hover:underline" title={name}>{name}</Link>;
       },
     }),
     columnHelper.accessor('requisitionId', {
       header: 'طلب الشراء',
+      meta: { className: SECONDARY },
       cell: (info) => {
         const id = info.getValue();
         if (!id) return <span className="text-xs text-muted-foreground">-</span>;
@@ -321,6 +333,7 @@ export default function PurchaseOrdersPage() {
     columnHelper.display({
       id: 'grCount',
       header: 'استلامات',
+      meta: { className: SECONDARY },
       cell: (info) => {
         const grs = grsByPO.get(info.row.original.id) ?? [];
         if (grs.length === 0) {
@@ -332,16 +345,20 @@ export default function PurchaseOrdersPage() {
           .map((g) => g.createdAt?.toDate?.()?.getTime() ?? 0)
           .reduce((a, b) => Math.max(a, b), 0);
         return (
-          <div className="max-w-48 text-xs">
+          // `truncate` on the LINK itself (with its `title` carrying the full
+          // number list) rather than only capping the wrapper: a `max-w-*`
+          // wrapper without `overflow-hidden` on the inner element let the
+          // receipt numbers run past the cap and set the width of the column.
+          <div className="max-w-[13rem] text-xs">
             <Link
               to="/procurement/goods-receipts"
-              className="text-primary hover:underline"
+              className="block truncate text-primary hover:underline"
               title={grs.map((g) => g.grNumber).join('، ')}
             >
               {shown}{grs.length > 2 ? `… (+${grs.length - 2})` : ''}
             </Link>
-            <div className="text-muted-foreground">
-              مستلم {received}{latest > 0 ? ` · آخرها ${new Date(latest).toLocaleDateString()}` : ''}
+            <div className="truncate text-muted-foreground" title={`مستلم ${received}`}>
+              مستلم <bdi dir="ltr" className="tabular-nums">{received}</bdi>{latest > 0 ? ` · آخرها ${arDate(new Date(latest))}` : ''}
             </div>
           </div>
         );
@@ -353,11 +370,13 @@ export default function PurchaseOrdersPage() {
     }),
     columnHelper.accessor('total', {
       header: 'الإجمالي',
+      meta: { className: 'text-end tabular-nums whitespace-nowrap' },
       cell: (info) => fmtCurrency(info.getValue()),
     }),
     columnHelper.display({
       id: 'itemsSummary',
       header: 'البنود',
+      meta: { className: SECONDARY },
       cell: (info) => {
         const items = info.row.original.items ?? [];
         if (items.length === 0) return <span className="text-xs text-muted-foreground">لا بنود</span>;
@@ -366,8 +385,13 @@ export default function PurchaseOrdersPage() {
           return `${name} × ${it.quantity} ${it.unit} @ ${fmtCurrency(it.unitPrice)}`;
         }).join('، ');
         return (
-          <div className="max-w-56 text-xs">
-            <div>{items.length} بنود · الإجمالي {fmtCurrency(info.row.original.total)}</div>
+          // `truncate` on BOTH lines now (the first line previously had none, so a
+          // long `fmtCurrency` total or product name ran past `max-w-56` and
+          // widened the whole column). Audit E7.
+          <div className="max-w-[14rem] text-xs">
+            <div className="truncate" title={`${items.length} بنود · الإجمالي ${fmtCurrency(info.row.original.total)}`}>
+              {items.length} بنود · الإجمالي {fmtCurrency(info.row.original.total)}
+            </div>
             <div className="truncate text-muted-foreground" title={items.map((it) => `${it.productName || it.productCode} × ${it.quantity} ${it.unit}`).join('، ')}>{shown}{items.length > 2 ? '…' : ''}</div>
           </div>
         );
@@ -376,6 +400,7 @@ export default function PurchaseOrdersPage() {
     columnHelper.display({
       id: 'receiptProgress',
       header: 'المستلم/المتبقي',
+      meta: { className: SECONDARY },
       cell: (info) => {
         const po = info.row.original;
         const ordered = (po.items ?? []).reduce((s, it) => s + (it.quantity ?? 0), 0);
@@ -383,8 +408,13 @@ export default function PurchaseOrdersPage() {
         const remaining = Math.max(0, ordered - received);
         const pct = ordered > 0 ? Math.min(100, Math.round((received / ordered) * 100)) : 0;
         return (
-          <div className="min-w-28 text-xs">
-            <div>{received}/{ordered} · متبقي {remaining}</div>
+          // `min-w-28` was a hard floor; replaced by a `shrink-0` figure pair
+          // (which may wrap) inside a shrinkable wrapper so the column can
+          // compress instead of forcing a table-wide minimum width.
+          <div className="min-w-0 text-xs">
+            <div className="whitespace-nowrap">
+              <bdi dir="ltr" className="tabular-nums">{received}/{ordered}</bdi> · متبقي <bdi dir="ltr" className="tabular-nums">{remaining}</bdi>
+            </div>
             <div className="mt-1 h-1.5 overflow-hidden rounded bg-muted" title={`${pct}% مستلم`}>
               <div className="h-full rounded bg-emerald-500" style={{ width: `${pct}%` }} />
             </div>
@@ -395,6 +425,7 @@ export default function PurchaseOrdersPage() {
     columnHelper.display({
       id: 'warehouse',
       header: 'المستودع',
+      meta: { className: SECONDARY },
       cell: (info) => {
         const po = info.row.original;
         const names = getPurchaseOrderWarehouseNames(
@@ -403,21 +434,22 @@ export default function PurchaseOrdersPage() {
           warehousesByPO.get(po.id) ?? [],
         );
         if (names.length === 0) return <span className="text-xs text-muted-foreground" title="لم يرد استلام بعد">—</span>;
-        return <span className="text-xs" title={names.join('، ')}>{names.slice(0, 2).join('، ')}{names.length > 2 ? '…' : ''}</span>;
+        return <span className="block max-w-[12rem] truncate text-xs" title={names.join('، ')}>{names.slice(0, 2).join('، ')}{names.length > 2 ? '…' : ''}</span>;
       },
     }),
     columnHelper.display({
       id: 'invoices',
       header: 'الفواتير',
+      meta: { className: SECONDARY_MD },
       cell: (info) => {
         const invs = invoicesByPO.get(info.row.original.id) ?? [];
         if (invs.length === 0) return <span className="text-xs text-muted-foreground">-</span>;
         const shown = invs.slice(0, 2).map((v) => v.invoiceNumber).join('، ');
         return (
-          <div className="max-w-48 text-xs">
+          <div className="max-w-[13rem] text-xs">
             <Link
               to="/accounting/supplier-invoices"
-              className="text-primary hover:underline"
+              className="block truncate text-primary hover:underline"
               title={invs.map((v) => `${v.invoiceNumber} · متبقي ${fmtCurrency(v.balance)}`).join('، ')}
             >
               {shown}{invs.length > 2 ? `… (+${invs.length - 2})` : ''}
@@ -429,17 +461,17 @@ export default function PurchaseOrdersPage() {
     }),
     columnHelper.accessor('expectedDelivery', {
       header: 'التسليم المتوقع',
-      cell: (info) => {
-        const val = info.getValue();
-        return <span className="text-xs">{val?.toDate ? val.toDate().toLocaleDateString() : '—'}</span>;
-      },
+      meta: { className: SECONDARY_MD },
+      cell: (info) => (
+        <span className="whitespace-nowrap tabular-nums">{arDate(info.getValue())}</span>
+      ),
     }),
     columnHelper.accessor('createdAt', {
       header: 'أنشئ في',
-      cell: (info) => {
-        const val = info.getValue();
-        return val?.toDate ? val.toDate().toLocaleDateString() : '';
-      },
+      meta: { className: SECONDARY_MD },
+      cell: (info) => (
+        <span className="whitespace-nowrap tabular-nums">{arDate(info.getValue(), '')}</span>
+      ),
     }),
     columnHelper.display({
       id: 'actions',

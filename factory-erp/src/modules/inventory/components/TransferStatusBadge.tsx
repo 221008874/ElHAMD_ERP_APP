@@ -25,8 +25,12 @@ export function TransferStatusBadge({ status, className }: TransferStatusBadgePr
 
   return (
     <span
+      // `whitespace-nowrap shrink-0` (audit D2): the pill had neither, so the
+      // two-word Arabic label "موافق عليه" wrapped onto two lines and the lozenge
+      // grew to double the height of every badge in the same row, breaking
+      // row-height alignment. Same contract as the shared `StatusBadge`.
       className={cn(
-        'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium',
+        'inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium',
         variant,
         className,
       )}

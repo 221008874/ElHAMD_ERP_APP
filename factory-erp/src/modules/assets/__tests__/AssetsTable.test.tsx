@@ -1,6 +1,7 @@
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import AssetsPage from '../pages/AssetsPage';
+import { fmtDateShort } from '../../../lib/arLocale';
 import { describe, test, beforeEach, afterEach, vi } from 'vitest';
 import '@testing-library/jest-dom';
 
@@ -121,8 +122,11 @@ describe('AssetsPage DataTable migration', () => {
 describe('AssetsPage last service dates (M7)', () => {
   test('surfaces the preventive and corrective dates the lifecycle writes', () => {
     renderPage();
-    const preventive = new Date('2025-01-01T00:00:00Z').toLocaleDateString();
-    const corrective = new Date('2025-04-01T00:00:00Z').toLocaleDateString();
+    // C15: the page renders these through the shared ar-EG formatter, so the
+    // expectation is derived from the SAME formatter rather than from the
+    // browser-default digits this test used to hard-code.
+    const preventive = fmtDateShort(new Date('2025-01-01T00:00:00Z'));
+    const corrective = fmtDateShort(new Date('2025-04-01T00:00:00Z'));
     expect(screen.getByRole('columnheader', { name: 'آخر صيانة وقائية' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'آخر صيانة تصحيحية' })).toBeInTheDocument();
     expect(screen.getByText(preventive)).toBeInTheDocument();

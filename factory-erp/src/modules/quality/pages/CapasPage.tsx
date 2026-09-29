@@ -5,6 +5,7 @@ import { useCapaList, useCreateCapa, useCompleteCapaAction, useVerifyCapa, useUp
 import { useUserList } from '../../../hooks/useUsers';
 import { useProductList } from '../../../hooks/useProducts';
 import { productOption } from '../../../lib/selectLabels';
+import { fmtDateShort, fmtNum } from '../../../lib/arLocale';
 import {
   defaultCapaSource,
   hasCompleteActionRow,
@@ -281,7 +282,9 @@ export default function CapasPage() {
       }
     >
       <div className="space-y-4">
-        <SelectField value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} options={statusFilters} className="w-44" />
+          {/* F5: no `label` and no `ariaLabel` — the control's only accessible
+              name was its placeholder, which the chosen value replaces. */}
+          <SelectField ariaLabel="تصفية حسب حالة الإجراء" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} options={statusFilters} className="w-44" />
 
         {isLoading ? (
           <LoadingState />
@@ -295,12 +298,12 @@ export default function CapasPage() {
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold">{capa.capaNumber}</span>
+                      <span className="font-semibold"><bdi dir="ltr">{capa.capaNumber}</bdi></span>
                       <StatusBadge status={capa.status} />
                       <StatusBadge status={capa.priority} />
                       <StatusBadge status={capa.capaType} />
                       {capa.ncrNumber && (
-                        <Link to="/quality/ncrs" className="text-xs text-primary hover:underline">NCR: {capa.ncrNumber}</Link>
+                        <Link to="/quality/ncrs" className="text-xs text-primary hover:underline">NCR: <bdi dir="ltr">{capa.ncrNumber}</bdi></Link>
                       )}
                       {(capa.ncrId || capa.ncrNumber) && (() => {
                         // Display-only source-NCR join on the already-stored link; '—' fallback, never raw ids.
@@ -313,15 +316,19 @@ export default function CapasPage() {
                       })()}
                       {isOverdue(capa) && (
                         <span className="rounded bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-900 dark:text-red-300">
-                          متأخر منذ {daysOverdue(capa)} يوم · الموعد {new Date(capa.targetDate.seconds * 1000).toLocaleDateString()}
+                          {/* C15: the bare `toLocaleDateString()` followed the
+                              BROWSER locale, so this date could print Latin
+                              digits while every sibling date printed
+                              Arabic-Indic. */}
+                          متأخر منذ <bdi dir="ltr">{fmtNum(daysOverdue(capa))} يوم</bdi> · الموعد <bdi dir="ltr">{fmtDateShort(new Date(capa.targetDate.seconds * 1000))}</bdi>
                         </span>
                       )}
                     </div>
                     <p className="mt-1 text-sm font-medium">{capa.title}</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground line-clamp-2">{capa.description}</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground line-clamp-2" title={capa.description}>{capa.description}</p>
                     {total > 0 && (
                       <div className="mt-2">
-                        <p className="text-xs text-muted-foreground">تم {done} من {total} إجراءات</p>
+                        <p className="text-xs text-muted-foreground">تم <bdi dir="ltr">{fmtNum(done)}</bdi> من <bdi dir="ltr">{fmtNum(total)}</bdi> إجراءات</p>
                         <div className="mt-1 h-1.5 w-full rounded bg-muted">
                           <div className="h-1.5 rounded bg-primary" style={{ width: `${Math.round((done / total) * 100)}%` }} />
                         </div>
@@ -343,15 +350,18 @@ export default function CapasPage() {
                       <div className="mt-3 space-y-1">
                         <p className="text-xs font-medium text-muted-foreground">الإجراءات:</p>
                         {capa.actions.map((action) => (
-                          <div key={action.id} className="flex items-center gap-2 text-xs">
+                          // `flex-wrap` so the badge, description, owner and the
+                          // action button reflow instead of overflowing a 272px
+                          // card; `min-w-0` on the description lets it shrink.
+                          <div key={action.id} className="flex flex-wrap items-center gap-2 text-xs">
                             <StatusBadge status={action.status} />
-                            <span className="flex-1 truncate">{action.description}</span>
+                            <span className="min-w-0 flex-1 truncate" title={action.description}>{action.description}</span>
                             <span className="text-muted-foreground">{action.responsiblePersonName}</span>
                             {canWrite && action.status !== 'completed' && (
                               <button
                                 onClick={() => { setCompleteActionTarget({ capa, actionId: action.id }); setActionNotes(''); }}
                                 disabled={completeActionMutation.isPending}
-                                className="text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
+                                className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-emerald-700 hover:bg-emerald-500/10 hover:underline disabled:opacity-50 dark:text-emerald-400 dark:hover:bg-emerald-500/20 sm:min-h-8"
                               >
                                 إكمال
                               </button>
@@ -362,12 +372,13 @@ export default function CapasPage() {
                     )}
                   </div>
 
-                  <div className="flex flex-col items-end gap-1 text-xs text-muted-foreground shrink-0">
+                  <div className="flex shrink-0 flex-col items-end gap-1 text-xs text-muted-foreground">
                     <span>المسؤول: {resolveUserDisplayName(capa.assignedTo, capa.assignedToName, userNameById)}</span>
-                    <span>تاريخ الإنشاء: {new Date(capa.createdAt.seconds * 1000).toLocaleDateString()}</span>
-                    <span>الموعد النهائي: {new Date(capa.targetDate.seconds * 1000).toLocaleDateString()}</span>
+                    {/* C15: bare `toLocaleDateString()` → explicit 'ar-EG'. */}
+                    <span>تاريخ الإنشاء: <bdi dir="ltr">{fmtDateShort(new Date(capa.createdAt.seconds * 1000))}</bdi></span>
+                    <span>الموعد النهائي: <bdi dir="ltr">{fmtDateShort(new Date(capa.targetDate.seconds * 1000))}</bdi></span>
                     {!isTerminal(capa) && daysRemaining(capa) > 0 && (
-                      <span>متبقي {daysRemaining(capa)} يوم</span>
+                      <span>متبقي <bdi dir="ltr">{fmtNum(daysRemaining(capa))} يوم</bdi></span>
                     )}
                     {!isTerminal(capa) && daysRemaining(capa) === 0 && (
                       <span className="font-medium text-amber-700 dark:text-amber-400">يستحق اليوم</span>
@@ -375,7 +386,7 @@ export default function CapasPage() {
                     {canWrite && capa.status === 'verifying' && (
                       <button
                         onClick={() => { setVerifyTarget(capa); setVerifyResult('effective'); }}
-                        className="mt-1 text-blue-600 hover:underline"
+                        className="mt-1 min-h-[44px] whitespace-nowrap rounded-md px-2 text-blue-600 hover:bg-blue-500/10 hover:underline dark:text-blue-400 dark:hover:bg-blue-500/20 sm:min-h-8"
                       >
                         التحقق من الفعالية
                       </button>
@@ -384,7 +395,7 @@ export default function CapasPage() {
                       <button
                         onClick={() => setCloseTarget(capa)}
                         disabled={updateStatusMutation.isPending}
-                        className="text-muted-foreground hover:underline disabled:opacity-50"
+                        className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-muted-foreground hover:bg-accent hover:underline disabled:opacity-50 sm:min-h-8"
                       >
                         إغلاق
                       </button>
@@ -432,7 +443,7 @@ export default function CapasPage() {
                 <button
                   type="button"
                   onClick={() => setForm((f) => ({ ...f, actions: f.actions.filter((_, j) => j !== idx) }))}
-                  className="text-xs text-red-600 hover:underline"
+                  className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-red-600 hover:bg-red-500/10 hover:underline dark:text-red-400 dark:hover:bg-red-500/20 sm:min-h-8"
                 >
                   حذف
                 </button>
@@ -446,7 +457,7 @@ export default function CapasPage() {
         <button
           type="button"
           onClick={() => setForm((f) => ({ ...f, actions: [...f.actions, { description: '', responsible: '', dueDate: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) }] }))}
-          className="text-xs text-primary hover:underline"
+          className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-primary hover:bg-primary/10 hover:underline sm:min-h-8"
         >
           إضافة إجراء
         </button>
@@ -474,16 +485,34 @@ export default function CapasPage() {
         open={!!completeActionTarget}
         onOpenChange={(open) => { if (!open) { setCompleteActionTarget(null); setActionNotes(''); } }}
         title="إكمال الإجراء"
-        description={completeActionTarget ? (() => {
-          const { done, total } = actionProgress(completeActionTarget.capa);
-          const isLast = total > 0 && done === total - 1;
-          return `سيتم تعليم الإجراء "${completeActionTarget.capa.actions.find((a) => a.id === completeActionTarget.actionId)?.description ?? ''}" مكتملاً في ${completeActionTarget.capa.capaNumber}${isLast ? ' — وهو الإجراء الأخير المتبقي، وسينتقل الـ CAPA إلى قيد التحقق.' : '.'}`;
-        })() : ''}
+        description={completeActionTarget
+          ? `سيتم تعليم الإجراء "${completeActionTarget.capa.actions.find((a) => a.id === completeActionTarget.actionId)?.description ?? ''}" مكتملاً في ${completeActionTarget.capa.capaNumber}`
+          : ''}
         confirmLabel="تأكيد الإكمال"
         onConfirm={handleCompleteAction}
         isLoading={completeActionMutation.isPending}
       >
-        <div className="space-y-2 mt-2">
+        <div className="mt-2 space-y-2">
+          {/* A5: the progress and the last-action consequence moved out of the
+              non-scrolling header into the scrolling body. Nothing dropped. */}
+          {completeActionTarget && (() => {
+            const { done, total } = actionProgress(completeActionTarget.capa);
+            const isLast = total > 0 && done === total - 1;
+            return (
+              <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+                <dt className="text-muted-foreground">رقم الـ CAPA</dt>
+                <dd className="min-w-0 break-words"><bdi dir="ltr">{completeActionTarget.capa.capaNumber}</bdi></dd>
+                <dt className="text-muted-foreground">تقدم الإجراءات</dt>
+                <dd className="min-w-0 break-words"><bdi dir="ltr">{fmtNum(done)}</bdi> من <bdi dir="ltr">{fmtNum(total)}</bdi></dd>
+                <dt className="text-muted-foreground">النتيجة</dt>
+                <dd className="min-w-0 break-words text-muted-foreground">
+                  {isLast
+                    ? 'وهو الإجراء الأخير المتبقي، وسينتقل الـ CAPA إلى قيد التحقق.'
+                    : 'سيبقى لدى الـ CAPA إجراءات أخرى مفتوحة.'}
+                </dd>
+              </dl>
+            );
+          })()}
           <TextField label="ملاحظات الإكمال (اختياري)" value={actionNotes} onChange={(e) => setActionNotes(e.target.value)} placeholder="مكتمل" />
         </div>
       </ConfirmDialog>
@@ -493,15 +522,32 @@ export default function CapasPage() {
         open={!!closeTarget}
         onOpenChange={(open) => { if (!open) setCloseTarget(null); }}
         title="إغلاق الـ CAPA"
-        description={closeTarget ? (() => {
-          const { done, total } = actionProgress(closeTarget);
-          const open = total - done;
-          return `سيتم إغلاق ${closeTarget.capaNumber} (${closeTarget.title}). نتيجة التحقق: ${verificationLabel(closeTarget.verificationResult)}${open > 0 ? ` — تنبيه: ${open} من ${total} إجراءات ما زالت غير مكتملة.` : ' — جميع الإجراءات مكتملة.'}`;
-        })() : ''}
+        description={closeTarget
+          ? `سيتم إغلاق ${closeTarget.capaNumber} (${closeTarget.title}).`
+          : ''}
         confirmLabel="تأكيد الإغلاق"
         onConfirm={() => { if (closeTarget) updateStatusMutation.mutate({ id: closeTarget.id, status: 'closed' }); setCloseTarget(null); }}
         isLoading={updateStatusMutation.isPending}
-      />
+      >
+        {closeTarget && (() => {
+          const { done, total } = actionProgress(closeTarget);
+          const open = total - done;
+          return (
+            <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+              <dt className="text-muted-foreground">نتيجة التحقق</dt>
+              <dd className="min-w-0 break-words">{verificationLabel(closeTarget.verificationResult)}</dd>
+              <dt className="text-muted-foreground">الإجراءات</dt>
+              <dd className="min-w-0 break-words"><bdi dir="ltr">{fmtNum(done)}</bdi> من <bdi dir="ltr">{fmtNum(total)}</bdi></dd>
+              <dt className="text-muted-foreground">تنبيه</dt>
+              <dd className="min-w-0 break-words text-muted-foreground">
+                {open > 0
+                  ? `${fmtNum(open)} من ${fmtNum(total)} إجراءات ما زالت غير مكتملة.`
+                  : 'جميع الإجراءات مكتملة.'}
+              </dd>
+            </dl>
+          );
+        })()}
+      </ConfirmDialog>
     </EntityPageLayout>
   );
 }

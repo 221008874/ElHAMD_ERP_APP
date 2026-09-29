@@ -14,8 +14,9 @@ interface SelectFieldProps extends Omit<React.SelectHTMLAttributes<HTMLSelectEle
   /**
    * Accessible name for pickers rendered without a visible `label` (compact form
    * rows). Without it such a control has NO accessible name once a value is
-   * chosen — the placeholder it is named by is replaced by the selection — so
-   * screen-reader and automation users cannot identify it at all.
+   * chosen — the only other thing that could name it is its collapsed value,
+   * which the selection REPLACES — so screen-reader and automation users cannot
+   * identify it at all.
    */
   ariaLabel?: string;
   /**
@@ -24,6 +25,17 @@ interface SelectFieldProps extends Omit<React.SelectHTMLAttributes<HTMLSelectEle
    * mistaken for a complete one. `false`/omitted means the list is complete.
    */
   hasMore?: boolean;
+  /**
+   * Extra classes for the TRIGGER BUTTON (padding/size/alignment tweaks).
+   *
+   * `className` used to be merged into the trigger too, which is the defect
+   * this prop exists to end: call sites passing native-input classes
+   * (`px-3 py-1.5 …`, `AuditLogsPage`) OVERRODE the trigger's `h-9`/`h-10` and
+   * produced a ~34px control sitting beside a 40px one in the same toolbar row.
+   * `className` now goes to the CONTAINER; use `triggerClassName` when you
+   * really do mean the button.
+   */
+  triggerClassName?: string;
 }
 
 function toSyntheticEvent(name: string | undefined, value: string) {
@@ -70,12 +82,22 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
       required,
       ariaLabel,
       hasMore = false,
+      triggerClassName,
       ...rest
     },
     ref,
   ) => {
     const autoId = useId();
-    const selectId = id ?? label?.toLowerCase().replace(/\s+/g, '-') ?? `select-${autoId}`;
+    /*
+      The id used to be `id ?? label?.toLowerCase().replace(/\s+/g,'-') ?? …` —
+      derived from the LABEL TEXT. Any form with two pickers sharing an Arabic
+      label (two "الكمية" inputs, a "المنتج" picker repeated per line item)
+      produced DUPLICATE DOM ids, so both `<label htmlFor>` pointed at the same
+      trigger and the second picker was unlabelled. `useId()` is unique per
+      instance and stable across renders; an explicit `id` prop still wins,
+      which keeps every call site that passes one working.
+    */
+    const selectId = id ?? `select-${autoId}`;
     const buttonId = `${selectId}-button`;
     const listboxId = `${selectId}-listbox`;
     const searchLabelId = `${selectId}-search-label`;
@@ -203,11 +225,22 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
       const spaceBelow = window.innerHeight - r.bottom;
       const flip = spaceBelow < 260 && r.top > spaceBelow;
       const maxHeight = Math.max(160, Math.min(320, flip ? r.top - 16 : spaceBelow - 16));
+      // Horizontal clamp into [EDGE, innerWidth - width - EDGE]. `r.left` was
+      // used raw, so a trigger near an inline edge (a filter picker in a
+      // right-to-left toolbar is at the LEFT edge; a full-width one in a
+      // 272px content column is close to BOTH) produced a panel that ran off
+      // the screen. `Math.max(EDGE, …)` then `Math.min(…, …)` keeps the clamp
+      // valid even on a viewport narrower than the panel.
+      const EDGE = 8;
+      const left = Math.max(
+        EDGE,
+        Math.min(r.left, window.innerWidth - r.width - EDGE),
+      );
       setPanelStyle({
         position: 'fixed',
         top: flip ? undefined : r.bottom + 4,
         bottom: flip ? window.innerHeight - r.top + 4 : undefined,
-        left: r.left,
+        left,
         width: r.width,
         maxHeight,
       });
@@ -319,10 +352,35 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
         : selected.label
       : '';
 
+    /*
+      Stable accessible name for a picker with no visible `label`.
+
+      Previously: `aria-label={label ? undefined : ariaLabel ?? placeholder}`.
+      That left a real gap — the compact filter pickers
+      (`InspectionsPage`, `NcrsPage`, `CapasPage`, `WorkOrdersPage`,
+      `AssetsPage`, `AuditLogsPage`) pass no `label`, no `ariaLabel` and often
+      no `placeholder`, so the trigger was named ONLY by its own content, which
+      is exactly the collapsed value — the string the selection replaces. The
+      control therefore had a different (and after choosing, a value-shaped)
+      accessible name, and none at all when it was empty.
+
+      The fallback is a last resort only: an explicit `ariaLabel` wins, then the
+      placeholder (a stable, caller-authored string), and only if the caller
+      supplied neither does this component supply a generic name. A visible
+      `label` still wins outright so it is never shadowed by an aria-label.
+    */
+    const fallbackName = ariaLabel ?? placeholder ?? 'قائمة اختيار';
+
     return (
-      <div ref={containerRef} className="relative space-y-1">
+      // `className` lands HERE (the container), not on the trigger button — see
+      // `triggerClassName` in the prop docs. `min-w-0` lets the container shrink
+      // inside a flex row so a wide picker beside a button cannot force the row
+      // wider than its parent.
+      <div ref={containerRef} className={cn('relative min-w-0 space-y-1', className)}>
+        {/* `leading-snug`, not `leading-none`: line-height 1 clips Arabic
+            descenders (ر، و، ي) and stacked diacritics. */}
         {label && (
-          <label htmlFor={buttonId} className="text-sm font-medium leading-none">
+          <label htmlFor={buttonId} className="text-sm font-medium leading-snug">
             {label}
           </label>
         )}
@@ -332,20 +390,29 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
           aria-haspopup="listbox"
           aria-expanded={open}
           aria-controls={listboxId}
-          aria-label={label ? undefined : ariaLabel ?? placeholder}
+          aria-label={label ? undefined : fallbackName}
           disabled={disabled}
           onClick={togglePicker}
           onKeyDown={onButtonKeyDown}
           className={cn(
-            'flex h-9 w-full items-center justify-between gap-2 rounded-md border bg-background px-3 py-2 text-sm ring-offset-background shadow-xs transition-colors',
+            // `h-10` (40px) to match every other form control and the dialog's
+            // own `h-10` buttons; it was `h-9`.
+            'flex h-10 w-full items-center justify-between gap-2 rounded-md border bg-background px-3 py-2 text-sm ring-offset-background shadow-xs transition-colors',
             'hover:border-ring/60',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:border-ring',
             'disabled:cursor-not-allowed disabled:opacity-50',
             error ? 'border-destructive focus-visible:ring-destructive/40' : 'border-input',
-            className,
+            triggerClassName,
           )}
         >
-          <span className={cn('min-w-0 flex-1 truncate text-start', !selected && 'text-muted-foreground')}>
+          {/* `title`: the collapsed value is `truncate`d, and it is a
+              product/supplier/customer NAME — the whole point of the
+              human-first label rule in `src/lib/selectLabels.ts`. Without
+              `title` a long name was silently ellipsised and unrecoverable. */}
+          <span
+            title={selected ? collapsed : (placeholder ?? '')}
+            className={cn('min-w-0 flex-1 truncate text-start', !selected && 'text-muted-foreground')}
+          >
             {selected ? collapsed : (placeholder ?? '')}
           </span>
           <svg
@@ -387,8 +454,23 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
             </div>
             {/* The list itself scrolls; the panel's maxHeight is set inline by
                 `reposition` so the whole panel (search box included) fits the
-                space available above or below the trigger. */}
-            <ul role="listbox" id={listboxId} aria-labelledby={searchLabelId} className="min-h-0 flex-1 overflow-auto p-1">
+                space available above or below the trigger.
+
+                `aria-activedescendant`: ArrowDown/ArrowUp moved a `bg-accent`
+                highlight, but the listbox itself never said what was
+                highlighted, so a keyboard (or screen-reader) user pressing
+                ArrowDown got silence and had no way to know which option Enter
+                would pick. Each option already carries the id this points at
+                (`${listboxId}-${value}`). */}
+            <ul
+              role="listbox"
+              id={listboxId}
+              aria-labelledby={searchLabelId}
+              aria-activedescendant={
+                activeValue !== null ? `${listboxId}-${activeValue || 'empty'}` : undefined
+              }
+              className="min-h-0 flex-1 overflow-auto p-1"
+            >
               {filtered.length === 0 && (
                 <li aria-disabled="true" className="px-3 py-4 text-center text-sm text-muted-foreground">
                   {query ? 'لا توجد نتائج مطابقة' : 'لا توجد عناصر لعرضها'}

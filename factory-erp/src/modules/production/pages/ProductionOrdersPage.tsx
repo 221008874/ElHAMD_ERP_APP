@@ -14,6 +14,7 @@ import { useCostCenterList } from '../../../hooks/useCostCenters';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { useCreateQueryParam } from '../../../hooks/useCreateQueryParam';
 import { productOption, bomOption, warehouseOption } from '../../../lib/selectLabels';
+import { arDate, fmtNum } from '../../../lib/arLocale';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { DataTable } from '../../../components/data-table/DataTable';
 import { TableToolbar } from '../../../components/data-table/TableToolbar';
@@ -211,7 +212,14 @@ export default function ProductionOrdersPage() {
   const shortCloseOrder = shortCloseId ? orders.find((o) => o.id === shortCloseId) ?? null : null;
   const qtyWithUnit = (qty: number, productId: string) => {
     const unit = unitByProductId.get(productId);
-    return unit ? `${qty} ${unit}` : `${qty}`;
+    return unit
+      ? (
+        <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
+          <bdi dir="ltr">{fmtNum(qty)}</bdi>
+          <span className="text-xs text-muted-foreground">{unit}</span>
+        </span>
+      )
+      : <bdi dir="ltr">{fmtNum(qty)}</bdi>;
   };
   const bomLabel = (o: (typeof orders)[number]) => {
     const b = bomById.get(o.bomId);
@@ -219,11 +227,23 @@ export default function ProductionOrdersPage() {
   };
   const routingLabel = (o: (typeof orders)[number]) =>
     o.routingId ? (routingNameById.get(o.routingId) ?? '—') : '—';
+  /** Plain-text counterpart of `qtyWithUnit` for the dialog `description`
+   *  strings, which are template literals and cannot hold JSX. */
+  const qtyText = (qty: number, productId: string) => {
+    const unit = unitByProductId.get(productId);
+    return unit ? `${fmtNum(qty)} ${unit}` : fmtNum(qty);
+  };
+  // Already carries an explicit locale ('ar-EG') — left as-is per C15, which
+  // only targets the locale-less `toLocale*` calls.
   const dateStr = (t: { toDate?: () => Date } | undefined) =>
     t?.toDate ? t.toDate().toLocaleDateString('ar-EG') : '—';
 
   const columns = [
-    columnHelper.accessor('orderNumber', { header: 'رقم الأمر', enableSorting: true }),
+    columnHelper.accessor('orderNumber', {
+      header: 'رقم الأمر',
+      enableSorting: true,
+      cell: (info) => <bdi dir="ltr">{info.getValue()}</bdi>,
+    }),
     columnHelper.accessor('productId', {
       header: 'المنتج',
       cell: (info) => {
@@ -232,13 +252,19 @@ export default function ProductionOrdersPage() {
         return name ? <span title={pid}>{name}</span> : <span title={pid}>غير معروف</span>;
       },
     }),
+    // E2: a 20-column table with nothing hidden — at 390px the identity and the
+    // actions were the only legible cells and the rest squeezed. Secondary
+    // columns now drop out on a `sm` / `md` / `lg` / `xl` ladder; the order
+    // number, product, status and the (pinned) actions always stay.
     columnHelper.accessor('quantity', {
       header: 'الكمية المخططة',
       cell: (info) => qtyWithUnit(info.getValue(), info.row.original.productId),
+      meta: { className: 'hidden sm:table-cell text-end' },
     }),
     columnHelper.accessor('producedQuantity', {
       header: 'الكمية المنتجة',
       cell: (info) => qtyWithUnit(info.getValue(), info.row.original.productId),
+      meta: { className: 'hidden md:table-cell text-end' },
     }),
     columnHelper.display({
       id: 'remaining',
@@ -247,6 +273,7 @@ export default function ProductionOrdersPage() {
         const row = info.row.original;
         return qtyWithUnit(Math.max(0, row.quantity - row.producedQuantity), row.productId);
       },
+      meta: { className: 'hidden md:table-cell text-end' },
     }),
     columnHelper.display({
       id: 'progress',
@@ -255,8 +282,9 @@ export default function ProductionOrdersPage() {
         const row = info.row.original;
         if (!row.quantity || row.quantity <= 0) return '-';
         const pct = Math.min(100, Math.round((row.producedQuantity / row.quantity) * 100));
-        return `${pct}%`;
+        return <bdi dir="ltr">{fmtNum(pct, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}%</bdi>;
       },
+      meta: { className: 'hidden lg:table-cell text-end tabular-nums whitespace-nowrap' },
     }),
     columnHelper.accessor('status', {
       header: 'الحالة',
@@ -266,8 +294,9 @@ export default function ProductionOrdersPage() {
       header: 'تكلفة الوحدة',
       cell: (info) => {
         const val = info.getValue();
-        return val != null && val > 0 ? fmtCurrency(val) : '-';
+        return val != null && val > 0 ? <bdi dir="ltr">{fmtCurrency(val)}</bdi> : '-';
       },
+      meta: { className: 'hidden lg:table-cell text-end tabular-nums whitespace-nowrap' },
     }),
     columnHelper.accessor('productionVariance', {
       header: 'الانحراف',
@@ -276,18 +305,27 @@ export default function ProductionOrdersPage() {
         if (val == null) return '-';
         const isFavorable = val < 0;
         return (
-          <span className={`font-mono text-xs font-medium ${isFavorable ? 'text-green-700 dark:text-green-400' : 'text-red-600'}`}>
+          // C3: the sign was a plain text node BEFORE the number inside an RTL
+          // run, so the UBA moved it to the far side and a negative variance
+          // read as positive. The sign now lives inside the `<bdi>`. The `+` /
+          // `-` characters themselves are unchanged.
+          // D: the unfavourable branch was the only `text-red-600` in this cell
+          // with no `dark:` pair, so it stayed light-theme red beside a green
+          // that switched.
+          <bdi dir="ltr" className={`font-mono text-xs font-medium ${isFavorable ? 'text-green-700 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
             {isFavorable ? '-' : '+'}{fmtCurrency(Math.abs(val))}
-          </span>
+          </bdi>
         );
       },
+      meta: { className: 'hidden xl:table-cell text-end tabular-nums whitespace-nowrap' },
     }),
     columnHelper.accessor('bomId', {
       header: 'قائمة المواد',
       cell: (info) => {
         const b = bomById.get(info.getValue());
-        return b ? <span title={info.getValue()}>{b.name} (إصدار {b.version})</span> : <span title={info.getValue()}>—</span>;
+        return b ? <span className="max-w-[180px] truncate" title={`${b.name} (إصدار ${b.version})`}>{b.name} (إصدار {b.version})</span> : <span title={info.getValue()}>—</span>;
       },
+      meta: { className: 'hidden xl:table-cell' },
     }),
     columnHelper.display({
       id: 'routing',
@@ -296,48 +334,61 @@ export default function ProductionOrdersPage() {
         const row = info.row.original;
         if (!row.routingId) return '—';
         const name = routingNameById.get(row.routingId);
-        return name ? <span title={row.routingId}>{name}</span> : <span title={row.routingId}>—</span>;
+        return name ? <span className="max-w-[160px] truncate" title={name}>{name}</span> : <span title={row.routingId}>—</span>;
       },
+      meta: { className: 'hidden xl:table-cell' },
     }),
     columnHelper.accessor('costCenterId', {
       header: 'مركز التكلفة',
       cell: (info) => {
         const id = info.getValue();
         if (!id) return '—';
-        return <span title={id}>{costCenterNameById.get(id) ?? '—'}</span>;
+        return <span className="max-w-[160px] truncate" title={id}>{costCenterNameById.get(id) ?? '—'}</span>;
       },
+      meta: { className: 'hidden lg:table-cell' },
     }),
     columnHelper.accessor('warehouseId', {
       header: 'المستودع',
       cell: (info) => {
         const id = info.getValue();
         if (!id) return '—';
-        return <span title={id}>{warehouseNameById.get(id) ?? '—'}</span>;
+        return <span className="max-w-[160px] truncate" title={id}>{warehouseNameById.get(id) ?? '—'}</span>;
       },
+      meta: { className: 'hidden lg:table-cell' },
     }),
     columnHelper.accessor('assignedTo', {
       header: 'المسؤول',
-      cell: (info) => info.getValue() ?? '—',
+      cell: (info) => {
+        const v = info.getValue();
+        return v ? <span className="max-w-[160px] truncate" title={v}>{v}</span> : '—';
+      },
+      meta: { className: 'hidden xl:table-cell' },
     }),
     columnHelper.display({
       id: 'scrapped',
       header: 'الهالك',
-      cell: (info) => info.row.original.scrappedQuantity ?? 0,
+      cell: (info) => <bdi dir="ltr">{fmtNum(info.row.original.scrappedQuantity ?? 0)}</bdi>,
+      meta: { className: 'hidden xl:table-cell text-end tabular-nums whitespace-nowrap' },
     }),
     columnHelper.accessor('startDate', {
       header: 'تاريخ البدء',
-      cell: (info) => dateStr(info.getValue()),
+      cell: (info) => <bdi dir="ltr">{dateStr(info.getValue())}</bdi>,
+      meta: { className: 'hidden sm:table-cell whitespace-nowrap' },
     }),
     columnHelper.accessor('endDate', {
       header: 'تاريخ الانتهاء',
-      cell: (info) => dateStr(info.getValue()),
+      cell: (info) => <bdi dir="ltr">{dateStr(info.getValue())}</bdi>,
+      meta: { className: 'hidden md:table-cell whitespace-nowrap' },
     }),
     columnHelper.accessor('createdAt', {
       header: 'أنشئ في',
       cell: (info) => {
-        const val = info.getValue();
-        return val?.toDate ? val.toDate().toLocaleDateString() : '';
+        // C15: this was the module's only locale-less `toLocaleDateString()`,
+        // so the same creation date printed Latin digits here and Arabic-Indic
+        // in every sibling column. `arDate` pins 'ar-EG' and never throws.
+        return <bdi dir="ltr">{arDate(info.getValue(), '')}</bdi>;
       },
+      meta: { className: 'hidden xl:table-cell whitespace-nowrap' },
     }),
     columnHelper.display({
       id: 'actions',
@@ -345,23 +396,26 @@ export default function ProductionOrdersPage() {
       cell: (info) => {
         const row = info.row.original;
         return (
-          <div className="flex gap-2">
+          /* E11: up to five inline `text-xs` buttons in one non-wrapping cell.
+             `flex-wrap` lets them reflow inside the cell instead of forcing the
+             whole 20-column table wider, and each becomes a 44px touch target. */
+          <div className="flex flex-wrap items-center gap-x-2">
             <button
               onClick={(e) => { e.stopPropagation(); navigate(`/production/orders/${row.id}`); }}
-              className="text-xs text-blue-600 hover:underline"
+              className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-blue-600 hover:bg-blue-500/10 hover:underline dark:text-blue-400 dark:hover:bg-blue-500/20 sm:min-h-8"
             >
               تفاصيل
             </button>
             {row.status === 'pending' && canApprove && (
-              <button onClick={(e) => { e.stopPropagation(); setApproveId(row.id); }} className="text-xs text-green-700 dark:text-green-400 hover:underline">موافقة</button>
+              <button onClick={(e) => { e.stopPropagation(); setApproveId(row.id); }} className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-green-700 hover:bg-green-500/10 hover:underline dark:text-green-400 dark:hover:bg-green-500/20 sm:min-h-8">موافقة</button>
             )}
             {row.status === 'approved' && canWrite && (
-              <button onClick={(e) => { e.stopPropagation(); setStartId(row.id); }} className="text-xs text-blue-600 hover:underline">بدء</button>
+              <button onClick={(e) => { e.stopPropagation(); setStartId(row.id); }} className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-blue-600 hover:bg-blue-500/10 hover:underline dark:text-blue-400 dark:hover:bg-blue-500/20 sm:min-h-8">بدء</button>
             )}
             {(row.status === 'processing' || row.status === 'partially_completed') && canWrite && (
               <button
                 onClick={(e) => { e.stopPropagation(); openComplete(row); }}
-                className="text-xs text-green-700 dark:text-green-400 hover:underline"
+                className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-green-700 hover:bg-green-500/10 hover:underline dark:text-green-400 dark:hover:bg-green-500/20 sm:min-h-8"
               >
                 إكمال
               </button>
@@ -369,13 +423,13 @@ export default function ProductionOrdersPage() {
             {(row.status === 'processing' || row.status === 'partially_completed') && canWrite && (
               <button
                 onClick={(e) => { e.stopPropagation(); setShortCloseId(row.id); setShortCloseReason(''); }}
-                className="text-xs text-amber-700 dark:text-amber-400 hover:underline"
+                className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-amber-700 hover:bg-amber-500/10 hover:underline dark:text-amber-400 dark:hover:bg-amber-500/20 sm:min-h-8"
               >
                 إغلاق مبكر
               </button>
             )}
             {(row.status === 'pending' || row.status === 'approved' || row.status === 'processing' || row.status === 'partially_completed') && canWrite && (
-              <button onClick={(e) => { e.stopPropagation(); setCancelId(row.id); }} className="text-xs text-red-600 hover:underline">إلغاء</button>
+              <button onClick={(e) => { e.stopPropagation(); setCancelId(row.id); }} className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-red-600 hover:bg-red-500/10 hover:underline dark:text-red-400 dark:hover:bg-red-500/20 sm:min-h-8">إلغاء</button>
             )}
           </div>
         );
@@ -419,7 +473,8 @@ export default function ProductionOrdersPage() {
         <select
           value={statusFilter}
           onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}
-          className="rounded-md border bg-background px-3 py-1.5 text-sm"
+          aria-label="تصفية حسب الحالة"
+          className="h-9 min-w-[8rem] whitespace-nowrap rounded-md border bg-background px-3 text-sm"
         >
           <option value="">جميع الحالات</option>
           <option value="pending">قيد الانتظار</option>
@@ -431,7 +486,7 @@ export default function ProductionOrdersPage() {
         </select>
         <button
           onClick={() => refetch()}
-          className="rounded-md border bg-background px-3 py-1.5 text-sm hover:bg-accent"
+          className="h-9 whitespace-nowrap rounded-md border bg-background px-3 text-sm hover:bg-accent"
         >
           تحديث
         </button>
@@ -467,26 +522,101 @@ export default function ProductionOrdersPage() {
         open={!!approveId}
         onOpenChange={() => setApproveId(null)}
         title="موافقة على أمر الإنتاج"
-        description={approveOrder ? `الموافقة على الأمر ${approveOrder.orderNumber} — المنتج ${productNameById.get(approveOrder.productId) ?? 'غير معروف'} — الكمية ${qtyWithUnit(approveOrder.quantity, approveOrder.productId)}؟ قائمة المواد: ${bomLabel(approveOrder)}. المسار: ${routingLabel(approveOrder)}. التواريخ: ${dateStr(approveOrder.startDate)} ← ${dateStr(approveOrder.endDate)}.${approveOrder.expectedProductionCost != null ? ` التكلفة المتوقعة: ${fmtCurrency(approveOrder.expectedProductionCost)}.` : ''} بعد الموافقة ستصبح الحالة «موافق عليه» ولن يبدأ التنفيذ إلا بزر «بدء» منفصل.` : 'هل أنت متأكد من الموافقة على أمر الإنتاج هذا?'}
+        description={approveOrder ? `الموافقة على الأمر ${approveOrder.orderNumber} — المنتج ${productNameById.get(approveOrder.productId) ?? 'غير معروف'} — الكمية ${qtyText(approveOrder.quantity, approveOrder.productId)}؟` : 'هل أنت متأكد من الموافقة على أمر الإنتاج هذا?'}
         onConfirm={handleApprove}
-      />
+      >
+        {/* A5: the facts and the consequence moved out of the non-scrolling
+            header into the scrolling body. Nothing was dropped — every clause of
+            the old description is below. */}
+        {approveOrder && (
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+            <dt className="text-muted-foreground">قائمة المواد</dt>
+            <dd className="min-w-0 break-words">{bomLabel(approveOrder)}</dd>
+            <dt className="text-muted-foreground">المسار</dt>
+            <dd className="min-w-0 break-words">{routingLabel(approveOrder)}</dd>
+            <dt className="text-muted-foreground">التواريخ</dt>
+            <dd className="min-w-0">
+              {/* C12: `←` is bidi-neutral and pointed the wrong way in RTL; an
+                  explicit flex row with a mirrored chevron fixes it. */}
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                <bdi dir="ltr">{dateStr(approveOrder.startDate)}</bdi>
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  className="inline-block shrink-0 rtl:scale-x-[-1]"
+                >
+                  <polyline points="9 18 15 12 9 6" />
+                </svg>
+                <bdi dir="ltr">{dateStr(approveOrder.endDate)}</bdi>
+              </span>
+            </dd>
+            {approveOrder.expectedProductionCost != null && (
+              <>
+                <dt className="text-muted-foreground">التكلفة المتوقعة</dt>
+                <dd className="min-w-0 break-words"><bdi dir="ltr">{fmtCurrency(approveOrder.expectedProductionCost)}</bdi></dd>
+              </>
+            )}
+            <dt className="text-muted-foreground">النتيجة</dt>
+            <dd className="min-w-0 break-words text-muted-foreground">
+              بعد الموافقة ستصبح الحالة «موافق عليه» ولن يبدأ التنفيذ إلا بزر «بدء» منفصل.
+            </dd>
+          </dl>
+        )}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={!!startId}
         onOpenChange={() => setStartId(null)}
         title="بدء الإنتاج"
-        description={startOrder ? `بدء تنفيذ الأمر ${startOrder.orderNumber} — المنتج ${productNameById.get(startOrder.productId) ?? 'غير معروف'} — الكمية ${qtyWithUnit(startOrder.quantity, startOrder.productId)}؟ قائمة المواد: ${bomLabel(startOrder)}. المسار: ${routingLabel(startOrder)}. ستتغير الحالة إلى «قيد التنفيذ» وتبدأ مراحل الإنتاج.` : 'هل أنت متأكد من بدء أمر الإنتاج هذا?'}
+        description={startOrder ? `بدء تنفيذ الأمر ${startOrder.orderNumber} — المنتج ${productNameById.get(startOrder.productId) ?? 'غير معروف'} — الكمية ${qtyText(startOrder.quantity, startOrder.productId)}؟` : 'هل أنت متأكد من بدء أمر الإنتاج هذا?'}
         onConfirm={handleStart}
-      />
+      >
+        {startOrder && (
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+            <dt className="text-muted-foreground">قائمة المواد</dt>
+            <dd className="min-w-0 break-words">{bomLabel(startOrder)}</dd>
+            <dt className="text-muted-foreground">المسار</dt>
+            <dd className="min-w-0 break-words">{routingLabel(startOrder)}</dd>
+            <dt className="text-muted-foreground">النتيجة</dt>
+            <dd className="min-w-0 break-words text-muted-foreground">
+              ستتغير الحالة إلى «قيد التنفيذ» وتبدأ مراحل الإنتاج.
+            </dd>
+          </dl>
+        )}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={!!completeId}
         onOpenChange={() => setCompleteId(null)}
         title="إكمال الإنتاج"
-        description={completeOrder ? `إكمال الأمر ${completeOrder.orderNumber} — المنتج ${productNameById.get(completeOrder.productId) ?? 'غير معروف'}؟ المخطط ${qtyWithUnit(completeOrder.quantity, completeOrder.productId)} — المنتج حتى الآن ${qtyWithUnit(completeOrder.producedQuantity, completeOrder.productId)} — المتبقي ${qtyWithUnit(Math.max(0, completeOrder.quantity - completeOrder.producedQuantity), completeOrder.productId)}. قائمة المواد المستخدمة: ${bomLabel(completeOrder)}. عند الإكمال ستُحتسب التكاليف الفعلية وتُرحّل قيود المخزون والتكلفة.` : 'أدخل الكمية الفعلية المنتجة واختر المستودع لاستلام المنتجات النهائية.'}
+        description={completeOrder ? `إكمال الأمر ${completeOrder.orderNumber} — المنتج ${productNameById.get(completeOrder.productId) ?? 'غير معروف'}؟` : 'أدخل الكمية الفعلية المنتجة واختر المستودع لاستلام المنتجات النهائية.'}
         onConfirm={handleComplete}
       >
         <div className="mb-4 space-y-3">
+        {completeOrder && (
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+            <dt className="text-muted-foreground">المخطط</dt>
+            <dd className="min-w-0 break-words">{qtyText(completeOrder.quantity, completeOrder.productId)}</dd>
+            <dt className="text-muted-foreground">المنتج حتى الآن</dt>
+            <dd className="min-w-0 break-words">{qtyText(completeOrder.producedQuantity, completeOrder.productId)}</dd>
+            <dt className="text-muted-foreground">المتبقي</dt>
+            <dd className="min-w-0 break-words">{qtyText(Math.max(0, completeOrder.quantity - completeOrder.producedQuantity), completeOrder.productId)}</dd>
+            <dt className="text-muted-foreground">قائمة المواد المستخدمة</dt>
+            <dd className="min-w-0 break-words">{bomLabel(completeOrder)}</dd>
+            <dt className="text-muted-foreground">النتيجة</dt>
+            <dd className="min-w-0 break-words text-muted-foreground">
+              عند الإكمال ستُحتسب التكاليف الفعلية وتُرحّل قيود المخزون والتكلفة.
+            </dd>
+          </dl>
+        )}
           <TextField
             label="الكمية المنتجة"
             type="number"
@@ -498,7 +628,7 @@ export default function ProductionOrdersPage() {
             value={completeWarehouse}
             onChange={(e) => setCompleteWarehouse(e.target.value)}
             aria-label="مستودع استلام المنتجات النهائية"
-            className="flex h-9 w-full rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex h-10 w-full rounded-md border bg-background px-3 py-2 text-sm leading-snug ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <option value="">اختر المستودع...</option>
             {warehouseOptions.map((w) => (
@@ -540,10 +670,20 @@ export default function ProductionOrdersPage() {
         open={!!shortCloseId}
         onOpenChange={() => setShortCloseId(null)}
         title="إغلاق أمر الإنتاج مبكراً"
-        description={shortCloseOrder ? `إغلاق الأمر ${shortCloseOrder.orderNumber} مع ترك الكمية غير المنتجة (${qtyWithUnit(Math.max(0, shortCloseOrder.quantity - shortCloseOrder.producedQuantity), shortCloseOrder.productId)}) دون إنتاج. المواد المنصرفة والمنتجات النهائية المسجلة تبقى كما هي، ويصبح الأمر «مكتمل» مع علامة إغلاق مبكر.` : 'أدخل سبب الإغلاق المبكر.'}
+        description={shortCloseOrder ? `إغلاق الأمر ${shortCloseOrder.orderNumber} مع ترك الكمية غير المنتجة (${qtyText(Math.max(0, shortCloseOrder.quantity - shortCloseOrder.producedQuantity), shortCloseOrder.productId)}) دون إنتاج.` : 'أدخل سبب الإغلاق المبكر.'}
         onConfirm={handleShortClose}
       >
-        <div className="mb-4">
+        <div className="mb-4 space-y-3">
+        {shortCloseOrder && (
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+            <dt className="text-muted-foreground">الكمية غير المنتجة</dt>
+            <dd className="min-w-0 break-words">{qtyText(Math.max(0, shortCloseOrder.quantity - shortCloseOrder.producedQuantity), shortCloseOrder.productId)}</dd>
+            <dt className="text-muted-foreground">النتيجة</dt>
+            <dd className="min-w-0 break-words text-muted-foreground">
+              المواد المنصرفة والمنتجات النهائية المسجلة تبقى كما هي، ويصبح الأمر «مكتمل» مع علامة إغلاق مبكر.
+            </dd>
+          </dl>
+        )}
           <TextField
             label="سبب الإغلاق المبكر (مطلوب)"
             value={shortCloseReason}
@@ -556,10 +696,21 @@ export default function ProductionOrdersPage() {
         open={!!cancelId}
         onOpenChange={() => setCancelId(null)}
         title="إلغاء أمر الإنتاج"
-        description={cancelOrder ? `إلغاء الأمر ${cancelOrder.orderNumber} — المنتج ${productNameById.get(cancelOrder.productId) ?? 'غير معروف'}؟ المنتج حتى الآن ${qtyWithUnit(cancelOrder.producedQuantity, cancelOrder.productId)}. الإلغاء مسموح فقط لأمر لم يستهلك أي مواد. إذا كان الأمر قد أنتج أو استهلك مواد فاستخدم «إغلاق مبكر» بدلاً منه للحفاظ على المواد المنصرفة والمنتجات المسجلة.` : 'هل أنت متأكد من إلغاء أمر الإنتاج هذا?'}
+        description={cancelOrder ? `إلغاء الأمر ${cancelOrder.orderNumber} — المنتج ${productNameById.get(cancelOrder.productId) ?? 'غير معروف'}؟` : 'هل أنت متأكد من إلغاء أمر الإنتاج هذا?'}
         onConfirm={handleCancel}
         variant="destructive"
-      />
+      >
+        {cancelOrder && (
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+            <dt className="text-muted-foreground">المنتج حتى الآن</dt>
+            <dd className="min-w-0 break-words">{qtyText(cancelOrder.producedQuantity, cancelOrder.productId)}</dd>
+            <dt className="text-muted-foreground">تنبيه</dt>
+            <dd className="min-w-0 break-words text-muted-foreground">
+              الإلغاء مسموح فقط لأمر لم يستهلك أي مواد. إذا كان الأمر قد أنتج أو استهلك مواد فاستخدم «إغلاق مبكر» بدلاً منه للحفاظ على المواد المنصرفة والمنتجات المسجلة.
+            </dd>
+          </dl>
+        )}
+      </ConfirmDialog>
     </EntityPageLayout>
   );
 }

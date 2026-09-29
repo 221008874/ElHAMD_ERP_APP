@@ -46,6 +46,9 @@ export function transferDisplayLabel(
   return n ? n : routeFallback;
 }
 
+/** How many transfer items a table cell spells out before collapsing to "+N". */
+const MAX_ITEM_LINES = 3;
+
 export default function StockTransfersPage() {
   const [search, setSearch] = useState('');
   const [searchParams] = useSearchParams();
@@ -115,6 +118,13 @@ export default function StockTransfersPage() {
     [warehouseNameById],
   );
 
+  // C12 (consistent choice): a route is expressed with the two Arabic
+  // connectors `من … إلى …` and NO arrow glyph at all. A `→`/`←` is
+  // bidi-neutral and gets re-ordered inside an RTL paragraph, so it is never
+  // used here; where a direction genuinely has to be drawn (the
+  // before/after chevron in `StockAdjustmentsPage`) it is an SVG with
+  // `rtl:scale-x-[-1]`. The string is kept as a string because it is also the
+  // toast/dialog-text form of the same sentence.
   const routeOf = useCallback(
     (t: StockTransfer) => `من ${warehouseName(t.sourceWarehouseId)} إلى ${warehouseName(t.destinationWarehouseId)}`,
     [warehouseName],
@@ -145,6 +155,35 @@ export default function StockTransfersPage() {
       return `${name} × ${item.quantity}${unit ? ` ${unit}` : ''}`;
     },
     [productById],
+  );
+
+  /**
+   * JSX twin of `itemLineLabel` for places where the text is rendered inside a
+   * bidi run (audit C11).
+   *
+   * `×` (U+00D7) is BIDI-NEUTRAL. Written between an Arabic product name and a
+   * Latin-digit quantity in an RTL paragraph, it does not stay where it was
+   * written: the neutral run resolves against the surrounding levels and the
+   * separator migrates relative to the number, so "صنف × 5" reads as though the
+   * quantity belonged to something else. The separator AND the digits are placed
+   * together in a single `dir="ltr"` isolate, which pins them as one atomic run.
+   * The Arabic unit stays OUTSIDE the isolate.
+   */
+  const itemLine = useCallback(
+    (item: TransferItem) => {
+      const name = item.productName?.trim()
+        ? item.productName
+        : (productById.get(item.productId)?.name ?? '—');
+      const unit = productById.get(item.productId)?.unit;
+      return (
+        <span className="block truncate" title={itemLineLabel(item)}>
+          {name}{' '}
+          <bdi dir="ltr" className="whitespace-nowrap">× {item.quantity}</bdi>
+          {unit ? ` ${unit}` : ''}
+        </span>
+      );
+    },
+    [productById, itemLineLabel],
   );
 
   const describeItems = useCallback(
@@ -278,7 +317,7 @@ export default function StockTransfersPage() {
       value: (detailsTransfer.items ?? []).length === 0 ? '—' : (
         <div className="space-y-0.5">
           {(detailsTransfer.items ?? []).map((item, idx) => (
-            <div key={`${item.productId}-${idx}`}>{itemLineLabel(item)}</div>
+            <div key={`${item.productId}-${idx}`}>{itemLine(item)}</div>
           ))}
         </div>
       ),
@@ -299,20 +338,33 @@ export default function StockTransfersPage() {
     {
       id: 'items',
       header: 'العناصر',
+      meta: { className: 'max-w-[220px]' },
       cell: ({ row }) => {
         const items = row.original.items ?? [];
         if (items.length === 0) return <span className="text-muted-foreground">—</span>;
+        // E10: the cell used to render EVERY item, so a 20-item transfer produced
+        // a 20-line row that blew the table's row height up by an order of
+        // magnitude. It is now clamped to MAX_ITEM_LINES with an explicit
+        // "+N" overflow marker, and the complete list is one click away in the
+        // details drawer (which the "عرض" action already opens).
+        const shown = items.slice(0, MAX_ITEM_LINES);
+        const extra = items.length - shown.length;
         return (
-          <div className="space-y-0.5">
-            {items.map((item, idx) => (
-              <div key={`${item.productId}-${idx}`} className="text-xs">{itemLineLabel(item)}</div>
+          <div className="text-xs">
+            {shown.map((item, idx) => (
+              <div key={`${item.productId}-${idx}`}>{itemLine(item)}</div>
             ))}
+            {extra > 0 && (
+              <div className="text-muted-foreground" title={describeItems(items)}>
+                +{extra} عنصر آخر
+              </div>
+            )}
           </div>
         );
       },
     },
-    { accessorKey: 'createdAt', header: 'التاريخ', enableSorting: true, cell: ({ row }) => formatTransferDate(row.original.createdAt) },
-    { accessorKey: 'createdBy', header: 'أنشئ بواسطة', enableSorting: true, cell: ({ row }) => resolveUserDisplay(row.original.createdBy) },
+    { accessorKey: 'createdAt', header: 'التاريخ', enableSorting: true, meta: { className: 'whitespace-nowrap tabular-nums' }, cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{formatTransferDate(row.original.createdAt)}</span> },
+    { accessorKey: 'createdBy', header: 'أنشئ بواسطة', enableSorting: true, meta: { className: 'max-w-[10rem]' }, cell: ({ row }) => <span className="block truncate" title={resolveUserDisplay(row.original.createdBy)}>{resolveUserDisplay(row.original.createdBy)}</span> },
     {
       id: 'actions',
       header: '',
@@ -335,7 +387,7 @@ export default function StockTransfersPage() {
         return <ActionsMenu items={items} />;
       },
     },
-  ], [canWrite, triggerAction, warehouseName, routeOf, itemLineLabel, resolveUserDisplay]);
+  ], [canWrite, triggerAction, warehouseName, routeOf, itemLine, describeItems, resolveUserDisplay]);
 
   const table = useReactTable({
     data: tableRows,

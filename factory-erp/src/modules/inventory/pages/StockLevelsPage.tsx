@@ -89,24 +89,38 @@ export default function StockLevelsPage() {
     setPageCursors({});
   }, []);
 
+  // An eleven-column table with no column hidden at any breakpoint (audit
+  // E2/E12). `meta.className` is applied by `DataTable` to BOTH the `th` and the
+  // `td`, so these columns are removed outright below the breakpoint instead of
+  // being squeezed. Always-visible: المنتج (identity), الكمية/متاح (the figures
+  // the page exists for), الحالة and الإجراءات.
+  const SECONDARY = 'hidden lg:table-cell' as const;
+  const SECONDARY_MD = 'hidden md:table-cell' as const;
+  // D21: the three adjacent quantity columns had NO numeric treatment at all, so
+  // the digits did not line up down the column and a multi-digit value wrapped
+  // mid-number. `text-end` + `tabular-nums` + `whitespace-nowrap` for all of them.
+  const NUMERIC = 'text-end tabular-nums whitespace-nowrap' as const;
+
   const columns = useMemo<ColumnDef<StockLevel>[]>(() => [
     { accessorKey: 'productName', header: 'المنتج', enableSorting: true, cell: ({ row }) => row.original.productName || row.original.productId },
-    { accessorKey: 'productCode', header: 'الكود', enableSorting: true },
+    { accessorKey: 'productCode', header: 'الكود', enableSorting: true, meta: { className: SECONDARY_MD } },
     {
       id: 'warehouse',
       header: 'المستودع',
       enableSorting: true,
+      meta: { className: SECONDARY },
       cell: ({ row }) => warehouseMap[row.original.warehouseId] ?? '—',
     },
-    { accessorKey: 'quantity', header: 'الكمية', enableSorting: true, cell: ({ row }) => row.original.quantity },
-    { accessorKey: 'reservedQuantity', header: 'محجوز', enableSorting: true },
+    { accessorKey: 'quantity', header: 'الكمية', enableSorting: true, meta: { className: NUMERIC }, cell: ({ row }) => <bdi dir="ltr">{row.original.quantity}</bdi> },
+    { accessorKey: 'reservedQuantity', header: 'محجوز', enableSorting: true, meta: { className: SECONDARY_MD }, cell: ({ row }) => <bdi dir="ltr">{row.original.reservedQuantity}</bdi> },
     {
       id: 'available',
       header: 'متاح',
       enableSorting: true,
+      meta: { className: NUMERIC },
       cell: ({ row }) => {
         const avail = row.original.availableQuantity;
-        return <span className={avail < 0 ? 'text-red-600 font-medium' : ''}>{avail}</span>;
+        return <bdi dir="ltr" className={avail < 0 ? 'font-medium text-red-600' : undefined}>{avail}</bdi>;
       },
     },
     {
@@ -125,25 +139,27 @@ export default function StockLevelsPage() {
       accessorKey: 'minimumStockLevel',
       header: 'الحد الأدنى',
       enableSorting: true,
-      cell: ({ row }) => row.original.minimumStockLevel ?? '-',
+      meta: { className: NUMERIC },
+      cell: ({ row }) => <bdi dir="ltr">{row.original.minimumStockLevel ?? '-'}</bdi>,
     },
     {
       id: 'maintenanceUsage',
       header: 'الاستهلاك (صيانة)',
       enableSorting: true,
+      meta: { className: SECONDARY },
       cell: ({ row }) => {
         const sparePart = sparePartByProductId[row.original.productId];
         if (!sparePart) return <span className="text-muted-foreground">—</span>;
         const usage = usageBySparePartId[sparePart.id];
         if (!usage) return (
           <Link to="/assets/spare-parts" className="text-xs text-emerald-600 hover:underline dark:text-emerald-400">
-            قطعة غيار ({sparePart.code})
+            قطعة غيار (<bdi dir="ltr">{sparePart.code}</bdi>)
           </Link>
         );
         return (
           <Link to="/assets/spare-parts" className="flex items-center gap-1.5 text-xs text-blue-600 hover:underline dark:text-blue-400" title={`${usage.workOrderCount} أوامر عمل — ${usage.totalUsed} وحدة مستهلكة`}>
-            <span className="font-medium">{usage.totalUsed}</span>
-            <span className="text-muted-foreground">({usage.workOrderCount} أمر)</span>
+            <span className="font-medium tabular-nums">{usage.totalUsed}</span>
+            <span className="text-muted-foreground tabular-nums">(<bdi dir="ltr">{usage.workOrderCount}</bdi> أمر)</span>
           </Link>
         );
       },
@@ -159,7 +175,7 @@ export default function StockLevelsPage() {
                 setMinError(null);
                 setEditingLevel(row.original);
               }}
-              className="text-xs text-blue-600 hover:underline"
+              className="inline-flex min-h-[44px] items-center text-xs text-blue-600 hover:underline sm:min-h-8"
             >
               تحديد الحد الأدنى
             </button>
@@ -170,7 +186,7 @@ export default function StockLevelsPage() {
       id: 'history',
       header: 'السجل',
       cell: () => (
-        <Link to="/inventory/movements" className="text-xs text-blue-600 hover:underline dark:text-blue-400">
+        <Link to="/inventory/movements" className="inline-flex min-h-[44px] items-center text-xs text-blue-600 hover:underline dark:text-blue-400 sm:min-h-8">
           عرض الحركات
         </Link>
       ),
@@ -217,9 +233,16 @@ export default function StockLevelsPage() {
       <TableToolbar searchValue={search} onSearchChange={handleSearch} searchPlaceholder="بحث في المنتجات..." />
       <div className="mb-3 flex flex-wrap items-center gap-2">
         {productFilter && (
-          <span className="inline-flex items-center gap-2 rounded-md border border-primary/40 bg-primary/5 px-3 py-1.5 text-xs font-medium">
-            تصفية المنتج: {search || productFilter}
-            <button onClick={() => setProductFilter('')} className="text-primary hover:underline" title="إزالة تصفية المنتج">
+          <span className="inline-flex min-w-0 max-w-full items-center gap-2 rounded-md border border-primary/40 bg-primary/5 px-3 py-1.5 text-xs font-medium">
+            تصفية المنتج:
+            {/* C13/D5: the value can be a 20-char Firestore product id. Without a
+                cap it widened the whole filter bar and pushed the "مسح" button
+                out of the toolbar; `truncate` alone would make the id
+                unrecoverable, hence the `title`. */}
+            <span className="min-w-0 truncate" title={search || productFilter}>
+              <bdi dir="ltr">{search || productFilter}</bdi>
+            </span>
+            <button onClick={() => setProductFilter('')} className="shrink-0 text-primary hover:underline" title="إزالة تصفية المنتج">
               ✕ مسح
             </button>
           </span>
@@ -248,18 +271,41 @@ export default function StockLevelsPage() {
         open={editingLevel !== null}
         onOpenChange={(open) => { if (!open) { setEditingLevel(null); setMinError(null); } }}
         title="تحديد الحد الأدنى"
-        description={editingLevel ? `${editingLevel.productName || editingLevel.productId} — المستودع: ${editingLevel.warehouseId ? (warehouseMap[editingLevel.warehouseId] ?? '—') : '—'} — الحد الحالي: ${editingLevel.minimumStockLevel ?? '—'} — أدخل الحد الأدنى الجديد. يُستخدم الحد الأدنى في تنبيهات انخفاض المخزون.` : ''}
+        // A5: the record facts used to be one 250-character header sentence. The
+        // shared dialog clamps the header now, so it is no longer a dead end, but
+        // the facts belong in the scrollable body as a definition list. NOTHING
+        // is dropped — every fact the old sentence carried is below, and the
+        // header keeps the instruction.
+        description={editingLevel
+          ? 'أدخل الحد الأدنى الجديد. يُستخدم الحد الأدنى في تنبيهات انخفاض المخزون.'
+          : ''}
         onConfirm={handleConfirmMinimum}
         confirmLabel="حفظ"
         isLoading={updateMinimum.isPending}
       >
+        <dl className="mb-3 space-y-1 rounded-md border bg-muted/30 p-3 text-sm">
+          <div className="flex gap-2">
+            <dt className="text-muted-foreground">المنتج</dt>
+            <dd className="min-w-0 flex-1 break-words">{editingLevel?.productName || editingLevel?.productId || '—'}</dd>
+          </div>
+          <div className="flex gap-2">
+            <dt className="text-muted-foreground">المستودع</dt>
+            <dd className="min-w-0 flex-1 break-words">
+              {editingLevel?.warehouseId ? (warehouseMap[editingLevel.warehouseId] ?? '—') : '—'}
+            </dd>
+          </div>
+          <div className="flex gap-2">
+            <dt className="text-muted-foreground">الحد الحالي</dt>
+            <dd><bdi dir="ltr" className="tabular-nums">{editingLevel?.minimumStockLevel ?? '—'}</bdi></dd>
+          </div>
+        </dl>
         <label className="block text-sm font-medium text-muted-foreground">الحد الأدنى</label>
         <input
           type="number"
           min={0}
           value={minInput}
           onChange={(e) => { setMinInput(e.target.value); setMinError(null); }}
-          className="mt-1.5 block w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="mt-1.5 block w-full rounded-md border border-input bg-background px-3 py-2 text-sm tabular-nums ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
         {minError && <p role="alert" className="mt-1.5 text-sm text-destructive">{minError}</p>}
       </ConfirmDialog>

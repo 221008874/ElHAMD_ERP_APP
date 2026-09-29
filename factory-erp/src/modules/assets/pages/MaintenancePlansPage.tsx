@@ -22,6 +22,7 @@ import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { useAuthStore } from '../../../stores/authStore';
 import { assetOption } from '../../../lib/selectLabels';
+import { fmtDateShort, fmtNum } from '../../../lib/arLocale';
 import type { MaintenancePlan, MaintenanceType } from '../../../types/firebase';
 
 const planColumnHelper = createColumnHelper<MaintenancePlan>();
@@ -55,7 +56,9 @@ function formatDate(value: unknown): string {
   const date = typeof candidate.toDate === 'function'
     ? candidate.toDate()
     : new Date(value as string | number | Date);
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString();
+  // C15: the bare `toLocaleDateString()` had NO locale, so this was the one
+  // date in the module printing a different numeral system from its siblings.
+  return Number.isNaN(date.getTime()) ? '—' : fmtDateShort(date);
 }
 
 const emptyForm = () => ({
@@ -247,11 +250,15 @@ export default function MaintenancePlansPage() {
   const columns = [
     planColumnHelper.accessor('planNumber', {
       header: 'رقم الخطة',
-      cell: (info) => <span className="font-medium">{info.getValue()}</span>,
+      // C13: a Latin plan number in an RTL cell — isolated so the bidi
+      // algorithm cannot reorder it against the neighbouring Arabic text.
+      cell: (info) => <bdi dir="ltr" className="font-medium">{info.getValue()}</bdi>,
     }),
     planColumnHelper.accessor('name', {
       header: 'اسم الخطة',
       cell: (info) => (
+        // D5: `truncate` is already paired with `title` — the full plan name
+        // stays reachable on hover.
         <span className="block max-w-[220px] truncate" title={info.getValue()}>{info.getValue()}</span>
       ),
     }),
@@ -262,15 +269,17 @@ export default function MaintenancePlansPage() {
         const plan = info.row.original;
         return (
           <span>
-            <span className="font-medium">{plan.assetName}</span>
-            {plan.assetTag && <span className="block text-xs text-muted-foreground">{plan.assetTag}</span>}
+            <span className="max-w-[160px] truncate" title={plan.assetName}>{plan.assetName}</span>
+            {plan.assetTag && <span className="block text-xs text-muted-foreground"><bdi dir="ltr">{plan.assetTag}</bdi></span>}
           </span>
         );
       },
+      meta: { className: 'hidden md:table-cell' },
     }),
     planColumnHelper.accessor('maintenanceType', {
       header: 'النوع',
       cell: (info) => <span>{typeLabel(info.getValue())}</span>,
+      meta: { className: 'hidden md:table-cell' },
     }),
     planColumnHelper.display({
       id: 'frequency',
@@ -281,11 +290,12 @@ export default function MaintenancePlansPage() {
           <span>
             {frequencyLabel(plan.frequency)}
             {plan.frequency === 'hours_based' && plan.hoursInterval != null && (
-              <span className="block text-xs text-muted-foreground">كل {plan.hoursInterval} ساعة</span>
+              <span className="block text-xs text-muted-foreground">كل <bdi dir="ltr">{fmtNum(plan.hoursInterval)}</bdi> ساعة</span>
             )}
           </span>
         );
       },
+      meta: { className: 'hidden lg:table-cell' },
     }),
     planColumnHelper.display({
       id: 'nextScheduledDate',
@@ -293,14 +303,15 @@ export default function MaintenancePlansPage() {
       cell: (info) => {
         const plan = info.row.original;
         if (plan.frequency === 'hours_based') {
-          return <span className="text-muted-foreground">حسب العدّاد ({plan.lastGeneratedHours ?? 0} ساعة)</span>;
+          return <span className="whitespace-nowrap text-muted-foreground">حسب العدّاد (<bdi dir="ltr">{fmtNum(plan.lastGeneratedHours ?? 0)}</bdi> ساعة)</span>;
         }
-        return <span>{formatDate(plan.nextScheduledDate)}</span>;
+        return <bdi dir="ltr" className="whitespace-nowrap">{formatDate(plan.nextScheduledDate)}</bdi>;
       },
     }),
     planColumnHelper.accessor('workOrdersGenerated', {
       header: 'أوامر العمل',
-      cell: (info) => <span>{info.getValue()}</span>,
+      cell: (info) => <bdi dir="ltr">{fmtNum(info.getValue())}</bdi>,
+      meta: { className: 'hidden lg:table-cell text-end tabular-nums whitespace-nowrap' },
     }),
     planColumnHelper.accessor('isActive', {
       header: 'الحالة',
@@ -313,11 +324,15 @@ export default function MaintenancePlansPage() {
         const plan = info.row.original;
         if (!canWrite) return null;
         return (
-          <div className="flex gap-2">
+          /* E11: three inline `text-xs` buttons ≈14px tall with no padding and
+             no touch target, in a non-wrapping cell. `flex-wrap` + 44px targets
+             fix both; D: the blue "تعديل" gained the `dark:` pair the emerald
+             one already had. */
+          <div className="flex flex-wrap items-center gap-x-2">
             <button
               type="button"
               onClick={() => openEdit(plan)}
-              className="text-xs text-blue-600 hover:underline"
+              className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-blue-600 hover:bg-blue-500/10 hover:underline dark:text-blue-400 dark:hover:bg-blue-500/20 sm:min-h-8"
             >
               تعديل
             </button>
@@ -325,7 +340,7 @@ export default function MaintenancePlansPage() {
               type="button"
               onClick={() => setToggleTarget(plan)}
               disabled={toggleMutation.isPending}
-              className="text-xs text-muted-foreground hover:underline disabled:opacity-50"
+              className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:underline disabled:opacity-50 sm:min-h-8"
             >
               {plan.isActive ? 'إيقاف' : 'تفعيل'}
             </button>
@@ -333,7 +348,7 @@ export default function MaintenancePlansPage() {
               type="button"
               onClick={() => setGenerateTarget(plan)}
               disabled={generateMutation.isPending}
-              className="text-xs text-emerald-700 hover:underline disabled:opacity-50 dark:text-emerald-400"
+              className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-emerald-700 hover:bg-emerald-500/10 hover:underline disabled:opacity-50 dark:text-emerald-400 dark:hover:bg-emerald-500/20 sm:min-h-8"
             >
               إنشاء أمر عمل
             </button>
@@ -443,7 +458,7 @@ export default function MaintenancePlansPage() {
             required
           />
         </div>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <SelectField
             label="نوع الصيانة"
             value={form.maintenanceType}
@@ -492,24 +507,48 @@ export default function MaintenancePlansPage() {
         onOpenChange={(open) => { if (!open) setToggleTarget(null); }}
         title={toggleTarget?.isActive ? 'إيقاف خطة الصيانة' : 'تفعيل خطة الصيانة'}
         description={toggleTarget
-          ? `${toggleTarget.isActive ? 'سيتم إيقاف' : 'سيتم تفعيل'} الخطة ${toggleTarget.planNumber} (${toggleTarget.name}) على الأصل ${toggleTarget.assetName}.`
+          ? `${toggleTarget.isActive ? 'سيتم إيقاف' : 'سيتم تفعيل'} الخطة ${toggleTarget.planNumber} على الأصل ${toggleTarget.assetName}؟`
           : ''}
         confirmLabel="تأكيد"
         onConfirm={handleToggle}
         isLoading={toggleMutation.isPending}
-      />
+      >
+        {/* A5: the facts moved out of the non-scrolling header into the
+            scrolling body. Nothing was removed. */}
+        {toggleTarget && (
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+            <dt className="text-muted-foreground">رقم الخطة</dt>
+            <dd className="min-w-0 break-words"><bdi dir="ltr">{toggleTarget.planNumber}</bdi></dd>
+            <dt className="text-muted-foreground">اسم الخطة</dt>
+            <dd className="min-w-0 break-words">{toggleTarget.name}</dd>
+            <dt className="text-muted-foreground">الأصل</dt>
+            <dd className="min-w-0 break-words">{toggleTarget.assetName}</dd>
+          </dl>
+        )}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={!!generateTarget}
         onOpenChange={(open) => { if (!open) setGenerateTarget(null); }}
         title="إنشاء أمر عمل من الخطة"
         description={generateTarget
-          ? `سيتم إنشاء أمر عمل جديد للخطة ${generateTarget.planNumber} على الأصل ${generateTarget.assetName}.`
+          ? `سيتم إنشاء أمر عمل جديد للخطة ${generateTarget.planNumber} على الأصل ${generateTarget.assetName}؟`
           : ''}
         confirmLabel="إنشاء الأمر"
         onConfirm={handleGenerate}
         isLoading={generateMutation.isPending}
-      />
+      >
+        {generateTarget && (
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+            <dt className="text-muted-foreground">رقم الخطة</dt>
+            <dd className="min-w-0 break-words"><bdi dir="ltr">{generateTarget.planNumber}</bdi></dd>
+            <dt className="text-muted-foreground">اسم الخطة</dt>
+            <dd className="min-w-0 break-words">{generateTarget.name}</dd>
+            <dt className="text-muted-foreground">الأصل</dt>
+            <dd className="min-w-0 break-words">{generateTarget.assetName}</dd>
+          </dl>
+        )}
+      </ConfirmDialog>
     </EntityPageLayout>
   );
 }

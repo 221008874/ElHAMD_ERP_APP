@@ -14,11 +14,13 @@ import { useAuthStore } from '../../../stores/authStore';
 import { useCategoryList, useCategory, useCreateCategory, useUpdateCategory, useDeleteCategory } from '../../../hooks/useCategories';
 import { categoryFormSchema, type CategoryFormData } from '../../../schemas/categorySchema';
 import { PageTemplate } from '../../../components/page/PageTemplate';
+import { ActionsMenu } from '../../../components/data-table/ActionsMenu';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
+import { arDate } from '../../../lib/arLocale';
 import type { Category } from '../../../types/firebase/categories';
 
 import { useToast } from '../../../components/feedback/toast/Toast';
@@ -135,7 +137,15 @@ export default function CategoriesPage() {
     {
       id: 'description',
       header: 'الوصف',
-      cell: ({ row }) => row.original.description ?? '-',
+      // E7: a free-text column with no width bound lets ONE long description
+      // set the width of the whole table. `block` + `max-w` + `truncate` on the
+      // container (a `truncate`d inline `<span>` inside an auto-layout `<td>`
+      // never engages) and `title` (D5) to keep the full text recoverable.
+      cell: ({ row }) => {
+        const description = row.original.description ?? '';
+        if (!description) return '-';
+        return <span title={description} className="block max-w-[220px] truncate">{description}</span>;
+      },
     },
     {
       id: 'status',
@@ -145,23 +155,19 @@ export default function CategoriesPage() {
     {
       id: 'actions',
       header: '',
-      cell: ({ row }) => (
-        <div className="flex justify-end gap-2">
-          <button onClick={() => setDetailsId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            عرض
-          </button>
-          {canWrite && (
-            <>
-              <button onClick={() => openEdit(row.original)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                تعديل
-              </button>
-              <button onClick={() => setDeleteId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                حذف
-              </button>
-            </>
-          )}
-        </div>
-      ),
+      // E3: three inline `h-8` text buttons ≈150px in a non-wrapping row → the
+      // shared, portalled `ActionsMenu` (one 40px trigger, one menu item each).
+      cell: ({ row }) => {
+        const category = row.original;
+        const items: Array<{ label: string; onClick: () => void; variant?: 'default' | 'destructive' }> = [
+          { label: 'عرض التفاصيل', onClick: () => setDetailsId(category.id) },
+        ];
+        if (canWrite) {
+          items.push({ label: 'تعديل', onClick: () => openEdit(category) });
+          items.push({ label: 'حذف', onClick: () => setDeleteId(category.id), variant: 'destructive' });
+        }
+        return <ActionsMenu items={items} />;
+      },
     },
   ], [canWrite, openEdit]);
 
@@ -184,8 +190,8 @@ export default function CategoriesPage() {
     { label: 'الاسم', value: detailsCategory.name },
     { label: 'الوصف', value: detailsCategory.description ?? '-' },
     { label: 'الحالة', value: <StatusBadge status={detailsCategory.isActive ? 'active' : 'inactive'} /> },
-    { label: 'أنشئ في', value: detailsCategory.createdAt?.toDate?.()?.toLocaleDateString() ?? '-' },
-    { label: 'آخر تحديث', value: detailsCategory.updatedAt?.toDate?.()?.toLocaleDateString() ?? '-' },
+    { label: 'أنشئ في', value: arDate(detailsCategory.createdAt, '-') },
+    { label: 'آخر تحديث', value: arDate(detailsCategory.updatedAt, '-') },
   ] : [];
 
   const mutationLoading = createMutation.isPending || updateMutation.isPending || deleteMutation.isPending;

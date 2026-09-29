@@ -1,0 +1,307 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { DocumentPrintSheet } from './DocumentPrintSheet';
+import { DocumentExportMenu } from '../../components/feedback/DocumentExportMenu';
+import { buildCanonicalDocument, type BusinessReportData } from './model';
+import { buildFactoryDocumentIdentity } from './identity';
+import { resetPdfFontCache } from './renderPdf';
+
+const surfaces: Array<{ title: string; description?: string }> = [];
+let auditOk = true;
+const auditPosts: Array<Record<string, unknown>> = [];
+
+vi.mock('../apiAuth', () => ({ getAuthHeaders: async () => ({ Authorization: 'Bearer t' }) }));
+vi.mock('../surfaceError', () => ({
+  surfaceError: (d: { title: string; description?: string }) => surfaces.push(d),
+}));
+vi.mock('../../services/SettingsService', () => ({
+  settingsService: { getGeneralSettings: async () => ({ companyName: 'مصنع الهمد', taxId: '3001234567' }) },
+}));
+vi.mock('../../stores/authStore', () => ({
+  useAuthStore: { getState: () => ({ user: { id: 'u1', displayName: 'محمد', email: 'm@x.com', roleId: 'admin' } }) },
+}));
+vi.stubGlobal('crypto', {
+  subtle: { digest: async () => new Uint8Array(32).fill(9).buffer },
+  getRandomValues: (a: Uint8Array) => { a.fill(1); return a; },
+});
+
+const data = (): BusinessReportData => ({
+  title: 'دفتر الأستاذ العام',
+  filename: 'general-ledger',
+  orientation: 'landscape',
+  columns: [
+    { key: 'code', label: 'رقم الحساب' },
+    { key: 'name', label: 'الحساب' },
+    { key: 'debit', label: 'مدين', type: 'number' },
+  ],
+  rows: [
+    { code: '1141', name: 'المواد الخام', debit: 200 },
+    { code: '2110', name: 'حسابات الدفع', debit: 0 },
+  ],
+});
+
+beforeEach(() => {
+  surfaces.length = 0;
+  auditPosts.length = 0;
+  auditOk = true;
+  resetPdfFontCache();
+  vi.stubGlobal('URL', { createObjectURL: () => 'blob:mock', revokeObjectURL: () => undefined });
+  vi.stubGlobal('fetch', vi.fn(async (_u: string, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      auditPosts.push(JSON.parse(String(init.body)));
+      return { ok: auditOk, status: auditOk ? 201 : 403, json: async () => ({}) } as unknown as Response;
+    }
+    return { ok: true, arrayBuffer: async () => new Uint8Array([1, 2]).buffer } as unknown as Response;
+  }));
+});
+
+async function sheet() {
+  const model = buildCanonicalDocument(data());
+  const identity = await buildFactoryDocumentIdentity(model);
+  return { model, identity };
+}
+
+describe('print sheet', () => {
+  it('renders the document right-to-left with a semantic table', async () => {
+    const { model, identity } = await sheet();
+    const { container } = render(<DocumentPrintSheet model={model} identity={identity} />);
+    const root = container.querySelector('.doc-print-sheet')!;
+    expect(root.getAttribute('dir')).toBe('rtl');
+    const table = container.querySelector('table')!;
+    expect(table.querySelectorAll('thead th')).toHaveLength(3);
+    // Two data rows plus the totals row.
+    expect(table.querySelectorAll('tbody tr')).toHaveLength(3);
+    // A <thead> is what makes the header repeat on every printed page.
+    expect(table.querySelector('thead')).not.toBeNull();
+  });
+
+  it('repeats the header and never splits a row, via print CSS in the stylesheet', async () => {
+    const { model, identity } = await sheet();
+    render(<DocumentPrintSheet model={model} identity={identity} />);
+    const css = readFileSync(join(process.cwd(), 'src/index.css'), 'utf8');
+    expect(css).toContain('.doc-print-table thead');
+    expect(css).toContain('display: table-header-group');
+    expect(css).toContain('page-break-inside: avoid');
+  });
+
+  it('selects a named A4 @page matching the model orientation, so print matches the PDF paper', async () => {
+    const { model, identity } = await sheet();
+    const { container } = render(<DocumentPrintSheet model={model} identity={identity} />);
+    expect(container.querySelector('.doc-print-sheet')?.getAttribute('data-orientation')).toBe('landscape');
+    const css = readFileSync(join(process.cwd(), 'src/index.css'), 'utf8');
+    // Named pages, because @page cannot be scoped to an element.
+    expect(css).toContain('@page docPrintLandscape');
+    expect(css).toContain('@page docPrintPortrait');
+    expect(css).toMatch(/size:\s*A4\s+landscape/);
+    expect(css).toMatch(/size:\s*A4\s+portrait/);
+  });
+
+  it('renders a portrait sheet for a narrow report', async () => {
+    const model = buildCanonicalDocument({
+      ...data(),
+      orientation: 'portrait',
+      columns: [{ key: 'code', label: 'رقم الحساب' }],
+    });
+    const identity = await buildFactoryDocumentIdentity(model);
+    const { container } = render(<DocumentPrintSheet model={model} identity={identity} />);
+    expect(container.querySelector('.doc-print-sheet')?.getAttribute('data-orientation')).toBe('portrait');
+  });
+
+  it('carries the totals row', async () => {
+    const { model, identity } = await sheet();
+    const { container } = render(<DocumentPrintSheet model={model} identity={identity} />);
+    expect(container.textContent).toContain('الإجمالي');
+    expect(container.textContent).toContain('200.00');
+  });
+
+  it('does not echo data-row values into the totals row', async () => {
+    // Regression: an isolation helper that fell back to the first row's text
+    // when a column had no aggregate made the totals row repeat the whole
+    // first data row, which reads as a second record rather than a total.
+    const model = buildCanonicalDocument({
+      ...data(),
+      columns: [
+        { key: 'code', label: 'رقم الحساب' },
+        { key: 'name', label: 'الحساب' },
+        { key: 'debit', label: 'مدين', type: 'number', aggregate: 'sum' },
+        { key: 'balance', label: 'الرصيد', type: 'number', aggregate: 'none' },
+      ],
+      rows: [
+        { code: '1141', name: 'المواد الخام', debit: 200, balance: 200 },
+        { code: '2110', name: 'حسابات الدفع', debit: 0, balance: -200 },
+      ],
+    });
+    const identity = await buildFactoryDocumentIdentity(model);
+    const { container } = render(<DocumentPrintSheet model={model} identity={identity} />);
+
+    const totalsCells = [...container.querySelectorAll('tbody tr')].at(-1)!;
+    const texts = [...totalsCells.querySelectorAll('td')].map((td) => td.textContent ?? '');
+    expect(texts[0]).toBe('الإجمالي');
+    // Only the aggregated column carries a value.
+    expect(texts[2]).toBe('200.00');
+    expect(texts[3]).toBe('');
+    // The identifier and description columns must be empty, never '1141'/'المواد الخام'.
+    expect(texts).not.toContain('1141');
+    expect(texts.some((t) => t.includes('المواد الخام'))).toBe(false);
+  });
+
+  it('isolates numeric cells in an LTR isolate so a minus sign stays attached', async () => {
+    // Regression: a minus sign is bidi-NEUTRAL, so in the RTL sheet it rendered
+    // as "12,500.00-" -- a credit balance that reads as a debit at a glance.
+    const model = buildCanonicalDocument({
+      ...data(),
+      columns: [
+        { key: 'name', label: 'الحساب' },
+        { key: 'balance', label: 'الرصيد', type: 'number', aggregate: 'none' },
+      ],
+      rows: [
+        { name: 'حسابات الدفع', balance: -12500 },
+        { name: 'المواد الخام', balance: 12500 },
+      ],
+    });
+    const identity = await buildFactoryDocumentIdentity(model);
+    const { container } = render(<DocumentPrintSheet model={model} identity={identity} />);
+    const bdi = [...container.querySelectorAll('tbody bdi[dir="ltr"]')].map((b) => b.textContent);
+    expect(bdi).toContain('-12,500.00');
+    // Text cells are NOT isolated, so Arabic stays in the document direction.
+    expect(container.querySelectorAll('tbody td:first-child bdi')).toHaveLength(0);
+  });
+
+  it('isolates machine tokens with bdi so Arabic labels stay attached', async () => {
+    const { model, identity } = await sheet();
+    const { container } = render(<DocumentPrintSheet model={model} identity={identity} />);
+    // Both machine tokens are wrapped in an LTR isolate inside monospace, so the
+    // bidi algorithm cannot reorder them away from their Arabic labels.
+    const bdi = [...container.querySelectorAll('bdi[dir="ltr"].font-mono')].map(
+      (el) => el.textContent ?? '',
+    );
+    expect(bdi).toContain(identity.sha256);
+    expect(bdi).toContain(identity.exportId);
+  });
+
+  it('prints the verification statement and a scannable QR', async () => {
+    const { model, identity } = await sheet();
+    const { container } = render(<DocumentPrintSheet model={model} identity={identity} />);
+    expect(container.textContent).toContain('لا يُعتبر هذا المستند صحيحاً');
+    expect(container.textContent).toContain(identity.exportId);
+    // The QR is drawn black-on-white and labelled, so it stays scannable when
+    // the page is printed on a mono printer.
+    const fills = [...container.querySelectorAll('svg path')].map((p) => p.getAttribute('fill'));
+    expect(fills.length).toBeGreaterThan(0);
+    for (const fill of fills) {
+      expect(['#000000', '#ffffff']).toContain(fill);
+    }
+  });
+
+  it('uses greyscale only, so nothing depends on colour', async () => {
+    const { model, identity } = await sheet();
+    const { container } = render(<DocumentPrintSheet model={model} identity={identity} />);
+    const classes = [...container.querySelectorAll('*')].flatMap((el) => [...el.classList]);
+    // No Tailwind palette utility that carries hue.
+    const hueClasses = classes.filter((c) =>
+      /^(bg|text|border)-(red|green|blue|yellow|amber|emerald|orange|purple|pink|indigo|teal|cyan|sky|rose|lime|violet|fuchsia)-/.test(c),
+    );
+    expect(hueClasses).toEqual([]);
+    // Every literal colour present must be a pure grey (R === G === B). The QR
+    // itself uses #000000/#ffffff, which is exactly the point: it stays
+    // scannable in mono.
+    const hexes = [...container.innerHTML.matchAll(/#[0-9a-fA-F]{6}\b/g)].map((m) => m[0]);
+    expect(hexes.length).toBeGreaterThan(0);
+    for (const hex of hexes) {
+      const r = parseInt(hex.slice(1, 3), 16);
+      const g = parseInt(hex.slice(3, 5), 16);
+      const b = parseInt(hex.slice(5, 7), 16);
+      expect(g, `${hex} is not greyscale`).toBe(r);
+      expect(b, `${hex} is not greyscale`).toBe(r);
+    }
+  });
+
+  it('renders an empty report without throwing', async () => {
+    const model = buildCanonicalDocument({ ...data(), rows: [] });
+    const identity = await buildFactoryDocumentIdentity(model);
+    const { container } = render(<DocumentPrintSheet model={model} identity={identity} />);
+    expect(container.textContent).toContain('لا توجد بيانات');
+  });
+});
+
+describe('export format picker', () => {
+  it('offers Excel, PDF, CSV and print from one button', async () => {
+    render(<DocumentExportMenu getData={() => data()} />);
+    fireEvent.click(screen.getByRole('button', { name: /تصدير/ }));
+    expect(await screen.findByRole('menuitem', { name: /^Excel/ })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: /^ملف PDF/ })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: /^CSV/ })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: /^طباعة/ })).toBeTruthy();
+  });
+
+  it('stays inside a narrow viewport: the menu is width-capped, not fixed', async () => {
+    render(<DocumentExportMenu getData={() => data()} />);
+    fireEvent.click(screen.getByRole('button', { name: /تصدير/ }));
+    const menu = (await screen.findByRole('menu')) as HTMLElement;
+    // min() against the viewport, so a 320px screen cannot overflow.
+    expect(menu.className).toContain('min(20rem,calc(100vw-1.5rem))');
+    // The trigger has a min width and a fixed height: no reflow at 320-430px.
+    const trigger = screen.getByRole('button', { name: /تصدير/ });
+    expect(trigger.className).toContain('min-w-[5.5rem]');
+    expect(trigger.className).toContain('h-9');
+  });
+
+  it('closes on Escape and on an outside click', async () => {
+    render(<DocumentExportMenu getData={() => data()} />);
+    const trigger = screen.getByRole('button', { name: /تصدير/ });
+    fireEvent.click(trigger);
+    expect(await screen.findByRole('menu')).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    fireEvent.click(trigger);
+    expect(await screen.findByRole('menu')).toBeTruthy();
+    fireEvent.mouseDown(document.body);
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+  });
+
+  it('exposes the picker as an accessible menu button', () => {
+    render(<DocumentExportMenu getData={() => data()} />);
+    const trigger = screen.getByRole('button', { name: /تصدير/ });
+    expect(trigger.getAttribute('aria-haspopup')).toBe('menu');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('disables the trigger and explains why when the permission is missing', () => {
+    render(
+      <DocumentExportMenu getData={() => data()} canExport={false} disabledReason="reports:export" />,
+    );
+    const trigger = screen.getByRole('button', { name: /تصدير/ }) as HTMLButtonElement;
+    expect(trigger.disabled).toBe(true);
+    expect(trigger.getAttribute('title')).toBe('reports:export');
+  });
+
+  it('audits before printing and opens the print sheet', async () => {
+    render(<DocumentExportMenu getData={() => data()} />);
+    fireEvent.click(screen.getByRole('button', { name: /تصدير/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^طباعة/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('دفتر الأستاذ العام');
+    expect(dialog.textContent).toContain('المواد الخام');
+    expect(dialog.textContent).toContain('الإجمالي');
+    expect(auditPosts).toHaveLength(1);
+    expect(auditPosts[0]?.exportFormat).toBe('print');
+  });
+
+  it('refuses to print when the audit is rejected', async () => {
+    auditOk = false;
+    render(<DocumentExportMenu getData={() => data()} />);
+    fireEvent.click(screen.getByRole('button', { name: /تصدير/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^طباعة/ }));
+    await waitFor(() => expect(surfaces.length).toBeGreaterThan(0));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('does nothing when the report data is not loaded', async () => {
+    render(<DocumentExportMenu getData={() => null} />);
+    fireEvent.click(screen.getByRole('button', { name: /تصدير/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^CSV/ }));
+    await waitFor(() => expect(auditPosts).toHaveLength(0));
+  });
+});

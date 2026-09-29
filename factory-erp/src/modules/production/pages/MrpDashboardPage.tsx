@@ -11,7 +11,16 @@ import type { MrpRun, MrpResult, MrpPlannedOrder } from '../../../types/firebase
 import { getMrpWarehouseLabel } from '../../../types/firebase/mrp';
 import { useWarehousesMap } from '../../../hooks/useReferenceData';
 import { warehouseOption } from '../../../lib/selectLabels';
+import { fmtDateShort } from '../../../lib/arLocale';
 import { useToast } from '../../../components/feedback/toast/Toast';
+
+/**
+ * C15 — every date in this file goes through the shared Arabic-locale
+ * formatter, so a run date can never print Latin digits on one screen and
+ * Arabic-Indic on another (the earlier bare `toLocaleDateString()` followed the
+ * BROWSER locale).
+ */
+const arDate = (ms: number) => fmtDateShort(new Date(ms));
 
 /**
  * Run-scope dialog. Mounted ONLY while open so its warehouse query never
@@ -96,31 +105,53 @@ export default function MrpDashboardPage() {
   const [confirm, setConfirm] = useState<{ kind: 'approve' | 'convert' | 'cancel'; order: MrpPlannedOrder } | null>(null);
   const [runDialogOpen, setRunDialogOpen] = useState(false);
 
-  const formatPlannedTarget = (po: MrpPlannedOrder) =>
-    `${po.orderNumber} — ${po.productName} (${po.productCode}) — الكمية ${po.quantity} ${po.unit} — التكلفة الإجمالية ${fmtCurrency(po.totalCost)} — مدة التسليم ${po.leadTimeDays} يوم — مطلوب بحلول ${new Date(po.requiredByDate.seconds * 1000).toLocaleDateString()}${getMrpWarehouseLabel(po) ? ` — المستودع ${getMrpWarehouseLabel(po)}` : ''}`;
-
   const confirmCopy = confirm
     ? confirm.kind === 'approve'
       ? {
           title: 'تأكيد الموافقة على الأمر المخطط',
-          description: `الموافقة على ${formatPlannedTarget(confirm.order)}؟ ستتغير الحالة إلى «موافق عليه» ولن يُنشأ طلب شراء تلقائيًا.`,
+          // A5: the full identity of the planned order (order number, product +
+          // code, quantity, cost, lead time, required-by date, warehouse) used to
+          // be concatenated into ONE ~180-char description string mixing 5 Latin
+          // tokens, 4 numerals and 3 em-dashes. The shared dialog now clamps the
+          // description, so it is no longer a dead end, but the facts belong in the
+          // scrolling body as a definition list where each row is one fact.
+          description: 'الموافقة على الأمر المخطط أدناه؟',
           confirmLabel: 'موافقة',
           variant: 'default' as const,
         }
       : confirm.kind === 'convert'
         ? {
             title: 'تأكيد التحويل إلى طلب شراء',
-            description: `تحويل ${formatPlannedTarget(confirm.order)} إلى طلب شراء؟ سيُنشأ طلب شراء بالكمية والتكلفة أعلاه وستتغير الحالة إلى «محول إلى طلب شراء».`,
+            description: 'تحويل الأمر المخطط أدناه إلى طلب شراء بالكمية والتكلفة المبيّنتين؟',
             confirmLabel: 'تحويل إلى طلب شراء',
             variant: 'default' as const,
           }
         : {
             title: 'تأكيد إلغاء الأمر المخطط',
-            description: `إلغاء ${formatPlannedTarget(confirm.order)}؟ سيُحول الأمر إلى «ملغي» ولن يمكن تحويله إلى طلب شراء بعد ذلك.`,
+            description: 'إلغاء الأمر المخطط أدناه؟',
             confirmLabel: 'تأكيد الإلغاء',
             variant: 'destructive' as const,
           }
     : null;
+
+  /**
+   * The planned-order facts, as label/value rows instead of one long sentence.
+   * `dir="ltr"` isolates each Latin/numeric token from the Arabic label beside
+   * it (canonical decision 6), so `PO-20260901-001` and `RM-1` cannot reorder.
+   */
+  const plannedTargetRows = (po: MrpPlannedOrder): Array<[string, string]> => {
+    const warehouse = getMrpWarehouseLabel(po);
+    return [
+      ['رقم الأمر', po.orderNumber],
+      ['المنتج', po.productName],
+      ['كود المنتج', po.productCode],
+      ['الكمية', `${po.quantity} ${po.unit}`],
+      ['التكلفة الإجمالية', fmtCurrency(po.totalCost)],
+      ['مدة التسليم', `${po.leadTimeDays} يوم`],
+      ['مطلوب بحلول', arDate(po.requiredByDate.seconds * 1000)],
+      ...(warehouse ? [['المستودع', warehouse] as [string, string]] : []),
+    ];
+  };
 
   const dispositionLabel: Record<string, string> = {
     planned: 'مخطط',
@@ -170,27 +201,34 @@ export default function MrpDashboardPage() {
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
               <p className="text-sm text-muted-foreground">آخر تشغيل</p>
-              <p className="mt-1 text-2xl font-bold text-blue-600 dark:text-blue-400">
+              {/* B33: `text-2xl` inside a 128px card (96px of content) at 320px.
+                  An `ar-EG` date such as `١٢‏/٣‏/٢٠٢٦` measures ~110px at that
+                  size, so the value spilled past the card border. `text-lg` at
+                  base + `sm:text-2xl` from 640px, where the card is wide enough
+                  to hold it, keeps the same information inside the box.
+                  `tabular-nums` stops the digits reflowing, `break-words` is the
+                  last-resort guard if a locale ever renders a longer string. */}
+              <p className="mt-1 text-lg font-bold tabular-nums break-words text-blue-600 sm:text-2xl dark:text-blue-400">
                 {summary.lastRunAt
-                  ? new Date(summary.lastRunAt.seconds * 1000).toLocaleDateString()
+                  ? arDate(summary.lastRunAt.seconds * 1000)
                   : 'Never'}
               </p>
             </div>
             <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
               <p className="text-sm text-muted-foreground">أوامر مخططة معلقة</p>
-              <p className="mt-1 text-2xl font-bold text-amber-700 dark:text-amber-400">
+              <p className="mt-1 text-2xl font-bold tabular-nums break-words text-amber-700 dark:text-amber-400">
                 {summary.pendingPlannedOrders}
               </p>
             </div>
             <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
               <p className="text-sm text-muted-foreground">تكلفة النقص الإجمالية</p>
-              <p className="mt-1 text-2xl font-bold text-red-600 dark:text-red-400">
+              <p className="mt-1 text-2xl font-bold tabular-nums break-words text-red-600 dark:text-red-400">
                 {fmtCurrency(summary.totalShortageCost)}
               </p>
             </div>
             <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
               <p className="text-sm text-muted-foreground">عناصر مخزون منخفض</p>
-              <p className="mt-1 text-2xl font-bold text-purple-600 dark:text-purple-400">
+              <p className="mt-1 text-2xl font-bold tabular-nums break-words text-purple-600 dark:text-purple-400">
                 {summary.lowStockItems}
               </p>
             </div>
@@ -203,18 +241,23 @@ export default function MrpDashboardPage() {
           {runsLoading ? (
             <LoadingState />
           ) : runs && runs.length > 0 ? (
-            <div className="rounded-lg border">
-              <table className="w-full text-sm">
+            /* B32 (critical): this table was the ONE hand-rolled table on the page
+               with neither an `overflow-x-auto` wrapper nor a `min-w` — the two
+               tables below it had the wrapper. With only `w-full` the browser
+               COMPRESSES eight columns to fit the 272px content box rather than
+               scrolling, so every value wrapped mid-word. */
+            <div className="overflow-x-auto rounded-lg border">
+              <table className="w-full min-w-[760px] text-sm">
                 <thead>
                   <tr className="border-b">
-                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم التشغيل</th>
-                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
-                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">النطاق</th>
-                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">الأوامر</th>
-                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">المكونات</th>
-                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">النقص</th>
-                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">أوامر مخططة</th>
-                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">إجراءات</th>
+                    <th scope="col" className="px-4 py-2 text-start font-medium text-muted-foreground whitespace-nowrap">رقم التشغيل</th>
+                    <th scope="col" className="px-4 py-2 text-start font-medium text-muted-foreground whitespace-nowrap">الحالة</th>
+                    <th className="hidden px-4 py-2 text-start font-medium text-muted-foreground md:table-cell">النطاق</th>
+                    <th className="hidden px-4 py-2 text-end font-medium text-muted-foreground md:table-cell">الأوامر</th>
+                    <th className="hidden px-4 py-2 text-end font-medium text-muted-foreground lg:table-cell">المكونات</th>
+                    <th className="hidden px-4 py-2 text-end font-medium text-muted-foreground lg:table-cell">النقص</th>
+                    <th className="hidden px-4 py-2 text-end font-medium text-muted-foreground lg:table-cell">أوامر مخططة</th>
+                    <th scope="col" className="px-4 py-2 text-start font-medium text-muted-foreground whitespace-nowrap">إجراءات</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -224,23 +267,26 @@ export default function MrpDashboardPage() {
                       className={`border-b hover:bg-muted/50 cursor-pointer ${selectedRunId === run.id ? 'bg-muted/30' : ''}`}
                       onClick={() => setSelectedRunId(run.id)}
                     >
-                      <td className="px-4 py-2 font-medium">{run.runNumber}</td>
+                      <td className="px-4 py-2 font-medium whitespace-nowrap">{run.runNumber}</td>
                       <td className="px-4 py-2">
                         <StatusBadge status={run.status} />
                       </td>
-                      <td className="px-4 py-2">{getMrpWarehouseLabel(run) ?? 'كل المستودعات'}</td>
-                      <td className="px-4 py-2">{run.productionOrdersProcessed}</td>
-                      <td className="px-4 py-2">{run.componentsAnalyzed}</td>
-                      <td className="px-4 py-2">
-                        <span className={run.shortagesFound > 0 ? 'text-red-600 font-medium' : ''}>
+                      <td className="hidden px-4 py-2 md:table-cell">{getMrpWarehouseLabel(run) ?? 'كل المستودعات'}</td>
+                      <td className="hidden px-4 py-2 text-end tabular-nums whitespace-nowrap md:table-cell">{run.productionOrdersProcessed}</td>
+                      <td className="hidden px-4 py-2 text-end tabular-nums whitespace-nowrap lg:table-cell">{run.componentsAnalyzed}</td>
+                      <td className="hidden px-4 py-2 text-end tabular-nums whitespace-nowrap lg:table-cell">
+                        {/* D: `text-red-600` had no `dark:` pair while the positive
+                            branch beside it uses a paired emerald — the two
+                            criticality colours behaved differently in dark theme. */}
+                        <span className={run.shortagesFound > 0 ? 'text-red-600 dark:text-red-400 font-medium' : ''}>
                           {run.shortagesFound}
                         </span>
                       </td>
-                      <td className="px-4 py-2">{run.plannedOrdersGenerated}</td>
+                      <td className="hidden px-4 py-2 text-end tabular-nums whitespace-nowrap lg:table-cell">{run.plannedOrdersGenerated}</td>
                       <td className="px-4 py-2">
                         <button
                           onClick={(e) => { e.stopPropagation(); setSelectedRunId(run.id); }}
-                          className="text-xs text-blue-600 hover:underline"
+                          className="whitespace-nowrap text-xs text-blue-600 hover:underline dark:text-blue-400"
                         >
                           عرض التفاصيل
                         </button>
@@ -275,18 +321,22 @@ export default function MrpDashboardPage() {
               ) : results && results.length > 0 ? (
                 <>
                 <div className="rounded-lg border overflow-x-auto">
-                  <table className="w-full text-sm">
+                  {/* E4: the wrapper existed but there was no `min-w`, so `w-full`
+                      alone let the browser compress nine columns instead of
+                      scrolling. A minimum below the wrapper is what makes the
+                      horizontal scroller do what it exists for. */}
+                  <table className="w-full min-w-[900px] text-sm">
                     <thead>
                       <tr className="border-b">
-                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">المكون</th>
-                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">الاحتياج الإجمالي</th>
-                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">المتوفر</th>
-                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">الاحتياج الصافي</th>
-                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">الكمية المقترحة</th>
-                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">تكلفة الوحدة (من BOM)</th>
-                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">مهلة التوريد</th>
-                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">تكلفة النقص</th>
-                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
+                        <th scope="col" className="px-4 py-2 text-start font-medium text-muted-foreground whitespace-nowrap">المكون</th>
+                        <th className="hidden px-4 py-2 text-end font-medium text-muted-foreground md:table-cell">الاحتياج الإجمالي</th>
+                        <th className="hidden px-4 py-2 text-end font-medium text-muted-foreground md:table-cell">المتوفر</th>
+                        <th className="hidden px-4 py-2 text-end font-medium text-muted-foreground md:table-cell">الاحتياج الصافي</th>
+                        <th className="hidden px-4 py-2 text-end font-medium text-muted-foreground lg:table-cell">الكمية المقترحة</th>
+                        <th className="hidden px-4 py-2 text-end font-medium text-muted-foreground lg:table-cell">تكلفة الوحدة (من BOM)</th>
+                        <th className="hidden px-4 py-2 text-end font-medium text-muted-foreground lg:table-cell">مهلة التوريد</th>
+                        <th className="hidden px-4 py-2 text-end font-medium text-muted-foreground lg:table-cell">تكلفة النقص</th>
+                        <th scope="col" className="px-4 py-2 text-start font-medium text-muted-foreground whitespace-nowrap">الحالة</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -308,21 +358,36 @@ export default function MrpDashboardPage() {
                               )}
                             </div>
                           </td>
-                          <td className="px-4 py-2 text-start">{r.grossRequirement.toFixed(1)} {r.unit}</td>
-                          <td className="px-4 py-2 text-start">
-                            <Link to={`/inventory/stock-levels?productId=${r.productId}`} className="text-primary hover:underline">{r.availableStock.toFixed(1)} {r.unit}</Link>
+                          {/* D21: every quantity / money / lead-time cell gets
+                              `text-end tabular-nums whitespace-nowrap`, and the
+                              figure+unit pair is isolated in `<bdi dir="ltr">` so
+                              the neutral space between a Latin numeral and an
+                              Arabic unit word cannot migrate across the run. */}
+                          <td className="hidden px-4 py-2 text-end tabular-nums whitespace-nowrap md:table-cell">
+                            <bdi dir="ltr">{r.grossRequirement.toFixed(1)} {r.unit}</bdi>
                           </td>
-                          <td className="px-4 py-2 text-start font-medium">
-                            <span className={r.netRequirement > 0 ? 'text-red-600' : 'text-emerald-700 dark:text-emerald-400'}>
-                              {r.netRequirement.toFixed(1)} {r.unit}
+                          <td className="hidden px-4 py-2 text-end tabular-nums whitespace-nowrap md:table-cell">
+                            <Link to={`/inventory/stock-levels?productId=${r.productId}`} className="text-primary hover:underline">
+                              <bdi dir="ltr">{r.availableStock.toFixed(1)} {r.unit}</bdi>
+                            </Link>
+                          </td>
+                          <td className="hidden px-4 py-2 text-end font-medium tabular-nums whitespace-nowrap md:table-cell">
+                            <span className={r.netRequirement > 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400'}>
+                              <bdi dir="ltr">{r.netRequirement.toFixed(1)} {r.unit}</bdi>
                             </span>
                           </td>
-                          <td className="px-4 py-2 text-start">{r.suggestedOrderQuantity} {r.unit}</td>
-                          <td className="px-4 py-2 text-start" title="سعر الوحدة من قائمة المواد (BOM)">{fmtCurrency(r.unitCost)}</td>
-                          <td className="px-4 py-2 text-start">{r.leadTimeDays} يوم</td>
-                          <td className="px-4 py-2 text-start">
+                          <td className="hidden px-4 py-2 text-end tabular-nums whitespace-nowrap lg:table-cell">
+                            <bdi dir="ltr">{r.suggestedOrderQuantity} {r.unit}</bdi>
+                          </td>
+                          <td className="hidden px-4 py-2 text-end tabular-nums whitespace-nowrap lg:table-cell" title="سعر الوحدة من قائمة المواد (BOM)">
+                            <bdi dir="ltr">{fmtCurrency(r.unitCost)}</bdi>
+                          </td>
+                          <td className="hidden px-4 py-2 text-end tabular-nums whitespace-nowrap lg:table-cell">
+                            <bdi dir="ltr">{r.leadTimeDays} يوم</bdi>
+                          </td>
+                          <td className="hidden px-4 py-2 text-end tabular-nums whitespace-nowrap lg:table-cell">
                             {r.shortageCost > 0
-                              ? fmtCurrency(r.shortageCost)
+                              ? <bdi dir="ltr">{fmtCurrency(r.shortageCost)}</bdi>
                               : '-'}
                           </td>
                           <td className="px-4 py-2">
@@ -348,27 +413,30 @@ export default function MrpDashboardPage() {
                 <LoadingState />
               ) : plannedOrders && plannedOrders.length > 0 ? (
                 <div className="rounded-lg border overflow-x-auto">
-                  <table className="w-full text-sm">
+                  {/* E4: 12 columns is the widest table on the page — at 320px a
+                      `w-full` table without a minimum gives ~25px per column and
+                      every money figure breaks mid-number. */}
+                  <table className="w-full min-w-[1100px] text-sm">
                     <thead>
                       <tr className="border-b">
-                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم الأمر</th>
-                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">المنتج</th>
-                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">المورد</th>
-                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">المستودع</th>
-                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">الكمية</th>
-                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">تكلفة الوحدة</th>
-                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">التكلفة الإجمالية</th>
-                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">مدة التسليم</th>
-                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">مطلوب بحلول</th>
-                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
-                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">طلب الشراء</th>
-                        <th className="px-4 py-2 text-start font-medium text-muted-foreground">إجراءات</th>
+                        <th scope="col" className="px-4 py-2 text-start font-medium text-muted-foreground whitespace-nowrap">رقم الأمر</th>
+                        <th scope="col" className="px-4 py-2 text-start font-medium text-muted-foreground whitespace-nowrap">المنتج</th>
+                        <th className="hidden px-4 py-2 text-start font-medium text-muted-foreground lg:table-cell">المورد</th>
+                        <th className="hidden px-4 py-2 text-start font-medium text-muted-foreground lg:table-cell">المستودع</th>
+                        <th scope="col" className="px-4 py-2 text-end font-medium text-muted-foreground whitespace-nowrap">الكمية</th>
+                        <th className="hidden px-4 py-2 text-end font-medium text-muted-foreground md:table-cell">تكلفة الوحدة</th>
+                        <th className="hidden px-4 py-2 text-end font-medium text-muted-foreground md:table-cell">التكلفة الإجمالية</th>
+                        <th className="hidden px-4 py-2 text-end font-medium text-muted-foreground lg:table-cell">مدة التسليم</th>
+                        <th scope="col" className="px-4 py-2 text-end font-medium text-muted-foreground whitespace-nowrap">مطلوب بحلول</th>
+                        <th scope="col" className="px-4 py-2 text-start font-medium text-muted-foreground whitespace-nowrap">الحالة</th>
+                        <th className="hidden px-4 py-2 text-start font-medium text-muted-foreground lg:table-cell">طلب الشراء</th>
+                        <th scope="col" className="px-4 py-2 text-start font-medium text-muted-foreground whitespace-nowrap">إجراءات</th>
                       </tr>
                     </thead>
                     <tbody>
                       {plannedOrders.map((po: MrpPlannedOrder) => (
                         <tr key={po.id} className="border-b hover:bg-muted/50">
-                          <td className="px-4 py-2 font-medium">
+                          <td className="px-4 py-2 font-medium whitespace-nowrap">
                             <div>{po.orderNumber}</div>
                             {po.sourceOrderIds.length > 0 && (
                               <div className="mt-0.5 text-xs font-normal text-muted-foreground">
@@ -388,21 +456,27 @@ export default function MrpDashboardPage() {
                               <span className="me-2 text-muted-foreground">{po.productCode}</span>
                             </div>
                           </td>
-                          <td className="px-4 py-2" title={po.supplierId ?? ''}>{po.supplierName ?? '—'}</td>
-                          <td className="px-4 py-2">{getMrpWarehouseLabel(po) ?? '—'}</td>
-                          <td className="px-4 py-2 text-start">{po.quantity} {po.unit}</td>
-                          <td className="px-4 py-2 text-start">{fmtCurrency(po.unitCost)}</td>
-                          <td className="px-4 py-2 text-start font-medium">
-                            {fmtCurrency(po.totalCost)}
+                          <td className="hidden px-4 py-2 lg:table-cell" title={po.supplierId ?? ''}>{po.supplierName ?? '—'}</td>
+                          <td className="hidden px-4 py-2 lg:table-cell">{getMrpWarehouseLabel(po) ?? '—'}</td>
+                          <td className="px-4 py-2 text-end tabular-nums whitespace-nowrap">
+                            <bdi dir="ltr">{po.quantity} {po.unit}</bdi>
                           </td>
-                          <td className="px-4 py-2">{po.leadTimeDays} يوم</td>
-                          <td className="px-4 py-2">
-                            {new Date(po.requiredByDate.seconds * 1000).toLocaleDateString()}
+                          <td className="hidden px-4 py-2 text-end tabular-nums whitespace-nowrap md:table-cell">
+                            <bdi dir="ltr">{fmtCurrency(po.unitCost)}</bdi>
+                          </td>
+                          <td className="hidden px-4 py-2 text-end font-medium tabular-nums whitespace-nowrap md:table-cell">
+                            <bdi dir="ltr">{fmtCurrency(po.totalCost)}</bdi>
+                          </td>
+                          <td className="hidden px-4 py-2 text-end tabular-nums whitespace-nowrap lg:table-cell">
+                            <bdi dir="ltr">{po.leadTimeDays} يوم</bdi>
+                          </td>
+                          <td className="px-4 py-2 text-end tabular-nums whitespace-nowrap">
+                            {arDate(po.requiredByDate.seconds * 1000)}
                           </td>
                           <td className="px-4 py-2">
                             <StatusBadge status={po.status} />
                           </td>
-                          <td className="px-4 py-2">
+                          <td className="hidden px-4 py-2 lg:table-cell">
                             {po.prNumber && po.purchaseRequisitionId ? (
                               <Link to={`/procurement/requisitions?search=${encodeURIComponent(po.prNumber)}`} className="text-primary hover:underline text-xs">{po.prNumber}</Link>
                             ) : (
@@ -411,20 +485,26 @@ export default function MrpDashboardPage() {
                           </td>
                           <td className="px-4 py-2">
                             {po.status === 'pending' && (
-                              <div className="flex gap-2">
+                              /* E11: three inline buttons ≈246px in one cell made
+                                 the actions column the widest thing in the table.
+                                 `flex-wrap` lets them reflow into the pinned
+                                 actions column instead of widening the whole
+                                 table; `whitespace-nowrap` keeps each Arabic label
+                                 intact. */
+                              <div className="flex flex-wrap gap-x-2 gap-y-1">
                                 {canProcure && (
                                   <>
                                     <button
                                       onClick={() => setConfirm({ kind: 'approve', order: po })}
                                       disabled={approveMutation.isPending}
-                                      className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
+                                      className="whitespace-nowrap text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
                                     >
                                        موافقة
                                     </button>
                                     <button
                                       onClick={() => setConfirm({ kind: 'convert', order: po })}
                                       disabled={convertMutation.isPending}
-                                      className="text-xs text-blue-600 hover:underline disabled:opacity-50"
+                                      className="whitespace-nowrap text-xs text-blue-600 hover:underline dark:text-blue-400 disabled:opacity-50"
                                     >
                                        تحويل إلى طلب شراء
                                     </button>
@@ -433,7 +513,7 @@ export default function MrpDashboardPage() {
                                 <button
                                   onClick={() => setConfirm({ kind: 'cancel', order: po })}
                                   disabled={cancelMutation.isPending}
-                                  className="text-xs text-red-600 hover:underline disabled:opacity-50"
+                                  className="whitespace-nowrap text-xs text-red-600 hover:underline dark:text-red-400 disabled:opacity-50"
                                 >
                                    إلغاء
                                 </button>
@@ -443,7 +523,7 @@ export default function MrpDashboardPage() {
                               <button
                                 onClick={() => setConfirm({ kind: 'convert', order: po })}
                                 disabled={convertMutation.isPending}
-                                className="text-xs text-blue-600 hover:underline disabled:opacity-50"
+                                className="whitespace-nowrap text-xs text-blue-600 hover:underline dark:text-blue-400 disabled:opacity-50"
                               >
                                  تحويل إلى طلب شراء
                               </button>
@@ -482,7 +562,22 @@ export default function MrpDashboardPage() {
             else cancelMutation.mutate(confirm.order.id);
             setConfirm(null);
           }}
-        />
+        >
+          {/* A5: the order's full identity renders in the SCROLLING body as a
+              definition list — one fact per row, each Latin/numeric token
+              isolated — instead of one ~180-char sentence in the
+              non-scrolling header. No fact was dropped. */}
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+            {plannedTargetRows(confirm.order).map(([label, value]) => (
+              <div key={label} className="contents">
+                <dt className="text-muted-foreground">{label}</dt>
+                <dd className="min-w-0 break-words">
+                  <bdi dir="ltr">{value}</bdi>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </ConfirmDialog>
       )}
     </EntityPageLayout>
   );

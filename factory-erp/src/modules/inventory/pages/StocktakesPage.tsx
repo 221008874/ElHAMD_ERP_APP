@@ -147,11 +147,14 @@ const isOwnStocktake = (t: Stocktake) =>
       takeColumnHelper.accessor((t) => t.lines.length, {
         id: 'lines',
         header: 'الأصناف',
+        // D21: count columns are figures, not prose.
+        meta: { className: 'text-end tabular-nums whitespace-nowrap' },
         cell: (info) => info.row.original.lines.length,
       }),
       takeColumnHelper.accessor((t) => t.lines.filter((l) => (l.variance ?? 0) !== 0).length, {
         id: 'varianceLines',
         header: 'فروقات',
+        meta: { className: 'text-end tabular-nums whitespace-nowrap' },
         cell: (info) => {
           const n = info.row.original.lines.filter((l) => (l.variance ?? 0) !== 0).length;
           return n > 0 ? <span className="font-medium text-amber-700 dark:text-amber-400">{n}</span> : '0';
@@ -164,7 +167,8 @@ const isOwnStocktake = (t: Stocktake) =>
       takeColumnHelper.accessor((t) => toDateSafe(t.createdAt)?.getTime() ?? 0, {
         id: 'createdAt',
         header: 'أُنشئ',
-        cell: (info) => fmtDate(info.row.original.createdAt),
+        meta: { className: 'whitespace-nowrap tabular-nums' },
+        cell: (info) => <span className="whitespace-nowrap tabular-nums">{fmtDate(info.row.original.createdAt)}</span>,
       }),
       takeColumnHelper.display({
         id: 'actions',
@@ -314,12 +318,20 @@ const isOwnStocktake = (t: Stocktake) =>
             const v = countInputs[line.productId] ?? '';
             const counted = Number(v);
             const showVar = v !== '' && Number.isFinite(counted) && counted >= 0;
+            const lineName = line.productName ?? line.productId;
             return (
-              <div key={line.productId} className="flex items-center gap-2 rounded-md border px-3 py-2">
+              // B36: `w-24` (96px) + `w-20` (80px) + gaps = 192px of
+              // NON-NEGOTIABLE width in a 240px dialog body at 320px, so the
+              // product name collapsed to ~24px. The row stacks below `sm` and
+              // the two controls only take their fixed widths from `sm` up.
+              <div key={line.productId} className="flex flex-col gap-2 rounded-md border px-3 py-2 sm:flex-row sm:items-center">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{line.productName ?? line.productId}</p>
+                  {/* D5: `truncate` is always paired with a `title`, or a long
+                      product name is permanently unreadable. */}
+                  <p className="truncate text-sm font-medium" title={lineName}>{lineName}</p>
                   <p className="text-xs text-muted-foreground">
-                    {line.productCode ? `${line.productCode} — ` : ''}رصيد مجمّد: {line.frozenQty}
+                    {line.productCode ? <><bdi dir="ltr">{line.productCode}</bdi>{' — '}</> : null}
+                    رصيد مجمّد: <bdi dir="ltr" className="tabular-nums">{line.frozenQty}</bdi>
                   </p>
                 </div>
                 <input
@@ -327,13 +339,18 @@ const isOwnStocktake = (t: Stocktake) =>
                   min={0}
                   step="any"
                   inputMode="decimal"
-                  aria-label={`العدّ الفعلي لـ ${line.productName ?? line.productId}`}
+                  aria-label={`العدّ الفعلي لـ ${lineName}`}
                   value={v}
                   onChange={(e) => setCountInputs((prev) => ({ ...prev, [line.productId]: e.target.value }))}
-                  className="h-8 w-24 rounded-md border bg-background px-2 text-sm"
+                  className="h-10 w-full rounded-md border bg-background px-2 text-sm tabular-nums sm:w-24"
                 />
-                <span className={`w-20 text-end text-xs font-medium ${showVar ? varianceColor(counted - line.frozenQty) : 'text-muted-foreground'}`}>
-                  {showVar ? `فرق: ${counted - line.frozenQty > 0 ? '+' : ''}${counted - line.frozenQty}` : '—'}
+                {/* C3: the `+` sign is INSIDE the `dir="ltr"` isolate with the
+                    digits. Written before the number inside this RTL dialog it
+                    was placed on the wrong side, so a −3 shortfall read as +3. */}
+                <span className={`w-full text-end text-xs font-medium tabular-nums sm:w-20 ${showVar ? varianceColor(counted - line.frozenQty) : 'text-muted-foreground'}`}>
+                  {showVar ? (
+                    <>فرق: <bdi dir="ltr" className="whitespace-nowrap">{counted - line.frozenQty > 0 ? '+' : ''}{counted - line.frozenQty}</bdi></>
+                  ) : '—'}
                 </span>
               </div>
             );
@@ -341,7 +358,8 @@ const isOwnStocktake = (t: Stocktake) =>
         </div>
         {countSummary && countSummary.lines > 0 && (
           <p className="mt-2 text-xs text-muted-foreground">
-            {countSummary.lines} بند مُدخل — صافي الفرق {countSummary.variance > 0 ? '+' : ''}{countSummary.variance}
+            {countSummary.lines} بند مُدخل — صافي الفرق{' '}
+            <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{countSummary.variance > 0 ? '+' : ''}{countSummary.variance}</bdi>
           </p>
         )}
       </FormDialog>

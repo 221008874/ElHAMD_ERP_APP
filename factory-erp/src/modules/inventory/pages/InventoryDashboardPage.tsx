@@ -47,10 +47,13 @@ export default function InventoryDashboardPage() {
                       </span>
                     </div>
                     <span className={cn(
-                      'tabular-nums font-medium',
+                      'shrink-0 whitespace-nowrap font-medium tabular-nums',
                       item.quantity <= 0 ? 'text-red-600' : 'text-amber-700 dark:text-amber-400',
                     )}>
-                      {item.quantity} / {item.minimumStockLevel}
+                      {/* C3: the `/` and both figures are ONE LTR isolate, so the
+                          neutral slash cannot migrate and the pair cannot break
+                          mid-number. */}
+                      <bdi dir="ltr">{item.quantity} / {item.minimumStockLevel}</bdi>
                     </span>
                   </div>
                 ))}
@@ -83,7 +86,9 @@ export default function InventoryDashboardPage() {
                         {item.productCode ? `${item.productCode} • ` : ''}{warehousesMap.get(item.warehouseId)?.name ?? '—'}
                       </span>
                     </div>
-                    <span className="tabular-nums font-medium text-red-600">{item.quantity}</span>
+                    <span className="shrink-0 whitespace-nowrap font-medium tabular-nums text-red-600">
+                      <bdi dir="ltr">{item.quantity}</bdi>
+                    </span>
                   </div>
                 ))}
                 {negativeStock.length > 5 && (
@@ -118,8 +123,8 @@ export default function InventoryDashboardPage() {
                         {warehousesMap.get(lot.warehouseId)?.name ?? '—'}
                       </span>
                     </div>
-                    <span className="shrink-0 tabular-nums font-medium text-amber-700 dark:text-amber-400">
-                      {toDateSafe(lot.expiryDate)?.toLocaleDateString('ar-EG') ?? '—'}
+                    <span className="shrink-0 whitespace-nowrap font-medium tabular-nums text-amber-700 dark:text-amber-400">
+                      <bdi dir="ltr">{toDateSafe(lot.expiryDate)?.toLocaleDateString('ar-EG') ?? '—'}</bdi>
                     </span>
                   </div>
                 ))}
@@ -133,7 +138,13 @@ export default function InventoryDashboardPage() {
           </div>
         </div>
 
-        <div className="flex gap-4">
+        {/*
+          B30 — six `inline-flex h-9 px-4` navigation links ≈745px in a `flex
+          gap-4` row with no wrap: at a 320px viewport only the first one fit and
+          the rest were pushed off-screen. `flex-wrap` + the tighter `gap-2` let
+          them reflow onto as many rows as the width needs.
+        */}
+        <div className="flex flex-wrap gap-2">
           <Link
             to="/inventory/stock-levels"
             className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"

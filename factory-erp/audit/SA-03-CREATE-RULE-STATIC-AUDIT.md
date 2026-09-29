@@ -1,8 +1,21 @@
 # SA-03 — static audit of the bare-permission `create` rules
 
-**Method:** pure source analysis. No rule was executed, no emulator was started, no
-Firestore read/write/transaction occurred, no project was queried. Every statement
-below is re-derivable offline:
+> ## UPDATE 2026-09-28 — emulator execution completed: **38/38 AUTHORIZATION PATHS VERIFIED**
+>
+> The static audit below is unchanged and remains the source of truth for the
+> *classification* of the 38 rules. What has changed is the **evidence class**: the
+> authorization behaviour of all 38 has now been **executed** against the **local
+> Firestore emulator** on the safe `demo-factory-erp` project. No production
+> project, service-account credential, cloud query or network call to Firebase was
+> involved. See **§7** at the end of this file.
+>
+> **Evidence class: `EMULATOR VERIFIED — NOT PRODUCTION VERIFIED`.** This does **not**
+> upgrade the production-runtime status, which remains
+> `BLOCKED — REQUIRES REAL FIRESTORE`.
+
+**Method (original static pass):** pure source analysis. No rule was executed, no
+emulator was started, no Firestore read/write/transaction occurred, no project was
+queried. Every statement below is re-derivable offline:
 
 ```bash
 node audit/static/create-rule-inventory.mjs --bare    # the 38 rules
@@ -363,3 +376,64 @@ Proven non-vacuous: with the fix reverted the test fails, with it present it pas
 **Still not fixed, and it needs runtime verification:** hardening the `sent`-RFQ
 update branch in `firestore.rules` to validate the quote lines. That is a rule
 change and is blocked on the same grounds as every other rule change here.
+
+---
+
+## 7. Emulator execution of all 38 (2026-09-28) — `EMULATOR VERIFIED — NOT PRODUCTION VERIFIED`
+
+**Environment.** `firebase emulators:exec --project demo-factory-erp --only firestore`,
+host `127.0.0.1`. The CLI enforced the boundary itself: *"Detected demo project ID
+`demo-factory-erp` ... attempts to access non-emulated services for this project will
+fail."* No service-account file was read and no credential was passed to the rules
+test environment. Deterministic teardown (exit 0). Port 8082 was used because 8081
+was occupied by an unrelated local service; the harness reads
+`FACTORY_ERP_EMULATOR_PORT` (default 8081).
+
+**Result: 38/38 bare `create` rules — authorization ALLOW-with-permission and
+DENY-without-permission, all as specified.** No rule deviated from its written
+condition.
+
+| Tranche | Count | How |
+|---|---|---|
+| Pre-existing suite | 10 | `stock_transfers`, `purchase_requisitions`, `purchase_orders`, `goods_receipts`, `boms`, `bom_activation_claims`, `production_orders`, `fiscal_periods`, `notifications`, `settings` |
+| Financial (added) | 11 | `accounts`, `accounting_settings`, `account_balances`, `fx_rates`, `fx_revaluations`, `cost_centers`, `tax_codes`, `bank_statements`, `bank_transactions`, `depreciation_runs`, `credit_notes` |
+| Remaining (added) | 17 | `blanket_orders`, `purchase_returns`, `rfqs`, `supplier_prices`, `stocktakes`, `stock_bin_balances`, `work_centers`, `production_routings`, `mrp_runs`, `mrp_results`, `mrp_planned_orders`, `demand_forecasts`, `inspection_plans`, `quality_metrics`, `pick_lists`, `price_lists`, `dunning_notices` |
+
+Coverage re-derived mechanically: 38 total, 10 via direct write assertions, 28 via the
+SA-03 tranche tables, **0 unexecuted**.
+
+**One fixture finding, recorded because it matters.** The first attempt at the
+remaining tranche used `admin-role` as the permitted caller for every rule and
+`inspection_plans` + `quality_metrics` were **denied**. This is **not** a rule
+defect: the seeded `admin-role` permission list contains **no `quality:*` entry at
+all**, so `admin-role` is not a cross-module superuser — quality is permissioned
+separately via `quality-writer-role`. The tranche now selects the holder **per
+permission**. Worth knowing operationally: an Admin cannot create inspection plans
+or quality metrics without also holding `quality:write`.
+
+### 7.1 Final SA-03 state: **A** — authorization is correct
+
+**Verdict: A. The authorization is correct; the residual issue is only
+payload-integrity hardening.**
+
+Grounds, from execution rather than from theory:
+
+- All 38 rules admitted a permitted caller and refused an unpermitted one. The
+  permission gate is doing exactly what it says in every case.
+- **No workflow or security defect was proven**, so `firestore.rules` was **not
+  modified** in this pass. `git status --short firestore.rules` is empty.
+- The rejected 39-call-site restructure was **not** performed.
+
+**What is still open, and deliberately not asserted as a defect:** a bare `create`
+rule accepts *any* payload from a permitted caller. Authorization is proven;
+**payload integrity is not**, by design of the current rules. Hardening these would
+mean adding schema validation to 38 create rules — a design change, not a
+minimal fix, and therefore out of scope for this pass. This is now a
+**characterisation with evidence**, rather than an untested suspicion.
+
+### 7.2 Evidence boundary
+
+`EMULATOR VERIFIED — NOT PRODUCTION VERIFIED`. Emulator rule evaluation can differ
+from the managed production service, and no rule has been executed against
+production. The production-runtime status of SA-03 is unchanged:
+`BLOCKED — REQUIRES REAL FIRESTORE`.

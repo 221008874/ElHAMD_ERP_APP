@@ -25,14 +25,23 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background px-4">
+    // `min-h-[100dvh]`, not `min-h-screen`: `100vh` does not account for the
+    // dynamic mobile toolbar, so on a phone the bottom of the card (and the
+    // "نسيت كلمة المرور؟" link) could sit under the browser chrome.
+    // `px-4 py-6` keeps a vertical gutter at 320px×568.
+    <div className="relative flex min-h-[100dvh] items-center justify-center overflow-hidden bg-background px-4 py-6">
       <div className="pointer-events-none absolute inset-0 dashboard-header" aria-hidden />
-      <div className="relative w-full max-w-md space-y-6 rounded-2xl border bg-card/95 p-8 shadow-xl backdrop-blur">
+      {/* `p-4 sm:p-8`: a flat `p-8` (32px) left 240px of content inside a 320px
+          viewport — narrower than the two 40px inputs plus their labels need. */}
+      <div className="relative w-full max-w-md space-y-6 rounded-2xl border bg-card/95 p-4 shadow-xl backdrop-blur sm:p-8">
         <div className="flex flex-col items-center gap-3 text-center">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-linear-to-br from-primary to-accent text-2xl font-bold text-white shadow-lg shadow-primary/30">
             E
           </div>
           <div>
+            {/* Latin brand mark, so `tracking-tight` is safe here — but the
+                Arabic sub-line below it must never carry negative tracking
+                (cursive script: it degrades the glyph joins). */}
             <h1 className="text-2xl font-bold tracking-tight">ELHAMD ERP</h1>
             <p className="mt-1.5 text-sm text-muted-foreground">سجّل الدخول إلى حسابك</p>
           </div>
@@ -46,7 +55,7 @@ export default function LoginPage() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
-            <label htmlFor="email" className="text-sm font-medium leading-none">
+            <label htmlFor="email" className="text-sm font-medium leading-snug">
               البريد الإلكتروني
             </label>
             <input
@@ -62,7 +71,7 @@ export default function LoginPage() {
           </div>
 
           <div className="space-y-2">
-            <label htmlFor="password" className="text-sm font-medium leading-none">
+            <label htmlFor="password" className="text-sm font-medium leading-snug">
               كلمة المرور
             </label>
             <input
@@ -86,10 +95,10 @@ export default function LoginPage() {
           </button>
         </form>
 
-        <div className="flex items-center justify-center text-sm">
+        <div className="flex flex-wrap items-center justify-center text-sm">
           <button
             type="button"
-            className="text-muted-foreground transition-colors hover:text-primary"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-md px-2 text-muted-foreground transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => setShowResetModal(true)}
           >
             نسيت كلمة المرور؟

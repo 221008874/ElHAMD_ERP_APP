@@ -52,4 +52,36 @@ describe('CheckboxField accessibility', () => {
     const results = await axe(checkbox);
     expect(results).toHaveNoViolations();
   });
+
+  test('uses a leading-snug label for Arabic legibility', () => {
+    render(<CheckboxField id="checkbox-6" label="تفعيل" />);
+    // `leading-none` (line-height 1) clips Arabic descenders and diacritics.
+    expect(screen.getByText('تفعيل').className).toContain('leading-snug');
+  });
+});
+
+/**
+ * The id used to be derived from the LABEL TEXT
+ * (`label?.toLowerCase().replace(/\s+/g,'-')`). A "نشط" toggle repeated per
+ * line item produced DUPLICATE DOM ids and both `<label htmlFor>` pointed at
+ * the same control, so only the first toggle could be toggled by its label.
+ */
+describe('CheckboxField identity', () => {
+  test('two fields rendered with the SAME label get different DOM ids', () => {
+    render(
+      <div>
+        <CheckboxField label="نشط" />
+        <CheckboxField label="نشط" />
+      </div>,
+    );
+    const boxes = screen.getAllByLabelText('نشط');
+    expect(boxes).toHaveLength(2);
+    expect(boxes[0]!.id).toBeTruthy();
+    expect(boxes[0]!.id).not.toBe(boxes[1]!.id);
+  });
+
+  test('an explicit id still wins', () => {
+    render(<CheckboxField id="explicit" label="نشط" />);
+    expect(screen.getByLabelText('نشط')).toHaveAttribute('id', 'explicit');
+  });
 });

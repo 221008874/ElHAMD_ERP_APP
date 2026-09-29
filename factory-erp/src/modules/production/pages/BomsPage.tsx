@@ -14,6 +14,7 @@ import { useReactTable, getCoreRowModel, getSortedRowModel, createColumnHelper, 
 import type { Bom } from '../../../types/firebase/boms';
 import type { BomFormData } from '../../../schemas/bomSchema';
 import { productOption, warehouseOption } from '../../../lib/selectLabels';
+import { arDate, fmtNum, fmtTimestamp } from '../../../lib/arLocale';
 import { useToast } from '../../../components/feedback/toast/Toast';
 
 const columnHelper = createColumnHelper<Bom>();
@@ -136,12 +137,70 @@ export default function BomsPage() {
   const activeBomVersionByProduct = new Map((activeBomsData ?? []).map((b) => [b.productId, b.version] as const));
 
   const bomWindow = (bom: { effectiveFrom?: { toDate?: () => Date }; effectiveTo?: { toDate?: () => Date } }) => {
-    const from = bom.effectiveFrom?.toDate?.()?.toLocaleDateString() ?? '—';
-    const to = bom.effectiveTo?.toDate?.()?.toLocaleDateString() ?? '—';
+    // `fmtTimestamp` pins the locale to ar-EG (C15); the bare `toDate?.()
+    // .toLocaleDateString()` it replaced followed the BROWSER locale, so the
+    // same window printed Latin digits on one machine and Arabic-Indic on
+    // another.
+    const from = bom.effectiveFrom ? fmtTimestamp(bom.effectiveFrom) : '—';
+    const to = bom.effectiveTo ? fmtTimestamp(bom.effectiveTo) : '—';
     return from === '—' && to === '—' ? 'دائم' : `${from} → ${to}`;
   };
-  const bomContext = (bom: NonNullable<typeof activateBom>) =>
-    `البنود: ${bom.items.length} — التكلفة: ${fmtCurrency(bom.totalCost)} — النافذة: ${bomWindow(bom)}.`;
+
+  /**
+   * A5: the confirm dialogs' long `description` strings used to live entirely in
+   * the non-scrolling header. They now scroll, but a 250-character sentence in
+   * the header is still poor structure — so the FACTS moved into the scrolling
+   * `children` slot as a definition list and the header keeps one short
+   * question. No information was removed: every clause of the old description
+   * still appears, either in the summary line or in the list.
+   */
+  const bomDetails = (bom: NonNullable<typeof activateBom>) => (
+    <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+      <dt className="text-muted-foreground">الاسم</dt>
+      <dd className="min-w-0 break-words">{bom.name}</dd>
+      <dt className="text-muted-foreground">الإصدار</dt>
+      <dd className="min-w-0 break-words">
+        <bdi dir="ltr">{bom.version}</bdi>
+      </dd>
+      <dt className="text-muted-foreground">المنتج</dt>
+      <dd className="min-w-0 break-words">{productNameById.get(bom.productId) ?? 'غير معروف'}</dd>
+      <dt className="text-muted-foreground">عدد البنود</dt>
+      <dd className="min-w-0 break-words">
+        <bdi dir="ltr">{fmtNum(bom.items.length)}</bdi>
+      </dd>
+      <dt className="text-muted-foreground">التكلفة</dt>
+      <dd className="min-w-0 break-words">
+        <bdi dir="ltr">{fmtCurrency(bom.totalCost)}</bdi>
+      </dd>
+      <dt className="text-muted-foreground">النافذة الزمنية</dt>
+      <dd className="min-w-0 break-words">{bomWindow(bom)}</dd>
+    </dl>
+  );
+
+  /** C12: a `→` between two Arabic-wrapped operands is bidi-neutral and gets
+   *  reordered, so the range renders with the arrow on the wrong side. An
+   *  explicit flex row pins the operand order in both directions. */
+  const rangeCell = (from: string, to: string) => (
+    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+      <bdi dir="ltr">{from}</bdi>
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        width="14"
+        height="14"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+        className="inline-block shrink-0 rtl:scale-x-[-1]"
+      >
+        <polyline points="9 18 15 12 9 6" />
+      </svg>
+      <bdi dir="ltr">{to}</bdi>
+    </span>
+  );
 
   const columns = [
     columnHelper.accessor('name', { header: 'اسم القائمة', enableSorting: true }),
@@ -153,29 +212,32 @@ export default function BomsPage() {
         return name ? <span title={pid}>{name}</span> : <span title={pid}>غير معروف</span>;
       },
     }),
-    columnHelper.accessor('version', { header: 'الإصدار' }),
+    columnHelper.accessor('version', { header: 'الإصدار', cell: (info) => <bdi dir="ltr">{info.getValue()}</bdi>, meta: { className: 'hidden md:table-cell' } }),
     columnHelper.accessor('plantId', {
       header: 'المصنع',
       cell: (info) => {
         const pid = info.getValue();
         return pid ? (warehousesMap.get(pid)?.name ?? pid) : 'عام';
       },
+      meta: { className: 'hidden lg:table-cell' },
     }),
     columnHelper.display({
       id: 'window',
       header: 'النافذة الزمنية',
       cell: (info) => {
         const row = info.row.original;
-        const from = row.effectiveFrom ? (row.effectiveFrom as unknown as { toDate?: () => Date })?.toDate?.()?.toLocaleDateString() ?? '' : '—';
-        const to = row.effectiveTo ? (row.effectiveTo as unknown as { toDate?: () => Date })?.toDate?.()?.toLocaleDateString() ?? '' : '—';
+        const from = row.effectiveFrom ? fmtTimestamp(row.effectiveFrom as unknown as { toDate?: () => Date }) : '—';
+        const to = row.effectiveTo ? fmtTimestamp(row.effectiveTo as unknown as { toDate?: () => Date }) : '—';
         if (from === '—' && to === '—') return 'دائم';
-        return `${from} → ${to}`;
+        return rangeCell(from, to);
       },
+      meta: { className: 'hidden lg:table-cell whitespace-nowrap' },
     }),
     columnHelper.display({
       id: 'itemCount',
       header: 'عدد البنود',
-      cell: (info) => info.row.original.items.length,
+      cell: (info) => <bdi dir="ltr">{fmtNum(info.row.original.items.length)}</bdi>,
+      meta: { className: 'hidden md:table-cell text-end tabular-nums whitespace-nowrap' },
     }),
     columnHelper.accessor('status', {
       header: 'الحالة',
@@ -183,14 +245,18 @@ export default function BomsPage() {
     }),
     columnHelper.accessor('totalCost', {
       header: 'التكلفة الإجمالية',
-      cell: (info) => fmtCurrency(info.getValue()),
+      cell: (info) => <bdi dir="ltr">{fmtCurrency(info.getValue())}</bdi>,
+      meta: { className: 'text-end tabular-nums whitespace-nowrap' },
     }),
     columnHelper.accessor('createdAt', {
       header: 'أنشئ في',
       cell: (info) => {
         const val = info.getValue();
-        return val?.toDate ? val.toDate().toLocaleDateString() : '';
+        // `arDate` normalises Timestamp | Date | string | missing to `ar-EG`
+        // and never throws, so no presence pre-check is needed here.
+        return <bdi dir="ltr">{arDate(val, '')}</bdi>;
       },
+      meta: { className: 'hidden xl:table-cell whitespace-nowrap' },
     }),
     columnHelper.display({
       id: 'actions',
@@ -198,14 +264,22 @@ export default function BomsPage() {
       cell: (info) => {
         const row = info.row.original;
         return (
-          <div className="flex gap-2">
-            <button onClick={() => setCostSheetBom(row)} className="text-xs text-green-700 hover:underline dark:text-green-400">ورقة التكلفة</button>
-            <button onClick={() => setRevisionsBom(row)} className="text-xs text-blue-600 hover:underline dark:text-blue-400">المراجعات</button>
+          /* E11: four inline `text-xs` buttons ≈334px in a single cell — wider
+             than a 320px viewport, so the whole 10-column table was forced
+             ~350px wider just to hold the actions. `flex-wrap` lets them reflow
+             inside the cell, and each becomes a 44px touch target instead of
+             ~14px of bare underlined text. */
+          <div className="flex flex-wrap items-center gap-x-2">
+            <button onClick={() => setCostSheetBom(row)} className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-green-700 hover:bg-green-500/10 hover:underline dark:text-green-400 dark:hover:bg-green-500/20 sm:min-h-8">ورقة التكلفة</button>
+            <button onClick={() => setRevisionsBom(row)} className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-blue-600 hover:bg-blue-500/10 hover:underline dark:text-blue-400 dark:hover:bg-blue-500/20 sm:min-h-8">المراجعات</button>
             {row.status === 'draft' && canWrite && (
-              <button onClick={() => setActivateId(row.id)} className="text-xs text-green-700 dark:text-green-400 hover:underline">تفعيل</button>
+              <button onClick={() => setActivateId(row.id)} className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-green-700 hover:bg-green-500/10 hover:underline dark:text-green-400 dark:hover:bg-green-500/20 sm:min-h-8">تفعيل</button>
             )}
             {row.status !== 'archived' && canWrite && (
-              <button onClick={() => setArchiveId(row.id)} className="text-xs text-red-600 hover:underline">أرشفة</button>
+              /* D: the only `text-red-600` in this cell with no `dark:` pair, so
+                 in dark theme it stayed the light-theme red while the two
+                 greens beside it switched. */
+              <button onClick={() => setArchiveId(row.id)} className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-red-600 hover:bg-red-500/10 hover:underline dark:text-red-400 dark:hover:bg-red-500/20 sm:min-h-8">أرشفة</button>
             )}
           </div>
         );
@@ -251,22 +325,36 @@ export default function BomsPage() {
           open: !!activateId,
           title: 'تفعيل قائمة المواد',
           description: activateBom
-            ? `تفعيل قائمة المواد "${activateBom.name}" (الإصدار ${activateBom.version}) للمنتج ${productNameById.get(activateBom.productId) ?? 'غير معروف'}؟ ${bomContext(activateBom)} ستصبح متاحة لأوامر الإنتاج الجديدة. يمكن أرشفتها لاحقاً لعكس التفعيل.`
+            ? `تفعيل قائمة المواد "${activateBom.name}" (الإصدار ${activateBom.version}) للمنتج ${productNameById.get(activateBom.productId) ?? 'غير معروف'}؟ ستصبح متاحة لأوامر الإنتاج الجديدة.`
             : 'هل أنت متأكد من تفعيل قائمة المواد هذه؟ ستكون متاحة لأوامر الإنتاج.',
           onConfirm: handleActivate,
           onClose: () => setActivateId(null),
           isLoading: activateMutation.isPending,
+          children: activateBom ? (
+            <>
+              {bomDetails(activateBom)}
+              <p className="mt-2 text-sm text-muted-foreground">يمكن أرشفتها لاحقاً لعكس التفعيل.</p>
+            </>
+          ) : undefined,
         },
         {
           open: !!archiveId,
           title: 'أرشفة قائمة المواد',
           description: archiveBom
-            ? `أرشفة قائمة المواد "${archiveBom.name}" (الإصدار ${archiveBom.version}) للمنتج ${productNameById.get(archiveBom.productId) ?? 'غير معروف'}؟ ${bomContext(archiveBom)} لن تكون متاحة لأوامر الإنتاج الجديدة، وتبقى الأوامر القائمة على بنودها.${archiveUsageLine}`
+            ? `أرشفة قائمة المواد "${archiveBom.name}" (الإصدار ${archiveBom.version}) للمنتج ${productNameById.get(archiveBom.productId) ?? 'غير معروف'}؟ لن تكون متاحة لأوامر الإنتاج الجديدة، وتبقى الأوامر القائمة على بنودها.`
             : 'هل أنت متأكد من أرشفة قائمة المواد هذه؟',
           variant: 'destructive',
           onConfirm: handleArchive,
           onClose: () => setArchiveId(null),
           isLoading: archiveMutation.isPending,
+          children: archiveBom ? (
+            <>
+              {bomDetails(archiveBom)}
+              {archiveUsageLine && (
+                <p className="mt-2 text-sm text-muted-foreground">{archiveUsageLine.trim()}</p>
+              )}
+            </>
+          ) : undefined,
         },
       ]}
       searchValue={search}

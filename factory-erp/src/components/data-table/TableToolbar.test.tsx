@@ -38,4 +38,30 @@ describe('TableToolbar accessibility', () => {
     );
     expect(screen.getByRole('button', { name: 'إضافة' })).toBeInTheDocument();
   });
+
+  test('the search box steps its width down at sm so filters keep room', () => {
+    const { container } = render(
+      <TableToolbar searchValue="" onSearchChange={vi.fn()}>
+        <button type="button">إضافة</button>
+      </TableToolbar>,
+    );
+    // `w-full sm:w-72` is 288px — 105% of the 272px content box at 320px — so on
+    // a small landscape phone the box never shrank and the filter group had no
+    // room left.
+    const search = container.querySelector('div.relative')!;
+    expect(search.className).toContain('w-full');
+    expect(search.className).toContain('sm:w-64');
+    expect(search.className).toContain('md:w-72');
+    expect(search.className).not.toContain('sm:w-72');
+  });
+
+  test('the filter group can wrap below the search box', () => {
+    const { container } = render(
+      <TableToolbar searchValue="" onSearchChange={vi.fn()}>
+        <button type="button">إضافة</button>
+      </TableToolbar>,
+    );
+    const filters = screen.getByRole('button', { name: 'إضافة' }).parentElement!;
+    expect(filters.className).toContain('flex-wrap');
+  });
 });

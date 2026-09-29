@@ -93,6 +93,13 @@ export default function SerialNumbersPage() {
     return map;
   }, [warehousesData]);
 
+  // Nine columns with no column hidden at any breakpoint (audit E2/E12). Kept
+  // always-visible: الرقم التسلسلي (identity), الحالة and الجودة. Everything
+  // else is dropped below the breakpoint via `meta.className`, which `DataTable`
+  // applies to both the `th` and the `td`.
+  const SECONDARY = 'hidden lg:table-cell' as const;
+  const SECONDARY_MD = 'hidden md:table-cell' as const;
+
   const columns = useMemo<ColumnDef<SerialNumber>[]>(() => [
     { accessorKey: 'serialNumber', header: 'الرقم التسلسلي', enableSorting: true },
     { accessorKey: 'productName', header: 'المنتج', enableSorting: true, cell: ({ row }) => row.original.productName || row.original.productId },
@@ -100,22 +107,28 @@ export default function SerialNumbersPage() {
       id: 'warehouse',
       header: 'المستودع',
       enableSorting: true,
+      meta: { className: SECONDARY },
       cell: ({ row }) => warehouseMap[row.original.warehouseId] ?? row.original.warehouseId,
     },
     {
       id: 'bin',
       header: 'الموقع',
       enableSorting: true,
+      meta: { className: SECONDARY },
       cell: ({ row }) => [row.original.locationZone, row.original.locationBin].filter(Boolean).join(' / ') || '-',
     },
-    { accessorKey: 'lotNumber', header: 'الدفعة', enableSorting: true, cell: ({ row }) => row.original.lotNumber || '-' },
+    { accessorKey: 'lotNumber', header: 'الدفعة', enableSorting: true, meta: { className: SECONDARY_MD }, cell: ({ row }) => row.original.lotNumber || '-' },
     { accessorKey: 'status', header: 'الحالة', enableSorting: true, cell: ({ row }) => <StatusBadge status={row.original.status} /> },
-    { accessorKey: 'qualityStatus', header: 'الجودة', enableSorting: true, cell: ({ row }) => <StatusBadge status={row.original.qualityStatus} /> },
+    { accessorKey: 'qualityStatus', header: 'الجودة', enableSorting: true, meta: { className: SECONDARY_MD }, cell: ({ row }) => <StatusBadge status={row.original.qualityStatus} /> },
     {
       accessorKey: 'lastScannedAt', header: 'آخر مسح', enableSorting: true,
+      meta: { className: 'whitespace-nowrap tabular-nums' },
       cell: ({ row }) => {
         const d = row.original.lastScannedAt;
-        return d ? format(new Date(d), 'dd/MM/yyyy HH:mm') : 'لم يتم';
+        // C13: `dd/MM/yyyy HH:mm` is a fixed-width Latin figure pair. Rendered in
+        // an RTL cell with no `whitespace-nowrap` it broke between the date and
+        // the time on every single row, doubling the row height of the table.
+        return d ? <bdi dir="ltr" className="whitespace-nowrap tabular-nums">{format(new Date(d), 'dd/MM/yyyy HH:mm')}</bdi> : 'لم يتم';
       },
     },
   ], [warehouseMap]);

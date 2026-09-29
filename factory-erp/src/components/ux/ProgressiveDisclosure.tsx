@@ -21,17 +21,21 @@ export function ProgressiveDisclosure({
 
   return (
     <div className={cn('border rounded-lg bg-card', className)}>
+      {/* `min-w-0 truncate` + `title` on the label, `shrink-0` on the chevron,
+          and `text-start` (logical) so the Arabic trigger label reads from the
+          correct edge. The row was `justify-between` with no wrap and no width
+          constraint, so a long label pushed the chevron off the card. */}
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
         className={cn(
-          'flex items-center justify-between w-full px-4 py-3 text-sm font-medium text-muted-foreground hover:bg-accent/50 transition-colors',
-          triggerClassName
+          'flex w-full items-center justify-between gap-2 px-4 py-3 text-start text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/50',
+          triggerClassName,
         )}
         aria-expanded={isOpen}
       >
-        <span>{label}</span>
-        <ChevronDownIcon className={cn('h-4 w-4 transition-transform', isOpen && 'rotate-180')} />
+        <span className="min-w-0 truncate" title={label}>{label}</span>
+        <ChevronDownIcon className={cn('h-4 w-4 shrink-0 transition-transform', isOpen && 'rotate-180')} />
       </button>
       {isOpen && (
         <div className="border-t p-4 space-y-4" data-advanced-section>
@@ -85,19 +89,30 @@ export function CollapsibleCard({ title, children, defaultOpen = true, icon, act
 
   return (
     <div className={cn('border rounded-lg bg-card overflow-hidden', className)}>
+      {/*
+        `flex-wrap` + `min-w-0` on the title + `shrink-0` on the chevron.
+
+        The trigger was a non-wrapping `justify-between` row holding a title
+        block, an arbitrary `actions` block and the chevron. On a 272px card a
+        title plus two actions plus the icon overflowed the card, and a title
+        that wrapped squashed the icon out of shape. `min-w-0` lets the title
+        shrink (and truncate) instead of forcing the row wide; `shrink-0` keeps
+        the chevron at its natural size; `flex-wrap` lets the actions drop to a
+        second line rather than pushing the chevron off the card.
+      */}
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center justify-between w-full px-4 py-3 text-sm font-medium text-foreground hover:bg-accent/50 transition-colors"
+        className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3 text-start text-sm font-medium text-foreground transition-colors hover:bg-accent/50"
         aria-expanded={isOpen}
       >
-        <div className="flex items-center gap-2">
-          {icon && <span className="h-4 w-4">{icon}</span>}
-          <span>{title}</span>
+        <div className="flex min-w-0 items-center gap-2">
+          {icon && <span className="h-4 w-4 shrink-0">{icon}</span>}
+          <span className="truncate" title={title}>{title}</span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {actions}
-          <ChevronDownIcon className={cn('h-4 w-4 transition-transform', isOpen && 'rotate-180')} />
+          <ChevronDownIcon className={cn('h-4 w-4 shrink-0 transition-transform', isOpen && 'rotate-180')} />
         </div>
       </button>
       {isOpen && (

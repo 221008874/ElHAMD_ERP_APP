@@ -12,6 +12,7 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { useAuthStore } from '../../../stores/authStore';
 import { useCurrencySymbol, useFormatCurrency } from '../../../hooks/useCurrencySymbol';
+import { fmtNum } from '../../../lib/arLocale';
 import type { WorkCenter } from '../../../types/firebase';
 
 const capacityUnitOptions = [
@@ -113,12 +114,35 @@ export default function WorkCentersPage() {
   }, [formOpen, suggestedCode]);
 
   const columns = useMemo<ColumnDef<WorkCenter>[]>(() => [
-    { accessorKey: 'code', header: 'الكود' },
+    { accessorKey: 'code', header: 'الكود', cell: ({ row }) => <bdi dir="ltr">{row.original.code}</bdi> },
     { accessorKey: 'name', header: 'الاسم' },
-    { accessorKey: 'capacity', header: 'السعة', cell: ({ row }) => `${row.original.capacity} ${row.original.capacityUnit}` },
-    { accessorKey: 'costPerHour', header: 'التكلفة/ساعة', cell: ({ row }) => fmtCurrency(row.original.costPerHour) },
-    { accessorKey: 'overheadRate', header: 'النفقات العامة/ساعة', cell: ({ row }) => fmtCurrency(row.original.overheadRate ?? 0) },
-    { accessorKey: 'efficiency', header: 'الكفاءة', cell: ({ row }) => `${row.original.efficiency || 100}%` },
+    {
+      accessorKey: 'capacity', header: 'السعة',
+      cell: ({ row }) => (
+        <span className="inline-flex items-baseline gap-1">
+          <bdi dir="ltr">{fmtNum(row.original.capacity)}</bdi>
+          <span className="text-xs text-muted-foreground">{row.original.capacityUnit}</span>
+        </span>
+      ),
+      meta: { className: 'text-end tabular-nums whitespace-nowrap' },
+    },
+    {
+      accessorKey: 'costPerHour', header: 'التكلفة/ساعة',
+      cell: ({ row }) => <bdi dir="ltr">{fmtCurrency(row.original.costPerHour)}</bdi>,
+      meta: { className: 'text-end tabular-nums whitespace-nowrap' },
+    },
+    {
+      accessorKey: 'overheadRate', header: 'النفقات العامة/ساعة',
+      cell: ({ row }) => <bdi dir="ltr">{fmtCurrency(row.original.overheadRate ?? 0)}</bdi>,
+      // E2: third financial column — the first two (cost + capacity) and the
+      // status badge are the identity/status set that must stay visible.
+      meta: { className: 'hidden lg:table-cell text-end tabular-nums whitespace-nowrap' },
+    },
+    {
+      accessorKey: 'efficiency', header: 'الكفاءة',
+      cell: ({ row }) => <bdi dir="ltr">{fmtNum(row.original.efficiency || 100)}%</bdi>,
+      meta: { className: 'hidden md:table-cell text-end tabular-nums whitespace-nowrap' },
+    },
     { accessorKey: 'status', header: 'الحالة', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
   ], [fmtCurrency]);
 
@@ -167,16 +191,16 @@ export default function WorkCentersPage() {
         <TextField label="الاسم" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="مثال: آلة CNC 01" />
         <TextField label="الكود" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="مثال: WC-CNC-01" disabled title="يُنشأ تلقائياً" />
         <TextField label="الوصف" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="وصف اختياري" />
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <TextField label="السعة" type="number" value={form.capacity} onChange={(e) => setForm({ ...form, capacity: e.target.value })} placeholder="100" />
           <SelectField label="وحدة السعة" options={capacityUnitOptions} value={form.capacityUnit} onChange={(e) => setForm({ ...form, capacityUnit: e.target.value })} />
         </div>
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <TextField label={`التكلفة في الساعة (${currencySymbol})`} type="number" step="any" value={form.costPerHour} onChange={(e) => setForm({ ...form, costPerHour: e.target.value })} placeholder="50.00" />
           <TextField label={`النفقات العامة في الساعة (${currencySymbol})`} type="number" step="any" value={form.overheadRate} onChange={(e) => setForm({ ...form, overheadRate: e.target.value })} placeholder="0.00" />
           <TextField label="وقت الإعداد (دقيقة)" type="number" step="any" value={form.setupTimeMinutes} onChange={(e) => setForm({ ...form, setupTimeMinutes: e.target.value })} placeholder="15" />
         </div>
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <TextField label="الكفاءة (%)" type="number" step="any" value={form.efficiency} onChange={(e) => setForm({ ...form, efficiency: e.target.value })} placeholder="100" />
         </div>
         {formError && <p className="text-sm text-destructive">{formError}</p>}

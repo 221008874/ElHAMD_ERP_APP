@@ -13,6 +13,8 @@ import { TextField } from '../../../components/forms/TextField';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { useAuthStore } from '../../../stores/authStore';
+// C15: one numeral system for the whole module — see CustomerInvoicesPage.
+import { fmtNum, fmtPct, toLocaleDateString } from '../../../lib/arLocale';
 
 type Section = 'tax' | 'cost' | 'fx';
 
@@ -101,9 +103,12 @@ export default function FinancialMastersPage() {
         </button>
       ) : undefined}
     >
-      <div className="flex gap-1 rounded-lg border bg-muted p-1 w-fit">
+      {/* `flex-wrap` + `w-full sm:w-fit`: three Arabic tab labels on one
+          `w-fit` line is ~300px, wider than the 272px content column at 320px,
+          and with no wrap the last tab was pushed off the row. */}
+      <div className="flex w-full flex-wrap gap-1 rounded-lg border bg-muted p-1 sm:w-fit">
         {tabs.map((t) => (
-          <button key={t.key} onClick={() => setSection(t.key)} className={`rounded-md px-4 py-1.5 text-sm ${section === t.key ? 'bg-background shadow font-medium' : 'text-muted-foreground'}`}>
+          <button key={t.key} onClick={() => setSection(t.key)} className={`whitespace-nowrap rounded-md px-4 py-1.5 text-sm ${section === t.key ? 'bg-background shadow font-medium' : 'text-muted-foreground'}`}>
             {t.label}
           </button>
         ))}
@@ -111,27 +116,34 @@ export default function FinancialMastersPage() {
 
       {isLoading ? <LoadingState /> : section === 'tax' ? (
         <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[720px] text-sm">
             <thead><tr className="border-b bg-muted/50">
               <th className="px-3 py-2 text-start font-medium text-muted-foreground">الكود</th>
               <th className="px-3 py-2 text-start font-medium text-muted-foreground">الاسم</th>
-              <th className="px-3 py-2 text-start font-medium text-muted-foreground">النوع</th>
-              <th className="px-3 py-2 text-start font-medium text-muted-foreground">النسبة</th>
-              <th className="px-3 py-2 text-start font-medium text-muted-foreground">السريان</th>
+              <th className="hidden px-3 py-2 text-start font-medium text-muted-foreground lg:table-cell">النوع</th>
+              <th className="px-3 py-2 text-end font-medium text-muted-foreground">النسبة</th>
+              <th className="hidden px-3 py-2 text-start font-medium text-muted-foreground md:table-cell">السريان</th>
               <th className="px-3 py-2 text-start font-medium text-muted-foreground">الحالة</th>
               {canWrite && <th className="px-3 py-2 text-start font-medium text-muted-foreground">إجراء</th>}
             </tr></thead>
             <tbody>
               {(taxQuery.data ?? []).map((t) => (
                 <tr key={t.id} className="border-b hover:bg-muted/30">
-                  <td className="px-3 py-2 font-mono text-xs">{t.code}</td>
-                  <td className="px-3 py-2">{t.name}</td>
-                  <td className="px-3 py-2 text-xs">{t.type}</td>
-                  <td className="px-3 py-2">{(t.rate * 100).toLocaleString()}%</td>
-                  <td className="px-3 py-2 text-xs">{(t.effectiveFrom?.toDate?.()?.toLocaleDateString() ?? '—')} ← {(t.effectiveTo?.toDate?.()?.toLocaleDateString() ?? '—')}</td>
+                  <td className="px-3 py-2 font-mono text-xs"><bdi dir="ltr">{t.code}</bdi></td>
+                  <td className="max-w-[220px] truncate px-3 py-2" title={t.name}>{t.name}</td>
+                  <td className="hidden px-3 py-2 text-xs lg:table-cell">{t.type}</td>
+                  <td className="px-3 py-2 text-end font-mono tabular-nums whitespace-nowrap"><bdi dir="ltr">{fmtNum((t.rate * 100), { maximumFractionDigits: 4 })}٪</bdi></td>
+                  {/* `·` instead of `←`: a bidi-neutral arrow between two Latin
+                      date runs is reordered by the surrounding Arabic and points
+                      the wrong way in RTL anyway. */}
+                  <td className="hidden whitespace-nowrap px-3 py-2 text-xs md:table-cell">
+                    <bdi dir="ltr">{t.effectiveFrom?.toDate?.()?.toLocaleDateString('ar-EG') ?? '—'}</bdi>
+                    {' · '}
+                    <bdi dir="ltr">{t.effectiveTo?.toDate?.()?.toLocaleDateString('ar-EG') ?? '—'}</bdi>
+                  </td>
                   <td className="px-3 py-2"><StatusBadge status={t.isActive === false ? 'inactive' : 'active'} /></td>
                   {canWrite && <td className="px-3 py-2">
-                    <button onClick={() => setPendingToggle({ kind: 'tax', id: t.id, label: `${t.code} — ${t.name}`, toActive: t.isActive === false })} className="text-xs text-blue-600 hover:underline">
+                    <button onClick={() => setPendingToggle({ kind: 'tax', id: t.id, label: `${t.code} — ${t.name}`, toActive: t.isActive === false })} className="whitespace-nowrap text-xs text-blue-600 hover:underline">
                       {t.isActive === false ? 'تفعيل' : 'إيقاف'}
                     </button>
                   </td>}
@@ -143,7 +155,7 @@ export default function FinancialMastersPage() {
         </div>
       ) : section === 'cost' ? (
         <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[420px] text-sm">
             <thead><tr className="border-b bg-muted/50">
               <th className="px-3 py-2 text-start font-medium text-muted-foreground">الكود</th>
               <th className="px-3 py-2 text-start font-medium text-muted-foreground">الاسم</th>
@@ -153,11 +165,11 @@ export default function FinancialMastersPage() {
             <tbody>
               {(ccQuery.data ?? []).map((c) => (
                 <tr key={c.id} className="border-b hover:bg-muted/30">
-                  <td className="px-3 py-2 font-mono text-xs">{c.code}</td>
-                  <td className="px-3 py-2">{c.name}</td>
+                  <td className="px-3 py-2 font-mono text-xs"><bdi dir="ltr">{c.code}</bdi></td>
+                  <td className="max-w-[220px] truncate px-3 py-2" title={c.name}>{c.name}</td>
                   <td className="px-3 py-2"><StatusBadge status={c.isActive === false ? 'inactive' : 'active'} /></td>
                   {canWrite && <td className="px-3 py-2">
-                    <button onClick={() => setPendingToggle({ kind: 'cc', id: c.id, label: `${c.code} — ${c.name}`, toActive: c.isActive === false })} className="text-xs text-blue-600 hover:underline">
+                    <button onClick={() => setPendingToggle({ kind: 'cc', id: c.id, label: `${c.code} — ${c.name}`, toActive: c.isActive === false })} className="whitespace-nowrap text-xs text-blue-600 hover:underline">
                       {c.isActive === false ? 'تفعيل' : 'إيقاف'}
                     </button>
                   </td>}
@@ -169,20 +181,20 @@ export default function FinancialMastersPage() {
         </div>
       ) : (
         <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[480px] text-sm">
             <thead><tr className="border-b bg-muted/50">
               <th className="px-3 py-2 text-start font-medium text-muted-foreground">من</th>
               <th className="px-3 py-2 text-start font-medium text-muted-foreground">إلى</th>
-              <th className="px-3 py-2 text-start font-medium text-muted-foreground">السعر</th>
+              <th className="px-3 py-2 text-end font-medium text-muted-foreground">السعر</th>
               <th className="px-3 py-2 text-start font-medium text-muted-foreground">ساري من</th>
             </tr></thead>
             <tbody>
               {(fxQuery.data ?? []).map((r) => (
                 <tr key={r.id} className="border-b hover:bg-muted/30">
-                  <td className="px-3 py-2 font-mono">{r.baseCurrency}</td>
-                  <td className="px-3 py-2 font-mono">{r.targetCurrency}</td>
-                  <td className="px-3 py-2 font-mono font-medium">{r.rate}</td>
-                  <td className="px-3 py-2 text-xs">{r.effectiveDate?.toDate?.()?.toLocaleDateString() ?? ''}</td>
+                  <td className="px-3 py-2 font-mono"><bdi dir="ltr">{r.baseCurrency}</bdi></td>
+                  <td className="px-3 py-2 font-mono"><bdi dir="ltr">{r.targetCurrency}</bdi></td>
+                  <td className="px-3 py-2 text-end font-mono font-medium tabular-nums whitespace-nowrap"><bdi dir="ltr">{fmtNum(r.rate, { maximumFractionDigits: 6 })}</bdi></td>
+                  <td className="whitespace-nowrap px-3 py-2 text-xs"><bdi dir="ltr">{toLocaleDateString(r.effectiveDate?.toDate?.() ?? null)}</bdi></td>
                 </tr>
               ))}
             </tbody>
@@ -206,9 +218,9 @@ export default function FinancialMastersPage() {
             <TextField label="النسبة (عشرية) *" type="number" value={f.rate ?? ''} onChange={(e) => set('rate', e.target.value)} placeholder="0.15" />
             {taxRateNum !== null && (
               <div className="sm:col-span-2 rounded-md bg-muted/50 px-3 py-2 text-sm">
-                المعاينة: <span className="font-mono font-medium">{(taxRateNum * 100).toLocaleString()}%</span>
+                المعاينة: <span className="font-mono font-medium">{fmtPct(taxRateNum)}</span>
                 {taxRateNum > 1 && (
-                  <span className="text-amber-700"> — ⚠ القيمة أكبر من 1 وستُحتسب {(taxRateNum * 100).toLocaleString()}%. للحصول على 15% أدخل 0.15.</span>
+                  <span className="text-amber-700"> — ⚠ القيمة أكبر من 1 وستُحتسب {fmtPct(taxRateNum)}. للحصول على 15% أدخل 0.15.</span>
                 )}
               </div>
             )}

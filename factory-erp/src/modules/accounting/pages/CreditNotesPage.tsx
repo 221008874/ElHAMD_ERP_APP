@@ -15,6 +15,8 @@ import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { usePostingGate } from '../../../hooks/usePostingGate';
+// C15: one numeral system for the whole module — see CustomerInvoicesPage.
+import { fmtCurrency } from '../../../lib/arLocale';
 
 /** Row-level post button with WI-2 pre-checks (server posts with entryDate = now). */
 function PostCreditNoteButton({ note }: { note: { id: string; direction: 'ap' | 'ar'; taxAmount?: number } }) {
@@ -72,7 +74,7 @@ export default function CreditNotesPage() {
         .filter((inv) => !counterpartyId || (direction === 'ap'
           ? (inv as { supplierId?: string }).supplierId === counterpartyId
           : (inv as { customerId?: string }).customerId === counterpartyId))
-        .map((inv) => ({ value: inv.id, label: `${inv.invoiceNumber} — ${inv.total.toLocaleString()} ${inv.currency}` })),
+        .map((inv) => ({ value: inv.id, label: `${inv.invoiceNumber} — ${fmtCurrency(inv.total)} ${inv.currency}` })),
     ];
   }, [direction, counterpartyId, supplierInvoices, customerInvoices]);
 
@@ -132,19 +134,23 @@ export default function CreditNotesPage() {
       ) : !notes || notes.length === 0 ? (
         <p className="text-sm text-muted-foreground">لا توجد إشعارات دائنة بعد.</p>
       ) : (
+        /* E4 + E2: eleven columns, no `min-w` and nothing hidden at any
+           breakpoint — at 320px the browser compressed every column to ~25px
+           instead of scrolling. The identity, status, total and action columns
+           stay at every width; the rest return at `md` / `lg`. */
         <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[900px] text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
                 <th className="px-3 py-2 text-start">الرقم</th>
                 <th className="px-3 py-2 text-start">النوع</th>
-                <th className="px-3 py-2 text-start">الطرف المقابل</th>
-                <th className="px-3 py-2 text-start">المبلغ</th>
-                <th className="px-3 py-2 text-start">الضريبة</th>
-                <th className="px-3 py-2 text-start">الإجمالي</th>
-                <th className="px-3 py-2 text-start">الفاتورة المرتبطة</th>
-                <th className="px-3 py-2 text-start">السبب</th>
-                <th className="px-3 py-2 text-start">التاريخ</th>
+                <th className="hidden px-3 py-2 text-start md:table-cell">الطرف المقابل</th>
+                <th className="px-3 py-2 text-end tabular-nums whitespace-nowrap">المبلغ</th>
+                <th className="hidden px-3 py-2 text-end tabular-nums whitespace-nowrap lg:table-cell">الضريبة</th>
+                <th className="px-3 py-2 text-end tabular-nums whitespace-nowrap">الإجمالي</th>
+                <th className="hidden px-3 py-2 text-start lg:table-cell">الفاتورة المرتبطة</th>
+                <th className="hidden max-w-[12rem] px-3 py-2 text-start md:table-cell">السبب</th>
+                <th className="hidden px-3 py-2 text-start lg:table-cell">التاريخ</th>
                 <th className="px-3 py-2 text-start">الحالة</th>
                 <th className="px-3 py-2 text-start">إجراءات</th>
               </tr>
@@ -152,31 +158,33 @@ export default function CreditNotesPage() {
             <tbody>
               {notes.map((n) => (
                 <tr key={n.id} className="border-b hover:bg-muted/30">
-                  <td className="px-3 py-2 font-mono text-xs">{n.creditNoteNumber}</td>
-                  <td className="px-3 py-2">{n.direction === 'ap' ? 'مورد' : 'عميل'}</td>
-                  <td className="px-3 py-2">{n.counterpartyName}</td>
-                  <td className="px-3 py-2">{n.amount.toLocaleString()}</td>
-                  <td className="px-3 py-2">{(n.taxAmount ?? 0).toLocaleString()}</td>
-                  <td className="px-3 py-2 font-medium">{n.total.toLocaleString()} {n.currency}</td>
-                  <td className="px-3 py-2 font-mono text-xs">
+                  <td className="px-3 py-2 font-mono text-xs"><span dir="ltr" className="block max-w-[140px] truncate" title={n.creditNoteNumber}>{n.creditNoteNumber}</span></td>
+                  <td className="px-3 py-2 whitespace-nowrap">{n.direction === 'ap' ? 'مورد' : 'عميل'}</td>
+                  <td className="hidden max-w-[180px] truncate px-3 py-2 md:table-cell" title={n.counterpartyName}>{n.counterpartyName}</td>
+                  <td className="px-3 py-2 text-end font-mono tabular-nums whitespace-nowrap">{fmtCurrency(n.amount)}</td>
+                  <td className="hidden px-3 py-2 text-end font-mono tabular-nums whitespace-nowrap lg:table-cell">{fmtCurrency(n.taxAmount ?? 0)}</td>
+                  <td className="px-3 py-2 text-end font-mono font-medium tabular-nums whitespace-nowrap"><bdi dir="ltr">{fmtCurrency(n.total)} {n.currency}</bdi></td>
+                  <td className="hidden px-3 py-2 font-mono text-xs lg:table-cell">
                     {n.invoiceId ? (
                       <Link to={n.direction === 'ap' ? '/accounting/supplier-invoices' : '/accounting/customer-invoices'} className="text-primary hover:underline" title={`فتح قائمة الفواتير — ${n.invoiceNumber ?? ''}`}>
-                        {n.invoiceNumber ?? n.invoiceId}
+                        <bdi dir="ltr">{n.invoiceNumber ?? n.invoiceId}</bdi>
                       </Link>
-                    ) : (n.invoiceNumber ?? '-')}
+                    ) : (<bdi dir="ltr">{n.invoiceNumber ?? '-'}</bdi>)}
                   </td>
-                  <td className="px-3 py-2 max-w-48" title={n.notes ? `${n.reason} — ملاحظات: ${n.notes}` : n.reason}>
+                  {/* `max-w-[12rem]` replaces the `max-w-48` scale token so the cap
+                      and the `truncate` below agree at any zoom level. */}
+                  <td className="hidden max-w-[12rem] px-3 py-2 md:table-cell" title={n.notes ? `${n.reason} — ملاحظات: ${n.notes}` : n.reason}>
                     <span className="block truncate">{n.reason}</span>
                     {n.notes && <span className="block truncate text-xs text-muted-foreground">ملاحظات: {n.notes}</span>}
                   </td>
-                  <td className="px-3 py-2 text-xs text-muted-foreground">{n.createdAt?.toDate?.()?.toLocaleDateString('ar-EG') ?? '-'}</td>
+                  <td className="hidden whitespace-nowrap px-3 py-2 text-xs text-muted-foreground lg:table-cell"><bdi dir="ltr">{n.createdAt?.toDate?.()?.toLocaleDateString('ar-EG') ?? '-'}</bdi></td>
                   <td className="px-3 py-2"><StatusBadge status={n.status} /></td>
                   <td className="px-3 py-2">
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       {n.status === 'draft' && (
                         <>
                           <PostCreditNoteButton note={n} />
-                          <button onClick={() => setCancelId(n.id)} className="text-xs text-red-600 hover:underline">إلغاء</button>
+                          <button onClick={() => setCancelId(n.id)} className="whitespace-nowrap text-xs text-red-600 hover:underline">إلغاء</button>
                         </>
                       )}
                       {n.postedEntryId && (
@@ -201,7 +209,7 @@ export default function CreditNotesPage() {
           <TextField label="المبلغ الأساسي" type="number" value={String(amount)} onChange={(e) => setAmount(parseFloat(e.target.value) || 0)} />
           <TextField label="الضريبة" type="number" value={String(taxAmount)} onChange={(e) => setTaxAmount(parseFloat(e.target.value) || 0)} />
           <div className="sm:col-span-2 rounded-md bg-muted/50 px-3 py-2 text-sm">
-            الإجمالي المتوقع: <span className="font-mono font-medium">{((amount || 0) + (taxAmount || 0)).toLocaleString()}</span>
+            الإجمالي المتوقع: <span className="font-mono font-medium tabular-nums whitespace-nowrap"><bdi dir="ltr">{fmtCurrency((amount || 0) + (taxAmount || 0))}</bdi></span>
           </div>
           <div className="sm:col-span-2">
             <TextField label="السبب *" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="سبب الإشعار..." />
@@ -212,7 +220,7 @@ export default function CreditNotesPage() {
         </div>
       </FormDialog>
 
-      <ConfirmDialog open={!!cancelId} onOpenChange={() => setCancelId(null)} title="إلغاء الإشعار" description={cancelNote ? `سيتم إلغاء الإشعار ${cancelNote.creditNoteNumber} (${cancelNote.direction === 'ap' ? 'مورد' : 'عميل'}: ${cancelNote.counterpartyName}) بمبلغ ${cancelNote.total.toLocaleString()} ${cancelNote.currency}. الإشعار مسودة ولم يرحل — لن يتأثر أي قيد.` : 'هل تريد إلغاء هذا الإشعار الدائن؟'} confirmLabel="تأكيد الإلغاء" variant="destructive" onConfirm={handleCancel} isLoading={cancelMutation.isPending}>
+      <ConfirmDialog open={!!cancelId} onOpenChange={() => setCancelId(null)} title="إلغاء الإشعار" description={cancelNote ? `سيتم إلغاء الإشعار ${cancelNote.creditNoteNumber} (${cancelNote.direction === 'ap' ? 'مورد' : 'عميل'}: ${cancelNote.counterpartyName}) بمبلغ ${fmtCurrency(cancelNote.total)} ${cancelNote.currency}. الإشعار مسودة ولم يرحل — لن يتأثر أي قيد.` : 'هل تريد إلغاء هذا الإشعار الدائن؟'} confirmLabel="تأكيد الإلغاء" variant="destructive" onConfirm={handleCancel} isLoading={cancelMutation.isPending}>
         {cancelNote && (
           <div className="space-y-1 text-sm">
             <p><span className="text-muted-foreground">السبب: </span>{cancelNote.reason}</p>

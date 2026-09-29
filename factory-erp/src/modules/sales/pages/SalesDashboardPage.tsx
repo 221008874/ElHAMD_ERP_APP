@@ -56,10 +56,12 @@ export default function SalesDashboardPage() {
       description="نظرة عامة على عروض الأسعار والأوامر والتوصيلات"
       actions={
         canWrite && (
-          <div className="flex gap-2">
-            <button onClick={() => navigate('/sales/quotations')} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">عروض الأسعار</button>
-            <button onClick={() => navigate('/sales/orders')} className="rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-accent">أوامر البيع</button>
-            <button onClick={() => navigate('/sales/deliveries')} className="rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-accent">التوصيلات</button>
+          // `flex-wrap`: three navigation buttons ≈380px had no way to reflow in
+          // the header action slot.
+          <div className="flex flex-wrap gap-2">
+            <button onClick={() => navigate('/sales/quotations')} className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">عروض الأسعار</button>
+            <button onClick={() => navigate('/sales/orders')} className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">أوامر البيع</button>
+            <button onClick={() => navigate('/sales/deliveries')} className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">التوصيلات</button>
           </div>
         )
       }
@@ -72,7 +74,10 @@ export default function SalesDashboardPage() {
             {cards.map((card) => (
               <div key={card.label} className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
                 <p className="text-sm text-muted-foreground">{card.label}</p>
-                <p className={`mt-1 text-2xl font-bold ${card.color}`}>{card.value}</p>
+                {/* `text-xl sm:text-2xl` + `tabular-nums break-words`: a
+                    currency figure at `text-2xl` in a ~140px card overflowed the
+                    card border at 320px. */}
+                <p className={`mt-1 break-words text-xl font-bold tabular-nums sm:text-2xl ${card.color}`}>{card.value}</p>
                 {card.hint && <p className="mt-1 text-xs text-muted-foreground">{card.hint}</p>}
               </div>
             ))}
@@ -87,10 +92,10 @@ export default function SalesDashboardPage() {
                 <button
                   key={alert.label}
                   onClick={() => navigate(alert.target)}
-                  className="rounded-lg border bg-card p-4 text-start text-card-foreground shadow-sm transition-colors hover:bg-accent/50"
+                  className="rounded-lg border bg-card p-4 text-start text-card-foreground shadow-sm transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <p className="text-sm text-muted-foreground">{alert.label}</p>
-                  <p className={`mt-1 text-2xl font-bold ${alert.value > 0 ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground'}`}>{alert.value}</p>
+                  <p className={`mt-1 text-xl font-bold tabular-nums sm:text-2xl ${alert.value > 0 ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground'}`}>{alert.value}</p>
                 </button>
               ))}
             </div>

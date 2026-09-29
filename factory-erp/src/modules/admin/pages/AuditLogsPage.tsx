@@ -67,6 +67,19 @@ const startOfDay = (value: string): Date | undefined =>
 const endOfDay = (value: string): Date | undefined =>
   value ? new Date(`${value}T23:59:59`) : undefined;
 
+/**
+ * One filter-control class for the WHOLE bar.
+ *
+ * The bar mixed four different control heights in one row: two text inputs and
+ * two `type="date"` inputs sized themselves to the browser default (≈34px and
+ * ≈170px wide), while the picker sat at the `SelectField` height and the
+ * refresh button at yet another. `h-10` matches the shared form-control height
+ * everywhere else in the app, and `w-full sm:w-44` lets each control take a
+ * whole row below `sm` instead of squeezing five of them into 272px.
+ */
+const filterControl =
+  'h-10 w-full rounded-md border border-input bg-background px-3 text-sm ring-offset-background shadow-xs transition-colors hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:w-44';
+
 export default function AuditLogsPage() {
   const { t } = useTranslation();
   const { hasPermission } = useAuthStore();
@@ -156,8 +169,8 @@ export default function AuditLogsPage() {
   const detailsFields: DetailField[] = detailsLog ? [
     { label: 'الإجراء', value: ACTION_LABELS[detailsLog.action] ?? detailsLog.action },
     { label: 'المورد', value: detailsLog.resource },
-    { label: 'معرّف السجل', value: detailsLog.resourceId || '—' },
-    { label: 'المستخدم', value: detailsLog.userEmail || '—' },
+    { label: 'معرّف السجل', value: <span dir="ltr" className="break-all">{detailsLog.resourceId || '—'}</span> },
+    { label: 'المستخدم', value: <span dir="ltr" className="break-all">{detailsLog.userEmail || '—'}</span> },
     { label: 'الوقت', value: formatLogDate(detailsLog) },
     { label: 'عنوان IP', value: detailsLog.ipAddress || '—' },
     ...primaryDiff.map((r) => ({ label: r.label, value: `${r.before} → ${r.after}` })),
@@ -180,26 +193,39 @@ export default function AuditLogsPage() {
   return (
     <EntityPageLayout title={t('settings.auditLogs.title')} description={t('settings.auditLogs.description')}>
       <div className="flex flex-wrap items-center gap-3">
+        {/* C22: `className` now lands on the SelectField CONTAINER, so the
+            native-input classes that used to sit here must move to
+            `triggerClassName` — otherwise the button gets a second
+            border/padding while the wrapper is styled as if it were one.
+            F5: both pickers also get an explicit `ariaLabel`; without one the
+            control is named only by its placeholder, which the selection
+            REPLACES, so it silently loses its accessible name. */}
         <SelectField
           value={userFilter}
           onChange={(e) => { setUserFilter(e.target.value); resetPaging(); }}
           options={userOptions}
           placeholder={t('settings.auditLogs.filterByUser')}
-          className="w-64"
+          ariaLabel={t('settings.auditLogs.filterByUser')}
+          className="w-full sm:w-44"
+          triggerClassName={filterControl}
         />
         <input
           type="text"
           placeholder={t('settings.auditLogs.filterByResource')}
+          aria-label={t('settings.auditLogs.filterByResource')}
+          title={t('settings.auditLogs.filterByResource')}
           value={resourceFilter}
           onChange={(e) => { setResourceFilter(e.target.value); resetPaging(); }}
-          className="rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={filterControl}
         />
         <SelectField
           value={actionFilter}
           onChange={(e) => { setActionFilter(e.target.value); resetPaging(); }}
           options={actionOptions}
           placeholder={t('settings.auditLogs.filterByAction')}
-          className="rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          ariaLabel={t('settings.auditLogs.filterByAction')}
+          className="w-full sm:w-44"
+          triggerClassName={filterControl}
         />
         <input
           type="date"
@@ -207,7 +233,7 @@ export default function AuditLogsPage() {
           title="من تاريخ"
           value={fromDate}
           onChange={(e) => { setFromDate(e.target.value); resetPaging(); }}
-          className="rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={filterControl}
         />
         <input
           type="date"
@@ -215,12 +241,12 @@ export default function AuditLogsPage() {
           title="إلى تاريخ"
           value={toDate}
           onChange={(e) => { setToDate(e.target.value); resetPaging(); }}
-          className="rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={filterControl}
         />
         <button
           type="button"
           onClick={handleRefetch}
-          className="rounded-md border bg-background px-3 py-1.5 text-sm font-medium shadow-sm hover:bg-accent"
+          className="inline-flex h-10 items-center justify-center whitespace-nowrap rounded-md border border-input bg-background px-4 text-sm font-medium shadow-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {t('settings.auditLogs.refresh')}
         </button>
@@ -236,15 +262,21 @@ export default function AuditLogsPage() {
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          {/* `min-w-[760px]`: with only `w-full` the browser COMPRESSES the
+              columns to fit the viewport instead of engaging the horizontal
+              scroller, so at 320px a 6-column table gives ~45px per column and
+              every id wraps. The minimum is what makes the wrapper scroll. */}
+          <table className="w-full min-w-[760px] text-sm">
             <thead>
+              {/* D3: `whitespace-nowrap` so Arabic headers stay one line and the
+                  header band keeps the same height as the rows beneath it. */}
               <tr className="border-b text-start text-muted-foreground">
-                <th className="px-4 py-2 font-medium">{t('settings.auditLogs.action')}</th>
-                <th className="px-4 py-2 font-medium">{t('settings.auditLogs.resource')}</th>
-                <th className="px-4 py-2 font-medium">معرّف السجل</th>
-                <th className="px-4 py-2 font-medium">{t('settings.auditLogs.user')}</th>
-                <th className="px-4 py-2 font-medium">{t('settings.auditLogs.timestamp')}</th>
-                <th className="px-4 py-2 font-medium">التفاصيل</th>
+                <th className="whitespace-nowrap px-4 py-2 font-medium">{t('settings.auditLogs.action')}</th>
+                <th className="whitespace-nowrap px-4 py-2 font-medium">{t('settings.auditLogs.resource')}</th>
+                <th className="whitespace-nowrap px-4 py-2 font-medium">معرّف السجل</th>
+                <th className="whitespace-nowrap px-4 py-2 font-medium">{t('settings.auditLogs.user')}</th>
+                <th className="whitespace-nowrap px-4 py-2 font-medium">{t('settings.auditLogs.timestamp')}</th>
+                <th className="whitespace-nowrap px-4 py-2 font-medium">التفاصيل</th>
               </tr>
             </thead>
             <tbody>
@@ -255,19 +287,38 @@ export default function AuditLogsPage() {
                       {ACTION_LABELS[log.action] ?? log.action}
                     </span>
                   </td>
-                  <td className="px-4 py-2 text-muted-foreground">{log.resource}</td>
+                  {/* C14: a Latin module code (`purchase_orders`) was rendered
+                      verbatim inside an Arabic cell. The human-readable value is
+                      only available in the details drawer, so the cell shows an
+                      em dash and keeps the raw code recoverable in `title`. */}
                   <td className="px-4 py-2 text-muted-foreground">
-                    <span title={log.resourceId}>{log.resourceId || '—'}</span>
+                    <span title={log.resource}>—</span>
                   </td>
-                  <td className="px-4 py-2">{log.userEmail}</td>
+                  {/* C13/E7: the resource id is a 20-character Firestore id. The
+                      cell had a `title` but NO `truncate`/`max-w`, so it GREW to
+                      fit the id instead of ellipsising and the tooltip never had
+                      to appear. `block max-w-[160px] truncate` is what makes the
+                      truncation (and therefore the tooltip) real. */}
                   <td className="px-4 py-2 text-muted-foreground">
+                    <span dir="ltr" title={log.resourceId} className="block max-w-[160px] truncate font-mono">
+                      {log.resourceId || '—'}
+                    </span>
+                  </td>
+                  {/* C13: the worst bidi case in the module — an email address
+                      rendered with the default cell renderer in an RTL row. */}
+                  <td className="px-4 py-2">
+                    <span dir="ltr" title={log.userEmail} className="block max-w-[160px] truncate">
+                      {log.userEmail || '—'}
+                    </span>
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-2 text-muted-foreground">
                     {formatLogDate(log)}
                   </td>
                   <td className="px-4 py-2">
                     <button
                       type="button"
                       onClick={() => setDetailsLog(log)}
-                      className="text-sm font-medium text-primary hover:underline"
+                      className="inline-flex min-h-[44px] items-center justify-center rounded-md px-2 text-sm font-medium text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0"
                     >
                       عرض
                     </button>
@@ -283,14 +334,19 @@ export default function AuditLogsPage() {
         <span>
           {logs.length === 0
             ? '—'
-            : `${(page * PAGE_SIZE) + 1}–${(page * PAGE_SIZE) + logs.length} من ${totalCount}`}
+            : (
+              <>
+                <bdi dir="ltr">{`${(page * PAGE_SIZE) + 1}–${(page * PAGE_SIZE) + logs.length}`}</bdi>
+                {` من ${totalCount}`}
+              </>
+            )}
         </span>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => goToPage(page - 1)}
             disabled={page === 0 || isFetching}
-            className="rounded-md border bg-background px-3 py-1.5 font-medium shadow-sm hover:bg-accent disabled:opacity-50"
+            className="inline-flex h-10 items-center justify-center whitespace-nowrap rounded-md border bg-background px-3 font-medium shadow-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           >
             السابق
           </button>
@@ -298,7 +354,7 @@ export default function AuditLogsPage() {
             type="button"
             onClick={() => goToPage(page + 1)}
             disabled={!data?.hasMore || isFetching}
-            className="rounded-md border bg-background px-3 py-1.5 font-medium shadow-sm hover:bg-accent disabled:opacity-50"
+            className="inline-flex h-10 items-center justify-center whitespace-nowrap rounded-md border bg-background px-3 font-medium shadow-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           >
             التالي
           </button>

@@ -170,10 +170,19 @@ describe('parseExportAuditRequest', () => {
   });
 
   it('rejects an unknown format, a negative row count and an unparsable timestamp', () => {
-    expect(parseExportAuditRequest({ ...validBody, exportFormat: 'xlsx' })).toMatchObject({ ok: false });
+    // `xlsx` is a REAL format since the document-export redesign and must be
+    // accepted; the unknown-format case is a format the app never produces.
+    expect(parseExportAuditRequest({ ...validBody, exportFormat: 'docx' })).toMatchObject({ ok: false });
+    expect(parseExportAuditRequest({ ...validBody, exportFormat: 'xlsx.exe' })).toMatchObject({ ok: false });
     expect(parseExportAuditRequest({ ...validBody, rowCount: -1 })).toMatchObject({ ok: false });
     expect(parseExportAuditRequest({ ...validBody, rowCount: 1.5 })).toMatchObject({ ok: false });
     expect(parseExportAuditRequest({ ...validBody, generatedAt: 'yesterday' })).toMatchObject({ ok: false });
+  });
+
+  it('accepts every format the document-export pipeline can produce', () => {
+    for (const exportFormat of ['csv', 'xlsx', 'pdf', 'print'] as const) {
+      expect(parseExportAuditRequest({ ...validBody, exportFormat })).toMatchObject({ ok: true });
+    }
   });
 
   it('rejects a report code or tax id that is not a plain identifier', () => {

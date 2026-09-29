@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
 import { TextField, SelectField, TextAreaField } from '../../../components/forms';
 import { registerNumber } from '../../../lib/formNumber';
+import { fmtDateShort } from '../../../lib/arLocale';
 import { productionOrderFormSchema, type ProductionOrderFormData } from '../../../schemas/productionOrderSchema';
 import { useUserList } from '../../../hooks/useUsers';
 import { useCostCenterList } from '../../../hooks/useCostCenters';
@@ -190,13 +191,42 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
     }
     return computeMaterialAvailability(selectedBom.items, previewQty, onHandByProductId);
   }, [selectedBom, previewQty, availabilityLevels, watchedWarehouseId]);
-  const bomWindow = selectedBom
-    ? (() => {
-        const from = selectedBom.effectiveFrom?.toDate().toLocaleDateString() ?? '—';
-        const to = selectedBom.effectiveTo?.toDate().toLocaleDateString() ?? '—';
-        return from === '—' && to === '—' ? 'دائم' : `${from} → ${to}`;
-      })()
-    : '';
+  /**
+   * The BOM's effective window, as a JSX range rather than a string.
+   *
+   * C12: `→` (U+2192) is bidi-NEUTRAL, so a `${from} → ${to}` template literal
+   * inside an RTL paragraph reorders around it and the range renders with the
+   * arrow on the wrong side. An `inline-flex` row with an explicit chevron
+   * (`rtl:scale-x-[-1]`) keeps `from` on the reading-origin side in both
+   * directions. C15: the operands go through the shared ar-EG formatter.
+   */
+  const bomWindow = useMemo(() => {
+    if (!selectedBom) return null;
+    const from = selectedBom.effectiveFrom?.toDate() ? fmtDateShort(selectedBom.effectiveFrom.toDate()) : null;
+    const to = selectedBom.effectiveTo?.toDate() ? fmtDateShort(selectedBom.effectiveTo.toDate()) : null;
+    if (!from && !to) return <span>دائم</span>;
+    return (
+      <span className="inline-flex items-center gap-1 whitespace-nowrap">
+        {from && <bdi dir="ltr">{from}</bdi>}
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          className="inline-block shrink-0 rtl:scale-x-[-1]"
+        >
+          <polyline points="9 18 15 12 9 6" />
+        </svg>
+        {to && <bdi dir="ltr">{to}</bdi>}
+      </span>
+    );
+  }, [selectedBom]);
 
   return (
     <form onSubmit={handleSubmit(onSave)} className="space-y-4">
@@ -230,8 +260,8 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
       {selectedBom && previewQty > 0 && (
         <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
           التكلفة التقديرية للمواد ({selectedBom.name} — إصدار {selectedBom.version}، {selectedBom.items.length} مكونات، النافذة: {bomWindow}):{' '}
-          <span className="font-mono font-medium text-foreground">{fmtCurrency(selectedBom.totalCost * previewQty)}</span>
-          {' '}— للوحدة: <span className="font-mono font-medium text-foreground">{fmtCurrency(selectedBom.totalCost)}</span>
+          <bdi dir="ltr" className="font-mono font-medium tabular-nums text-foreground">{fmtCurrency(selectedBom.totalCost * previewQty)}</bdi>
+          {' '}— للوحدة: <bdi dir="ltr" className="font-mono font-medium tabular-nums text-foreground">{fmtCurrency(selectedBom.totalCost)}</bdi>
         </div>
       )}
       {selectedBom && previewQty > 0 && availabilityLoading && !materialRows && (

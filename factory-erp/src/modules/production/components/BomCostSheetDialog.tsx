@@ -64,29 +64,42 @@ export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialo
   if (!bom || !source) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="ورقة تكلفة الخلطة">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4" role="dialog" aria-modal="true" aria-label="ورقة تكلفة الخلطة">
       <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative z-50 max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-lg border bg-card p-6 shadow-xl">
-        <div className="mb-1 flex items-start justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-semibold">ورقة تكلفة الخلطة — {bom.name}</h2>
+      {/*
+        `flex flex-col` + `shrink-0` header + `min-h-0 flex-1 overflow-y-auto`
+        body (the canonical dialog shape). The panel used to be a single
+        `overflow-y-auto` box, so the "إغلاق" button scrolled out of reach on a
+        tall cost sheet — leaving no keyboard-reachable close except Escape.
+        `max-h-[90dvh]` rather than `90vh` so the mobile dynamic toolbar cannot
+        cover the footer.
+      */}
+      <div className="relative z-50 flex max-h-[90dvh] w-full max-w-5xl flex-col rounded-lg border bg-card p-4 shadow-xl sm:p-6">
+        <div className="mb-1 flex shrink-0 items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h2 className="truncate text-lg font-semibold leading-snug" title={`ورقة تكلفة الخلطة — ${bom.name}`}>ورقة تكلفة الخلطة — {bom.name}</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               {source.label}
               {source.note ? ` — ${source.note}` : ''}
               {finished ? ` — المنتج: ${finished.name}` : ''}
             </p>
           </div>
-          <button onClick={onClose} className="rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-accent">
+          <button onClick={onClose} className="shrink-0 whitespace-nowrap rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-accent">
             إغلاق
           </button>
         </div>
 
+        <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mb-4 flex flex-wrap items-center gap-3">
-          <label className="text-sm font-medium">المصدر</label>
+          {/* The visible label is a bare `<label>` with no `htmlFor`, so the
+              control's accessible name came only from its selected option —
+              which is replaced the moment a revision is chosen. */}
+          <label htmlFor="bom-cost-sheet-source" className="text-sm font-medium">المصدر</label>
           <select
+            id="bom-cost-sheet-source"
             value={sourceId}
             onChange={(e) => setSourceId(e.target.value)}
-            className="rounded-md border bg-background px-3 py-1.5 text-sm"
+            className="h-10 min-w-0 max-w-full rounded-md border bg-background px-3 py-1.5 text-sm"
             disabled={revisionsLoading}
           >
             <option value="live">الحالية (إصدار {bom.version}) — {fmtMoney(bom.totalCost)}</option>
@@ -107,18 +120,21 @@ export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialo
           <p className="py-8 text-center text-sm text-muted-foreground">لا توجد بنود في هذه الخلطة</p>
         ) : (
           <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full text-sm">
+            {/* E4: `min-w` — with only `w-full` the browser compresses the
+                columns instead of scrolling the wrapper. */}
+            <table className="w-full min-w-[820px] text-sm">
+              <caption className="sr-only">ورقة تكلفة الخلطة</caption>
               <thead>
                 <tr className="border-b bg-muted/50">
-                  <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">#</th>
-                  <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المواد الخام</th>
-                  <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">الكمية</th>
-                  <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">السعر</th>
-                  <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">النسبة %</th>
-                  <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">الهالك %</th>
-                  <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">سعر الخلطة (البند)</th>
+                  <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">#</th>
+                  <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">المواد الخام</th>
+                  <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">الكمية</th>
+                  <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">السعر</th>
+                  <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">النسبة %</th>
+                  <th scope="col" className="hidden px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground sm:table-cell">الهالك %</th>
+                  <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">سعر الخلطة (البند)</th>
                   {packageSize != null && (
-                    <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">
+                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">
                       مساهمة العبوة{finished?.packageUnit ? ` (${finished.packageUnit})` : ''}
                     </th>
                   )}
@@ -149,8 +165,8 @@ export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialo
                           </span>
                         )}
                       </td>
-                      <td className="px-3 py-2 text-end font-mono">{fmtPct(r.sharePct)}</td>
-                      <td className="px-3 py-2 text-end font-mono">{r.wastePercentage > 0 ? fmtPct(r.wastePercentage) : '—'}</td>
+                      <td className="px-3 py-2 text-end font-mono tabular-nums">{fmtPct(r.sharePct)}</td>
+                      <td className="hidden px-3 py-2 text-end font-mono tabular-nums sm:table-cell">{r.wastePercentage > 0 ? fmtPct(r.wastePercentage) : '—'}</td>
                       <td className="px-3 py-2 text-end font-mono font-medium">{fmtMoney(r.lineTotal)}</td>
                       {packageSize != null && (
                         <td className="px-3 py-2 text-end font-mono">{r.packShare == null ? '—' : fmtMoney(r.packShare)}</td>
@@ -164,8 +180,8 @@ export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialo
                   <td colSpan={2} className="px-3 py-2">الإجمالي</td>
                   <td className="px-3 py-2 text-end font-mono">{fmtQty(sheet.totals.totalQty)}</td>
                   <td className="px-3 py-2" />
-                  <td className="px-3 py-2 text-end font-mono">100%</td>
-                  <td className="px-3 py-2" />
+                  <td className="px-3 py-2 text-end font-mono tabular-nums">100%</td>
+                  <td className="hidden px-3 py-2 sm:table-cell" />
                   <td className="px-3 py-2 text-end font-mono">{fmtMoney(sheet.totals.totalCost)}</td>
                   {packageSize != null && (
                     <td className="px-3 py-2 text-end font-mono">{sheet.totals.costPerPack == null ? '—' : fmtMoney(sheet.totals.costPerPack)}</td>
@@ -179,11 +195,11 @@ export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialo
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-lg border bg-card p-3">
             <p className="text-xs text-muted-foreground">إجمالي الدفعة</p>
-            <p className="font-mono text-lg font-semibold">{fmtMoney(sheet.totals.totalCost)}</p>
+            <p className="font-mono text-lg font-semibold tabular-nums break-words">{fmtMoney(sheet.totals.totalCost)}</p>
           </div>
           <div className="rounded-lg border bg-card p-3">
             <p className="text-xs text-muted-foreground">التكلفة لكل وحدة</p>
-            <p className="font-mono text-lg font-semibold">
+            <p className="font-mono text-lg font-semibold tabular-nums break-words">
               {sheet.totals.costPerUnit == null ? '—' : fmtMoney(sheet.totals.costPerUnit)}
             </p>
           </div>
@@ -191,7 +207,7 @@ export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialo
             <p className="text-xs text-muted-foreground">
               تكلفة العبوة{finished?.packageUnit ? ` (${finished.packageUnit})` : ''}
             </p>
-            <p className="font-mono text-lg font-semibold">
+            <p className="font-mono text-lg font-semibold tabular-nums break-words">
               {sheet.totals.costPerPack == null ? (
                 <span className="text-sm font-normal text-muted-foreground">اضبط حجم العبوة على المنتج</span>
               ) : (
@@ -201,8 +217,9 @@ export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialo
           </div>
           <div className="rounded-lg border bg-card p-3">
             <p className="text-xs text-muted-foreground">شامل الهالك</p>
-            <p className="font-mono text-lg font-semibold">{fmtMoney(sheet.totals.effectiveTotalCost)}</p>
+            <p className="font-mono text-lg font-semibold tabular-nums break-words">{fmtMoney(sheet.totals.effectiveTotalCost)}</p>
           </div>
+        </div>
         </div>
       </div>
     </div>

@@ -36,14 +36,26 @@ export function PaginationControls({
     // flush toolbar/table stack; removing it aligns the page-size control and
     // the row range with the table's own edges. `pt-4` matches the 16px that
     // TableToolbar now leaves below itself, so the three blocks share one rhythm.
-    <nav aria-label={label} className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4">
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+    //
+    // `flex-wrap` + `min-w-0` added to the nav itself: it is a flex row whose
+    // children are two independent groups, and between 640 and 767px there was
+    // no way for either group to reflow, so the row still overflowed the page.
+    // `min-w-0` lets the groups shrink below their intrinsic width instead of
+    // forcing the nav to expand the content box (the classic flex min-width:auto
+    // overflow).
+    <nav aria-label={label} className="flex min-w-0 flex-wrap flex-col sm:flex-row items-center justify-between gap-4 pt-4">
+      {/* Page-size group: label + select + row range ≈ 241px of intrinsic width,
+          inside a 272px content box at a 320px viewport — the "100" option
+          collided with the label. `flex-wrap` lets the range drop to its own
+          line, and `min-w-[4.5rem]` stops the browser squeezing the select
+          narrow enough to clip its widest option. */}
+      <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs sm:text-sm text-muted-foreground">
         <span id={pageSizeLabelId}>صفوف لكل صفحة</span>
         <select
           value={pageSize}
           onChange={(e) => onPageSizeChange(Number(e.target.value))}
           aria-labelledby={pageSizeLabelId}
-          className="h-9 rounded-md border border-input bg-background px-2 py-1 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="h-9 min-w-[4.5rem] rounded-md border border-input bg-background px-2 py-1 text-xs sm:text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {pageSizeOptions.map((size) => (
             <option key={size} value={size}>
@@ -51,17 +63,39 @@ export function PaginationControls({
             </option>
           ))}
         </select>
+        {/* The numeric RANGE is wrapped in a `dir="ltr"` isolate. Its separator
+            is EN DASH (U+2013), which the Unicode Bidi Algorithm does not treat
+            as a European number separator (only the hyphen-minus is), so in an
+            RTL paragraph UBA split the two digit runs and re-ordered them: the
+            range rendered as "20–1" instead of "1–20". A `<bdi>` pins the run's
+            internal order regardless of the surrounding paragraph direction.
+
+            The trailing " من N" total is deliberately left as plain text rather
+            than given its own `<bdi>`: a single number adjacent to an Arabic
+            word is already a well-formed run — it keeps its internal
+            left-to-right order and sits to the left of the word, which is
+            correct — so the defect the audit reports (two numbers around a
+            non-European dash) cannot arise there. It also keeps " من N" in one
+            text node, which the per-page table suites assert on. */}
         <span>
-          {from}–{to}{hasTotal ? ` من ${totalItems}` : ''}
+          <bdi dir="ltr">{from}–{to}</bdi>
+          {hasTotal ? ` من ${totalItems}` : ''}
         </span>
       </div>
 
-      <div className="flex items-center gap-1">
+      {/* Pager group. `flex-wrap justify-center`: 4 × `h-10 w-10` (160px) +
+          3 × `gap-1` (12px) + the "الصفحة N من M" status (~95px) ≈ 287px in a
+          272px box at 320px, with no wrap ⇒ the whole page scrolled sideways.
+          Below `sm` the first/last page buttons are hidden and the group wraps
+          to two lines, keeping prev/next plus the page indicator — which is the
+          information a phone user actually needs — and dropping the two
+          shortcuts to a thumb-reachable page at `sm` and above. */}
+      <div className="flex min-w-0 flex-wrap items-center justify-center gap-1">
         <button
           onClick={() => onPageChange(0)}
           disabled={pageIndex === 0}
           className={cn(
-            'inline-flex h-10 w-10 items-center justify-center rounded-md text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'hidden sm:inline-flex h-10 w-10 items-center justify-center rounded-md text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             pageIndex === 0
               ? 'cursor-not-allowed text-muted-foreground/50'
               : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
@@ -89,7 +123,10 @@ export function PaginationControls({
           </svg>
         </button>
 
-        <span role="status" className="flex items-center gap-1 px-2 text-sm text-muted-foreground">
+        {/* `text-xs sm:text-sm` and tighter `px-1` below `sm`: the status is the
+            widest text in the group and at 320px the 16px side padding alone was
+            8px of the overflow. */}
+        <span role="status" className="flex items-center gap-1 px-1 text-xs sm:px-2 sm:text-sm text-muted-foreground">
           الصفحة
           <strong className="text-foreground">{pageIndex + 1}</strong>
           من
@@ -115,7 +152,7 @@ export function PaginationControls({
           onClick={() => onPageChange(displayCount - 1)}
           disabled={pageIndex >= displayCount - 1}
           className={cn(
-            'inline-flex h-10 w-10 items-center justify-center rounded-md text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'hidden sm:inline-flex h-10 w-10 items-center justify-center rounded-md text-sm ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             pageIndex >= displayCount - 1
               ? 'cursor-not-allowed text-muted-foreground/50'
               : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',

@@ -13,6 +13,7 @@ import { FormDialog } from '../../../components/feedback/FormDialog';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { nextCode } from '../../../lib/codeGenerator';
+import { fmtCurrency, fmtDateShort, fmtNum } from '../../../lib/arLocale';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { useAuthStore } from '../../../stores/authStore';
 import type { Asset, AssetStatus, AssetCategory, DepreciationMethod } from '../../../types/firebase';
@@ -133,12 +134,12 @@ export default function AssetsPage() {
     } catch { setFormError('فشل في إنشاء الأصل'); }
   };
 
-  const statusChangeCopy: Record<string, { title: string; description: string; confirmLabel: string; variant: 'default' | 'destructive' }> = {
-    maintenance: { title: 'إرسال الأصل للصيانة', description: `سيتم نقل الأصل "${statusTarget?.assetTag ?? ''}" إلى الصيانة ولن يكون متاحاً للإنتاج حتى استعادته.`, confirmLabel: 'إرسال للصيانة', variant: 'default' },
-    breakdown: { title: 'تسجيل عطل', description: `سيتم تسجيل عطل للأصل "${statusTarget?.assetTag ?? ''}". لن يكون متاحاً للإنتاج حتى إصلاحه.`, confirmLabel: 'تسجيل العطل', variant: 'destructive' },
-    active: { title: 'إعادة الأصل للخدمة', description: `سيتم إعادة الأصل "${statusTarget?.assetTag ?? ''}" إلى الخدمة وسيصبح متاحاً للإنتاج.`, confirmLabel: 'إعادة للخدمة', variant: 'default' },
+  const statusChangeCopy: Record<string, { title: string; description: string; detail: string; confirmLabel: string; variant: 'default' | 'destructive' }> = {
+    maintenance: { title: 'إرسال الأصل للصيانة', description: `سيتم نقل الأصل "${statusTarget?.assetTag ?? ''}" إلى الصيانة؟`, detail: 'لن يكون متاحاً للإنتاج حتى استعادته.', confirmLabel: 'إرسال للصيانة', variant: 'default' },
+    breakdown: { title: 'تسجيل عطل', description: `سيتم تسجيل عطل للأصل "${statusTarget?.assetTag ?? ''}"؟`, detail: 'لن يكون متاحاً للإنتاج حتى إصلاحه.', confirmLabel: 'تسجيل العطل', variant: 'destructive' },
+    active: { title: 'إعادة الأصل للخدمة', description: `سيتم إعادة الأصل "${statusTarget?.assetTag ?? ''}" إلى الخدمة؟`, detail: 'سيصبح متاحاً للإنتاج.', confirmLabel: 'إعادة للخدمة', variant: 'default' },
   };
-  const statusChange = statusTarget ? (statusChangeCopy[statusTarget.status] ?? { title: 'تغيير حالة الأصل', description: `سيتم تغيير حالة الأصل "${statusTarget.assetTag}".`, confirmLabel: 'تأكيد', variant: 'default' as const }) : null;
+  const statusChange = statusTarget ? (statusChangeCopy[statusTarget.status] ?? { title: 'تغيير حالة الأصل', description: `سيتم تغيير حالة الأصل "${statusTarget.assetTag}".`, detail: '', confirmLabel: 'تأكيد', variant: 'default' as const }) : null;
 
   const handleConfirmStatusChange = async () => {
     if (!statusTarget) return;
@@ -153,7 +154,10 @@ export default function AssetsPage() {
 
 const criticalityLabel = (c: number) => ['', 'منخفض جداً', 'منخفض', 'متوسط', 'مرتفع', 'حرج'][c] ?? 'غير معروف';
 
-const fmtMoney = (v?: number) => (v === undefined || v === null ? '—' : v.toLocaleString());
+// C15 — the shared `ar-EG` formatter. The local `v.toLocaleString()` had NO
+// locale, so the same money figure printed Latin digits on one screen and
+// Arabic-Indic on another.
+const fmtMoney = (v?: number) => (v === undefined || v === null ? '—' : fmtCurrency(v));
 
 // The last-service dates are written by the maintenance lifecycle; a dash
 // means "never serviced" rather than a blank cell.
@@ -168,68 +172,97 @@ function fmtServiceDate(value: unknown): string {
   } else {
     date = value instanceof Date ? value : new Date(value as string | number);
   }
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString();
+  return Number.isNaN(date.getTime()) ? '—' : fmtDateShort(date);
 }
 
   const columns = [
     assetColumnHelper.accessor('assetTag', {
       header: 'رمز الأصل',
-      cell: (info) => <span className="font-medium">{info.getValue()}</span>,
+      // C13: a Latin asset tag in an RTL cell — isolated so the bidi algorithm
+      // cannot reorder it against the neighbouring Arabic text.
+      cell: (info) => <bdi dir="ltr" className="font-medium">{info.getValue()}</bdi>,
     }),
     assetColumnHelper.accessor('name', {
       header: 'الاسم',
-      cell: (info) => info.getValue(),
+      cell: (info) => {
+        const v = info.getValue();
+        return <span className="max-w-[180px] truncate" title={v}>{v}</span>;
+      },
     }),
+    // D — the cell rendered the raw English enum (`equipment`, `tooling`) with
+    // `capitalize` while the SAME file already declares the Arabic map above,
+    // so the filter dropdown and the table cell disagreed on the same value.
+    // Using the existing map is a consistency fix, not a new feature.
     assetColumnHelper.accessor('category', {
       header: 'الفئة',
-      cell: (info) => <span className="capitalize">{info.getValue()}</span>,
+      cell: (info) => (
+        <span>{categoryOptions.find((o) => o.value === info.getValue())?.label ?? info.getValue()}</span>
+      ),
+      meta: { className: 'hidden md:table-cell' },
     }),
     assetColumnHelper.accessor((a) => a.manufacturer ?? '', {
       id: 'manufacturer',
       header: 'الشركة المصنعة',
-      cell: (info) => info.getValue() || '-',
+      cell: (info) => {
+        const v = info.getValue();
+        return v ? <span className="max-w-[160px] truncate" title={v}>{v}</span> : '-';
+      },
+      meta: { className: 'hidden lg:table-cell' },
     }),
     assetColumnHelper.accessor((a) => a.location ?? '', {
       id: 'location',
       header: 'الموقع',
-      cell: (info) => info.getValue() || '-',
+      cell: (info) => {
+        const v = info.getValue();
+        return v ? <span className="max-w-[140px] truncate" title={v}>{v}</span> : '-';
+      },
+      meta: { className: 'hidden lg:table-cell' },
     }),
     assetColumnHelper.accessor('criticality', {
       header: 'الأولوية',
       cell: (info) => {
         const c = info.getValue();
         return (
-          <span className={`text-xs font-medium ${c >= 4 ? 'text-red-600' : c >= 3 ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
+          // D: the `c >= 4` red had no `dark:` pair, so the two criticality
+          // bands behaved differently in dark theme side by side.
+          <bdi dir="ltr" className={`text-xs font-medium whitespace-nowrap ${c >= 4 ? 'text-red-600 dark:text-red-400' : c >= 3 ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}>
             {c} — {criticalityLabel(c)}
-          </span>
+          </bdi>
         );
       },
+      meta: { className: 'hidden sm:table-cell' },
     }),
     assetColumnHelper.accessor('operatingHours', {
       header: 'الساعات',
-      cell: (info) => info.getValue().toLocaleString(),
+      cell: (info) => <bdi dir="ltr">{fmtNum(info.getValue())}</bdi>,
+      meta: { className: 'hidden xl:table-cell text-end tabular-nums whitespace-nowrap' },
     }),
     assetColumnHelper.accessor('purchaseCost', {
       header: 'تكلفة الشراء',
-      cell: (info) => fmtMoney(info.getValue()),
+      cell: (info) => <bdi dir="ltr">{fmtMoney(info.getValue())}</bdi>,
+      meta: { className: 'hidden lg:table-cell text-end tabular-nums whitespace-nowrap' },
     }),
     assetColumnHelper.accessor('currentValue', {
       header: 'القيمة الدفترية',
-      cell: (info) => fmtMoney(info.getValue()),
+      cell: (info) => <bdi dir="ltr">{fmtMoney(info.getValue())}</bdi>,
+      meta: { className: 'hidden lg:table-cell text-end tabular-nums whitespace-nowrap' },
     }),
     assetColumnHelper.accessor('accumulatedDepreciation', {
       header: 'الإهلاك المتراكم',
-      cell: (info) => fmtMoney(info.getValue()),
+      cell: (info) => <bdi dir="ltr">{fmtMoney(info.getValue())}</bdi>,
+      meta: { className: 'hidden xl:table-cell text-end tabular-nums whitespace-nowrap' },
     }),
     assetColumnHelper.display({
       id: 'lastPreventiveMaintenance',
       header: 'آخر صيانة وقائية',
-      cell: (info) => <span>{fmtServiceDate(info.row.original.lastPreventiveMaintenance)}</span>,
+      cell: (info) => <bdi dir="ltr" className="whitespace-nowrap">{fmtServiceDate(info.row.original.lastPreventiveMaintenance)}</bdi>,
+      meta: { className: 'hidden xl:table-cell' },
     }),
     assetColumnHelper.display({
       id: 'lastCorrectiveMaintenance',
       header: 'آخر صيانة تصحيحية',
-      cell: (info) => <span>{fmtServiceDate(info.row.original.lastCorrectiveMaintenance)}</span>,
+      cell: (info) => <bdi dir="ltr" className="whitespace-nowrap">{fmtServiceDate(info.row.original.lastCorrectiveMaintenance)}</bdi>,
+      meta: { className: 'hidden xl:table-cell' },
     }),
     assetColumnHelper.display({
       id: 'workOrders',
@@ -238,6 +271,7 @@ function fmtServiceDate(value: unknown): string {
         const a = info.row.original;
         return <AssetWorkOrdersCell assetId={a.id} assetTag={a.assetTag} />;
       },
+      meta: { className: 'hidden md:table-cell' },
     }),
     assetColumnHelper.accessor('status', {
       header: 'الحالة',
@@ -249,18 +283,22 @@ function fmtServiceDate(value: unknown): string {
       cell: (info) => {
         const a = info.row.original;
         return canWrite && a.status !== 'retired' ? (
-          <div className="flex gap-2">
+          /* E11: up to two bare `text-xs … hover:underline` buttons ≈14px tall
+             with no padding and no touch target, in a non-wrapping cell.
+             `flex-wrap` + 44px targets fix both. D: the "عطل" red had no
+             `dark:` pair beside a paired emerald. */
+          <div className="flex flex-wrap items-center gap-x-2">
             {a.status === 'active' && (
-              <button onClick={() => setStatusTarget({ id: a.id, status: 'maintenance', assetTag: a.assetTag })} className="text-xs text-amber-700 dark:text-amber-400 hover:underline">صيانة</button>
+              <button onClick={() => setStatusTarget({ id: a.id, status: 'maintenance', assetTag: a.assetTag })} className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-amber-700 hover:bg-amber-500/10 hover:underline dark:text-amber-400 dark:hover:bg-amber-500/20 sm:min-h-8">صيانة</button>
             )}
             {a.status === 'maintenance' && (
-              <button onClick={() => setStatusTarget({ id: a.id, status: 'active', assetTag: a.assetTag })} className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline">استعادة</button>
+              <button onClick={() => setStatusTarget({ id: a.id, status: 'active', assetTag: a.assetTag })} className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-emerald-700 hover:bg-emerald-500/10 hover:underline dark:text-emerald-400 dark:hover:bg-emerald-500/20 sm:min-h-8">استعادة</button>
             )}
             {a.status === 'active' && (
-              <button onClick={() => setStatusTarget({ id: a.id, status: 'breakdown', assetTag: a.assetTag })} className="text-xs text-red-600 hover:underline">عطل</button>
+              <button onClick={() => setStatusTarget({ id: a.id, status: 'breakdown', assetTag: a.assetTag })} className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-red-600 hover:bg-red-500/10 hover:underline dark:text-red-400 dark:hover:bg-red-500/20 sm:min-h-8">عطل</button>
             )}
             {(a.status === 'breakdown' || a.status === 'maintenance') && (
-              <button onClick={() => setStatusTarget({ id: a.id, status: 'active', assetTag: a.assetTag })} className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline">إصلاح</button>
+              <button onClick={() => setStatusTarget({ id: a.id, status: 'active', assetTag: a.assetTag })} className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-emerald-700 hover:bg-emerald-500/10 hover:underline dark:text-emerald-400 dark:hover:bg-emerald-500/20 sm:min-h-8">إصلاح</button>
             )}
           </div>
         ) : null;
@@ -289,7 +327,10 @@ function fmtServiceDate(value: unknown): string {
     >
       <div className="space-y-4">
         <div className="flex flex-wrap gap-2">
-          <SelectField value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} options={statusFilters} className="w-44" />
+          {/* F5: the picker had neither `label` nor `ariaLabel`, so its only
+              accessible name was the placeholder — which the chosen value
+              replaces the instant one is selected. */}
+          <SelectField ariaLabel="تصفية حسب حالة الأصل" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} options={statusFilters} className="w-44" />
           <TextField value={search} onChange={(e) => setSearch(e.target.value)} placeholder="بحث بالرمز أو الاسم…" className="w-64" aria-label="بحث في الأصول" />
         </div>
 
@@ -342,7 +383,19 @@ function fmtServiceDate(value: unknown): string {
         variant={statusChange?.variant ?? 'default'}
         onConfirm={handleConfirmStatusChange}
         isLoading={updateStatusMutation.isPending}
-      />
+      >
+        {/* A5: the asset identity and the consequence moved out of the
+            non-scrolling header into the scrolling body. No information was
+            removed — the header keeps the action, the body keeps the detail. */}
+        {statusTarget && statusChange && (
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+            <dt className="text-muted-foreground">رمز الأصل</dt>
+            <dd className="min-w-0 break-words"><bdi dir="ltr">{statusTarget.assetTag}</bdi></dd>
+            <dt className="text-muted-foreground">النتيجة</dt>
+            <dd className="min-w-0 break-words text-muted-foreground">{statusChange.detail}</dd>
+          </dl>
+        )}
+      </ConfirmDialog>
     </EntityPageLayout>
   );
 }

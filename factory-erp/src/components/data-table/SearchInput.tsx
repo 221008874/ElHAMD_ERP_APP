@@ -76,7 +76,11 @@ export function SearchInput({
         onChange={(e) => handleChange(e.target.value)}
         placeholder={placeholder}
         aria-label={placeholder}
-        className="flex h-9 w-full rounded-md border border-input bg-background ps-9 pe-9 py-2 text-sm ring-offset-background shadow-xs transition-colors placeholder:text-muted-foreground hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+        // `[&::-webkit-search-cancel-button]:appearance-none`: `type="search"`
+        // renders the browser's OWN clear "×" in WebKit/Blink, so every field
+        // with a value showed TWO stacked clear affordances on the same edge —
+        // the unstyled native one on top of the styled button below.
+        className="flex h-9 w-full rounded-md border border-input bg-background ps-9 pe-9 py-2 text-sm ring-offset-background shadow-xs transition-colors placeholder:text-muted-foreground hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 [&::-webkit-search-cancel-button]:appearance-none"
       />
       {displayValue && (
         <button

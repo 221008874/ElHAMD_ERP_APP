@@ -5,19 +5,12 @@ import { useReferenceData } from '../../../hooks/useReferenceData';
 import { useUserList } from '../../../hooks/useUsers';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { arDateTime } from '../../../lib/arLocale';
 import { cn } from '../../../lib/utils';
 
 interface MovementHistoryTableProps {
   movements: StockMovement[];
   isLoading: boolean;
-}
-
-function formatDate(timestamp: unknown): string {
-  if (!timestamp) return '-';
-  if (typeof timestamp === 'object' && timestamp !== null && 'toDate' in timestamp) {
-    return (timestamp as { toDate: () => Date }).toDate().toLocaleString();
-  }
-  return String(timestamp);
 }
 
 // Mirrors StockMovementsPage's REFERENCE_ROUTE_MAP (kept local: page files
@@ -77,53 +70,89 @@ export function MovementHistoryTable({ movements, isLoading }: MovementHistoryTa
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm">
+      {/*
+        `min-w-[760px]` (audit E9): `w-full` with no minimum made the browser
+        COMPRESS the eight columns to fit the viewport instead of engaging the
+        horizontal scroller — at 320px that is ~34px per column and every value
+        wraps mid-number. A minimum width makes the scroller do its job.
+        Headers use the shared DataTable's `px-4 py-4` band (the previous
+        `pb-2` mis-aligned the header against the body rows) and `whitespace-nowrap`.
+      */}
+      <table className="w-full min-w-[760px] text-sm">
         <thead>
           <tr className="border-b text-start text-muted-foreground">
-            <th className="pb-2 font-medium">النوع</th>
-            <th className="pb-2 font-medium">المنتج</th>
-            <th className="pb-2 font-medium">المستودع</th>
-            <th className="pb-2 font-medium text-start">الكمية</th>
-            <th className="pb-2 font-medium">المرجع</th>
-            <th className="pb-2 font-medium">التاريخ</th>
-            <th className="pb-2 font-medium">بواسطة</th>
-            <th className="pb-2 font-medium">ملاحظات</th>
+            <th className="whitespace-nowrap px-4 py-4 text-start font-semibold">النوع</th>
+            <th className="whitespace-nowrap px-4 py-4 font-semibold">المنتج</th>
+            <th className="whitespace-nowrap px-4 py-4 font-semibold">المستودع</th>
+            <th className="whitespace-nowrap px-4 py-4 text-end font-semibold">الكمية</th>
+            <th className="whitespace-nowrap px-4 py-4 font-semibold">المرجع</th>
+            <th className="whitespace-nowrap px-4 py-4 font-semibold">التاريخ</th>
+            <th className="whitespace-nowrap px-4 py-4 font-semibold">بواسطة</th>
+            <th className="whitespace-nowrap px-4 py-4 font-semibold">ملاحظات</th>
           </tr>
         </thead>
         <tbody>
           {movements.map((m) => (
             <tr key={m.id} className="border-b last:border-0 hover:bg-muted/50">
-              <td className="py-2.5 ps-4">
+              <td className="p-4 align-middle">
                 <StatusBadge status={m.movementType} />
               </td>
-              <td className="py-2.5 ps-4 font-medium">{productsMap.get(m.productId) ?? '—'}</td>
-              <td className="py-2.5 ps-4">{warehousesMap.get(m.warehouseId)?.name ?? '—'}</td>
-              <td className={cn(
-                'py-2.5 ps-4 text-start font-medium tabular-nums',
-                m.quantity > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600',
-              )}>
-                {m.quantity > 0 ? '+' : ''}{m.quantity}
+              {/* `max-w` + `truncate` + `title`: a product name is free text and
+                  one long one previously set the width of the whole table
+                  (audit E9/E7). */}
+              <td className="max-w-[200px] truncate p-4 align-middle font-medium" title={productsMap.get(m.productId) ?? undefined}>
+                {productsMap.get(m.productId) ?? '—'}
               </td>
-              <td className="py-2.5 ps-4 text-muted-foreground">
+              <td className="max-w-[160px] truncate p-4 align-middle" title={warehousesMap.get(m.warehouseId)?.name ?? undefined}>
+                {warehousesMap.get(m.warehouseId)?.name ?? '—'}
+              </td>
+              <td className="p-4 text-end align-middle">
+                {/*
+                  C3 — the sign goes INSIDE the `dir="ltr"` isolate together with
+                  the digits. `-5` written as `{q > 0 ? '+' : ''}{q}` puts a
+                  bidi-neutral `-` in front of a Latin digit run inside an RTL
+                  paragraph, where it is placed on the WRONG side: the cell
+                  renders `5-` and a stock issue reads as a stock increase.
+                  `tabular-nums` keeps the figures aligned across rows.
+                */}
+                <span className={cn(
+                  'font-medium tabular-nums whitespace-nowrap',
+                  m.quantity > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600',
+                )}>
+                  <bdi dir="ltr">{m.quantity > 0 ? '+' : ''}{m.quantity}</bdi>
+                </span>
+              </td>
+              <td className="max-w-[180px] p-4 align-middle text-muted-foreground">
                 {(() => {
                   const mapped = REFERENCE_ROUTE_MAP[m.referenceType];
                   const to = movementReferenceTo(m.referenceType, m.referenceId);
                   return mapped && to ? (
-                    <Link to={to} className="text-primary hover:underline" title={mapped.label}>
-                      <span>{mapped.label}: </span>{m.referenceId}
+                    <Link
+                      to={to}
+                      className="block truncate text-primary hover:underline"
+                      title={`${mapped.label}: ${m.referenceId}`}
+                    >
+                      <span>{mapped.label}: </span>
+                      {/* C13 — the reference id is a raw Firestore doc id: a long
+                          Latin token with no natural width. Isolated in a `bdi`
+                          so the neutral `:` cannot migrate to the far side, and
+                          capped with a `title` on the link. */}
+                      <bdi dir="ltr">{m.referenceId}</bdi>
                     </Link>
                   ) : (
-                    <span>{m.referenceType || '—'}/{m.referenceId || '—'}</span>
+                    <span className="truncate" title={`${m.referenceType || '—'}/${m.referenceId || '—'}`}>
+                      <bdi dir="ltr">{m.referenceType || '—'}</bdi>/<bdi dir="ltr">{m.referenceId || '—'}</bdi>
+                    </span>
                   );
                 })()}
               </td>
-              <td className="py-2.5 ps-4 text-muted-foreground whitespace-nowrap">
-                {formatDate(m.createdAt)}
+              <td className="whitespace-nowrap p-4 align-middle text-muted-foreground tabular-nums">
+                {arDateTime(m.createdAt, '-')}
               </td>
-              <td className="py-2.5 ps-4 text-muted-foreground">
+              <td className="max-w-[160px] truncate p-4 align-middle text-muted-foreground" title={resolveUserDisplay(m.createdBy)}>
                 {resolveUserDisplay(m.createdBy)}
               </td>
-              <td className="py-2.5 text-muted-foreground max-w-[200px] truncate" title={m.notes || undefined}>
+              <td className="max-w-[200px] truncate p-4 align-middle text-muted-foreground" title={m.notes || undefined}>
                 {m.notes || '-'}
               </td>
             </tr>

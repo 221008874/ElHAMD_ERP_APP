@@ -3,6 +3,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuthStore } from '../../../stores/authStore';
 import { useUpdateProfile } from '../hooks/useSettings';
 import { profileSchema, type ProfileFormData } from '../schemas';
+import { arDate } from '../../../lib/arLocale';
 
 export default function ProfilePage() {
   // The signed-in user's own role document: `firestore.rules` allows reading
@@ -65,7 +66,10 @@ export default function ProfilePage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">الملف الشخصي</h1>
+        {/* No `tracking-tight`: Arabic is a cursive script, so negative
+            letter-spacing compresses the space between glyphs and visibly
+            degrades the joins. */}
+        <h1 className="text-2xl font-bold">الملف الشخصي</h1>
         <p className="mt-1 text-sm text-muted-foreground">عرض وتعديل معلومات ملفك الشخصي</p>
       </div>
 
@@ -73,11 +77,14 @@ export default function ProfilePage() {
         <div className="p-6">
           <div className="grid gap-6 sm:grid-cols-2">
             <div className="space-y-1">
-              <label className="text-sm font-medium leading-none">البريد الإلكتروني</label>
-              <p className="text-sm text-muted-foreground">{user.email}</p>
+              <p className="text-sm font-medium leading-snug">البريد الإلكتروني</p>
+              {/* C13: a Latin address in an RTL block — `dir="ltr"` + `break-all`
+                  so it anchors against the correct edge and wraps instead of
+                  pushing the card wider at 320px. */}
+              <p dir="ltr" className="break-all text-sm text-muted-foreground">{user.email}</p>
             </div>
             <div className="space-y-1">
-              <label className="text-sm font-medium leading-none">الدور</label>
+              <p className="text-sm font-medium leading-snug">الدور</p>
               <p className="text-sm text-muted-foreground">{roleName}</p>
               {roleMissing && (
                 <p className="text-xs text-destructive">
@@ -86,9 +93,9 @@ export default function ProfilePage() {
               )}
             </div>
             <div className="space-y-1">
-              <label className="text-sm font-medium leading-none">أنشئ في</label>
+              <p className="text-sm font-medium leading-snug">أنشئ في</p>
               <p className="text-sm text-muted-foreground">
-                {user.createdAt?.toDate?.().toLocaleDateString() ?? 'غير متوفر'}
+                {arDate(user.createdAt, 'غير متوفر')}
               </p>
             </div>
           </div>
@@ -114,7 +121,7 @@ export default function ProfilePage() {
 
           <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4">
             <div className="space-y-2">
-              <label htmlFor="displayName" className="text-sm font-medium leading-none">
+              <label htmlFor="displayName" className="text-sm font-medium leading-snug">
                 الاسم
               </label>
               <input
@@ -128,11 +135,12 @@ export default function ProfilePage() {
             </div>
 
             <div className="space-y-2">
-              <label htmlFor="phone" className="text-sm font-medium leading-none">
+              <label htmlFor="phone" className="text-sm font-medium leading-snug">
                 الهاتف
               </label>
               <input
                 id="phone"
+                dir="ltr"
                 {...register('phone')}
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
               />
@@ -141,11 +149,11 @@ export default function ProfilePage() {
               )}
             </div>
 
-            <div className="flex gap-3">
+            <div className="flex flex-wrap gap-3">
               <button
                 type="submit"
                 disabled={updateProfile.isPending || !isDirty || !isValid}
-                className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground ring-offset-background transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground ring-offset-background transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
               >
                 {updateProfile.isPending ? 'جاري الحفظ...' : 'حفظ التغييرات'}
               </button>
@@ -153,7 +161,7 @@ export default function ProfilePage() {
                 type="button"
                 onClick={() => reset()}
                 disabled={updateProfile.isPending || !isDirty}
-                className="inline-flex h-9 items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium ring-offset-background transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md border border-input bg-background px-4 py-2 text-sm font-medium ring-offset-background transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
               >
                 إعادة تعيين
               </button>

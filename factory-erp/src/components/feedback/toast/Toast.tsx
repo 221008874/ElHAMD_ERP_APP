@@ -52,8 +52,15 @@ function ToastItem({ toast: t, onDismiss }: { toast: Toast; onDismiss: (id: stri
 
   return (
     <div
-      role="status"
-      aria-live="polite"
+      // `role="alert"` / `aria-live="assertive"` for `error`, `status` /
+      // `polite` for everything else. A failed save used to be announced at the
+      // same priority as an informational note: a screen reader let a queued
+      // polite message finish, so the user could act on a stale screen believing
+      // the write had succeeded. `role="alert"` implies `aria-live="assertive"`,
+      // but both are set explicitly because the element's role changes with the
+      // severity and the pairing is the point.
+      role={t.type === 'error' ? 'alert' : 'status'}
+      aria-live={t.type === 'error' ? 'assertive' : 'polite'}
       // `rtl:translate-x-[-1rem]` on exit: the toast container is anchored to
       // `end-4`, which is the LEFT in this RTL app, so sliding toward the
       // positive X moved the toast AWAY from its anchor and across the screen
@@ -108,8 +115,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={{ toast: addToast, dismiss, dismissAll }}>
       {children}
-      {/* No aria-live here: each ToastItem already announces itself via role="status".
-          A live region on the container would double-announce every toast.
+      {/* No aria-live here: each ToastItem already announces itself via
+          role="status" (or role="alert" for errors). A live region on the
+          container would double-announce every toast.
 
           z-[200] deliberately, not z-[100]: DocPrintDialog's screen overlay is
           also z-[100] and is createPortal'd to document.body, i.e. appended
@@ -118,7 +126,28 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           ("تعذّر توثيق الطباعة — تمت الطباعة بدون رمز تحقق") invisible: the user
           printed a document with no verification code and was never told.
           A transient notification must outrank a modal it was raised from. */}
-      <div className="fixed bottom-4 end-4 z-[200] flex flex-col gap-2">
+      {/*
+        `pointer-events-none` on the container. Every item already re-enables
+        itself with `pointer-events-auto`, which only makes sense if the
+        container is meant to be transparent to the pointer — it was not. The
+        container is a `fixed` box ~304px wide and as tall as the stack, sitting
+        over the bottom-inline corner of the page, so it silently swallowed
+        every click on whatever was beneath it: the last table rows, the
+        pagination controls, and the QuickCreateFab.
+
+        `max-h-[70dvh] overflow-y-auto` + `flex-col-reverse`: the stack had no
+        height bound at all, and `NotificationBell` re-fires a load-failure
+        toast on every 30s poll, so an unwatched stack grew past the top of the
+        viewport. `flex-col-reverse` keeps the newest toast nearest the
+        `bottom-4` anchor (and nearest the FAB) instead of at the far end of the
+        scroller.
+
+        `end-4 max-sm:start-4 max-sm:end-auto`: below `sm` the stack moves to
+        the OPPOSITE inline edge from the FAB (which is anchored `end-6`), so a
+        visible toast no longer sits on top of the one control the user would
+        reach for next. From `sm` up, the viewport is wide enough that the
+        anchor is unchanged. */}
+      <div className="pointer-events-none fixed bottom-4 end-4 z-[200] flex max-h-[70dvh] flex-col-reverse gap-2 overflow-y-auto max-sm:start-4 max-sm:end-auto">
         {toasts.map((t) => (
           <ToastItem key={t.id} toast={t} onDismiss={dismiss} />
         ))}

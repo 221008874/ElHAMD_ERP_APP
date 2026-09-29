@@ -68,3 +68,51 @@ describe('Breadcrumbs', () => {
     expect(screen.queryByText('الرئيسية')).not.toBeInTheDocument();
   });
 });
+
+describe('Breadcrumbs RTL separator (C7)', () => {
+  test('every separator chevron is mirrored in RTL', () => {
+    const { container } = renderCrumbs('/production/orders');
+    const seps = container.querySelectorAll('li[aria-hidden="true"] svg');
+    // home → الإنتاج → أوامر التشغيل = two separators
+    expect(seps.length).toBe(2);
+    seps.forEach((sep) => {
+      expect(sep).toHaveClass('rtl:scale-x-[-1]');
+    });
+  });
+
+  test('a single-crumb path renders no separator', () => {
+    const { container } = renderCrumbs('/dashboard');
+    expect(container.querySelectorAll('li[aria-hidden="true"] svg')).toHaveLength(0);
+  });
+});
+
+describe('Breadcrumbs overflow and truncation (D12)', () => {
+  test('the crumb list wraps instead of pushing the header action cluster off-screen', () => {
+    const { container } = renderCrumbs('/production/orders');
+    const list = container.querySelector('ol')!;
+    expect(list).toHaveClass('flex-wrap');
+  });
+
+  test('the current variant pairs its truncate with a title', () => {
+    renderCrumbs('/inventory/stocktakes', 'current');
+    const current = screen.getByText('الجرد الفعلي');
+    expect(current).toHaveClass('truncate');
+    expect(current).toHaveAttribute('title', 'الجرد الفعلي');
+  });
+
+  test('every crumb exposes a title so truncated Arabic stays readable', () => {
+    renderCrumbs('/accounting/journal-entries');
+    const nav = screen.getByRole('navigation', { name: 'مسار التنقل' });
+    const items = nav.querySelectorAll('li:not([aria-hidden="true"])');
+    expect(items.length).toBeGreaterThan(1);
+    items.forEach((li) => {
+      const inner = li.firstElementChild!;
+      expect(inner).toHaveAttribute('title', (inner.textContent ?? '').trim());
+    });
+  });
+
+  test('no Arabic crumb heading carries negative tracking', () => {
+    const { container } = renderCrumbs('/accounting/journal-entries', 'current');
+    expect(container.innerHTML).not.toContain('tracking-tight');
+  });
+});

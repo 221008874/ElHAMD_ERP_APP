@@ -16,6 +16,7 @@ import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField, type SelectOption } from '../../../components/forms/SelectField';
 import { auth } from '../../../lib/firebase';
+import { arDate } from '../../../lib/arLocale';
 import type { User } from '../../../types/firebase/users';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
 import { PERMISSION_LABELS } from '../permissionLabels';
@@ -232,13 +233,33 @@ export default function UsersPage() {
       header: 'الاسم',
       enableSorting: true,
     },
-    { accessorKey: 'email', header: 'البريد الإلكتروني', enableSorting: true },
+    {
+      accessorKey: 'email',
+      header: 'البريد الإلكتروني',
+      enableSorting: true,
+      // E2: identity + status + actions stay visible at every width; the email
+      // steps in only when there is room for it.
+      meta: { className: 'hidden lg:table-cell' } as unknown as Record<string, unknown>,
+      // C13: a Latin address in an RTL cell. `dir="ltr"` anchors it against the
+      // correct edge; `block max-w truncate` is what actually makes `truncate`
+      // engage (a `truncate`d inline `<span>` in an auto-layout `<td>` is never
+      // constrained, so the cell grew instead of ellipsising); `title` (D5) keeps
+      // the full address recoverable.
+      cell: (info) => {
+        const email = (info.getValue() as string | undefined) ?? '';
+        if (!email) return '—';
+        return <span dir="ltr" title={email} className="block max-w-[200px] truncate">{email}</span>;
+      },
+    },
     {
       id: 'role',
       header: 'الدور',
       cell: ({ row }) => {
         const role = roles?.find((r) => r.id === row.original.roleId);
-        return role?.name ?? row.original.roleId;
+        // C14: a missing role document used to print its raw Firestore id as if
+        // it were the role's NAME. The id stays in the tooltip.
+        if (role?.name) return role.name;
+        return <span title={row.original.roleId}>—</span>;
       },
     },
     {
@@ -249,22 +270,56 @@ export default function UsersPage() {
     {
       id: 'actions',
       header: '',
-      cell: ({ row }) => (
-        <div className="flex justify-end gap-2">
-          <button onClick={() => setDetailsId(row.original.id)} className="text-sm text-muted-foreground hover:text-foreground">عرض</button>
-          {canWrite && (
-            <>
-              <button onClick={() => openEdit(row.original)} className="text-sm text-muted-foreground hover:text-foreground">تعديل</button>
-              <button onClick={() => setToggleId(row.original.id)} className="text-sm text-muted-foreground hover:text-foreground">
-                {row.original.isActive ? 'تعطيل' : 'تفعيل'}
+      // The four controls here used to be bare text nodes with no padding, no
+      // height and no hit area (~20px x 30px) and NO `focus-visible` ring — the
+      // only interactive elements in the row had invisible keyboard focus.
+      //
+      // They are deliberately NOT an `ActionsMenu` here: the delete action and
+      // the status toggle carry the SAME label ('تعطيل' — a pre-existing copy/IA
+      // problem, reported and left unchanged), and `ActionsMenu` keys its items
+      // by `label`, so two identically-labelled items would collide as React
+      // keys and one could be dropped. Fixing the label is a content change and
+      // out of scope for this sweep, so the buttons stay and get real geometry
+      // instead. `min-h-[44px]` + `focus-visible:ring-2` is the same target the
+      // shared menu uses.
+      cell: ({ row }) => {
+        const target = row.original;
+        const base = 'inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-md px-2 text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8';
+        return (
+          <div className="flex flex-wrap justify-end gap-1">
+            <button
+              onClick={() => setDetailsId(target.id)}
+              className={`${base} text-muted-foreground hover:text-foreground`}
+            >
+              عرض
+            </button>
+            {canWrite && (
+              <>
+                <button
+                  onClick={() => openEdit(target)}
+                  className={`${base} text-muted-foreground hover:text-foreground`}
+                >
+                  تعديل
+                </button>
+                <button
+                  onClick={() => setToggleId(target.id)}
+                  className={`${base} text-muted-foreground hover:text-foreground`}
+                >
+                  {target.isActive ? 'تعطيل' : 'تفعيل'}
+                </button>
+              </>
+            )}
+            {canDelete && target.id !== currentUser?.id && (
+              <button
+                onClick={() => setDeleteId(target.id)}
+                className={`${base} text-destructive hover:bg-destructive/10`}
+              >
+                تعطيل
               </button>
-            </>
-          )}
-          {canDelete && row.original.id !== currentUser?.id && (
-            <button onClick={() => setDeleteId(row.original.id)} className="text-sm text-destructive hover:text-destructive/80">تعطيل</button>
-          )}
-        </div>
-      ),
+            )}
+          </div>
+        );
+      },
     },
   ], [canWrite, canDelete, currentUser, openEdit, roles]);
 
@@ -285,10 +340,11 @@ export default function UsersPage() {
   const detailsFields: DetailField[] = useMemo(() => {
     if (!detailsUser) return [];
     const role = roles?.find((r) => r.id === detailsUser.roleId);
-    const roleName = role?.name ?? detailsUser.roleId;
+    // C14: no raw role document id in place of a human-readable role name.
+    const roleName = role?.name ?? '—';
     return [
       { label: 'الاسم', value: detailsUser.displayName },
-      { label: 'البريد الإلكتروني', value: detailsUser.email },
+      { label: 'البريد الإلكتروني', value: <span dir="ltr" className="break-all">{detailsUser.email}</span> },
       { label: 'الدور', value: roleName },
       {
         label: 'صلاحيات الدور',
@@ -304,8 +360,8 @@ export default function UsersPage() {
       },
       { label: 'الهاتف', value: detailsUser.phone ?? '-' },
       { label: 'الحالة', value: detailsUser.isActive ? 'نشط' : 'غير نشط' },
-      { label: 'تاريخ الإنشاء', value: detailsUser.createdAt?.toDate?.()?.toLocaleDateString() ?? '-' },
-      { label: 'تاريخ التحديث', value: detailsUser.updatedAt?.toDate?.()?.toLocaleDateString() ?? '-' },
+      { label: 'تاريخ الإنشاء', value: arDate(detailsUser.createdAt, '-') },
+      { label: 'تاريخ التحديث', value: arDate(detailsUser.updatedAt, '-') },
     ];
   }, [detailsUser, roles]);
 

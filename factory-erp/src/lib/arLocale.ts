@@ -137,6 +137,47 @@ export function fmtTimestamp(ts: { toDate?: () => Date } | undefined | null): st
 }
 
 /**
+ * Formats an arbitrary stored date value as a short date in `ar-EG`.
+ *
+ * Unlike {@link fmtTimestamp}, this accepts EVERY shape a date arrives in — a
+ * Firestore `Timestamp` (`.toDate()`), a JS `Date`, a legacy ISO string, or
+ * missing — because Firestore documents written before a schema change can hold
+ * any of them and a table cell renderer must never throw (a throw unmounts the
+ * whole table). `ar-EG` is applied explicitly so the numeral system is a
+ * property of the app rather than of whatever browser is running.
+ *
+ * @param value Timestamp-like, Date, ISO string, or nullish
+ * @param fallback Rendered when the value is absent or unparseable
+ */
+export function arDate(value: unknown, fallback = '—'): string {
+  const d = toDateSafe(value) ?? (typeof value === 'string' && value ? new Date(value) : null);
+  if (!d || Number.isNaN(d.getTime())) return fallback;
+  try {
+    return d.toLocaleDateString(AR_EG, { day: '2-digit', month: '2-digit', year: 'numeric' });
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * Formats an arbitrary stored date value as a date+time in `ar-EG`.
+ *
+ * Same accepted shapes and rationale as {@link arDate}.
+ *
+ * @param value Timestamp-like, Date, ISO string, or nullish
+ * @param fallback Rendered when the value is absent or unparseable
+ */
+export function arDateTime(value: unknown, fallback = '—'): string {
+  const d = toDateSafe(value) ?? (typeof value === 'string' && value ? new Date(value) : null);
+  if (!d || Number.isNaN(d.getTime())) return fallback;
+  try {
+    return d.toLocaleString(AR_EG, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return fallback;
+  }
+}
+
+/**
  * Formats a Timestamp-like object as datetime string in Arabic (Egypt) locale.
  * @param ts Object with toDate() method
  * @returns Formatted string or '—'

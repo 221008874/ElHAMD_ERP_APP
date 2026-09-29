@@ -15,6 +15,7 @@ import { useLocationList, useLocation, useCreateLocation, useUpdateLocation, use
 import { useWarehouseList } from '../../../hooks/useWarehouses';
 import { locationFormSchema, type LocationFormData } from '../../../schemas/locationSchema';
 import { PageTemplate } from '../../../components/page/PageTemplate';
+import { ActionsMenu } from '../../../components/data-table/ActionsMenu';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -143,13 +144,36 @@ export default function LocationsPage() {
     return map;
   }, [warehousesData]);
 
+  /**
+   * C14 — never show a raw Firestore document id as cell content.
+   *
+   * `warehouseMap` is built from a single 200-row page, so a location pointing
+   * at a warehouse outside it used to render the raw 20-character id where the
+   * warehouse NAME belongs — and that same fallback leaked the id into the
+   * delete-confirmation prose. The name is shown when known, `—` when not, and
+   * the id stays recoverable in the `title` tooltip.
+   */
+  const warehouseLabelOf = useCallback(
+    (id: string | undefined | null): { label: string; title: string | undefined } => {
+      const known = id ? warehouseMap[id] : undefined;
+      if (known) return { label: known, title: undefined };
+      return { label: '—', title: id || undefined };
+    },
+    [warehouseMap],
+  );
+
   const columns = useMemo<ColumnDef<Location>[]>(() => [
     { accessorKey: 'code', header: 'الكود', enableSorting: true },
     { accessorKey: 'name', header: 'الاسم', enableSorting: true },
     {
       id: 'warehouse',
       header: 'المستودع',
-      cell: ({ row }) => warehouseMap[row.original.warehouseId] ?? row.original.warehouseId,
+      cell: ({ row }) => {
+        const { label, title } = warehouseLabelOf(row.original.warehouseId);
+        return title
+          ? <span title={title} className="block max-w-[180px] truncate">{label}</span>
+          : label;
+      },
     },
     {
       id: 'status',
@@ -159,19 +183,21 @@ export default function LocationsPage() {
     {
       id: 'actions',
       header: '',
-      cell: ({ row }) => (
-        <div className="flex justify-end gap-2">
-          <button onClick={() => setDetailsId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">عرض</button>
-          {canWrite && (
-            <>
-              <button onClick={() => openEdit(row.original)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">تعديل</button>
-              <button onClick={() => setDeleteId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">حذف</button>
-            </>
-          )}
-        </div>
-      ),
+      // E3: three inline `h-8` text buttons ≈150px in a non-wrapping row → the
+      // shared, portalled `ActionsMenu` (one 40px trigger, one menu item each).
+      cell: ({ row }) => {
+        const location = row.original;
+        const items: Array<{ label: string; onClick: () => void; variant?: 'default' | 'destructive' }> = [
+          { label: 'عرض التفاصيل', onClick: () => setDetailsId(location.id) },
+        ];
+        if (canWrite) {
+          items.push({ label: 'تعديل', onClick: () => openEdit(location) });
+          items.push({ label: 'حذف', onClick: () => setDeleteId(location.id), variant: 'destructive' });
+        }
+        return <ActionsMenu items={items} />;
+      },
     },
-  ], [canWrite, openEdit, warehouseMap]);
+  ], [canWrite, openEdit, warehouseLabelOf]);
 
   const pageCount = listData?.hasMore ? page + 2 : page + 1;
 
@@ -191,7 +217,7 @@ export default function LocationsPage() {
   const detailsFields: DetailField[] = detailsLocation ? [
     { label: 'الكود', value: detailsLocation.code },
     { label: 'الاسم', value: detailsLocation.name },
-    { label: 'المستودع', value: warehouseMap[detailsLocation.warehouseId] ?? detailsLocation.warehouseId },
+    { label: 'المستودع', value: warehouseLabelOf(detailsLocation.warehouseId).label },
     { label: 'ملاحظات', value: detailsLocation.notes ?? '-' },
     { label: 'الحالة', value: <StatusBadge status={detailsLocation.isActive ? 'active' : 'inactive'} /> },
   ] : [];
@@ -203,7 +229,7 @@ export default function LocationsPage() {
   // dialog states that explicitly instead of implying a check.
   const deleteLocation = (listData?.data ?? []).find((l) => l.id === deleteId) ?? null;
   const deleteDescription = deleteLocation
-    ? `سيتم حذف المكان "${deleteLocation.name}" (${deleteLocation.code}) في مستودع "${warehouseMap[deleteLocation.warehouseId] ?? deleteLocation.warehouseId}". قد يحتوي على مخزون أو مناطق مرتبطة — تحقق قبل الحذف (غير معروض هنا). يمكن استعادته لاحقاً.`
+    ? `سيتم حذف المكان "${deleteLocation.name}" (${deleteLocation.code}) في مستودع "${warehouseLabelOf(deleteLocation.warehouseId).label}". قد يحتوي على مخزون أو مناطق مرتبطة — تحقق قبل الحذف (غير معروض هنا). يمكن استعادته لاحقاً.`
     : 'سيتم حذف هذا المكان. يمكن استعادته لاحقاً.';
 
   return (

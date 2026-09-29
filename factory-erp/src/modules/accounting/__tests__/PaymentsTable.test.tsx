@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import PaymentsPage from '../pages/PaymentsPage';
 import { describe, test, beforeEach, afterEach, vi } from 'vitest';
 import '@testing-library/jest-dom';
+import { fmtNum } from '../../../lib/arLocale';
 
 // Firebase-free: cut every service/hook chain at the module boundary.
 vi.mock('../../../stores/authStore', () => ({
@@ -106,7 +107,14 @@ describe('PaymentsPage DataTable migration', () => {
     expect(screen.getByText('PAY-002')).toBeInTheDocument();
     expect(screen.getByText('دفع')).toBeInTheDocument();
     expect(screen.getByText('قبض')).toBeInTheDocument();
-    expect(screen.getByText(/مقدم 400/)).toBeInTheDocument();
+    // C15/C13: the advance amount is now rendered through the one module
+    // formatter ('ar-EG', so Arabic-Indic digits) inside its own `dir="ltr"`
+    // isolate, which makes the badge TWO elements instead of one. The
+    // assertion is kept and made digit-system-explicit rather than pinned to
+    // the Latin digits the old bare `toLocaleString()` happened to produce.
+    const advanceAmount = screen.getByText(fmtNum(400), { selector: 'bdi' });
+    expect(advanceAmount.closest('span')?.textContent).toBe(`مقدم ${fmtNum(400)}`);
+    expect(screen.getAllByText(/مقدم/).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'تعديل' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'عكس' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'تطبيق مقدم' })).toBeInTheDocument();

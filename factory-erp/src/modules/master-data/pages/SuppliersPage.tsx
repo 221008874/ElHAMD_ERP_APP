@@ -14,6 +14,7 @@ import { useAuthStore } from '../../../stores/authStore';
 import { useSupplierList, useSupplier, useCreateSupplier, useUpdateSupplier, useDeleteSupplier } from '../../../hooks/useSuppliers';
 import { supplierFormSchema, type SupplierFormData } from '../../../schemas/supplierSchema';
 import { PageTemplate } from '../../../components/page/PageTemplate';
+import { ActionsMenu } from '../../../components/data-table/ActionsMenu';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -181,13 +182,35 @@ export default function SuppliersPage() {
   const columns = useMemo<ColumnDef<Supplier>[]>(() => [
     { accessorKey: 'code', header: 'الكود', enableSorting: true },
     { accessorKey: 'name', header: 'الاسم', enableSorting: true },
-    { accessorKey: 'contactPerson', header: 'جهة الاتصال' },
-    { accessorKey: 'email', header: 'البريد الإلكتروني', meta: { className: 'hidden lg:table-cell' } as unknown as Record<string, unknown>,
-      cell: (info) => <span className="hidden lg:inline truncate max-w-[160px]" title={info.getValue() as string}>{info.getValue() as string}</span> },
-    { accessorKey: 'phone', header: 'الهاتف', meta: { className: 'hidden md:table-cell' } as unknown as Record<string, unknown> },
+    { accessorKey: 'contactPerson', header: 'جهة الاتصال', meta: { className: 'hidden md:table-cell' } as unknown as Record<string, unknown> },
+    // E2/E5 column ladder. Identity (code) + name + status + actions are always
+    // visible; everything else steps in as the viewport widens. The email used
+    // to come BACK at `lg` (1024px) — exactly the width where this table is
+    // still overflowing — while the phone only needed `md`, so the ladder was
+    // INVERTED. Email is now `xl` and phone `lg`, which is also the ladder
+    // `CustomersPage` converges on.
+    {
+      accessorKey: 'email',
+      header: 'البريد الإلكتروني',
+      meta: { className: 'hidden xl:table-cell' } as unknown as Record<string, unknown>,
+      // C13/C15: a Latin address in an RTL cell. `dir="ltr"` anchors it against
+      // the correct edge, and `truncate` only engages on a BLOCK element — a
+      // `truncate`d inline `<span>` inside an auto-layout `<td>` is never given
+      // a width constraint and never ellipsises, so the cell simply grew and the
+      // `title` tooltip never had to appear. The inner `hidden lg:inline` that
+      // used to sit here was redundant besides: the whole `<td>` is already
+      // `display:none` below `xl`.
+      cell: (info) => {
+        const email = (info.getValue() as string | undefined) ?? '';
+        if (!email) return '—';
+        return <span dir="ltr" title={email} className="block max-w-[160px] truncate">{email}</span>;
+      },
+    },
+    { accessorKey: 'phone', header: 'الهاتف', meta: { className: 'hidden lg:table-cell' } as unknown as Record<string, unknown> },
     {
       id: 'paymentTerms',
       header: 'شروط الدفع',
+      meta: { className: 'hidden lg:table-cell' } as unknown as Record<string, unknown>,
       cell: ({ row }) => {
         return supplierPaymentTermsLabel(row.original.paymentTerms, row.original.paymentTermsText) || '-';
       },
@@ -200,17 +223,21 @@ export default function SuppliersPage() {
     {
       id: 'actions',
       header: '',
-      cell: ({ row }) => (
-        <div className="flex justify-end gap-2">
-          <button onClick={() => setDetailsId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">عرض</button>
-          {canWrite && (
-            <>
-              <button onClick={() => openEdit(row.original)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">تعديل</button>
-              <button onClick={() => setDeleteId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">حذف</button>
-            </>
-          )}
-        </div>
-      ),
+      // E3: three inline `h-8` text buttons in a non-wrapping `justify-end` row
+      // are ≈150px of permanent actions column. The shared `ActionsMenu`
+      // collapses that to one 40px trigger and is already portalled out of
+      // `DataTable`'s `overflow-x-auto`, so the panel can never be clipped.
+      cell: ({ row }) => {
+        const supplier = row.original;
+        const items: Array<{ label: string; onClick: () => void; variant?: 'default' | 'destructive' }> = [
+          { label: 'عرض التفاصيل', onClick: () => setDetailsId(supplier.id) },
+        ];
+        if (canWrite) {
+          items.push({ label: 'تعديل', onClick: () => openEdit(supplier) });
+          items.push({ label: 'حذف', onClick: () => setDeleteId(supplier.id), variant: 'destructive' });
+        }
+        return <ActionsMenu items={items} />;
+      },
     },
   ], [canWrite, openEdit]);
 
@@ -268,12 +295,12 @@ export default function SuppliersPage() {
       createLoading={mutationLoading}
       createChildren={
         <>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TextField label="الكود" error={form.formState.errors.code?.message} {...form.register('code')} title="يُنشأ تلقائياً، ويمكنك تعديله" />
             <TextField label="الهاتف" error={form.formState.errors.phone?.message} {...form.register('phone')} />
           </div>
           <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TextField label="جهة الاتصال" error={form.formState.errors.contactPerson?.message} {...form.register('contactPerson')} />
             <TextField label="البريد الإلكتروني" error={form.formState.errors.email?.message} {...form.register('email')} />
           </div>
@@ -281,16 +308,16 @@ export default function SuppliersPage() {
             <legend className="text-sm font-medium">العنوان</legend>
             <TextField label="العنوان سطر 1" error={form.formState.errors.address?.line1?.message} {...form.register('address.line1')} />
             <TextField label="العنوان سطر 2" {...form.register('address.line2')} />
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <TextField label="المدينة" error={form.formState.errors.address?.city?.message} {...form.register('address.city')} />
               <TextField label="المنطقة" {...form.register('address.state')} />
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <TextField label="الرمز البريدي" {...form.register('address.postalCode')} />
               <TextField label="الدولة" error={form.formState.errors.address?.country?.message} {...form.register('address.country')} />
             </div>
           </fieldset>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TextField label="الرقم الضريبي" {...form.register('taxId')} />
             <SelectField
               label="شروط الدفع"
@@ -300,7 +327,7 @@ export default function SuppliersPage() {
               {...form.register('paymentTerms.type')}
             />
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TextField
               label="عدد أيام السداد"
               type="number"

@@ -1,4 +1,5 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
+import { pushModal, popModal, isTopModal, createModalId } from '../../lib/modalStack';
 
 interface DocumentPreviewProps {
   mimeType: string;
@@ -18,6 +19,39 @@ function getFileIcon(mimeType: string): string {
 export function DocumentPreview({ mimeType, content, fileName, onClose }: DocumentPreviewProps) {
   const dataUrl = `data:${mimeType};base64,${content}`;
   const icon = getFileIcon(mimeType);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+
+  useEffect(() => {
+    // Register on the modal stack for the same reason `DetailsDrawer` does
+    // (see src/lib/modalStack.ts): `DocumentList` renders this overlay AND a
+    // `DocumentActions` ConfirmDialog per row, so a delete-confirm can be open
+    // above the preview. Without `isTopModal` the two document-level keydown
+    // listeners would BOTH act on one Escape and close both layers.
+    // `pushModal` also brings the reference-counted body scroll lock.
+    const id = createModalId();
+    pushModal(id);
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const onKey = (e: KeyboardEvent) => {
+      if (!isTopModal(id)) return;
+      if (e.key === 'Escape') onCloseRef.current();
+    };
+    document.addEventListener('keydown', onKey);
+    // Focus the close button: this overlay has `role="dialog"`-like modal
+    // behaviour but never moved focus into itself.
+    const timer = setTimeout(() => {
+      if (isTopModal(id)) closeButtonRef.current?.focus();
+    }, 0);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      clearTimeout(timer);
+      popModal(id);
+      previouslyFocused?.focus?.();
+    };
+  }, []);
 
   const handleBackdropClick = useCallback((e: React.MouseEvent) => {
     if (e.target === e.currentTarget) onClose();
@@ -27,21 +61,31 @@ export function DocumentPreview({ mimeType, content, fileName, onClose }: Docume
   const isPdf = mimeType === 'application/pdf';
 
   return (
+    // `p-2 sm:p-4`: the 16px inset on both sides of a 320px viewport left a
+    // 288px sheet for a PDF/image preview, and this is the same overlay the
+    // shared dialogs use.
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 backdrop-blur-sm sm:p-4"
       onClick={handleBackdropClick}
     >
       <div className="relative flex max-h-[90vh] w-full max-w-4xl flex-col rounded-lg border bg-card text-card-foreground shadow-xl">
-        <div className="flex items-center justify-between border-b px-4 py-3">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex h-6 w-6 items-center justify-center rounded bg-muted text-[10px] font-bold uppercase text-muted-foreground">
+        {/* `min-w-0` on the title group + `shrink-0` on the close button. The
+            name is a raw FILENAME (`DocumentsPage` passes it straight through)
+            and is `truncate`d with a fixed `max-w-md`, so a long name pushed
+            the close button — the panel's only dismissal control — off the
+            header. `title` keeps the full name recoverable. */}
+        <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded bg-muted text-[10px] font-bold uppercase text-muted-foreground">
               {icon}
             </span>
-            <span className="text-sm font-medium truncate max-w-md">{fileName}</span>
+            <span className="min-w-0 truncate text-sm font-medium" title={fileName}>{fileName}</span>
           </div>
           <button
+            ref={closeButtonRef}
             onClick={onClose}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+            aria-label="إغلاق"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <line x1="18" y1="6" x2="6" y2="18" />

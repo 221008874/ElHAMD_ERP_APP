@@ -168,7 +168,7 @@ export default function WarehouseLayoutPage() {
       title="تخطيط المستودع"
       description="عرض المناطق والأرفف داخل المستودعات"
       actions={canWrite ? (
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button onClick={() => { const autoCode = nextCode((zonesData?.data ?? []).map((z) => z.code), { prefix: 'Z' }); setZoneForm({ name: '', code: autoCode, warehouseId: '', type: '', description: '' }); setFormError(''); setZoneFormOpen(true); }} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
             إضافة منطقة
           </button>
@@ -178,7 +178,10 @@ export default function WarehouseLayoutPage() {
         </div>
       ) : undefined}
     >
-      <div className="flex gap-2 mb-4">
+      {/* B38 — the zone/bin tab pair is a `flex gap-2` row that could not wrap;
+          with a two-digit count appended to each label it overflowed a 272px
+          content column. */}
+      <div className="mb-4 flex flex-wrap gap-2">
         <button
           onClick={() => setActiveTab('zones')}
           className={`inline-flex h-9 items-center justify-center rounded-md px-4 py-2 text-sm font-medium ${activeTab === 'zones' ? 'bg-primary text-primary-foreground' : 'border border-input bg-background hover:bg-accent hover:text-accent-foreground'}`}
@@ -240,7 +243,13 @@ export default function WarehouseLayoutPage() {
         <TextField label="كود الرف" value={binForm.code} onChange={(e) => setBinForm({ ...binForm, code: e.target.value })} placeholder="مثال: A0103" disabled title="يُنشأ تلقائياً" />
         <SelectField label="المنطقة" options={zoneOptions} value={binForm.zoneId} onChange={(e) => setBinForm({ ...binForm, zoneId: e.target.value })} placeholder="اختر المنطقة" />
         <SelectField label="المستودع" options={warehouseOptions} value={binForm.warehouseId} onChange={(e) => setBinForm({ ...binForm, warehouseId: e.target.value })} placeholder="اختر المستودع" />
-        <div className="grid grid-cols-3 gap-4">
+        {/*
+          B38 — `grid-cols-3` (الممر / الرف / السلة) had no responsive variant.
+          Inside a `max-w-lg` FormDialog at a 320px viewport each track was 69px,
+          leaving ~45px of usable typing space per field, and the native text
+          input clipped its own value. One column per field below `sm`.
+        */}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <TextField label="الممر" value={binForm.aisle} onChange={(e) => setBinForm({ ...binForm, aisle: e.target.value })} placeholder="الممر" />
           <TextField label="الرف" value={binForm.rack} onChange={(e) => setBinForm({ ...binForm, rack: e.target.value })} placeholder="الرف" />
           <TextField label="السلة" value={binForm.shelf} onChange={(e) => setBinForm({ ...binForm, shelf: e.target.value })} placeholder="السلة" />

@@ -152,9 +152,12 @@ export function PageTemplate<TData>({
         <>
           {actions}
           {canCreate && (
+            /* `whitespace-nowrap`: `createLabel` is caller-supplied Arabic
+               ("إنشاء أمر شراء"), and `PageHeader`'s action row cannot wrap, so
+               a long label used to break mid-word INSIDE the button. */
             <button
               onClick={() => { onCreateOpen?.(); handleCreateOpenChange(true); }}
-              className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {createLabel}
             </button>
@@ -162,40 +165,69 @@ export function PageTemplate<TData>({
         </>
       }
     >
-      <TableToolbar
-        searchValue={searchValue}
-        onSearchChange={onSearchChange}
-        searchPlaceholder={searchPlaceholder}
-      >
-        {statusOptions && onStatusChange && (
-          <select
-            value={statusFilter ?? ''}
-            onChange={(e) => { onStatusChange(e.target.value); }}
-            className="rounded-md border bg-background px-3 py-1.5 text-sm"
-          >
-            <option value="">جميع الحالات</option>
-            {statusOptions.map((opt) => (
-              <option key={opt.value} value={opt.value}>{opt.label}</option>
-            ))}
-          </select>
-        )}
-      </TableToolbar>
-      <DataTable
-        table={table}
-        isLoading={isLoading}
-        error={error instanceof Error ? error : null}
-        onRefresh={onRefresh}
-        emptyMessage={emptyMessage}
-        enableColumnResizing={enableColumnResizing}
-      />
-      <PaginationControls
-        pageIndex={pageIndex}
-        pageCount={pageCount}
-        totalItems={totalItems}
-        pageSize={pageSize}
-        onPageChange={onPageChange}
-        onPageSizeChange={onPageSizeChange ?? (() => {})}
-      />
+      {/*
+        `min-w-0` wrapper around the toolbar, the table and the pagination.
+
+        These three were bare siblings in an unsized wrapper, so a wide filter
+        group sized the whole block and pushed the table past the content area,
+        giving the PAGE a horizontal scrollbar. `min-w-0` lets this column
+        shrink so the table's own `overflow-x-auto` owns the horizontal
+        overflow — the only element that should scroll sideways.
+      */}
+      <div className="min-w-0">
+        <TableToolbar
+          searchValue={searchValue}
+          onSearchChange={onSearchChange}
+          searchPlaceholder={searchPlaceholder}
+        >
+          {statusOptions && onStatusChange && (
+            /*
+              Deliberately a NATIVE `<select>`, not a `SelectField`: this filter
+              is a 2–6 option toolbar control with no search, and swapping it
+              would change its registration and behaviour. Only the presentation
+              is fixed:
+
+                `h-9 min-w-[8rem] whitespace-nowrap` — the raw control was ~34px
+                (`py-1.5 text-sm` only) and sat in the same toolbar row as the
+                36px search input, so the two were visibly mis-aligned; `min-w`
+                stops a long Arabic option from squeezing it to an unreadable
+                width, and `whitespace-nowrap` stops the chosen value wrapping.
+
+                `aria-label` — the control had NO accessible name at all (an
+                unlabelled `<select>` announces only its selected value), so a
+                screen-reader user heard "جميع الحالات" with no indication of
+                what it filtered.
+            */
+            <select
+              value={statusFilter ?? ''}
+              onChange={(e) => { onStatusChange(e.target.value); }}
+              aria-label="تصفية بالحالة"
+              className="h-9 min-w-[8rem] whitespace-nowrap rounded-md border bg-background px-3 text-sm"
+            >
+              <option value="">جميع الحالات</option>
+              {statusOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+          )}
+        </TableToolbar>
+        <DataTable
+          table={table}
+          isLoading={isLoading}
+          error={error instanceof Error ? error : null}
+          onRefresh={onRefresh}
+          emptyMessage={emptyMessage}
+          enableColumnResizing={enableColumnResizing}
+        />
+        <PaginationControls
+          pageIndex={pageIndex}
+          pageCount={pageCount}
+          totalItems={totalItems}
+          pageSize={pageSize}
+          onPageChange={onPageChange}
+          onPageSizeChange={onPageSizeChange ?? (() => {})}
+        />
+      </div>
 
       <FormDialog
         open={createOpen}
@@ -224,7 +256,16 @@ export function PageTemplate<TData>({
 
       {confirmations?.map((c, i) => (
         <ConfirmDialog
-          key={i}
+          // `key={c.title + i}`, not `key={i}`. `confirmations` is a
+          // state-bearing array: each entry owns open/loading state, and a
+          // page removes entries as their dialogs close. Keying by array index
+          // meant removing entry 0 RE-USED entry 1's mounted dialog — React
+          // reuses the component instance at the same index, so the wrong
+          // title/handler/description were briefly shown and the wrong
+          // `onConfirm` could fire. The title is caller-authored per action;
+          // appending the index keeps the key unique when a page shows two
+          // confirms with the same title.
+          key={`${c.title}-${i}`}
           open={c.open}
           onOpenChange={c.onClose}
           title={c.title}

@@ -14,6 +14,7 @@ import { ScanButton } from '../../../components/ux/ScanButton';
 import { PageTemplate } from '../../../components/page/PageTemplate';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { ActionsMenu } from '../../../components/data-table/ActionsMenu';
 import { GoodsReceiptForm, type PoDisplayHint } from '../components/GoodsReceiptForm';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { useDialogDismiss } from '../../../lib/useDialogDismiss';
@@ -22,14 +23,21 @@ import { useQuery } from '@tanstack/react-query';
 import { invoiceService } from '../../../services/InvoiceService';
 import type { SupplierInvoice } from '../../../types/firebase/supplier_invoices';
 import type { GoodsReceipt } from '../../../types/firebase/goods_receipts';
+import type { LineItem } from '../../../types/firebase/common';
 import type { GoodsReceiptFormData } from '../../../schemas/goodsReceiptSchema';
 import { purchaseOrderOption, warehouseOption, productOption, supplierOption } from '../../../lib/selectLabels';
+import { arDate } from '../../../lib/arLocale';
 import { usePostingGate } from '../../../hooks/usePostingGate';
 import { PostingGateAlert } from '../../../components/forms/PostingGateAlert';
 import { OperationDocument, type OperationDocInput } from '../../operations/components/OperationDocuments';
 import { DocumentChain } from '../../../components/documents/DocumentChain';
 
 const columnHelper = createColumnHelper<GoodsReceipt>();
+
+/** How many receipt lines a table cell spells out before collapsing to "+N". */
+const MAX_ITEM_LINES = 2;
+
+type GrItem = LineItem;
 
 function GrNcrBadge({ grId, onOpen }: { grId: string; onOpen: (id: string) => void }) {
   const { data, isLoading } = useOpenNcrsForGr(grId);
@@ -48,36 +56,43 @@ function GrNcrBadge({ grId, onOpen }: { grId: string; onOpen: (id: string) => vo
   );
 }
 
-function itemsSummary(gr: GoodsReceipt): { first: string[]; extra: number; total: number } {
+/**
+ * One receipt line, bidi-safe (audit C11).
+ *
+ * `×` (U+00D7) is BIDI-NEUTRAL, so in a plain RTL paragraph between an Arabic
+ * product name and a Latin-digit quantity it does not stay where it was
+ * written: the neutral run takes the surrounding resolution and the separator
+ * ends up mirrored relative to the number, so "صنف × 5" reads as though the
+ * quantity belonged to something else. The separator and the digits are placed
+ * together inside a single `dir="ltr"` isolate, which pins them as one atomic
+ * LTR run regardless of the surrounding language.
+ */
+function GrItemLine({ it }: { it: GrItem }) {
+  const full = `${it.productName ?? ''} × ${it.quantity ?? 0}${it.unit ? ` ${it.unit}` : ''}`.trim();
+  return (
+    <span className="block truncate" title={full}>
+      {it.productName}{' '}
+      <bdi dir="ltr" className="whitespace-nowrap">× {it.quantity}</bdi>
+      {it.unit ? ` ${it.unit}` : ''}
+    </span>
+  );
+}
+
+function itemsSummary(gr: GoodsReceipt): { shown: GrItem[]; extra: number; total: number } {
   const items = gr.items ?? [];
-  const first = items.slice(0, 2).map((it) => `${it.productName} ×${it.quantity} ${it.unit}`);
   return {
-    first,
-    extra: Math.max(0, items.length - 2),
+    shown: items.slice(0, MAX_ITEM_LINES),
+    extra: Math.max(0, items.length - MAX_ITEM_LINES),
     total: items.reduce((s, it) => s + (it.quantity ?? 0), 0),
   };
 }
 
 // Traceability (G01/G02): line expiry may come back as a Firestore
-// Timestamp, a Date, or a pass-through string — format defensively.
+// Timestamp, a Date, or a pass-through string — format defensively, and through
+// the module's single `ar-EG` formatter (audit C15) so the numeral system does
+// not depend on the browser default.
 function formatGrExpiry(value: unknown): string {
-  if (!value) return '—';
-  if (value instanceof Date) return value.toLocaleDateString();
-  if (typeof value === 'object') {
-    const maybe = value as { toDate?: unknown };
-    if (typeof maybe.toDate === 'function') {
-      try {
-        return (maybe.toDate as () => Date)().toLocaleDateString();
-      } catch {
-        return '—';
-      }
-    }
-  }
-  if (typeof value === 'string') {
-    const d = new Date(value);
-    return Number.isNaN(d.getTime()) ? value : d.toLocaleDateString();
-  }
-  return '—';
+  return arDate(value);
 }
 
 // Display-only summary of a supplier invoice linked to a GR (drawer mapping).
@@ -132,7 +147,13 @@ function GrConfirmSummary({ gr, poNumber, supplierName, warehouseName }: { gr: G
     <div className="rounded-md border bg-muted/30 p-3 text-sm">
       <div><span className="text-muted-foreground">رقم الاستلام: </span><span className="font-medium">{gr.grNumber}</span></div>
       <div><span className="text-muted-foreground">أمر الشراء: </span>{poNumber}<span className="text-muted-foreground"> · المورد: </span>{supplierName}</div>
-      <div><span className="text-muted-foreground">الأصناف: </span>{s.first.length > 0 ? s.first.join('، ') : '—'}{s.extra > 0 ? ` (+${s.extra})` : ''}<span className="text-muted-foreground"> · الإجمالي: </span>{s.total}</div>
+      <div className="flex flex-wrap items-baseline gap-x-1">
+        <span className="text-muted-foreground">الأصناف:</span>
+        {s.shown.length > 0 ? s.shown.map((it, i) => <GrItemLine key={`${it.productId}-${i}`} it={it} />) : <span>—</span>}
+        {s.extra > 0 && <span className="text-muted-foreground">(+{s.extra})</span>}
+        <span className="text-muted-foreground"> · الإجمالي: </span>
+        <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{s.total}</bdi>
+      </div>
       <div><span className="text-muted-foreground">المستودع: </span>{warehouseName}</div>
     </div>
   );
@@ -256,7 +277,7 @@ export default function GoodsReceiptsPage() {
         supplierMap.get(po.supplierId),
       );
       const expectedQty = (po.items ?? []).reduce((s, it) => s + (it.quantity ?? 0), 0);
-      const delivery = po.expectedDelivery?.toDate ? po.expectedDelivery.toDate().toLocaleDateString() : '';
+      const delivery = po.expectedDelivery ? arDate(po.expectedDelivery, '') : '';
       const extra = [
         expectedQty > 0 ? `متوقع ${expectedQty}` : '',
         delivery ? `تسليم ${delivery}` : '',
@@ -270,7 +291,7 @@ export default function GoodsReceiptsPage() {
     for (const po of poData?.data ?? []) {
       m[po.id] = {
         supplierName: supplierMap.get(po.supplierId) ?? '—',
-        expectedDelivery: po.expectedDelivery?.toDate ? po.expectedDelivery.toDate().toLocaleDateString() : '—',
+        expectedDelivery: po.expectedDelivery ? arDate(po.expectedDelivery) : '—',
         itemsCount: po.items?.length ?? 0,
         total: po.total,
         lines: (po.items ?? []).map((it) => ({ productId: it.productId, quantity: it.quantity, unit: it.unit })),
@@ -530,10 +551,20 @@ export default function GoodsReceiptsPage() {
     }
   };
 
+  // Secondary columns carry `meta.className = 'hidden md:table-cell'` /
+  // `'hidden lg:table-cell'`. `DataTable` applies that class to BOTH the `th`
+  // and the `td`, so the column disappears entirely below the breakpoint
+  // instead of being squeezed. The identity column (رقم الاستلام), the status
+  // and the actions column always stay — a row that cannot be identified or
+  // acted on is useless at any width. Audit E2/E12.
+  const SECONDARY = 'hidden md:table-cell' as const;
+  const SECONDARY_LG = 'hidden lg:table-cell' as const;
+
   const columns = [
     columnHelper.accessor('grNumber', { header: 'رقم الاستلام', enableSorting: true }),
     columnHelper.accessor('purchaseOrderId', {
       header: 'رقم أمر الشراء',
+      meta: { className: SECONDARY },
       cell: (info) => {
         const id = info.getValue();
         const poNum = poNumberMap.get(id);
@@ -543,7 +574,7 @@ export default function GoodsReceiptsPage() {
           return (
             <div className="text-xs">
               <Link to="/procurement/purchase-orders" className="text-primary hover:underline">{poNum}</Link>
-              <div className="text-muted-foreground">{supplierNameFor(id)}</div>
+              <div className="truncate text-muted-foreground" title={supplierNameFor(id)}>{supplierNameFor(id)}</div>
             </div>
           );
         }
@@ -553,19 +584,27 @@ export default function GoodsReceiptsPage() {
     columnHelper.display({
       id: 'supplier',
       header: 'المورد',
+      meta: { className: SECONDARY },
       cell: (info) => <span className="text-xs">{supplierNameFor(info.row.original.purchaseOrderId)}</span>,
     }),
     columnHelper.display({
       id: 'items',
       header: 'الأصناف',
+      meta: { className: 'max-w-[220px]' },
       cell: (info) => {
         const s = itemsSummary(info.row.original);
-        if (s.first.length === 0) return <span className="text-xs text-muted-foreground">—</span>;
+        if (s.shown.length === 0) return <span className="text-xs text-muted-foreground">—</span>;
         return (
+          // Bounded: at most MAX_ITEM_LINES lines + the overflow marker + the
+          // total, and `max-w-[220px]` + per-line `truncate`/`title` so one long
+          // product name can no longer set the width of the whole table
+          // (audit E7/E10). The full list is in the details drawer.
           <div className="text-xs">
-            {s.first.map((line, i) => <div key={i}>{line}</div>)}
+            {s.shown.map((it, i) => <GrItemLine key={`${it.productId}-${i}`} it={it} />)}
             {s.extra > 0 && <div className="text-muted-foreground">+{s.extra} أخرى</div>}
-            <div className="text-muted-foreground">الإجمالي: {s.total}</div>
+            <div className="text-muted-foreground">
+              الإجمالي: <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{s.total}</bdi>
+            </div>
           </div>
         );
       },
@@ -573,17 +612,23 @@ export default function GoodsReceiptsPage() {
     columnHelper.display({
       id: 'putaway',
       header: 'التخزين',
+      meta: { className: SECONDARY },
       cell: (info) => {
         const gr = info.row.original;
         if (gr.status !== 'posted') return <span className="text-xs text-muted-foreground">—</span>;
         const total = (gr.items ?? []).reduce((x, it) => x + (it.quantity ?? 0), 0);
         const doneByProduct = putAwayDoneOf(gr);
         const done = (gr.items ?? []).reduce((x, it) => x + Math.min(doneByProduct[it.productId] ?? 0, it.quantity ?? 0), 0);
-        return <span className="text-xs">مخزّن {done} من {total}</span>;
+        return (
+          <span className="text-xs whitespace-nowrap">
+            مخزّن <bdi dir="ltr" className="tabular-nums">{done}</bdi> من <bdi dir="ltr" className="tabular-nums">{total}</bdi>
+          </span>
+        );
       },
     }),
     columnHelper.accessor('warehouseId', {
       header: 'المستودع',
+      meta: { className: SECONDARY },
       cell: (info) => <span className="text-xs">{whMap2[info.getValue()] ?? '—'}</span>,
     }),
     columnHelper.accessor('status', {
@@ -592,10 +637,10 @@ export default function GoodsReceiptsPage() {
     }),
     columnHelper.accessor('createdAt', {
       header: 'أنشئ في',
-      cell: (info) => {
-        const val = info.getValue();
-        return val?.toDate ? val.toDate().toLocaleDateString() : '';
-      },
+      meta: { className: SECONDARY_LG },
+      cell: (info) => (
+        <span className="whitespace-nowrap tabular-nums">{arDate(info.getValue(), '')}</span>
+      ),
     }),
     columnHelper.display({
       id: 'ncr',
@@ -607,38 +652,52 @@ export default function GoodsReceiptsPage() {
       header: 'إجراءات',
       cell: (info) => {
         const row = info.row.original;
-        return (
-          <div className="flex gap-2">
-            <button onClick={() => setDetailsId(row.id)} className="text-xs text-gray-600 hover:underline">عرض</button>
-            <button onClick={() => setPrintDoc({ kind: 'goods-receipt', gr: row, poNumber: poNumberMap.get(row.purchaseOrderId) })} className="text-xs text-gray-600 hover:underline">مستند</button>
-            {row.status === 'draft' && canWrite && (
-              <button
-                onClick={() => openPost(row.id)}
-                title={postGate.blocked ? postGate.issues.map((i) => i.message).join(' ') : undefined}
-                className="text-xs text-green-700 dark:text-green-400 hover:underline"
-              >
-                ترحيل
-              </button>
-            )}
-            {row.status === 'draft' && canWrite && (
-              <button onClick={() => setCancelId(row.id)} className="text-xs text-red-600 hover:underline">إلغاء</button>
-            )}
-            {row.status === 'posted' && canWrite && (
-              <button onClick={() => openReturn(row)} className="text-xs text-amber-700 hover:underline">إرجاع</button>
-            )}
-            {row.status === 'posted' && canInventory && putAwayRemaining(row) > 0 && (
-              <button onClick={() => openPutAway(row)} className="text-xs text-blue-700 hover:underline">Put Away</button>
-            )}
-            {row.status === 'posted' && (
-              <Link
-                to={`/inventory/movements?referenceId=${encodeURIComponent(row.id)}`}
-                className="text-xs text-primary hover:underline"
-              >
-                عرض تأثير المخزون
-              </Link>
-            )}
-          </div>
-        );
+        // Up to SEVEN inline text actions (عرض / مستند / ترحيل / إلغاء / إرجاع /
+        // Put Away / عرض تأثير المخزون) ≈ 330px of non-negotiable width in one
+        // non-wrapping `flex gap-2` cell. That single cell was WIDER than a 320px
+        // viewport, so it forced the whole 10-column table ~350px wider and
+        // pushed every data column out of view. Collapsed into the shared
+        // `ActionsMenu` (portal-based, viewport-clamped) — the same treatment
+        // `StockTransfersPage` and `PurchaseOrdersPage` already use. Every
+        // action and every permission guard is preserved verbatim. Audit B26.
+        const items: Array<{
+          label: string;
+          onClick: () => void;
+          variant?: 'default' | 'destructive';
+          disabled?: boolean;
+          disabledReason?: string;
+        }> = [
+          { label: 'عرض', onClick: () => setDetailsId(row.id) },
+          { label: 'مستند', onClick: () => setPrintDoc({ kind: 'goods-receipt', gr: row, poNumber: poNumberMap.get(row.purchaseOrderId) }) },
+        ];
+        if (row.status === 'draft' && canWrite) {
+          items.push({
+            label: 'ترحيل',
+            onClick: () => openPost(row.id),
+            // Same "never a dead button" contract as the old inline button: when
+            // the posting gate is blocked the reason is stated here, on the
+            // trigger itself, instead of opening an unusable dialog.
+            disabled: postGate.blocked,
+            disabledReason: postGate.blocked ? postGate.issues.map((i) => i.message).join(' ') : undefined,
+          });
+          items.push({ label: 'إلغاء', onClick: () => setCancelId(row.id), variant: 'destructive' });
+        }
+        if (row.status === 'posted' && canWrite) {
+          items.push({ label: 'إرجاع', onClick: () => openReturn(row) });
+        }
+        if (row.status === 'posted' && canInventory && putAwayRemaining(row) > 0) {
+          items.push({ label: 'Put Away', onClick: () => openPutAway(row) });
+        }
+        if (row.status === 'posted') {
+          // Was a `<Link>`; `ActionsMenu` renders menu items as buttons, so the
+          // same destination is reached through the router instead. The
+          // navigation itself is unchanged.
+          items.push({
+            label: 'عرض تأثير المخزون',
+            onClick: () => navigate(`/inventory/movements?referenceId=${encodeURIComponent(row.id)}`),
+          });
+        }
+        return <ActionsMenu items={items} />;
       },
     }),
   ];
@@ -665,7 +724,7 @@ export default function GoodsReceiptsPage() {
     { label: 'المستودع', value: whMap2[detailsData.warehouseId] ?? '—' },
     { label: 'الحالة', value: <StatusBadge status={detailsData.status} /> },
     { label: 'تم الاستلام بواسطة', value: userMap.get(detailsData.receivedBy) ?? '—' },
-    { label: 'تاريخ الاستلام', value: detailsData.createdAt?.toDate ? detailsData.createdAt.toDate().toLocaleDateString() : '—' },
+    { label: 'تاريخ الاستلام', value: arDate(detailsData.createdAt) },
     { label: 'مركز التكلفة', value: (detailsData.costCenterId && costCenterMap.get(detailsData.costCenterId)) || '—' },
     { label: 'NCRs المفتوحة', value: `${detailsNcrs?.length ?? 0}` },
     {
@@ -676,15 +735,22 @@ export default function GoodsReceiptsPage() {
         return (
           <div className="space-y-1">
             {linked.map((inv) => (
-              <div key={inv.id} className="flex items-center gap-2 text-xs">
+              // `flex-wrap` + `min-w-0`/`truncate` on the link (audit E7/C13): the
+              // invoice number is a Latin token and the balance a pair of figures,
+              // so a long number used to set the width of the whole row and push
+              // the balance + status badge past the drawer edge. The full text
+              // stays in the link's `title`, and each figure is isolated.
+              <div key={inv.id} className="flex flex-wrap items-center gap-2 text-xs">
                 <Link
                   to="/accounting/supplier-invoices"
-                  className="text-primary hover:underline"
+                  className="min-w-0 max-w-[180px] truncate text-primary hover:underline"
                   title={`${inv.invoiceNumber} · الإجمالي ${inv.total} · متبقي ${inv.balance}`}
                 >
                   {inv.invoiceNumber}
                 </Link>
-                <span className="text-muted-foreground">متبقي {inv.balance} / {inv.total}</span>
+                <span className="whitespace-nowrap text-muted-foreground">
+                  متبقي <bdi dir="ltr" className="tabular-nums">{inv.balance}</bdi> / <bdi dir="ltr" className="tabular-nums">{inv.total}</bdi>
+                </span>
                 <StatusBadge status={inv.status} />
               </div>
             ))}
@@ -817,9 +883,18 @@ export default function GoodsReceiptsPage() {
                 value: (
                   <div className="space-y-1 text-sm">
                     <div><span className="text-muted-foreground">Reason: </span>{n.title}</div>
-                    <div><span className="text-muted-foreground">Status: </span>{n.status}</div>
-                    <div><span className="text-muted-foreground">Disposition: </span>{n.disposition ?? '—'}</div>
-                    <div><span className="text-muted-foreground">Lot/Item: </span>{n.lotNumber ?? n.productName ?? '—'}</div>
+                    {/* `bdi` isolation (audit C13): `status` / `disposition` are raw
+                        Latin enum tokens rendered inside an RTL drawer; without an
+                        isolate they are re-ordered against the neighbouring Arabic
+                        label. The COPY is unchanged — only the bidi run is pinned. */}
+                    <div><span className="text-muted-foreground">Status: </span><bdi dir="ltr">{n.status}</bdi></div>
+                    <div><span className="text-muted-foreground">Disposition: </span><bdi dir="ltr">{n.disposition ?? '—'}</bdi></div>
+                    <div className="min-w-0">
+                      <span className="text-muted-foreground">Lot/Item: </span>
+                      <span className="inline-block max-w-[16rem] truncate align-bottom" title={n.lotNumber ?? n.productName ?? undefined}>
+                        {n.lotNumber ?? n.productName ?? '—'}
+                      </span>
+                    </div>
                   </div>
                 ),
               }))),
@@ -849,13 +924,67 @@ export default function GoodsReceiptsPage() {
                 aria-hidden="true"
                 onClick={closePutAway}
               />
-              <div role="dialog" aria-modal="true" className="relative z-50 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg bg-background p-6">
-                <h3 className="mb-1 text-lg font-semibold">Put Away — Received → Put Away</h3>
+              <div role="dialog" aria-modal="true" className="relative z-50 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg bg-background p-4 sm:p-6">
+                {/* The bare `→` (U+2192) is a NEUTRAL character: inside this RTL
+                    document it is re-ordered and the heading read backwards. It is
+                    replaced by an SVG chevron inside an `inline-flex` row, with
+                    `rtl:scale-x-[-1]` so the arrow always points the way the
+                    process actually moves. The surrounding English COPY is
+                    deliberately left as-is (translating it is a content change,
+                    out of scope for this sweep). Audit C12. */}
+                <h3 className="mb-1 flex flex-wrap items-center gap-1.5 text-lg font-semibold">
+                  <span>Put Away</span>
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                    className="shrink-0 rtl:scale-x-[-1]"
+                  >
+                    <polyline points="5 12 12 19 19 12" />
+                    <polyline points="12 5 12 19" />
+                  </svg>
+                  <span>Received</span>
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                    className="shrink-0 rtl:scale-x-[-1]"
+                  >
+                    <line x1="5" y1="12" x2="19" y2="12" />
+                    <polyline points="12 5 19 12 12 19" />
+                  </svg>
+                  <span>Put Away</span>
+                </h3>
                 <p className="mb-4 text-sm text-muted-foreground">استلام {putAwayGr.grNumber}</p>
                 <div className="space-y-2 rounded border p-3 text-sm">
-                  <div><span className="text-muted-foreground">Product: </span>{putAwayItem.productName} ({putAwayItem.productCode})</div>
-                  <div><span className="text-muted-foreground">Received quantity: </span>{putAwayItem.quantity} {putAwayItem.unit}</div>
-                  <div><span className="text-muted-foreground">Remaining: </span>{putAwayRemainingForItem} {putAwayItem.unit}</div>
+                  <div className="min-w-0">
+                    <span className="text-muted-foreground">Product: </span>
+                    <span className="inline-block max-w-[16rem] truncate align-bottom" title={`${putAwayItem.productName ?? ''} (${putAwayItem.productCode ?? ''})`}>
+                      {putAwayItem.productName} (<bdi dir="ltr">{putAwayItem.productCode}</bdi>)
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground">Received quantity: </span>
+                    <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{putAwayItem.quantity} {putAwayItem.unit}</bdi>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground">Remaining: </span>
+                    <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{putAwayRemainingForItem} {putAwayItem.unit}</bdi>
+                  </div>
                 </div>
                 <div className="mt-3 rounded border bg-muted/30 p-3 text-sm">
                   <div className="text-xs text-muted-foreground">System-suggested destination bin</div>
@@ -881,11 +1010,17 @@ export default function GoodsReceiptsPage() {
                   </div>
                   <div>
                     <label className="block text-xs font-medium mb-1">Destination Bin</label>
-                    <div className="flex items-center gap-2">
+                    {/* `min-w-0` on the select and `shrink-0` on the scan button:
+                        without them the select (whose longest option is
+                        "CODE — متاح: N") took its full intrinsic width, squeezed
+                        the ScanButton out of the row and clipped the
+                        `اختر البن...` placeholder to a couple of characters inside
+                        a 240px dialog body. */}
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <select
                         value={selectedBin?.id ?? ''}
                         onChange={(e) => setPutAwayBinId(e.target.value)}
-                        className="w-full rounded-md border bg-background px-3 py-1.5 text-sm"
+                        className="min-w-0 flex-1 rounded-md border bg-background px-3 py-1.5 text-sm"
                       >
                         <option value="">اختر البن...</option>
                         {receivableBins.map((b) => (
@@ -907,9 +1042,15 @@ export default function GoodsReceiptsPage() {
                     )}
                   </div>
                 </div>
-                <div className="mt-4 flex justify-between gap-2">
+                {/* `flex-wrap` on the row AND on the inner button group (audit B37):
+                    "Change Bin" + "إلغاء" + "Confirm Put Away" is ≈286px of
+                    non-wrapping controls inside a 240px body at a 320px viewport,
+                    so the primary confirm button was pushed outside the panel with
+                    no scrollbar and no way to reach it. Wrapping lets the pair
+                    stack; nothing about the actions changes. */}
+                <div className="mt-4 flex flex-wrap justify-between gap-2">
                   <button onClick={() => setPutAwayBinId('')} className="rounded-md border px-4 py-2 text-sm">Change Bin</button>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap justify-end gap-2">
                     <button onClick={() => setPutAwayGrId(null)} className="rounded-md border px-4 py-2 text-sm">إلغاء</button>
                     <button onClick={handleConfirmPutAway} disabled={putawayMutation.isPending || !(putAwayQty > 0) || !selectedBin} className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">Confirm Put Away</button>
                   </div>
@@ -929,16 +1070,25 @@ export default function GoodsReceiptsPage() {
                 <p className="mb-4 text-sm text-muted-foreground">إرجاع من الاستلام {returnTarget.grNumber} — حدد الكميات والسبب، واربط NCR مفتوحاً عند الحاجة (الترحيل يسجل تصرف الإرجاع للمورد تلقائياً).</p>
                 <div className="space-y-2 rounded border p-2">
                   {(returnTarget.items ?? []).map((it) => (
-                    <div key={it.productId} className="flex items-center gap-2 text-xs">
-                      <span className="flex-1 truncate">{it.productName} ({it.productCode})</span>
-                      <span className="text-muted-foreground">تم استلام {it.quantity} {it.unit}</span>
+                    // `flex-wrap` + `min-w-0` on the name and `shrink-0` +
+                    // `whitespace-nowrap` on the received-quantity figure (audit
+                    // B37): the name is the only elastic element, so the figure and
+                    // the number input keep their size and the product name absorbs
+                    // the shrink instead of the controls overflowing the panel.
+                    <div key={it.productId} className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="min-w-0 flex-1 truncate" title={`${it.productName ?? ''} (${it.productCode ?? ''})`}>
+                        {it.productName} (<bdi dir="ltr">{it.productCode}</bdi>)
+                      </span>
+                      <span className="shrink-0 whitespace-nowrap text-muted-foreground">
+                        تم استلام <bdi dir="ltr" className="tabular-nums">{it.quantity} {it.unit}</bdi>
+                      </span>
                       <input
                         type="number"
                         min={0}
                         max={it.quantity}
                         value={returnQuantities[it.productId] ?? 0}
                         onChange={(e) => setReturnQuantities((prev) => ({ ...prev, [it.productId]: Math.max(0, Number(e.target.value) || 0) }))}
-                        className="w-20 rounded border bg-background px-2 py-1 text-sm"
+                        className="w-20 shrink-0 rounded border bg-background px-2 py-1 text-sm"
                       />
                     </div>
                   ))}
@@ -963,7 +1113,7 @@ export default function GoodsReceiptsPage() {
                   </div>
                   <PostingGateAlert issues={returnGate.issues} loading={returnGate.loading} onRetry={returnGate.retryPeriodCheck} />
                 </div>
-                <div className="mt-4 flex justify-end gap-2">
+                <div className="mt-4 flex flex-wrap justify-end gap-2">
                   <button onClick={() => setReturnTarget(null)} className="rounded-md border px-4 py-2 text-sm">إلغاء</button>
                   <button onClick={handleCreateReturn} disabled={createReturnMutation.isPending || postReturnMutation.isPending || returnGate.loading || returnGate.blocked} title={returnGate.issues[0]?.message} className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">إنشاء وترحيل الإرجاع</button>
                 </div>

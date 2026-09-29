@@ -96,41 +96,64 @@ export default function JournalEntryDetailPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-start justify-between">
-        <div>
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => navigate('/accounting/journal-entries')}
-              className="rounded-md border bg-card px-3 py-1.5 text-sm font-medium hover:bg-accent"
+      {/* Header — B28. `flex items-start justify-between` with no wrap held a
+          back button, a long `h1`, a badge and up to two action buttons
+          (~600px) beside a date, in a 272px card at 320px. The right-hand
+          group was pushed off the card, so "ترحيل" and "عكس" — the only two
+          ways to post or reverse a journal entry — were unreachable. The row
+          now wraps, the title is allowed to shrink and truncate, and
+          `tracking-tight` is gone (Arabic is cursive). */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <button
+            onClick={() => navigate('/accounting/journal-entries')}
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border bg-card px-3 py-1.5 text-sm font-medium hover:bg-accent"
+          >
+            {/* C12: `←` in RTL points forward. */}
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className="inline-block rtl:scale-x-[-1]"
             >
-              ← العودة
+              <path d="M5 12h14" />
+              <path d="m12 5 7 7-7 7" />
+            </svg>
+            العودة
+          </button>
+          <h1 className="min-w-0 truncate text-xl font-bold sm:text-2xl" title={`قيد يومية ${entry.entryNumber}`}>
+            قيد يومية <bdi dir="ltr">{entry.entryNumber}</bdi>
+          </h1>
+          <StatusBadge status={entry.status} />
+          {canPost && entry.status === 'draft' && (
+            <button
+              onClick={handlePost}
+              disabled={postMutation.isPending}
+              className="shrink-0 whitespace-nowrap rounded-md border bg-card px-3 py-1.5 text-sm font-medium text-green-600 hover:bg-green-50 disabled:opacity-50"
+            >
+              ترحيل
             </button>
-            <h1 className="text-2xl font-bold tracking-tight">قيد يومية {entry.entryNumber}</h1>
-            <StatusBadge status={entry.status} />
-            {canPost && entry.status === 'draft' && (
-              <button
-                onClick={handlePost}
-                disabled={postMutation.isPending}
-                className="rounded-md border bg-card px-3 py-1.5 text-sm font-medium text-green-600 hover:bg-green-50 disabled:opacity-50"
-              >
-                ترحيل
-              </button>
-            )}
-            {canPost && entry.status === 'posted' && (
-              <button
-                onClick={() => setReverseOpen(true)}
-                className="rounded-md border bg-card px-3 py-1.5 text-sm font-medium text-orange-600 hover:bg-orange-50"
-              >
-                عكس
-              </button>
-            )}
-          </div>
-          <p className="mt-1 text-sm text-muted-foreground">{entry.description}</p>
+          )}
+          {canPost && entry.status === 'posted' && (
+            <button
+              onClick={() => setReverseOpen(true)}
+              className="shrink-0 whitespace-nowrap rounded-md border bg-card px-3 py-1.5 text-sm font-medium text-orange-600 hover:bg-orange-50"
+            >
+              عكس
+            </button>
+          )}
         </div>
-        <div className="text-sm text-muted-foreground">
+        <div className="shrink-0 whitespace-nowrap text-sm text-muted-foreground">
           {formatDate(entry.entryDate)}
         </div>
+        <p className="w-full text-sm text-muted-foreground">{entry.description}</p>
       </div>
 
       {/* Source Document */}
@@ -145,19 +168,49 @@ export default function JournalEntryDetailPage() {
             <p className="text-xs text-muted-foreground">نوع المستند</p>
             <p className="font-medium">{sourceDocumentTypeLabel(entry.sourceDocumentType)}</p>
           </div>
-          <div>
+          <div className="min-w-0">
             <p className="text-xs text-muted-foreground">رقم المستند</p>
-            <p className="font-mono text-xs">{sourceLink ? sourceLink.label : entry.sourceDocumentId}</p>
+            {/* C13: the fallback is a RAW Firestore id (~20 chars) rendered in
+                the same cell as an Arabic label. It is a Latin identifier, so
+                it goes in a `dir="ltr"` block container with a width cap —
+                `truncate` on an inline `<span>` in an auto-layout cell never
+                engages, so the id previously blew the column out. */}
+            <p
+              dir="ltr"
+              className="block max-w-[240px] truncate font-mono text-xs"
+              title={sourceLink ? sourceLink.label : entry.sourceDocumentId}
+            >
+              {sourceLink ? sourceLink.label : entry.sourceDocumentId}
+            </p>
           </div>
         </div>
         {sourceLink && (
           <div className="mt-3">
+            {/* C12: no parenthesised Latin tail — the parentheses mirror to the
+                wrong side — and the chevron is an SVG flipped for RTL rather
+                than a `←` glyph. */}
             <Link
               to={sourceLink.route}
-              className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+              className="inline-flex flex-wrap items-center gap-1 text-sm font-medium text-primary hover:underline"
             >
-              عرض المستند الأصلي ←
-              <span className="text-xs text-muted-foreground">({sourceLink.label})</span>
+              <span>عرض المستند الأصلي</span>
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className="inline-block rtl:scale-x-[-1]"
+              >
+                <path d="M5 12h14" />
+                <path d="m12 5 7 7-7 7" />
+              </svg>
+              <bdi dir="ltr" className="text-xs text-muted-foreground">{sourceLink.label}</bdi>
             </Link>
           </div>
         )}
@@ -198,7 +251,7 @@ export default function JournalEntryDetailPage() {
       <div className="rounded-lg border bg-card p-4">
         <h3 className="mb-3 text-sm font-semibold text-muted-foreground">بنود القيد</h3>
         <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[640px] text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
                 <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">#</th>
@@ -212,25 +265,25 @@ export default function JournalEntryDetailPage() {
             <tbody>
               {entry.lines.map((line: JournalLine, idx: number) => (
                 <tr key={line.id} className="border-b last:border-0 hover:bg-muted/30">
-                  <td className="px-3 py-2 font-mono text-xs text-muted-foreground">{idx + 1}</td>
+                  <td className="px-3 py-2 font-mono text-xs text-muted-foreground"><bdi dir="ltr">{idx + 1}</bdi></td>
                   <td className="px-3 py-2 font-medium">{line.accountName}</td>
-                  <td className="px-3 py-2 font-mono text-xs">{line.accountCode}</td>
-                  <td className="px-3 py-2 text-end font-mono">
+                  <td className="px-3 py-2 font-mono text-xs"><bdi dir="ltr">{line.accountCode}</bdi></td>
+                  <td className="px-3 py-2 text-end font-mono tabular-nums whitespace-nowrap">
                     {line.debit > 0 ? formatMoney(line.debit) : ''}
                   </td>
-                  <td className="px-3 py-2 text-end font-mono">
+                  <td className="px-3 py-2 text-end font-mono tabular-nums whitespace-nowrap">
                     {line.credit > 0 ? formatMoney(line.credit) : ''}
                   </td>
-                  <td className="px-3 py-2 text-xs text-muted-foreground">{line.description ?? ''}</td>
+                  <td className="max-w-[280px] truncate px-3 py-2 text-xs text-muted-foreground" title={line.description ?? ''}>{line.description ?? ''}</td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
               <tr className="border-t-2 bg-muted/50 font-semibold">
                 <td colSpan={3} className="px-3 py-2 text-start">المجموع</td>
-                <td className="px-3 py-2 text-end font-mono">{formatMoney(entry.totalDebit)}</td>
-                <td className="px-3 py-2 text-end font-mono">{formatMoney(entry.totalCredit)}</td>
-                <td></td>
+                <td className="px-3 py-2 text-end font-mono tabular-nums whitespace-nowrap">{formatMoney(entry.totalDebit)}</td>
+                <td className="px-3 py-2 text-end font-mono tabular-nums whitespace-nowrap">{formatMoney(entry.totalCredit)}</td>
+                <td />
               </tr>
             </tfoot>
           </table>
@@ -241,17 +294,17 @@ export default function JournalEntryDetailPage() {
       <div className="rounded-lg border bg-card p-4">
         <h3 className="mb-3 text-sm font-semibold text-muted-foreground">معلومات إضافية</h3>
         <div className="grid gap-4 sm:grid-cols-3 text-sm">
-          <div>
+          <div className="min-w-0">
             <p className="text-xs text-muted-foreground">رقم القيد</p>
-            <p className="font-mono">{entry.entryNumber}</p>
+            <p dir="ltr" className="block max-w-[240px] truncate font-mono">{entry.entryNumber}</p>
           </div>
-          <div>
+          <div className="min-w-0">
             <p className="text-xs text-muted-foreground">العملة</p>
-            <p>{entry.currency}</p>
+            <p className="min-w-0 truncate" title={entry.currency}><bdi dir="ltr">{entry.currency}</bdi></p>
           </div>
-          <div>
+          <div className="min-w-0">
             <p className="text-xs text-muted-foreground">تاريخ الإنشاء</p>
-            <p>{formatDate(entry.createdAt)}</p>
+            <p className="whitespace-nowrap">{formatDate(entry.createdAt)}</p>
           </div>
         </div>
       </div>

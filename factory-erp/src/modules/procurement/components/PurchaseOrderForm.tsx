@@ -195,8 +195,18 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
             + إضافة عنصر
           </button>
         </div>
+        {/* `grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_80px_80px_100px_100px_auto]`.
+            The bare six-track template was 468px of non-negotiable width inside
+            a `max-w-2xl` FormDialog whose body is only ~240px at a 320px
+            viewport — the `1fr` product column collapsed to 0 and the quantity /
+            unit-price / total fields were clipped and unreachable. The original
+            one-line-per-item layout is preserved from `lg` up.
+
+            This comment must stay OUTSIDE the arrow function's parenthesised
+            return: a JSX comment inside those parens is a second expression,
+            which is a hard syntax error. */}
         {fields.map((field, index) => (
-          <div key={field.id} className="grid grid-cols-[1fr_80px_80px_100px_100px_auto] items-end gap-2 rounded-md border p-3">
+          <div key={field.id} className="grid grid-cols-1 items-end gap-2 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-[1fr_80px_80px_100px_100px_auto]">
             <div>
               <SelectField
                 label="المنتج"

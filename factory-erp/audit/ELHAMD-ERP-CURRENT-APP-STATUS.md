@@ -40,7 +40,7 @@
 |---|---|---|
 | **SA-01** `stock_movements` create validation | LANDED — UNVERIFIED | Rule in `firestore.rules`; not re-executed |
 | **SA-02** `roles` create permission subset | **LANDED — UNVERIFIED (FIRESTORE I/O DISABLED)** | Rule at L965-969; fixture coupling complete offline |
-| **SA-03** 38 bare-permission create rules | **BLOCKED — REQUIRES FIRESTORE** | 0 of 38 changed; each needs a rule run. [`SA-03-…`](./SA-03-CREATE-RULE-STATIC-AUDIT.md) |
+| **SA-03** 38 bare-permission create rules | **BLOCKED — REQUIRES REAL FIRESTORE** (production) · **38/38 VERIFIED on the emulator** | Production rule run still absent. All 38 authorization paths executed on the local emulator, 0 unexecuted. [`SA-03-…`](./SA-03-CREATE-RULE-STATIC-AUDIT.md) §7 |
 | **SA-04 / SA-05** redundant `get()` calls | NOT FIXED — *not a gap* | Engine provably does not short-circuit; deliberate trade-off |
 | **SA-06** `stock_levels` reservation path | **BLOCKED — REQUIRES FIRESTORE** | No safe application-level fix exists. [`SA-06-…`](./SA-06-STOCK-LEVELS-UPDATE-PATHS.md) §8 |
 | **SA-07** dead `isOwnerRequest()` | FIXED (prior phase) | Removed |
@@ -583,6 +583,250 @@ budget carries `baselineUsage: null` / `quotaVerified: false`, the fail-closed
 guard denies with 9 unmet conditions and has no override, and the only
 credentials present are the production service account. **No Firestore I/O was
 performed in this pass.**
+
+---
+
+## 9. RUNTIME SECURITY PHASE — `BLOCKED` (preconditions fail)
+
+A dedicated runtime security phase was requested for SA-02, SA-03, SA-06, F4-01
+and F4-02, gated on six preconditions. **The environment was re-inspected and all
+six fail, so the phase did not start.** Nothing was executed against Firestore, no
+exploratory read or write was made, no rule was changed, and no targeted test was
+run — a rule may only change when a failing targeted test proves a defect, and no
+test ran.
+
+**Zero Firestore / Firebase / emulator / network / E2E activity.**
+
+### 9.1 Precondition gate
+
+| # | Precondition | Result | Evidence (re-inspected 2026-09-28) |
+|---|---|---|---|
+| 1 | Disposable non-production Firebase project | **FAIL** | `.firebaserc` contains exactly one project, `default: elhamd-erp-b755a` — the production project. `F401_TEST_PROJECT_ID`, `FIREBASE_PROJECT_ID`, `GCLOUD_PROJECT`, `GOOGLE_CLOUD_PROJECT` are all **unset**. No other project is configured anywhere |
+| 2 | Verified quota baseline | **FAIL** | `audit/firestore-quota-budget.json`: `quotaVerified: false` for reads, writes and deletes; `baselineUsage: null` throughout; `plan.verified: false`. The file's own text: *"UNAVAILABLE - NOT VERIFIED (no console/CLI/API reading found locally)"*. `baselineAt` is 2026-09-27 and `hardStop: true` |
+| 3 | Quota guard passes | **FAIL** | Executed offline (pure-local, no network): **DENIED** for the production project ("is the PRODUCTION project") and **DENIED** for a hypothetical disposable project ("run refused (9 unmet condition(s))"). `override.allowed: false` — the guard has **no bypass** by design |
+| 4 | Isolated test data | **FAIL** | The only credentials on disk are `scripts/service-account.json` and `scripts/fake-service-account.json`, and **both** carry `project_id: elhamd-erp-b755a` with a live `private_key` — i.e. the production project's |
+| 5 | Deterministic teardown | n/a | Never reached; the gate denies first. A harness teardown cannot be validated without an authorised run |
+| 6 | No production credentials / project ID | **FAIL** | The production project ID **and** its service-account key are the only ones present |
+
+`allowProduction: true` exists in the guard signature but was **not** used: it is
+reserved for "a separately approved final F4-01 run", and using it would be
+production access, which is forbidden.
+
+`audit/f401-external/verify.mjs` — the tool written for exactly this work — also
+refuses to start without `F401_TEST_PROJECT_ID` and `F401_TEST_CREDENTIALS`
+pointing at a disposable project, and neither is set.
+
+### 9.2 Status by item
+
+| Item | Status | Basis |
+|---|---|---|
+| **SA-02** `roles` create permission subset | **BLOCKED** | Rule is landed and statically audited; the 4-case runtime matrix (valid subset ALLOW / unheld DENY / owner-minting DENY / malformed DENY) cannot be executed. **Not VERIFIED** |
+| **SA-03** 38 bare-permission `create` rules | **BLOCKED** | 0 of 38 rule-executed. Static inventory only (`create-rule-inventory.mjs`). Highest-risk-first ordering not started |
+| **SA-06** `stock_levels` reservation path | **BLOCKED** | Neither update path executed: legitimate update, unauthorized update, immutable/protected-field tampering, reservation-invariant violation. **Not VERIFIED** |
+| **F4-01** remaining requirements | **BLOCKED** | §3 reqs 2/3 unqueried. The disposable-project harness exists but has no project or credentials |
+| **F4-02** | **BLOCKED** | No isolated fixture available, so it was correctly not attempted |
+| **Rules changes** | **none** | No rule was modified; the "reproduce → fix → test" cycle requires a failing test, and none could be run |
+| **`VERIFIED`** | — | **Nothing in this phase is runtime-verified.** No item may be reported clean |
+
+### 9.3 What would unblock it
+
+1. Provision a **disposable non-production** Firebase project.
+2. Point `F401_TEST_PROJECT_ID` and `F401_TEST_CREDENTIALS` at it; keep the
+   production key out of the tree.
+3. Establish a **verified** quota baseline for that project (the guard refuses
+   `null` and will not coerce it to 0).
+4. Re-run the guard; it must return `AUTHORISED` before any request is made.
+
+Only then can SA-02, SA-03 and SA-06 be runtime-verified. Until then the correct
+status is `BLOCKED`, not clean.
+
+---
+
+## 10. EMULATOR RUNTIME VERIFICATION — `EMULATOR VERIFIED — NOT PRODUCTION VERIFIED`
+
+> **EVIDENCE CLASS: `EMULATOR VERIFIED — NOT PRODUCTION VERIFIED`.**
+> Every result below was produced against the **local** Firestore emulator on
+> `127.0.0.1`. **No production project, no service-account credential, no cloud
+> query and no network call to Firebase was involved.** This section deliberately
+> does **not** upgrade the production-runtime status in §9 or §7.2, which remain
+> `BLOCKED`.
+
+### 10.1 Execution environment and safety
+
+- Emulator started with `firebase emulators:exec --project demo-factory-erp --only firestore`.
+- The `demo-` prefix is enforced by the CLI, which reported:
+  *"Detected demo project ID `demo-factory-erp`, emulated services will use a demo
+  configuration and attempts to access non-emulated services for this project will
+  fail."* A production project cannot be substituted silently.
+- `initializeTestEnvironment` used `projectId: 'demo-factory-erp'` with host
+  `127.0.0.1` — no credential of any kind is passed to the rules test environment.
+- Deterministic teardown: the CLI shut the emulator down and exited 0 on every run.
+- **No service-account file was read.** Nothing in the run touched
+  `scripts/service-account.json`.
+
+**One deviation, approved:** port 8081 was occupied by an unrelated local service
+(`clinic-server-1.8.1.jar`), so the emulator ran on **8082** and the two emulator
+test files now read `FACTORY_ERP_EMULATOR_PORT` (default `8081`, unchanged
+behaviour). Without this the harness's own TCP probe would have reported "emulator
+up" against a non-emulator service and produced meaningless results.
+
+### 10.2 Results by item
+
+| Item | Result | Evidence |
+|---|---|---|
+| **SA-02** `roles` create permission subset | **`EMULATOR VERIFIED`** | All 4 gates executed and passed: valid subset **ALLOW**; unheld permission **DENY**; `roleId: 'owner'` minting **DENY**; non-list `permissions` **DENY** (string and object). Denials attributed by the emulator to `@ L965`, the exact `allow create` line |
+| **SA-06** both `stock_levels` update paths | **`EMULATOR VERIFIED`** | Path A (`inventory:write`): scoped update **ALLOW**, reader-only caller **DENY**. Path B (`validStockReservationUpdate() && sales:write`): valid reservation **ALLOW**; balance-invariant violation (`available 9` vs `10-3=7`) **DENY**; out-of-scope `quantity` change **DENY**. `sales-writer-role` (no `inventory:write`) isolates path B |
+| **SA-03** bare `create` rules | **`38/38 AUTHORIZATION PATHS VERIFIED`** | **All 38 executed:** 10 pre-existing + 11 financial tranche + 17 remaining tranche. Each asserts permitted caller **ALLOW** and unpermitted caller **DENY**. Coverage re-derived mechanically from `firestore.rules` and the test corpus: **0 unexecuted**. Final state = **A: authorization is correct**; residual is payload-integrity hardening only. `firestore.rules` **not modified**. Detail in [`SA-03-…`](./SA-03-CREATE-RULE-STATIC-AUDIT.md) §7 |
+| **F4-01** remaining rule cases | **`EMULATOR VERIFIED`** for rule evaluation | The existing rule-evaluation corpus executed in full. The **`§3 reqs 2/3` Firestore-execution requirements remain `BLOCKED — REQUIRES REAL FIRESTORE`** — those need the real disposable project, not the emulator |
+| **F4-02** | **`BLOCKED`** | No isolated fixture available; correctly not attempted |
+
+**SA-03 tranche detail.** Remaining 17: `blanket_orders`, `purchase_returns`, `rfqs`,
+`supplier_prices`, `stocktakes`, `stock_bin_balances`, `work_centers`,
+`production_routings`, `mrp_runs`, `mrp_results`, `mrp_planned_orders`,
+`demand_forecasts`, `inspection_plans`, `quality_metrics`, `pick_lists`,
+`price_lists`, `dunning_notices`.
+
+**One fixture finding, recorded because it matters operationally.** The first
+attempt at the remaining tranche used `admin-role` as the permitted caller for every
+rule, and `inspection_plans` + `quality_metrics` were **denied**. That is **not** a
+rule defect: the seeded `admin-role` permission list contains **no `quality:*` entry
+at all**, so Admin is not a cross-module superuser — quality is permissioned
+separately via `quality-writer-role`. The tranche now selects the holder **per
+permission**. An Admin therefore cannot create inspection plans or quality metrics
+without also holding `quality:write`.
+
+### 10.3 No rule was changed
+
+The instructed cycle is *execute → record → fix only if a test proves a defect*.
+**Every test passed, so no defect was proven and `firestore.rules` was not
+modified** — confirmed by `git status --short firestore.rules` returning empty.
+
+Specifically **not** done: the rejected 39-call-site restructure, and no rules
+redesign. The SA-03 tests deliberately assert only the **authorization** boundary
+and do **not** assert that a bare rule rejects a malformed payload — that is the
+open payload-integrity question, so the tests neither endorse nor condemn it.
+
+### 10.4 Suite totals
+
+| Suite | Result |
+|---|---|
+| Emulator (`--project emulator`, local Firestore) | **2 files, 427/427 passed** (was 391; +36 cases) |
+| `npm run test:unit-only` | 214/214 files, 2443/2443 tests — unaffected |
+| `npm run audit:offline` | 9/9 guards clean |
+| `npx tsc -b` · `npx tsc -p api/tsconfig.json` · `npx eslint .` · `npm run build` | exit 0 |
+
+### 10.5 Status ledger
+
+| Class | Items |
+|---|---|
+| **`VERIFIED`** (emulator only) | SA-02; SA-06 (both paths); **SA-03 38/38**; F4-01 rule evaluation |
+| **`FIXED`** | none — no defect was proven, so nothing was changed |
+| **`BLOCKED`** | F4-01 §3 reqs 2/3; F4-02; **all production-runtime verification** (§7.2, §9). SA-03 has no remaining static-only rules |
+| **`REMAINING RISK`** | 1. Bare `create` rules accept any payload from a permitted caller — **authorization is proven correct on all 38, payload integrity is not**; hardening would mean adding schema validation to 38 rules (a design change, not a minimal fix). 2. All emulator results are `EMULATOR VERIFIED — NOT PRODUCTION VERIFIED`: emulator rule evaluation can differ from the managed service, and no rule has been executed against production |
+
+**Production-runtime status is unchanged and remains
+`RUNTIME FIRESTORE VERIFICATION BLOCKED — SAFE ENVIRONMENT UNAVAILABLE`.** The
+emulator closes the *evidence* gap for the executed subset; it does not satisfy the
+six preconditions in §9.1, none of which changed.
+
+---
+
+## 11. FINAL PRODUCTION SECURITY VERIFICATION — `BLOCKED` at the gate
+
+Production Firebase verification was authorised for the minimum targeted matrix
+(SA-02, SA-06, SA-03 highest-risk, F4-01) under hard safety rules, with the
+explicit instruction: **run the existing quota guard first; if it returns `DENIED`,
+STOP immediately and perform not a single production Firestore request.**
+
+**The guard returned `DENIED`. The run was stopped. No production request of any
+kind was made.**
+
+### 11.1 Gate result
+
+`audit/lib/firestoreQuotaGuard.mjs`, run **unmodified**. Pure-local: it reads
+`audit/firestore-quota-budget.json` and makes no network call. **The budget file
+was not modified** — no baseline value was fabricated, substituted or rounded to
+force authorization, and `allowProduction` was not used to bypass the refusal.
+
+```
+[DENIED] default path (no override, no bypass)
+         target project "elhamd-erp-b755a" is the PRODUCTION project.
+GUARD: DENIED -> STOP. No production Firestore request will be made.
+```
+
+Corroboration (not used as a bypass): the `allowProduction: true` path — the one
+the guard reserves for "a separately approved final F4-01 run" — is **also
+refused**, on 9 unmet conditions:
+
+| # | Unmet condition |
+|---|---|
+| 1 | quota baseline is stale (`baselineAt=2026-09-27T00:00:00+03:00`, freshness 24 h) |
+| 2 | `reads.baselineUsage is null` (UNAVAILABLE / NOT VERIFIED) |
+| 3 | `reads.quota is flagged quotaVerified:false` (documented claim, not console-verified) |
+| 4 | `writes.baselineUsage is null` (UNAVAILABLE / NOT VERIFIED) |
+| 5 | `writes.quota is flagged quotaVerified:false` (documented claim, not console-verified) |
+| 6 | `deletes.baselineUsage is null` (UNAVAILABLE / NOT VERIFIED) |
+| 7 | `deletes.quota is null` (UNAVAILABLE / NOT VERIFIED) |
+| 8 | `deletes.quota is flagged quotaVerified:false` (documented claim, not console-verified) |
+| 9 | `deletes.reserve is null` (required safety reserve cannot be calculated) |
+
+All nine reduce to one root cause: **the quota baseline has never been measured
+from the Firebase console.** The guard refuses to coerce a `null` to `0` because
+*"0 would be a fabricated measurement"*.
+
+### 11.2 Production operations performed
+
+| Measure | Count |
+|---|---|
+| Production reads | **0** |
+| Production writes | **0** |
+| Production deletes | **0** |
+| Disposable fixtures created | **0** |
+| Cleanup required | **0** — nothing was created, so nothing to clean |
+| Existing production documents touched | **0** |
+| `firestore.rules` / `firestore.indexes.json` / credentials modified | **0** |
+
+### 11.3 Final per-item status
+
+| Item | Status | Reason |
+|---|---|---|
+| **SA-02** | **`BLOCKED`** | Quota guard refused (9 unmet conditions, unmeasured quota baseline). Emulator evidence stands separately as `EMULATOR VERIFIED` |
+| **SA-03** | **`BLOCKED`** | Same. **38/38** authorization paths remain `EMULATOR VERIFIED — NOT PRODUCTION VERIFIED` |
+| **SA-06** | **`BLOCKED`** | Same. Both `stock_levels` update paths remain `EMULATOR VERIFIED`; no production fixture was created |
+| **F4-01** | **`BLOCKED`** | Same. §3 reqs 2/3 still unproven in production; the authorized F4-01 path is precisely the one the guard refuses |
+| **F4-02** | **`BLOCKED`** | No isolated fixture available |
+
+**No item is `PRODUCTION VERIFIED` or `PARTIALLY VERIFIED`.** No production request
+was made, so there is no production evidence to grade.
+
+### 11.4 Remaining risks
+
+1. **SA-02, SA-03, SA-06, F4-01 have no production rule execution.** They are
+   verified on the local emulator only, and emulator rule evaluation can differ
+   from the managed service. This is the single largest outstanding risk.
+2. **Bare `create` rules accept any payload** from a permitted caller —
+   authorization is proven correct on all 38, payload integrity is not. Hardening
+   would mean adding schema validation to 38 rules (a design change, not a minimal
+   fix).
+3. **The quota baseline is unmeasured**, which is what blocks everything above. The
+   project may be on Spark (50K reads / 20K writes per day) or Blaze; local
+   evidence cannot determine it.
+
+### 11.5 Unblock path
+
+One human measurement step, after which the authorized matrix can run unmodified:
+
+1. Read the **actual** current daily reads / writes / deletes usage, the console
+   limits, and the billing plan for `elhamd-erp-b755a`.
+2. Write those measured values into `audit/firestore-quota-budget.json`
+   (`baselineUsage`, `quota`, `plan.active`, a derived `deletes.reserve`),
+   set `quotaVerified: true` **only** on the confirmed metrics, and refresh
+   `baselineAt`.
+3. Re-run the guard. It returns `AUTHORISED` only when every required figure is a
+   real measurement and the projected cost fits inside the reserve.
+
+The values must come from the console. I have not invented, estimated or
+substituted any of them.
 
 
 

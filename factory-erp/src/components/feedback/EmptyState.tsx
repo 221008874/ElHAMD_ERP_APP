@@ -21,7 +21,9 @@ export function EmptyState({
   className,
 }: EmptyStateProps) {
   return (
-    <div className={cn('flex flex-col items-center justify-center py-16 text-center border border-dashed rounded-lg bg-card/50 my-4', className)}>
+    // `py-10 sm:py-12 my-2` (audit B19): `py-16 my-4` pushed the surrounding
+    // content a full viewport-height away for what is usually a short table.
+    <div className={cn('my-2 flex flex-col items-center justify-center rounded-lg border border-dashed bg-card/50 py-10 text-center sm:py-12', className)}>
       {icon && (
         <div className="mb-4 text-muted-foreground">
           {icon}
@@ -29,15 +31,15 @@ export function EmptyState({
       )}
       <h3 className="text-lg font-medium">{title}</h3>
       {description && (
-        <p className="mt-1 text-sm text-muted-foreground max-w-sm">{description}</p>
+        <p className="mt-1 max-w-sm text-sm text-muted-foreground">{description}</p>
       )}
       {(action || onCreate) && (
-        <div className="mt-4 flex gap-2">
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
           {action}
           {onCreate && (
             <button
               onClick={onCreate}
-              className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {createLabel}
             </button>

@@ -117,6 +117,16 @@ export async function buildDocumentVerification(input: {
   user?: DocumentUser;
   /** Final rendered lines/rows of the document body (pre-hash payload). */
   payloadLines: string[];
+  /**
+   * Business row count to publish, when it differs from `payloadLines.length`.
+   *
+   * The hashed payload legitimately includes the column-header line, so its
+   * length is one greater than the number of data rows. Publishing that as
+   * "rows" made a 2-row report claim `rows: 3` -- a document that misstated
+   * its own size next to its integrity hash. Any caller that hashes a payload
+   * containing a header must therefore pass the true business row count here.
+   */
+  rowCount?: number;
 }): Promise<DocumentVerification> {
   const now = new Date();
   const [company, user] = await Promise.all([
@@ -138,13 +148,27 @@ export async function buildDocumentVerification(input: {
     generatedAtLabel,
     exportId: newExportId(now),
     sha256,
-    rowCount: input.payloadLines.length,
+    rowCount: input.rowCount ?? input.payloadLines.length,
   };
 }
 
 // ── Rendering blocks ─────────────────────────────────────────────────────────
 
-const VERIFY_NOTE = 'لا يُعتبر هذا المستند صحيحاً ما لم يطابق hash SHA-256 المدوّن في سجل التدقيق';
+export const VERIFICATION_NOTE =
+  'لا يُعتبر هذا المستند صحيحاً ما لم يطابق hash SHA-256 المدوّن في سجل التدقيق';
+
+/**
+ * "Name · email" for the generator line.
+ *
+ * The separator is deliberately NOT angle brackets. `<` and `>` are bidi
+ * MIRRORED characters, so in an Arabic (RTL) paragraph the browser swaps them
+ * and the document printed `>m@user.example<` — the audit trail showing a
+ * visibly mangled operator identity. A middle dot is a neutral character with
+ * no mirrored form, so it reads the same in both directions.
+ */
+function generatorLabel(v: DocumentVerification): string {
+  return v.user ? `${v.user.displayName} · ${v.user.email}` : 'system';
+}
 
 /**
  * Header comment block for line-oriented CSV (the `#`-prefixed kind).
@@ -155,7 +179,7 @@ export function verificationBlock(v: DocumentVerification): string[] {
     `# document: ${v.company?.name ?? '—'}`,
     `# export_id: ${v.exportId}`,
     `# generated_at: ${v.generatedAt} (UTC)`,
-    `# generated_by: ${v.user ? `${v.user.displayName} <${v.user.email}>` : 'system'}`,
+    `# generated_by: ${generatorLabel(v)}`,
   ];
   if (v.user?.role) lines.push(`# generated_by_role: ${v.user.role}`);
   if (v.company?.taxId) lines.push(`# company_tax_id: ${v.company.taxId}`);
@@ -173,12 +197,12 @@ export function verificationFooterRows(v: DocumentVerification): string[][] {
   return [
     ['export_id', v.exportId],
     ['generated_at_utc', v.generatedAt],
-    ['generated_by', v.user ? `${v.user.displayName} <${v.user.email}>` : 'system'],
+    ['generated_by', generatorLabel(v)],
     ...(v.user?.role ? [['generated_by_role', v.user.role]] : []),
     ...(v.company?.taxId ? [['company_tax_id', v.company.taxId]] : []),
     ['rows', String(v.rowCount)],
     ['sha256', v.sha256],
-    ['verify', VERIFY_NOTE],
+    ['verify', VERIFICATION_NOTE],
   ];
 }
 
@@ -192,7 +216,7 @@ export function verificationFooterLines(v: DocumentVerification): string[] {
 
 // ── Audit logging ────────────────────────────────────────────────────────────
 
-export type ExportFormat = 'csv' | 'pdf' | 'print';
+export type ExportFormat = 'csv' | 'xlsx' | 'pdf' | 'print';
 
 export interface ExportAuditInput {
   reportName: string;

@@ -3,7 +3,7 @@
   "environment": "real-firestore-f401-verification",
   "projectId": "elhamd-erp-b755a",
   "projectIdSource": ".firebaserc -> projects.default (verified)",
-  "baselineAt": "2026-09-27T00:00:00+03:00",
+  "baselineAt": "2026-09-28T07:45:00+03:00",
   "baselineFile": "audit/firestore-quota-baseline.md",
   "baselineFreshnessHours": 24,
   "policy": {
@@ -16,11 +16,11 @@
       "quota": 50000,
       "quotaSource": "docs/go-live-checklist.md:177 - DOCUMENTED CLAIM, NOT console-verified",
       "quotaVerified": false,
-      "baselineUsage": null,
-      "baselineUsageSource": "UNAVAILABLE - NOT VERIFIED (no console/CLI/API reading found locally)",
+      "baselineUsage": 1100,
+      "baselineUsageSource": "SUPPLIED BY OPERATOR 2026-09-28 from the Firebase console for elhamd-erp-b755a, reported as '1.1K' reads used today. Exact only to the nearest 100 as reported; immaterial against a 50000 quota and a 5000 reserve. `quota` below is still the unverified checklist claim, so `quotaVerified` stays false.",
       "reserve": 5000,
       "reserveSource": "policy: 10% of documented quota",
-      "maxTestCost": 400
+      "maxTestCost": 1000
     },
     "writes": {
       "quota": 20000,
@@ -30,20 +30,20 @@
       "baselineUsageSource": "UNAVAILABLE - NOT VERIFIED (no console/CLI/API reading found locally)",
       "reserve": 2000,
       "reserveSource": "policy: 10% of documented quota",
-      "maxTestCost": 120
+      "maxTestCost": 500
     },
     "deletes": {
       "quota": null,
       "quotaVerified": false,
       "baselineUsage": null,
       "reserve": null,
-      "maxTestCost": 20,
-      "note": "Quota not stated in any local artifact. The harness cleanup deletes only its own <=8 documents, so the delete cap is a policy ceiling, not a headroom calculation."
+      "maxTestCost": 500,
+      "note": "Quota not stated in any local artifact. The harness cleanup deletes only its own <=8 documents, so the delete cap is a policy ceiling, not a headroom calculation. maxTestCost 500 is the OPERATOR-AUTHORISED test ceiling supplied 2026-09-28 ('dont use more than ... 500 delete for testing'); it is a policy value, not a headroom calculation."
     }
   },
   "storage": { "quota": null, "quotaVerified": false, "baselineUsage": null, "reserve": null, "maxTestCost": null, "note": "UNAVAILABLE - NOT VERIFIED" },
   "egress":  { "quota": null, "quotaVerified": false, "baselineUsage": null, "reserve": null, "maxTestCost": null, "note": "UNAVAILABLE - NOT VERIFIED" },
-  "plan": { "active": null, "verified": false, "note": "UNAVAILABLE - NOT VERIFIED. docs/go-live-checklist.md lists both Spark and Blaze as possibilities; the current plan is not determinable from local evidence." },
+  "plan": { "active": "spark", "verified": true, "note": "SUPPLIED BY OPERATOR 2026-09-28: 'im on spark plan'. Recorded as an operator-asserted fact. This does NOT by itself verify the per-metric daily limits: Spark's published limits still have to be read off the console before `quotaVerified` may be set true on any metric." },
   "hardStop": true,
   "override": {
     "envVar": "F401_IGNORE_QUOTA_GUARD",

@@ -82,7 +82,12 @@ export function DocumentList({
         {documents.map((doc) => (
           <div
             key={doc.id}
-            className="flex items-center gap-3 rounded-md border px-3 py-2.5 text-sm"
+            // `flex-wrap`: the row is icon + name/size block + status pill +
+            // actions. The actions did not shrink, so on a narrow row the name
+            // column collapsed to a sliver and the file name became
+            // unreadable. Wrapping lets the action pair drop to a second line
+            // instead of squeezing the only identifying text in the row.
+            className="flex flex-wrap items-center gap-3 rounded-md border px-3 py-2.5 text-sm"
           >
             <span
               className={cn(
@@ -99,12 +104,15 @@ export function DocumentList({
               {getFileTypeIcon(doc.mimeType)}
             </span>
 
-            <div className="flex-1 min-w-0">
-              <p className="truncate font-medium">{doc.name}</p>
+            <div className="min-w-0 flex-1">
+              {/* `title` pairs with the `truncate`: a truncated FILENAME is
+                  permanently unreadable, and the name is the only thing that
+                  identifies the document in this list. */}
+              <p className="truncate font-medium" title={doc.name}>{doc.name}</p>
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 <span>{formatFileSize(doc.size)}</span>
-                <span>&middot;</span>
-                <span>{formatDate(doc.createdAt)}</span>
+                <span aria-hidden="true">&middot;</span>
+                <span className="truncate">{formatDate(doc.createdAt)}</span>
               </div>
             </div>
 

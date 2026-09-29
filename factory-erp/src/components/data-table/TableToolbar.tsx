@@ -27,7 +27,12 @@ export function TableToolbar({
         value={searchValue}
         onChange={onSearchChange}
         placeholder={searchPlaceholder}
-        className="w-full sm:w-72"
+        // `sm:w-64 md:w-72` rather than `sm:w-72`. A 288px search box is 105%
+        // of the 272px content box at a 320px viewport, so on a small LANDSCAPE
+        // phone the box kept its full width and left the filter group no room at
+        // all. Stepping it down at `sm` and back up at `md` gives the filters
+        // somewhere to sit at every width.
+        className="w-full sm:w-64 md:w-72"
       />
       {children && (
         // `flex-wrap` added: the status select plus any extra filters previously

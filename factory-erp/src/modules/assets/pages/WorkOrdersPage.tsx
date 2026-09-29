@@ -16,6 +16,7 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useAuthStore } from '../../../stores/authStore';
 import { assetOption, productOption } from '../../../lib/selectLabels';
+import { fmtCurrency, fmtDateShort, fmtNum } from '../../../lib/arLocale';
 import { ScanButton } from '../../../components/ux/ScanButton';
 import type { MaintenanceWorkOrder, MaintenanceStatus, MaintenanceType, MaintenancePriority, SparePart, Asset } from '../../../types/firebase';
 
@@ -329,15 +330,20 @@ export default function WorkOrdersPage() {
   const columns = [
     workOrderColumnHelper.accessor('workOrderNumber', {
       header: 'رقم أمر العمل',
-      cell: (info) => <span className="font-medium">{info.getValue()}</span>,
+      // C13: a Latin work-order number in an RTL cell — isolated so the bidi
+      // algorithm cannot reorder it against the neighbouring Arabic text.
+      cell: (info) => <bdi dir="ltr" className="font-medium">{info.getValue()}</bdi>,
     }),
     workOrderColumnHelper.accessor('title', {
       header: 'العنوان',
+      // D5: `truncate` is already paired with `title` — the full title stays
+      // reachable on hover.
       cell: (info) => <span className="block max-w-[200px] truncate" title={info.getValue()}>{info.getValue()}</span>,
     }),
     workOrderColumnHelper.accessor('maintenanceType', {
       header: 'النوع',
       cell: (info) => <StatusBadge status={info.getValue()} />,
+      meta: { className: 'hidden md:table-cell' },
     }),
     workOrderColumnHelper.accessor('priority', {
       header: 'الأولوية',
@@ -351,15 +357,15 @@ export default function WorkOrdersPage() {
         const a = assetById.get(wo.assetId);
         return (
           <span>
-            <span className="font-medium">{wo.assetName}</span>
+            <span className="max-w-[160px] truncate" title={wo.assetName}>{wo.assetName}</span>
             {wo.assetTag && (
-              <span className="block text-xs text-muted-foreground">{wo.assetTag}</span>
+              <span className="block text-xs text-muted-foreground"><bdi dir="ltr">{wo.assetTag}</bdi></span>
             )}
             {a && (
               <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs">
                 <StatusBadge status={a.status} />
                 {(a.location || a.warehouseName) && (
-                  <span className="text-muted-foreground">{a.location || a.warehouseName}</span>
+                  <span className="max-w-[120px] truncate text-muted-foreground" title={a.location || a.warehouseName}>{a.location || a.warehouseName}</span>
                 )}
               </span>
             )}
@@ -370,12 +376,20 @@ export default function WorkOrdersPage() {
     workOrderColumnHelper.accessor((wo) => scheduledDateMillis(wo), {
       id: 'scheduledDate',
       header: 'المجدول',
-      cell: (info) => <span>{info.getValue() > 0 ? new Date(info.getValue()).toLocaleDateString() : '—'}</span>,
+      // C15: the bare `toLocaleDateString()` followed the BROWSER locale, so
+      // this was the one date in the module printing a different numeral
+      // system from every sibling.
+      cell: (info) => (info.getValue() > 0 ? <bdi dir="ltr" className="whitespace-nowrap">{fmtDateShort(new Date(info.getValue()))}</bdi> : '—'),
+      meta: { className: 'hidden sm:table-cell' },
     }),
     workOrderColumnHelper.accessor((wo) => wo.assignedToName ?? '', {
       id: 'assignee',
       header: 'المسؤول',
-      cell: (info) => info.getValue() || '-',
+      cell: (info) => {
+        const v = info.getValue();
+        return v ? <span className="max-w-[140px] truncate" title={v}>{v}</span> : '-';
+      },
+      meta: { className: 'hidden lg:table-cell' },
     }),
     workOrderColumnHelper.display({
       id: 'parts',
@@ -388,11 +402,11 @@ export default function WorkOrdersPage() {
               <Link
                 key={p.sparePartId}
                 to="/assets/spare-parts"
-                className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-300 dark:hover:bg-blue-900"
+                className="inline-flex max-w-[160px] items-center gap-1 truncate rounded-md bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-300 dark:hover:bg-blue-900"
                 title={`${p.sparePartName} (${p.sparePartCode}) — ${p.quantity}`}
               >
-                {p.sparePartName}
-                <span className="text-blue-500 dark:text-blue-400">×{p.quantity}</span>
+                <span className="truncate">{p.sparePartName}</span>
+                <bdi dir="ltr" className="shrink-0 text-blue-500 dark:text-blue-400">×{fmtNum(p.quantity)}</bdi>
               </Link>
             ))}
           </div>
@@ -400,6 +414,7 @@ export default function WorkOrdersPage() {
           <span className="text-muted-foreground">—</span>
         );
       },
+      meta: { className: 'hidden xl:table-cell' },
     }),
     workOrderColumnHelper.display({
       id: 'tasks',
@@ -410,11 +425,14 @@ export default function WorkOrdersPage() {
         if (tasks.length === 0) return <span className="text-muted-foreground">—</span>;
         const done = tasks.filter((t) => t.isCompleted).length;
         return (
-          <span className="text-xs" title={`${done} من ${tasks.length} مكتملة`}>
+          // D21: figure pair gets `tabular-nums` + `<bdi>` so the two numbers
+          // stay in reading order in the RTL cell.
+          <bdi dir="ltr" className="text-xs tabular-nums whitespace-nowrap" title={`${done} من ${tasks.length} مكتملة`}>
             {done} / {tasks.length}
-          </span>
+          </bdi>
         );
       },
+      meta: { className: 'hidden md:table-cell text-end tabular-nums' },
     }),
     workOrderColumnHelper.accessor('status', {
       header: 'الحالة',
@@ -426,27 +444,31 @@ export default function WorkOrdersPage() {
       cell: (info) => {
         const wo = info.row.original;
         return canWrite ? (
-          <div className="flex gap-2">
+          /* E11: up to three inline `text-xs` buttons ≈14px tall with no
+             padding and no touch target, in a non-wrapping cell. `flex-wrap` +
+             44px targets fix both; D: the blue "بدء" gained the `dark:` pair
+             the emerald one already had. */
+          <div className="flex flex-wrap items-center gap-x-2">
             {wo.status === 'scheduled' && (
               <>
-                <button onClick={() => setStartTarget(wo)} disabled={startMutation.isPending} className="text-xs text-blue-600 hover:underline disabled:opacity-50">بدء</button>
-                <button onClick={() => openEdit(wo)} disabled={updateMutation.isPending} className="text-xs text-slate-700 hover:underline disabled:opacity-50 dark:text-slate-300">تعديل</button>
+                <button onClick={() => setStartTarget(wo)} disabled={startMutation.isPending} className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-blue-600 hover:bg-blue-500/10 hover:underline disabled:opacity-50 dark:text-blue-400 dark:hover:bg-blue-500/20 sm:min-h-8">بدء</button>
+                <button onClick={() => openEdit(wo)} disabled={updateMutation.isPending} className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-slate-700 hover:bg-slate-500/10 hover:underline disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-500/20 sm:min-h-8">تعديل</button>
               </>
             )}
             {wo.status === 'in_progress' && (wo.tasks ?? []).length > 0 && (
-              <button onClick={() => { setChecklistError(''); setChecklistTarget(wo); }} disabled={recordTaskMutation.isPending} className="text-xs text-slate-700 hover:underline disabled:opacity-50 dark:text-slate-300">المهام</button>
+              <button onClick={() => { setChecklistError(''); setChecklistTarget(wo); }} disabled={recordTaskMutation.isPending} className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-slate-700 hover:bg-slate-500/10 hover:underline disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-500/20 sm:min-h-8">المهام</button>
             )}
             {wo.status === 'in_progress' && (
               canComplete
                 ? (
-                  <button onClick={() => setCompleteTarget(wo)} disabled={completeMutation.isPending} className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50">إكمال</button>
+                  <button onClick={() => setCompleteTarget(wo)} disabled={completeMutation.isPending} className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-emerald-700 hover:bg-emerald-500/10 hover:underline disabled:opacity-50 dark:text-emerald-400 dark:hover:bg-emerald-500/20 sm:min-h-8">إكمال</button>
                 )
                 : (
-                  <span className="text-xs text-muted-foreground" title="يتطلب صلاحية maintenance:write لإتمام أمر العمل">إكمال</span>
+                  <span className="min-h-[44px] px-2 py-3 text-xs text-muted-foreground sm:min-h-0 sm:py-0" title="يتطلب صلاحية maintenance:write لإتمام أمر العمل">إكمال</span>
                 )
             )}
             {(wo.status === 'scheduled' || wo.status === 'in_progress') && (
-              <button onClick={() => setCancelTarget(wo)} disabled={cancelMutation.isPending} className="text-xs text-muted-foreground hover:underline disabled:opacity-50">إلغاء</button>
+              <button onClick={() => setCancelTarget(wo)} disabled={cancelMutation.isPending} className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:underline disabled:opacity-50 sm:min-h-8">إلغاء</button>
             )}
           </div>
         ) : null;
@@ -475,7 +497,10 @@ export default function WorkOrdersPage() {
     >
       <div className="space-y-4">
         <div className="flex flex-wrap gap-2">
-          <SelectField value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} options={statusFilters} className="w-44" />
+          {/* F5: the picker had neither `label` nor `ariaLabel`, so its only
+              accessible name was the placeholder — which the chosen value
+              replaces the instant one is selected. */}
+          <SelectField ariaLabel="تصفية حسب حالة أمر العمل" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} options={statusFilters} className="w-44" />
           <TextField value={search} onChange={(e) => setSearch(e.target.value)} placeholder="بحث برقم الأمر أو الأصل…" className="w-64" aria-label="بحث في أوامر العمل" />
           {user?.id && (
             <label className="flex h-9 items-center gap-2 rounded-md border px-3 text-sm">
@@ -492,7 +517,7 @@ export default function WorkOrdersPage() {
 
         {truncated && (
           <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-            يعرض الجدول أول {WORK_ORDER_FETCH_LIMIT.toLocaleString()} أمر عمل فقط — استخدم تصفية الحالة أو البحث لتضييق النتائج.
+            يعرض الجدول أول <bdi dir="ltr">{fmtNum(WORK_ORDER_FETCH_LIMIT)}</bdi> أمر عمل فقط — استخدم تصفية الحالة أو البحث لتضييق النتائج.
           </p>
         )}
 
@@ -561,7 +586,7 @@ export default function WorkOrdersPage() {
             <p><span className="font-medium">المشكلة:</span> {completeTarget.title}{completeTarget.description ? ` — ${completeTarget.description}` : ''}</p>
             <p><span className="font-medium">النوع:</span> {typeLabel(completeTarget.maintenanceType)} · <span className="font-medium">الأولوية:</span> {priorityLabel(completeTarget.priority)}</p>
             {completeTarget.partsUsed && completeTarget.partsUsed.length > 0 && (
-              <p><span className="font-medium">قطع مسجلة:</span> {completeTarget.partsUsed.length} · التكلفة {sumPartCost(completeTarget.partsUsed).toLocaleString()}</p>
+              <p><span className="font-medium">قطع مسجلة:</span> <bdi dir="ltr">{fmtNum(completeTarget.partsUsed.length)}</bdi> · التكلفة <bdi dir="ltr">{fmtCurrency(sumPartCost(completeTarget.partsUsed))}</bdi></p>
             )}
           </div>
         )}
@@ -572,8 +597,9 @@ export default function WorkOrdersPage() {
 
         <div className="space-y-2 rounded-md border border-dashed p-3">
           <p className="text-sm font-medium">قطع الغيار المستخدمة</p>
-          <div className="flex items-end gap-2">
-            <div className="flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-end gap-2">
+            <div className="min-w-[10rem] flex-1">
               <SelectField
                 label="القطعة"
                 value={selectedPartId}
@@ -601,23 +627,28 @@ export default function WorkOrdersPage() {
               type="button"
               onClick={addPartLine}
               disabled={!selectedPartId}
-              className="inline-flex h-9 items-center justify-center rounded-md border border-input bg-background px-3 py-2 text-sm font-medium ring-offset-background transition-colors hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50"
+              className="inline-flex h-10 items-center justify-center whitespace-nowrap rounded-md border border-input bg-background px-3 py-2 text-sm font-medium ring-offset-background transition-colors hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50"
             >
               إضافة
             </button>
+            </div>
           </div>
           {partsLines.length > 0 && (
             <div className="space-y-1">
               {partsLines.map((line) => (
                 <div key={line.sparePart.id} className="flex items-center justify-between rounded-md bg-muted/50 px-3 py-2 text-sm">
                   <span className="font-medium">{line.sparePart.name}</span>
-                  <span className="text-muted-foreground">
-                    {line.quantity} × {line.sparePart.unitCost.toFixed(2)} = {(line.quantity * line.sparePart.unitCost).toFixed(2)}
-                  </span>
+                  {/* C15: the `.toFixed(2)` pair rendered Latin digits inline in
+                      an Arabic run; the shared ar-EG formatter keeps the
+                      numeral system consistent, and `<bdi>` keeps the
+                      figure+unit atomic. */}
+                  <bdi dir="ltr" className="text-muted-foreground tabular-nums whitespace-nowrap">
+                    {fmtNum(line.quantity, { maximumFractionDigits: 0 })} × {fmtCurrency(line.sparePart.unitCost)} = {fmtCurrency(line.quantity * line.sparePart.unitCost)}
+                  </bdi>
                   <button
                     type="button"
                     onClick={() => setPartsLines((prev) => prev.filter((l) => l.sparePart.id !== line.sparePart.id))}
-                    className="text-xs text-red-600 hover:underline"
+                    className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-red-600 hover:bg-red-500/10 hover:underline dark:text-red-400 dark:hover:bg-red-500/20 sm:min-h-8"
                   >
                     إزالة
                   </button>
@@ -669,23 +700,51 @@ export default function WorkOrdersPage() {
         open={!!startTarget}
         onOpenChange={(open) => { if (!open) setStartTarget(null); }}
         title="بدء أمر العمل"
-        description={startTarget ? `سيبدأ أمر العمل ${startTarget.workOrderNumber} (${startTarget.title}) على الأصل ${startTarget.assetName}. سينتقل إلى قيد التنفيذ.` : ''}
+        description={startTarget ? `سيبدأ أمر العمل ${startTarget.workOrderNumber} (${startTarget.title}) على الأصل ${startTarget.assetName}؟` : ''}
         confirmLabel="تأكيد البدء"
         onConfirm={() => { if (startTarget) startMutation.mutate(startTarget.id); setStartTarget(null); }}
         isLoading={startMutation.isPending}
-      />
+      >
+        {/* A5: the facts moved out of the non-scrolling header into the
+            scrolling body. Nothing was removed. */}
+        {startTarget && (
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+            <dt className="text-muted-foreground">رقم أمر العمل</dt>
+            <dd className="min-w-0 break-words"><bdi dir="ltr">{startTarget.workOrderNumber}</bdi></dd>
+            <dt className="text-muted-foreground">العنوان</dt>
+            <dd className="min-w-0 break-words">{startTarget.title}</dd>
+            <dt className="text-muted-foreground">الأصل</dt>
+            <dd className="min-w-0 break-words">{startTarget.assetName}</dd>
+            <dt className="text-muted-foreground">النتيجة</dt>
+            <dd className="min-w-0 break-words text-muted-foreground">سينتقل إلى قيد التنفيذ.</dd>
+          </dl>
+        )}
+      </ConfirmDialog>
 
       {/* Cancel confirm: names the target + consequence; no reason input (cancel service takes id only) */}
       <ConfirmDialog
         open={!!cancelTarget}
         onOpenChange={(open) => { if (!open) setCancelTarget(null); }}
         title="إلغاء أمر العمل"
-        description={cancelTarget ? `سيتم إلغاء أمر العمل ${cancelTarget.workOrderNumber} (${cancelTarget.title}) على الأصل ${cancelTarget.assetName}. لن يمكن تنفيذه بعد الإلغاء.` : ''}
+        description={cancelTarget ? `سيتم إلغاء أمر العمل ${cancelTarget.workOrderNumber} (${cancelTarget.title}) على الأصل ${cancelTarget.assetName}؟` : ''}
         confirmLabel="تأكيد الإلغاء"
         variant="destructive"
         onConfirm={() => { if (cancelTarget) cancelMutation.mutate(cancelTarget.id); setCancelTarget(null); }}
         isLoading={cancelMutation.isPending}
-      />
+      >
+        {cancelTarget && (
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+            <dt className="text-muted-foreground">رقم أمر العمل</dt>
+            <dd className="min-w-0 break-words"><bdi dir="ltr">{cancelTarget.workOrderNumber}</bdi></dd>
+            <dt className="text-muted-foreground">العنوان</dt>
+            <dd className="min-w-0 break-words">{cancelTarget.title}</dd>
+            <dt className="text-muted-foreground">الأصل</dt>
+            <dd className="min-w-0 break-words">{cancelTarget.assetName}</dd>
+            <dt className="text-muted-foreground">النتيجة</dt>
+            <dd className="min-w-0 break-words text-muted-foreground">لن يمكن تنفيذه بعد الإلغاء.</dd>
+          </dl>
+        )}
+      </ConfirmDialog>
     </EntityPageLayout>
   );
 }

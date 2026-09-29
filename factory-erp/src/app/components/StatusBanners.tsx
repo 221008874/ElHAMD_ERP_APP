@@ -31,15 +31,17 @@ export function StatusBanners() {
   return (
     <div className="shrink-0" role="status" aria-live="polite">
       {blocked && (
-        <div className="flex items-start gap-2 border-b border-destructive/30 bg-destructive/10 px-6 py-2 text-sm text-destructive">
+        <div className="flex items-start gap-2 border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive sm:px-6">
           <span aria-hidden="true" className="mt-0.5 font-bold">!</span>
-          <p className="min-w-0">{MISSING_ROLE_ERROR}</p>
+          {/* `flex-1` (audit D13): `min-w-0` alone let a long offline string
+              wrap into a four-line strip that pushed the table below the fold. */}
+          <p className="min-w-0 flex-1">{MISSING_ROLE_ERROR}</p>
         </div>
       )}
       {!online && (
-        <div className="flex items-start gap-2 border-b border-amber-500/30 bg-amber-500/10 px-6 py-2 text-sm text-amber-700 dark:text-amber-400">
+        <div className="flex items-start gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm text-amber-700 dark:text-amber-400 sm:px-6">
           <span aria-hidden="true" className="mt-0.5 font-bold">!</span>
-          <p className="min-w-0">
+          <p className="min-w-0 flex-1">
             لا يوجد اتصال بالإنترنت. قد تكون البيانات المعروضة قديمة — لن يتم تحديثها
             حتى يعود الاتصال.
           </p>

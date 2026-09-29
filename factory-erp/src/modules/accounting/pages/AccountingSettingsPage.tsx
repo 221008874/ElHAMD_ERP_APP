@@ -168,7 +168,7 @@ export default function AccountingSettingsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">إعدادات المحاسبة</h1>
+        <h1 className="text-2xl font-bold">إعدادات المحاسبة</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           العملة، السنة المالية، والحسابات الافتراضية التي ترتبط بها المعاملات التشغيلية
         </p>

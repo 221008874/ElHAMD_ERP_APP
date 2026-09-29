@@ -58,4 +58,42 @@ describe('TextField accessibility', () => {
     const results = await axe(input);
     expect(results).toHaveNoViolations();
   });
+
+  test('uses a 40px control and a leading-snug label for Arabic legibility', () => {
+    const { container } = render(<TextField id="test-field-7" label="الاسم" />);
+    const input = container.querySelector('input') as HTMLInputElement;
+    // `h-9` (36px) was below the 44px touch target used elsewhere in the app
+    // and visibly smaller than the `h-10` footer buttons of the same dialog.
+    expect(input.className).toContain('h-10');
+    // `leading-none` (line-height 1) clips Arabic descenders (ر، و، ي) and
+    // stacked diacritics.
+    const label = screen.getByText('الاسم');
+    expect(label.className).toContain('leading-snug');
+  });
+});
+
+/**
+ * The id used to be derived from the LABEL TEXT
+ * (`label?.toLowerCase().replace(/\s+/g,'-')`). Two fields sharing an Arabic
+ * label — two "الكمية" inputs in a line-item grid — produced DUPLICATE DOM ids
+ * and both `<label htmlFor>` pointed at the same control.
+ */
+describe('TextField identity', () => {
+  test('two fields rendered with the SAME label get different DOM ids', () => {
+    render(
+      <div>
+        <TextField label="الكمية" />
+        <TextField label="الكمية" />
+      </div>,
+    );
+    const inputs = screen.getAllByLabelText('الكمية');
+    expect(inputs).toHaveLength(2);
+    expect(inputs[0]!.id).toBeTruthy();
+    expect(inputs[0]!.id).not.toBe(inputs[1]!.id);
+  });
+
+  test('an explicit id still wins', () => {
+    render(<TextField id="explicit" label="الكمية" />);
+    expect(screen.getByLabelText('الكمية')).toHaveAttribute('id', 'explicit');
+  });
 });

@@ -52,4 +52,19 @@ describe('SearchInput accessibility', () => {
     vi.advanceTimersByTime(300);
     expect(onChange).toHaveBeenCalledWith('صلب');
   });
+
+  test('the browser native clear affordance is suppressed', () => {
+    const { container } = render(<SearchInput value="" onChange={vi.fn()} />);
+    // `type="search"` renders WebKit/Blink's own clear "×", so every field with
+    // a value showed TWO stacked clear affordances on the same edge — the
+    // unstyled native one on top of the styled button below.
+    const input = container.querySelector('input')!;
+    expect(input.getAttribute('type')).toBe('search');
+    expect(input.className).toContain('[&::-webkit-search-cancel-button]:appearance-none');
+  });
+
+  test('the custom clear button is still the only clear affordance', () => {
+    render(<SearchInput value="حديد" onChange={vi.fn()} />);
+    expect(screen.getAllByRole('button', { name: 'مسح البحث' })).toHaveLength(1);
+  });
 });

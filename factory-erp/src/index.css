@@ -113,7 +113,10 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   line-height: 1.85;
-  letter-spacing: -0.01em;
+  /* Arabic is a cursive script: it joins glyphs horizontally. Negative tracking
+     compresses the space between them and visibly degrades the joins, so the
+     base is `normal` (audit C1). */
+  letter-spacing: normal;
   word-spacing: 0.02em;
   text-wrap: pretty;
   overflow-wrap: break-word;
@@ -125,7 +128,7 @@ body {
 
 h1, h2, h3, h4, h5, h6 {
   line-height: 1.35;
-  letter-spacing: -0.02em;
+  letter-spacing: normal; /* audit C1 — see the note on `body` above. */
   text-wrap: balance;
   font-weight: 600;
 }
@@ -184,5 +187,65 @@ html[dir="ltr"] body {
   /* Neutralize shadows/backgrounds so tables print cleanly */
   body.print-doc-open table {
     border-collapse: collapse !important;
+  }
+}
+
+/* ===== Canonical business-document sheet (DocumentPrintSheet) =====
+   Print rules live here rather than in a <style> element injected by the
+   component: they are static, they must not be re-parsed per render, and an
+   injected @page rule breaks jsdom's CSS parser in component tests.
+
+   Orientation uses NAMED PAGES, because @page cannot be scoped to an element
+   and the sheet must be able to choose its own paper. `page:` on the element
+   selects the named @page rule, so a landscape report really does print on
+   A4 landscape -- the same paper the PDF renderer uses for the same model. */
+@page docPrintPortrait {
+  size: A4 portrait;
+  margin: 12mm 10mm 14mm 10mm;
+}
+
+@page docPrintLandscape {
+  size: A4 landscape;
+  margin: 12mm 10mm 14mm 10mm;
+}
+
+.doc-print-sheet[data-orientation='portrait'] {
+  page: docPrintPortrait;
+}
+
+.doc-print-sheet[data-orientation='landscape'] {
+  page: docPrintLandscape;
+}
+
+@media screen {
+  .doc-print-sheet[data-orientation='landscape'] {
+    max-width: 297mm;
+  }
+}
+
+@media print {
+  body.print-doc-open > #root {
+    display: none !important;
+  }
+
+  body.print-doc-open .doc-print-sheet {
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+  }
+
+  /* The column header repeats on EVERY page. This is the browser-native
+     equivalent of the PDF renderer's headerRows: 1. */
+  .doc-print-table thead {
+    display: table-header-group;
+  }
+
+  /* A row is never split across a page boundary. */
+  .doc-print-table tr {
+    page-break-inside: avoid;
+    break-inside: avoid;
   }
 }

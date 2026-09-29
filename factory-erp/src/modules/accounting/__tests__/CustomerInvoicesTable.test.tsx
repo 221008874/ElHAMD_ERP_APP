@@ -126,7 +126,13 @@ describe('CustomerInvoicesPage DataTable migration', () => {
     renderPage();
     expect(screen.getByText('CINV-001')).toBeInTheDocument();
     expect(screen.getByText('CINV-002')).toBeInTheDocument();
-    expect(screen.getByText('توصيلة: DLV-001')).toBeInTheDocument();
+    // C13: the delivery number is now inside its own `dir="ltr"` isolate, so the
+    // cell holds two elements and the old single-node exact-text match no
+    // longer applies. Asserted on the composed CELL text instead — a strictly
+    // stronger check, since it proves the label and the number are still
+    // rendered together.
+    const deliveryCell = screen.getByText('DLV-001').closest('td');
+    expect(deliveryCell?.textContent).toContain('توصيلة: DLV-001');
     expect(screen.getByRole('button', { name: 'تعديل' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'ترحيل' })).toBeInTheDocument();
   });

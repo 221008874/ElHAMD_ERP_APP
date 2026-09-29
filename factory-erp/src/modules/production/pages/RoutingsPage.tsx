@@ -16,6 +16,7 @@ import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { useAuthStore } from '../../../stores/authStore';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { productOption, workCenterOption, warehouseOption } from '../../../lib/selectLabels';
+import { fmtCurrency as fmtCurrencyAr, fmtTimestamp } from '../../../lib/arLocale';
 import type { ProductionRouting, ProductionRoutingListParams, RoutingStep } from '../../../types/firebase';
 
 const statusOptions = [
@@ -233,42 +234,77 @@ export default function RoutingsPage() {
       cell: ({ row }) => {
         const info = prodMap[row.original.productId];
         if (!info) return <span title={row.original.productId}>—</span>;
-        return <span title={row.original.productId}>{info.name} <span className="text-xs text-muted-foreground">{info.code}</span></span>;
+        return <span title={row.original.productId}>{info.name} <span className="text-xs text-muted-foreground"><bdi dir="ltr">{info.code}</bdi></span></span>;
       },
     },
-    { accessorKey: 'version', header: 'الإصدار' },
+    { accessorKey: 'version', header: 'الإصدار', meta: { className: 'hidden md:table-cell' } },
     {
       id: 'plant' as const, header: 'المصنع',
       cell: ({ row }) => {
         const pid = (row.original as { plantId?: string }).plantId;
         return pid ? (warehousesMap.get(pid)?.name ?? pid) : 'عام';
       },
+      meta: { className: 'hidden lg:table-cell' },
     },
     {
       id: 'window', header: 'النافذة',
       cell: ({ row }) => {
         const r = row.original as { effectiveFrom?: { toDate?: () => Date }; effectiveTo?: { toDate?: () => Date } };
-        const from = r.effectiveFrom?.toDate?.()?.toLocaleDateString() ?? '—';
-        const to = r.effectiveTo?.toDate?.()?.toLocaleDateString() ?? '—';
-        return from === '—' && to === '—' ? 'دائم' : `${from} ← ${to}`;
+        // `fmtTimestamp` pins the locale to ar-EG (C15): the bare
+        // `toDate?.()?.toLocaleDateString()` it replaced followed the *browser*
+        // locale, so the same window printed Latin digits on one machine and
+        // Arabic-Indic on another.
+        const from = r.effectiveFrom ? fmtTimestamp(r.effectiveFrom) : '—';
+        const to = r.effectiveTo ? fmtTimestamp(r.effectiveTo) : '—';
+        if (from === '—' && to === '—') return 'دائم';
+        // C12: `←` (U+2190) is bidi-NEUTRAL, so inside an RTL run it is mirrored
+        // and points the wrong way. An explicit flex row keeps `from` on the
+        // reading-origin side and the chevron between the operands, in both
+        // directions.
+        return (
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
+            <bdi dir="ltr">{from}</bdi>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className="inline-block shrink-0 rtl:scale-x-[-1]"
+            >
+              <polyline points="9 18 15 12 9 6" />
+            </svg>
+            <bdi dir="ltr">{to}</bdi>
+          </span>
+        );
       },
+      // Both operands are dates and the pair must never split across lines.
+      meta: { className: 'whitespace-nowrap' },
     },
     {
       id: 'steps', header: 'الخطوات',
       cell: ({ row }) => `${row.original.steps.length} خطوات`,
+      meta: { className: 'hidden md:table-cell' },
     },
     {
       id: 'totalTime', header: 'الوقت الكلي',
       cell: ({ row }) => (
         <span title={`تجهيز ${row.original.totalSetupTime} + تشغيل ${row.original.totalRunTime}`}>
           {row.original.totalSetupTime + row.original.totalRunTime} دقيقة
-          <span className="ms-1 text-xs text-muted-foreground">(تجهيز {row.original.totalSetupTime} + تشغيل {row.original.totalRunTime})</span>
+          <span className="ms-1 hidden text-xs text-muted-foreground xl:inline">(تجهيز {row.original.totalSetupTime} + تشغيل {row.original.totalRunTime})</span>
         </span>
       ),
+      meta: { className: 'whitespace-nowrap' },
     },
     {
       id: 'estCost', header: 'التكلفة التقديرية/وحدة',
-      cell: ({ row }) => row.original.estimatedCostPerUnit > 0 ? fmtCurrency(row.original.estimatedCostPerUnit) : '—',
+      cell: ({ row }) => row.original.estimatedCostPerUnit > 0 ? <bdi dir="ltr">{fmtCurrency(row.original.estimatedCostPerUnit)}</bdi> : '—',
+      meta: { className: 'text-end tabular-nums whitespace-nowrap' },
     },
     {
       id: 'standardCosts', header: 'التكاليف القياسية/وحدة',
@@ -280,6 +316,7 @@ export default function RoutingsPage() {
         if (r.standardOverheadCostPerUnit != null) parts.push(`نفقات ${fmtCurrency(r.standardOverheadCostPerUnit)}`);
         return parts.length > 0 ? parts.join(' · ') : '—';
       },
+      meta: { className: 'hidden xl:table-cell' },
     },
     { accessorKey: 'status', header: 'الحالة', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
     {
@@ -287,13 +324,16 @@ export default function RoutingsPage() {
       cell: ({ row }) => {
         const r = row.original;
         return (
-          <div className="flex gap-2">
+          // `flex-wrap` so a second inline action can never widen the cell
+          // (E11), and the bare text button becomes a 44px touch target
+          // instead of ~14px of underlined text.
+          <div className="flex flex-wrap items-center gap-2">
             {r.status === 'draft' && canWrite && (
               <button
                 type="button"
                 onClick={() => handleActivate(r)}
                 disabled={activateMutation.isPending}
-                className="text-xs text-green-700 hover:underline disabled:opacity-50 dark:text-green-400"
+                className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-green-700 hover:underline hover:bg-green-500/10 disabled:opacity-50 dark:text-green-400 dark:hover:bg-green-500/20 sm:min-h-8"
               >
                 تفعيل
               </button>
@@ -347,24 +387,32 @@ export default function RoutingsPage() {
             <p className="px-4 py-6 text-sm text-muted-foreground">لا توجد خطوات مسجلة لهذا المسار</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full caption-bottom text-sm" aria-label="جدول خطوات المسار">
+              {/* `min-w-[760px]`: with only `w-full` the browser COMPRESSES the
+                  columns to fit instead of engaging the horizontal scroller. */}
+              <table className="w-full min-w-[760px] caption-bottom text-sm" aria-label="جدول خطوات المسار">
+                <caption className="sr-only">جدول خطوات المسار</caption>
                 <thead>
                   <tr className="border-b bg-muted/50">
-                    <th scope="col" className="h-12 px-4 text-start align-middle font-semibold text-muted-foreground">رقم الخطوة</th>
-                    <th scope="col" className="h-12 px-4 text-start align-middle font-semibold text-muted-foreground">اسم الخطوة</th>
-                    <th scope="col" className="h-12 px-4 text-start align-middle font-semibold text-muted-foreground">مركز العمل</th>
-                    <th scope="col" className="h-12 px-4 text-start align-middle font-semibold text-muted-foreground">وقت الإعداد (دقيقة)</th>
-                    <th scope="col" className="h-12 px-4 text-start align-middle font-semibold text-muted-foreground">وقت التشغيل (دقيقة)</th>
+                    {/* E9: `px-4 py-4`, not `h-12`. A fixed 48px header band
+                        against `p-4` (≈52px) body cells is the exact
+                        misalignment the shared DataTable removed; it was still
+                        present in this hand-rolled table. `whitespace-nowrap`
+                        keeps long Arabic headers on one line (D3). */}
+                    <th scope="col" className="px-4 py-4 whitespace-nowrap text-start align-middle font-semibold text-muted-foreground">رقم الخطوة</th>
+                    <th scope="col" className="px-4 py-4 whitespace-nowrap text-start align-middle font-semibold text-muted-foreground">اسم الخطوة</th>
+                    <th scope="col" className="px-4 py-4 whitespace-nowrap text-start align-middle font-semibold text-muted-foreground">مركز العمل</th>
+                    <th scope="col" className="px-4 py-4 whitespace-nowrap text-end align-middle font-semibold text-muted-foreground">وقت الإعداد (دقيقة)</th>
+                    <th scope="col" className="px-4 py-4 whitespace-nowrap text-end align-middle font-semibold text-muted-foreground">وقت التشغيل (دقيقة)</th>
                   </tr>
                 </thead>
                 <tbody>
                   {expandedRouting.steps.map((s) => (
                     <tr key={s.stepNumber} className="border-b transition-colors last:border-b-0">
-                      <td className="p-4 align-middle">{s.stepNumber}</td>
+                      <td className="p-4 align-middle text-end tabular-nums">{s.stepNumber}</td>
                       <td className="p-4 align-middle">{s.name}</td>
                       <td className="p-4 align-middle">{s.workCenterName ?? wcById.get(s.workCenterId)?.name ?? '—'}</td>
-                      <td className="p-4 align-middle">{s.setupTimeMinutes}</td>
-                      <td className="p-4 align-middle">{s.runTimeMinutes}</td>
+                      <td className="p-4 align-middle text-end tabular-nums whitespace-nowrap">{s.setupTimeMinutes}</td>
+                      <td className="p-4 align-middle text-end tabular-nums whitespace-nowrap">{s.runTimeMinutes}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -393,15 +441,15 @@ export default function RoutingsPage() {
         <TextField label="اسم المسار" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="مثال: عملية التجميع" />
         <TextField label="الإصدار" value={form.version} onChange={(e) => setForm({ ...form, version: e.target.value })} placeholder="مثال: 1.0" />
         <SelectField label="المصنع (اختياري)" options={[{ value: '', label: 'عام — كل المصانع' }, ...[...warehousesMap.entries()].map(([id, w]) => warehouseOption({ id, code: w.code, name: w.name }))]} value={form.plantId} onChange={(e) => setForm({ ...form, plantId: e.target.value })} />
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <TextField label="ساري من" type="date" value={form.effectiveFrom} onChange={(e) => setForm({ ...form, effectiveFrom: e.target.value })} />
           <TextField label="ساري حتى" type="date" value={form.effectiveTo} onChange={(e) => setForm({ ...form, effectiveTo: e.target.value })} />
         </div>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <TextField label="تكلفة المواد القياسية للوحدة" type="number" step="any" value={form.standardMaterialCostPerUnit} onChange={(e) => setForm({ ...form, standardMaterialCostPerUnit: e.target.value })} placeholder="0.00" />
           <TextField label="تكلفة الأجور القياسية للوحدة" type="number" step="any" value={form.standardLaborCostPerUnit} onChange={(e) => setForm({ ...form, standardLaborCostPerUnit: e.target.value })} placeholder="0.00" />
         </div>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <TextField label="تكلفة النفقات العامة القياسية للوحدة" type="number" step="any" value={form.standardOverheadCostPerUnit} onChange={(e) => setForm({ ...form, standardOverheadCostPerUnit: e.target.value })} placeholder="0.00" />
           <TextField label="التكلفة التقديرية للوحدة (اختياري)" type="number" step="any" value={form.estimatedCostPerUnit} onChange={(e) => setForm({ ...form, estimatedCostPerUnit: e.target.value })} placeholder="تُحسب من التكاليف القياسية" />
         </div>
@@ -431,11 +479,11 @@ export default function RoutingsPage() {
                   <button type="button" onClick={() => handleRemoveStep(index)} className="text-sm text-destructive hover:underline">إزالة</button>
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <TextField label="اسم الخطوة" value={step.name} onChange={(e) => handleStepChange(index, 'name', e.target.value)} placeholder="مثال: القطع" />
                 <SelectField label="مركز العمل" options={workCenterOptions} value={step.workCenterId} onChange={(e) => handleStepChange(index, 'workCenterId', e.target.value)} placeholder="اختر مركز العمل" />
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <TextField label="وقت الإعداد (دقيقة)" type="number" value={step.setupTimeMinutes} onChange={(e) => handleStepChange(index, 'setupTimeMinutes', e.target.value)} placeholder="10" />
                 <TextField label="وقت التشغيل (دقيقة)" type="number" value={step.runTimeMinutes} onChange={(e) => handleStepChange(index, 'runTimeMinutes', e.target.value)} placeholder="30" />
               </div>
@@ -443,7 +491,10 @@ export default function RoutingsPage() {
                 <p className="text-xs text-muted-foreground">
                   {wc.name} — السعة: {wc.capacity} {wc.capacityUnit} • التكلفة: {wc.costPerHour}/ساعة{wc.overheadRate ? ` + ${wc.overheadRate} نفقات` : ''} ({wc.costCurrency})
                   {estCost != null && (
-                    <> • تكلفة الخطوة التقديرية: <span className="font-mono">≈ {estCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {wc.costCurrency}</span></>
+                    // `fmtCurrencyAr` pins the locale (C15); the bare
+                    // `toLocaleString(undefined, …)` it replaced followed the
+                    // browser locale and mixed numeral systems on one screen.
+                    <> • تكلفة الخطوة التقديرية: <bdi dir="ltr" className="font-mono">≈ {fmtCurrencyAr(estCost)} {wc.costCurrency}</bdi></>
                   )}
                 </p>
               )}

@@ -13,7 +13,9 @@ import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { DocPrintDialog, type DocLine } from '../../../components/feedback/DocPrintDialog';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { useAuthStore } from '../../../stores/authStore';
-import { exportToCsv } from '../../../lib/exportCsv';
+import { toBusinessReportData } from '../../../lib/document/legacy';
+import { arDate } from '../../../lib/arLocale';
+import { DocumentExportMenu } from '../../../components/feedback/DocumentExportMenu';
 import type { Delivery } from '../../../types/firebase/deliveries';
 import type { Timestamp } from 'firebase/firestore';
 import { useUserList } from '../../../hooks/useUsers';
@@ -114,20 +116,24 @@ export default function DeliveriesPage() {
     return { total, byProduct };
   }, [deliveries]);
 
-  const fmtDate = (ts?: Timestamp) => (ts?.toDate ? ts.toDate().toLocaleDateString() : '—');
+  // C15: a locale-less `toLocaleDateString()` in an RTL cell — the numeral
+  // system followed whatever the browser was set to, so the same date read
+  // differently from screen to screen. `arDate` pins `ar-EG` and accepts every
+  // shape a stored timestamp arrives in.
+  const fmtDate = (ts?: Timestamp) => arDate(ts);
 
   const deliveryColumnHelper = createColumnHelper<Delivery>();
 
   const columns = [
     deliveryColumnHelper.accessor('deliveryNumber', {
       header: 'رقم التوصيل',
-      cell: (info) => <span className="font-medium">{info.getValue()}</span>,
+      cell: (info) => <span className="whitespace-nowrap font-medium">{info.getValue()}</span>,
     }),
     deliveryColumnHelper.accessor((d) => soNumber(d.salesOrderId), {
       id: 'salesOrder',
       header: 'أمر البيع',
       cell: (info) => (
-        <Link to="/sales/orders" className="text-primary hover:underline text-xs">{info.getValue()}</Link>
+        <Link to="/sales/orders" className="whitespace-nowrap text-primary hover:underline text-xs">{info.getValue()}</Link>
       ),
     }),
     deliveryColumnHelper.accessor((d) => customerName(d.customerId), {
@@ -138,17 +144,30 @@ export default function DeliveriesPage() {
     deliveryColumnHelper.display({
       id: 'items',
       header: 'الأصناف',
+      // E2/E7: secondary + free text → steps in at `lg`, and each line is
+      // width-bounded with a `title` (D5) so one long product name cannot set
+      // the width of the whole table.
+      meta: { className: 'hidden lg:table-cell' },
       cell: (info) => {
         const d = info.row.original;
         return (
           <div className="text-xs">
             {d.items.slice(0, 2).map((it) => (
-              <div key={it.productId} className="truncate">
-                {it.productName} × {it.quantity} {it.unit}
+              <div
+                key={it.productId}
+                title={`${it.productName} × ${it.quantity} ${it.unit}`}
+                className="max-w-[220px] truncate"
+              >
+                {it.productName}
+                {/* C11: `×` is bidi-neutral between an Arabic name and a Latin
+                    numeral, so it migrates to the wrong side; hide it from AT
+                    and isolate the figure instead. */}
+                <span aria-hidden="true" className="text-muted-foreground"> × </span>
+                <bdi>{`${it.quantity} ${it.unit}`}</bdi>
               </div>
             ))}
             {d.items.length > 2 && (
-              <div className="text-muted-foreground">+{d.items.length - 2} أصناف أخرى</div>
+              <div className="text-muted-foreground">{`+${d.items.length - 2} أصناف أخرى`}</div>
             )}
           </div>
         );
@@ -157,17 +176,18 @@ export default function DeliveriesPage() {
     deliveryColumnHelper.display({
       id: 'progress',
       header: 'مسلّم/متبقي',
+      meta: { className: 'hidden xl:table-cell' },
       cell: (info) => {
         const d = info.row.original;
         const order = orderById.get(d.salesOrderId);
         const deliveryQty = d.items.reduce((s, it) => s + it.quantity, 0);
-        if (!order) return <span className="text-xs">التوصيل {deliveryQty}</span>;
+        if (!order) return <span className="text-xs">التوصيل <bdi>{deliveryQty}</bdi></span>;
         const orderedTotal = order.items.reduce((s, it) => s + it.quantity, 0);
         const soRemaining = Math.max(0, orderedTotal - (completedBySO.total.get(d.salesOrderId) ?? 0));
         return (
-          <div className="text-xs">
-            <div>التوصيل {deliveryQty}</div>
-            <div className="text-muted-foreground">متبقي الطلب {soRemaining} / مطلوب {orderedTotal}</div>
+          <div className="whitespace-nowrap text-xs">
+            <div>التوصيل <bdi>{deliveryQty}</bdi></div>
+            <div className="text-muted-foreground">{`متبقي الطلب ${soRemaining} / مطلوب ${orderedTotal}`}</div>
           </div>
         );
       },
@@ -175,12 +195,14 @@ export default function DeliveriesPage() {
     deliveryColumnHelper.accessor((d) => d.createdAt?.toDate?.().getTime() ?? 0, {
       id: 'createdAt',
       header: 'تاريخ الإنشاء',
-      cell: (info) => <span className="text-xs text-muted-foreground">{fmtDate(info.row.original.createdAt)}</span>,
+      meta: { className: 'hidden md:table-cell whitespace-nowrap' },
+      cell: (info) => <span className="whitespace-nowrap text-xs text-muted-foreground">{fmtDate(info.row.original.createdAt)}</span>,
     }),
     deliveryColumnHelper.accessor((d) => d.shippedAt?.toDate?.().getTime() ?? 0, {
       id: 'shippedAt',
       header: 'تاريخ الشحن',
-      cell: (info) => <span className="text-xs text-muted-foreground">{info.row.original.shippedAt ? fmtDate(info.row.original.shippedAt) : '—'}</span>,
+      meta: { className: 'hidden lg:table-cell whitespace-nowrap' },
+      cell: (info) => <span className="whitespace-nowrap text-xs text-muted-foreground">{info.row.original.shippedAt ? fmtDate(info.row.original.shippedAt) : '—'}</span>,
     }),
     deliveryColumnHelper.accessor('status', {
       header: 'الحالة',
@@ -189,10 +211,13 @@ export default function DeliveriesPage() {
     deliveryColumnHelper.accessor((d) => d.carrier ?? '', {
       id: 'carrier',
       header: 'الناقل',
+      meta: { className: 'hidden xl:table-cell' },
       cell: (info) => {
         const d = info.row.original;
         return d.carrier ? (
-          <span className="text-xs">{d.carrier}{d.trackingNumber ? ` / ${d.trackingNumber}` : ''}</span>
+          <span title={`${d.carrier}${d.trackingNumber ? ` / ${d.trackingNumber}` : ''}`} className="block max-w-[180px] truncate text-xs">
+            {d.carrier}{d.trackingNumber ? ` / ${d.trackingNumber}` : ''}
+          </span>
         ) : (
           <span className="text-xs text-muted-foreground">-</span>
         );
@@ -201,26 +226,26 @@ export default function DeliveriesPage() {
     deliveryColumnHelper.accessor((d) => warehouseName(d.warehouseId), {
       id: 'warehouse',
       header: 'المستودع',
+      meta: { className: 'hidden lg:table-cell' },
       cell: (info) => <span className="text-muted-foreground">{info.getValue()}</span>,
     }),
     deliveryColumnHelper.display({
       id: 'actions',
       header: 'إجراءات',
+      // Up to six status-conditional controls. They wrap, and each one has a
+      // real 44px hit area plus a keyboard focus ring — the bare
+      // `text-xs hover:underline` links had neither.
       cell: (info) => {
         const d = info.row.original;
+        const actionCls = 'inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-md px-2 text-xs hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
         return (
-          <div className="flex flex-wrap items-center gap-2">
-            {(
-              <button
-                onClick={() => setPrintId(d.id)}
-                className="text-xs text-muted-foreground hover:underline"
-              >
-                طباعة
-              </button>
-            )}
+          <div className="flex flex-wrap items-center gap-1">
+            <button onClick={() => setPrintId(d.id)} className={actionCls}>
+              طباعة
+            </button>
             <Link
               to={`/sales/deliveries/${d.id}/pick-list`}
-              className="text-xs text-indigo-700 hover:underline dark:text-indigo-400"
+              className={`${actionCls} text-indigo-700 dark:text-indigo-400`}
             >
               قائمة الالتقاط
             </Link>
@@ -228,7 +253,7 @@ export default function DeliveriesPage() {
               <button
                 onClick={() => { setShipTarget(d); setCarrier(d.carrier ?? ''); setTrackingNumber(d.trackingNumber ?? ''); }}
                 disabled={shipDelivery.isPending}
-                className="text-xs text-sky-700 hover:underline disabled:opacity-50"
+                className={`${actionCls} text-sky-700 dark:text-sky-400`}
               >
                 شحن
               </button>
@@ -238,7 +263,7 @@ export default function DeliveriesPage() {
                 onClick={() => setCompleteTarget(d)}
                 disabled={!canComplete || completeDelivery.isPending}
                 title={!canComplete ? completePermissionNotice : undefined}
-                className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
+                className={`${actionCls} text-emerald-700 dark:text-emerald-400`}
               >
                 إتمام
               </button>
@@ -247,7 +272,7 @@ export default function DeliveriesPage() {
               <button
                 onClick={() => openReturn(d)}
                 disabled={createReturn.isPending}
-                className="text-xs text-amber-700 hover:underline disabled:opacity-50"
+                className={`${actionCls} text-amber-700 dark:text-amber-400`}
               >
                 إرجاع
               </button>
@@ -255,7 +280,7 @@ export default function DeliveriesPage() {
             {d.status === 'completed' && (
               <Link
                 to={`/inventory/movements?referenceId=${d.id}`}
-                className="text-xs text-blue-600 hover:underline"
+                className={`${actionCls} text-blue-600 dark:text-blue-400`}
               >
                 تأثير المخزون
               </Link>
@@ -393,9 +418,10 @@ export default function DeliveriesPage() {
       description="متابعة توصيل الطلبات للعملاء — يدعم الشحن وتتبع الناقل والإرجاع"
       actions={
         canWrite && deliveries && deliveries.length > 0 ? (
-          <button
-            onClick={() =>
-              exportToCsv(
+          <DocumentExportMenu
+            canExport
+            getData={() =>
+              toBusinessReportData(
                 deliveries.map((d) => ({
                   deliveryNumber: d.deliveryNumber,
                   salesOrderId: soNumber(d.salesOrderId),
@@ -420,10 +446,7 @@ export default function DeliveriesPage() {
                 { reportName: 'تقرير التوصيلات' },
               )
             }
-            className="rounded-md border bg-card px-3 py-1.5 text-sm font-medium hover:bg-accent"
-          >
-            تصدير CSV
-          </button>
+          />
         ) : undefined
       }
     >
@@ -475,10 +498,10 @@ export default function DeliveriesPage() {
             </div>
             <div className="space-y-1 rounded border p-2">
               {(completeInfo?.lines ?? []).map((it) => (
-                <div key={it.productId} className="flex items-center justify-between gap-2">
-                  <span className="flex-1 truncate">{it.productName} ({it.productCode})</span>
-                  <span className="text-muted-foreground">
-                    هذا التوصيل {it.quantity} {it.unit}
+                <div key={it.productId} className="flex flex-wrap items-center justify-between gap-2">
+                  <span title={`${it.productName} (${it.productCode})`} className="min-w-0 flex-1 basis-full truncate sm:basis-0">{`${it.productName} (${it.productCode})`}</span>
+                  <span className="whitespace-nowrap text-muted-foreground">
+                    {`هذا التوصيل ${it.quantity} ${it.unit}`}
                     {it.ordered != null && ` • مطلوب ${it.ordered} • متبقي الطلب ${it.soRemaining}`}
                   </span>
                 </div>
@@ -504,12 +527,12 @@ export default function DeliveriesPage() {
       >
         <div className="space-y-3 mt-2">
           <div>
-            <label className="block text-xs font-medium mb-1">الناقل</label>
-            <input value={carrier} onChange={(e) => setCarrier(e.target.value)} placeholder="SMSA, Aramex..." className="w-full rounded-md border bg-background px-3 py-1.5 text-sm" />
+            <label htmlFor="ship-carrier" className="block text-xs font-medium mb-1 leading-snug">الناقل</label>
+            <input id="ship-carrier" value={carrier} onChange={(e) => setCarrier(e.target.value)} placeholder="SMSA, Aramex..." className="h-10 w-full rounded-md border bg-background px-3 py-1.5 text-sm" />
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">رقم التتبع</label>
-            <input value={trackingNumber} onChange={(e) => setTrackingNumber(e.target.value)} placeholder="TRK-..." className="w-full rounded-md border bg-background px-3 py-1.5 text-sm" />
+            <label htmlFor="ship-tracking" className="block text-xs font-medium mb-1 leading-snug">رقم التتبع</label>
+            <input id="ship-tracking" value={trackingNumber} onChange={(e) => setTrackingNumber(e.target.value)} placeholder="TRK-..." className="h-10 w-full rounded-md border bg-background px-3 py-1.5 text-sm" />
           </div>
         </div>
       </ConfirmDialog>
@@ -529,27 +552,33 @@ export default function DeliveriesPage() {
           {returnTarget && (
             <div className="space-y-2 rounded border p-2">
               {returnTarget.items.map((it) => (
-                <div key={it.productId} className="flex items-center gap-2 text-xs">
-                  <span className="flex-1 truncate">{it.productName} ({it.productCode})</span>
-                  <span className="text-muted-foreground">تم توصيل {it.quantity} {it.unit}</span>
+                // `flex-wrap` + `min-w-0` + `w-full sm:w-20`: three
+                // non-negotiable widths (truncating name, quantity text, 80px
+                // number input) in a non-wrapping row overflowed the 240px
+                // dialog body.
+                <div key={it.productId} className="flex flex-wrap items-center gap-2 text-xs">
+                  <span title={`${it.productName} (${it.productCode})`} className="min-w-0 flex-1 basis-full truncate sm:basis-0">{`${it.productName} (${it.productCode})`}</span>
+                  <span className="whitespace-nowrap text-muted-foreground">{`تم توصيل ${it.quantity} ${it.unit}`}</span>
                   <input
                     type="number"
                     min={0}
                     max={it.quantity}
                     value={returnQuantities[it.productId] ?? 0}
                     onChange={(e) => setReturnQuantities((prev) => ({ ...prev, [it.productId]: Math.max(0, Number(e.target.value) || 0) }))}
-                    className="w-20 rounded border bg-background px-2 py-1 text-sm"
+                    aria-label={`كمية الإرجاع للمنتج ${it.productName}`}
+                    className="h-10 w-full rounded border bg-background px-2 py-1 text-sm sm:w-20"
                   />
                 </div>
               ))}
             </div>
           )}
           <div>
-            <label className="block text-xs font-medium mb-1">NCR مرتبط (اختياري — للربط فقط)</label>
+            <label htmlFor="return-ncr" className="block text-xs font-medium mb-1 leading-snug">NCR مرتبط (اختياري — للربط فقط)</label>
             <select
+              id="return-ncr"
               value={returnNcrId}
               onChange={(e) => setReturnNcrId(e.target.value)}
-              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm"
+              className="h-10 w-full rounded-md border bg-background px-3 py-1.5 text-sm"
             >
               <option value="">بدون ربط</option>
               {(returnNcrs ?? []).map((n) => (
@@ -558,8 +587,8 @@ export default function DeliveriesPage() {
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">سبب الإرجاع *</label>
-            <textarea value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="سبب الإرجاع..." rows={2} className="w-full rounded-md border bg-background px-3 py-1.5 text-sm" />
+            <label htmlFor="return-reason" className="block text-xs font-medium mb-1 leading-snug">سبب الإرجاع *</label>
+            <textarea id="return-reason" value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="سبب الإرجاع..." rows={2} className="w-full rounded-md border bg-background px-3 py-1.5 text-sm" />
           </div>
           {returns && returns.length > 0 && (
             <p className="text-[11px] text-muted-foreground">يوجد {returns.filter((r: { deliveryId: string }) => r.deliveryId === returnTarget?.id).length} إرجاع سابق لهذا التوصيل.</p>

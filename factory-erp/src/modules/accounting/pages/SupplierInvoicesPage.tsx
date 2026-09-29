@@ -39,7 +39,8 @@ import { useSelectedReferences } from '../../../hooks/useReferenceOptions';
 import { costCenterService } from '../../../services/CostCenterService';
 import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
 import { supplierOption, costCenterOption, purchaseOrderOption, goodsReceiptOption, productOption } from '../../../lib/selectLabels';
-import { toDateSafe } from '../../../lib/arLocale';
+// C15: one numeral system for the whole module — see CustomerInvoicesPage.
+import { fmtCurrency, fmtNum, toDateSafe } from '../../../lib/arLocale';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { usePostingGate } from '../../../hooks/usePostingGate';
 import { DocumentChain } from '../../../components/documents/DocumentChain';
@@ -66,12 +67,16 @@ function PostSupplierInvoiceButton({ inv }: { inv: SupplierInvoice }) {
       <button
         onClick={handlePost}
         disabled={postMutation.isPending || gate.loading || gate.blocked}
+        /* E3: the block reason used to be ALSO rendered as a 160px truncated
+           span beside the button inside the pinned actions column, pushing the
+           column past the viewport. The `title` below already carried the same
+           message, so the visible copy is dropped and the tooltip remains. */
         title={gate.issues[0]?.message}
-        className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-green-600 hover:bg-green-50 disabled:pointer-events-none disabled:opacity-50"
+        className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-green-600 hover:bg-green-50 disabled:pointer-events-none disabled:opacity-50"
       >
         ترحيل
       </button>
-      {blockMessage && <span className="max-w-40 truncate text-[11px] text-amber-700" title={blockMessage}>{blockMessage}</span>}
+      {blockMessage && <span className="sr-only">{blockMessage}</span>}
     </span>
   );
 }
@@ -92,6 +97,20 @@ const LINE_MATCH_LABELS: Record<string, string> = {
   pending: 'بانتظار',
 };
 
+/**
+ * Arabic status vocabulary for the PRINTED invoice. Same words `StatusBadge`
+ * renders, kept local because the badge's label map is not exported.
+ */
+const SUPPLIER_INVOICE_STATUS_AR: Record<string, string> = {
+  draft: 'مسودة',
+  matched: 'مطابق',
+  posted: 'مرحل',
+  partially_paid: 'مدفوع جزئياً',
+  paid: 'مدفوع',
+  cancelled: 'ملغي',
+  reversed: 'معكوس',
+};
+
 const supplierInvoiceColumnHelper = createColumnHelper<SupplierInvoice>();
 
 interface InvoiceLineRowProps {
@@ -104,9 +123,16 @@ interface InvoiceLineRowProps {
 
 function InvoiceLineRow({ line, index, onRemove, onUpdate, products }: InvoiceLineRowProps) {
   return (
+    /* The OUTER wrapper class string is unchanged (a test locates line rows by
+       it); only the inner row was overflowing. */
     <div className="flex flex-col gap-2 p-3 border rounded-lg bg-muted/20">
-      <div className="flex items-center gap-2">
-        <span className="font-mono text-xs text-muted-foreground w-8">{index + 1}</span>
+      {/* B25. Six controls with fixed widths (24+24+20+28+20 = 116 characters'
+         worth of Tailwind widths plus a `flex-1` picker that could not shrink)
+         in a 240px dialog body at 320px. Now: the picker owns a full line below
+         `sm` and is shrinkable (`min-w-0`), the numeric fields sit in a grid,
+         and the delete control is on its own logical end. */}
+      <div className="flex flex-wrap items-end gap-2">
+        <span className="w-8 shrink-0 font-mono text-xs text-muted-foreground">{index + 1}</span>
         <SelectField
           label=""
           ariaLabel="المنتج"
@@ -125,18 +151,27 @@ function InvoiceLineRow({ line, index, onRemove, onUpdate, products }: InvoiceLi
             });
           }}
           placeholder="منتج"
-          className="flex-1"
+          className="min-w-0 basis-full sm:basis-auto sm:flex-1"
         />
-        <TextField label="الكود" value={line.productCode} onChange={(e) => onUpdate(index, { productCode: e.target.value })} className="w-24" readOnly />
-        <TextField label="الكمية" type="number" value={line.quantity} onChange={(e) => onUpdate(index, { quantity: parseFloat(e.target.value) || 0 })} className="w-24" />
-        <TextField label="الوحدة" value={line.unit} onChange={(e) => onUpdate(index, { unit: e.target.value })} className="w-20" />
-        <TextField label="سعر الوحدة" type="number" value={line.unitPrice} onChange={(e) => onUpdate(index, { unitPrice: parseFloat(e.target.value) || 0 })} className="w-28" />
-        <TextField label="الضريبة %" type="number" value={line.taxRate ?? 0} onChange={(e) => onUpdate(index, { taxRate: parseFloat(e.target.value) || 0 })} className="w-20" />
+        <div className="grid w-full grid-cols-2 gap-2 sm:flex-1 sm:grid-cols-3 lg:grid-cols-5">
+          <TextField label="الكود" value={line.productCode} onChange={(e) => onUpdate(index, { productCode: e.target.value })} className="w-full sm:w-24" readOnly />
+          <TextField label="الكمية" type="number" value={line.quantity} onChange={(e) => onUpdate(index, { quantity: parseFloat(e.target.value) || 0 })} className="w-full sm:w-24" />
+          <TextField label="الوحدة" value={line.unit} onChange={(e) => onUpdate(index, { unit: e.target.value })} className="w-full sm:w-20" />
+          <TextField label="سعر الوحدة" type="number" value={line.unitPrice} onChange={(e) => onUpdate(index, { unitPrice: parseFloat(e.target.value) || 0 })} className="w-full sm:w-28" />
+          <TextField label="الضريبة %" type="number" value={line.taxRate ?? 0} onChange={(e) => onUpdate(index, { taxRate: parseFloat(e.target.value) || 0 })} className="w-full sm:w-20" />
+        </div>
+        {/* C8: `ml-auto` is a PHYSICAL margin. In RTL `ml` is the RIGHT edge —
+           the same edge the product picker already occupies as the first DOM
+           child — so "push to the far end" was inverted and the trash icon sat
+           on top of the picker. */}
         <button
+          type="button"
           onClick={() => onRemove(index)}
-          className="ml-auto text-destructive hover:text-destructive/80"
+          className="ms-auto shrink-0 text-destructive hover:text-destructive/80"
+          aria-label="حذف البند"
+          title="حذف البند"
         >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
         </button>
       </div>
     </div>
@@ -411,43 +446,50 @@ export default function SupplierInvoicesPage() {
   const columns = [
     supplierInvoiceColumnHelper.accessor('invoiceNumber', {
       header: 'رقم الفاتورة',
-      cell: (info) => <span className="font-mono text-xs text-muted-foreground">{info.getValue()}</span>,
+      cell: (info) => <span dir="ltr" className="block max-w-[140px] truncate font-mono text-xs text-muted-foreground" title={info.getValue()}>{info.getValue()}</span>,
     }),
     supplierInvoiceColumnHelper.accessor('supplierName', {
       header: 'المورد',
-      cell: (info) => <span className="min-w-0 truncate">{info.getValue()}</span>,
+      meta: { className: 'max-w-[200px]' },
+      cell: (info) => <span className="min-w-0 truncate" title={info.getValue()}>{info.getValue()}</span>,
     }),
     supplierInvoiceColumnHelper.accessor('supplierInvoiceNumber', {
       header: 'فاتورة المورد',
-      cell: (info) => info.getValue(),
+      meta: { className: 'hidden lg:table-cell' },
+      cell: (info) => <span dir="ltr" className="block max-w-[160px] truncate" title={info.getValue()}>{info.getValue()}</span>,
     }),
     supplierInvoiceColumnHelper.accessor((inv) => toDateSafe(inv.invoiceDate)?.getTime() ?? 0, {
       id: 'invoiceDate',
       header: 'التاريخ',
-      cell: (info) => toDateSafe(info.row.original.invoiceDate)?.toLocaleDateString('ar-EG') ?? '—',
+      meta: { className: 'hidden md:table-cell whitespace-nowrap' },
+      cell: (info) => <bdi dir="ltr">{toDateSafe(info.row.original.invoiceDate)?.toLocaleDateString('ar-EG') ?? '—'}</bdi>,
     }),
     supplierInvoiceColumnHelper.accessor((inv) => toDateSafe(inv.dueDate)?.getTime() ?? 0, {
       id: 'dueDate',
       header: 'الاستحقاق',
-      cell: (info) => toDateSafe(info.row.original.dueDate)?.toLocaleDateString('ar-EG') ?? '—',
+      meta: { className: 'hidden lg:table-cell whitespace-nowrap' },
+      cell: (info) => <bdi dir="ltr">{toDateSafe(info.row.original.dueDate)?.toLocaleDateString('ar-EG') ?? '—'}</bdi>,
     }),
     supplierInvoiceColumnHelper.accessor('total', {
       header: 'المجموع',
+      meta: { className: 'text-end tabular-nums whitespace-nowrap' },
       cell: (info) => {
         const inv = info.row.original;
-        return <span className="font-mono text-sm">{info.getValue().toLocaleString()} {inv.currency}</span>;
+        return <span className="font-mono text-sm tabular-nums whitespace-nowrap"><bdi dir="ltr">{fmtCurrency(info.getValue())} {inv.currency}</bdi></span>;
       },
     }),
     supplierInvoiceColumnHelper.accessor('balance', {
       header: 'المتبقي',
+      meta: { className: 'text-end tabular-nums whitespace-nowrap' },
       cell: (info) => {
         const inv = info.row.original;
-        return <span className="font-mono text-sm" title={`المدفوع ${inv.paidAmount.toLocaleString()}`}>{info.getValue().toLocaleString()} {inv.currency}</span>;
+        return <span className="font-mono text-sm tabular-nums whitespace-nowrap" title={`المدفوع ${fmtCurrency(inv.paidAmount)}`}><bdi dir="ltr">{fmtCurrency(info.getValue())} {inv.currency}</bdi></span>;
       },
     }),
     supplierInvoiceColumnHelper.display({
       id: 'matchStatus',
       header: 'المطابقة',
+      meta: { className: 'hidden lg:table-cell whitespace-nowrap' },
       cell: (info) => {
         const inv = info.row.original;
         return <span className="text-xs text-muted-foreground">{MATCH_STATUS_LABELS[inv.matchStatus ?? 'pending'] ?? inv.matchStatus ?? '-'}</span>;
@@ -456,15 +498,21 @@ export default function SupplierInvoicesPage() {
     supplierInvoiceColumnHelper.display({
       id: 'purchaseOrder',
       header: 'أمر الشراء / الاستلام',
+      meta: { className: 'hidden md:table-cell max-w-[180px]' },
       cell: (info) => {
         const inv = info.row.original;
         const poLabel = inv.purchaseOrderId ? (poNumberById.get(inv.purchaseOrderId) ?? inv.purchaseOrderNumber ?? inv.purchaseOrderId) : '-';
         const grLabel = (inv.goodsReceiptIds ?? []).length > 0 ? inv.goodsReceiptIds.map((id) => grNumberById.get(id) ?? id).join('، ') : '-';
+        /* C13: the two number spans were `truncate` INSIDE an inline <span>
+           wrapper in an auto-layout cell, where `truncate` can never engage —
+           so a long PO/GR list blew the column out instead of truncating. The
+           wrapper is now a block with a width cap, the numbers are isolated,
+           and the full value stays in `title`. */
         return (
-          <span className="font-mono text-xs text-muted-foreground" title={`أمر الشراء: ${poLabel} — الاستلامات: ${grLabel}`}>
+          <div dir="ltr" className="block max-w-[180px] truncate font-mono text-xs text-muted-foreground" title={`أمر الشراء: ${poLabel} — الاستلامات: ${grLabel}`}>
             <span className="block truncate">{inv.purchaseOrderId ? (poNumberById.get(inv.purchaseOrderId) ?? inv.purchaseOrderNumber ?? '-') : '-'}</span>
             <span className="block truncate text-[11px]">استلام: {grLabel}</span>
-          </span>
+          </div>
         );
       },
     }),
@@ -478,16 +526,16 @@ export default function SupplierInvoicesPage() {
       cell: (info) => {
         const inv = info.row.original;
         return (
-          <div className="flex shrink-0 justify-end gap-1">
-             <button onClick={() => setDetailsId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
-             <button onClick={() => setPrintId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">طباعة</button>
+          <div className="flex shrink-0 flex-wrap justify-end gap-1">
+             <button onClick={() => setDetailsId(inv.id)} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
+             <button onClick={() => setPrintId(inv.id)} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">طباعة</button>
              {inv.status === 'draft' && (
               <>
                 {canWrite && (
                   <>
-                    <button onClick={() => openEdit(inv)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">تعديل</button>
-                    <button onClick={() => handleMatch(inv.id)} disabled={matchMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-blue-600 hover:bg-blue-50">مطابقة</button>
-                    <button onClick={() => handleCancel(inv.id)} disabled={cancelMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">حذف</button>
+                    <button onClick={() => openEdit(inv)} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">تعديل</button>
+                    <button onClick={() => handleMatch(inv.id)} disabled={matchMutation.isPending} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-blue-600 hover:bg-blue-50">مطابقة</button>
+                    <button onClick={() => handleCancel(inv.id)} disabled={cancelMutation.isPending} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">حذف</button>
                   </>
                 )}
               </>
@@ -524,14 +572,14 @@ export default function SupplierInvoicesPage() {
     { label: 'أمر الشراء', value: detailsInvoice.purchaseOrderNumber ?? (detailsInvoice.purchaseOrderId ? (poNumberById.get(detailsInvoice.purchaseOrderId) ?? detailsInvoice.purchaseOrderId) : '-') },
     { label: 'استلام البضائع', value: detailsInvoice.goodsReceiptIds.length > 0 ? detailsInvoice.goodsReceiptIds.map((id) => grNumberById.get(id) ?? id).join('، ') : '-' },
     { label: 'الحالة', value: <StatusBadge status={detailsInvoice.status} /> },
-    ...(detailsInvoice.postedEntryId ? [{ label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsInvoice.postedEntryId}`} className="text-primary hover:underline">عرض القيد ←</Link> }] : []),
+    ...(detailsInvoice.postedEntryId ? [{ label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsInvoice.postedEntryId}`} className="inline-flex items-center gap-1 text-primary hover:underline">عرض القيد<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="inline-block rtl:scale-x-[-1]"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg></Link> }] : []),
     { label: 'مطابقة', value: MATCH_STATUS_LABELS[detailsInvoice.matchStatus ?? 'pending'] ?? detailsInvoice.matchStatus ?? '-' },
-    { label: 'الصافي قبل الضريبة', value: `${detailsInvoice.subtotal.toLocaleString()} ${detailsInvoice.currency}` },
-    { label: 'الضريبة', value: `${detailsInvoice.taxTotal.toLocaleString()} ${detailsInvoice.currency}` },
-    { label: 'الإجمالي', value: `${detailsInvoice.total.toLocaleString()} ${detailsInvoice.currency}` },
-    { label: 'المدفوع', value: `${detailsInvoice.paidAmount.toLocaleString()} ${detailsInvoice.currency}` },
-    { label: 'الرصيد', value: `${detailsInvoice.balance.toLocaleString()} ${detailsInvoice.currency}` },
-    { label: 'البنود', value: detailsInvoice.lines.map((l) => `${l.productName} ×${l.quantity} بسعر ${l.unitPrice.toLocaleString()} = ${l.totalPrice.toLocaleString()}`).join('؛ ') || '-' },
+    { label: 'الصافي قبل الضريبة', value: `${fmtCurrency(detailsInvoice.subtotal)} ${detailsInvoice.currency}` },
+    { label: 'الضريبة', value: `${fmtCurrency(detailsInvoice.taxTotal)} ${detailsInvoice.currency}` },
+    { label: 'الإجمالي', value: `${fmtCurrency(detailsInvoice.total)} ${detailsInvoice.currency}` },
+    { label: 'المدفوع', value: `${fmtCurrency(detailsInvoice.paidAmount)} ${detailsInvoice.currency}` },
+    { label: 'الرصيد', value: `${fmtCurrency(detailsInvoice.balance)} ${detailsInvoice.currency}` },
+    { label: 'البنود', value: detailsInvoice.lines.map((l) => `${l.productName} ×${l.quantity} بسعر ${fmtCurrency(l.unitPrice)} = ${fmtCurrency(l.totalPrice)}`).join('؛ ') || '-' },
      { label: 'الملاحظات', value: detailsInvoice.notes ?? '-' },
      { label: 'سلسلة المستندات', value: <DocumentChain documentId={detailsInvoice.id} documentType="supplier_invoice" /> },
    ] : [];
@@ -544,8 +592,8 @@ export default function SupplierInvoicesPage() {
     name: line.productName,
     quantity: String(line.quantity),
     unit: line.unit,
-    unitPrice: line.unitPrice.toLocaleString(),
-    total: line.totalPrice.toLocaleString(),
+    unitPrice: fmtCurrency(line.unitPrice),
+    total: fmtCurrency(line.totalPrice),
   }));
   const printFields = printInvoice
     ? [
@@ -554,14 +602,20 @@ export default function SupplierInvoicesPage() {
         { label: 'أمر الشراء', value: printInvoice.purchaseOrderNumber ?? printInvoice.purchaseOrderId ?? '-' },
         { label: 'تاريخ الفاتورة', value: toDateSafe(printInvoice.invoiceDate)?.toLocaleDateString('ar-EG') ?? '-' },
         { label: 'تاريخ الاستحقاق', value: toDateSafe(printInvoice.dueDate)?.toLocaleDateString('ar-EG') ?? '-' },
-        { label: 'الحالة', value: printInvoice.status },
+        /* D19: a RAW English enum (`draft` / `matched` / `posted`) was printed
+           into a client-facing ARABIC invoice. `StatusBadge` owns the Arabic
+           status vocabulary but does not export its label map (and it is owned
+           by another sweep agent), so the same Arabic terms are mirrored here
+           and any status without an entry falls back to the enum, exactly as
+           `StatusBadge` does. */
+        { label: 'الحالة', value: SUPPLIER_INVOICE_STATUS_AR[printInvoice.status] ?? printInvoice.status },
       ]
     : [];
   const printTotals = printInvoice
     ? [
-        { label: 'الصافي قبل الضريبة', value: `${printInvoice.subtotal.toLocaleString()} ${printInvoice.currency}` },
-        { label: 'الضريبة', value: `${printInvoice.taxTotal.toLocaleString()} ${printInvoice.currency}` },
-        { label: 'الإجمالي', value: `${printInvoice.total.toLocaleString()} ${printInvoice.currency}`, strong: true },
+        { label: 'الصافي قبل الضريبة', value: `${fmtCurrency(printInvoice.subtotal)} ${printInvoice.currency}` },
+        { label: 'الضريبة', value: `${fmtCurrency(printInvoice.taxTotal)} ${printInvoice.currency}` },
+        { label: 'الإجمالي', value: `${fmtCurrency(printInvoice.total)} ${printInvoice.currency}`, strong: true },
       ]
     : [];
 
@@ -583,7 +637,7 @@ export default function SupplierInvoicesPage() {
       }
     >
       <div className="flex flex-wrap items-center gap-3">
-        <input value={search} onChange={e => { setSearch(e.target.value); resetPaging(); }} placeholder="بحث برقم الفاتورة أو المورد..." className="h-9 w-64 rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
+        <input value={search} onChange={e => { setSearch(e.target.value); resetPaging(); }} placeholder="بحث برقم الفاتورة أو المورد..." className="h-9 w-full rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:w-64" />
         <select value={statusFilter} onChange={e => { setStatusFilter(e.target.value as SupplierInvoiceStatus); resetPaging(); }} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
           <option value="">جميع الحالات</option>
           <option value="draft">مسودة</option>
@@ -658,15 +712,24 @@ export default function SupplierInvoicesPage() {
         <TextAreaField label="ملاحظات" {...form.register('notes')} />
       </FormDialog>
 
-      <ConfirmDialog open={!!deleteId} onOpenChange={() => setDeleteId(null)} title="إلغاء الفاتورة" description={deleteInvoice ? `سيتم إلغاء الفاتورة ${deleteInvoice.invoiceNumber} للمورد ${deleteInvoice.supplierName} بمبلغ ${deleteInvoice.total.toLocaleString()} ${deleteInvoice.currency}. لا يمكن إلغاء فاتورة مرحلة أو مدفوعة.` : 'سيتم إلغاء هذه الفاتورة. لا يمكن إلغاء فاتورة مرحل أو مدفوعة.'} confirmLabel="تأكيد الإلغاء" variant="destructive" onConfirm={handleConfirmCancel} isLoading={cancelMutation.isPending} />
+      <ConfirmDialog open={!!deleteId} onOpenChange={() => setDeleteId(null)} title="إلغاء الفاتورة" description={deleteInvoice ? `سيتم إلغاء الفاتورة ${deleteInvoice.invoiceNumber} للمورد ${deleteInvoice.supplierName} بمبلغ ${fmtCurrency(deleteInvoice.total)} ${deleteInvoice.currency}. لا يمكن إلغاء فاتورة مرحلة أو مدفوعة.` : 'سيتم إلغاء هذه الفاتورة. لا يمكن إلغاء فاتورة مرحل أو مدفوعة.'} confirmLabel="تأكيد الإلغاء" variant="destructive" onConfirm={handleConfirmCancel} isLoading={cancelMutation.isPending} />
 
       {matchResult && (
-        <DetailsDrawer open={!!matchId} onOpenChange={() => { setMatchId(null); setMatchResult(null); }} title={matchInvoice ? `نتيجة المطابقة الثلاثية — ${matchInvoice.invoiceNumber} / ${matchInvoice.supplierName} / ${matchInvoice.total.toLocaleString()} ${matchInvoice.currency}` : 'نتيجة المطابقة الثلاثية'} fields={[
+        /* The title was FOUR concatenated parts (label + document number +
+           supplier + total + currency) in one string, which the shared
+           DetailsDrawer now truncates — so the most useful part was the one cut
+           off. The title keeps the label and the document number; the supplier
+           and total become rows in the body, where nothing is lost. */
+        <DetailsDrawer open={!!matchId} onOpenChange={() => { setMatchId(null); setMatchResult(null); }} title={matchInvoice ? `نتيجة المطابقة — ${matchInvoice.invoiceNumber}` : 'نتيجة المطابقة الثلاثية'} fields={[
+          ...(matchInvoice ? [
+            { label: 'المورد', value: matchInvoice.supplierName },
+            { label: 'إجمالي الفاتورة', value: `${fmtCurrency(matchInvoice.total)} ${matchInvoice.currency}` },
+          ] : []),
           { label: 'الحالة العامة', value: MATCH_STATUS_LABELS[matchResult.overallStatus] ?? matchResult.overallStatus },
-          { label: 'تباين السعر الإجمالي', value: matchResult.totalPriceVariance.toLocaleString() },
-          { label: 'تباين الكمية الإجمالي', value: matchResult.totalQtyVariance.toLocaleString() },
-          { label: 'البنود المطابقة', value: matchResult.lineResults.filter(r => r.matchResult === 'matched').length },
-          { label: 'البنود ذات التباين', value: matchResult.lineResults.filter(r => r.matchResult !== 'matched').length },
+          { label: 'تباين السعر الإجمالي', value: fmtCurrency(matchResult.totalPriceVariance) },
+          { label: 'تباين الكمية الإجمالي', value: fmtNum(matchResult.totalQtyVariance) },
+          { label: 'البنود المطابقة', value: String(matchResult.lineResults.filter(r => r.matchResult === 'matched').length) },
+          { label: 'البنود ذات التباين', value: String(matchResult.lineResults.filter(r => r.matchResult !== 'matched').length) },
           { label: 'تفاصيل البنود', value: matchResult.lineResults.map((r) => `${r.productName} (${r.productCode}): أمر ${r.poQty} / استلام ${r.grQty} / فاتورة ${r.invQty} — ${LINE_MATCH_LABELS[r.matchResult] ?? r.matchResult}`).join('؛ ') || '-' },
         ]} />
       )}

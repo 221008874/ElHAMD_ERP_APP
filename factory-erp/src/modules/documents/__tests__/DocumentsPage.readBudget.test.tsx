@@ -152,3 +152,52 @@ describe('H5 — documents page reference lookups', () => {
     for (const params of listParams(lists.salesOrders)) expect(params.enabled).toBe(false);
   });
 });
+
+/*
+  D5 / E3 — the document row.
+  - Both `truncate`d lines had NO `title`, so an ellipsised filename was
+    permanently unreadable.
+  - The three action buttons were 28px tall (`h-7`) with no focus ring, and the
+    row was a non-wrapping flex, so at 320px the filename was squeezed to nothing
+    or the row overflowed the page.
+*/
+describe('D5 — document row truncation and hit areas', () => {
+  it('pairs every truncated line with a title carrying the full text', async () => {
+    const { container } = renderPage();
+    const name = await screen.findByText('a.pdf');
+
+    const truncated = Array.from(container.querySelectorAll<HTMLElement>('.truncate'));
+    expect(truncated.length).toBeGreaterThan(0);
+    for (const el of truncated) {
+      expect(el.getAttribute('title')).toBeTruthy();
+      expect(el.getAttribute('title')).toBe(el.textContent?.trim());
+    }
+    // The filename line specifically.
+    expect(name.className).toContain('truncate');
+    expect(name.getAttribute('title')).toBe('a.pdf');
+  });
+
+  it('wraps the row and gives every action a 44px touch target with a focus ring', async () => {
+    const { container } = renderPage();
+    await screen.findByText('a.pdf');
+
+    const row = screen.getByText('a.pdf').closest('div.flex')!;
+    expect(row.className).toContain('flex-wrap');
+    // The filename column must be allowed to shrink (and take a full row below
+    // sm) instead of being squeezed by the action group.
+    const nameColumn = screen.getByText('a.pdf').parentElement!;
+    expect(nameColumn.className).toContain('min-w-0');
+    expect(nameColumn.className).toContain('basis-full');
+
+    for (const label of ['عرض', 'تحميل', 'حذف']) {
+      const button = screen.getByRole('button', { name: label });
+      expect(button.className).toContain('min-h-[44px]');
+      expect(button.className).toContain('sm:min-h-7');
+      expect(button.className).toContain('focus-visible:ring-2');
+    }
+
+    const actions = screen.getByRole('button', { name: 'عرض' }).parentElement!;
+    expect(actions.className).toContain('flex-wrap');
+    expect(container).toBeTruthy();
+  });
+});

@@ -114,6 +114,24 @@ export default function ProductsPage() {
 
   const categoryOptionsError = (categorySearch.trim() ? categorySearchQuery.error : categoryMapQuery.error) ?? null;
 
+  /**
+   * C14 — never show a raw Firestore document id as cell content.
+   *
+   * `categoryMap` is built from a CAPPED page (`CATEGORY_PICKER_MAX_LIMIT`), so a
+   * product in a category beyond that page used to render its 20-character id
+   * (`QpWWjAnT3J1XpVlNMoOf`) where a category name belonged — a Latin token in an
+   * Arabic cell that also widened the whole table. The id stays recoverable in
+   * the `title` tooltip; the cell itself says "unknown".
+   */
+  const categoryLabelOf = useCallback(
+    (id: string | undefined | null): { label: string; title: string | undefined } => {
+      const known = id ? categoryMap[id] : undefined;
+      if (known) return { label: known, title: undefined };
+      return { label: '—', title: id || undefined };
+    },
+    [categoryMap],
+  );
+
   const openCreate = useCallback(() => {
     setEditingId(null);
     setCategorySearch('');
@@ -182,7 +200,12 @@ export default function ProductsPage() {
     {
       id: 'category',
       header: 'الفئة',
-      cell: ({ row }) => categoryMap[row.original.categoryId] ?? row.original.categoryId,
+      cell: ({ row }) => {
+        const { label, title } = categoryLabelOf(row.original.categoryId);
+        return title
+          ? <span title={title} className="block max-w-[160px] truncate">{label}</span>
+          : label;
+      },
     },
     { accessorKey: 'unit', header: 'الوحدة' },
     {
@@ -205,7 +228,7 @@ export default function ProductsPage() {
         return <ActionsMenu items={items} />;
       },
     },
-  ], [canWrite, openEdit, categoryMap]);
+  ], [canWrite, openEdit, categoryLabelOf]);
 
   const pageCount = listData?.hasMore ? page + 2 : page + 1;
 
@@ -225,7 +248,7 @@ export default function ProductsPage() {
   const detailsFields: DetailField[] = detailsProduct ? [
     { label: 'الكود', value: detailsProduct.code },
     { label: 'الاسم', value: detailsProduct.name },
-    { label: 'الفئة', value: categoryMap[detailsProduct.categoryId] ?? detailsProduct.categoryId },
+    { label: 'الفئة', value: categoryLabelOf(detailsProduct.categoryId).label },
     { label: 'الوحدة', value: detailsProduct.unit },
     { label: 'فئة ABC', value: detailsProduct.abcClass ?? 'C (افتراضي)' },
     { label: 'الوصف', value: detailsProduct.description ?? '-' },
@@ -242,7 +265,7 @@ export default function ProductsPage() {
   // here), so the dialog states that explicitly instead of implying a check.
   const deleteProduct = (listData?.data ?? []).find((p) => p.id === deleteId) ?? null;
   const deleteDescription = deleteProduct
-    ? `سيتم حذف المنتج "${deleteProduct.name}" (${deleteProduct.code}) من فئة "${categoryMap[deleteProduct.categoryId] ?? deleteProduct.categoryId}". قد يكون مستخدماً في خلطات أو مخزون أو طلبات — تحقق قبل الحذف (غير معروض هنا). يمكن استعادته لاحقاً.`
+    ? `سيتم حذف المنتج "${deleteProduct.name}" (${deleteProduct.code}) من فئة "${categoryLabelOf(deleteProduct.categoryId).label}". قد يكون مستخدماً في خلطات أو مخزون أو طلبات — تحقق قبل الحذف (غير معروض هنا). يمكن استعادته لاحقاً.`
     : 'سيتم حذف هذا المنتج. يمكن استعادته لاحقاً.';
 
   return (
@@ -260,7 +283,7 @@ export default function ProductsPage() {
       createSize="lg"
       createChildren={
         <>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TextField label="الكود (SKU)" error={form.formState.errors.code?.message} {...form.register('code')} title="يُنشأ تلقائياً، ويمكنك تعديله" />
             <SelectField
               label="الفئة"
@@ -280,11 +303,11 @@ export default function ProductsPage() {
             </p>
           )}
           <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <SelectField label="الوحدة" options={unitOptions} placeholder="اختر الوحدة..." error={form.formState.errors.unit?.message} {...form.register('unit')} />
             <TextField label="الباركود" error={form.formState.errors.barcode?.message} {...form.register('barcode')} />
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TextField label="سعر الوحدة" type="number" min={0} step="any" error={form.formState.errors.unitPrice?.message} {...form.register('unitPrice', registerNumber)} />
             <TextField label="تكلفة الوحدة" type="number" min={0} step="any" error={form.formState.errors.costPrice?.message} {...form.register('costPrice', registerNumber)} />
           </div>

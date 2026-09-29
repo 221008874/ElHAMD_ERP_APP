@@ -1,6 +1,7 @@
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import MaintenancePlansPage from '../pages/MaintenancePlansPage';
+import { fmtNum } from '../../../lib/arLocale';
 import { describe, test, beforeEach, afterEach, vi, expect } from 'vitest';
 import '@testing-library/jest-dom';
 
@@ -124,8 +125,13 @@ describe('MaintenancePlansPage list', () => {
     expect(screen.getByText('MP-0001')).toBeInTheDocument();
     expect(screen.getByText('صيانة شهرية للمكينة')).toBeInTheDocument();
     expect(screen.getByText('MP-0002')).toBeInTheDocument();
-    expect(screen.getByText(/كل 500 ساعة/)).toBeInTheDocument();
-    expect(screen.getByText(/حسب العدّاد \(1200 ساعة\)/)).toBeInTheDocument();
+    // The figure is wrapped in `<bdi dir="ltr">` (canonical decision 6), so the
+    // surrounding Arabic text and the number are separate text nodes —
+    // `toHaveTextContent` matches across the boundary.
+    expect(screen.getByText(/^كل/)).toHaveTextContent(`كل ${fmtNum(500)} ساعة`);
+    // The plan NAME also contains "حسب العدّاد", so anchor on the
+    // meter-reading suffix this column alone renders.
+    expect(screen.getByText(/ساعة\)$/)).toHaveTextContent(`حسب العدّاد (${fmtNum(1200)} ساعة)`);
   });
 
   test('filters by plan number through the search box', () => {

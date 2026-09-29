@@ -6,13 +6,17 @@ import { qualityService } from '../../../services/QualityService';
 import { procurementService } from '../../../services/ProcurementService';
 import { useFactoryKpis } from '../../../hooks/useAnalytics';
 import { useReferenceData } from '../../../hooks/useReferenceData';
-import { exportReportToCsv as exportToCsv } from '../services/reportExport';
+import { toGovernedReportData } from '../services/reportExport';
 import { useAuthStore } from '../../../stores/authStore';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { CompanyIdentityHeader } from '../../../components/layout/CompanyIdentityHeader';
 import { AccountingReportsTab, ExportCsvButton } from '../components/AccountingReportComponents';
 import type { Permission } from '../../../constants/permissions';
+// C15/D22: one numeral system for the whole module — the two bare
+// `toLocaleString()` calls here rendered Latin digits while every accounting
+// report rendered Arabic-Indic.
+import { fmtCurrency, fmtNum } from '../../../lib/arLocale';
 
 type ReportTab = 'overview' | 'stock' | 'production' | 'quality' | 'procurement' | 'accounting';
 
@@ -91,7 +95,7 @@ export default function ReportsPage() {
       {/* Company letterhead from General Settings — prints with the report. */}
       <CompanyIdentityHeader bordered={false} />
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">التقارير</h1>
+        <h1 className="text-2xl font-bold">التقارير</h1>
         <p className="text-muted-foreground">عرض تقارير النظام وتحليلاته.</p>
       </div>
 
@@ -149,7 +153,7 @@ function OverviewTab({ kpis }: { kpis: ReturnType<typeof useFactoryKpis>['data']
           title: 'المخزون',
           items: [
             { label: 'إجمالي المنتجات', value: kpis.inventory.totalProducts },
-            { label: 'عناصر المخزون', value: kpis.inventory.totalItems.toLocaleString() },
+            { label: 'عناصر المخزون', value: fmtNum(kpis.inventory.totalItems) },
             { label: 'مخزون منخفض', value: kpis.inventory.lowStockCount },
             { label: 'مخزون سالب', value: kpis.inventory.negativeStockCount },
           ],
@@ -268,8 +272,8 @@ function StockTab({ canExport }: { canExport: boolean }) {
           <h2 className="font-semibold">مستويات المخزون</h2>
           <ExportCsvButton
             canExport={canExport}
-            onExport={() =>
-              exportToCsv(
+            getData={() =>
+              toGovernedReportData(
                 (levels ?? []).map((l) => ({
                    productId: l.productId,
                    warehouseId: l.warehouseId,
@@ -297,7 +301,7 @@ function StockTab({ canExport }: { canExport: boolean }) {
           />
         </div>
         <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[680px] text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
                 <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المنتج</th>
@@ -362,8 +366,8 @@ function ProductionTab({ canExport }: { canExport: boolean }) {
           <h2 className="font-semibold">أوامر الإنتاج</h2>
           <ExportCsvButton
             canExport={canExport}
-            onExport={() =>
-              exportToCsv(
+            getData={() =>
+              toGovernedReportData(
                 (orders ?? []).map((o) => ({
                   orderNumber: o.orderNumber,
                   productId: o.productId,
@@ -403,7 +407,7 @@ function ProductionTab({ canExport }: { canExport: boolean }) {
           />
         </div>
         <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[680px] text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
                 <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">رقم الأمر</th>
@@ -422,16 +426,20 @@ function ProductionTab({ canExport }: { canExport: boolean }) {
                   <td className="px-3 py-2 font-medium">{o.orderNumber}</td>
                   <td className="px-3 py-2">{productName(o.productId)}</td>
                   <td className="px-3 py-2"><StatusBadge status={o.status} /></td>
-                  <td className="px-3 py-2 text-end font-mono">{o.quantity}</td>
-                  <td className="px-3 py-2 text-end font-mono">{o.producedQuantity}</td>
-                  <td className="px-3 py-2 text-end font-mono">{o.unitCost != null ? o.unitCost.toLocaleString('ar-EG', { minimumFractionDigits: 2 }) : '-'}</td>
-                  <td className="px-3 py-2 text-end font-mono">{o.totalProductionCost != null ? o.totalProductionCost.toLocaleString('ar-EG', { minimumFractionDigits: 2 }) : '-'}</td>
+                  <td className="px-3 py-2 text-end font-mono tabular-nums whitespace-nowrap">{o.quantity}</td>
+                  <td className="px-3 py-2 text-end font-mono tabular-nums whitespace-nowrap">{o.producedQuantity}</td>
+                  <td className="px-3 py-2 text-end font-mono tabular-nums whitespace-nowrap">{o.unitCost != null ? o.unitCost.toLocaleString('ar-EG', { minimumFractionDigits: 2 }) : '-'}</td>
+                  <td className="px-3 py-2 text-end font-mono tabular-nums whitespace-nowrap">{o.totalProductionCost != null ? o.totalProductionCost.toLocaleString('ar-EG', { minimumFractionDigits: 2 }) : '-'}</td>
                   <td className="px-3 py-2 text-end">
                     {o.productionVariance != null ? (
-                      <span className={`font-mono text-xs font-medium ${o.productionVariance < 0 ? 'text-green-700 dark:text-green-400' : 'text-red-600'}`}>
-                        {o.productionVariance < 0 ? '-' : '+'}{Math.abs(o.productionVariance).toLocaleString('ar-EG', { minimumFractionDigits: 2 })}
-                      </span>
-                    ) : '-'}
+                      /* The sign belongs INSIDE the isolate with the digits: as a
+                         leading text node it was a bidi-neutral character in
+                         front of a digit run, so it rendered on the wrong side
+                         of the figure. */
+                      <bdi dir="ltr" className={`font-mono text-xs font-medium tabular-nums whitespace-nowrap ${o.productionVariance < 0 ? 'text-green-700 dark:text-green-400' : 'text-red-600'}`}>
+                        {o.productionVariance < 0 ? '-' : '+'}{fmtNum(Math.abs(o.productionVariance), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </bdi>
+                    ) : '—'}
                   </td>
                 </tr>
               ))}
@@ -498,8 +506,8 @@ function QualityTab({ canExport }: { canExport: boolean }) {
             <h2 className="font-semibold">الفحوصات</h2>
             <ExportCsvButton
               canExport={canExport}
-              onExport={() =>
-                exportToCsv(
+              getData={() =>
+                toGovernedReportData(
                   ((inspections ?? []) as unknown as Array<Record<string, unknown>>).map((i) => ({
                     inspectionNumber: i.inspectionNumber,
                     type: i.inspectionType,
@@ -525,7 +533,7 @@ function QualityTab({ canExport }: { canExport: boolean }) {
             />
           </div>
           <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[680px] text-sm">
               <thead>
                 <tr className="border-b bg-muted/50">
                   <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">رقم الفحص</th>
@@ -561,8 +569,8 @@ function QualityTab({ canExport }: { canExport: boolean }) {
             <h2 className="font-semibold">NCRs</h2>
             <ExportCsvButton
               canExport={canExport}
-              onExport={() =>
-                exportToCsv(
+              getData={() =>
+                toGovernedReportData(
                   ((ncrs ?? []) as unknown as Array<Record<string, unknown>>).map((n) => ({
                     ncrNumber: n.ncrNumber,
                     title: n.title,
@@ -592,7 +600,7 @@ function QualityTab({ canExport }: { canExport: boolean }) {
             />
           </div>
           <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[680px] text-sm">
               <thead>
                 <tr className="border-b bg-muted/50">
                   <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">رقم التقرير</th>
@@ -656,8 +664,8 @@ function ProcurementTab({ canExport }: { canExport: boolean }) {
           <h2 className="font-semibold">أوامر الشراء</h2>
           <ExportCsvButton
             canExport={canExport}
-            onExport={() =>
-              exportToCsv(
+            getData={() =>
+              toGovernedReportData(
                 (purchaseOrders ?? []).map((po) => ({
                   orderNumber: po.poNumber,
                   supplierId: po.supplierId,
@@ -681,13 +689,13 @@ function ProcurementTab({ canExport }: { canExport: boolean }) {
           />
         </div>
         <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[680px] text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
                 <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">رقم أمر الشراء</th>
                 <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المورد</th>
                 <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الحالة</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المبلغ</th>
+                <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">المبلغ</th>
                 <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المتوقع</th>
               </tr>
             </thead>
@@ -697,8 +705,8 @@ function ProcurementTab({ canExport }: { canExport: boolean }) {
                   <td className="px-3 py-2 font-medium">{po.poNumber}</td>
                   <td className="px-3 py-2">{supplierName(po.supplierId)}</td>
                   <td className="px-3 py-2"><StatusBadge status={po.status} /></td>
-                  <td className="px-3 py-2">{po.total?.toLocaleString()}</td>
-                  <td className="px-3 py-2 text-muted-foreground">{po.expectedDelivery?.toDate().toLocaleDateString('ar-EG') ?? '-'}</td>
+                  <td className="px-3 py-2 text-end font-mono tabular-nums whitespace-nowrap">{po.total == null ? '—' : fmtCurrency(po.total)}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-muted-foreground"><bdi dir="ltr">{po.expectedDelivery?.toDate().toLocaleDateString('ar-EG') ?? '—'}</bdi></td>
                 </tr>
               ))}
             </tbody>

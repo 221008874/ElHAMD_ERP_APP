@@ -10,13 +10,18 @@ function Step({ n, title, subtitle, tone = 'default' }: { n?: string; title: str
     muted: 'bg-muted border-border text-muted-foreground',
   };
   return (
-    <div className={`relative flex items-center gap-3 px-4 py-3 rounded-xl border shadow-sm w-full max-w-[320px] ${tones[tone]}`}>
+    // B44 — `max-w-full sm:max-w-[320px]`. The card was a fixed
+    // `max-w-[320px]`, which is wider than the 272–304px of usable content a
+    // 320px viewport has, so every diagram card overflowed its container.
+    // `max-w-full` first (shrink to whatever the parent allows), then the
+    // intended width from `sm` up.
+    <div className={`relative flex w-full max-w-full items-center gap-3 rounded-xl border px-4 py-3 shadow-sm sm:max-w-[320px] ${tones[tone]}`}>
       {n && (
         <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-bold">
           {n}
         </span>
       )}
-      <div className="flex-1 text-center leading-tight">
+      <div className="min-w-0 flex-1 text-center leading-tight">
         <div className="text-sm font-semibold">{title}</div>
         {subtitle && <div className="text-xs opacity-80">{subtitle}</div>}
       </div>
@@ -34,8 +39,10 @@ function ArrowBranch() {
 
 function Note({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-2 text-xs text-muted-foreground bg-muted/50 px-3 py-2 rounded-full border">
-      <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+    // `flex-wrap` + `text-start`: the pill was a single non-wrapping line, so a
+    // longer note overflowed its parent row at narrow widths.
+    <div className="flex flex-wrap items-center gap-2 rounded-full border bg-muted/50 px-3 py-2 text-start text-xs text-muted-foreground">
+      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
       {children}
     </div>
   );
@@ -97,11 +104,14 @@ export function TransferDiagram() {
       <ArrowDown />
       <Step n="2" title="زميل يوافق" subtitle="موافق عليه" tone="warning" />
       <ArrowDown />
-      <div className="flex items-center gap-3 w-full max-w-[520px] justify-center">
+      {/* B44 — `max-w-full sm:max-w-[520px]` / `sm:max-w-[320px]` so the row
+          shrinks inside a 272px content column instead of forcing a horizontal
+          page scroll. */}
+      <div className="flex w-full max-w-full flex-wrap items-center justify-center gap-3 sm:max-w-[520px]">
         <Step n="3" title="تنفذ النقل" subtitle="مكتمل" tone="success" />
         <Note>ينقص من مصدر ويزيد في وجهة</Note>
       </div>
-      <div className="flex w-full max-w-[320px] justify-end pe-8">
+      <div className="flex w-full max-w-full justify-end pe-8 sm:max-w-[320px]">
         <div className="flex flex-col items-center">
           <ArrowBranch />
           <Step title="ملغى" subtitle="قبل الاكتمال فقط" tone="danger" />
@@ -124,9 +134,11 @@ export function RequisitionDiagram() {
         <span className="text-primary">→</span>
         <div className="px-3 py-2 rounded-full bg-primary text-primary-foreground text-xs font-bold">يتحول لأمر شراء</div>
       </div>
-      <div className="flex gap-6 text-xs">
-        <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-red-500" /> مرفوض</span>
-        <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-red-500" /> ملغى</span>
+      <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+        {/* `dark:` pair — a raw `bg-red-500` dot is a near-white speck on a
+            near-black page; the rest of this file is dark-aware. */}
+        <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-red-500 dark:bg-red-400" /> مرفوض</span>
+        <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-red-500 dark:bg-red-400" /> ملغى</span>
       </div>
     </div>
   );
@@ -168,7 +180,7 @@ export function ProductionOrderDiagram() {
       <Step n="3" title="بدء" subtitle="قيد التنفيذ" />
       <ArrowDown />
       <Step n="4" title="إكمال" subtitle="مكتمل" tone="success" />
-      <div className="text-xs bg-emerald-50 border border-emerald-200 rounded-full px-3 py-1 text-emerald-800 mt-1">يستهلك المواد وينتج المنتج</div>
+      <div className="mt-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">يستهلك المواد وينتج المنتج</div>
       <div className="flex gap-2 mt-2">
         <Step title="ملغى" tone="danger" />
       </div>

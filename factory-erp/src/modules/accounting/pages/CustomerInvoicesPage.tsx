@@ -31,7 +31,11 @@ import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { registerNumber, toInputDate } from '../../../lib/formNumber';
 import { customerOption, productOption, deliveryOption } from '../../../lib/selectLabels';
-import { toDateSafe } from '../../../lib/arLocale';
+// C15: one numeral system for the whole module. Every bare
+// `n.toLocaleString()` in this file rendered LATIN digits while the reports and
+// the detail drawer rendered Arabic-Indic, so the same 1,150 read two different
+// ways depending on the screen it appeared on.
+import { fmtCurrency, toDateSafe } from '../../../lib/arLocale';
 import type { CustomerInvoiceStatus, CustomerInvoiceLine, CustomerInvoice } from '../../../types/firebase/customer_invoices';
 import { DocumentChain } from '../../../components/documents/DocumentChain';
 
@@ -308,45 +312,58 @@ export default function CustomerInvoicesPage() {
   const columns = [
     customerInvoiceColumnHelper.accessor('invoiceNumber', {
       header: 'رقم الفاتورة',
-      cell: (info) => <span className="font-mono text-xs text-muted-foreground">{info.getValue()}</span>,
+      // C13: a document number is a Latin identifier in an RTL cell, so it is
+      // isolated, and `title` keeps the full value recoverable under the
+      // truncate.
+      cell: (info) => <span dir="ltr" className="block max-w-[140px] truncate font-mono text-xs text-muted-foreground" title={info.getValue()}>{info.getValue()}</span>,
     }),
     customerInvoiceColumnHelper.accessor('customerName', {
       header: 'العميل',
-      cell: (info) => <span className="min-w-0 truncate">{info.getValue()}</span>,
+      meta: { className: 'max-w-[200px]' },
+      cell: (info) => <span className="min-w-0 truncate" title={info.getValue()}>{info.getValue()}</span>,
     }),
     customerInvoiceColumnHelper.accessor('total', {
       header: 'المبلغ',
+      meta: { className: 'text-end tabular-nums whitespace-nowrap' },
       cell: (info) => {
         const inv = info.row.original;
-        return <span className="font-mono">{info.getValue().toLocaleString()} {inv.currency}</span>;
+        return <span className="font-mono tabular-nums whitespace-nowrap"><bdi dir="ltr">{fmtCurrency(info.getValue())} {inv.currency}</bdi></span>;
       },
     }),
     customerInvoiceColumnHelper.accessor('balance', {
       header: 'المتبقي',
+      meta: { className: 'text-end tabular-nums whitespace-nowrap' },
       cell: (info) => {
         const inv = info.row.original;
-        return <span className="font-mono" title={`المدفوع ${inv.paidAmount.toLocaleString()}`}>{info.getValue().toLocaleString()} {inv.currency}</span>;
+        return <span className="font-mono tabular-nums whitespace-nowrap" title={`المدفوع ${fmtCurrency(inv.paidAmount)}`}><bdi dir="ltr">{fmtCurrency(info.getValue())} {inv.currency}</bdi></span>;
       },
     }),
+    // E2: nine columns cannot fit 272px, and this table now scrolls (the
+    // shared DataTable pins the actions column, so hiding a SECONDARY column is
+    // safe — the actions stay reachable). Dates return at `md`, the
+    // delivery/sales-order pair at `lg`.
     customerInvoiceColumnHelper.accessor((inv) => toDateSafe(inv.invoiceDate)?.getTime() ?? 0, {
       id: 'invoiceDate',
       header: 'التاريخ',
-      cell: (info) => formatDate(info.row.original.invoiceDate),
+      meta: { className: 'hidden md:table-cell whitespace-nowrap' },
+      cell: (info) => <bdi dir="ltr">{formatDate(info.row.original.invoiceDate)}</bdi>,
     }),
     customerInvoiceColumnHelper.accessor((inv) => toDateSafe(inv.dueDate)?.getTime() ?? 0, {
       id: 'dueDate',
       header: 'الاستحقاق',
-      cell: (info) => formatDate(info.row.original.dueDate),
+      meta: { className: 'hidden lg:table-cell whitespace-nowrap' },
+      cell: (info) => <bdi dir="ltr">{formatDate(info.row.original.dueDate)}</bdi>,
     }),
     customerInvoiceColumnHelper.display({
       id: 'delivery',
       header: 'التوصيلة / أمر البيع',
+      meta: { className: 'hidden lg:table-cell max-w-[180px]' },
       cell: (info) => {
         const inv = info.row.original;
         return (
           <span className="text-xs text-muted-foreground" title={`التوصيلة: ${inv.deliveryNumber ?? '-'} — أمر البيع: ${inv.salesOrderNumber ?? '-'}`}>
-            <span className="block truncate">توصيلة: {inv.deliveryNumber ?? '-'}</span>
-            <span className="block truncate">بيع: {inv.salesOrderNumber ?? '-'}</span>
+            <span className="block truncate">توصيلة: <bdi dir="ltr">{inv.deliveryNumber ?? '-'}</bdi></span>
+            <span className="block truncate">بيع: <bdi dir="ltr">{inv.salesOrderNumber ?? '-'}</bdi></span>
           </span>
         );
       },
@@ -361,15 +378,20 @@ export default function CustomerInvoicesPage() {
       cell: (info) => {
         const inv = info.row.original;
         return (
-          <div className="flex shrink-0 justify-end gap-1">
-            <button onClick={() => setDetailsId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
-            <button onClick={() => setPrintId(inv.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">طباعة</button>
+          /* E3: up to six controls in a non-wrapping row (~240px) inside the
+             pinned actions column. `flex-wrap` lets them stack rather than
+             overflow — collapsing into `ActionsMenu` was the alternative, but
+             that changes the accessible control list, so the minimum fix is
+             taken here. */
+          <div className="flex shrink-0 flex-wrap justify-end gap-1">
+            <button onClick={() => setDetailsId(inv.id)} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
+            <button onClick={() => setPrintId(inv.id)} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">طباعة</button>
             {inv.status === 'draft' && (
               <>
                 {canWrite && (
                   <>
-                    <button onClick={() => openEdit(inv)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">تعديل</button>
-                    <button onClick={() => setCancelId(inv.id)} disabled={cancelMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">إلغاء</button>
+                    <button onClick={() => openEdit(inv)} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">تعديل</button>
+                    <button onClick={() => setCancelId(inv.id)} disabled={cancelMutation.isPending} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">إلغاء</button>
                   </>
                 )}
                 {canPost && (
@@ -397,7 +419,7 @@ export default function CustomerInvoicesPage() {
   const detailsInv = detailsId ? invoices?.find(i => i.id === detailsId) : undefined;
   const cancelInv = cancelId ? invoices?.find(i => i.id === cancelId) : undefined;
   const cancelDescription = cancelInv
-    ? `سيتم إلغاء الفاتورة ${cancelInv.invoiceNumber} للعميل ${cancelInv.customerName} بمبلغ ${cancelInv.total.toLocaleString()} ${cancelInv.currency} (المتبقي ${cancelInv.balance.toLocaleString()} ${cancelInv.currency}). ستصبح حالتها ملغي.`
+    ? `سيتم إلغاء الفاتورة ${cancelInv.invoiceNumber} للعميل ${cancelInv.customerName} بمبلغ ${fmtCurrency(cancelInv.total)} ${cancelInv.currency} (المتبقي ${fmtCurrency(cancelInv.balance)} ${cancelInv.currency}). ستصبح حالتها ملغي.`
     : 'سيتم إلغاء الفاتورة المحددة (—). ستصبح حالتها ملغي.';
   const detailsFields: DetailField[] = detailsInv ? [
     { label: 'رقم الفاتورة', value: detailsInv.invoiceNumber },
@@ -405,30 +427,30 @@ export default function CustomerInvoicesPage() {
     { label: 'تاريخ الفاتورة', value: formatDate(detailsInv.invoiceDate) },
     { label: 'تاريخ الاستحقاق', value: formatDate(detailsInv.dueDate) },
     { label: 'العملة', value: detailsInv.currency },
-    { label: 'الصافي قبل الخصم والضريبة', value: `${detailsInv.subtotal.toLocaleString()} ${detailsInv.currency}` },
-    { label: 'الخصم', value: `${detailsInv.discountTotal.toLocaleString()} ${detailsInv.currency}` },
-    { label: 'الضريبة', value: `${detailsInv.taxTotal.toLocaleString()} ${detailsInv.currency}` },
-    { label: 'الإجمالي', value: `${detailsInv.total.toLocaleString()} ${detailsInv.currency}` },
-    { label: 'المدفوع', value: `${detailsInv.paidAmount.toLocaleString()} ${detailsInv.currency}` },
-    { label: 'المتبقي', value: `${detailsInv.balance.toLocaleString()} ${detailsInv.currency}` },
+    { label: 'الصافي قبل الخصم والضريبة', value: `${fmtCurrency(detailsInv.subtotal)} ${detailsInv.currency}` },
+    { label: 'الخصم', value: `${fmtCurrency(detailsInv.discountTotal)} ${detailsInv.currency}` },
+    { label: 'الضريبة', value: `${fmtCurrency(detailsInv.taxTotal)} ${detailsInv.currency}` },
+    { label: 'الإجمالي', value: `${fmtCurrency(detailsInv.total)} ${detailsInv.currency}` },
+    { label: 'المدفوع', value: `${fmtCurrency(detailsInv.paidAmount)} ${detailsInv.currency}` },
+    { label: 'المتبقي', value: `${fmtCurrency(detailsInv.balance)} ${detailsInv.currency}` },
     { label: 'الحالة', value: <StatusBadge status={detailsInv.status} /> },
-    ...(detailsInv.postedEntryId ? [{ label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsInv.postedEntryId}`} className="text-primary hover:underline">عرض القيد ←</Link> }] : []),
+    ...(detailsInv.postedEntryId ? [{ label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsInv.postedEntryId}`} className="inline-flex items-center gap-1 text-primary hover:underline">عرض القيد<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="inline-block rtl:scale-x-[-1]"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg></Link> }] : []),
     { label: 'رقم التوصيلة', value: detailsInv.deliveryNumber ?? '-' },
     { label: 'رقم أمر البيع', value: detailsInv.salesOrderNumber ?? '-' },
-    { label: 'الأصناف', value: detailsInv.lines.map(l => `${l.productName} ×${l.quantity} بسعر ${l.unitPrice.toLocaleString()} = ${l.totalPrice.toLocaleString()}${(l.discountAmount ?? 0) > 0 ? ` (خصم ${l.discountAmount!.toLocaleString()})` : ''}${(l.taxAmount ?? 0) > 0 ? ` (ضريبة ${l.taxAmount!.toLocaleString()})` : ''}`).join('؛ ') || '-' },
+    { label: 'الأصناف', value: detailsInv.lines.map(l => `${l.productName} ×${l.quantity} بسعر ${fmtCurrency(l.unitPrice)} = ${fmtCurrency(l.totalPrice)}${(l.discountAmount ?? 0) > 0 ? ` (خصم ${fmtCurrency(l.discountAmount ?? 0)})` : ''}${(l.taxAmount ?? 0) > 0 ? ` (ضريبة ${fmtCurrency(l.taxAmount ?? 0)})` : ''}`).join('؛ ') || '-' },
      { label: 'ملاحظات', value: detailsInv.notes ?? '-' },
      { label: 'سلسلة المستندات', value: <DocumentChain documentId={detailsInv.id} documentType="customer_invoice" /> },
    ] : [];
 
   const printInv = printId ? invoices?.find((i) => i.id === printId) : undefined;
-  const fmtMoney = (n: number) => `${n.toLocaleString()} ${printInv?.currency ?? ''}`.trim();
+  const fmtMoney = (n: number) => `${fmtCurrency(n)} ${printInv?.currency ?? ''}`.trim();
   const printLines: DocLine[] = (printInv?.lines ?? []).map((l) => ({
     code: l.productCode,
     name: l.productName,
     quantity: String(l.quantity),
     unit: l.unit,
-    unitPrice: l.unitPrice.toLocaleString(),
-    total: l.totalPrice.toLocaleString(),
+    unitPrice: fmtCurrency(l.unitPrice),
+    total: fmtCurrency(l.totalPrice),
   }));
   const printTotals = printInv
     ? [
@@ -468,7 +490,7 @@ export default function CustomerInvoicesPage() {
       }
     >
       <div className="flex flex-wrap items-center gap-3">
-        <input value={search} onChange={e => { setSearch(e.target.value); resetPaging(); }} placeholder="بحث برقم الفاتورة أو اسم العميل..." className="h-9 w-64 rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
+        <input value={search} onChange={e => { setSearch(e.target.value); resetPaging(); }} placeholder="بحث برقم الفاتورة أو اسم العميل..." className="h-9 w-full rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:w-64" />
         <select value={statusFilter} onChange={e => { setStatusFilter(e.target.value as CustomerInvoiceStatus); resetPaging(); }} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
           <option value="">جميع الحالات</option>
           <option value="draft">مسودة</option>
@@ -515,18 +537,37 @@ export default function CustomerInvoicesPage() {
             <p className="text-xs text-muted-foreground">بدون توصيلة — يمكن إدخال ضريبة/خصم لكل سطر.</p>
           )}
           {(form.watch('lines') ?? []).map((line, idx) => (
-            <div key={idx} className="flex gap-2 items-end p-2 border rounded">
-              <SelectField label="المنتج" options={productOptions} value={line.productId} onChange={e => handleLineProductPick(idx, e.target.value)} className="flex-1" />
-              <TextField label="الكمية" type="number" value={line.quantity} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; const qty = parseFloat(e.target.value) || 0; arr[idx] = { productId: prev.productId, productCode: prev.productCode, productName: prev.productName, unit: prev.unit, quantity: qty, unitPrice: prev.unitPrice, totalPrice: qty * prev.unitPrice, taxAmount: prev.taxAmount, taxRate: prev.taxRate, discountAmount: prev.discountAmount, discountRate: prev.discountRate, description: prev.description }; form.setValue('lines', arr); }} className="w-20" />
-              <TextField label="السعر" type="number" value={line.unitPrice} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; const price = parseFloat(e.target.value) || 0; arr[idx] = { productId: prev.productId, productCode: prev.productCode, productName: prev.productName, unit: prev.unit, quantity: prev.quantity, unitPrice: price, totalPrice: prev.quantity * price, taxAmount: prev.taxAmount, taxRate: prev.taxRate, discountAmount: prev.discountAmount, discountRate: prev.discountRate, description: prev.description }; form.setValue('lines', arr); }} className="w-24" />
-              {!watchedDeliveryId && (
-                <>
-                  <TextField label="الضريبة" type="number" value={line.taxAmount ?? 0} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; arr[idx] = { ...prev, taxAmount: parseFloat(e.target.value) || 0 }; form.setValue('lines', arr); }} className="w-20" />
-                  <TextField label="الخصم" type="number" value={line.discountAmount ?? 0} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; arr[idx] = { ...prev, discountAmount: parseFloat(e.target.value) || 0 }; form.setValue('lines', arr); }} className="w-20" />
-                </>
-              )}
-              <span className="text-sm font-mono w-24 text-right" title={`الصافي ${line.totalPrice.toLocaleString()} — الخصم ${(line.discountAmount ?? 0).toLocaleString()} — الضريبة ${(line.taxAmount ?? 0).toLocaleString()}`}>{line.totalPrice.toLocaleString()}</span>
-              <button type="button" onClick={() => form.setValue('lines', (form.getValues('lines') ?? []).filter((_, i) => i !== idx))} className="text-destructive hover:text-destructive/80 text-xs">حذف</button>
+            /* B25. The row was `flex gap-2 items-end` with no wrap: a `flex-1`
+               product SelectField plus `w-20`/`w-24` qty/price/tax/discount
+               fields and a total span ≈450px, inside a 240px dialog body at
+               320px. Tax, discount and the delete control were simply off
+               screen. The SelectField also has no `min-w-0`, so it could not
+               shrink below its longest option label. Now: the picker takes a
+               full line below `sm` and is allowed to shrink, the numeric
+               fields sit in a 2/4-column grid, and the total + delete get their
+               own line. */
+            <div key={idx} className="flex flex-wrap items-end gap-2 rounded border p-2">
+              <SelectField label="المنتج" options={productOptions} value={line.productId} onChange={e => handleLineProductPick(idx, e.target.value)} className="min-w-0 basis-full sm:basis-auto sm:flex-1" />
+              <div className="grid w-full grid-cols-2 gap-2 sm:flex-1 sm:grid-cols-4">
+                <TextField label="الكمية" type="number" value={line.quantity} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; const qty = parseFloat(e.target.value) || 0; arr[idx] = { productId: prev.productId, productCode: prev.productCode, productName: prev.productName, unit: prev.unit, quantity: qty, unitPrice: prev.unitPrice, totalPrice: qty * prev.unitPrice, taxAmount: prev.taxAmount, taxRate: prev.taxRate, discountAmount: prev.discountAmount, discountRate: prev.discountRate, description: prev.description }; form.setValue('lines', arr); }} className="w-full sm:w-20" />
+                <TextField label="السعر" type="number" value={line.unitPrice} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; const price = parseFloat(e.target.value) || 0; arr[idx] = { productId: prev.productId, productCode: prev.productCode, productName: prev.productName, unit: prev.unit, quantity: prev.quantity, unitPrice: price, totalPrice: prev.quantity * price, taxAmount: prev.taxAmount, taxRate: prev.taxRate, discountAmount: prev.discountAmount, discountRate: prev.discountRate, description: prev.description }; form.setValue('lines', arr); }} className="w-full sm:w-24" />
+                {!watchedDeliveryId && (
+                  <>
+                    <TextField label="الضريبة" type="number" value={line.taxAmount ?? 0} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; arr[idx] = { ...prev, taxAmount: parseFloat(e.target.value) || 0 }; form.setValue('lines', arr); }} className="w-full sm:w-20" />
+                    <TextField label="الخصم" type="number" value={line.discountAmount ?? 0} onChange={e => { const arr = [...(form.getValues('lines') ?? [])]; const prev = arr[idx]!; arr[idx] = { ...prev, discountAmount: parseFloat(e.target.value) || 0 }; form.setValue('lines', arr); }} className="w-full sm:w-20" />
+                  </>
+                )}
+              </div>
+              {/* C10: `text-right` is a PHYSICAL utility — in this RTL app it
+                  coincides with `text-start`, so the line total was left-aligned
+                  while every other money cell in the module is `text-end`. A
+                  hard `w-24` also broke the moment the figure grew. */}
+              <div className="flex w-full items-center justify-between gap-2 sm:w-auto">
+                <span className="min-w-[6rem] shrink-0 whitespace-nowrap text-end font-mono text-sm tabular-nums" title={`الصافي ${fmtCurrency(line.totalPrice)} — الخصم ${fmtCurrency(line.discountAmount ?? 0)} — الضريبة ${fmtCurrency(line.taxAmount ?? 0)}`}>
+                  <bdi dir="ltr">{fmtCurrency(line.totalPrice)}</bdi>
+                </span>
+                <button type="button" onClick={() => form.setValue('lines', (form.getValues('lines') ?? []).filter((_, i) => i !== idx))} className="shrink-0 text-xs text-destructive hover:text-destructive/80">حذف</button>
+              </div>
             </div>
           ))}
           <button type="button" className="text-sm text-primary hover:underline" onClick={() => form.setValue('lines', [...(form.getValues('lines') ?? []), { productId: '', productCode: '', productName: '', unit: 'unit', quantity: 1, unitPrice: 0, totalPrice: 0 }])}>+ إضافة صنف</button>

@@ -36,7 +36,28 @@ function JournalEntryLink({ entryId, label }: { entryId?: string; label: string 
       to={`/accounting/journal-entries/${entryId}`}
       className="font-mono text-xs text-primary hover:underline"
     >
-      {label}: {entryId.slice(0, 8)} ←
+      {/* C12: the trailing `←` is a bidi-neutral arrow, so in RTL it renders
+          pointing the wrong way. An explicit chevron flipped with
+          `rtl:scale-x-[-1]` reads correctly in both directions. */}
+      <span className="inline-flex items-center gap-1">
+        <span>{label}:</span>
+        <bdi dir="ltr">{entryId.slice(0, 8)}</bdi>
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          className="inline-block shrink-0 rtl:scale-x-[-1]"
+        >
+          <polyline points="9 18 15 12 9 6" />
+        </svg>
+      </span>
     </Link>
   );
 }
@@ -64,9 +85,13 @@ function VarianceBar({ variance }: { variance: number }) {
           style={{ width: `${widthPct}%` }}
         />
       </div>
-      <span className={`font-mono text-sm font-semibold ${variance < 0 ? 'text-green-700 dark:text-green-400' : 'text-red-600'}`}>
+      {/* C3: the sign now lives INSIDE the `<bdi>` with the figure, so the UBA
+          can no longer strand it on the far side of the number in an RTL run.
+          D: the unfavourable branch gained the `dark:` pair the favourable
+          branch already had. */}
+      <bdi dir="ltr" className={`font-mono text-sm font-semibold ${variance < 0 ? 'text-green-700 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
         {variance < 0 ? '-' : '+'}{fmt(absV)}
-      </span>
+      </bdi>
     </div>
   );
 }
@@ -347,13 +372,16 @@ export default function ProductionOrderDetailPage() {
           <div className="rounded-lg border bg-card p-4">
             <h3 className="mb-3 text-sm font-semibold text-muted-foreground">تحليل التكاليف</h3>
             <div className="overflow-x-auto rounded-lg border">
-              <table className="w-full text-sm">
+              {/* E4: `min-w` — with only `w-full` the browser compresses the
+                  columns to fit instead of engaging the horizontal scroller. */}
+              <table className="w-full min-w-[420px] text-sm">
+                <caption className="sr-only">تحليل التكاليف</caption>
                 <thead>
                   <tr className="border-b bg-muted/50">
-                    <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">البند</th>
-                    <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">الفعلي</th>
+                    <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">البند</th>
+                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">الفعلي</th>
                     {hasExpected && (
-                      <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">المتوقع</th>
+                      <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">المتوقع</th>
                     )}
                   </tr>
                 </thead>
@@ -387,11 +415,12 @@ export default function ProductionOrderDetailPage() {
           <div className="rounded-lg border bg-card p-4">
             <h3 className="mb-3 text-sm font-semibold text-muted-foreground">التكاليف المتوقعة (قبل الإكمال)</h3>
             <div className="overflow-x-auto rounded-lg border">
-              <table className="w-full text-sm">
+              <table className="w-full min-w-[420px] text-sm">
+                <caption className="sr-only">التكاليف المتوقعة</caption>
                 <thead>
                   <tr className="border-b bg-muted/50">
-                    <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">البند</th>
-                    <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">المتوقع</th>
+                    <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">البند</th>
+                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">المتوقع</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -432,13 +461,14 @@ export default function ProductionOrderDetailPage() {
             </div>
             {hasExpected && (
               <div className="mt-3 overflow-x-auto rounded-lg border">
-                <table className="w-full text-sm">
+                <table className="w-full min-w-[480px] text-sm">
+                  <caption className="sr-only">تحليل الانحرافات</caption>
                   <thead>
                     <tr className="border-b bg-muted/50">
-                      <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">البند</th>
-                      <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">فعلي</th>
-                      <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">متوقع</th>
-                      <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">الانحراف</th>
+                      <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">البند</th>
+                      <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">فعلي</th>
+                      <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">متوقع</th>
+                      <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">الانحراف</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -453,8 +483,12 @@ export default function ProductionOrderDetailPage() {
                           <td className="px-3 py-2 font-medium">{row.label}</td>
                           <td className="px-3 py-2 text-end font-mono">{fmt(row.actual)}</td>
                           <td className="px-3 py-2 text-end font-mono">{fmt(row.expected)}</td>
-                          <td className={`px-3 py-2 text-end font-mono font-medium ${variance < 0 ? 'text-green-700' : variance > 0 ? 'text-red-600' : ''}`}>
-                            {variance < 0 ? '-' : ''}{fmt(Math.abs(variance))}
+                          {/* C3: sign inside the `<bdi>` with the figure. D: the
+                              red branch gained its `dark:` pair. */}
+                          <td className="px-3 py-2 text-end font-mono font-medium">
+                            <bdi dir="ltr" className={`tabular-nums ${variance < 0 ? 'text-green-700 dark:text-green-400' : variance > 0 ? 'text-red-600 dark:text-red-400' : ''}`}>
+                              {variance < 0 ? '-' : ''}{fmt(Math.abs(variance))}
+                            </bdi>
                           </td>
                         </tr>
                       );
@@ -471,24 +505,28 @@ export default function ProductionOrderDetailPage() {
           <div className="rounded-lg border bg-card p-4">
             <h3 className="mb-3 text-sm font-semibold text-muted-foreground">مراحل الإنتاج</h3>
             <div className="overflow-x-auto rounded-lg border">
-              <table className="w-full text-sm">
+              {/* E4: 15 columns need a real minimum — with only `w-full` the
+                  browser compresses each to ~25px at 320px instead of
+                  scrolling. */}
+              <table className="w-full min-w-[1180px] text-sm">
+                <caption className="sr-only">مراحل الإنتاج</caption>
                 <thead>
                   <tr className="border-b bg-muted/50">
-                    <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الم رقم</th>
-                    <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الاسم</th>
-                    <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">مركز العمل</th>
-                    <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الحالة</th>
-                    <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">المشغّل</th>
-                    <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">وقت التجهيز الفعلي</th>
-                    <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">وقت التشغيل الفعلي</th>
-                    <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">وقت التجهيز المخطط</th>
-                    <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">وقت التشغيل المخطط</th>
-                    <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">الانحراف (فعلي − مخطط)</th>
-                    <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">كمية مبدوءة</th>
-                    <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">كمية مكتملة</th>
-                    <th className="px-3 py-2 text-end text-xs font-medium text-muted-foreground">الهالك</th>
-                    <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">بدء المرحلة</th>
-                    <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">انتهاء المرحلة</th>
+                    <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">الم رقم</th>
+                    <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">الاسم</th>
+                    <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">مركز العمل</th>
+                    <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">الحالة</th>
+                    <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">المشغّل</th>
+                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">وقت التجهيز الفعلي</th>
+                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">وقت التشغيل الفعلي</th>
+                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">وقت التجهيز المخطط</th>
+                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">وقت التشغيل المخطط</th>
+                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">الانحراف (فعلي − مخطط)</th>
+                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">كمية مبدوءة</th>
+                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">كمية مكتملة</th>
+                    <th scope="col" className="px-3 py-2 text-end text-xs font-medium whitespace-nowrap text-muted-foreground">الهالك</th>
+                    <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">بدء المرحلة</th>
+                    <th scope="col" className="px-3 py-2 text-start text-xs font-medium whitespace-nowrap text-muted-foreground">انتهاء المرحلة</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -507,8 +545,12 @@ export default function ProductionOrderDetailPage() {
                         const variance = computeStageTimeVariance(stage);
                         if (variance == null) return <td className="px-3 py-2 text-end font-mono">-</td>;
                         return (
-                          <td className={`px-3 py-2 text-end font-mono font-medium ${variance < 0 ? 'text-green-700' : variance > 0 ? 'text-red-600' : ''}`}>
-                            {variance < 0 ? '-' : variance > 0 ? '+' : ''}{variance === 0 ? '0 د' : `${Math.abs(variance)} د`}
+                          // C3: sign inside the `<bdi>` with the figure.
+                          // D: the red branch gained its `dark:` pair.
+                          <td className="px-3 py-2 text-end font-mono font-medium">
+                            <bdi dir="ltr" className={`tabular-nums ${variance < 0 ? 'text-green-700 dark:text-green-400' : variance > 0 ? 'text-red-600 dark:text-red-400' : ''}`}>
+                              {variance < 0 ? '-' : variance > 0 ? '+' : ''}{variance === 0 ? '0 د' : `${Math.abs(variance)} د`}
+                            </bdi>
                           </td>
                         );
                       })()}
@@ -605,26 +647,64 @@ export default function ProductionOrderDetailPage() {
         open={approveOpen}
         onOpenChange={setApproveOpen}
         title="موافقة على أمر الإنتاج"
-        description={`الموافقة على الأمر ${order.orderNumber} — المنتج ${productName} — الكمية ${withUnit(order.quantity)}؟ قائمة المواد: ${bomLabel}. المسار: ${routingLabel}. بعد الموافقة ستصبح الحالة «موافق عليه» ولن يبدأ التنفيذ إلا بزر «بدء» منفصل.`}
+        description={`الموافقة على الأمر ${order.orderNumber} — المنتج ${productName} — الكمية ${withUnit(order.quantity)}؟`}
         onConfirm={handleApprove}
-      />
+      >
+        {/* A5: the facts and the consequence moved out of the non-scrolling
+            header into the scrolling body. No clause was dropped. */}
+        <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+          <dt className="text-muted-foreground">قائمة المواد</dt>
+          <dd className="min-w-0 break-words">{bomLabel}</dd>
+          <dt className="text-muted-foreground">المسار</dt>
+          <dd className="min-w-0 break-words">{routingLabel}</dd>
+          <dt className="text-muted-foreground">النتيجة</dt>
+          <dd className="min-w-0 break-words text-muted-foreground">
+            بعد الموافقة ستصبح الحالة «موافق عليه» ولن يبدأ التنفيذ إلا بزر «بدء» منفصل.
+          </dd>
+        </dl>
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={startOpen}
         onOpenChange={setStartOpen}
         title="بدء الإنتاج"
-        description={`بدء تنفيذ الأمر ${order.orderNumber} — المنتج ${productName} — الكمية ${withUnit(order.quantity)}؟ قائمة المواد: ${bomLabel}. المسار: ${routingLabel}. ستتغير الحالة إلى «قيد التنفيذ» وتبدأ مراحل الإنتاج.`}
+        description={`بدء تنفيذ الأمر ${order.orderNumber} — المنتج ${productName} — الكمية ${withUnit(order.quantity)}؟`}
         onConfirm={handleStart}
-      />
+      >
+        <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+          <dt className="text-muted-foreground">قائمة المواد</dt>
+          <dd className="min-w-0 break-words">{bomLabel}</dd>
+          <dt className="text-muted-foreground">المسار</dt>
+          <dd className="min-w-0 break-words">{routingLabel}</dd>
+          <dt className="text-muted-foreground">النتيجة</dt>
+          <dd className="min-w-0 break-words text-muted-foreground">
+            ستتغير الحالة إلى «قيد التنفيذ» وتبدأ مراحل الإنتاج.
+          </dd>
+        </dl>
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={completeOpen}
         onOpenChange={setCompleteOpen}
         title="إكمال الإنتاج"
-        description={`إكمال الأمر ${order.orderNumber} — المنتج ${productName}؟ المخطط ${withUnit(order.quantity)} — المنتج حتى الآن ${withUnit(order.producedQuantity)} — المتبقي ${withUnit(remaining)}. قائمة المواد المستخدمة: ${bomLabel}. عند الإكمال ستُحتسب التكاليف الفعلية وتُرحّل قيود المخزون والتكلفة.`}
+        description={`إكمال الأمر ${order.orderNumber} — المنتج ${productName}؟`}
         onConfirm={handleComplete}
       >
         <div className="mb-4 space-y-3">
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+            <dt className="text-muted-foreground">المخطط</dt>
+            <dd className="min-w-0 break-words">{withUnit(order.quantity)}</dd>
+            <dt className="text-muted-foreground">المنتج حتى الآن</dt>
+            <dd className="min-w-0 break-words">{withUnit(order.producedQuantity)}</dd>
+            <dt className="text-muted-foreground">المتبقي</dt>
+            <dd className="min-w-0 break-words">{withUnit(remaining)}</dd>
+            <dt className="text-muted-foreground">قائمة المواد المستخدمة</dt>
+            <dd className="min-w-0 break-words">{bomLabel}</dd>
+            <dt className="text-muted-foreground">النتيجة</dt>
+            <dd className="min-w-0 break-words text-muted-foreground">
+              عند الإكمال ستُحتسب التكاليف الفعلية وتُرحّل قيود المخزون والتكلفة.
+            </dd>
+          </dl>
           <TextField
             label="الكمية المنتجة"
             type="number"
@@ -636,7 +716,7 @@ export default function ProductionOrderDetailPage() {
             value={completeWarehouse}
             onChange={(e) => setCompleteWarehouse(e.target.value)}
             aria-label="مستودع استلام المنتجات النهائية"
-            className="flex h-9 w-full rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex h-10 w-full rounded-md border bg-background px-3 py-2 text-sm leading-snug ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <option value="">اختر المستودع...</option>
             {warehouseOptions.map((w) => (
@@ -678,10 +758,13 @@ export default function ProductionOrderDetailPage() {
         open={shortCloseOpen}
         onOpenChange={setShortCloseOpen}
         title="إغلاق أمر الإنتاج مبكراً"
-        description={`إغلاق الأمر ${order.orderNumber} مع ترك ${withUnit(remaining)} دون إنتاج. المواد المنصرفة والمنتجات النهائية المسجلة تبقى كما هي، ويصبح الأمر «مكتمل» مع علامة إغلاق مبكر.`}
+        description={`إغلاق الأمر ${order.orderNumber} مع ترك ${withUnit(remaining)} دون إنتاج.`}
         onConfirm={handleShortClose}
       >
-        <div className="mb-4">
+        <div className="mb-4 space-y-3">
+          <p className="text-sm text-muted-foreground">
+            المواد المنصرفة والمنتجات النهائية المسجلة تبقى كما هي، ويصبح الأمر «مكتمل» مع علامة إغلاق مبكر.
+          </p>
           <TextField
             label="سبب الإغلاق المبكر (مطلوب)"
             value={shortCloseReason}
@@ -694,10 +777,19 @@ export default function ProductionOrderDetailPage() {
         open={cancelOpen}
         onOpenChange={setCancelOpen}
         title="إلغاء أمر الإنتاج"
-        description={`إلغاء الأمر ${order.orderNumber} — المنتج ${productName}؟ المنتج حتى الآن ${withUnit(order.producedQuantity)}. الإلغاء مسموح فقط لأمر لم يستهلك أي مواد. إذا كان الأمر قد أنتج أو استهلك مواد فاستخدم «إغلاق مبكر» بدلاً منه للحفاظ على المواد المنصرفة والمنتجات المسجلة.`}
+        description={`إلغاء الأمر ${order.orderNumber} — المنتج ${productName}؟`}
         onConfirm={handleCancel}
         variant="destructive"
-      />
+      >
+        <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+          <dt className="text-muted-foreground">المنتج حتى الآن</dt>
+          <dd className="min-w-0 break-words">{withUnit(order.producedQuantity)}</dd>
+          <dt className="text-muted-foreground">تنبيه</dt>
+          <dd className="min-w-0 break-words text-muted-foreground">
+            الإلغاء مسموح فقط لأمر لم يستهلك أي مواد. إذا كان الأمر قد أنتج أو استهلك مواد فاستخدم «إغلاق مبكر» بدلاً منه للحفاظ على المواد المنصرفة والمنتجات المسجلة.
+          </dd>
+        </dl>
+      </ConfirmDialog>
     </EntityPageLayout>
   );
 }

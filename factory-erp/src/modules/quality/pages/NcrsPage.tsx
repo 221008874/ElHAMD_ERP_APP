@@ -22,6 +22,7 @@ import { useProductionOrderList } from '../../production/hooks/useProduction';
 import { useGoodsReceiptList, usePurchaseOrderList, usePurchaseReturnsForNcr } from '../../procurement/hooks/useProcurement';
 import { isOpenNcr } from '../../procurement/lib/dashboardAlerts';
 import { customerOption, productOption, productionOrderOption, userOption } from '../../../lib/selectLabels';
+import { fmtDateShort, fmtNum } from '../../../lib/arLocale';
 import { buildNcrReceiptOption } from '../lib/ncrReceiptOptions';
 import { useSalesReturnsForNcr } from '../../sales/hooks/useSales';
 import type { Ncr, NcrSeverity, NcrSource } from '../../../types/firebase';
@@ -209,7 +210,7 @@ export default function NcrsPage() {
     const rows = grList?.data ?? [];
     // Date only: createdAt is already on the loaded GR docs (GoodsReceipt has no supplier field —
     // supplier resolves read-only via GR.purchaseOrderId → PO.supplierId → supplier name, G09).
-    return [{ value: '', label: 'اختياري' }, ...rows.map((g) => buildNcrReceiptOption({ id: g.id, grNumber: g.grNumber, purchaseOrderId: g.purchaseOrderId, itemsCount: g.items?.length, receivedDate: g.createdAt ? new Date(g.createdAt.seconds * 1000).toLocaleDateString() : undefined }, poNumberById, poSupplierIdByPoId, supplierNameById))];
+    return [{ value: '', label: 'اختياري' }, ...rows.map((g) => buildNcrReceiptOption({ id: g.id, grNumber: g.grNumber, purchaseOrderId: g.purchaseOrderId, itemsCount: g.items?.length, receivedDate: g.createdAt ? fmtDateShort(new Date(g.createdAt.seconds * 1000)) : undefined }, poNumberById, poSupplierIdByPoId, supplierNameById))];
   }, [grList, poNumberById, poSupplierIdByPoId, supplierNameById]);
 
   // Display-only lookups from already-loaded lists (no new data plumbing).
@@ -341,10 +342,15 @@ export default function NcrsPage() {
   const columns = [
     ncrColumnHelper.accessor('ncrNumber', {
       header: 'رقم التقرير',
-      cell: (info) => <span className="font-medium">{info.getValue()}</span>,
+      // C13: Latin report number in an RTL cell — isolated so the bidi
+      // algorithm cannot reorder it against the neighbouring Arabic text.
+      cell: (info) => <bdi dir="ltr" className="font-medium">{info.getValue()}</bdi>,
     }),
     ncrColumnHelper.accessor('title', {
       header: 'العنوان',
+      // E7/D5: free text with no width bound — one long title set the width of
+      // the whole table. `truncate` is paired with `title` so the full value
+      // stays reachable on hover.
       cell: (info) => <span className="block max-w-[200px] truncate" title={info.getValue()}>{info.getValue()}</span>,
     }),
     ncrColumnHelper.accessor('severity', {
@@ -354,6 +360,7 @@ export default function NcrsPage() {
     ncrColumnHelper.accessor('source', {
       header: 'المصدر',
       cell: (info) => <StatusBadge status={info.getValue()} />,
+      meta: { className: 'hidden md:table-cell' },
     }),
     ncrColumnHelper.display({
       id: 'product',
@@ -370,10 +377,13 @@ export default function NcrsPage() {
     ncrColumnHelper.display({
       id: 'affectedQuantity',
       header: 'الكمية المتأثرة',
+      // D21: quantity cell gets `text-end tabular-nums` and the figure+unit
+      // pair is isolated so the neutral space cannot migrate across the run.
       cell: (info) => {
         const ncr = info.row.original;
-        return <span>{ncr.affectedQuantity}{ncr.unit ? ` ${ncr.unit}` : ''}</span>;
+        return <bdi dir="ltr">{fmtNum(ncr.affectedQuantity)}{ncr.unit ? ` ${ncr.unit}` : ''}</bdi>;
       },
+      meta: { className: 'text-end tabular-nums whitespace-nowrap' },
     }),
     ncrColumnHelper.display({
       id: 'lotSerial',
@@ -382,13 +392,14 @@ export default function NcrsPage() {
         const ncr = info.row.original;
         return ncr.lotNumber || ncr.serialNumber ? (
           <span className="text-xs">
-            {ncr.lotNumber && <span className="block">دفعة: {ncr.lotNumber}</span>}
-            {ncr.serialNumber && <span className="block">تسلسلي: {ncr.serialNumber}</span>}
+            {ncr.lotNumber && <span className="block">دفعة: <bdi dir="ltr">{ncr.lotNumber}</bdi></span>}
+            {ncr.serialNumber && <span className="block">تسلسلي: <bdi dir="ltr">{ncr.serialNumber}</bdi></span>}
           </span>
         ) : (
           <span className="text-xs text-muted-foreground">-</span>
         );
       },
+      meta: { className: 'hidden lg:table-cell' },
     }),
     ncrColumnHelper.display({
       id: 'productionOrder',
@@ -396,11 +407,12 @@ export default function NcrsPage() {
       cell: (info) => {
         const ncr = info.row.original;
         return ncr.productionOrderId ? (
-          <Link to={`/production/orders/${ncr.productionOrderId}`} className="text-primary hover:underline text-xs">{orderNumberById.get(ncr.productionOrderId) ?? 'عرض'}</Link>
+          <Link to={`/production/orders/${ncr.productionOrderId}`} className="text-primary hover:underline text-xs"><bdi dir="ltr">{orderNumberById.get(ncr.productionOrderId) ?? 'عرض'}</bdi></Link>
         ) : (
           <span className="text-muted-foreground text-xs">-</span>
         );
       },
+      meta: { className: 'hidden lg:table-cell' },
     }),
     ncrColumnHelper.display({
       id: 'goodsReceipt',
@@ -408,11 +420,12 @@ export default function NcrsPage() {
       cell: (info) => {
         const ncr = info.row.original;
         return ncr.goodsReceiptId ? (
-          <Link to="/procurement/goods-receipts" className="text-primary hover:underline text-xs">{grNumberById.get(ncr.goodsReceiptId) ?? 'عرض'}</Link>
+          <Link to="/procurement/goods-receipts" className="text-primary hover:underline text-xs"><bdi dir="ltr">{grNumberById.get(ncr.goodsReceiptId) ?? 'عرض'}</bdi></Link>
         ) : (
           <span className="text-muted-foreground text-xs">-</span>
         );
       },
+      meta: { className: 'hidden xl:table-cell' },
     }),
     ncrColumnHelper.display({
       id: 'age',
@@ -422,9 +435,10 @@ export default function NcrsPage() {
         return (ncr.status === 'closed' || ncr.status === 'cancelled') ? (
           <span className="text-xs text-muted-foreground">–</span>
         ) : (
-          <span className="text-xs">{`${daysOpen(ncr)} يوم`}</span>
+          <span className="text-xs"><bdi dir="ltr">{fmtNum(daysOpen(ncr))} يوم</bdi></span>
         );
       },
+      meta: { className: 'text-end tabular-nums whitespace-nowrap' },
     }),
     ncrColumnHelper.display({
       id: 'customer',
@@ -437,22 +451,28 @@ export default function NcrsPage() {
           <span className="text-muted-foreground text-xs">-</span>
         );
       },
+      meta: { className: 'hidden xl:table-cell' },
     }),
     ncrColumnHelper.display({
       id: 'reporter',
       header: 'المبلِّغ',
       cell: (info) => {
         const ncr = info.row.original;
-        return <span>{reporterNameById.get(ncr.reportedBy) ?? ncr.reportedByName}</span>;
+        const name = reporterNameById.get(ncr.reportedBy) ?? ncr.reportedByName;
+        return name ? <span className="max-w-[140px] truncate" title={name}>{name}</span> : '—';
       },
+      meta: { className: 'hidden lg:table-cell' },
     }),
     ncrColumnHelper.accessor((ncr) => ncr.assignee ?? '', {
       id: 'assignee',
       header: 'المسؤول',
       cell: (info) => {
         const assignee = info.row.original.assignee;
-        return assignee || <span className="text-muted-foreground text-xs">-</span>;
+        return assignee
+          ? <span className="max-w-[140px] truncate" title={assignee}>{assignee}</span>
+          : <span className="text-muted-foreground text-xs">-</span>;
       },
+      meta: { className: 'hidden xl:table-cell' },
     }),
     ncrColumnHelper.accessor((ncr) => ncr.targetDate?.seconds ?? 0, {
       id: 'targetDate',
@@ -460,14 +480,17 @@ export default function NcrsPage() {
       cell: (info) => {
         const ncr = info.row.original;
         return ncr.targetDate ? (
-          <span className="inline-flex items-center gap-1 text-xs">
-            {new Date(ncr.targetDate.seconds * 1000).toLocaleDateString()}
+          <span className="inline-flex items-center gap-1 text-xs whitespace-nowrap">
+            {/* C15: the bare `toLocaleDateString()` followed the BROWSER
+                locale, mixing numeral systems with the rest of the module. */}
+            <bdi dir="ltr">{fmtDateShort(new Date(ncr.targetDate.seconds * 1000))}</bdi>
             {isOverdue(ncr) && <StatusBadge status="overdue" />}
           </span>
         ) : (
           <span className="text-xs text-muted-foreground">-</span>
         );
       },
+      meta: { className: 'hidden sm:table-cell' },
     }),
     ncrColumnHelper.accessor('status', {
       header: 'الحالة',
@@ -485,6 +508,7 @@ export default function NcrsPage() {
       id: 'returns',
       header: 'المرتجعات المرتبطة',
       cell: (info) => <NcrReturnsCell ncrId={info.row.original.id} />,
+      meta: { className: 'hidden xl:table-cell' },
     }),
     ncrColumnHelper.display({
       id: 'actions',
@@ -492,11 +516,14 @@ export default function NcrsPage() {
       cell: (info) => {
         const ncr = info.row.original;
         return canWrite ? (
-          <div className="flex gap-2">
+          /* E11: up to two inline `text-xs` buttons ≈14px tall with no padding
+             and no touch target, in a non-wrapping cell. `flex-wrap` + 44px
+             targets fix both; D: the blue branches gained their `dark:` pair. */
+          <div className="flex flex-wrap items-center gap-x-2">
             {(ncr.status === 'open' || ncr.status === 'containment') && (
               <button
                 onClick={() => openInvestigate(ncr)}
-                className="text-xs text-blue-600 hover:underline"
+                className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-blue-600 hover:bg-blue-500/10 hover:underline dark:text-blue-400 dark:hover:bg-blue-500/20 sm:min-h-8"
               >
                 تحقيق
               </button>
@@ -504,7 +531,7 @@ export default function NcrsPage() {
             {ncr.status === 'investigating' && (
               <button
                 onClick={() => setDispositionTarget(ncr)}
-                className="text-xs text-amber-700 dark:text-amber-400 hover:underline"
+                className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-amber-700 hover:bg-amber-500/10 hover:underline dark:text-amber-400 dark:hover:bg-amber-500/20 sm:min-h-8"
               >
                 إجراء
               </button>
@@ -513,7 +540,7 @@ export default function NcrsPage() {
               <button
                 onClick={() => setCloseTarget(ncr)}
                 disabled={closeMutation.isPending}
-                className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
+                className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-emerald-700 hover:bg-emerald-500/10 hover:underline disabled:opacity-50 dark:text-emerald-400 dark:hover:bg-emerald-500/20 sm:min-h-8"
               >
                 إغلاق
               </button>
@@ -530,7 +557,7 @@ export default function NcrsPage() {
                   if (ncr.rootCauseCategory) params.set('rootCauseCategory', ncr.rootCauseCategory);
                   navigate(`/quality/capas?${params.toString()}`);
                 }}
-                className="text-xs text-blue-600 hover:underline"
+                className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-blue-600 hover:bg-blue-500/10 hover:underline dark:text-blue-400 dark:hover:bg-blue-500/20 sm:min-h-8"
               >
                 إنشاء CAPA
               </button>
@@ -569,8 +596,10 @@ export default function NcrsPage() {
     >
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-3">
-          <SelectField value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} options={statusFilters} className="w-44" />
-          <SelectField value={severityFilter} onChange={(e) => setSeverityFilter(e.target.value)} options={[{ value: '', label: 'جميع الخطورات' }, ...severityOptions]} className="w-40" />
+          {/* F5: neither picker had `label` nor `ariaLabel`, so each was named
+              only by its placeholder — which the chosen value replaces. */}
+          <SelectField ariaLabel="تصفية حسب حالة التقرير" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} options={statusFilters} className="w-44" />
+          <SelectField ariaLabel="تصفية حسب خطورة التقرير" value={severityFilter} onChange={(e) => setSeverityFilter(e.target.value)} options={[{ value: '', label: 'جميع الخطورات' }, ...severityOptions]} className="w-40" />
           {orderFilter && (
             <span className="inline-flex items-center gap-2 rounded-md border border-primary/40 bg-primary/5 px-3 py-1.5 text-xs font-medium">
               أمر الإنتاج: {orderNumberById.get(orderFilter) ?? orderFilter}
@@ -651,11 +680,26 @@ export default function NcrsPage() {
         open={!!closeTarget}
         onOpenChange={(open) => { if (!open) setCloseTarget(null); }}
         title="إغلاق التقرير"
-        description={closeTarget ? `سيتم إغلاق التقرير ${closeTarget.ncrNumber} (التصرف: ${dispositionLabel(closeTarget.disposition)}، الكمية المتأثرة: ${closeTarget.affectedQuantity}${closeTarget.unit ? ` ${closeTarget.unit}` : ''}). بعد الإغلاق لن يظهر ضمن التقارير المفتوحة.` : ''}
+        description={closeTarget ? `سيتم إغلاق التقرير ${closeTarget.ncrNumber} (التصرف: ${dispositionLabel(closeTarget.disposition)}، الكمية المتأثرة: ${closeTarget.affectedQuantity}${closeTarget.unit ? ` ${closeTarget.unit}` : ''}).` : ''}
         confirmLabel="تأكيد الإغلاق"
         onConfirm={() => { if (closeTarget) closeMutation.mutate({ id: closeTarget.id }); setCloseTarget(null); }}
         isLoading={closeMutation.isPending}
-      />
+      >
+        {/* A5: the details moved out of the non-scrolling header into the
+            scrolling body. Nothing was removed. */}
+        {closeTarget && (
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+            <dt className="text-muted-foreground">التصرف</dt>
+            <dd className="min-w-0 break-words">{dispositionLabel(closeTarget.disposition)}</dd>
+            <dt className="text-muted-foreground">الكمية المتأثرة</dt>
+            <dd className="min-w-0 break-words"><bdi dir="ltr">{fmtNum(closeTarget.affectedQuantity)}{closeTarget.unit ? ` ${closeTarget.unit}` : ''}</bdi></dd>
+            <dt className="text-muted-foreground">النتيجة</dt>
+            <dd className="min-w-0 break-words text-muted-foreground">
+              بعد الإغلاق لن يظهر ضمن التقارير المفتوحة.
+            </dd>
+          </dl>
+        )}
+      </ConfirmDialog>
     </EntityPageLayout>
   );
 }

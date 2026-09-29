@@ -22,12 +22,17 @@ export function DocumentActions({ onDownload, onDelete, isDownloading, isDeletin
 
   return (
     <>
-      <div className="flex items-center gap-1">
+      {/* `flex-wrap` (canonical decision 8: every flex row of buttons wraps) and
+          `whitespace-nowrap` on the labels. These are 28px icon buttons inside a
+          table row that is itself inside `overflow-x-auto`; a non-wrapping pair
+          beside a long file name forced the row wider. */}
+      <div className="flex flex-wrap items-center gap-1">
         <button
           onClick={handleDownload}
           disabled={isDownloading}
-          className="inline-flex h-7 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          className="inline-flex h-7 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           title="تحميل"
+          aria-label="تحميل"
         >
           {isDownloading ? (
             <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
@@ -42,8 +47,9 @@ export function DocumentActions({ onDownload, onDelete, isDownloading, isDeletin
         <button
           onClick={() => setDeleteOpen(true)}
           disabled={isDeleting}
-          className="inline-flex h-7 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          className="inline-flex h-7 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           title="حذف"
+          aria-label="حذف"
         >
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <polyline points="3 6 5 6 21 6" />

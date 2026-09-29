@@ -11,6 +11,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/re
 import { describe, test, afterEach, expect, vi } from 'vitest';
 import '@testing-library/jest-dom';
 import { BomForm } from './BomForm';
+import { fmtCurrency, fmtNum } from '../../../lib/arLocale';
 
 // `./BomForm` reaches `src/services/ProductsService.ts` -> `src/services/BaseService.ts`
 // -> `src/lib/firebase.ts`, which calls `initializeApp()` + `initializeFirestore()`
@@ -50,9 +51,17 @@ function renderForm() {
   return { onSave };
 }
 
+/**
+ * The displayed total.
+ *
+ * C15: the figure now renders through the shared ar-EG formatter inside a
+ * `<bdi>`, so the expectation is derived from that SAME formatter rather than
+ * from browser-default digits this test used to hard-code — the assertion
+ * (waste-INCLUSIVE) is unchanged, only the numeral system is explicit.
+ */
 function shownTotal(): string {
   const totalLabel = screen.getByText('إجمالي القائمة (يشمل نسبة الهدر)');
-  return totalLabel.parentElement!.querySelector('span:last-child')!.textContent!;
+  return totalLabel.parentElement!.querySelector('bdi')!.textContent!;
 }
 
 describe('BomForm total', () => {
@@ -60,7 +69,7 @@ describe('BomForm total', () => {
     renderForm();
     await waitFor(() => expect(screen.getByText('إجمالي القائمة (يشمل نسبة الهدر)')).toBeInTheDocument());
     // 10 × 5 × 1.1 = 55, plus 3 × 2 = 6 → 61
-    expect(shownTotal()).toMatch(/61\.00/);
+    expect(shownTotal()).toBe(fmtCurrency(61));
   });
 
   test('matches the server-derived total for a BOM with no waste at all', async () => {
@@ -79,7 +88,7 @@ describe('BomForm total', () => {
       />,
     );
     await waitFor(() => expect(screen.getByText('إجمالي القائمة (يشمل نسبة الهدر)')).toBeInTheDocument());
-    expect(shownTotal()).toMatch(/10\.00/);
+    expect(shownTotal()).toBe(fmtCurrency(10));
   });
 
   test('recomputes when a waste percentage is edited', async () => {
@@ -89,15 +98,16 @@ describe('BomForm total', () => {
     const wasteInputs = screen.getAllByLabelText('نسبة الهدر %');
     fireEvent.change(wasteInputs[0]!, { target: { value: '100' } });
 
-    await waitFor(() => expect(shownTotal()).toMatch(/106\.00/));
+    await waitFor(() => expect(shownTotal()).toBe(fmtCurrency(106)));
   });
 
   test('shows the same per-line waste-inclusive figure it sums', async () => {
     renderForm();
     await waitFor(() => expect(screen.getByText('إجمالي القائمة (يشمل نسبة الهدر)')).toBeInTheDocument());
     // First line: 10 × 5 × 1.1 = 55
-    expect(screen.getByText(/إجمالي السطر: 55\.00/)).toBeInTheDocument();
+    const lineCaptions = screen.getAllByText(/^إجمالي السطر:/);
+    expect(lineCaptions[0]).toHaveTextContent(`إجمالي السطر: ${fmtCurrency(55)}`);
     // Waste-adjusted issue quantity is shown alongside: 10 × 1.1 = 11
-    expect(screen.getByText(/الكمية مع الهالك: 11/)).toBeInTheDocument();
+    expect(lineCaptions[0]).toHaveTextContent(`الكمية مع الهالك: ${fmtNum(11, { maximumFractionDigits: 3 })} pcs`);
   });
 });

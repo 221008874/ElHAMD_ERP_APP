@@ -1,6 +1,7 @@
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import WorkOrdersPage from '../pages/WorkOrdersPage';
+import { fmtCurrency, fmtNum } from '../../../lib/arLocale';
 import { describe, test, beforeEach, afterEach, vi, expect } from 'vitest';
 import '@testing-library/jest-dom';
 
@@ -194,16 +195,20 @@ describe('WorkOrdersPage completion dialog state', () => {
     const dialog = within(screen.getByRole('dialog'));
     fireEvent.change(dialog.getByLabelText('التكلفة الفعلية'), { target: { value: '250' } });
     pickSparePart();
-    expect(screen.getByText('1 × 10.00 = 10.00')).toBeInTheDocument();
+    // C15: the line total renders through the shared ar-EG formatter, so the
+    // expected string is derived from the SAME formatter rather than from the
+    // browser-default digits this test used to hard-code.
+    const lineTotal = `${fmtNum(1, { maximumFractionDigits: 0 })} × ${fmtCurrency(10)} = ${fmtCurrency(10)}`;
+    expect(screen.getByText(lineTotal)).toBeInTheDocument();
 
     fireEvent.click(dialog.getByRole('button', { name: 'إلغاء' }));
 
-    await waitFor(() => expect(screen.queryByText('1 × 10.00 = 10.00')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(lineTotal)).not.toBeInTheDocument());
 
     openCompleteDialog();
     const reopened = within(screen.getByRole('dialog'));
     expect((reopened.getByLabelText('التكلفة الفعلية') as HTMLInputElement).value).toBe('');
-    expect(reopened.queryByText('1 × 10.00 = 10.00')).not.toBeInTheDocument();
+    expect(reopened.queryByText(lineTotal)).not.toBeInTheDocument();
   });
 
   test('clears the draft when the dialog is closed with the X button', async () => {
@@ -317,7 +322,7 @@ describe('WorkOrdersPage legacy and loading states', () => {
     }));
     renderPage();
 
-    expect(screen.getByText(/يعرض الجدول أول/)).toHaveTextContent('500');
+    expect(screen.getByText(/يعرض الجدول أول/)).toHaveTextContent(fmtNum(500));
   });
 
   test('does not claim truncation on a short list (M12)', () => {

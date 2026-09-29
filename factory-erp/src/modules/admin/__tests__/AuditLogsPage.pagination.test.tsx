@@ -79,7 +79,15 @@ describe('AuditLogsPage', () => {
 
     await waitFor(() => expect(queryPageMock).toHaveBeenCalled());
     expect(queryPageMock.mock.calls[0]?.[0]).toMatchObject({ pageSize: 50 });
-    expect(await screen.findByText('1–2 من 431')).toBeInTheDocument();
+    // The numeric range sits in its own `<bdi dir="ltr">` isolate so the bidi
+    // algorithm cannot reorder "1–2" into "2–1", which splits the text across two
+    // nodes. Match on the composed text of the wrapper instead of one node.
+    const range = await screen.findByText((_content, element) =>
+      (element?.textContent ?? '').replace(/\s+/g, ' ').trim() === '1–2 من 431',
+    );
+    expect(range).toBeInTheDocument();
+    // The isolate itself must still be LTR, which is the actual fix.
+    expect(range.querySelector('bdi[dir="ltr"]')?.textContent).toBe('1–2');
   });
 
   it('does not fetch anything for a caller without audit:read', async () => {

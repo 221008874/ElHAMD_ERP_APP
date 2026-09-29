@@ -93,7 +93,7 @@ export default function JournalEntriesPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">قيود اليومية</h1>
+        <h1 className="text-2xl font-bold">قيود اليومية</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           تصفح القيود المحاسبية المرحلَّة والمسودات — بالوحدة المصدرة أو الحالة
         </p>
@@ -158,38 +158,49 @@ export default function JournalEntriesPage() {
                 tabIndex={0}
                 onClick={() => setExpandedId(expandedId === entry.id ? null : entry.id)}
                 onKeyDown={(e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpandedId(expandedId === entry.id ? null : entry.id); } }}
-                className="flex w-full cursor-pointer items-center justify-between p-4 text-start hover:bg-muted/30 transition-colors"
+                /* B27. This row is ~800px of content (entry number + date +
+                   source module + source type + description + badge + amount +
+                   chevron) in a card that is 272px wide at 320px. With
+                   `flex-row justify-between` and no wrap, the LAST group was
+                   pushed off the card — which is where the AMOUNT lives, the one
+                   figure that cannot be lost. It now stacks below `sm` so the
+                   amount stays on the first line at every width, and each group
+                   is allowed to wrap inside itself. */
+                className="flex w-full cursor-pointer flex-col items-start gap-2 p-4 text-start transition-colors hover:bg-muted/30 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
               >
-                <div className="flex items-center gap-4">
-                  <span
-                    role="button"
-                    tabIndex={0}
-                    onClick={(e) => { e.stopPropagation(); navigate(`/accounting/journal-entries/${entry.id}`); }}
-                    className="font-mono text-xs text-primary hover:underline w-24 text-start cursor-pointer"
-                  >
-                    {entry.entryNumber}
-                  </span>
-                  <span className="text-sm">{formatDate(entry.entryDate)}</span>
-                  <span className="text-xs text-muted-foreground">{SOURCE_MODULE_LABELS[entry.sourceModule as JournalSourceModule] ?? entry.sourceModule}</span>
-                  <span className="text-xs text-muted-foreground">{sourceDocumentTypeLabel(entry.sourceDocumentType)}</span>
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      onClick={(e) => { e.stopPropagation(); navigate(`/accounting/journal-entries/${entry.id}`); }}
+                      className="w-24 shrink-0 cursor-pointer text-start font-mono text-xs text-primary hover:underline"
+                    >
+                      <bdi dir="ltr">{entry.entryNumber}</bdi>
+                    </span>
+                    <span className="whitespace-nowrap text-sm">{formatDate(entry.entryDate)}</span>
+                    {/* Secondary provenance — hidden on phones, where it used to
+                        be part of the overflow that pushed the amount away. */}
+                    <span className="hidden text-xs text-muted-foreground sm:inline">{SOURCE_MODULE_LABELS[entry.sourceModule as JournalSourceModule] ?? entry.sourceModule}</span>
+                    <span className="hidden text-xs text-muted-foreground sm:inline">{sourceDocumentTypeLabel(entry.sourceDocumentType)}</span>
+                  </div>
+                  <div className="flex w-full min-w-0 flex-wrap items-center gap-x-4 gap-y-1 sm:w-auto sm:justify-end">
+                    <span className="min-w-0 flex-1 truncate text-sm sm:flex-none" title={entry.description}>{entry.description}</span>
+                    <StatusBadge status={entry.status} />
+                    <span className="shrink-0 whitespace-nowrap font-mono text-sm tabular-nums">{formatMoney(entry.totalDebit)}</span>
+                    <svg
+                      className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${expandedId === entry.id ? 'rotate-180' : ''}`}
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
+                    </svg>
+                  </div>
                 </div>
-                <div className="flex items-center gap-4">
-                  <span className="text-sm font-medium">{entry.description}</span>
-                  <StatusBadge status={entry.status} />
-                  <span className="text-sm font-mono">{formatMoney(entry.totalDebit)}</span>
-                  <svg
-                    className={`h-4 w-4 text-muted-foreground transition-transform ${expandedId === entry.id ? 'rotate-180' : ''}`}
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-                  </svg>
-                </div>
-              </div>
 
               {expandedId === entry.id && (
                 <div className="border-t px-4 pb-4">
@@ -221,20 +232,51 @@ export default function JournalEntriesPage() {
                       <div className="mb-3 pt-3">
                         <button
                           onClick={() => navigate(sourceLink.route)}
-                          className="text-sm font-medium text-primary hover:underline"
+                          className="inline-flex flex-wrap items-center gap-1 text-sm font-medium text-primary hover:underline"
                         >
-                          {sourceLink.label} ← عرض المستند
+                          <span>{sourceLink.label}</span>
+                          {/* C12: a bare `←` glyph reads as "back" and in RTL it
+                              points FORWARD. An SVG chevron with
+                              `rtl:scale-x-[-1]` is the pattern already used by
+                              PaginationControls, and unlike a text glyph it is
+                              not reordered by the surrounding bidi run. */}
+                          <svg
+                            xmlns="http://www.w3.org/2000/svg"
+                            width="16"
+                            height="16"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                            className="inline-block rtl:scale-x-[-1]"
+                          >
+                            <path d="M5 12h14" />
+                            <path d="m12 5 7 7-7 7" />
+                          </svg>
+                          <span>عرض المستند</span>
                         </button>
                       </div>
                     ) : null;
                   })()}
-                  <table className="w-full text-sm">
+                  {/* B42: this table had NO horizontal scroller at all (unlike
+                      every other journal-lines table, which sits inside
+                      `overflow-x-auto`), so the whole PAGE scrolled sideways to
+                      show the description column. */}
+                  <div className="overflow-x-auto">
+                  <table className="w-full min-w-[560px] text-sm">
                     <thead>
-                      <tr className="text-xs text-muted-foreground border-b">
+                      <tr className="border-b text-xs text-muted-foreground">
                         <th className="px-3 py-2 text-start font-medium">الحساب</th>
                         <th className="px-3 py-2 text-start font-medium">الكود</th>
-                        <th className="px-3 py-2 text-start font-medium">مدين</th>
-                        <th className="px-3 py-2 text-start font-medium">دائن</th>
+                        {/* E8: this was the ONLY page that start-aligned
+                            debit/credit, so the same two figures sat at
+                            opposite edges here and at the end edge in every
+                            other financial table in the module. */}
+                        <th className="px-3 py-2 text-end font-medium">مدين</th>
+                        <th className="px-3 py-2 text-end font-medium">دائن</th>
                         <th className="px-3 py-2 text-start font-medium">الوصف</th>
                       </tr>
                     </thead>
@@ -242,26 +284,23 @@ export default function JournalEntriesPage() {
                       {entry.lines.map((line: JournalLine) => (
                         <tr key={line.id} className="border-b last:border-0">
                           <td className="px-3 py-2">{line.accountName}</td>
-                          <td className="px-3 py-2 font-mono text-xs">{line.accountCode}</td>
-                          <td className="px-3 py-2 font-mono text-xs">
-                            {line.debit > 0 ? formatMoney(line.debit) : ''}
-                          </td>
-                          <td className="px-3 py-2 font-mono text-xs">
-                            {line.credit > 0 ? formatMoney(line.credit) : ''}
-                          </td>
-                          <td className="px-3 py-2 text-xs text-muted-foreground">{line.description ?? ''}</td>
+                          <td className="px-3 py-2 font-mono text-xs"><bdi dir="ltr">{line.accountCode}</bdi></td>
+                          <td className="px-3 py-2 text-end font-mono text-xs tabular-nums whitespace-nowrap">{line.debit > 0 ? formatMoney(line.debit) : ''}</td>
+                          <td className="px-3 py-2 text-end font-mono text-xs tabular-nums whitespace-nowrap">{line.credit > 0 ? formatMoney(line.credit) : ''}</td>
+                          <td className="max-w-[220px] truncate px-3 py-2 text-xs text-muted-foreground" title={line.description ?? ''}>{line.description ?? ''}</td>
                         </tr>
                       ))}
                     </tbody>
                     <tfoot>
-                      <tr className="font-medium border-t">
+                      <tr className="border-t font-medium">
                         <td colSpan={2} className="px-3 py-2 text-start">المجموع</td>
-                        <td className="px-3 py-2 font-mono text-xs">{formatMoney(entry.totalDebit)}</td>
-                        <td className="px-3 py-2 font-mono text-xs">{formatMoney(entry.totalCredit)}</td>
-                        <td></td>
+                        <td className="px-3 py-2 text-end font-mono text-xs tabular-nums whitespace-nowrap">{formatMoney(entry.totalDebit)}</td>
+                        <td className="px-3 py-2 text-end font-mono text-xs tabular-nums whitespace-nowrap">{formatMoney(entry.totalCredit)}</td>
+                        <td />
                       </tr>
                     </tfoot>
                   </table>
+                  </div>
                 </div>
               )}
             </div>

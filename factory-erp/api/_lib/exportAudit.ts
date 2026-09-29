@@ -3,7 +3,7 @@ import { createAuditRef, writeAuditInBatch } from './audit.js';
 
 export const MAX_EXPORT_BODY_BYTES = 8 * 1024;
 
-export const EXPORT_FORMATS = ['csv', 'pdf', 'print'] as const;
+export const EXPORT_FORMATS = ['csv', 'xlsx', 'pdf', 'print'] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 const MAX_REPORT_NAME_LENGTH = 200;

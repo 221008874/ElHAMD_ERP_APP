@@ -19,6 +19,26 @@ import { useEffect, useState, type DOMAttributes } from 'react';
  */
 const LOADING_TIMEOUT_MS = 15_000;
 
+/**
+ * The column that must never scroll out of reach.
+ *
+ * The row actions are the only interactive control on most rows, and in this
+ * RTL app the last column renders on the LEFT — i.e. the furthest point from
+ * the reading origin — so on any table wider than the viewport the actions were
+ * pushed off-screen and the row became read-only. Pinning that one column to
+ * the inline-end edge keeps it tappable at every width.
+ *
+ * Identified by COLUMN ID, never by index: `id: 'actions'` is the convention
+ * already used by all 28 list pages, and a page is free to add, hide or reorder
+ * columns without that moving the pin to the wrong one. `meta.sticky` is an
+ * explicit escape hatch for a table whose last column is not called `actions`.
+ */
+function isStickyColumn(columnId: string, columnDefMeta: unknown): boolean {
+  if (columnId === 'actions') return true;
+  const meta = columnDefMeta as { sticky?: unknown } | undefined;
+  return meta?.sticky === true;
+}
+
 interface ColumnResizeApi {
   getColumnResizeState?: () => Record<string, number>;
   getColumnResizeHandlers?: () => { headerResizeHandle: Record<string, DOMAttributes<HTMLDivElement>> };
@@ -92,7 +112,11 @@ export function DataTable<TData>({
 
   if (effectiveError) {
     return (
-      <div role="alert" className="flex flex-col items-center justify-center py-16 text-center">
+      // `px-4` as well as `py-16`: this block used to have horizontal padding 0,
+      // so at a 320px viewport (272px of usable content — see the audit's G1)
+      // the error message ran flush against the content edge and read as
+      // truncated text rather than a message.
+      <div role="alert" className="flex flex-col items-center justify-center px-4 py-16 text-center">
         <svg
           xmlns="http://www.w3.org/2000/svg"
           width="32"
@@ -128,31 +152,51 @@ export function DataTable<TData>({
 
   if (rows.length === 0) {
     return (
-      <EmptyState
-        icon={
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="48"
-            height="48"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
-          </svg>
-        }
-        title={emptyMessage}
-      />
+      // Rendered INSIDE the same `rounded-xl border bg-card` frame as the
+      // populated table. It used to return the bare `EmptyState` before the
+      // wrapper, so deleting the last row swapped a bordered card for an
+      // inset dashed box and the whole page visibly jumped — an empty state
+      // should not move the content around it. `border-0 bg-transparent my-0
+      // rounded-none` strips EmptyState's own dashed box, which would otherwise
+      // draw a second, nested border inside the card.
+      <div className="rounded-xl border bg-card shadow-sm">
+        <EmptyState
+          className="my-0 rounded-none border-0 bg-transparent"
+          icon={
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="48"
+              height="48"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
+            </svg>
+          }
+          title={emptyMessage}
+        />
+      </div>
     );
   }
 
   return (
     <div className="rounded-xl border bg-card shadow-sm">
       <div className="overflow-x-auto">
-        <table className="w-full caption-bottom text-sm" aria-label={ariaLabel}>
+        {/* `min-w-[720px]`: with only `w-full` the browser COMPRESSES columns to
+            fit a 272px viewport instead of engaging the horizontal scroller — a
+            13-column procurement table ended up with ~25px per column and every
+            value wrapped mid-number. A minimum width makes the scroller do what
+            it exists for. */}
+        <table className="w-full min-w-[720px] caption-bottom text-sm" aria-label={ariaLabel}>
+          {/* `aria-label` already names the table; the caption repeats it as the
+              table's own visible-to-AT caption so assistive tech that prefers
+              the caption node (and any future export/print path) carries the
+              same name. `sr-only` keeps it off screen. */}
+          <caption className="sr-only">{ariaLabel}</caption>
           <thead>
             {table.getHeaderGroups().map((headerGroup) => (
               <tr key={headerGroup.id} className="border-b bg-muted/50 transition-colors">
@@ -160,6 +204,7 @@ export function DataTable<TData>({
                   const canSort = header.column.getCanSort();
                   const sorted = header.column.getIsSorted();
                   const metaClass = (header.column.columnDef.meta as Record<string, unknown> | undefined)?.className as string | undefined;
+                  const sticky = isStickyColumn(header.column.id, header.column.columnDef.meta);
                   const headerContent = (
                     <span className="flex items-center gap-1">
                       {flexRender(
@@ -180,12 +225,32 @@ export function DataTable<TData>({
                       }[header.column.getIsSorted() as string] ?? null}
                     </span>
                   );
-                  // Column resize handle
+                  // Column resize handle.
+                  //
+                  // NOTE: the probed API is TanStack Table **v7** naming
+                  // (`getColumnResizeState` / `getColumnResizeHandlers`). The
+                  // app depends on `@tanstack/react-table@^8.21.3`, which does
+                  // not expose either method, so `columnResizeHandlers` is
+                  // always `undefined` and this handle has never rendered for
+                  // any of the 14 pages that pass `enableColumnResizing`. The
+                  // guard below is the reason the reserved header padding is
+                  // ALSO gated on `columnResizeHandlers` rather than on the
+                  // prop: otherwise those pages would carry 16px of dead
+                  // padding on every header for a control that does not exist.
+                  // Restoring resizing means wiring v8's
+                  // `header.getResizeHandler()` + `columnResizeMode: 'onChange'`
+                  // at each `useReactTable` call site — a behavioural change,
+                  // deliberately left out of this layout sweep.
                   const resizeHandle = enableColumnResizing && columnResizeHandlers ? (
                     <div
                       {...columnResizeHandlers.headerResizeHandle[header.id]!}
                       className="absolute end-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary/50 transition-colors"
-                      aria-label={`تغيير عرض عمود ${header.column.columnDef.header}`}
+                      // `header.column.id`, NOT `columnDef.header`: `header` is a
+                      // render FUNCTION on every column defined that way, so
+                      // interpolating it produced the accessible name
+                      // "تغيير عرض عمود [object Object]" — an unidentifiable
+                      // control in the screen-reader list.
+                      aria-label={`تغيير عرض عمود ${header.column.id}`}
                     />
                   ) : null;
                   return (
@@ -202,12 +267,33 @@ export function DataTable<TData>({
                           // longer read as one grid. Same vertical padding on
                           // both now means they match at any font size.
                           'px-4 py-4 text-start align-middle font-semibold text-muted-foreground relative',
+                          // `whitespace-nowrap` on the header band. A long Arabic
+                          // header ("اسم المورّد") used to wrap onto two or three
+                          // lines while the body rows beneath stayed one line
+                          // each, so the header was 2–3x the height of the data
+                          // and the column read as two separate grids.
+                          'whitespace-nowrap',
                           metaClass,
                           // Logical `pe-4`, not physical `pr-4`. The resize handle
                           // is positioned at `end-0`, which in this RTL app is the
                           // left edge — so physical right padding reserved space on
                           // the wrong side and the handle overlapped the header text.
-                          enableColumnResizing && 'pe-4',
+                          //
+                          // Gated on `columnResizeHandlers`, NOT on the prop: see
+                          // the note at the handle. With the v8 library the
+                          // handlers are always undefined, so gating on the prop
+                          // would reserve 16px of dead padding on the header of
+                          // every one of the 14 pages that pass
+                          // `enableColumnResizing`, for a control that never
+                          // renders.
+                          Boolean(columnResizeHandlers) && 'pe-4',
+                          // Pinned header cell for the sticky actions column. It
+                          // needs its OWN opaque background: the row's `bg-muted/50`
+                          // is a translucent tint over the card, so a semi-transparent
+                          // pinned cell would let the columns sliding underneath show
+                          // through it. `bg-muted` is the opaque equivalent, and
+                          // `z-20` keeps it above the pinned body cells (`z-10`).
+                          sticky && 'sticky end-0 z-20 bg-muted border-s border-border',
                         )}
                       >
                       {canSort ? (
@@ -230,14 +316,33 @@ export function DataTable<TData>({
           </thead>
           <tbody>
             {rows.map((row) => (
+              // `group` added so the pinned actions cell can mirror the row's own
+              // hover / selected background (see the `group-hover:` and
+              // `group-data-[state=selected]:` utilities on that cell) — without
+              // it the pinned cell stayed the same colour while the rest of the
+              // row changed, and the seam read as a rendering bug.
               <tr
                 key={row.id}
-                className="border-b transition-colors hover:bg-primary/5 data-[state=selected]:bg-muted last:border-b-0"
+                className="group border-b transition-colors hover:bg-primary/5 data-[state=selected]:bg-muted last:border-b-0"
               >
                 {row.getVisibleCells().map((cell) => {
                   const metaClass = (cell.column.columnDef.meta as Record<string, unknown> | undefined)?.className as string | undefined;
+                  const sticky = isStickyColumn(cell.column.id, cell.column.columnDef.meta);
                   return (
-                    <td key={cell.id} className={cn('p-4 align-middle', metaClass)}>
+                    <td
+                      key={cell.id}
+                      className={cn(
+                        'p-4 align-middle',
+                        metaClass,
+                        // Pinned actions cell. `end-0` (NOT `end-4`) because the
+                        // cell's own `p-4` supplies the visual inset — an extra
+                        // 16px offset would leave the row's edges ragged against
+                        // the table border. `bg-card` must be OPAQUE (rows are
+                        // otherwise transparent over the card) or the columns
+                        // scrolling underneath show through the actions.
+                        sticky && 'sticky end-0 z-10 bg-card border-s border-border group-hover:bg-primary/5 group-data-[state=selected]:bg-muted',
+                      )}
+                    >
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </td>
                   );

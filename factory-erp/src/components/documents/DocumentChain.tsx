@@ -57,21 +57,30 @@ function ChainNode({ node, root }: { node: DocumentChainNode; root: boolean }) {
   const typeLabel = TYPE_LABELS[node.type];
   const content = (
     <>
-      <span className="font-medium">{label}</span>
+      {/* `<bdi dir="ltr">`: `documentNumber` is a Latin token (`PO-2026-0001`)
+          sitting in an explicit `dir="rtl"` block, and the neutral `·` after it
+          let the bidi algorithm reorder the run so the number detached from its
+          type label. A `<bdi>` is a Unicode isolate — the ordering is fixed
+          without changing any copy. */}
+      <bdi dir="ltr" className="font-medium">{label}</bdi>
       <span className="text-muted-foreground"> · {typeLabel}</span>
       {node.status ? <StatusBadge status={node.status} className="ms-1 inline-flex" /> : null}
     </>
   );
 
   return (
-    <li className="flex items-center gap-2 text-sm">
-      <span className="text-muted-foreground" aria-hidden="true">{root ? '●' : '↳'}</span>
+    <li className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="shrink-0 text-muted-foreground" aria-hidden="true">{root ? '●' : '↳'}</span>
       {node.route ? (
-        <Link to={node.route} className="text-primary hover:underline">
+        // `min-w-0` lets this column shrink inside the wrapped row, and `title`
+        // surfaces the full document number on hover. Deliberately NOT
+        // `truncate`: the row also carries a `StatusBadge`, and an
+        // `overflow-hidden` container would slice the pill in half.
+        <Link to={node.route} className="min-w-0 text-primary hover:underline" title={label}>
           {content}
         </Link>
       ) : (
-        <span>{content}</span>
+        <span className="min-w-0">{content}</span>
       )}
     </li>
   );
@@ -148,7 +157,17 @@ export function DocumentChain({ documentId, documentType, maxDepth = 6 }: Docume
       )}
       {unresolvedRelations.length > 0 && (
         <p role="status" className="text-xs text-muted-foreground">
-          relations غير قابلة للاشتقاق: {unresolvedRelations.map((item) => item.field).join('، ')}
+          relations غير قابلة للاشتقاق:{' '}
+          {unresolvedRelations.map((item, idx) => (
+            <span key={idx}>
+              {/* `item.field` is a camelCase data field name — a Latin token in
+                  an RTL sentence. Without an isolate the neutral `، ` joiner
+                  after it can be pulled across the number, so two fields read
+                  as one. `<bdi>` fixes the ordering only. */}
+              <bdi dir="ltr">{item.field}</bdi>
+              {idx < unresolvedRelations.length - 1 ? '، ' : ''}
+            </span>
+          ))}
         </p>
       )}
     </div>

@@ -4,6 +4,7 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { useTranslation } from '../../../i18n';
+import { arDateTime } from '../../../lib/arLocale';
 import type { Notification } from '../../../types/firebase/notifications';
 
 const typeColors: Record<Notification['type'], string> = {
@@ -59,18 +60,24 @@ export default function NotificationsPage() {
   }, [markAllAsRead, toast, t]);
 
   return (
-    <EntityPageLayout title={t('settings.notifications.title')} description={`${unreadCount} ${t('settings.notifications.unread')}`}>
-      <div className="flex items-center gap-3">
+    <EntityPageLayout
+      title={t('settings.notifications.title')}
+      description={`${unreadCount} ${t('settings.notifications.unread')}`}
+      // The "mark all read" button used to be the FIRST CHILD of the layout
+      // instead of its `actions` slot, so it rendered orphaned below the header
+      // rather than in the header action row where every other page puts its
+      // primary action.
+      actions={
         <button
           type="button"
           onClick={handleMarkAllAsRead}
           disabled={isMarkingAllRead || unreadCount === 0}
-          className="rounded-md border bg-background px-3 py-1.5 text-sm font-medium text-foreground shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground disabled:opacity-50"
+          className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md border bg-background px-4 py-2 text-sm font-medium text-foreground shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
         >
           {isMarkingAllRead ? t('settings.loading') : t('settings.notifications.markAllRead')}
         </button>
-      </div>
-
+      }
+    >
       {isLoading ? (
         <div className="flex items-center justify-center py-12">
           <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
@@ -92,30 +99,33 @@ export default function NotificationsPage() {
             >
               <div className="flex items-start gap-3">
                 <div className={`mt-1 h-2 w-2 rounded-full ${typeColors[n.type]}`} />
-                <div className="flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium text-sm">{n.title}</span>
+                <div className="flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-medium">{n.title}</span>
                     {!n.isRead && (
-                      <span className="inline-block rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                      <span className="inline-block whitespace-nowrap rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
                         {t('settings.notifications.unread')}
                       </span>
                     )}
                   </div>
                   <p className="mt-1 text-sm text-muted-foreground">{n.message}</p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {n.createdAt?.toDate?.()?.toLocaleString('ar-EG') ?? '—'}
+                    {arDateTime(n.createdAt)}
                   </p>
-                  <div className="mt-2 flex items-center gap-3">
+                  <div className="mt-2 flex flex-wrap items-center gap-3">
                     <button
                       type="button"
                       onClick={() => handleMarkAsRead(n.id)}
                       disabled={isMarkingRead || n.isRead}
-                      className="text-sm font-medium text-primary hover:underline disabled:opacity-50"
+                      className="inline-flex min-h-[44px] items-center justify-center rounded-md px-2 text-sm font-medium text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                     >
                       {t('settings.notifications.markAsRead')}
                     </button>
                     {n.link && (
-                      <a href={n.link} className="text-sm font-medium text-primary hover:underline">
+                      <a
+                        href={n.link}
+                        className="inline-flex min-h-[44px] items-center justify-center rounded-md px-2 text-sm font-medium text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
                         {t('settings.notifications.viewDetails')}
                       </a>
                     )}

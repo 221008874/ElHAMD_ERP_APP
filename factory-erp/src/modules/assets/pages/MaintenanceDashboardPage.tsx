@@ -3,6 +3,14 @@ import { useMaintenanceMetrics } from '../hooks/useMaintenance';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { useAuthStore } from '../../../stores/authStore';
+import { fmtDateShort, fmtNum } from '../../../lib/arLocale';
+
+// C15 — every numeric/date render in this module goes through the shared
+// Arabic-locale formatter, so a figure can never print Latin digits here and
+// Arabic-Indic in `DepreciationSchedulePage` (or vice versa). The earlier
+// module-local copies called `toLocaleString()` with no locale argument, so
+// they followed the browser default.
+const arNumber = (value: number) => fmtNum(value);
 
 // Build a pre-filtered list URL: the list pages read `?search=` (space-separated
 // tokens, OR-matched) into their search state — navigation/display only. The
@@ -25,7 +33,7 @@ function formatScheduledDate(ts: unknown): string {
       ts != null && typeof (ts as { toDate?: () => Date }).toDate === 'function'
         ? (ts as { toDate: () => Date }).toDate()
         : new Date(ts as string | number | Date);
-    return d.toLocaleDateString();
+    return fmtDateShort(d);
   } catch {
     return '—';
   }
@@ -66,7 +74,7 @@ export default function MaintenanceDashboardPage() {
         { label: 'MTTR', value: `${metrics.mttr}h`, color: 'text-amber-700 dark:text-amber-400' },
         { label: 'نسبة الوقاية', value: `${metrics.preventiveRatio}%`, color: 'text-purple-600 dark:text-purple-400' },
         // Period per MaintenanceMetrics docs ("total maintenance cost this month"); currency + period now come with the payload.
-        { label: 'التكلفة الشهرية', value: `${metrics.monthlyCost.toLocaleString()} ${metrics.costCurrency}`, color: 'text-slate-600 dark:text-slate-400', hint: `هذا الشهر (${metrics.costPeriod})` },
+        { label: 'التكلفة الشهرية', value: `${arNumber(metrics.monthlyCost)} ${metrics.costCurrency}`, color: 'text-slate-600 dark:text-slate-400', hint: `هذا الشهر (${metrics.costPeriod})` },
       ]
     : [];
 
@@ -76,7 +84,11 @@ export default function MaintenanceDashboardPage() {
       description="إدارة الأصول وتتبع الصيانة"
       actions={
         canWrite && (
-          <div className="flex gap-2">
+          /* B29: three buttons ≈ 210px in `PageHeader`'s action slot. The shared
+             header wraps its own slot, but the row this page builds INSIDE that
+             slot did not, so the pair could still overflow a 272px content box
+             (see the audit's G1). */
+          <div className="flex flex-wrap gap-2">
             <button onClick={() => navigate('/assets/list')} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">الأصول</button>
             <button onClick={() => navigate('/assets/work-orders')} className="rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-accent">أوامر العمل</button>
             <button onClick={() => navigate('/assets/spare-parts')} className="rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-accent">قطع الغيار</button>
@@ -102,7 +114,11 @@ export default function MaintenanceDashboardPage() {
           <p className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">لا توجد مؤشرات صيانة لعرضها.</p>
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+            /* Grid rhythm: 10 cards. `sm:grid-cols-3` left a single orphan card
+               on the fourth row (3+3+3+1) — the lopsided grid the sweep calls
+               out. 2 and 5 both divide 10 evenly, so the orphan disappears at
+               every breakpoint without adding a card. */
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
               {cards.map((card) =>
                 'to' in card && card.to ? (
                   <button key={card.label} onClick={() => navigate(card.to as string)} className="rounded-lg border bg-card p-4 text-start text-card-foreground shadow-sm transition-colors hover:bg-accent/50" title="عرض القائمة المصفاة">
@@ -160,7 +176,7 @@ export default function MaintenanceDashboardPage() {
                     <ul className="mt-3 space-y-2">
                       {downAssets.map((a) => (
                         <li key={a.id} className="flex items-center justify-between gap-2 text-sm">
-                          <span className="truncate">{a.name}</span>
+                          <span className="truncate" title={a.name}>{a.name}</span>
                           <Link
                             to={`/assets/list?search=${encodeURIComponent(a.assetTag)}`}
                             className="shrink-0 font-medium text-primary hover:underline"

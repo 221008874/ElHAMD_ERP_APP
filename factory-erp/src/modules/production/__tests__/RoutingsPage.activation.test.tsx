@@ -252,3 +252,41 @@ describe('RoutingsPage activation reachability', () => {
     expect(screen.queryByText('مسار جديد - معلومات أساسية')).toBeNull();
   });
 });
+
+/**
+ * B24 — `grid grid-cols-2 gap-4` with NO responsive variant.
+ *
+ * Inside a `FormDialog` at a 320px viewport the body is 240px, so a fixed
+ * two-column grid gives each column 112px. The paired inputs then sit at
+ * DIFFERENT vertical offsets because their Arabic labels wrap to two lines at
+ * that width — the row reads as four unrelated fields. `grid-cols-1
+ * sm:grid-cols-2` stacks them below 640px. jsdom does no layout, so this
+ * asserts the class contract rather than a rendered width.
+ */
+describe('RoutingsPage B24 form grids collapse below sm', () => {
+  test('every responsive form grid declares grid-cols-1 sm:grid-cols-2', () => {
+    renderPage();
+    fireEvent.click(screen.getByText('مسار جديد'));
+    const basic = dialogTitled('مسار جديد - معلومات أساسية');
+
+    const grids = Array.from(basic.querySelectorAll('.grid')) as HTMLElement[];
+    expect(grids.length).toBeGreaterThan(0);
+    const responsive = grids.filter((g) => g.className.includes('sm:grid-cols-2'));
+    expect(responsive.length).toBeGreaterThan(0);
+    responsive.forEach((grid) => {
+      expect(grid.className).toContain('grid-cols-1');
+    });
+  });
+
+  test('no fixed two-column grid survives in the routing form dialog', () => {
+    renderPage();
+    fireEvent.click(screen.getByText('مسار جديد'));
+    const basic = dialogTitled('مسار جديد - معلومات أساسية');
+    // `grid-cols-2` as a STANDALONE (unprefixed) token is the defect: at 320px
+    // it gives 112px columns inside the dialog body.
+    const offenders = Array.from(basic.querySelectorAll('.grid')) as HTMLElement[];
+    offenders.forEach((grid) => {
+      expect(grid.className.split(/\s+/)).not.toContain('grid-cols-2');
+    });
+  });
+});

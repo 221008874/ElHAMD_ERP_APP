@@ -30,7 +30,9 @@ export default function QualityDashboardPage() {
       description="مراقبة الجودة وتتبع عدم المطابقة والإجراءات التصحيحية"
       actions={
         canWrite && (
-          <div className="flex gap-2">
+          /* B29: three buttons ≈ 210px in `PageHeader`'s action slot — the row
+             this page builds inside that slot had no `flex-wrap`. */
+          <div className="flex flex-wrap gap-2">
             <button
               onClick={() => navigate('/quality/inspections')}
               className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
@@ -58,7 +60,13 @@ export default function QualityDashboardPage() {
         {isLoading ? (
           <LoadingState />
         ) : (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+            {/* 7 cards: `lg:grid-cols-4` gives 4+3 and `sm:grid-cols-3` gives
+                3+3+1. Seven divides evenly by no column count a card grid can
+                use (1 and 7 only), so the last row is partial at every
+                breakpoint by arithmetic, not by choice. `grid-cols-1` at base
+                keeps the `text-2xl` figures off a 120px card at 320px — the
+                B34 defect — without adding or removing content. */}
             {cards.map((card) => (
               <button
                 key={card.label}

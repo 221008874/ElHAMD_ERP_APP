@@ -31,8 +31,13 @@ export default function AccountingReportsPage() {
       {/* Company letterhead from General Settings — prints with the report. */}
       <CompanyIdentityHeader bordered={false} />
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">التقارير المحاسبية</h1>
-        <p className="text-muted-foreground">عرض التقارير المالية والمحاسبية.</p>
+        {/* `tracking-tight` dropped: the app is RTL and Arabic is cursive, so
+            negative tracking closes the letterform joins (decision 7). */}
+        <h1 className="text-2xl font-bold">التقارير المحاسبية</h1>
+        {/* `text-sm` so the subtitle matches every other page header; it was
+            rendering at the h1's sibling default (16px) and read as a second
+            heading. */}
+        <p className="text-sm text-muted-foreground">عرض التقارير المالية والمحاسبية.</p>
       </div>
 
       <div className="flex flex-wrap gap-1 rounded-lg border bg-muted p-1">

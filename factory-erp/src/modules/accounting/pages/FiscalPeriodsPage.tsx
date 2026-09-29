@@ -10,6 +10,7 @@ import { FormDialog } from '../../../components/feedback/FormDialog';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import type { FiscalPeriodStatus } from '../../../types/firebase/fiscal_periods';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { fmtNum } from '../../../lib/arLocale';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { currentFiscalYearRange, fiscalYearLabel, periodRangeForGranularity, type FiscalGranularity } from '../../../lib/fiscalYear';
@@ -227,37 +228,37 @@ export default function FiscalPeriodsPage() {
       {/* Periods table */}
       {!isLoading && !error && filtered && filtered.length > 0 && (
         <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[720px] text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
                 <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">رقم الفترة</th>
                 <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الاسم</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">النوع</th>
+                <th className="hidden px-3 py-2 text-start text-xs font-medium text-muted-foreground md:table-cell">النوع</th>
                 <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">من</th>
                 <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">إلي</th>
                 <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">الحالة</th>
-                <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">أغلقها</th>
+                <th className="hidden px-3 py-2 text-start text-xs font-medium text-muted-foreground lg:table-cell">أغلقها</th>
                 <th className="px-3 py-2 text-start text-xs font-medium text-muted-foreground">إجراءات</th>
               </tr>
             </thead>
             <tbody>
               {filtered.map((period) => (
                 <tr key={period.id} className="border-b last:border-0 hover:bg-muted/30">
-                  <td className="px-3 py-2 font-mono text-xs">{period.periodNumber}</td>
-                  <td className="px-3 py-2 font-medium">{period.name}</td>
-                  <td className="px-3 py-2 text-xs text-muted-foreground">
+                  <td className="px-3 py-2 font-mono text-xs"><bdi dir="ltr">{period.periodNumber}</bdi></td>
+                  <td className="max-w-[200px] truncate px-3 py-2 font-medium" title={period.name}>{period.name}</td>
+                  <td className="hidden px-3 py-2 text-xs text-muted-foreground md:table-cell">
                     {GRANULARITY_LABELS[period.granularity] ?? period.granularity}
                   </td>
-                  <td className="px-3 py-2 text-xs">{formatDate(period.startDate)}</td>
-                  <td className="px-3 py-2 text-xs">{formatDate(period.endDate)}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-xs">{formatDate(period.startDate)}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-xs">{formatDate(period.endDate)}</td>
                   <td className="px-3 py-2">
                     <StatusBadge status={period.status} />
                   </td>
-                  <td className="px-3 py-2 text-xs text-muted-foreground">
+                  <td className="hidden max-w-[160px] truncate px-3 py-2 text-xs text-muted-foreground lg:table-cell" title={period.closedBy ?? '-'}>
                     {period.closedBy ?? '-'}
                   </td>
                   <td className="px-3 py-2">
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-1">
                       {period.status === 'open' && (
                         <button
                           onClick={() => setCloseId(period.id)}
@@ -394,7 +395,7 @@ export default function FiscalPeriodsPage() {
               <span className="text-muted-foreground">صافي الدخل/الخسارة للفترة: </span>
               {closeIncomeLoading ? 'جاري الحساب...' : (
                 <span className={`font-mono font-medium ${((closeIncome?.netIncome ?? 0) < 0) ? 'text-destructive' : ''}`}>
-                  {(closeIncome?.netIncome ?? 0).toLocaleString()}
+                  {fmtNum(closeIncome?.netIncome ?? 0)}
                 </span>
               )}
             </p>

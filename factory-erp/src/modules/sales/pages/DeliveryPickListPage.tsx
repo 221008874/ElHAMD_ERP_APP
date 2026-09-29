@@ -291,18 +291,27 @@ export default function DeliveryPickListPage() {
               </div>
             )}
 
+            {/*
+              B41 — the `min-w-[900px]` table is inside an `overflow-x-auto`
+              wrapper, so the horizontal scroller (and not the PAGE) owns the
+              sideways overflow. The minimum width is what makes the wrapper
+              scroll at all: with only `w-full` the browser compresses eight
+              columns into a 272px content area instead of overflowing.
+            */}
             <div className="overflow-x-auto rounded-lg border bg-card">
               <table className="w-full min-w-[900px] text-sm">
                 <thead>
+                  {/* D3: `whitespace-nowrap` keeps every Arabic header on one
+                      line so the header band matches the rows beneath it. */}
                   <tr className="border-b bg-muted/50 text-xs text-muted-foreground">
-                    <th className="px-3 py-3 text-start font-medium">الصنف</th>
-                    <th className="px-3 py-3 text-end font-medium">المطلوب</th>
-                    <th className="px-3 py-3 text-end font-medium">الملتقط</th>
-                    <th className="px-3 py-3 text-end font-medium">المتبقي</th>
-                    <th className="px-3 py-3 text-start font-medium">الموقع</th>
-                    <th className="px-3 py-3 text-start font-medium">الدفعة / التسلسل</th>
-                    <th className="px-3 py-3 text-end font-medium">المتاح</th>
-                    <th className="px-3 py-3 text-start font-medium">الإجراء</th>
+                    <th className="whitespace-nowrap px-3 py-3 text-start font-medium">الصنف</th>
+                    <th className="whitespace-nowrap px-3 py-3 text-end font-medium">المطلوب</th>
+                    <th className="whitespace-nowrap px-3 py-3 text-end font-medium">الملتقط</th>
+                    <th className="whitespace-nowrap px-3 py-3 text-end font-medium">المتبقي</th>
+                    <th className="whitespace-nowrap px-3 py-3 text-start font-medium">الموقع</th>
+                    <th className="whitespace-nowrap px-3 py-3 text-start font-medium">الدفعة / التسلسل</th>
+                    <th className="whitespace-nowrap px-3 py-3 text-end font-medium">المتاح</th>
+                    <th className="whitespace-nowrap px-3 py-3 text-start font-medium">الإجراء</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -321,24 +330,24 @@ export default function DeliveryPickListPage() {
                     return (
                       <tr key={`${line.line.productId}-${line.line.productCode}`} className="border-b last:border-0">
                         <td className="px-3 py-3">
-                          <p className="font-medium">{line.line.productName}</p>
+                          <p title={line.line.productName} className="max-w-[200px] truncate font-medium">{line.line.productName}</p>
                           <p className="text-xs text-muted-foreground">{line.line.productCode}</p>
                         </td>
-                        <td className="px-3 py-3 text-end font-mono">{numberText(line.line.requiredQty)} {line.line.unit}</td>
-                        <td className="px-3 py-3 text-end font-mono">{numberText(line.line.pickedQty ?? 0)} {line.line.unit}</td>
-                        <td className="px-3 py-3 text-end font-mono">{numberText(remaining)} {line.line.unit}</td>
-                        <td className="px-3 py-3 text-xs">{line.line.binId ?? line.bins[0]?.binId ?? '—'}</td>
+                        <td className="whitespace-nowrap px-3 py-3 text-end font-mono"><bdi>{`${numberText(line.line.requiredQty)} ${line.line.unit}`}</bdi></td>
+                        <td className="whitespace-nowrap px-3 py-3 text-end font-mono"><bdi>{`${numberText(line.line.pickedQty ?? 0)} ${line.line.unit}`}</bdi></td>
+                        <td className="whitespace-nowrap px-3 py-3 text-end font-mono"><bdi>{`${numberText(remaining)} ${line.line.unit}`}</bdi></td>
+                        <td className="whitespace-nowrap px-3 py-3 text-xs">{line.line.binId ?? line.bins[0]?.binId ?? '—'}</td>
                         <td className="px-3 py-3 text-xs">
                           {lotLabel}
                           {selectedSerials && <p className="text-muted-foreground">{selectedSerials}</p>}
                         </td>
-                        <td className="px-3 py-3 text-end font-mono">{numberText(line.onHand)}</td>
+                        <td className="whitespace-nowrap px-3 py-3 text-end font-mono"><bdi>{numberText(line.onHand)}</bdi></td>
                         <td className="px-3 py-3">
                           <button
                             type="button"
                             onClick={() => openPickLine(line)}
                             disabled={!canRecordPick}
-                            className="text-xs font-medium text-primary hover:underline disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline"
+                            className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-md px-2 text-xs font-medium text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:text-muted-foreground sm:min-h-0"
                           >
                             تسجيل الالتقاط
                           </button>

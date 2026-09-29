@@ -9,6 +9,7 @@ import {
   useSupersedeBomRevision,
 } from '../hooks/useProduction';
 import type { Bom } from '../../../types/firebase/boms';
+import { fmtCurrency, fmtNum, fmtTimestamp } from '../../../lib/arLocale';
 import { useToast } from '../../../components/feedback/toast/Toast';
 
 interface BomRevisionsDialogProps {
@@ -96,18 +97,24 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
         ) : (
           <div className="space-y-4">
             <div className="rounded-md border">
-              <table className="w-full text-sm">
+              {/* E2/E4: a 9-column table with `w-full` and no minimum — the
+                  browser COMPRESSES the columns to fit the dialog body instead
+                  of scrolling, so at 320px every cell wrapped mid-word. The
+                  wrapper makes the horizontal scroll local to the table. */}
+              <div className="overflow-x-auto">
+              <table className="w-full min-w-[900px] text-sm">
+                <caption className="sr-only">مراجعات قائمة المواد</caption>
                 <thead>
                   <tr className="border-b bg-muted/30 text-start text-muted-foreground">
-                    <th className="px-4 py-2 text-start">المراجعة</th>
-                    <th className="px-4 py-2 text-start">الإصدار</th>
-                    <th className="px-4 py-2 text-start">سبب التغيير</th>
-                    <th className="px-4 py-2 text-start">بواسطة</th>
-                    <th className="px-4 py-2 text-start">تاريخ الإنشاء</th>
-                    <th className="px-4 py-2 text-start">البنود</th>
-                    <th className="px-4 py-2 text-start">التكلفة (الفرق عن الحالي)</th>
-                    <th className="px-4 py-2 text-start">الحالة</th>
-                    {canWrite && <th className="px-4 py-2 text-start">إجراءات</th>}
+                    <th scope="col" className="px-4 py-2 whitespace-nowrap text-start">المراجعة</th>
+                    <th scope="col" className="px-4 py-2 whitespace-nowrap text-start">الإصدار</th>
+                    <th scope="col" className="px-4 py-2 whitespace-nowrap text-start">سبب التغيير</th>
+                    <th scope="col" className="hidden md:table-cell px-4 py-2 whitespace-nowrap text-start">بواسطة</th>
+                    <th scope="col" className="hidden lg:table-cell px-4 py-2 whitespace-nowrap text-start">تاريخ الإنشاء</th>
+                    <th scope="col" className="px-4 py-2 whitespace-nowrap text-end">البنود</th>
+                    <th scope="col" className="px-4 py-2 whitespace-nowrap text-end">التكلفة (الفرق عن الحالي)</th>
+                    <th scope="col" className="px-4 py-2 whitespace-nowrap text-start">الحالة</th>
+                    {canWrite && <th scope="col" className="px-4 py-2 whitespace-nowrap text-start">إجراءات</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -120,17 +127,25 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
                   )}
                   {revisions.map((rev) => (
                     <tr key={rev.id} className="border-b last:border-0">
-                      <td className="px-4 py-2">v{rev.revisionNumber}</td>
-                      <td className="px-4 py-2">{rev.version}</td>
-                      <td className="px-4 py-2">{rev.changeReason}</td>
-                      <td className="px-4 py-2">{rev.changedByName ?? '—'}</td>
-                      <td className="px-4 py-2">{rev.createdAt?.toDate().toLocaleDateString() ?? '—'}</td>
-                      <td className="px-4 py-2">{rev.items.length}</td>
-                      <td className="px-4 py-2">
-                        <span className="font-mono">{rev.totalCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                      <td className="px-4 py-2 text-end tabular-nums"><bdi dir="ltr">v{rev.revisionNumber}</bdi></td>
+                      <td className="px-4 py-2"><bdi dir="ltr">{rev.version}</bdi></td>
+                      {/* E7/D5: free text with no width bound — one long change
+                          reason set the width of the whole table. `truncate`
+                          is paired with `title` so the full text stays
+                          reachable. */}
+                      <td className="max-w-[220px] truncate px-4 py-2" title={rev.changeReason}>{rev.changeReason}</td>
+                      <td className="hidden max-w-[160px] truncate px-4 py-2 md:table-cell" title={rev.changedByName ?? undefined}>{rev.changedByName ?? '—'}</td>
+                      <td className="hidden whitespace-nowrap px-4 py-2 lg:table-cell"><bdi dir="ltr">{fmtTimestamp(rev.createdAt)}</bdi></td>
+                      <td className="px-4 py-2 text-end tabular-nums"><bdi dir="ltr">{fmtNum(rev.items.length)}</bdi></td>
+                      <td className="px-4 py-2 text-end tabular-nums whitespace-nowrap">
+                        <bdi dir="ltr" className="font-mono">{fmtCurrency(rev.totalCost)}</bdi>
                         {bom && (
-                          <span className={`me-2 text-xs ${costDiff(rev.totalCost) === 0 ? 'text-muted-foreground' : costDiff(rev.totalCost) > 0 ? 'text-red-600' : 'text-green-700 dark:text-green-400'}`}>
-                            ({costDiff(rev.totalCost) === 0 ? 'بلا فرق' : `${costDiff(rev.totalCost) > 0 ? '+' : ''}${costDiff(rev.totalCost).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} عن الحالي`})
+                          /* D: the `text-red-600` branch had no `dark:` pair, so
+                             in dark theme it kept the light-theme red while the
+                             green branch beside it switched — two different
+                             dark-mode behaviours in one cell. */
+                          <span className={`me-2 text-xs ${costDiff(rev.totalCost) === 0 ? 'text-muted-foreground' : costDiff(rev.totalCost) > 0 ? 'text-red-600 dark:text-red-400' : 'text-green-700 dark:text-green-400'}`}>
+                            ({costDiff(rev.totalCost) === 0 ? 'بلا فرق' : <><bdi dir="ltr">{costDiff(rev.totalCost) > 0 ? '+' : ''}{fmtCurrency(costDiff(rev.totalCost))}</bdi> عن الحالي</>})
                           </span>
                         )}
                       </td>
@@ -139,18 +154,20 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
                       </td>
                       {canWrite && (
                         <td className="px-4 py-2">
-                          <div className="flex gap-2">
+                          {/* E11: `flex-wrap` so two inline text actions never
+                              widen the cell; each is a 44px touch target. */}
+                          <div className="flex flex-wrap items-center gap-2">
                             {rev.status === 'draft' && (
                               <>
                                 <button
                                   onClick={() => setApproveId(rev.id)}
-                                  className="text-xs text-green-700 hover:underline dark:text-green-400"
+                                  className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-green-700 hover:bg-green-500/10 hover:underline dark:text-green-400 dark:hover:bg-green-500/20 sm:min-h-8"
                                 >
                                   اعتماد
                                 </button>
                                 <button
                                   onClick={() => setSupersedeId(rev.id)}
-                                  className="text-xs text-muted-foreground hover:underline"
+                                  className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:underline sm:min-h-8"
                                 >
                                   إلغاء
                                 </button>
@@ -163,6 +180,7 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
 
             {canWrite && (
@@ -170,10 +188,34 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
                 <p className="text-sm font-medium">إنشاء مراجعة جديدة</p>
                 {bom && (
                   <div className="space-y-1 rounded-md bg-muted/30 p-3 text-sm text-muted-foreground">
-                    <p>عدد البنود: {bom.items.length}</p>
-                    <p>التكلفة الإجمالية المخزنة: {bom.totalCost}</p>
+                    <p>عدد البنود: <bdi dir="ltr">{fmtNum(bom.items.length)}</bdi></p>
+                    <p>التكلفة الإجمالية المخزنة: <bdi dir="ltr">{fmtCurrency(bom.totalCost)}</bdi></p>
                     <p>
-                      الإصدار: من {bom.version} إلى {version.trim() || suggestedVersion}
+                      {/* C12: an explicit flex row with a mirrored chevron — a
+                          bare `→` is bidi-neutral and reorders in RTL, so
+                          "من X إلى Y" rendered with the arrow on the wrong
+                          side. */}
+                      <span className="inline-flex items-center gap-1">
+                        <span>الإصدار: من</span>
+                        <bdi dir="ltr">{bom.version}</bdi>
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                          className="inline-block shrink-0 rtl:scale-x-[-1]"
+                        >
+                          <polyline points="9 18 15 12 9 6" />
+                        </svg>
+                        <span>إلى</span>
+                        <bdi dir="ltr">{version.trim() || suggestedVersion}</bdi>
+                      </span>
                     </p>
                     <p>ستنسخ هذه المراجعة البنود الحالية كما هي دون تعديل.</p>
                   </div>
@@ -183,13 +225,15 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
                     value={version}
                     onChange={(e) => setVersion(e.target.value)}
                     placeholder="الإصدار (مثال: 2.0)"
-                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label="الإصدار الجديد"
+                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm leading-snug ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
                   <input
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
                     placeholder="سبب التغيير"
-                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label="سبب التغيير"
+                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm leading-snug ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
                 </div>
                 <button
@@ -209,7 +253,7 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
         open={!!approveId}
         title="اعتماد المراجعة"
         description={approveRev && bom
-          ? `اعتماد المراجعة v${approveRev.revisionNumber} (الإصدار ${approveRev.version}) لقائمة المواد "${bom.name}"؟ سيرحَّل الإصدار والبنود (${approveRev.items.length}) والتكلفة (${approveRev.totalCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}) إلى القائمة الحالية، وستُستبدل أي مراجعة معتمدة سابقة، وستستخدم أوامر الإنتاج الجديدة البنود الجديدة.`
+          ? `اعتماد المراجعة v${approveRev.revisionNumber} (الإصدار ${approveRev.version}) لقائمة المواد "${bom.name}"؟`
           : 'هل أنت متأكد من اعتماد هذه المراجعة؟ ستكون معتمدة رسمياً.'}
         onConfirm={async () => {
           if (!approveId) return;
@@ -224,12 +268,32 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
           if (!next) setApproveId(null);
         }}
         isLoading={approveMutation.isPending}
-      />
+      >
+        {/* A5: the consequences and figures moved out of the non-scrolling
+            header into the scrolling body. No clause was dropped — every fact
+            from the old sentence is below. */}
+        {approveRev && bom && (
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+            <dt className="text-muted-foreground">المراجعة</dt>
+            <dd className="min-w-0 break-words"><bdi dir="ltr">v{approveRev.revisionNumber}</bdi></dd>
+            <dt className="text-muted-foreground">الإصدار</dt>
+            <dd className="min-w-0 break-words"><bdi dir="ltr">{approveRev.version}</bdi></dd>
+            <dt className="text-muted-foreground">البنود</dt>
+            <dd className="min-w-0 break-words"><bdi dir="ltr">{fmtNum(approveRev.items.length)}</bdi></dd>
+            <dt className="text-muted-foreground">التكلفة</dt>
+            <dd className="min-w-0 break-words"><bdi dir="ltr">{fmtCurrency(approveRev.totalCost)}</bdi></dd>
+            <dt className="text-muted-foreground">النتيجة</dt>
+            <dd className="min-w-0 break-words text-muted-foreground">
+              سيرحَّل الإصدار والبنود والتكلفة إلى القائمة الحالية، وستُستبدل أي مراجعة معتمدة سابقة، وستستخدم أوامر الإنتاج الجديدة البنود الجديدة.
+            </dd>
+          </dl>
+        )}
+      </ConfirmDialog>
       <ConfirmDialog
         open={!!supersedeId}
         title="إلغاء المراجعة"
         description={supersedeRev && bom
-          ? `إلغاء المراجعة v${supersedeRev.revisionNumber} (الإصدار ${supersedeRev.version} — "${supersedeRev.changeReason}") لقائمة المواد "${bom.name}"؟ ستبقى مسودة ملغاة ولن تؤثر على القائمة الحالية (الإصدار ${bom.version}) أو أوامر الإنتاج.`
+          ? `إلغاء المراجعة v${supersedeRev.revisionNumber} (الإصدار ${supersedeRev.version} — "${supersedeRev.changeReason}") لقائمة المواد "${bom.name}"؟`
           : 'هل أنت متأكد من إلغاء هذه المراجعة؟'}
         variant="destructive"
         onConfirm={async () => {
@@ -245,7 +309,24 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
           if (!next) setSupersedeId(null);
         }}
         isLoading={supersedeMutation.isPending}
-      />
+      >
+        {supersedeRev && bom && (
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+            <dt className="text-muted-foreground">المراجعة</dt>
+            <dd className="min-w-0 break-words"><bdi dir="ltr">v{supersedeRev.revisionNumber}</bdi></dd>
+            <dt className="text-muted-foreground">الإصدار</dt>
+            <dd className="min-w-0 break-words"><bdi dir="ltr">{supersedeRev.version}</bdi></dd>
+            <dt className="text-muted-foreground">سبب التغيير</dt>
+            <dd className="min-w-0 break-words">{supersedeRev.changeReason}</dd>
+            <dt className="text-muted-foreground">الإصدار الحالي</dt>
+            <dd className="min-w-0 break-words"><bdi dir="ltr">{bom.version}</bdi></dd>
+            <dt className="text-muted-foreground">النتيجة</dt>
+            <dd className="min-w-0 break-words text-muted-foreground">
+              ستبقى مسودة ملغاة ولن تؤثر على القائمة الحالية أو أوامر الإنتاج.
+            </dd>
+          </dl>
+        )}
+      </ConfirmDialog>
     </>
   );
 }

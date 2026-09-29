@@ -13,20 +13,27 @@ interface ModuleLink {
   to: string;
   permission?: string;
   color: string;
+  /**
+   * Explicit 1–2 character mark (audit D14). `label.charAt(0)` was the previous
+   * source: every one of these labels is Arabic, so every one of them begins
+   * with "ا" and all 11 module cards rendered an identical glyph. The map is
+   * keyed by route so it is stable regardless of translation.
+   */
+  mark: string;
 }
 
 const MODULE_LINKS: ModuleLink[] = [
-  { label: 'المخزون', description: 'مستويات المخزون والحركات والتحويلات', to: '/inventory/dashboard', permission: 'inventory:read', color: 'bg-linear-to-br from-blue-500 to-blue-600' },
-  { label: 'المشتريات', description: 'طلبات الشراء وأوامر الشراء والبضائع', to: '/procurement/dashboard', permission: 'procurement:read', color: 'bg-linear-to-br from-emerald-500 to-emerald-600' },
-  { label: 'الإنتاج', description: 'قوائم المواد وأوامر الإنتاج', to: '/production/dashboard', permission: 'production:read', color: 'bg-linear-to-br from-amber-500 to-orange-500' },
-  { label: 'الجودة', description: 'الفحوصات وتقارير عدم المطابقة والإجراءات التصحيحية', to: '/quality/dashboard', permission: 'quality:read', color: 'bg-linear-to-br from-violet-500 to-purple-600' },
-  { label: 'الأصول والصيانة', description: 'الأصول وأوامر الصيانة وقطع الغيار', to: '/assets/dashboard', permission: 'assets:read', color: 'bg-linear-to-br from-rose-500 to-red-600' },
-  { label: 'المبيعات', description: 'الطلبات والفواتير', to: '/sales/dashboard', permission: 'sales:read', color: 'bg-linear-to-br from-cyan-500 to-sky-600' },
-  { label: 'المحاسبة', description: 'الدليل والقيود والفواتير والمدفوعات', to: '/accounting', permission: 'accounting:read', color: 'bg-linear-to-br from-indigo-500 to-indigo-600' },
-  { label: 'المستندات', description: 'مستندات الشركة والمرفقات', to: '/documents', permission: 'documents:read', color: 'bg-linear-to-br from-teal-500 to-teal-600' },
-  { label: 'التقارير', description: 'تقارير المخزون والإنتاج والمحاسبة', to: '/reports', permission: 'reports:read', color: 'bg-linear-to-br from-fuchsia-500 to-fuchsia-600' },
-  { label: 'إدارة المستخدمين', description: 'المستخدمون والأدوار وسجل التدقيق', to: '/users', permission: 'users:read', color: 'bg-linear-to-br from-slate-500 to-slate-600' },
-  { label: 'دليل الاستخدام', description: 'شرح خطوة بخطوة لكل شاشات النظام', to: '/user-manual', color: 'bg-linear-to-br from-stone-400 to-stone-500' },
+  { label: 'المخزون', description: 'مستويات المخزون والحركات والتحويلات', to: '/inventory/dashboard', permission: 'inventory:read', color: 'bg-linear-to-br from-blue-500 to-blue-600', mark: 'مخ' },
+  { label: 'المشتريات', description: 'طلبات الشراء وأوامر الشراء والبضائع', to: '/procurement/dashboard', permission: 'procurement:read', color: 'bg-linear-to-br from-emerald-500 to-emerald-600', mark: 'مش' },
+  { label: 'الإنتاج', description: 'قوائم المواد وأوامر الإنتاج', to: '/production/dashboard', permission: 'production:read', color: 'bg-linear-to-br from-amber-500 to-orange-500', mark: 'إن' },
+  { label: 'الجودة', description: 'الفحوصات وتقارير عدم المطابقة والإجراءات التصحيحية', to: '/quality/dashboard', permission: 'quality:read', color: 'bg-linear-to-br from-violet-500 to-purple-600', mark: 'جو' },
+  { label: 'الأصول والصيانة', description: 'الأصول وأوامر الصيانة وقطع الغيار', to: '/assets/dashboard', permission: 'assets:read', color: 'bg-linear-to-br from-rose-500 to-red-600', mark: 'أص' },
+  { label: 'المبيعات', description: 'الطلبات والفواتير', to: '/sales/dashboard', permission: 'sales:read', color: 'bg-linear-to-br from-cyan-500 to-sky-600', mark: 'مب' },
+  { label: 'المحاسبة', description: 'الدليل والقيود والفواتير والمدفوعات', to: '/accounting', permission: 'accounting:read', color: 'bg-linear-to-br from-indigo-500 to-indigo-600', mark: 'مح' },
+  { label: 'المستندات', description: 'مستندات الشركة والمرفقات', to: '/documents', permission: 'documents:read', color: 'bg-linear-to-br from-teal-500 to-teal-600', mark: 'وث' },
+  { label: 'التقارير', description: 'تقارير المخزون والإنتاج والمحاسبة', to: '/reports', permission: 'reports:read', color: 'bg-linear-to-br from-fuchsia-500 to-fuchsia-600', mark: 'تق' },
+  { label: 'إدارة المستخدمين', description: 'المستخدمون والأدوار وسجل التدقيق', to: '/users', permission: 'users:read', color: 'bg-linear-to-br from-slate-500 to-slate-600', mark: 'إد' },
+  { label: 'دليل الاستخدام', description: 'شرح خطوة بخطوة لكل شاشات النظام', to: '/user-manual', color: 'bg-linear-to-br from-stone-400 to-stone-500', mark: 'دل' },
 ];
 
 /**
@@ -159,8 +166,10 @@ export default function DashboardPage() {
   return (
     <PageTransition>
       <div className="space-y-6">
-        <div className="dashboard-header rounded-lg p-6">
-          <h1 className="text-3xl font-bold tracking-tight">لوحة التحكم</h1>
+        <div className="dashboard-header rounded-lg p-4 sm:p-6">
+          {/* `text-2xl sm:text-3xl` (audit D16): a 30px heading left ~11px of
+              slack on each side of a 288px content column at 320px. */}
+          <h1 className="text-2xl font-bold sm:text-3xl">لوحة التحكم</h1>
           <p className="mt-1 text-muted-foreground">
             مرحباً بعودتك، {user?.displayName ?? 'المستخدم'}
           </p>
@@ -185,7 +194,11 @@ export default function DashboardPage() {
                     className={`rounded-xl border bg-card p-5 shadow-sm transition-all hover:shadow-md hover:-translate-y-0.5 ${card.alert ? 'border-destructive/30 bg-destructive/5' : ''}`}
                   >
                     <p className="text-sm font-medium text-muted-foreground">{card.label}</p>
-                    <p className={`mt-2 text-3xl font-bold tracking-tight ${card.color}`}>
+                    {/* No `tracking-tight`: this KPI value renders an Arabic
+                        numeral run (`ar-EG` digits) inside a 3xl heading, and
+                        negative tracking degrades the joins. `tabular-nums`
+                        aligns the figures across cards instead. */}
+                    <p className={`mt-2 text-3xl font-bold tabular-nums ${card.color}`}>
                       {card.value}
                     </p>
                   </div>
@@ -223,11 +236,16 @@ export default function DashboardPage() {
                       className="group flex items-start gap-4 rounded-xl border bg-card p-5 text-start shadow-sm transition-all hover:border-primary/50 hover:shadow-md hover:-translate-y-0.5"
                     >
                       <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg ${mod.color} text-white shadow-md transition-transform group-hover:scale-110`}>
-                        <span className="text-sm font-bold">{mod.label.charAt(0)}</span>
+                        <span className="text-sm font-bold" aria-hidden="true">{mod.mark}</span>
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold group-hover:text-primary transition-colors">{mod.label}</p>
-                        <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">{mod.description}</p>
+                        <p className="truncate text-sm font-semibold transition-colors group-hover:text-primary" title={mod.label}>{mod.label}</p>
+                        {/* `line-clamp-2` + `title` (audit D15): `text-xs
+                            leading-relaxed` in a ~132px column produced 6–8 line
+                            cards of wildly unequal height. */}
+                        <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted-foreground" title={mod.description}>
+                          {mod.description}
+                        </p>
                       </div>
                     </button>
                   ))}

@@ -1,5 +1,6 @@
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../../stores/authStore';
+import { PageSpinner } from '../../components/layout/PageSpinner';
 import type { Permission } from '../../types/firebase/roles';
 
 interface ProtectedRouteProps {
@@ -13,11 +14,7 @@ export function ProtectedRoute({ children, requiredPermissions, requireAll = tru
   const location = useLocation();
 
   if (!isInitialized || isLoading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-      </div>
-    );
+    return <PageSpinner />;
   }
 
   if (!user) {

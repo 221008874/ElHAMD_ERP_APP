@@ -1,5 +1,6 @@
 import type { InventorySummary } from '../../../services/InventoryService';
 import { LoadingState } from '../../../components/feedback/LoadingState';
+import { fmtNum as arNum } from '../../../lib/arLocale';
 
 interface InventorySummaryCardsProps {
   summary: InventorySummary | undefined;
@@ -15,7 +16,10 @@ export function InventorySummaryCards({ summary, isLoading }: InventorySummaryCa
   // read displayed "مخزون سالب: 0" — a clean bill of health on the one check
   // whose whole purpose is to catch a data fault.
   const KNOWN = (v: number | null | undefined) =>
-    v === null || v === undefined ? '—' : typeof v === 'number' ? v.toLocaleString() : String(v);
+    // `arNum`, not a bare `v.toLocaleString()` (audit C15): with no locale
+    // argument `Intl` falls back to the browser default, so the same figure
+    // showed Latin digits on one screen and Arabic-Indic on another.
+    v === null || v === undefined ? '—' : arNum(v);
 
   const cards = [
     { label: 'إجمالي المنتجات', value: KNOWN(summary.totalProducts), color: 'text-blue-600 dark:text-blue-400' },
@@ -54,8 +58,15 @@ export function InventorySummaryCards({ summary, isLoading }: InventorySummaryCa
       {cards.map((card) => (
         <div key={card.label} className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm" title={card.title}>
           <p className="text-sm text-muted-foreground">{card.label}</p>
+          {/*
+            `text-xl sm:text-2xl tabular-nums break-words` (audit B34): the
+            `grid-cols-2` track is 128px at a 320px viewport, so a `text-2xl`
+            six-figure value ran through the card border. `tabular-nums` keeps
+            the six cards' digits aligned, `break-words` lets an unusually long
+            value wrap rather than overflow.
+          */}
           <p
-            className={`mt-1 text-2xl font-bold ${card.color} ${card.muted ? 'opacity-50' : ''}`}
+            className={`mt-1 break-words text-xl font-bold tabular-nums sm:text-2xl ${card.color} ${card.muted ? 'opacity-50' : ''}`}
           >
             {card.value}
           </p>

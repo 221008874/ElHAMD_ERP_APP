@@ -186,7 +186,16 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
           const enteredQty = items?.[index]?.quantity ?? 0;
           return (
           <Fragment key={field.id}>
-          <div className="grid grid-cols-[1fr_80px_80px_100px_100px_auto] items-end gap-2 rounded-md border p-3">
+          {/* `grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_80px_80px_100px_100px_auto]`.
+              The bare six-track template was 468px of non-negotiable width (360px
+              of fixed tracks + 40px of gaps + 24px of padding + ~44px for the
+              remove button) inside a `max-w-2xl` FormDialog whose body is only
+              ~240px at a 320px viewport: the `1fr` product column collapsed to 0
+              and every numeric field was clipped and unreachable. One column per
+              field below `sm`, two at `sm`, and the original one-line-per-item
+              layout from `lg` up. `items-end` is kept on every step so the
+              labels/controls of a wrapped row still baseline-align. */}
+          <div className="grid grid-cols-1 items-end gap-2 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-[1fr_80px_80px_100px_100px_auto]">
             <div>
               <SelectField
                 label="المنتج"
@@ -251,7 +260,11 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
               إزالة
             </button>
           </div>
-          <div className="grid grid-cols-3 items-end gap-2 rounded-md border border-dashed p-3">
+          {/* Same reason as the row above. The optional lot / serial / expiry
+              grid was `grid-cols-3` with no responsive variant, and a native
+              `type="date"` control carries a large intrinsic minimum width, so
+              at a 66px track it was clipped with no way to scroll to it. */}
+          <div className="grid grid-cols-1 items-end gap-2 rounded-md border border-dashed p-3 sm:grid-cols-3">
             <div>
               <TextField
                 label="رقم التشغيلة (اختياري)"

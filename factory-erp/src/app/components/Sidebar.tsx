@@ -204,9 +204,14 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
     <aside aria-label="الشريط الجانبي" className="sidebar-texture relative flex h-full w-64 flex-col overflow-hidden border-e bg-sidebar">
       <div className="relative z-10 flex h-16 items-center gap-2 border-b border-sidebar-accent/40 px-6">
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-linear-to-br from-primary to-accent text-sm font-bold text-white shadow-md shadow-primary/40">
-          {t('appName').charAt(0)}
+          {/* `t('appName')` is the Latin string "ELHAMD ERP", so its first
+              character is a meaningful Latin mark (audit D14's "always renders
+              ا" claim does not apply here — that is true of the Arabic module
+              names on the dashboard, which now use explicit marks). The tile is
+              `aria-hidden` with the full name exposed by the adjacent span. */}
+          <span aria-hidden="true">{t('appName').charAt(0)}</span>
         </div>
-        <span className="text-base font-bold tracking-tight text-sidebar-foreground">{t('appName')}</span>
+        <span className="truncate text-base font-bold text-sidebar-foreground" title={t('appName')}>{t('appName')}</span>
         <ThemeToggle className="ms-auto text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground" />
       </div>
 
@@ -253,7 +258,11 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                         to={child.to}
                         onClick={onNavigate}
                         className={({ isActive }) =>
-                          `flex items-center gap-3 rounded-lg px-3 py-1.5 text-sm transition-colors ${
+                          // `min-h-[44px]` (audit D11): the section button above
+                          // already used it, but child rows were `py-1.5` (~30px),
+                          // so two thirds of the sidebar's hit targets were under
+                          // the 44px minimum.
+                          `flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-1.5 text-sm transition-colors ${
                             isActive
                               ? 'bg-primary text-primary-foreground font-medium shadow-md shadow-primary/30'
                               : 'text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground'
@@ -275,7 +284,8 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               to={item.to}
               onClick={onNavigate}
               className={({ isActive }) =>
-                `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-all ${
+                // `min-h-[44px]` (audit D11) — was `py-2`, i.e. ~36px.
+                `flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-all ${
                   isActive
                     ? 'bg-primary text-primary-foreground shadow-md shadow-primary/30'
                     : 'text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground'
@@ -297,9 +307,16 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-primary to-accent text-sm font-bold text-white shadow-md shadow-primary/30">
               {user.displayName.charAt(0).toUpperCase()}
             </div>
-            <div className="flex-1 truncate">
-              <p className="text-sm font-semibold text-sidebar-foreground">{user.displayName}</p>
-              <p className="text-xs text-sidebar-foreground/60 truncate">{user.email}</p>
+            <div className="min-w-0 flex-1">
+              {/* `truncate` (audit D11): a long `displayName` wrapped to 2–3
+                  lines and shoved the logout button off the row. The email below
+                  it already truncated but had no `title` — paired here. */}
+              <p className="truncate text-sm font-semibold text-sidebar-foreground" title={user.displayName}>
+                {user.displayName}
+              </p>
+              <p className="truncate text-xs text-sidebar-foreground/60" title={user.email}>
+                {user.email}
+              </p>
             </div>
             <button
               type="button"
@@ -310,7 +327,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               }}
               title={t('nav.logout')}
               aria-label={t('nav.logout')}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" />

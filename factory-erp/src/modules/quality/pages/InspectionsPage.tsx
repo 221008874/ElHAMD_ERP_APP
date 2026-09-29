@@ -19,6 +19,7 @@ import { useLotList, useSerialNumberList } from '../../inventory/hooks/useInvent
 import { useProductionOrderList } from '../../production/hooks/useProduction';
 import { useGoodsReceiptList } from '../../procurement/hooks/useProcurement';
 import { productOption, lotOption, serialOption, productionOrderOption, goodsReceiptOption } from '../../../lib/selectLabels';
+import { fmtDateShort, fmtNum, fmtPct } from '../../../lib/arLocale';
 import type { QualityInspection, InspectionResult } from '../../../types/firebase';
 import { useToast } from '../../../components/feedback/toast/Toast';
 
@@ -236,11 +237,14 @@ export default function InspectionsPage() {
   const columns = [
     inspectionColumnHelper.accessor('inspectionNumber', {
       header: 'رقم الفحص',
-      cell: (info) => <span className="font-medium">{info.getValue()}</span>,
+      // C13: a Latin inspection number in an RTL cell — isolated so the bidi
+      // algorithm cannot reorder it against the neighbouring Arabic text.
+      cell: (info) => <bdi dir="ltr" className="font-medium">{info.getValue()}</bdi>,
     }),
     inspectionColumnHelper.accessor('inspectionType', {
       header: 'النوع',
       cell: (info) => <StatusBadge status={info.getValue()} />,
+      meta: { className: 'hidden md:table-cell' },
     }),
     inspectionColumnHelper.display({
       id: 'product',
@@ -255,7 +259,7 @@ export default function InspectionsPage() {
               insp.productName
             )}
             {insp.productCode && (
-              <span className="block text-xs text-muted-foreground">{insp.productCode}</span>
+              <span className="block text-xs text-muted-foreground"><bdi dir="ltr">{insp.productCode}</bdi></span>
             )}
           </span>
         );
@@ -268,13 +272,14 @@ export default function InspectionsPage() {
         const insp = info.row.original;
         return insp.lotNumber || insp.serialNumber ? (
           <span className="text-xs">
-            {insp.lotNumber && <span className="block">دفعة: {insp.lotNumber}</span>}
-            {insp.serialNumber && <span className="block">تسلسلي: {insp.serialNumber}</span>}
+            {insp.lotNumber && <span className="block">دفعة: <bdi dir="ltr">{insp.lotNumber}</bdi></span>}
+            {insp.serialNumber && <span className="block">تسلسلي: <bdi dir="ltr">{insp.serialNumber}</bdi></span>}
           </span>
         ) : (
           <span className="text-xs text-muted-foreground">-</span>
         );
       },
+      meta: { className: 'hidden lg:table-cell' },
     }),
     inspectionColumnHelper.display({
       id: 'reference',
@@ -284,15 +289,16 @@ export default function InspectionsPage() {
         return insp.referenceType === 'production_order' && insp.referenceId ? (
           <span className="text-xs">
             <Link to={`/production/orders/${insp.referenceId}`} className="text-primary hover:underline">
-              {referenceTypeLabel(insp.referenceType)}: {referenceDisplayById.get(insp.referenceId) ?? 'عرض'}
+              {referenceTypeLabel(insp.referenceType)}: <bdi dir="ltr">{referenceDisplayById.get(insp.referenceId) ?? 'عرض'}</bdi>
             </Link>
           </span>
         ) : insp.referenceId ? (
-          <span className="text-xs">{referenceTypeLabel(insp.referenceType)}: {referenceDisplayById.get(insp.referenceId) ?? '—'}</span>
+          <span className="text-xs">{referenceTypeLabel(insp.referenceType)}: <bdi dir="ltr">{referenceDisplayById.get(insp.referenceId) ?? '—'}</bdi></span>
         ) : (
           <span className="text-xs text-muted-foreground">{referenceTypeLabel(insp.referenceType)}</span>
         );
       },
+      meta: { className: 'hidden xl:table-cell' },
     }),
     inspectionColumnHelper.display({
       id: 'checks',
@@ -307,17 +313,26 @@ export default function InspectionsPage() {
           <span className="text-xs text-muted-foreground">-</span>
         );
       },
+      meta: { className: 'hidden xl:table-cell' },
     }),
     inspectionColumnHelper.accessor('inspectorName', {
       header: 'الفاحص',
-      cell: (info) => info.getValue(),
+      cell: (info) => {
+        const v = info.getValue();
+        return v ? <span className="max-w-[140px] truncate" title={v}>{v}</span> : '—';
+      },
+      meta: { className: 'hidden lg:table-cell' },
     }),
     inspectionColumnHelper.accessor((insp) => insp.scheduledDate.seconds * 1000, {
       id: 'scheduledDate',
       header: 'المجدول',
       cell: (info) => (
-        <span>{new Date(info.getValue()).toLocaleDateString()}</span>
+        // C15: the bare `toLocaleDateString()` followed the BROWSER locale, so
+        // this was the one date in the module printing a different numeral
+        // system from every sibling. `fmtDateShort` pins 'ar-EG'.
+        <bdi dir="ltr">{fmtDateShort(new Date(info.getValue()))}</bdi>
       ),
+      meta: { className: 'hidden sm:table-cell whitespace-nowrap' },
     }),
     inspectionColumnHelper.accessor('status', {
       header: 'الحالة',
@@ -337,18 +352,19 @@ export default function InspectionsPage() {
         const insp = info.row.original;
         return (
           <span>
-            <span className="font-medium">{info.getValue()}</span>
+            <bdi dir="ltr" className="font-medium tabular-nums">{fmtNum(info.getValue())}</bdi>
             {insp.status === 'completed' && (
               <span className="block text-xs text-muted-foreground">
-                ناجح {insp.passedQuantity} · راسب {insp.failedQuantity} · معلق {insp.holdQuantity}
+                ناجح <bdi dir="ltr">{fmtNum(insp.passedQuantity)}</bdi> · راسب <bdi dir="ltr">{fmtNum(insp.failedQuantity)}</bdi> · معلق <bdi dir="ltr">{fmtNum(insp.holdQuantity)}</bdi>
                 {insp.inspectedQuantity > 0 && (
-                  <> · عيوب {((insp.failedQuantity / insp.inspectedQuantity) * 100).toFixed(1)}%</>
+                  <> · عيوب <bdi dir="ltr">{fmtPct(insp.failedQuantity / insp.inspectedQuantity)}</bdi></>
                 )}
               </span>
             )}
           </span>
         );
       },
+      meta: { className: 'text-end tabular-nums' },
     }),
     inspectionColumnHelper.display({
       id: 'actions',
@@ -356,12 +372,17 @@ export default function InspectionsPage() {
       cell: (info) => {
         const insp = info.row.original;
         return canWrite ? (
-          <div className="flex gap-2">
+          /* E11: three inline `text-xs` buttons ≈14px tall with no padding and
+             no touch target, in a non-wrapping cell. `flex-wrap` + 44px targets
+             fix both, and each label is `whitespace-nowrap` so an Arabic verb
+             never breaks mid-word. D: the "راسب" red had no `dark:` pair beside
+             a paired emerald. */
+          <div className="flex flex-wrap items-center gap-x-2">
             {insp.status === 'scheduled' && (
               <button
                 onClick={() => startMutation.mutate(insp.id)}
                 disabled={startMutation.isPending}
-                className="text-xs text-blue-600 hover:underline disabled:opacity-50"
+                className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-blue-600 hover:bg-blue-500/10 hover:underline disabled:opacity-50 dark:text-blue-400 dark:hover:bg-blue-500/20 sm:min-h-8"
               >
                 بدء
               </button>
@@ -371,14 +392,14 @@ export default function InspectionsPage() {
                 <button
                   onClick={() => { setCompleteTarget({ inspection: insp, result: 'pass' }); setCompleteNotes(''); }}
                   disabled={completeMutation.isPending}
-                  className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
+                  className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-emerald-700 hover:bg-emerald-500/10 hover:underline disabled:opacity-50 dark:text-emerald-400 dark:hover:bg-emerald-500/20 sm:min-h-8"
                 >
                   ناجح
                 </button>
                 <button
                   onClick={() => { setCompleteTarget({ inspection: insp, result: 'fail' }); setCompleteNotes(''); }}
                   disabled={completeMutation.isPending}
-                  className="text-xs text-red-600 hover:underline disabled:opacity-50"
+                  className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-red-600 hover:bg-red-500/10 hover:underline disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-500/20 sm:min-h-8"
                 >
                   راسب
                 </button>
@@ -388,7 +409,7 @@ export default function InspectionsPage() {
               <button
                 onClick={() => setCancelTarget(insp)}
                 disabled={cancelMutation.isPending}
-                className="text-xs text-muted-foreground hover:underline disabled:opacity-50"
+                className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:underline disabled:opacity-50 sm:min-h-8"
               >
                 إلغاء
               </button>
@@ -426,15 +447,21 @@ export default function InspectionsPage() {
       }
     >
       <div className="space-y-4">
-        {/* Filters */}
-        <div className="flex gap-3">
+        {/* Filters. `flex-wrap` so the two 160px pickers reflow instead of
+            overflowing a 272px content column, and `min-w-0` lets them shrink
+            further. F5: both pickers previously had neither `label` nor
+            `ariaLabel`, so the only accessible name was the placeholder — which
+            the chosen value replaces the instant it is selected. */}
+        <div className="flex flex-wrap gap-3">
           <SelectField
+            ariaLabel="تصفية حسب حالة الفحص"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             options={statusFilters}
             className="w-40"
           />
           <SelectField
+            ariaLabel="تصفية حسب نوع الفحص"
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
             options={[{ value: '', label: 'جميع الأنواع' }, ...inspectionTypeOptions]}
@@ -553,7 +580,7 @@ export default function InspectionsPage() {
           onChange={(e) => setForm((f) => ({ ...f, checkExpected: e.target.value }))}
           placeholder="مثال: 10 مم ± 0.5، أحمر، 7.0"
         />
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <TextField
             label="الحد الأدنى للتفاوت (toleranceLower)"
             type="number"
@@ -588,7 +615,27 @@ export default function InspectionsPage() {
         onConfirm={handleConfirmComplete}
         isLoading={completeMutation.isPending}
       >
-        <div className="space-y-2 mt-2">
+        <div className="mt-2 space-y-2">
+          {/* A5: the quantity and its consequence moved out of the
+              non-scrolling header into a definition list in the scrolling body,
+              so the header is one short line at every viewport. Nothing was
+              removed — every clause of the old description is still on screen. */}
+          {completeTarget && (
+            <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+              <dt className="text-muted-foreground">رقم الفحص</dt>
+              <dd className="min-w-0 break-words"><bdi dir="ltr">{completeTarget.inspection.inspectionNumber}</bdi></dd>
+              <dt className="text-muted-foreground">المنتج</dt>
+              <dd className="min-w-0 break-words">{completeTarget.inspection.productName}</dd>
+              <dt className="text-muted-foreground">الكمية</dt>
+              <dd className="min-w-0 break-words"><bdi dir="ltr">{fmtNum(completeTarget.inspection.inspectedQuantity)}</bdi></dd>
+              <dt className="text-muted-foreground">النتيجة</dt>
+              <dd className="min-w-0 break-words text-muted-foreground">
+                {completeTarget.result === 'fail'
+                  ? 'كامل الكمية ستحتسب راسبة، وسيُنشأ تقرير عدم مطابقة تلقائياً.'
+                  : 'كامل الكمية ستحتسب ناجحة.'}
+              </dd>
+            </dl>
+          )}
           <TextAreaField label="ملاحظات (اختياري)" value={completeNotes} onChange={(e) => setCompleteNotes(e.target.value)} />
         </div>
       </ConfirmDialog>
@@ -598,12 +645,25 @@ export default function InspectionsPage() {
         open={!!cancelTarget}
         onOpenChange={(open) => { if (!open) setCancelTarget(null); }}
         title="إلغاء الفحص"
-        description={cancelTarget ? `سيتم إلغاء الفحص ${cancelTarget.inspectionNumber} للمنتج ${cancelTarget.productName} (الكمية ${cancelTarget.inspectedQuantity}). لن تُحتسب أي كمية ولن يمكن إتمامه بعد الإلغاء.` : ''}
+        description={cancelTarget ? `سيتم إلغاء الفحص ${cancelTarget.inspectionNumber} للمنتج ${cancelTarget.productName} (الكمية ${cancelTarget.inspectedQuantity}).` : ''}
         confirmLabel="تأكيد الإلغاء"
         variant="destructive"
         onConfirm={() => { if (cancelTarget) cancelMutation.mutate(cancelTarget.id); setCancelTarget(null); }}
         isLoading={cancelMutation.isPending}
-      />
+      >
+        {cancelTarget && (
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+            <dt className="text-muted-foreground">المنتج</dt>
+            <dd className="min-w-0 break-words">{cancelTarget.productName}</dd>
+            <dt className="text-muted-foreground">الكمية</dt>
+            <dd className="min-w-0 break-words"><bdi dir="ltr">{fmtNum(cancelTarget.inspectedQuantity)}</bdi></dd>
+            <dt className="text-muted-foreground">النتيجة</dt>
+            <dd className="min-w-0 break-words text-muted-foreground">
+              لن تُحتسب أي كمية ولن يمكن إتمامه بعد الإلغاء.
+            </dd>
+          </dl>
+        )}
+      </ConfirmDialog>
     </EntityPageLayout>
   );
 }

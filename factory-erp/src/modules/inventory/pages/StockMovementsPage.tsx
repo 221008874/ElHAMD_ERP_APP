@@ -20,6 +20,7 @@ import { TextField } from '../../../components/forms/TextField';
 import { registerNumber } from '../../../lib/formNumber';
 import { SelectField } from '../../../components/forms/SelectField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
+import { arDateTime } from '../../../lib/arLocale';
 import type { StockMovement } from '../../../types/firebase/stock_movements';
 
 const movementSchema = z.object({
@@ -68,11 +69,11 @@ export function movementReferenceTo(referenceType: string, referenceId: string):
 }
 
 function formatMovementDate(timestamp: unknown): string {
-  if (!timestamp) return '-';
-  if (typeof timestamp === 'object' && timestamp !== null && 'toDate' in timestamp) {
-    return (timestamp as { toDate: () => Date }).toDate().toLocaleString();
-  }
-  return String(timestamp);
+  // Module-local `ar-EG` formatter (audit C15): this used to be a bare
+  // `toLocaleString()` with no locale, so the date fell back to the browser
+  // default and the same movement read in a different numeral system on a
+  // different machine than the one beside it.
+  return arDateTime(timestamp, '-');
 }
 
 const typeOptions = [
@@ -178,13 +179,18 @@ export default function StockMovementsPage() {
 
   const columns = useMemo<ColumnDef<StockMovement>[]>(() => {
     const typeLabels: Record<string, string> = { in: 'وارد', out: 'صادر', adjustment: 'تعديل', transfer_in: 'وارد تحويل', transfer_out: 'صادر تحويل', receipt: 'استلام', issue: 'صرف', initial: 'افتتاحي' };
+    // Secondary columns (audit E2/E12) — `meta.className` lands on both the `th`
+    // and the `td`. Always-visible: النوع (identity), المنتج, الكمية (the signed
+    // figure the page exists for) and رقم المرجع (the trace link).
+    const SECONDARY = 'hidden lg:table-cell' as const;
+    const SECONDARY_MD = 'hidden md:table-cell' as const;
     return [
     {
       id: 'movementType',
       header: 'النوع',
       enableSorting: true,
       cell: ({ row }) => (
-        <span>{typeLabels[row.original.movementType] ?? row.original.movementType}</span>
+        <span>{typeLabels[row.original.movementType] ?? <bdi dir="ltr">{row.original.movementType}</bdi>}</span>
       ),
     },
     {
@@ -197,28 +203,42 @@ export default function StockMovementsPage() {
       id: 'warehouseId',
       header: 'المستودع',
       enableSorting: true,
+      meta: { className: SECONDARY },
       cell: ({ row }) => warehouseName(row.original.warehouseId),
     },
     {
       id: 'quantity',
       header: 'الكمية',
       enableSorting: true,
+      meta: { className: 'text-end tabular-nums whitespace-nowrap' },
       cell: ({ row }) => {
         const q = row.original.quantity;
-        return <span className={q > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600'}>{q > 0 ? '+' : ''}{q}</span>;
+        return (
+          <span className={q > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600'}>
+            {/*
+              C3 (CRITICAL): the sign is INSIDE the `dir="ltr"` isolate with the
+              digits. A bidi-neutral `-` written before a Latin digit run inside
+              an RTL paragraph is placed on the WRONG side, so an OUTBOUND
+              movement of 5 rendered `5-` and read as an inbound one — the single
+              most consequential mis-read in the inventory module.
+            */}
+            <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{q > 0 ? '+' : ''}{q}</bdi>
+          </span>
+        );
       },
     },
     {
       accessorKey: 'referenceType',
       header: 'نوع المرجع',
       enableSorting: true,
+      meta: { className: SECONDARY_MD },
       cell: ({ row }) => {
         const refType = row.original.referenceType;
         const mapped = REFERENCE_ROUTE_MAP[refType];
         return mapped ? (
           <Link to={mapped.to} className="text-primary hover:underline text-xs">{mapped.label}</Link>
         ) : (
-          <span className="text-xs">{refType || '-'}</span>
+          <span className="text-xs"><bdi dir="ltr">{refType || '-'}</bdi></span>
         );
       },
     },
@@ -226,17 +246,27 @@ export default function StockMovementsPage() {
       accessorKey: 'referenceId',
       header: 'رقم المرجع',
       enableSorting: true,
+      meta: { className: 'max-w-[12rem]' },
       cell: ({ row }) => {
         const refType = row.original.referenceType;
         const refId = row.original.referenceId;
         const mapped = REFERENCE_ROUTE_MAP[refType];
         const to = movementReferenceTo(refType, refId);
+        // C13: `{label}: {refId}` — the `:` is bidi-neutral, so in an RTL run it
+        // migrates to the far side of the sentence and a 20-char Firestore id
+        // widens the column. The id is isolated in a `bdi`, truncated, and the
+        // full pair stays in the `title`.
         return mapped && refId && to ? (
-          <Link to={to} className="text-primary hover:underline text-xs" title={mapped.label}>
-            <span className="text-muted-foreground">{mapped.label}: </span>{refId}
+          <Link
+            to={to}
+            className="block truncate text-xs text-primary hover:underline"
+            title={`${mapped.label}: ${refId}`}
+          >
+            <span className="text-muted-foreground">{mapped.label}: </span>
+            <bdi dir="ltr">{refId}</bdi>
           </Link>
         ) : (
-          <span className="text-xs">{refId || '-'}</span>
+          <span className="block truncate text-xs" title={refId || undefined}><bdi dir="ltr">{refId || '-'}</bdi></span>
         );
       },
     },
@@ -244,11 +274,24 @@ export default function StockMovementsPage() {
       accessorKey: 'createdAt',
       header: 'التاريخ',
       enableSorting: true,
+      meta: { className: SECONDARY_MD },
       cell: ({ row }) => (
-        <span className="text-xs whitespace-nowrap">{formatMovementDate(row.original.createdAt)}</span>
+        <span className="whitespace-nowrap text-xs tabular-nums">{formatMovementDate(row.original.createdAt)}</span>
       ),
     },
-    { accessorKey: 'createdBy', header: 'بواسطة', enableSorting: true },
+    {
+      // C13: `createdBy` is a raw uid or email — a Latin token with no natural
+      // width and no cap, so one long value set the width of the table.
+      accessorKey: 'createdBy',
+      header: 'بواسطة',
+      enableSorting: true,
+      meta: { className: 'max-w-[10rem]' },
+      cell: ({ row }) => {
+        const by = row.original.createdBy;
+        if (!by) return '—';
+        return <span className="block truncate text-xs" title={by}><bdi dir="ltr">{by}</bdi></span>;
+      },
+    },
     ];
   }, [productName, warehouseName]);
 
@@ -277,11 +320,15 @@ export default function StockMovementsPage() {
     >
       <TableToolbar searchValue={search} onSearchChange={handleSearch} searchPlaceholder="بحث في الحركات..." />
       {referenceIdFilter && (
-        <div className="mb-2 flex items-center gap-2 rounded-md bg-primary/10 px-3 py-1.5 text-sm">
-          <span>مرجع: <strong>{referenceIdFilter}</strong></span>
+        // E7/D5: the raw 20-char Firestore id used to sit in a non-wrapping
+        // `flex items-center gap-2` row with no cap, so the "إزالة الفلتر" button
+        // was pushed out of the banner. `flex-wrap` + `min-w-0` + `truncate`
+        // with a `title` keeps the button reachable AND the id recoverable.
+        <div className="mb-2 flex flex-wrap items-center gap-2 rounded-md bg-primary/10 px-3 py-1.5 text-sm">
+          <span>مرجع: <strong className="min-w-0 break-all" title={referenceIdFilter}><bdi dir="ltr">{referenceIdFilter}</bdi></strong></span>
           <button
             onClick={() => { setSearchParams({}); setPage(0); setPageCursors({}); }}
-            className="text-xs text-primary hover:underline"
+            className="shrink-0 text-xs text-primary hover:underline"
           >
             إزالة الفلتر
           </button>

@@ -86,3 +86,97 @@ describe('FormDialog accessibility', () => {
     expect(results).toHaveNoViolations();
   });
 });
+
+/**
+ * Same containment failure as `ConfirmDialog`, smaller amplitude: the panel is
+ * `max-h-[85dvh]` and only the body scrolls, so an unbounded header could
+ * consume the whole cap and leave the footer — the only way to save — out of
+ * reach. Fixed identically so the two shared dialogs cannot drift apart.
+ */
+describe('FormDialog viewport containment', () => {
+  const LONG_DESCRIPTION =
+    'أدخل جميع بيانات الصنف المطلوبة قبل الحفظ، مع مراعاة أن الحفظ سيثبّت الأسعار ' +
+    'وسعر الوحدة لن يكون قابلاً للتعديل لاحقاً من إعدادات النظام. ' +
+    'تأكد من اختيار الوحدة الصحيحة والتصنيف الصحيح حتى لا يخطئ حساب المخزون. ' +
+    'هل تريد المتابعة؟';
+
+  test('a long description cannot push the footer out of the dialog', () => {
+    render(
+      <FormDialog
+        open
+        onOpenChange={vi.fn()}
+        title="تعديل صنف"
+        description={LONG_DESCRIPTION}
+        onSave={vi.fn()}
+      >
+        <input aria-label="الاسم" />
+      </FormDialog>,
+    );
+
+    const dialog = screen.getByRole('dialog');
+    const header = dialog.firstElementChild as HTMLElement;
+    const description = document.getElementById(dialog.getAttribute('aria-describedby') as string)!;
+
+    expect(header.className).toContain('shrink-0');
+    expect(description.className).toContain('max-h-[28dvh]');
+    expect(description.className).toContain('overflow-y-auto');
+    expect(description).toHaveTextContent(LONG_DESCRIPTION);
+
+    const footer = screen.getByRole('button', { name: 'حفظ' }).parentElement as HTMLElement;
+    expect(footer.className).toContain('shrink-0');
+  });
+
+  test('the footer wraps so a long Arabic save label cannot push the buttons out', () => {
+    render(
+      <FormDialog
+        open
+        onOpenChange={vi.fn()}
+        title="حفظ"
+        onSave={vi.fn()}
+        saveLabel="اعتماد وإرسال للاعتماد"
+      >
+        <input aria-label="الاسم" />
+      </FormDialog>,
+    );
+
+    const save = screen.getByRole('button', { name: 'اعتماد وإرسال للاعتماد' });
+    const footer = save.parentElement as HTMLElement;
+    expect(footer.className).toContain('flex-wrap');
+    expect(save.className).toContain('flex-1');
+    expect(save.className).toContain('sm:flex-none');
+    expect(save.className).toContain('whitespace-nowrap');
+  });
+
+  test('the overlay inset is narrower on a phone than on a desktop', () => {
+    renderOpen();
+    const overlay = screen.getByRole('dialog').parentElement as HTMLElement;
+    expect(overlay.className).toContain('p-2');
+    expect(overlay.className).toContain('sm:p-4');
+  });
+
+  test('the title keeps its full text recoverable and does not clip Arabic descenders', () => {
+    const title = 'تعديل أمر شراء PO-2026-0042';
+    render(
+      <FormDialog open onOpenChange={vi.fn()} title={title} onSave={vi.fn()}>
+        <input aria-label="الاسم" />
+      </FormDialog>,
+    );
+    const heading = screen.getByRole('heading', { name: title });
+    expect(heading).toHaveAttribute('title', title);
+    expect(heading.className).toContain('truncate');
+    expect(heading.className).toContain('leading-snug');
+  });
+
+  test('the body stays a div, not a form, so nested react-hook-form forms are safe', () => {
+    render(
+      <FormDialog open onOpenChange={vi.fn()} title="حفظ" onSave={vi.fn()}>
+        <form aria-label="النموذج الداخلي" />
+      </FormDialog>,
+    );
+    const dialog = screen.getByRole('dialog');
+    // A wrapper <form> around a child <form> submits natively on Enter (a
+    // full-page GET reload that looks exactly like a successful save).
+    expect(dialog.querySelector('form')).toHaveAccessibleName('النموذج الداخلي');
+    expect(dialog.querySelectorAll('form')).toHaveLength(1);
+  });
+});

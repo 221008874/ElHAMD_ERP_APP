@@ -66,7 +66,10 @@ describe('verificationBlock', () => {
     expect(lines.every((l) => l.startsWith('# '))).toBe(true);
     expect(joined).toContain('document: ELHAMD ERP');
     expect(joined).toContain('export_id: EXP-20260924-X7QK2M');
-    expect(joined).toContain('generated_by: سالم <salem@test.com>');
+    // Middle dot, not angle brackets: `<`/`>` are bidi-mirrored, so brackets
+    // render as `>salem@test.com<` in an Arabic (RTL) paragraph.
+    expect(joined).toContain('generated_by: سالم · salem@test.com');
+    expect(joined).not.toContain('<salem@test.com>');
     expect(joined).toContain('generated_by_role: admin');
     expect(joined).toContain('company_tax_id: 3001234567');
     expect(joined).toContain('rows: 12');

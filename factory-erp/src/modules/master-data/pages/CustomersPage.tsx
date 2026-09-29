@@ -17,6 +17,7 @@ import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { useCustomerList, useCustomer, useCreateCustomer, useUpdateCustomer, useDeleteCustomer } from '../../../hooks/useCustomers';
 import { customerFormSchema, type CustomerFormData } from '../../../schemas/customerSchema';
 import { PageTemplate } from '../../../components/page/PageTemplate';
+import { ActionsMenu } from '../../../components/data-table/ActionsMenu';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -188,17 +189,46 @@ export default function CustomersPage() {
   const columns = useMemo<ColumnDef<Customer>[]>(() => [
     { accessorKey: 'code', header: 'الكود', enableSorting: true },
     { accessorKey: 'name', header: 'الاسم', enableSorting: true },
-    { accessorKey: 'contactPerson', header: 'جهة الاتصال' },
-    { accessorKey: 'email', header: 'البريد الإلكتروني' },
-    { accessorKey: 'phone', header: 'الهاتف' },
+    { accessorKey: 'contactPerson', header: 'جهة الاتصال', meta: { className: 'hidden md:table-cell' } as unknown as Record<string, unknown> },
+    // E6: this page did not hide the email at all while the structurally
+    // identical `SuppliersPage` did — two master-data lists over the same data
+    // behaving differently at 320–1023px, one of them necessarily wrong.
+    // Converged on the SuppliersPage ladder (identity + name + status + actions
+    // always visible; email at `xl`, phone/credit/terms at `lg`).
+    {
+      accessorKey: 'email',
+      header: 'البريد الإلكتروني',
+      meta: { className: 'hidden xl:table-cell' } as unknown as Record<string, unknown>,
+      // C13: Latin identifier in an RTL cell — `dir="ltr"` + BLOCK `truncate`
+      // + `max-w` + `title`. `truncate` on an inline span inside an auto-layout
+      // cell never engages, so the cell grew instead of ellipsising.
+      cell: (info) => {
+        const email = (info.getValue() as string | undefined) ?? '';
+        if (!email) return '—';
+        return <span dir="ltr" title={email} className="block max-w-[160px] truncate">{email}</span>;
+      },
+    },
+    {
+      accessorKey: 'phone',
+      header: 'الهاتف',
+      meta: { className: 'hidden lg:table-cell' } as unknown as Record<string, unknown>,
+      cell: (info) => {
+        const phone = (info.getValue() as string | undefined) ?? '';
+        if (!phone) return '—';
+        return <span dir="ltr" title={phone} className="block max-w-[140px] truncate">{phone}</span>;
+      },
+    },
     {
       id: 'creditLimit',
       header: 'حد الائتمان',
+      // D21: money column — `text-end tabular-nums whitespace-nowrap`.
+      meta: { className: 'hidden lg:table-cell text-end tabular-nums whitespace-nowrap' } as unknown as Record<string, unknown>,
       cell: ({ row }) => (row.original.creditLimit != null ? fmtCurrency(row.original.creditLimit) : '-'),
     },
     {
       id: 'paymentTerms',
       header: 'شروط الدفع',
+      meta: { className: 'hidden lg:table-cell' } as unknown as Record<string, unknown>,
       cell: ({ row }) => row.original.paymentTerms ?? '-',
     },
     {
@@ -209,17 +239,19 @@ export default function CustomersPage() {
     {
       id: 'actions',
       header: '',
-      cell: ({ row }) => (
-        <div className="flex justify-end gap-2">
-          <button onClick={() => setDetailsId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">عرض</button>
-          {canWrite && (
-            <>
-              <button onClick={() => openEdit(row.original)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">تعديل</button>
-              <button onClick={() => setDeleteId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">حذف</button>
-            </>
-          )}
-        </div>
-      ),
+      // E3: three inline `h-8` text buttons ≈150px of permanent actions column
+      // in a non-wrapping row → the shared, portalled `ActionsMenu`.
+      cell: ({ row }) => {
+        const customer = row.original;
+        const items: Array<{ label: string; onClick: () => void; variant?: 'default' | 'destructive' }> = [
+          { label: 'عرض التفاصيل', onClick: () => setDetailsId(customer.id) },
+        ];
+        if (canWrite) {
+          items.push({ label: 'تعديل', onClick: () => openEdit(customer) });
+          items.push({ label: 'حذف', onClick: () => setDeleteId(customer.id), variant: 'destructive' });
+        }
+        return <ActionsMenu items={items} />;
+      },
     },
   ], [canWrite, openEdit, fmtCurrency]);
 
@@ -276,12 +308,12 @@ export default function CustomersPage() {
       createLoading={mutationLoading}
       createChildren={
         <>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TextField label="الكود" error={form.formState.errors.code?.message} {...form.register('code')} title="يُنشأ تلقائياً، ويمكنك تعديله" />
             <TextField label="الهاتف" error={form.formState.errors.phone?.message} {...form.register('phone')} />
           </div>
           <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TextField label="جهة الاتصال" error={form.formState.errors.contactPerson?.message} {...form.register('contactPerson')} />
             <TextField label="البريد الإلكتروني" error={form.formState.errors.email?.message} {...form.register('email')} />
           </div>
@@ -289,16 +321,16 @@ export default function CustomersPage() {
             <legend className="text-sm font-medium">العنوان</legend>
             <TextField label="العنوان سطر 1" error={form.formState.errors.address?.line1?.message} {...form.register('address.line1')} />
             <TextField label="العنوان سطر 2" {...form.register('address.line2')} />
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <TextField label="المدينة" error={form.formState.errors.address?.city?.message} {...form.register('address.city')} />
               <TextField label="المنطقة" {...form.register('address.state')} />
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <TextField label="الرمز البريدي" {...form.register('address.postalCode')} />
               <TextField label="الدولة" error={form.formState.errors.address?.country?.message} {...form.register('address.country')} />
             </div>
           </fieldset>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TextField label="الرقم الضريبي" {...form.register('taxId')} />
             <SelectField label="شروط الدفع" options={(() => {
               const cur = String(form.watch('paymentTerms') ?? '');

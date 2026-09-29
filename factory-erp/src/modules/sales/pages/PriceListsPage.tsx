@@ -12,6 +12,7 @@ import { TextField } from '../../../components/forms/TextField';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { customerOption, productOption } from '../../../lib/selectLabels';
+import { arDate, fmtNum } from '../../../lib/arLocale';
 import { useAuthStore } from '../../../stores/authStore';
 
 export default function PriceListsPage() {
@@ -113,7 +114,7 @@ export default function PriceListsPage() {
       title="أسعار العملاء"
       description="أسعار خاصة لكل عميل ومنتج مع نوافذ سريان — تُستخدم عند التسعير"
       actions={canWrite ? (
-        <button onClick={() => setFormOpen(true)} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+        <button onClick={() => setFormOpen(true)} className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           إضافة سعر
         </button>
       ) : undefined}
@@ -121,15 +122,21 @@ export default function PriceListsPage() {
       <TableToolbar searchValue={search} onSearchChange={setSearch} searchPlaceholder="بحث بالعميل أو المنتج..." />
       {isLoading ? <LoadingState /> : filtered.length > 0 ? (
         <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full text-sm">
+          {/* `min-w-[640px]`: with only `w-full` the browser COMPRESSES the
+              columns instead of engaging the horizontal scroller, so at 320px a
+              6-column table gave ~45px per column. The minimum is what makes
+              the wrapper actually scroll. */}
+          <table className="w-full min-w-[640px] text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
-                <th className="px-3 py-2 text-start font-medium text-muted-foreground">العميل</th>
-                <th className="px-3 py-2 text-start font-medium text-muted-foreground">المنتج</th>
-                <th className="px-3 py-2 text-start font-medium text-muted-foreground">السعر</th>
-                <th className="px-3 py-2 text-start font-medium text-muted-foreground">النافذة</th>
-                <th className="px-3 py-2 text-start font-medium text-muted-foreground">الحالة</th>
-                {canWrite && <th className="px-3 py-2 text-start font-medium text-muted-foreground">إجراء</th>}
+                {/* D3: `whitespace-nowrap` so Arabic headers stay one line and the
+                    header band matches the row height beneath it. */}
+                <th className="whitespace-nowrap px-3 py-2 text-start font-medium text-muted-foreground">العميل</th>
+                <th className="whitespace-nowrap px-3 py-2 text-start font-medium text-muted-foreground">المنتج</th>
+                <th className="whitespace-nowrap px-3 py-2 text-end font-medium text-muted-foreground">السعر</th>
+                <th className="whitespace-nowrap px-3 py-2 text-start font-medium text-muted-foreground">النافذة</th>
+                <th className="whitespace-nowrap px-3 py-2 text-start font-medium text-muted-foreground">الحالة</th>
+                {canWrite && <th className="whitespace-nowrap px-3 py-2 text-start font-medium text-muted-foreground">إجراء</th>}
               </tr>
             </thead>
             <tbody>
@@ -137,17 +144,35 @@ export default function PriceListsPage() {
                 <tr key={e.id} className="border-b hover:bg-muted/30">
                   <td className="px-3 py-2">{nameOf.c(e.customerId)}</td>
                   <td className="px-3 py-2">{nameOf.p(e.productId)}</td>
-                  <td className="px-3 py-2 font-medium">{e.unitPrice.toLocaleString()} {e.currency ?? ''}</td>
-                  <td className="px-3 py-2 text-xs">
-                    {(e.effectiveFrom?.toDate?.()?.toLocaleDateString() ?? '—')} ← {(e.effectiveTo?.toDate?.()?.toLocaleDateString() ?? '—')}
+                  {/* D21: money column — `text-end tabular-nums whitespace-nowrap`
+                      so the figures line up and never wrap mid-number. */}
+                  <td className="whitespace-nowrap px-3 py-2 text-end font-medium tabular-nums">
+                    <bdi>{`${fmtNum(e.unitPrice)} ${e.currency ?? ''}`}</bdi>
+                  </td>
+                  {/* C12: `←` used as a range arrow is a bare LTR glyph in an RTL
+                      run; the two dates are isolated instead of joined by it. */}
+                  <td className="whitespace-nowrap px-3 py-2 text-xs">
+                    <bdi>{arDate(e.effectiveFrom)}</bdi>
+                    <span className="mx-1 text-muted-foreground" aria-hidden="true">←</span>
+                    <bdi>{arDate(e.effectiveTo)}</bdi>
                   </td>
                   <td className="px-3 py-2"><StatusBadge status={e.isActive === false ? 'inactive' : 'active'} /></td>
                   {canWrite && (
                     <td className="px-3 py-2">
                       {e.isActive !== false ? (
-                        <button onClick={() => setDeactivateId(e.id)} className="text-xs text-red-600 hover:underline">إيقاف</button>
+                        <button
+                          onClick={() => setDeactivateId(e.id)}
+                          className="inline-flex min-h-[44px] items-center justify-center rounded-md px-2 text-xs text-red-600 hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0"
+                        >
+                          إيقاف
+                        </button>
                       ) : (
-                        <button onClick={() => setActiveMutation.mutate({ id: e.id, isActive: true })} className="text-xs text-emerald-700 hover:underline">تفعيل</button>
+                        <button
+                          onClick={() => setActiveMutation.mutate({ id: e.id, isActive: true })}
+                          className="inline-flex min-h-[44px] items-center justify-center rounded-md px-2 text-xs text-emerald-700 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0 dark:text-emerald-400"
+                        >
+                          تفعيل
+                        </button>
                       )}
                     </td>
                   )}
@@ -171,13 +196,13 @@ export default function PriceListsPage() {
         </div>
         {overlappingEntries.length > 0 && (
           <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-            تنبيه: يوجد {overlappingEntries.length} سعر نشط متداخل لنفس العميل والمنتج
+            {`تنبيه: يوجد ${overlappingEntries.length} سعر نشط متداخل لنفس العميل والمنتج`}
             {overlappingEntries.slice(0, 3).map((e) => (
               <span key={e.id}>
-                {' '}— {e.unitPrice.toLocaleString()} {e.currency ?? ''} ({(e.effectiveFrom?.toDate?.()?.toLocaleDateString() ?? '—')} ← {(e.effectiveTo?.toDate?.()?.toLocaleDateString() ?? '—')})
+                {` — ${fmtNum(e.unitPrice)} ${e.currency ?? ''} (${arDate(e.effectiveFrom)} ← ${arDate(e.effectiveTo)})`}
               </span>
             ))}
-            . يمكنك الحفظ مع ذلك.
+            {'. يمكنك الحفظ مع ذلك.'}
           </p>
         )}
       </FormDialog>
@@ -186,7 +211,9 @@ export default function PriceListsPage() {
         open={!!deactivateId}
         onOpenChange={(open) => { if (!open) setDeactivateId(null); }}
         title="إيقاف السعر"
-        description={deactivateEntry ? `سيتم إيقاف سعر ${nameOf.c(deactivateEntry.customerId)} — ${nameOf.p(deactivateEntry.productId)} بمبلغ ${deactivateEntry.unitPrice.toLocaleString()} ${deactivateEntry.currency ?? ''} (${(deactivateEntry.effectiveFrom?.toDate?.()?.toLocaleDateString() ?? '—')} ← ${(deactivateEntry.effectiveTo?.toDate?.()?.toLocaleDateString() ?? '—')}). لن يُستخدم في التسعير الجديد.` : 'سيتم إيقاف هذا السعر ولن يُستخدم في التسعير الجديد.'}
+        description={deactivateEntry
+          ? `سيتم إيقاف سعر ${nameOf.c(deactivateEntry.customerId)} — ${nameOf.p(deactivateEntry.productId)} بمبلغ ${fmtNum(deactivateEntry.unitPrice)} ${deactivateEntry.currency ?? ''} (${arDate(deactivateEntry.effectiveFrom)} ← ${arDate(deactivateEntry.effectiveTo)}). لن يُستخدم في التسعير الجديد.`
+          : 'سيتم إيقاف هذا السعر ولن يُستخدم في التسعير الجديد.'}
         confirmLabel="إيقاف"
         variant="destructive"
         onConfirm={async () => {

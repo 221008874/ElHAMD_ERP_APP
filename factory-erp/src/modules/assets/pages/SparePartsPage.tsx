@@ -14,6 +14,7 @@ import { nextCode } from '../../../lib/codeGenerator';
 import { useAuthStore } from '../../../stores/authStore';
 import { useSupplierList } from '../../../hooks/useSuppliers';
 import { supplierOption } from '../../../lib/selectLabels';
+import { fmtCurrency, fmtNum } from '../../../lib/arLocale';
 import type { SparePart } from '../../../types/firebase';
 
 const sparePartColumnHelper = createColumnHelper<SparePart>();
@@ -101,46 +102,78 @@ export default function SparePartsPage() {
   const columns = [
     sparePartColumnHelper.accessor('code', {
       header: 'الكود',
-      cell: (info) => <span className="font-medium">{info.getValue()}</span>,
+      // C13: a Latin SKU in an RTL cell — isolated so the bidi algorithm cannot
+      // reorder it against the neighbouring Arabic text.
+      cell: (info) => <bdi dir="ltr" className="font-medium">{info.getValue()}</bdi>,
     }),
     sparePartColumnHelper.accessor('name', {
       header: 'الاسم',
-      cell: (info) => info.getValue(),
+      cell: (info) => {
+        const v = info.getValue();
+        return <span className="max-w-[180px] truncate" title={v}>{v}</span>;
+      },
     }),
+    // D — the cell rendered the raw English enum (`mechanical`, `electrical`)
+    // with `capitalize` while the SAME file already declares the Arabic map
+    // above, so the form dropdown and the table cell disagreed on the same
+    // value. Using the existing map is a consistency fix, not a new feature.
     sparePartColumnHelper.accessor('category', {
       header: 'الفئة',
-      cell: (info) => <span className="capitalize">{info.getValue()}</span>,
+      cell: (info) => (
+        <span>{categoryOptions.find((o) => o.value === info.getValue())?.label ?? info.getValue()}</span>
+      ),
+      meta: { className: 'hidden md:table-cell' },
     }),
     sparePartColumnHelper.accessor('stockQuantity', {
       header: 'المخزون',
+      // D21: `text-end tabular-nums whitespace-nowrap`, and the figure+unit pair
+      // is isolated so the neutral space between a Latin numeral and an Arabic
+      // unit word cannot migrate across the run.
+      // D: the low-stock red had no `dark:` pair.
       cell: (info) => {
         const p = info.row.original;
         return (
-          <span className={`font-medium ${isLowStock(p) ? 'text-red-600' : ''}`}>{info.getValue()} {p.unit}</span>
+          <bdi dir="ltr" className={`font-medium tabular-nums whitespace-nowrap ${isLowStock(p) ? 'text-red-600 dark:text-red-400' : ''}`}>
+            {fmtNum(info.getValue())} {p.unit}
+          </bdi>
         );
       },
+      meta: { className: 'text-end' },
     }),
     sparePartColumnHelper.accessor('minimumStock', {
       header: 'الحد الأدنى',
-      cell: (info) => <span>{info.getValue()} {info.row.original.unit}</span>,
+      cell: (info) => <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{fmtNum(info.getValue())} {info.row.original.unit}</bdi>,
+      meta: { className: 'hidden md:table-cell text-end' },
     }),
     sparePartColumnHelper.accessor('reorderQuantity', {
       header: 'إعادة الطلب',
-      cell: (info) => <span>{info.getValue()} {info.row.original.unit}</span>,
+      cell: (info) => <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{fmtNum(info.getValue())} {info.row.original.unit}</bdi>,
+      meta: { className: 'hidden lg:table-cell text-end' },
     }),
     sparePartColumnHelper.accessor('unitCost', {
       header: 'تكلفة الوحدة',
-      cell: (info) => info.getValue().toLocaleString(),
+      // C15: the bare `toLocaleString()` had NO locale, so this was the one
+      // money cell in the module printing a different numeral system.
+      cell: (info) => <bdi dir="ltr">{fmtCurrency(info.getValue())}</bdi>,
+      meta: { className: 'text-end tabular-nums whitespace-nowrap' },
     }),
     sparePartColumnHelper.accessor((p) => p.supplierName ?? '', {
       id: 'supplier',
       header: 'المورد',
-      cell: (info) => info.getValue() || '-',
+      cell: (info) => {
+        const v = info.getValue();
+        return v ? <span className="max-w-[160px] truncate" title={v}>{v}</span> : '-';
+      },
+      meta: { className: 'hidden lg:table-cell' },
     }),
     sparePartColumnHelper.accessor((p) => p.storageLocation ?? '', {
       id: 'storageLocation',
       header: 'الموقع',
-      cell: (info) => info.getValue() || '-',
+      cell: (info) => {
+        const v = info.getValue();
+        return v ? <span className="max-w-[140px] truncate" title={v}>{v}</span> : '-';
+      },
+      meta: { className: 'hidden xl:table-cell' },
     }),
     sparePartColumnHelper.display({
       id: 'usage',
@@ -149,20 +182,21 @@ export default function SparePartsPage() {
         const p = info.row.original;
         const usage = usageStats[p.id];
         return usage ? (
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-medium">{usage.totalUsed} {p.unit}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <bdi dir="ltr" className="text-sm font-medium tabular-nums whitespace-nowrap">{fmtNum(usage.totalUsed)} {p.unit}</bdi>
             <Link
               to="/assets/work-orders"
-              className="text-xs text-blue-600 hover:underline dark:text-blue-400"
+              className="whitespace-nowrap text-xs text-blue-600 hover:underline dark:text-blue-400"
               title={`${usage.workOrderCount} أوامر عمل`}
             >
-              {usage.workOrderCount} أمر عمل
+              <bdi dir="ltr">{fmtNum(usage.workOrderCount)}</bdi> أمر عمل
             </Link>
           </div>
         ) : (
           <span className="text-muted-foreground">—</span>
         );
       },
+      meta: { className: 'hidden lg:table-cell' },
     }),
     sparePartColumnHelper.display({
       id: 'generalStock',
@@ -172,7 +206,7 @@ export default function SparePartsPage() {
         return p.linkedProductId ? (
           <Link
             to={`/inventory/stock-levels`}
-            className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950 dark:text-emerald-300 dark:hover:bg-emerald-900"
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950 dark:text-emerald-300 dark:hover:bg-emerald-900"
           >
             عرض المخزون
           </Link>
@@ -180,6 +214,7 @@ export default function SparePartsPage() {
           <span className="text-muted-foreground">—</span>
         );
       },
+      meta: { className: 'hidden xl:table-cell' },
     }),
   ];
 
@@ -203,10 +238,10 @@ export default function SparePartsPage() {
       )}
     >
       <div className="space-y-4">
-        <div className="flex gap-3 items-center">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             onClick={() => setShowLowStock(!showLowStock)}
-            className={`rounded-md px-3 py-1.5 text-sm font-medium border ${showLowStock ? 'bg-red-50 border-red-300 text-red-700 dark:bg-red-950 dark:border-red-700 dark:text-red-300' : 'bg-card hover:bg-accent'}`}
+            className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium border ${showLowStock ? 'border-red-300 bg-red-50 text-red-700 dark:border-red-700 dark:bg-red-950 dark:text-red-300' : 'bg-card hover:bg-accent'}`}
           >
             {showLowStock ? 'عرض المخزون المنخفض' : 'عرض المخزون المنخفض'}
           </button>

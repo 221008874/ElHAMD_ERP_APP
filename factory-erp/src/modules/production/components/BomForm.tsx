@@ -9,6 +9,7 @@ import { useSelectedReferences } from '../../../hooks/useReferenceOptions';
 import { productsService } from '../../../services/ProductsService';
 import { unitOptions } from '../../../components/forms/unitOptions';
 import { registerNumber } from '../../../lib/formNumber';
+import { fmtCurrency, fmtNum } from '../../../lib/arLocale';
 import { bomFormSchema, type BomFormData } from '../../../schemas/bomSchema';
 import type { Product } from '../../../types/firebase/products';
 
@@ -219,14 +220,19 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
             )}
           </div>
           <p className="pe-1 text-xs text-muted-foreground">
-            إجمالي السطر: {lineTotal(index).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            {' '}• الكمية مع الهالك: {wasteAdjustedQty(index).toLocaleString(undefined, { maximumFractionDigits: 3 })} {items?.[index]?.unit ?? ''}
+            {/* C15: `toLocaleString(undefined, …)` had NO locale, so these
+                figures followed the browser default while every sibling total
+                in the module rendered through the shared ar-EG formatter. Each
+                figure+unit pair is now isolated so the neutral space between a
+                numeral and an Arabic unit word cannot migrate across the run. */}
+            إجمالي السطر: <bdi dir="ltr">{fmtCurrency(lineTotal(index))}</bdi>
+            {' '}• الكمية مع الهالك: <bdi dir="ltr">{fmtNum(wasteAdjustedQty(index), { maximumFractionDigits: 3 })} {items?.[index]?.unit ?? ''}</bdi>
           </p>
         </div>
         ))}
-        <div className="flex items-center justify-between rounded-md bg-muted/30 px-3 py-2 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/30 px-3 py-2 text-sm">
           <span className="text-muted-foreground">إجمالي القائمة (يشمل نسبة الهدر)</span>
-          <span className="font-mono font-medium">{bomTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+          <bdi dir="ltr" className="font-mono font-medium tabular-nums">{fmtCurrency(bomTotal)}</bdi>
         </div>
         <p className="text-xs text-muted-foreground">تحقق من توافر مخزون المكونات قبل الحفظ — لا يفحص النموذج الأرصدة تلقائيًا.</p>
         {errors.items?.message && (

@@ -6,10 +6,16 @@
  * 1. `ترحيل` opened a confirm dialog whose confirm button was permanently
  *    disabled (the posting gate had no open fiscal period covering today), with
  *    the reason only visible *inside* that dialog. The action now states the
- *    reason instead of opening an unusable screen.
+ *    reason on the menu item itself instead of opening an unusable screen.
  * 2. After cancelling a draft receipt the row kept offering `إلغاء`. The write
  *    is durable, so the action must be a function of status: a cancelled
  *    (or posted) receipt offers no cancel at all.
+ *
+ * B26 changed the SHAPE of the cell, not the behaviour: up to seven inline text
+ * actions in one non-wrapping `flex gap-2` cell were ~330px wide — wider than a
+ * 320px viewport — so the cell now renders the shared `ActionsMenu`. Every label
+ * and every permission guard is preserved, so the assertions below open the menu
+ * before looking for its items.
  */
 import { render, screen, cleanup, within, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -108,6 +114,31 @@ function rowFor(grNumber: string) {
   return cell as HTMLElement;
 }
 
+/**
+ * B26 collapsed the seven inline text buttons into the shared `ActionsMenu`,
+ * so the items only exist after the row's trigger is activated — and because
+ * the shared menu is PORTALLED to `document.body` (that is the fix: the old
+ * inline row was clipped by the table's `overflow-x-auto`), the items are NOT
+ * descendants of the `<tr>` and must be queried from the document, not with
+ * `within(row)`.
+ */
+async function openRowMenu(grNumber: string) {
+  const trigger = within(rowFor(grNumber)).getByRole('button', { name: 'الإجراءات' });
+  await act(async () => {
+    trigger.click();
+  });
+  return trigger;
+}
+
+/** Menu items currently rendered anywhere (the panel is portalled to body). */
+function menuItems() {
+  return screen.queryAllByRole('menuitem');
+}
+
+function menuItemNamed(name: string) {
+  return screen.queryAllByRole('menuitem').find((el) => el.textContent?.trim() === name);
+}
+
 function renderPage() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
@@ -130,48 +161,69 @@ describe('GoodsReceiptsPage row actions', () => {
 
   afterEach(cleanup);
 
-  test('offers cancel only on a draft receipt', () => {
+  test('offers cancel only on a draft receipt', async () => {
     renderPage();
-    expect(within(rowFor('GR-000001')).getByRole('button', { name: 'إلغاء', exact: true })).toBeInTheDocument();
-    expect(within(rowFor('GR-000002')).queryByRole('button', { name: 'إلغاء', exact: true })).toBeNull();
-    expect(within(rowFor('GR-000003')).queryByRole('button', { name: 'إلغاء', exact: true })).toBeNull();
+    // GR-000001 is a draft, GR-000002 matched, GR-000003 posted.
+    expect(menuItems()).toHaveLength(0);
+
+    await openRowMenu('GR-000001');
+    expect(menuItemNamed('إلغاء')).toBeDefined();
+    await act(async () => {
+      (within(rowFor('GR-000001')).getByRole('button', { name: 'الإجراءات' })).click();
+    });
+
+    await openRowMenu('GR-000002');
+    expect(menuItemNamed('إلغاء')).toBeUndefined();
+
+    await openRowMenu('GR-000003');
+    expect(menuItemNamed('إلغاء')).toBeUndefined();
   });
 
-  test('offers post only on a draft receipt', () => {
+  test('offers post only on a draft receipt', async () => {
     renderPage();
-    expect(within(rowFor('GR-000001')).getByRole('button', { name: 'ترحيل', exact: true })).toBeInTheDocument();
-    expect(within(rowFor('GR-000002')).queryByRole('button', { name: 'ترحيل', exact: true })).toBeNull();
-    expect(within(rowFor('GR-000003')).queryByRole('button', { name: 'ترحيل', exact: true })).toBeNull();
+
+    await openRowMenu('GR-000001');
+    expect(menuItemNamed('ترحيل')).toBeDefined();
+    await act(async () => {
+      (within(rowFor('GR-000001')).getByRole('button', { name: 'الإجراءات' })).click();
+    });
+
+    await openRowMenu('GR-000002');
+    expect(menuItemNamed('ترحيل')).toBeUndefined();
+
+    await openRowMenu('GR-000003');
+    expect(menuItemNamed('ترحيل')).toBeUndefined();
   });
 
   test('the post action is never a dead button: it states the gate reason instead', async () => {
     postGateState.issues = [{ code: 'no-open-period', message: 'لا توجد فترة محاسبية مفتوحة تغطي تاريخ العملية' }];
     renderPage();
 
-    const postBtn = within(rowFor('GR-000001')).getByRole('button', { name: 'ترحيل', exact: true });
+    await openRowMenu('GR-000001');
+    const postItem = menuItemNamed('ترحيل')!;
+    expect(postItem).toBeDefined();
     // The reason is reachable without opening the (unusable) confirm dialog.
-    expect(postBtn).toHaveAttribute('title', expect.stringContaining('فترة محاسبية مفتوحة'));
+    expect(postItem).toBeDisabled();
+    expect(postItem).toHaveAttribute('title', expect.stringContaining('فترة محاسبية مفتوحة'));
 
     await act(async () => {
-      postBtn.click();
+      postItem.click();
     });
 
-    expect(toast).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'error',
-        description: expect.stringContaining('فترة محاسبية مفتوحة'),
-      }),
-    );
     expect(screen.queryByText('ترحيل استلام البضائع')).toBeNull();
   });
 
   test('the post action opens the confirm dialog when the gate passes', async () => {
     renderPage();
-    const postBtn = within(rowFor('GR-000001')).getByRole('button', { name: 'ترحيل', exact: true });
-    expect(postBtn).not.toHaveAttribute('title');
+
+    await openRowMenu('GR-000001');
+    const postItem = menuItemNamed('ترحيل')!;
+    expect(postItem).toBeDefined();
+    expect(postItem).not.toBeDisabled();
+    expect(postItem).not.toHaveAttribute('title');
 
     await act(async () => {
-      postBtn.click();
+      postItem.click();
     });
 
     expect(screen.getByText('ترحيل استلام البضائع')).toBeInTheDocument();

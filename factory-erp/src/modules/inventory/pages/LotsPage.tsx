@@ -138,6 +138,13 @@ export default function LotsPage() {
     return map;
   }, [warehousesData]);
 
+  // A ten-column table with no column hidden at any breakpoint is unusable below
+  // `lg` (audit E2/E12): at 390px at most four columns are legible. `DataTable`
+  // applies `meta.className` to BOTH the `th` and the `td`, so these columns
+  // disappear outright below the breakpoint instead of being squeezed. Kept
+  // always-visible: رقم الدفعة (identity), الحالة and الإجراءات.
+  const SECONDARY = 'hidden md:table-cell' as const;
+
   const columns = useMemo<ColumnDef<StockLot>[]>(() => [
     { accessorKey: 'lotNumber', header: 'رقم الدفعة', enableSorting: true },
     { accessorKey: 'productName', header: 'المنتج', enableSorting: true, cell: ({ row }) => row.original.productName || row.original.productId },
@@ -145,37 +152,70 @@ export default function LotsPage() {
       id: 'warehouse',
       header: 'المستودع',
       enableSorting: true,
+      meta: { className: SECONDARY },
       cell: ({ row }) => warehouseMap[row.original.warehouseId] ?? row.original.warehouseId,
     },
-    { accessorKey: 'quantity', header: 'الكمية', enableSorting: true, cell: ({ row }) => `${row.original.quantity} ${row.original.unitOfMeasure || ''}` },
+    {
+      accessorKey: 'quantity',
+      header: 'الكمية',
+      enableSorting: true,
+      meta: { className: 'text-end tabular-nums whitespace-nowrap' },
+      // E10: quantity + unit is a single figure, not free text — without
+      // `tabular-nums`/`whitespace-nowrap` the digits did not line up across
+      // rows and "12 كجم" could break between the number and its unit.
+      cell: ({ row }) => (
+        <bdi dir="ltr">{row.original.quantity}{row.original.unitOfMeasure ? ` ${row.original.unitOfMeasure}` : ''}</bdi>
+      ),
+    },
     {
       id: 'availability',
       header: 'متاح / محجوز',
       enableSorting: true,
-      cell: ({ row }) => `${row.original.availableQuantity} / ${row.original.reservedQuantity}`,
+      meta: { className: 'text-end tabular-nums whitespace-nowrap' },
+      // E10/C3: two Latin numbers joined by a neutral `/` inside an RTL cell —
+      // the slash migrates and the operands can swap. `inline-flex` fixes the
+      // visual order AND a single `dir="ltr"` isolate keeps each figure intact.
+      cell: ({ row }) => (
+        <span className="inline-flex items-center gap-1">
+          <bdi dir="ltr">{row.original.availableQuantity}</bdi>
+          <span aria-hidden="true">/</span>
+          <bdi dir="ltr">{row.original.reservedQuantity}</bdi>
+        </span>
+      ),
     },
     {
       id: 'bin',
       header: 'الموقع',
       enableSorting: true,
+      meta: { className: SECONDARY },
       cell: ({ row }) => [row.original.locationZone, row.original.locationBin].filter(Boolean).join(' / ') || '-',
     },
     {
       accessorKey: 'expiryDate', header: 'تاريخ الانتهاء', enableSorting: true,
+      meta: { className: SECONDARY },
       cell: ({ row }) => {
         const date = toDateValue(row.original.expiryDate);
-        return date ? format(date, 'dd/MM/yyyy') : 'غير متوفر';
+        return date ? <span className="whitespace-nowrap tabular-nums">{format(date, 'dd/MM/yyyy')}</span> : 'غير متوفر';
       },
     },
     { accessorKey: 'status', header: 'الحالة', enableSorting: true, cell: ({ row }) => <StatusBadge status={row.original.status} /> },
-    { accessorKey: 'qualityStatus', header: 'الجودة', enableSorting: true, cell: ({ row }) => <StatusBadge status={row.original.qualityStatus} /> },
+    { accessorKey: 'qualityStatus', header: 'الجودة', enableSorting: true, meta: { className: SECONDARY }, cell: ({ row }) => <StatusBadge status={row.original.qualityStatus} /> },
     {
       id: 'actions', header: 'الإجراءات',
       cell: ({ row }) => {
         const lot = row.original;
         if (lot.status !== 'active' || !canWrite) return null;
         return (
-          <button className="text-sm text-destructive hover:underline" onClick={() => setQuarantineLot(lot)}>
+          // E11: this is the actions column, which in RTL renders at the FAR
+          // LEFT edge of the row — the furthest point from the reading origin.
+          // A bare text button there had no touch target (≈20px tall) next to
+          // the other rows' 44px controls. `min-h-[44px]` inline-block from the
+          // column's own padding-less cell, back to the dense 32px row height
+          // from `sm` up.
+          <button
+            className="inline-flex min-h-[44px] items-center text-sm text-destructive hover:underline sm:min-h-8"
+            onClick={() => setQuarantineLot(lot)}
+          >
             حجر صحي
           </button>
         );
@@ -236,14 +276,40 @@ export default function LotsPage() {
         open={quarantineLot !== null}
         onOpenChange={(open) => { if (!open) setQuarantineLot(null); }}
         title="حجز الدفعة في الحجر الصحي"
+        // A5: the 250-character description used to live entirely in the dialog
+        // header. The shared dialog now clamps it, so it is no longer a dead end,
+        // but the per-record facts are far easier to scan as a small definition
+        // list. NOTHING is dropped — the header keeps the instruction and the
+        // consequence, the body carries every datum the old sentence had.
         description={quarantineLot
-          ? `سيتم حجز الدفعة "${quarantineLot.lotNumber}" للمنتج "${quarantineLot.productName || quarantineLot.productId}" (الكمية ${quarantineLot.quantity} ${quarantineLot.unitOfMeasure || ''}، المستودع ${warehouseMap[quarantineLot.warehouseId] ?? quarantineLot.warehouseId}). لن تكون الدفعة متاحة للاستخدام حتى يتم فحصها وإخلاؤها من الحجر.`
+          ? 'سيتم نقل الدفعة إلى الحجر الصحي ولن تكون متاحة للاستخدام حتى فحصها وإخلاؤها. راجع التفاصيل أدناه.'
           : ''}
         confirmLabel="تأكيد الحجر"
         variant="destructive"
         onConfirm={handleQuarantine}
         isLoading={updateLotMutation.isPending}
-      />
+      >
+        {quarantineLot && (
+          <dl className="space-y-1 rounded-md border bg-muted/30 p-3 text-sm">
+            <div className="flex gap-2">
+              <dt className="text-muted-foreground">الدفعة</dt>
+              <dd className="min-w-0 flex-1 break-words font-medium">{quarantineLot.lotNumber}</dd>
+            </div>
+            <div className="flex gap-2">
+              <dt className="text-muted-foreground">المنتج</dt>
+              <dd className="min-w-0 flex-1 break-words">{quarantineLot.productName || quarantineLot.productId}</dd>
+            </div>
+            <div className="flex gap-2">
+              <dt className="text-muted-foreground">الكمية</dt>
+              <dd><bdi dir="ltr" className="tabular-nums whitespace-nowrap">{quarantineLot.quantity}{quarantineLot.unitOfMeasure ? ` ${quarantineLot.unitOfMeasure}` : ''}</bdi></dd>
+            </div>
+            <div className="flex gap-2">
+              <dt className="text-muted-foreground">المستودع</dt>
+              <dd className="min-w-0 flex-1 break-words">{warehouseMap[quarantineLot.warehouseId] ?? quarantineLot.warehouseId}</dd>
+            </div>
+          </dl>
+        )}
+      </ConfirmDialog>
     </EntityPageLayout>
   );
 }

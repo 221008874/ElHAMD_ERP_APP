@@ -1,6 +1,6 @@
 import { QRCodeSVG } from 'qrcode.react';
 import { createPortal } from 'react-dom';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { CompanyIdentityHeader } from '../layout/CompanyIdentityHeader';
 import { useAuthStore } from '../../stores/authStore';
 import {
@@ -157,9 +157,14 @@ function VerificationFooter({
 
   if (auditFailure) {
     return (
+      // `text-[11px] leading-5`, not `text-[10px] leading-4`: 10px Arabic is
+      // below any legible minimum, and `leading-4` (16px on 10px type) is too
+      // tight for a script with stacked diacritics — the marks collide with the
+      // line above. This is the message that tells the operator the document
+      // they are holding is NOT auditable, so it must be readable.
       <div
         role="alert"
-        className="mt-4 border-t border-destructive/60 pt-3 text-[10px] leading-4 text-destructive print:break-inside-avoid"
+        className="mt-4 border-t border-destructive/60 pt-3 text-[11px] leading-5 text-destructive print:break-inside-avoid"
         dir="rtl"
       >
         <p className="font-medium">لم يتم توثيق هذه الطباعة في سجل التدقيق — رمز التحقق معطّل.</p>
@@ -170,11 +175,19 @@ function VerificationFooter({
 
   if (!loaded) return null;
   return (
+    /*
+      `flex-wrap` + `min-w-[180px]` on the text column. The column was
+      `min-w-0 flex-1` next to a `shrink-0` 128px QR card, with no wrap: on a
+      narrow preview the flexible column collapsed to near-zero and the
+      export id / SHA-256 / the "not verified" sentence became an unreadable
+      sliver. `min-w-[180px]` sets the floor at which the row wraps the QR
+      underneath instead of crushing the text.
+    */
     <div
-      className="mt-4 flex items-start justify-between gap-4 border-t pt-3 text-[10px] leading-4 text-muted-foreground print:break-inside-avoid"
+      className="mt-4 flex flex-wrap items-start justify-between gap-4 border-t pt-3 text-[11px] leading-5 text-muted-foreground print:break-inside-avoid"
       dir="rtl"
     >
-      <div className="min-w-0 flex-1">
+      <div className="min-w-[180px] flex-1">
         <div className="flex flex-wrap justify-between gap-x-4">
           <span>
             أُنشئ بواسطة:{' '}
@@ -183,12 +196,19 @@ function VerificationFooter({
             </span>
           </span>
           <span>
-            رقم التصدير: <span className="font-mono">{loaded.exportId}</span>
+            {/* `<bdi dir="ltr">`: the export id is Latin+digits inside an RTL
+                paragraph, and the neutral colon/space around it let the UBA
+                reorder the run — so the id could render detached from its
+                "رقم التصدير" label, and no longer visibly matched the audit
+                row it is meant to be compared against. The `<bdi>` is an
+                Unicode isolate, which fixes the ordering without changing any
+                copy. Same treatment for the SHA-256 below. */}
+            رقم التصدير: <bdi dir="ltr" className="font-mono">{loaded.exportId}</bdi>
           </span>
         </div>
         <div className="mt-1 flex flex-wrap justify-between gap-x-4">
-          <span>تاريخ الإنشاء: {loaded.generatedAt} (UTC)</span>
-          <span className="font-mono break-all">SHA-256: {loaded.sha256}</span>
+          <span>تاريخ الإنشاء: <bdi dir="ltr">{loaded.generatedAt}</bdi> (UTC)</span>
+          <span className="font-mono break-all"><bdi dir="ltr">SHA-256: {loaded.sha256}</bdi></span>
         </div>
         <p className="mt-1">
           هذا المستند مُدقَّق في سجل التدقيق — لا يُعتبر صحيحاً ما لم يطابق رقم التصدير و hash سجل التدقيق.
@@ -238,19 +258,30 @@ export function DocPrintDialog({
     reportCode,
   };
   const [verification] = useState({ current: null as DocumentVerification | null });
+  // `onClose` is a new arrow function on nearly every parent render, so it is
+  // mirrored into a ref and the effect below depends on `[open]` only — the
+  // same pattern FormDialog.tsx uses. With `onClose` in the dependency list
+  // this effect tore down and re-ran on EVERY render: it removed and re-added
+  // the `print-doc-open` body class (a flash of un-hidden app chrome between
+  // the two class operations) and re-bound the keydown listener, so a keydown
+  // landing in that window was dropped entirely.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
 
   useEffect(() => {
     if (!open) return;
     document.body.classList.add('print-doc-open');
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     document.addEventListener('keydown', onKey);
     return () => {
       document.body.classList.remove('print-doc-open');
       document.removeEventListener('keydown', onKey);
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -263,9 +294,13 @@ export function DocPrintDialog({
       dir="rtl"
     >
       <div className="mx-auto my-6 w-[210mm] max-w-[95vw] rounded-lg bg-background shadow-xl print:m-0 print:w-auto print:max-w-none print:rounded-none print:shadow-none">
-        <div className="flex items-center justify-between gap-2 border-b px-4 py-3 print:hidden">
-          <h2 id={titleId} className="text-sm font-semibold">{title} — معاينة الطباعة</h2>
-          <div className="flex items-center gap-2">
+        {/* `flex-wrap` + `min-w-0` on the title: the toolbar was a
+            non-wrapping `justify-between` row, so at 320px the heading pushed
+            the "طباعة" / "إغلاق" pair clean off the 304px sheet — the print
+            sheet's only controls, gone. */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 print:hidden">
+          <h2 id={titleId} className="min-w-0 truncate text-sm font-semibold">{title} — معاينة الطباعة</h2>
+          <div className="flex shrink-0 items-center gap-2">
             <button
               onClick={() => window.print()}
               className="inline-flex h-8 items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"
@@ -300,9 +335,26 @@ export function DocPrintDialog({
             </dl>
           )}
 
-          <table className="w-full border-collapse text-sm">
+          {/*
+            `overflow-x-auto` + `min-w-[420px]`: a bare `w-full` six-column
+            table inside a 304px sheet at 320px did not scroll — with no
+            minimum the browser COMPRESSED the columns instead, so every cell
+            was a few characters wide and the line items became unreadable
+            (and a long product name set the width of the whole sheet). The
+            scroller makes the table own its horizontal overflow while the
+            printed output is unaffected (`print:` variants are untouched and
+            the wrapper is transparent in print).
+          */}
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[420px] border-collapse text-sm">
             <thead>
-              <tr className="border-b text-right">
+              {/* `text-start`, not `text-right`: this block is inside an
+                  explicit `dir="rtl"` container while the rest of the file uses
+                  logical `justify-start`/`text-end`. `text-right` is a
+                  PHYSICAL alignment, so it only happened to be correct while
+                  the sheet stays RTL — it breaks the moment the document is
+                  rendered in a left-to-right context. */}
+              <tr className="border-b text-start">
                 <th className="px-2 py-2 font-semibold">م</th>
                 <th className="px-2 py-2 font-semibold">الصنف</th>
                 <th className="px-2 py-2 font-semibold">الكمية</th>
@@ -317,7 +369,7 @@ export function DocPrintDialog({
                   <td className="px-2 py-2 text-muted-foreground">{i + 1}</td>
                   <td className="px-2 py-2">
                     {l.name}
-                    {l.code ? <span className="text-muted-foreground"> ({l.code})</span> : null}
+                    {l.code ? <bdi dir="ltr" className="text-muted-foreground"> ({l.code})</bdi> : null}
                   </td>
                   <td className="px-2 py-2">{l.quantity}</td>
                   <td className="px-2 py-2 text-muted-foreground">{l.unit ?? ''}</td>
@@ -326,7 +378,8 @@ export function DocPrintDialog({
                 </tr>
               ))}
             </tbody>
-          </table>
+            </table>
+          </div>
 
           {totals.length > 0 && (
             <div className="mt-4 flex justify-start">
@@ -350,7 +403,7 @@ export function DocPrintDialog({
 
           {notes ? <p className="mt-6 whitespace-pre-wrap text-sm text-muted-foreground">ملاحظات: {notes}</p> : null}
 
-          <footer className="mt-12 flex justify-between text-sm text-muted-foreground">
+          <footer className="mt-12 flex flex-wrap justify-between gap-2 text-sm text-muted-foreground">
             <span>{footerLabel}: ....................</span>
             <span>التاريخ: ....................</span>
           </footer>

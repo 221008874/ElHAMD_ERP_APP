@@ -149,4 +149,26 @@ describe('DeliveryPickListPage', () => {
     expect(screen.getByText('معبأة')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'إتمام التوصيل' })).toBeEnabled();
   });
+
+  /*
+    B41 — the `min-w-[900px]` pick-list table must sit inside an
+    `overflow-x-auto` wrapper. Without it the TABLE overflowed its container and
+    the whole PAGE scrolled sideways: at a 320px viewport the user lost the page
+    header, the sidebar toggle and the pagination to a horizontal scrollbar.
+    jsdom does no layout, so this asserts the structure that produces the
+    behaviour rather than measuring anything.
+  */
+  test('keeps the wide pick table inside its own horizontal scroller, not the page', () => {
+    const { container } = render(page());
+
+    const table = container.querySelector('table.min-w-\\[900px\\]');
+    expect(table).not.toBeNull();
+
+    const scroller = table!.closest('div');
+    expect(scroller).not.toBeNull();
+    expect(scroller!.className).toContain('overflow-x-auto');
+    // The scroller must be the DIRECT wrapper: an intermediate element without
+    // its own overflow would let the table escape and scroll the page.
+    expect(scroller!.querySelector('table')).toBe(table);
+  });
 });

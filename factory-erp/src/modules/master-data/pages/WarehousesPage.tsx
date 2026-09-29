@@ -14,6 +14,7 @@ import { useAuthStore } from '../../../stores/authStore';
 import { useWarehouseList, useWarehouse, useCreateWarehouse, useUpdateWarehouse, useDeleteWarehouse } from '../../../hooks/useWarehouses';
 import { warehouseFormSchema, type WarehouseFormData } from '../../../schemas/warehouseSchema';
 import { PageTemplate } from '../../../components/page/PageTemplate';
+import { ActionsMenu } from '../../../components/data-table/ActionsMenu';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
@@ -186,17 +187,19 @@ export default function WarehousesPage() {
     {
       id: 'actions',
       header: '',
-      cell: ({ row }) => (
-        <div className="flex justify-end gap-2">
-          <button onClick={() => setDetailsId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">عرض</button>
-          {canWrite && (
-            <>
-              <button onClick={() => openEdit(row.original)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">تعديل</button>
-              <button onClick={() => setDeleteId(row.original.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">حذف</button>
-            </>
-          )}
-        </div>
-      ),
+      // E3: three inline `h-8` text buttons ≈150px in a non-wrapping row → the
+      // shared, portalled `ActionsMenu` (one 40px trigger, one menu item each).
+      cell: ({ row }) => {
+        const warehouse = row.original;
+        const items: Array<{ label: string; onClick: () => void; variant?: 'default' | 'destructive' }> = [
+          { label: 'عرض التفاصيل', onClick: () => setDetailsId(warehouse.id) },
+        ];
+        if (canWrite) {
+          items.push({ label: 'تعديل', onClick: () => openEdit(warehouse) });
+          items.push({ label: 'حذف', onClick: () => setDeleteId(warehouse.id), variant: 'destructive' });
+        }
+        return <ActionsMenu items={items} />;
+      },
     },
   ], [canWrite, openEdit]);
 
@@ -249,7 +252,7 @@ export default function WarehousesPage() {
       createLoading={mutationLoading}
       createChildren={
         <>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <TextField label="الكود" error={form.formState.errors.code?.message} {...form.register('code')} title="يُنشأ تلقائياً، ويمكنك تعديله" />
             <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />
           </div>
@@ -257,11 +260,11 @@ export default function WarehousesPage() {
             <legend className="text-sm font-medium">العنوان</legend>
             <TextField label="العنوان سطر 1" error={form.formState.errors.address?.line1?.message} {...form.register('address.line1')} />
             <TextField label="العنوان سطر 2" {...form.register('address.line2')} />
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <TextField label="المدينة" error={form.formState.errors.address?.city?.message} {...form.register('address.city')} />
               <TextField label="المنطقة" {...form.register('address.state')} />
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <TextField label="الرمز البريدي" {...form.register('address.postalCode')} />
               <TextField label="الدولة" error={form.formState.errors.address?.country?.message} {...form.register('address.country')} />
             </div>

@@ -140,3 +140,52 @@ describe('StatusBanners', () => {
     expect(events).toContain('offline');
   });
 });
+
+/**
+ * The banner sits above the page content, so its own height is taken out of the
+ * table's visible area. `min-w-0` without `flex-1` let the long offline string
+ * wrap into a four-line strip that pushed the table below the fold.
+ */
+describe('StatusBanners strip layout (D13)', () => {
+  beforeEach(() => {
+    setConnectivity(false);
+    useAuthStore.setState({
+      user: { id: 'u1', firebaseUid: 'u1', email: 'a@b.c', displayName: 'A', roleId: 'r', isActive: true } as never,
+      role: { id: 'r', name: 'Viewer', description: '', permissions: [], isSystem: true } as never,
+      roleMissing: false,
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('the offline message takes the remaining width instead of wrapping a narrow column', () => {
+    const { container } = render(<StatusBanners />);
+    const message = screen.getByText(/لا يوجد اتصال بالإنترنت/);
+    const cls = (message.getAttribute('class') ?? '').split(/\s+/);
+    expect(cls).toContain('flex-1');
+    expect(cls).toContain('min-w-0');
+  });
+
+  it('the missing-role message takes the remaining width too', () => {
+    setConnectivity(true);
+    useAuthStore.setState({ role: null, roleMissing: true });
+    const { container } = render(<StatusBanners />);
+    const message = screen.getByText(MISSING_ROLE_ERROR);
+    const cls = (message.getAttribute('class') ?? '').split(/\s+/);
+    expect(cls).toContain('flex-1');
+    expect(container.querySelectorAll('.px-4.sm\\:px-6').length).toBeGreaterThan(0);
+  });
+
+  it('horizontal padding softens below sm on both strips', () => {
+    const { container } = render(<StatusBanners />);
+    const strips = container.querySelectorAll('[role="status"] > div');
+    expect(strips.length).toBeGreaterThan(0);
+    strips.forEach((strip) => {
+      const cls = (strip.getAttribute('class') ?? '').split(/\s+/);
+      expect(cls).toContain('px-4');
+      expect(cls).toContain('sm:px-6');
+    });
+  });
+});

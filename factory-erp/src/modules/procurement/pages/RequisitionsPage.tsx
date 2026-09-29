@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useCallback, useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
 import { useRequisitionList, usePurchaseOrderList, useCreateRequisition, useSubmitRequisition, useApproveRequisition, useRejectRequisition, useCancelRequisition, useCreatePurchaseOrderFromRequisition } from '../hooks/useProcurement';
@@ -13,6 +13,8 @@ import type { PurchaseRequisition } from '../../../types/firebase/purchase_requi
 import type { RequisitionFormData } from '../../../schemas/requisitionSchema';
 import { productOption, supplierOption } from '../../../lib/selectLabels';
 import { SelectField } from '../../../components/forms/SelectField';
+import { useDialogDismiss } from '../../../lib/useDialogDismiss';
+import { arDate } from '../../../lib/arLocale';
 
 const columnHelper = createColumnHelper<PurchaseRequisition>();
 
@@ -154,7 +156,7 @@ export default function RequisitionsPage() {
       <div className="rounded-md border bg-muted/30 p-3 text-sm">
         <div><span className="text-muted-foreground">رقم الطلب: </span><span className="font-medium">{r.prNumber}</span></div>
         <div><span className="text-muted-foreground">مقدم الطلب: </span>{r.requestedBy || '—'}<span className="text-muted-foreground"> · القسم: </span>{r.department || '—'}</div>
-        <div><span className="text-muted-foreground">البنود: </span>{r.items?.length ?? 0}<span className="text-muted-foreground"> · الإجمالي التقديري: </span>{reqTotal(r)}</div>
+        <div><span className="text-muted-foreground">البنود: </span>{r.items?.length ?? 0}<span className="text-muted-foreground"> · الإجمالي التقديري: </span><bdi dir="ltr" className="tabular-nums whitespace-nowrap">{reqTotal(r)}</bdi></div>
       </div>
     ) : null;
 
@@ -168,40 +170,67 @@ export default function RequisitionsPage() {
         userEmail: user.email,
       });
       toast({ type: 'success', title: 'تم إنشاء أمر الشراء', description: `رقم الأمر: ${po.poNumber}` });
-      setCreatePORequisitionId(null);
-      setSupplierId('');
+      closeCreatePO();
       navigate('/procurement/purchase-orders');
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء أمر الشراء.' });
     }
   };
 
+  /**
+   * Escape-to-dismiss for the hand-rolled "create PO from requisition" overlay.
+   * Its two sibling overlays in `GoodsReceiptsPage` both had one; this one had
+   * none, so the only exit was a small footer button that the F9 fix below used
+   * to push off-screen. Registered with the shared modal stack so one Escape
+   * press closes the topmost layer only.
+   */
+  const closeCreatePO = useCallback(() => {
+    setCreatePORequisitionId(null);
+    setSupplierId('');
+  }, []);
+  useDialogDismiss(!!createPORequisitionId, closeCreatePO);
+
   const isMutationLoading = createMutation.isPending || submitMutation.isPending || approveMutation.isPending || rejectMutation.isPending || cancelMutation.isPending || createPOMutation.isPending;
 
   const productOptions = (productsData?.data ?? []).map((p) => productOption(p));
+
+  // Secondary columns are removed below `lg` (`meta.className` lands on both the
+  // `th` and the `td`); رقم الطلب (identity), الحالة (status) and إجراءات
+  // (actions) always stay. Audit E2/E12.
+  const SECONDARY = 'hidden lg:table-cell' as const;
 
   const columns = [
     columnHelper.accessor('prNumber', { header: 'رقم الطلب', enableSorting: true }),
     columnHelper.accessor('requestedBy', {
       header: 'مقدم الطلب',
+      meta: { className: 'max-w-[10rem]' },
       cell: (info) => {
         const v = info.getValue();
-        return <span className="text-xs" title="مقدم الطلب">{v || '—'}</span>;
+        // `truncate` + `title`: a raw uid/email is a Latin token with no natural
+        // width, and without a cap one long value set the width of the column.
+        return <span className="block truncate text-xs" title={v || 'مقدم الطلب'}>{v || '—'}</span>;
       },
     }),
-    columnHelper.accessor('department', { header: 'القسم' }),
+    columnHelper.accessor('department', { header: 'القسم', meta: { className: SECONDARY } }),
     columnHelper.display({
       id: 'itemsSummary',
       header: 'البنود',
+      meta: { className: SECONDARY },
       cell: (info) => {
         const items = info.row.original.items ?? [];
         if (items.length === 0) return <span className="text-xs text-muted-foreground">لا بنود</span>;
         const total = items.reduce((s, it) => s + (it.totalPrice ?? 0), 0);
         const first = items.slice(0, 2).map((it) => it.productName || it.productCode).join('، ');
         return (
-          <div className="max-w-48 text-xs">
-            <div>{items.length} بنود · الإجمالي {total}</div>
-            <div className="truncate text-muted-foreground">{first}{items.length > 2 ? '…' : ''}</div>
+          // `truncate` on BOTH lines with a `title` on each: the first line
+          // (count + money total) previously had no cap at all, so a long
+          // formatted total ran past the `max-w-48` wrapper (which itself had no
+          // `overflow-hidden`) and widened the whole column. Audit E7/D5.
+          <div className="max-w-[12rem] text-xs">
+            <div className="truncate" title={`${items.length} بنود · الإجمالي ${total}`}>
+              {items.length} بنود · الإجمالي <bdi dir="ltr" className="tabular-nums">{total}</bdi>
+            </div>
+            <div className="truncate text-muted-foreground" title={first}>{first}{items.length > 2 ? '…' : ''}</div>
           </div>
         );
       },
@@ -229,10 +258,8 @@ export default function RequisitionsPage() {
     }),
     columnHelper.accessor('createdAt', {
       header: 'أنشئ في',
-      cell: (info) => {
-        const val = info.getValue();
-        return val?.toDate ? val.toDate().toLocaleDateString() : '';
-      },
+      meta: { className: 'whitespace-nowrap tabular-nums' },
+      cell: (info) => arDate(info.getValue(), ''),
     }),
     columnHelper.display({
       id: 'actions',
@@ -240,7 +267,7 @@ export default function RequisitionsPage() {
       cell: (info) => {
         const row = info.row.original;
         return (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {row.status === 'draft' && canWrite && (
               <>
                 <button onClick={() => setSubmitId(row.id)} className="text-xs text-blue-600 hover:underline">إرسال</button>
@@ -368,46 +395,62 @@ export default function RequisitionsPage() {
       onPageChange={setPage}
       extra={
         createPORequisitionId && (
-          // `p-4` gutter + `max-h-[85dvh]` + `overflow-y-auto` on the panel.
-          // This dialog renders an UNBOUNDED list of requisition lines, so
-          // without a height cap a 40-line requisition pushed the primary
-          // action ("إنشاء أمر شراء") below the fold with no scrollbar and no
-          // way to reach it. The other 11 shared dialogs already use exactly
-          // these three classes; this one was the outlier. The `pr-5` on the
-          // list below also had to become `pe-5` so the bullet markers sit on
-          // the same edge as the rest of the RTL text.
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={() => { setCreatePORequisitionId(null); setSupplierId(''); }} />
-            <div className="relative z-50 flex max-h-[85dvh] w-full max-w-md flex-col overflow-y-auto rounded-lg border bg-card p-6 shadow-xl">
-              <h2 className="text-lg font-semibold mb-4">إنشاء أمر شراء من الطلب</h2>
-              <p className="text-sm text-muted-foreground mb-4">
-                سيتم نقل بنود الطلب المعتمد إلى أمر شراء جديد. اختر المورد أولاً.
-              </p>
-              {createPOReq && (
-                <div className="mb-4 rounded-md border bg-muted/30 p-3 text-sm">
-                  <div><span className="text-muted-foreground">الطلب المصدر: </span><span className="font-medium">{createPOReq.prNumber}</span></div>
-                  <div className="mt-1"><span className="text-muted-foreground">البنود ({createPOReq.items?.length ?? 0}) · الإجمالي التقديري: </span>{reqTotal(createPOReq)}</div>
-                  <ul className="mt-1 list-disc space-y-0.5 pe-5 text-xs">
-                    {(createPOReq.items ?? []).map((it) => (
-                      <li key={it.productId}>{it.productName || it.productCode} — الكمية {it.quantity} {it.unit}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              <div className="mb-4">
-                <label className="text-sm font-medium">المورد</label>
-                <SelectField
-                  value={supplierId}
-                  onChange={(e) => setSupplierId(e.target.value)}
-                  options={supplierOptions}
-                  placeholder="اختر المورد..."
-                  className="mt-1 w-full"
-                />
+          // F9 — the fix was applied to the WRONG element. `max-h-[85dvh]` +
+          // `overflow-y-auto` was on the whole panel, so the primary action
+          // ("إنشاء أمر شراء") scrolled out of view with a 40-line requisition:
+          // the cap existed, but the footer travelled with the content. The panel
+          // is now a flex column like every shared dialog — `shrink-0` header,
+          // `min-h-0 flex-1 overflow-y-auto` body, `shrink-0` footer — so the
+          // action is reachable at any line count. Overlay inset is
+          // `p-2 sm:p-4` to match FormDialog, and Escape now closes it
+          // (`useDialogDismiss`, wired above).
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4">
+            <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={closeCreatePO} />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="إنشاء أمر شراء من الطلب"
+              className="relative z-50 flex max-h-[85dvh] w-full max-w-md flex-col rounded-lg border bg-card shadow-xl"
+            >
+              <div className="shrink-0 border-b px-4 py-3 sm:px-6 sm:py-4">
+                <h2 className="mb-1 text-lg font-semibold">إنشاء أمر شراء من الطلب</h2>
+                <p className="text-sm text-muted-foreground">
+                  سيتم نقل بنود الطلب المعتمد إلى أمر شراء جديد. اختر المورد أولاً.
+                </p>
               </div>
-              <div className="flex justify-end gap-2">
+              <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+                {createPOReq && (
+                  <div className="rounded-md border bg-muted/30 p-3 text-sm">
+                    <div><span className="text-muted-foreground">الطلب المصدر: </span><span className="font-medium">{createPOReq.prNumber}</span></div>
+                    <div className="mt-1"><span className="text-muted-foreground">البنود ({createPOReq.items?.length ?? 0}) · الإجمالي التقديري: </span><bdi dir="ltr" className="tabular-nums whitespace-nowrap">{reqTotal(createPOReq)}</bdi></div>
+                    <ul className="mt-1 list-disc space-y-0.5 pe-5 text-xs">
+                      {(createPOReq.items ?? []).map((it) => (
+                        <li key={it.productId}>
+                          <span className="break-words">{it.productName || it.productCode}</span>
+                          {' — الكمية '}
+                          <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{it.quantity} {it.unit}</bdi>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <div className="mt-4">
+                  <label className="text-sm font-medium">المورد</label>
+                  <SelectField
+                    value={supplierId}
+                    onChange={(e) => setSupplierId(e.target.value)}
+                    options={supplierOptions}
+                    placeholder="اختر المورد..."
+                    className="mt-1 w-full"
+                  />
+                </div>
+              </div>
+              {/* `shrink-0` + `flex-wrap`: the primary action must never be the
+                  element that scrolls away, and at 320px the pair stacks. */}
+              <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-4 py-3 sm:px-6 sm:py-4">
                 <button
                   type="button"
-                  onClick={() => { setCreatePORequisitionId(null); setSupplierId(''); }}
+                  onClick={closeCreatePO}
                   className="rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-accent"
                 >
                   إلغاء
@@ -416,7 +459,7 @@ export default function RequisitionsPage() {
                   type="button"
                   disabled={!supplierId || createPOMutation.isPending}
                   onClick={handleCreatePO}
-                  className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                  className="flex-1 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 sm:flex-none"
                 >
                   {createPOMutation.isPending ? 'جاري الإنشاء...' : 'إنشاء أمر شراء'}
                 </button>

@@ -16,13 +16,18 @@ import { warehouseOption } from '../../../lib/selectLabels';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { useAuthStore } from '../../../stores/authStore';
-import { exportToCsv } from '../../../lib/exportCsv';
+import { toBusinessReportData } from '../../../lib/document/legacy';
+import { arDate } from '../../../lib/arLocale';
+import { DocumentExportMenu } from '../../../components/feedback/DocumentExportMenu';
 import type { SalesOrder } from '../../../types/firebase/sales_orders';
 import type { Delivery } from '../../../types/firebase/deliveries';
 import type { Timestamp } from 'firebase/firestore';
 import { normalizeSalesLineForQuantity } from '../../../services/SalesService';
 
-const fmtDate = (ts?: Timestamp) => (ts?.toDate ? ts.toDate().toLocaleDateString() : '—');
+// C15: a locale-less `toLocaleDateString()` in an RTL cell — the numeral system
+// followed the browser, so the same date read differently screen to screen.
+// `arDate` pins `ar-EG` and accepts every shape a stored timestamp arrives in.
+const fmtDate = (ts?: Timestamp) => arDate(ts);
 // DISPLAY ONLY: frozen at page load for the "order age" display line (avoids impure Date.now() in render).
 const PAGE_LOADED_AT = Date.now();
 
@@ -328,6 +333,7 @@ export default function SalesOrdersPage() {
     orderColumnHelper.display({
       id: 'quotation',
       header: 'عرض السعر',
+      meta: { className: 'hidden xl:table-cell' },
       cell: (info) => {
         const o = info.row.original;
         return o.quotationId ? (
@@ -336,8 +342,8 @@ export default function SalesOrdersPage() {
               {quotationById.get(o.quotationId)?.quoteNumber ?? 'عرض السعر'}
             </Link>
             {quotationById.get(o.quotationId) && (
-              <div className="text-muted-foreground">
-                صالح حتى {fmtDate(quotationById.get(o.quotationId)?.validUntil)} • {fmtCurrency(quotationById.get(o.quotationId)?.total ?? 0)}
+              <div className="whitespace-nowrap text-muted-foreground">
+                {`صالح حتى ${fmtDate(quotationById.get(o.quotationId)?.validUntil)} • ${fmtCurrency(quotationById.get(o.quotationId)?.total ?? 0)}`}
               </div>
             )}
           </div>
@@ -349,16 +355,17 @@ export default function SalesOrdersPage() {
     orderColumnHelper.display({
       id: 'deliveries',
       header: 'التوصيلات',
+      meta: { className: 'hidden xl:table-cell' },
       cell: (info) => {
         const o = info.row.original;
         return (deliveryCountBySO.get(o.id) ?? 0) > 0 ? (
           <div className="text-xs">
-            <Link to="/sales/deliveries" className="text-primary hover:underline">
-              {deliveryCountBySO.get(o.id)} توصيلات
+            <Link to="/sales/deliveries" className="whitespace-nowrap text-primary hover:underline">
+              {`${deliveryCountBySO.get(o.id)} توصيلات`}
             </Link>
             {(deliveriesBySO.get(o.id) ?? []).slice(0, 2).map((d) => (
-              <div key={d.id} className="text-muted-foreground">
-                {d.deliveryNumber} • {fmtDate(d.createdAt)}{d.status === 'completed' ? ' • مكتملة' : ''}
+              <div key={d.id} className="whitespace-nowrap text-muted-foreground">
+                {`${d.deliveryNumber} • ${fmtDate(d.createdAt)}${d.status === 'completed' ? ' • مكتملة' : ''}`}
               </div>
             ))}
           </div>
@@ -370,17 +377,28 @@ export default function SalesOrdersPage() {
     orderColumnHelper.display({
       id: 'items',
       header: 'الأصناف',
+      // E2/E7: secondary + free text → steps in at `lg`, each line width-bounded
+      // with a `title` (D5) so one long product name cannot set the table width.
+      meta: { className: 'hidden lg:table-cell' },
       cell: (info) => {
         const o = info.row.original;
         return (
           <div className="text-xs">
             {o.items.slice(0, 2).map((it) => (
-              <div key={it.productId} className="truncate">
-                {it.productName} × {it.quantity} {it.unit}
+              <div
+                key={it.productId}
+                title={`${it.productName} × ${it.quantity} ${it.unit}`}
+                className="max-w-[220px] truncate"
+              >
+                {it.productName}
+                {/* C11: `×` is bidi-neutral between an Arabic name and a Latin
+                    numeral, so it migrates to the wrong side. */}
+                <span aria-hidden="true" className="text-muted-foreground"> × </span>
+                <bdi>{`${it.quantity} ${it.unit}`}</bdi>
               </div>
             ))}
             {o.items.length > 2 && (
-              <div className="text-muted-foreground">+{o.items.length - 2} أصناف أخرى</div>
+              <div className="text-muted-foreground">{`+${o.items.length - 2} أصناف أخرى`}</div>
             )}
           </div>
         );
@@ -389,15 +407,16 @@ export default function SalesOrdersPage() {
     orderColumnHelper.display({
       id: 'progress',
       header: 'مطلوب/مسلّم/متبقي',
+      meta: { className: 'whitespace-nowrap' },
       cell: (info) => {
         const p = progressOf(info.row.original);
         return (
-          <div className="text-xs">
-            <span>مطلوب {p.ordered}</span>
+          <div className="whitespace-nowrap text-xs tabular-nums">
+            <span>مطلوب <bdi>{p.ordered}</bdi></span>
             <span className="text-muted-foreground"> • </span>
-            <span>مسلّم {p.delivered}</span>
+            <span>مسلّم <bdi>{p.delivered}</bdi></span>
             <span className="text-muted-foreground"> • </span>
-            <span className={p.remaining > 0 ? 'font-medium' : 'text-muted-foreground'}>متبقي {p.remaining}</span>
+            <span className={p.remaining > 0 ? 'font-medium' : 'text-muted-foreground'}>{`متبقي ${p.remaining}`}</span>
           </div>
         );
       },
@@ -405,20 +424,22 @@ export default function SalesOrdersPage() {
     orderColumnHelper.accessor((o) => (o.warehouseId ? warehouseName(o.warehouseId) : ''), {
       id: 'warehouse',
       header: 'المستودع',
+      meta: { className: 'hidden lg:table-cell' },
       cell: (info) => <span className="text-xs text-muted-foreground">{info.getValue() || '—'}</span>,
     }),
     orderColumnHelper.accessor((o) => o.createdAt?.toDate?.().getTime() ?? 0, {
       id: 'dates',
       header: 'التواريخ',
+      meta: { className: 'hidden md:table-cell whitespace-nowrap' },
       cell: (info) => {
         const o = info.row.original;
         const age = ageDaysOf(o);
         return (
-          <div className="text-xs">
-            <div>طلب {fmtDate(o.createdAt)}</div>
-            <div className="text-muted-foreground">مطلوب {o.deliveryDate ? fmtDate(o.deliveryDate) : '—'}</div>
+          <div className="whitespace-nowrap text-xs">
+            <div>{`طلب ${fmtDate(o.createdAt)}`}</div>
+            <div className="text-muted-foreground">{`مطلوب ${o.deliveryDate ? fmtDate(o.deliveryDate) : '—'}`}</div>
             {age != null && (
-              <div className="text-muted-foreground">العمر {age} يوم</div>
+              <div className="text-muted-foreground">{`العمر ${age} يوم`}</div>
             )}
           </div>
         );
@@ -427,14 +448,15 @@ export default function SalesOrdersPage() {
     orderColumnHelper.display({
       id: 'credit',
       header: 'الائتمان',
+      meta: { className: 'hidden xl:table-cell' },
       cell: (info) => {
         const o = info.row.original;
         return creditLimitByCustomer.get(o.customerId) != null ? (
           <div className="text-xs">
-            <div className="text-muted-foreground">الحد {fmtCurrency(creditLimitByCustomer.get(o.customerId) ?? 0)}</div>
-            <div>هذا الطلب {fmtCurrency(o.total)}</div>
+            <div className="whitespace-nowrap text-muted-foreground">{`الحد ${fmtCurrency(creditLimitByCustomer.get(o.customerId) ?? 0)}`}</div>
+            <div className="whitespace-nowrap">{`هذا الطلب ${fmtCurrency(o.total)}`}</div>
             {o.total > (creditLimitByCustomer.get(o.customerId) ?? 0) && (
-              <div className="font-medium text-red-600">يتجاوز الحد</div>
+              <div className="font-medium text-red-600 dark:text-red-400">يتجاوز الحد</div>
             )}
             <CreditExposureLine customerId={o.customerId} additional={o.total} />
           </div>
@@ -445,10 +467,15 @@ export default function SalesOrdersPage() {
     }),
     orderColumnHelper.accessor('total', {
       header: 'الإجمالي',
+      // D21: money column.
+      meta: { className: 'text-end tabular-nums whitespace-nowrap' },
       cell: (info) => {
         const o = info.row.original;
         return (
-          <span>{fmtCurrency(info.getValue())} {o.discountTotal ? <span className="text-xs text-muted-foreground">خصم {fmtCurrency(o.discountTotal)}</span> : null}</span>
+          <span className="block">
+            {fmtCurrency(info.getValue())}
+            {o.discountTotal ? <span className="block text-xs text-muted-foreground">{`خصم ${fmtCurrency(o.discountTotal)}`}</span> : null}
+          </span>
         );
       },
     }),
@@ -459,23 +486,21 @@ export default function SalesOrdersPage() {
     orderColumnHelper.display({
       id: 'actions',
       header: 'إجراءات',
+      // Up to five status-conditional controls. They wrap, and each has a real
+      // 44px hit area plus a keyboard focus ring.
       cell: (info) => {
         const o = info.row.original;
+        const actionCls = 'inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-md px-2 text-xs hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
         return (
-          <div className="flex flex-wrap items-center gap-2">
-            {(
-              <button
-                onClick={() => setPrintId(o.id)}
-                className="text-xs text-muted-foreground hover:underline"
-              >
-                طباعة
-              </button>
-            )}
+          <div className="flex flex-wrap items-center gap-1">
+            <button onClick={() => setPrintId(o.id)} className={actionCls}>
+              طباعة
+            </button>
             {canApprove && o.status === 'pending' && (
               <button
                 onClick={() => handleConfirm(o)}
                 disabled={mutationLoading}
-                className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline disabled:opacity-50"
+                className={`${actionCls} text-emerald-700 dark:text-emerald-400`}
               >
                 تأكيد
               </button>
@@ -484,7 +509,7 @@ export default function SalesOrdersPage() {
               <button
                 onClick={() => setCancelTarget(o)}
                 disabled={mutationLoading}
-                className="text-xs text-red-600 dark:text-red-400 hover:underline disabled:opacity-50"
+                className={`${actionCls} text-red-600 dark:text-red-400`}
               >
                 إلغاء
               </button>
@@ -494,14 +519,14 @@ export default function SalesOrdersPage() {
                 <button
                   onClick={() => openCreateDelivery(o)}
                   disabled={mutationLoading}
-                  className="text-xs text-blue-600 hover:underline disabled:opacity-50"
+                  className={`${actionCls} text-blue-600 dark:text-blue-400`}
                 >
                   {o.status === 'partially_delivered' ? 'توصيل متبقي' : 'إنشاء توصيل'}
                 </button>
                 <button
                   onClick={() => setShortCloseTarget(o)}
                   disabled={mutationLoading}
-                  className="text-xs text-amber-700 hover:underline disabled:opacity-50"
+                  className={`${actionCls} text-amber-700 dark:text-amber-400`}
                 >
                   إغلاق مختصر
                 </button>
@@ -530,9 +555,10 @@ export default function SalesOrdersPage() {
       description="إدارة ومتابعة أوامر البيع — يدعم التسليم الجزئي والإغلاق المختصر والشحن"
       actions={
         orders && orders.length > 0 ? (
-          <button
-            onClick={() =>
-              exportToCsv(
+          <DocumentExportMenu
+            canExport
+            getData={() =>
+              toBusinessReportData(
                 orders.map((o) => ({
                   soNumber: o.soNumber,
                   customerId: customerName(o.customerId),
@@ -551,10 +577,7 @@ export default function SalesOrdersPage() {
                 { reportName: 'تقرير أوامر البيع' },
               )
             }
-            className="rounded-md border bg-card px-3 py-1.5 text-sm font-medium hover:bg-accent"
-          >
-            تصدير CSV
-          </button>
+          />
         ) : undefined
       }
     >
@@ -602,9 +625,12 @@ export default function SalesOrdersPage() {
         {shortCloseTarget && (
           <div className="mt-2 space-y-2 rounded border p-2 text-xs">
             {shortCloseLines.map((l) => (
-              <div key={l.productId} className="flex items-center justify-between gap-2">
-                <span className="flex-1 truncate">{l.productName} ({l.productCode})</span>
-                <span className="text-muted-foreground">مطلوب {l.quantity} • مسلّم {l.delivered} • متبقي {l.remaining} {l.unit}</span>
+              // `flex-wrap` + `basis-full` name: the truncating name, the
+              // quantity line and nothing else used to sit in one
+              // non-wrapping row inside a 240px dialog body.
+              <div key={l.productId} className="flex flex-wrap items-center justify-between gap-2">
+                <span title={`${l.productName} (${l.productCode})`} className="min-w-0 flex-1 basis-full truncate sm:basis-0">{`${l.productName} (${l.productCode})`}</span>
+                <span className="whitespace-nowrap text-muted-foreground">{`مطلوب ${l.quantity} • مسلّم ${l.delivered} • متبقي ${l.remaining} ${l.unit}`}</span>
               </div>
             ))}
             <p className="text-muted-foreground">
@@ -613,7 +639,9 @@ export default function SalesOrdersPage() {
           </div>
         )}
         <div className="mt-2">
+          <label htmlFor="short-close-reason" className="sr-only">سبب الإغلاق المختصر</label>
           <textarea
+            id="short-close-reason"
             value={shortCloseReason}
             onChange={(e) => setShortCloseReason(e.target.value)}
             placeholder="سبب الإغلاق المختصر..."
@@ -657,9 +685,9 @@ export default function SalesOrdersPage() {
                 </p>
               )}
               {createDeliveryTarget.items.map((it) => (
-                <div key={it.productId} className="flex items-center gap-2 text-xs">
-                  <span className="flex-1 truncate">{it.productName} ({it.productCode})</span>
-                  <span className="text-muted-foreground">طُلب {it.quantity} {it.unit}</span>
+                <div key={it.productId} className="flex flex-wrap items-center gap-2 text-xs">
+                  <span title={`${it.productName} (${it.productCode})`} className="min-w-0 flex-1 basis-full truncate sm:basis-0">{`${it.productName} (${it.productCode})`}</span>
+                  <span className="whitespace-nowrap text-muted-foreground">{`طُلب ${it.quantity} ${it.unit}`}</span>
                   <input
                     type="number"
                     min={0}
@@ -667,7 +695,8 @@ export default function SalesOrdersPage() {
                     step={1}
                     value={deliveryQuantities[it.productId] ?? it.quantity}
                     onChange={(e) => setDeliveryQuantities((prev) => ({ ...prev, [it.productId]: Math.max(0, Number(e.target.value) || 0) }))}
-                    className="w-20 rounded border bg-background px-2 py-1 text-sm"
+                    aria-label={`كمية التوصيل للمنتج ${it.productName}`}
+                    className="h-10 w-full rounded border bg-background px-2 py-1 text-sm sm:w-20"
                   />
                 </div>
               ))}
@@ -693,17 +722,19 @@ export default function SalesOrdersPage() {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">المستلم</label>
+            <label htmlFor="delivery-recipient" className="block text-xs font-medium mb-1 leading-snug">المستلم</label>
             <input
+              id="delivery-recipient"
               value={deliveryRecipient}
               onChange={(e) => setDeliveryRecipient(e.target.value)}
               placeholder="اسم المستلم..."
-              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm"
+              className="h-10 w-full rounded-md border bg-background px-3 py-1.5 text-sm"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">ملاحظات</label>
+            <label htmlFor="delivery-notes" className="block text-xs font-medium mb-1 leading-snug">ملاحظات</label>
             <textarea
+              id="delivery-notes"
               value={deliveryNotes}
               onChange={(e) => setDeliveryNotes(e.target.value)}
               placeholder="ملاحظات التوصيل..."

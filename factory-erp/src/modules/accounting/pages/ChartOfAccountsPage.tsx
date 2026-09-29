@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
+import { arDate } from '../../../lib/arLocale';
 import { useAuthStore } from '../../../stores/authStore';
 import { accountingService } from '../../../services/AccountingService';
 import {
@@ -379,7 +380,7 @@ export default function ChartOfAccountsPage() {
           value: <StatusBadge status={detailsAccount.isActive ? 'active' : 'inactive'} />,
         },
         { label: 'الوصف', value: detailsAccount.description ?? '-' },
-        { label: 'أنشئ في', value: detailsAccount.createdAt?.toDate?.()?.toLocaleDateString() ?? '-' },
+        { label: 'أنشئ في', value: arDate(detailsAccount.createdAt, '-') },
       ]
     : [];
 
@@ -433,7 +434,7 @@ export default function ChartOfAccountsPage() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="بحث برقم الحساب أو الاسم..."
-          className="h-9 w-64 rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="h-9 w-full rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:w-64"
         />
         {searchActive && (
           <span className="text-sm text-muted-foreground">

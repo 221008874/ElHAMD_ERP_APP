@@ -399,7 +399,7 @@ export default function DocumentsPage() {
     <EntityPageLayout
       title="المستندات"
       description="إدارة رفع المستندات والتخزين"
-      actions={canWrite ? <button onClick={() => { setCurrentFile(null); setUploadModule(''); setUploadRefType('general'); setUploadRefId(''); setUploadError(null); setFormOpen(true); }} className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">رفع مستند</button> : undefined}
+      actions={canWrite ? <button onClick={() => { setCurrentFile(null); setUploadModule(''); setUploadRefType('general'); setUploadRefId(''); setUploadError(null); setFormOpen(true); }} className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">رفع مستند</button> : undefined}
     >
       <TableToolbar searchValue={search} onSearchChange={handleSearch} searchPlaceholder="بحث في المستندات..." />
 
@@ -418,27 +418,37 @@ export default function DocumentsPage() {
       ) : (
         <div className="space-y-1">
           {listData.data.map((doc: DocumentRecord) => (
-            <div key={doc.id} className="flex items-center gap-3 rounded-md border px-3 py-2.5 text-sm">
+            // `flex-wrap` + `min-w-0`: the three action buttons were in a
+            // non-wrapping `gap-2` row, so at 320px they either squeezed the
+            // filename to nothing or pushed the row wider than the viewport.
+            <div key={doc.id} className="flex flex-wrap items-center gap-3 rounded-md border px-3 py-2.5 text-sm">
               <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded bg-muted text-[10px] font-bold text-muted-foreground">
                 {doc.name.split('.').pop()?.toUpperCase() ?? 'FILE'}
               </span>
-              <div className="flex-1 min-w-0">
-                <p className="truncate font-medium">{doc.name}</p>
-                <p className="text-xs text-muted-foreground truncate">
-                  {moduleLabel(doc.module)} · {referenceLabelOf(doc)} · {formatDocDate(doc)} · {formatSize(doc.size)} · {displayUploader(doc.uploadedBy)}
+              <div className="min-w-0 flex-1 basis-full sm:basis-0">
+                {/* D5: every `truncate` is paired with a `title`, so a long
+                    filename stays recoverable once it is ellipsised. */}
+                <p title={doc.name} className="truncate font-medium">{doc.name}</p>
+                <p title={`${moduleLabel(doc.module)} · ${referenceLabelOf(doc)} · ${formatDocDate(doc)} · ${formatSize(doc.size)} · ${displayUploader(doc.uploadedBy)}`} className="truncate text-xs text-muted-foreground">
+                  {`${moduleLabel(doc.module)} · ${referenceLabelOf(doc)} · ${formatDocDate(doc)} · ${formatSize(doc.size)} · ${displayUploader(doc.uploadedBy)}`}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {/*
+                  `min-h-[44px] sm:min-h-7`: the row actions were 28px tall, well
+                  under the 44px touch target used elsewhere in the app. The 44px
+                  floor applies on phones only, where touch is the input.
+                */}
                 <button
                   onClick={() => setDetailsId(doc.id)}
-                  className="inline-flex h-7 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 sm:min-h-7"
                 >
                   عرض
                 </button>
                 <button
                   onClick={() => handleDownload(doc)}
                   disabled={isDownloading}
-                  className="inline-flex h-7 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 sm:min-h-7"
                 >
                   تحميل
                 </button>
@@ -446,7 +456,7 @@ export default function DocumentsPage() {
                   <button
                     onClick={() => { setDeleteError(null); setDeleteId(doc.id); }}
                     disabled={isDeleting}
-                    className="inline-flex h-7 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 sm:min-h-7"
                   >
                     حذف
                   </button>
@@ -481,12 +491,17 @@ export default function DocumentsPage() {
       >
         <DocumentUploader onUpload={handleUploadSelected} isLoading={isUploading} error={null} />
         <div className="space-y-3">
+          {/* These three native selects sat beside the `h-10` form controls in
+              the same dialog at ~34px, and their `<label>`s had no `htmlFor`, so
+              an unlabelled control announced only its selected value. `h-10`
+              aligns them with everything else and `htmlFor`/`id` names them. */}
           <div className="space-y-1.5">
-            <label className="text-sm font-medium">الوحدة *</label>
+            <label htmlFor="upload-module" className="text-sm font-medium leading-snug">الوحدة *</label>
             <select
+              id="upload-module"
               value={uploadModule}
               onChange={(e) => setUploadModule(e.target.value)}
-              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm shadow-xs transition-colors hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               <option value="">اختر الوحدة...</option>
               {MODULE_OPTIONS.map((opt) => (
@@ -495,11 +510,12 @@ export default function DocumentsPage() {
             </select>
           </div>
           <div className="space-y-1.5">
-            <label className="text-sm font-medium">نوع المرجع</label>
+            <label htmlFor="upload-ref-type" className="text-sm font-medium leading-snug">نوع المرجع</label>
             <select
+              id="upload-ref-type"
               value={uploadRefType}
               onChange={(e) => { setUploadRefType(e.target.value); setUploadRefId(''); }}
-              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm shadow-xs transition-colors hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               {REF_TYPE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -507,38 +523,42 @@ export default function DocumentsPage() {
             </select>
           </div>
           <div className="space-y-1.5">
-            <label className="text-sm font-medium">رقم المرجع</label>
+            <label htmlFor="upload-ref-id" className="text-sm font-medium leading-snug">رقم المرجع</label>
             {uploadRefType === 'general' ? (
               <input
+                id="upload-ref-id"
                 type="text"
                 value={uploadRefId}
                 onChange={(e) => setUploadRefId(e.target.value)}
                 placeholder="اختياري"
-                className="w-full rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm shadow-xs transition-colors placeholder:text-muted-foreground hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               />
             ) : (
               <>
                 <input
+                  id="upload-ref-search"
                   type="search"
+                  aria-label="ابحث لتضييق الخيارات"
+                  placeholder="ابحث لتضييق الخيارات…"
                   value={refSearch}
                   onChange={(e) => setRefSearch(e.target.value)}
-                  placeholder="ابحث لتضييق الخيارات…"
-                  className="w-full rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm shadow-xs transition-colors placeholder:text-muted-foreground hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 />
                 {pickerError.length > 0 && (
                   <p role="alert" className="text-xs text-destructive">
-                    لا تملك صلاحية قراءة: {pickerError.join('، ')}
+                    {`لا تملك صلاحية قراءة: ${pickerError.join('، ')}`}
                   </p>
                 )}
                 {pickerFailed && (
                   <p role="alert" className="text-xs text-destructive">
-                    تعذّر تحميل الخيارات: {pickerFailed.message}
+                    {`تعذّر تحميل الخيارات: ${pickerFailed.message}`}
                   </p>
                 )}
                 <select
+                  id="upload-ref-id"
                   value={uploadRefId}
                   onChange={(e) => setUploadRefId(e.target.value)}
-                  className="w-full rounded-md border bg-background px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm shadow-xs transition-colors hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   {referenceOptions.map((opt) => (
                     <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -546,7 +566,7 @@ export default function DocumentsPage() {
                 </select>
                 {(productList?.hasMore || customerList?.hasMore || supplierList?.hasMore || productionOrders?.hasMore || salesOrders?.hasMore) && (
                   <p className="text-xs text-muted-foreground">
-                    يتم عرض أحدث {PICKER_PAGE_SIZE} عنصراً فقط — استخدم البحث للوصول إلى ما هو أقدم.
+                    {`يتم عرض أحدث ${PICKER_PAGE_SIZE} عنصراً فقط — استخدم البحث للوصول إلى ما هو أقدم.`}
                   </p>
                 )}
               </>
@@ -555,8 +575,8 @@ export default function DocumentsPage() {
         </div>
         {currentFile && (
           <div className="rounded-lg border p-3">
-            <p className="text-sm font-medium">{currentFile.name}</p>
-            <p className="text-xs text-muted-foreground">{(currentFile.size / 1024 / 1024).toFixed(2)} MB</p>
+            <p title={currentFile.name} className="max-w-full truncate text-sm font-medium">{currentFile.name}</p>
+            <p className="text-xs text-muted-foreground">{`${(currentFile.size / 1024 / 1024).toFixed(2)} MB`}</p>
           </div>
         )}
       </FormDialog>

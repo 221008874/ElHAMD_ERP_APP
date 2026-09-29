@@ -16,6 +16,15 @@ function Trigger() {
   );
 }
 
+function ErrorTrigger() {
+  const { toast } = useToast();
+  return (
+    <button type="button" onClick={() => toast({ type: 'error', title: 'تعذّر الحفظ' })}>
+      إظهار خطأ
+    </button>
+  );
+}
+
 function renderWithProvider() {
   return render(
     <ToastProvider>
@@ -81,7 +90,10 @@ describe('Toast accessibility', () => {
       );
     });
 
-    const status = await screen.findByRole('status');
+    // `role="alert"`, not `status`: `surfaceError` always raises an `error`
+    // toast, and a failed write must not be announced at the same polite
+    // priority as an informational note.
+    const status = await screen.findByRole('alert');
     expect(status).toHaveTextContent('تعذّر إرسال الإشعار');
     expect(status).toHaveTextContent('Fanout rejected (403)');
   });
@@ -95,5 +107,69 @@ describe('Toast accessibility', () => {
     });
 
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * The container used to be a plain `fixed` box with no `pointer-events-none`,
+ * while every item opted back IN with `pointer-events-auto` — which only makes
+ * sense if the container was meant to be transparent. It was not: a ~304 x N
+ * block of the bottom of the screen swallowed every click on whatever was
+ * beneath it (last table rows, pagination, the QuickCreateFab).
+ */
+describe('Toast container hit-testing', () => {
+  test('the container is pointer-transparent while each item re-enables itself', () => {
+    const { container } = renderWithProvider();
+    fireEvent.click(screen.getByRole('button', { name: 'إظهار تنبيه' }));
+
+    const stack = container.querySelector('[aria-live]')?.parentElement;
+    expect(stack).not.toBeNull();
+    expect(stack!.className).toContain('pointer-events-none');
+
+    const item = screen.getByRole('status');
+    expect(item.className).toContain('pointer-events-auto');
+  });
+
+  test('the stack is height-bounded and scrolls, keeping the newest toast at the anchor', () => {
+    const { container } = renderWithProvider();
+    fireEvent.click(screen.getByRole('button', { name: 'إظهار تنبيه' }));
+
+    const stack = container.querySelector('[aria-live]')?.parentElement as HTMLElement;
+    // `NotificationBell` re-fires a load-failure toast every 30s, so an
+    // unwatched stack used to grow past the top of the viewport.
+    expect(stack.className).toContain('max-h-[70dvh]');
+    expect(stack.className).toContain('overflow-y-auto');
+    // `flex-col-reverse` keeps the newest toast nearest the `bottom-4` anchor.
+    expect(stack.className).toContain('flex-col-reverse');
+  });
+});
+
+/**
+ * Severity used to be announced identically for every type: a failed save was a
+ * `role="status"` / `aria-live="polite"` note, exactly like "تم الحفظ بنجاح".
+ * A screen reader lets queued polite messages finish, so the user could act on
+ * a stale screen believing the write had succeeded.
+ */
+describe('Toast severity', () => {
+  test('an error toast is announced assertively, not politely', () => {
+    render(
+      <ToastProvider>
+        <ErrorTrigger />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'إظهار خطأ' }));
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('تعذّر الحفظ');
+    expect(alert).toHaveAttribute('aria-live', 'assertive');
+  });
+
+  test('a success toast stays a polite status', () => {
+    renderWithProvider();
+    fireEvent.click(screen.getByRole('button', { name: 'إظهار تنبيه' }));
+
+    const status = screen.getByRole('status');
+    expect(status).toHaveAttribute('aria-live', 'polite');
+    expect(status).not.toHaveAttribute('role', 'alert');
   });
 });

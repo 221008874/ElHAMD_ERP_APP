@@ -18,7 +18,10 @@ export function TableSkeleton({ rows = 5, cols = 4 }: { rows?: number; cols?: nu
           <thead>
             <tr className="border-b">
               {Array.from({ length: cols }).map((_, i) => (
-                <th key={i} className="h-12 px-4 text-start align-middle">
+                // `px-4 py-4`, not `h-12` (audit B16): DataTable's real header
+                // cells are `px-4 py-4` (~52px), so a fixed 48px skeleton header
+                // made the grid jump the moment data landed.
+                <th key={i} className="px-4 py-4 text-start align-middle whitespace-nowrap">
                   <Skeleton className="h-4 w-20" />
                 </th>
               ))}
@@ -57,12 +60,15 @@ export function DashboardSkeleton() {
         <Skeleton className="h-8 w-48" />
         <Skeleton className="mt-2 h-4 w-64" />
       </div>
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+      {/* Same breakpoints as DashboardPage's real grids (`sm:`/`lg:`, not
+          `md:`/`lg:`) so the placeholder does not reflow at a different moment
+          than the content it stands in for (audit B17). */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {Array.from({ length: 8 }).map((_, i) => (
           <CardSkeleton key={i} />
         ))}
       </div>
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {Array.from({ length: 6 }).map((_, i) => (
           <div key={i} className="rounded-lg border bg-card p-4 shadow-sm">
             <div className="flex items-start gap-4">

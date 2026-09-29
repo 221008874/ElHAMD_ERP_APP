@@ -61,7 +61,7 @@ export default function ProcurementDashboardPage() {
       description="نظرة عامة على طلبات الشراء والأوامر والاستلامات"
       actions={
         canWrite && (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               onClick={() => navigate('/procurement/requisitions')}
               className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
@@ -82,15 +82,26 @@ export default function ProcurementDashboardPage() {
     >
       <div className="space-y-6">
         <ProcurementSummaryCards summary={summary} isLoading={isLoading} />
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+        {/*
+          `grid-cols-1 sm:grid-cols-3` for THREE cards (audit B34/B35/B59).
+          - `grid-cols-2` at 320px gave 69px tracks, so a `text-2xl`
+            `fmtCurrency(1234567.89)` (~150px) ran straight through the card border.
+          - `sm:grid-cols-3` was ALSO wrong for three cards: it left the third one
+            alone on row 2 with two empty slots beside it. Three columns divides
+            three cards evenly, so the single-row `sm` layout is the correct one
+            and no content had to be added to make it work.
+          The figures themselves drop to `text-xl` below `sm` and carry
+          `tabular-nums break-words` so digits line up and never overflow.
+        */}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <button
             type="button"
             onClick={() => navigate('/procurement/purchase-orders')}
             title="إجمالي قيمة أوامر الشراء المفتوحة (معتمدة/مرسلة/مستلمة جزئياً)"
-            className="rounded-lg border bg-card p-4 text-right text-card-foreground shadow-sm transition-colors hover:bg-accent"
+            className="rounded-lg border bg-card p-4 text-start text-card-foreground shadow-sm transition-colors hover:bg-accent"
           >
             <p className="text-sm text-muted-foreground">قيمة الأوامر المفتوحة</p>
-            <p className="mt-1 text-2xl font-bold text-emerald-700 dark:text-emerald-400">
+            <p className="mt-1 break-words text-xl font-bold tabular-nums sm:text-2xl text-emerald-700 dark:text-emerald-400">
               {poLoading ? '…' : fmtCurrency(amounts.openValue)}
             </p>
           </button>
@@ -98,10 +109,10 @@ export default function ProcurementDashboardPage() {
             type="button"
             onClick={() => navigate('/procurement/purchase-orders')}
             title="أوامر مفتوحة تجاوزت تاريخ التسليم المتوقع"
-            className="rounded-lg border bg-card p-4 text-right text-card-foreground shadow-sm transition-colors hover:bg-accent"
+            className="rounded-lg border bg-card p-4 text-start text-card-foreground shadow-sm transition-colors hover:bg-accent"
           >
             <p className="text-sm text-muted-foreground">أوامر متأخرة التسليم</p>
-            <p className="mt-1 text-2xl font-bold text-red-600 dark:text-red-400">
+            <p className="mt-1 break-words text-xl font-bold tabular-nums sm:text-2xl text-red-600 dark:text-red-400">
               {poLoading ? '…' : amounts.overdueCount}
             </p>
           </button>
@@ -109,25 +120,26 @@ export default function ProcurementDashboardPage() {
             type="button"
             onClick={() => navigate('/procurement/purchase-orders')}
             title="قيمة الأوامر المتأخرة"
-            className="rounded-lg border bg-card p-4 text-right text-card-foreground shadow-sm transition-colors hover:bg-accent"
+            className="rounded-lg border bg-card p-4 text-start text-card-foreground shadow-sm transition-colors hover:bg-accent"
           >
             <p className="text-sm text-muted-foreground">قيمة المتأخرات</p>
-            <p className="mt-1 text-2xl font-bold text-amber-700 dark:text-amber-400">
+            <p className="mt-1 break-words text-xl font-bold tabular-nums sm:text-2xl text-amber-700 dark:text-amber-400">
               {poLoading ? '…' : fmtCurrency(amounts.overdueValue)}
             </p>
           </button>
         </div>
         <div className="space-y-3">
           <h3 className="text-sm font-semibold">تنبيهات الجودة والتسكين</h3>
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+          {/* Same three-cards / three-columns rebalancing as the row above. */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <button
               type="button"
               onClick={() => navigate('/procurement/goods-receipts')}
               title="استلامات مرحّلة عليها NCRs مفتوحة — تحتاج تصرفاً (إرجاع للمورد / معالجة). القائمة تعرض شارة NCR لكل استلام."
-              className="rounded-lg border bg-card p-4 text-right text-card-foreground shadow-sm transition-colors hover:bg-accent"
+              className="rounded-lg border bg-card p-4 text-start text-card-foreground shadow-sm transition-colors hover:bg-accent"
             >
               <p className="text-sm text-muted-foreground">استلامات محجوبة NCR</p>
-              <p className="mt-1 text-2xl font-bold text-red-600 dark:text-red-400">
+              <p className="mt-1 break-words text-xl font-bold tabular-nums sm:text-2xl text-red-600 dark:text-red-400">
                 {grLoading || ncrLoading ? '…' : alerts.blocked.length}
               </p>
             </button>
@@ -135,10 +147,10 @@ export default function ProcurementDashboardPage() {
               type="button"
               onClick={() => navigate('/quality/inspections')}
               title="فحوصات مكتملة بنتيجة رفض أو مشروط، أو بكمية محتجزة."
-              className="rounded-lg border bg-card p-4 text-right text-card-foreground shadow-sm transition-colors hover:bg-accent"
+              className="rounded-lg border bg-card p-4 text-start text-card-foreground shadow-sm transition-colors hover:bg-accent"
             >
               <p className="text-sm text-muted-foreground">فحوصات محتجزة</p>
-              <p className="mt-1 text-2xl font-bold text-amber-700 dark:text-amber-400">
+              <p className="mt-1 break-words text-xl font-bold tabular-nums sm:text-2xl text-amber-700 dark:text-amber-400">
                 {inspectionLoading ? '…' : alerts.holds.length}
               </p>
             </button>
@@ -146,10 +158,10 @@ export default function ProcurementDashboardPage() {
               type="button"
               onClick={() => navigate('/procurement/goods-receipts')}
               title="استلامات مرحّلة لم يُستكمل تسكين أصنافها في البنات (الكمية المستلمة ناقص المُسكّن)."
-              className="rounded-lg border bg-card p-4 text-right text-card-foreground shadow-sm transition-colors hover:bg-accent"
+              className="rounded-lg border bg-card p-4 text-start text-card-foreground shadow-sm transition-colors hover:bg-accent"
             >
               <p className="text-sm text-muted-foreground">باقي التسكين</p>
-              <p className="mt-1 text-2xl font-bold text-blue-700 dark:text-blue-400">
+              <p className="mt-1 break-words text-xl font-bold tabular-nums sm:text-2xl text-blue-700 dark:text-blue-400">
                 {grLoading ? '…' : alerts.shortfalls.length}
               </p>
               {!grLoading && alerts.shortfalls.length > 0 && (

@@ -6,8 +6,10 @@ import { useUserList } from '../../../hooks/useUsers';
 import { useCreateQueryParam } from '../../../hooks/useCreateQueryParam';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
+import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { useTranslation } from '../../../i18n';
+import { arDate } from '../../../lib/arLocale';
 import type { Role } from '../../../types/firebase/roles';
 import type { Permission } from '../../../types/firebase/roles';
 import { ALL_PERMISSIONS } from '../../../types/firebase/roles';
@@ -137,19 +139,25 @@ export default function RolesPage() {
   }, [userList]);
 
   return (
-    <EntityPageLayout title="الأدوار" description="إدارة أدوار النظام والصلاحيات">
-      <div className="flex items-center gap-3">
+    <EntityPageLayout
+      title="الأدوار"
+      description="إدارة أدوار النظام والصلاحيات"
+      // The "إضافة دور" button used to be the FIRST CHILD of the layout, not
+      // its `actions` slot, so it rendered orphaned below the header instead of
+      // in the header action row (where every other page puts its primary
+      // action) and could not be reached by the shared header layout.
+      actions={
         <button
           type="button"
           onClick={handleCreate}
           disabled={!canWrite}
           title={canWrite ? undefined : 'يتطلب صلاحية إدارة الأدوار (roles:write)'}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90 disabled:opacity-50"
+          className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
         >
           إضافة دور
         </button>
-      </div>
-
+      }
+    >
       {/* Without this the "إضافة دور" button is permanently greyed out with no
           explanation anywhere on the page, which reads as a broken control
           rather than a permission boundary. Mirrors the read-only banner in
@@ -172,8 +180,11 @@ export default function RolesPage() {
         <div className="space-y-4">
           {roles.map((role) => (
             <div key={role.id} className="rounded-lg border p-4">
-              <div className="flex items-start justify-between">
-                <div>
+              {/* `flex-wrap` + `min-w-0`: at 320px a long role name plus the
+                  two actions overflowed the card and pushed "تعطيل" off the
+                  edge — with no way to reach the destructive action at all. */}
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
                   <h3 className="font-semibold">{role.name}</h3>
                   <p className="text-sm text-muted-foreground">{role.description}</p>
                   {role.isSystem && (
@@ -188,18 +199,18 @@ export default function RolesPage() {
                   )}
                 </div>
                 {canWrite && !role.isSystem && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-2">
                     <button
                       type="button"
                       onClick={() => handleEdit(role)}
-                      className="text-sm font-medium text-primary hover:underline"
+                      className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm font-medium text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       تعديل
                     </button>
                     <button
                       type="button"
                       onClick={() => setDeleteId(role.id)}
-                      className="text-sm font-medium text-red-600 hover:underline"
+                      className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm font-medium text-red-600 hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       تعطيل
                     </button>
@@ -223,83 +234,83 @@ export default function RolesPage() {
                     {userCountKnown ? (userCountByRole[role.id] ?? 0) : '…'}
                   </span>
                 </span>
-                <span>أنشئ في: {role.createdAt?.toDate?.()?.toLocaleDateString('ar-EG') ?? '—'}</span>
-                <span>آخر تحديث: {role.updatedAt?.toDate?.()?.toLocaleDateString('ar-EG') ?? '—'}</span>
+                <span>أنشئ في: {arDate(role.createdAt)}</span>
+                <span>آخر تحديث: {arDate(role.updatedAt)}</span>
               </div>
             </div>
           ))}
         </div>
       )}
 
-      {formOpen && (
-        // `p-4` gutter + `max-h-[85dvh]` + `overflow-y-auto`. This dialog
-        // renders ~50 permission checkboxes, so on a 768px-tall laptop the
-        // "حفظ" button was pushed below the fold with no scrollbar and no way
-        // to reach it. It also had no Escape handler, no backdrop click and no
-        // close button, so the small footer Cancel was the only exit.
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div
-            className="flex max-h-[85dvh] w-full max-w-md flex-col overflow-y-auto rounded-lg border bg-background p-6 shadow-lg"
-            onKeyDown={(e) => { if (e.key === 'Escape') setFormOpen(false); }}
-          >
-            <h2 className="mb-4 text-lg font-semibold">
-              {editingId ? 'تعديل الدور' : 'إنشاء دور'}
-            </h2>
-            <div className="space-y-4">
-              <div>
-                <label className="mb-1 block text-sm font-medium">الاسم</label>
-                <input
-                  type="text"
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                  className="w-full rounded-md border px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-sm font-medium">الوصف</label>
-                <input
-                  type="text"
-                  value={formDescription}
-                  onChange={(e) => setFormDescription(e.target.value)}
-                  className="w-full rounded-md border px-3 py-1.5 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                />
-              </div>
-              <div>
-                <label className="mb-2 block text-sm font-medium">الصلاحيات</label>
-                <div className="flex flex-wrap gap-2">
-                  {ALL_PERMISSIONS.map((perm) => (
-                    <label key={perm} className="flex items-center gap-1 text-xs">
-                      <input
-                        type="checkbox"
-                        checked={formPermissions.includes(perm)}
-                        onChange={() => togglePermission(perm)}
-                      />
-                      {PERMISSION_LABELS[perm] ?? perm}
-                    </label>
-                  ))}
-                </div>
-              </div>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setFormOpen(false)}
-                  className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-accent"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSubmit}
-                  disabled={!formName.trim() || createMutation.isPending || updateMutation.isPending}
-                  className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-                >
-                  حفظ
-                </button>
-              </div>
+      {/*
+        F8 — this used to be a hand-rolled overlay with no focus trap, no
+        initial focus, `role="dialog"` with NO accessible name (no
+        `aria-labelledby`), no backdrop-click dismiss, and an Escape handler on
+        the INNER div's `onKeyDown` — so Escape only fired when focus happened to
+        be inside. Worse, the footer buttons lived INSIDE the `overflow-y-auto`
+        panel, so with ~50 permission checkboxes the "حفظ" button scrolled out of
+        reach entirely.
+
+        It is now the shared `FormDialog size="lg"`, which supplies all of the
+        above plus a `shrink-0` footer that stays reachable however long the
+        permission list is, and registers in the shared modal stack so an Escape
+        does not tear down a confirm opened above it.
+      */}
+      <FormDialog
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        title={editingId ? 'تعديل الدور' : 'إنشاء دور'}
+        size="lg"
+        onSave={handleSubmit}
+        saveLabel="حفظ"
+        cancelLabel="إلغاء"
+        isLoading={createMutation.isPending || updateMutation.isPending}
+      >
+        <div className="space-y-4">
+          <div>
+            <label htmlFor="role-name" className="mb-1 block text-sm font-medium leading-snug">الاسم</label>
+            <input
+              id="role-name"
+              type="text"
+              value={formName}
+              onChange={(e) => setFormName(e.target.value)}
+              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background shadow-xs transition-colors hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            />
+          </div>
+          <div>
+            <label htmlFor="role-description" className="mb-1 block text-sm font-medium leading-snug">الوصف</label>
+            <input
+              id="role-description"
+              type="text"
+              value={formDescription}
+              onChange={(e) => setFormDescription(e.target.value)}
+              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background shadow-xs transition-colors hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            />
+          </div>
+          <div>
+            <span className="mb-2 block text-sm font-medium leading-snug">الصلاحيات</span>
+            {/* `flex flex-wrap gap-2` packed ~50 permission labels into ragged
+                orphan lines at 320px (one chip per line, most of the row empty).
+                A 1-then-2 column grid gives every permission the same width and
+                a predictable second column from `sm` up. */}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {ALL_PERMISSIONS.map((perm) => (
+                <label key={perm} className="flex min-w-0 items-center gap-2 rounded-md border px-2 py-1.5 text-xs leading-snug">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 shrink-0 rounded border-input text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    checked={formPermissions.includes(perm)}
+                    onChange={() => togglePermission(perm)}
+                  />
+                  <span className="min-w-0 truncate" title={PERMISSION_LABELS[perm] ?? perm}>
+                    {PERMISSION_LABELS[perm] ?? perm}
+                  </span>
+                </label>
+              ))}
             </div>
           </div>
         </div>
-      )}
+      </FormDialog>
 
       {deleteId && (
         <ConfirmDialog

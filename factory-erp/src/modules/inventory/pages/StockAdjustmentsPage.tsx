@@ -20,6 +20,7 @@ import { registerNumber } from '../../../lib/formNumber';
 import { SelectField } from '../../../components/forms/SelectField';
 import { productOption, warehouseOption } from '../../../lib/selectLabels';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
+import { arDate } from '../../../lib/arLocale';
 import type { StockMovement } from '../../../types/firebase/stock_movements';
 
 const adjustmentSchema = z.object({
@@ -145,6 +146,13 @@ export default function StockAdjustmentsPage() {
   const newQtyNumber = Number(watchedNewQuantity) || 0;
   const deltaPreview = newQtyNumber - currentQty;
 
+  // A ten-column table with no column hidden at any breakpoint (audit E2/E12).
+  // `meta.className` is applied by `DataTable` to BOTH the `th` and the `td`.
+  // Always-visible: النوع (identity), المنتج, الحالة-less rows keep the change +
+  // before/after figures, and the notes column stays reachable via its `title`.
+  const SECONDARY = 'hidden lg:table-cell' as const;
+  const SECONDARY_MD = 'hidden md:table-cell' as const;
+
   const columns = useMemo<ColumnDef<StockMovement>[]>(() => [
     {
       id: 'type',
@@ -161,12 +169,14 @@ export default function StockAdjustmentsPage() {
       id: 'warehouse',
       header: 'المستودع',
       enableSorting: true,
+      meta: { className: SECONDARY },
       cell: ({ row }) => warehousesData?.data?.find((w) => w.id === row.original.warehouseId)?.name ?? '—',
     },
     {
       id: 'quantity',
       header: 'التغيير',
       enableSorting: true,
+      meta: { className: 'text-end tabular-nums whitespace-nowrap' },
       cell: ({ row }) => {
         const q = row.original.quantity;
         const unit = productsData?.data?.find((p) => p.id === row.original.productId)?.unit
@@ -174,15 +184,49 @@ export default function StockAdjustmentsPage() {
           || '';
         return (
           <span className={q >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600'}>
-            {q > 0 ? '+' : ''}{q}{unit ? ` ${unit}` : ''}
+            {/*
+              C3 (CRITICAL): the SIGN goes inside the same `dir="ltr"` isolate as
+              the digits. `{q > 0 ? '+' : ''}{q}` put a bidi-neutral `-` in front
+              of a Latin digit run inside an RTL paragraph, where it is placed on
+              the WRONG side: a stock WRITE-OFF of 5 rendered `5-` and read as a
+              stock increase. `tabular-nums` keeps the column aligned.
+            */}
+            <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{q > 0 ? '+' : ''}{q}</bdi>
+            {unit ? ` ${unit}` : ''}
           </span>
         );
       },
     },
     {
       id: 'beforeAfter',
-      header: 'قبل ← بعد',
+      // C12: the bare `←` was replaced by an SVG chevron with
+      // `rtl:scale-x-[-1]`, so the "before → after" direction is unambiguous in
+      // RTL. (A `←` used as a direction cue is also mirrored by the bidi
+      // algorithm when it sits inside an RTL run, so it pointed the wrong way.)
+      header: () => (
+        <span className="inline-flex items-center gap-1">
+          <span>قبل</span>
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            className="shrink-0 rtl:scale-x-[-1]"
+          >
+            <line x1="5" y1="12" x2="19" y2="12" />
+            <polyline points="12 5 19 12 12 19" />
+          </svg>
+          <span>بعد</span>
+        </span>
+      ),
       enableSorting: true,
+      meta: { className: 'text-end tabular-nums whitespace-nowrap' },
       cell: ({ row }) => {
         const { oldQuantity, newQuantity } = row.original;
         if (typeof oldQuantity !== 'number' || !Number.isFinite(oldQuantity)
@@ -195,10 +239,25 @@ export default function StockAdjustmentsPage() {
         // Flex (not raw text): keeps old/arrow/new order deterministic under
         // RTL bidi when the unit is an Arabic word mixed with digits.
         return (
-          <span className="inline-flex items-center gap-1 text-xs tabular-nums">
-            <span>{oldQuantity}{unit ? ` ${unit}` : ''}</span>
-            <span aria-hidden="true">←</span>
-            <span>{newQuantity}{unit ? ` ${unit}` : ''}</span>
+          <span className="inline-flex items-center justify-end gap-1 text-xs tabular-nums">
+            <bdi dir="ltr">{oldQuantity}{unit ? ` ${unit}` : ''}</bdi>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className="shrink-0 rtl:scale-x-[-1]"
+            >
+              <line x1="5" y1="12" x2="19" y2="12" />
+              <polyline points="12 5 19 12 12 19" />
+            </svg>
+            <bdi dir="ltr">{newQuantity}{unit ? ` ${unit}` : ''}</bdi>
           </span>
         );
       },
@@ -207,54 +266,68 @@ export default function StockAdjustmentsPage() {
       id: 'referenceType',
       header: 'نوع المرجع',
       enableSorting: true,
+      meta: { className: SECONDARY_MD },
       cell: ({ row }) => {
         const refType = row.original.referenceType;
         if (!refType) return '—';
         if (refType === 'stock_adjustment') return <span className="text-xs">تسوية مخزون</span>;
-        return <span className="text-xs">{refType}</span>;
+        return <span className="text-xs"><bdi dir="ltr">{refType}</bdi></span>;
       },
     },
     {
       id: 'referenceId',
       header: 'رقم المرجع',
       enableSorting: true,
+      meta: { className: 'max-w-[10rem]' },
       cell: ({ row }) => {
         const refId = row.original.referenceId;
         if (!refId) return '—';
         if (row.original.referenceType === 'stock_adjustment') {
           return (
-            <Link to={`/inventory/movements?referenceId=${encodeURIComponent(refId)}`} className="text-primary hover:underline text-xs">
-              {refId}
+            <Link
+              to={`/inventory/movements?referenceId=${encodeURIComponent(refId)}`}
+              className="block truncate text-xs text-primary hover:underline"
+              title={refId}
+            >
+              <bdi dir="ltr">{refId}</bdi>
             </Link>
           );
         }
-        return <span className="text-xs">{refId}</span>;
+        return <span className="block truncate text-xs" title={refId}><bdi dir="ltr">{refId}</bdi></span>;
       },
     },
-    { accessorKey: 'notes', header: 'ملاحظات', enableSorting: true, cell: ({ row }) => row.original.notes || '-' },
+    {
+      // E7: free text with no cap — ONE long note used to set the width of the
+      // entire 10-column table. `truncate` on the cell + `title` with the full
+      // text (a `truncate` without a `title` is a dead end: audit D5).
+      accessorKey: 'notes',
+      header: 'ملاحظات',
+      enableSorting: true,
+      meta: { className: 'max-w-[220px]' },
+      cell: ({ row }) => (
+        <span className="block truncate" title={row.original.notes || undefined}>{row.original.notes || '-'}</span>
+      ),
+    },
     {
       accessorKey: 'createdBy',
       header: 'بواسطة',
       enableSorting: true,
+      meta: { className: SECONDARY },
       cell: ({ row }) => {
         const by = row.original.createdBy;
         if (!by) return '—';
         const u = (userList?.data ?? []).find((x) => x.id === by || x.email === by);
-        return u?.displayName ?? by;
+        return <span className="block max-w-[10rem] truncate" title={u?.displayName ?? by}>{u?.displayName ?? by}</span>;
       },
     },
     {
       id: 'createdAt',
       header: 'التاريخ',
       enableSorting: true,
-      cell: ({ row }) => {
-        try {
-          const d = (row.original.createdAt as unknown as { toDate?: () => Date })?.toDate?.();
-          return d ? d.toLocaleString('ar-EG') : '—';
-        } catch {
-          return '—';
-        }
-      },
+      meta: { className: SECONDARY_MD },
+      cell: ({ row }) => (
+        <span className="whitespace-nowrap tabular-nums">{arDate(row.original.createdAt)}</span>
+      ),
     },
   ], [productsData, warehousesData, userList]);
 
@@ -305,14 +378,28 @@ export default function StockAdjustmentsPage() {
         {watchedProductId && watchedWarehouseId && (
           <div className="rounded-md bg-muted/50 px-3 py-2 text-sm">
             <div>
-              الكمية الحالية: {levelLoading ? 'جارٍ التحميل...' : `${currentQty}${selectedUnit ? ` ${selectedUnit}` : ''}`}
+              الكمية الحالية: {levelLoading ? 'جارٍ التحميل...' : <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{`${currentQty}${selectedUnit ? ` ${selectedUnit}` : ''}`}</bdi>}
               {!levelLoading && !currentLevel ? ' (لا يوجد رصيد بعد — سيُنشأ مستوى جديد)' : ''}
             </div>
-            <div>
-              الفرق: <span className={deltaPreview >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600'}>
-                {deltaPreview > 0 ? '+' : ''}{deltaPreview}
-              </span>{' '}
-              ({newQtyNumber} − {currentQty})
+            <div className="flex flex-wrap items-baseline gap-x-1">
+              <span>الفرق:</span>
+              {/*
+                C3 (CRITICAL): `{deltaPreview > 0 ? '+' : ''}{deltaPreview}` put a
+                bidi-neutral sign in FRONT of a Latin digit run inside this RTL
+                paragraph, so it was placed on the wrong side — a −5 adjustment
+                rendered `5-` and read as a +5 increase. The sign is now INSIDE
+                the `dir="ltr"` isolate, together with the digits.
+              */}
+              <span className={deltaPreview >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600'}>
+                <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{deltaPreview > 0 ? '+' : ''}{deltaPreview}</bdi>
+              </span>
+              {/* C12/C3: the same expression read "10 − 25" with the operands
+                  visually SWAPPED, i.e. the inverse of what it said. One LTR
+                  isolate around the whole `new − current` expression pins both
+                  operands and the operator in the authored order. */}
+              <span className="text-muted-foreground">
+                (<bdi dir="ltr" className="tabular-nums whitespace-nowrap">{`${newQtyNumber} − ${currentQty}`}</bdi>)
+              </span>
             </div>
             <div className="text-muted-foreground">سيؤدي الحفظ إلى ترحيل حركة مخزون موقعة بقيمة الفرق.</div>
           </div>

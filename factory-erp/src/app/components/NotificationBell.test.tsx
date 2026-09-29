@@ -1,19 +1,28 @@
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { axe, toHaveNoViolations } from 'jest-axe';
 import { MemoryRouter } from 'react-router-dom';
 import { NotificationBell } from './NotificationBell';
+import { notificationService } from '../../services/NotificationService';
 import { describe, test, beforeEach, afterEach, vi } from 'vitest';
 import '@testing-library/jest-dom';
 
 expect.extend(toHaveNoViolations);
 
-// Firebase-free: no signed-in user so no service calls fire, and the
-// service module itself is stubbed to keep the firebase chain unloaded.
+// `vi.hoisted` because the `vi.mock` factory below is hoisted above the module
+// body, so it cannot close over a plain `let` declared afterwards.
+const authState = vi.hoisted(() => ({
+  user: null as { firebaseUid: string; displayName: string } | null,
+}));
+
+// Firebase-free: the service module is stubbed so the firebase chain is never
+// loaded. `user` is null by default (no calls fire); the overflow/DOM tests set
+// it so rows are actually returned.
 vi.mock('../../stores/authStore', () => ({
-  useAuthStore: () => ({ user: null, hasPermission: () => false }),
+  useAuthStore: () => ({ user: authState.user, firebaseUser: null, hasPermission: () => false }),
 }));
 
 vi.mock('../../services/NotificationService', () => ({
+  NOTIFICATION_BELL_LIMIT: 8,
   notificationService: {
     getUnreadCount: vi.fn(async () => 0),
     getByUser: vi.fn(async () => []),
@@ -22,8 +31,31 @@ vi.mock('../../services/NotificationService', () => ({
   },
 }));
 
+const ROWS = [
+  {
+    id: 'n1',
+    userId: 'u1',
+    title: 'تنبيه مخزون',
+    message: 'انخفض رصيد الصنف BD-100 عن الحد الأدنى المحدد في المستودع المركزي-city',
+    type: 'warning' as const,
+    isRead: false,
+    link: '/inventory/stock-levels',
+  },
+  {
+    id: 'n2',
+    userId: 'u1',
+    title: 'أمر شراء بانتظار الاعتماد',
+    message: 'أمر الشراء PO-000123 بانتظار الاعتماد من مسؤول المشتريات',
+    type: 'info' as const,
+    isRead: true,
+  },
+];
+
 beforeEach(() => {
   cleanup();
+  authState.user = null;
+  vi.mocked(notificationService.getUnreadCount).mockResolvedValue(0);
+  vi.mocked(notificationService.getByUser).mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -36,6 +68,12 @@ function renderBell() {
       <NotificationBell />
     </MemoryRouter>,
   );
+}
+
+function openBell() {
+  const bell = screen.getByRole('button', { name: 'الإشعارات' });
+  fireEvent.click(bell);
+  return bell;
 }
 
 describe('NotificationBell accessibility', () => {
@@ -58,5 +96,99 @@ describe('NotificationBell accessibility', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     const results = await axe(container);
     expect(results).toHaveNoViolations();
+  });
+});
+
+describe('NotificationBell panel fits the viewport (A10)', () => {
+  test('panel width is clamped to the viewport instead of a fixed 320px', () => {
+    renderBell();
+    const panel = openBell() && screen.getByRole('dialog');
+    const cls = panel.className;
+    // `w-80` overflowed a 320px viewport by ~24px.
+    expect(cls.split(/\s+/)).not.toContain('w-80');
+    expect(cls).toContain('w-[min(20rem,calc(100vw-2rem))]');
+  });
+
+  test('panel still anchors to the inline end of the trigger', () => {
+    renderBell();
+    openBell();
+    expect(screen.getByRole('dialog').className).toContain('end-0');
+  });
+});
+
+describe('NotificationBell keyboard and viewport height (F2)', () => {
+  test('the trigger points at the panel it controls while open', () => {
+    renderBell();
+    const bell = openBell();
+    const panel = screen.getByRole('dialog');
+    expect(bell).toHaveAttribute('aria-expanded', 'true');
+    expect(bell.getAttribute('aria-controls')).toBe(panel.id);
+    expect(panel.id).not.toBe('');
+  });
+
+  test('Escape closes the panel and returns focus to the trigger', () => {
+    renderBell();
+    const bell = openBell();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(bell).toHaveAttribute('aria-expanded', 'false');
+    expect(bell).toHaveFocus();
+  });
+
+  test('the list height is capped against the dynamic viewport, not a fixed 320px', () => {
+    renderBell();
+    openBell();
+    const list = screen.getByRole('dialog').querySelector('.overflow-y-auto')!;
+    expect(list.className).toContain('max-h-[min(20rem,60dvh)]');
+    expect(list.className.split(/\s+/)).not.toContain('max-h-80');
+  });
+
+  test('no fixed dismiss overlay covers the trigger, so the toggle stays live', () => {
+    renderBell();
+    const bell = openBell();
+    // The old `fixed inset-0` overlay sat above the trigger and made the bell's
+    // own toggle dead while the panel was open.
+    expect(document.querySelector('div.fixed.inset-0')).toBeNull();
+
+    fireEvent.click(bell);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test('a pointerdown outside the bell closes the panel', () => {
+    renderBell();
+    openBell();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('NotificationBell row markup (F2)', () => {
+  test('no <p> is nested inside a notification row <button>', async () => {
+    authState.user = { firebaseUid: 'u1', displayName: 'مستخدم' };
+    vi.mocked(notificationService.getByUser).mockResolvedValue(ROWS);
+
+    renderBell();
+    openBell();
+    await waitFor(() => expect(screen.getByText('تنبيه مخزون')).toBeInTheDocument());
+
+    const rows = screen.getAllByRole('button').filter((b) => b.textContent?.includes('تنبيه مخزون'));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.querySelectorAll('p')).toHaveLength(0);
+  });
+
+  test('row text is clamped and the full message stays reachable via title', async () => {
+    authState.user = { firebaseUid: 'u1', displayName: 'مستخدم' };
+    vi.mocked(notificationService.getByUser).mockResolvedValue(ROWS);
+
+    renderBell();
+    openBell();
+    await waitFor(() => expect(screen.getByText('تنبيه مخزون')).toBeInTheDocument());
+
+    const message = screen.getByText(ROWS[0]!.message);
+    expect(message).toHaveClass('line-clamp-2');
+    expect(message).toHaveAttribute('title', ROWS[0]!.message);
   });
 });

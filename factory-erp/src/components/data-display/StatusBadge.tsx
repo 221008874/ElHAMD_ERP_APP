@@ -284,12 +284,45 @@ export function StatusBadge({ status, className }: StatusBadgeProps) {
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium',
+        // `whitespace-nowrap shrink-0`: this pill is the tallest fixed element in
+        // most table rows. Without `whitespace-nowrap` a long Arabic status
+        // ("تم الاستلام", "تسليم جزئي", "إرجاع للمورد") wrapped onto two lines and
+        // the row grew to fit it, so one row was visibly taller than every other
+        // row in the table; without `shrink-0` a narrow column squeezed it and
+        // the wrapping happened anyway.
+        'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap shrink-0',
         variant,
         className,
       )}
     >
-      {label ?? `⚠ ${status}`}
+      {label ?? (
+        // Unlabelled fallback. The status token is a Latin identifier inside an
+        // RTL table cell, so it goes in a `dir="ltr"` isolate — otherwise the
+        // surrounding Arabic reorders around it and the token is unreadable.
+        // The marker is an inline `<svg>` rather than the "⚠" text glyph: a text
+        // glyph is announced by some screen readers as punctuation and inherits
+        // the cell's font, so it rendered at an unpredictable size and position.
+        <>
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            className="me-1 inline-block align-[-1px]"
+          >
+            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+            <line x1="12" y1="9" x2="12" y2="13" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+          <bdi dir="ltr">{status}</bdi>
+        </>
+      )}
     </span>
   );
 }

@@ -105,8 +105,18 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
             + إضافة عنصر
           </button>
         </div>
+        {/* `grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_80px_80px_100px_100px_auto]`.
+            The bare six-track template was 468px of non-negotiable width inside
+            a `max-w-2xl` FormDialog whose body is only ~240px at a 320px
+            viewport — the `1fr` product column collapsed to 0 and the quantity /
+            unit-price / total fields were clipped and unreachable. The original
+            one-line-per-item layout is preserved from `lg` up.
+
+            This comment must stay OUTSIDE the arrow function's parenthesised
+            return: a JSX comment inside those parens is a second expression,
+            which is a hard syntax error. */}
         {fields.map((field, index) => (
-          <div key={field.id} className="grid grid-cols-[1fr_80px_80px_100px_100px_auto] items-end gap-2 rounded-md border p-3">
+          <div key={field.id} className="grid grid-cols-1 items-end gap-2 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-[1fr_80px_80px_100px_100px_auto]">
             <div>
               <SelectField
                 label="المنتج"
@@ -175,9 +185,13 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
         {errors.items?.message && (
           <p className="text-sm text-red-500">{errors.items.message}</p>
         )}
-        <div className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2 text-sm">
+        {/* `flex-wrap` + `gap-x-2` so the long Arabic label and the figure stack
+            instead of the figure being pushed out of a 240px dialog body. */}
+        <div className="flex flex-wrap items-center justify-between gap-x-2 rounded-md border bg-muted/30 px-3 py-2 text-sm">
           <span className="text-muted-foreground">الإجمالي التقديري للطلب ({fields.length} بنود)</span>
-          <span className="font-bold">{grandTotal}</span>
+          <span className="font-bold">
+            <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{grandTotal}</bdi>
+          </span>
         </div>
       </div>
 

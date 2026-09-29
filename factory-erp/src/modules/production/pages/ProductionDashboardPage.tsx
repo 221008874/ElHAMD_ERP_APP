@@ -32,7 +32,10 @@ export default function ProductionDashboardPage() {
   const costCards = [
     { label: 'إجمالي التكلفة', value: fmt(costSummary?.totalProductionCost ?? 0), color: 'text-blue-600 dark:text-blue-400', sub: `${costSummary?.orderCount ?? 0} أمر مكتمل` },
     { label: 'متوسط تكلفة الوحدة', value: fmt(costSummary?.avgUnitCost ?? 0), color: 'text-emerald-700 dark:text-emerald-400' },
-    { label: 'إجمالي الانحراف', value: fmt(costSummary?.totalVariance ?? 0), color: (costSummary?.totalVariance ?? 0) < 0 ? 'text-green-700 dark:text-green-400' : 'text-red-600', sub: (costSummary?.totalVariance ?? 0) < 0 ? 'مواتي' : 'غير مواتي' },
+    // D: the unfavourable branch was the only `text-red-600` in this array with
+    // no `dark:` pair, so in dark theme it kept the light-theme red while every
+    // sibling card switched.
+    { label: 'إجمالي الانحراف', value: fmt(costSummary?.totalVariance ?? 0), color: (costSummary?.totalVariance ?? 0) < 0 ? 'text-green-700 dark:text-green-400' : 'text-red-600 dark:text-red-400', sub: (costSummary?.totalVariance ?? 0) < 0 ? 'مواتي' : 'غير مواتي' },
   ];
 
   return (
@@ -41,7 +44,10 @@ export default function ProductionDashboardPage() {
       description="نظرة عامة على قوائم المواد والأوامر ومراكز العمل"
       actions={
         canWrite && (
-          <div className="flex gap-2">
+          /* B29: five buttons ≈577px in a 272px row with no `flex-wrap`, so the
+             header action row — the widest element on the page — overflowed
+             with nothing to scroll. `flex-wrap` is the whole fix. */
+          <div className="flex flex-wrap gap-2">
             <button
               onClick={() => navigate('/production/boms')}
               className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
@@ -81,7 +87,7 @@ export default function ProductionDashboardPage() {
           {cards.map((card) => (
             <div key={card.label} className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
               <p className="text-sm text-muted-foreground">{card.label}</p>
-              <p className={`mt-1 text-2xl font-bold ${card.color}`}>
+              <p className={`mt-1 text-2xl font-bold tabular-nums break-words ${card.color}`}>
                 {isLoading ? '-' : card.value}
               </p>
             </div>
@@ -93,11 +99,14 @@ export default function ProductionDashboardPage() {
           {costLoading ? (
             <LoadingState />
           ) : costSummary && costSummary.orderCount > 0 ? (
-            <div className="grid grid-cols-3 gap-4">
+            /* B34: `grid-cols-3` with no responsive variant gave 69px columns at
+               320px, while `text-lg font-bold` money like `12,345.67` needs
+               ~85px — the value spilled outside the card. */
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               {costCards.map((card) => (
                 <div key={card.label}>
                   <p className="text-xs text-muted-foreground">{card.label}</p>
-                  <p className={`mt-1 text-lg font-bold ${card.color}`}>
+                  <p className={`mt-1 text-lg font-bold tabular-nums break-words ${card.color}`}>
                     {card.value}
                   </p>
                   {card.sub && <p className="text-xs text-muted-foreground">{card.sub}</p>}
@@ -125,17 +134,21 @@ export default function ProductionDashboardPage() {
           {ordersLoading ? (
             <LoadingState />
           ) : recentOrders && recentOrders.length > 0 ? (
-            <div className="rounded-lg border">
-              <table className="w-full text-sm">
+            /* Same class of defect as B32 in `MrpDashboardPage`: a hand-rolled
+               table with no scroll wrapper and no minimum width. `w-full`
+               alone lets the browser COMPRESS seven columns into a 272px
+               viewport instead of engaging the horizontal scroller. */
+            <div className="overflow-x-auto rounded-lg border">
+              <table className="w-full min-w-[720px] text-sm">
                 <thead>
                   <tr className="border-b">
-                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">رقم الأمر</th>
-                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">المنتج</th>
-                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">الحالة</th>
-                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">الكمية</th>
-                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">التقدم</th>
-                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">تاريخ البدء</th>
-                    <th className="px-4 py-2 text-start font-medium text-muted-foreground">إجراءات</th>
+                    <th scope="col" className="px-4 py-2 text-start font-medium whitespace-nowrap text-muted-foreground">رقم الأمر</th>
+                    <th scope="col" className="px-4 py-2 text-start font-medium whitespace-nowrap text-muted-foreground">المنتج</th>
+                    <th scope="col" className="px-4 py-2 text-start font-medium whitespace-nowrap text-muted-foreground">الحالة</th>
+                    <th scope="col" className="px-4 py-2 text-end font-medium whitespace-nowrap text-muted-foreground">الكمية</th>
+                    <th scope="col" className="px-4 py-2 text-end font-medium whitespace-nowrap text-muted-foreground">التقدم</th>
+                    <th scope="col" className="px-4 py-2 text-start font-medium whitespace-nowrap text-muted-foreground">تاريخ البدء</th>
+                    <th scope="col" className="px-4 py-2 text-start font-medium whitespace-nowrap text-muted-foreground">إجراءات</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -153,9 +166,9 @@ export default function ProductionDashboardPage() {
                       <td className="px-4 py-2">
                         <StatusBadge status={order.status} />
                       </td>
-                      <td className="px-4 py-2">{order.producedQuantity} / {order.quantity}</td>
-                      <td className="px-4 py-2">{progressPct(order) != null ? `${progressPct(order)}%` : '-'}</td>
-                      <td className="px-4 py-2">{order.startDate?.toDate().toLocaleDateString('ar-EG') ?? '—'}</td>
+                      <td className="px-4 py-2 text-end tabular-nums whitespace-nowrap">{order.producedQuantity} / {order.quantity}</td>
+                      <td className="px-4 py-2 text-end tabular-nums whitespace-nowrap">{progressPct(order) != null ? `${progressPct(order)}%` : '-'}</td>
+                      <td className="px-4 py-2 whitespace-nowrap">{order.startDate?.toDate().toLocaleDateString('ar-EG') ?? '—'}</td>
                       <td className="px-4 py-2">
                         <Link
                           to={`/production/orders/${order.id}`}

@@ -27,10 +27,17 @@ export function ProcurementSummaryCards({ summary, isLoading }: ProcurementSumma
           type="button"
           onClick={() => navigate(card.to)}
           title={`عرض ${card.label}`}
-          className="rounded-lg border bg-card p-4 text-right text-card-foreground shadow-sm transition-colors hover:bg-accent"
+          // `text-start` (logical) rather than the physical `text-right`: inside
+          // an RTL document the two are identical today, but `text-right` silently
+          // flips to the wrong edge the moment the app is ever mirrored. Audit C9.
+          className="rounded-lg border bg-card p-4 text-start text-card-foreground shadow-sm transition-colors hover:bg-accent"
         >
           <p className="text-sm text-muted-foreground">{card.label}</p>
-          <p className={`mt-1 text-2xl font-bold ${card.color}`}>{card.value}</p>
+          {/* `text-xl sm:text-2xl tabular-nums break-words`: a `text-2xl` figure
+              in a 128px card content box @320px (the `grid-cols-2` track) spills
+              straight through the card border, and without `tabular-nums` the
+              digits do not line up with the sibling cards. Audit B34/B35. */}
+          <p className={`mt-1 break-words text-xl font-bold tabular-nums sm:text-2xl ${card.color}`}>{card.value}</p>
         </button>
       ))}
     </div>

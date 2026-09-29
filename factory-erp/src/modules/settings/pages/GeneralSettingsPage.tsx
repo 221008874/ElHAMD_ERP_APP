@@ -6,6 +6,7 @@ import { useWarehouseList } from '../../../hooks/useWarehouses';
 import { useGeneralSettings, useUpdateGeneralSettings } from '../hooks/useSettings';
 import { generalSettingsSchema, type GeneralSettingsFormData } from '../schemas';
 import { registerNumber } from '../../../lib/formNumber';
+import { arDate } from '../../../lib/arLocale';
 import { SelectField } from '../../../components/forms/SelectField';
 import { warehouseOption } from '../../../lib/selectLabels';
 
@@ -25,7 +26,9 @@ function Field({
 }) {
   return (
     <div className="space-y-2">
-      <label htmlFor={id} className="text-sm font-medium leading-none">
+      {/* `leading-snug`, not `leading-none`: line-height 1 clips Arabic
+          descenders (ر، و، ي) and stacked diacritics. */}
+      <label htmlFor={id} className="text-sm font-medium leading-snug">
         {label}
       </label>
       {children}
@@ -126,7 +129,10 @@ export default function GeneralSettingsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">الإعدادات العامة</h1>
+        {/* No `tracking-tight`: Arabic is a cursive script and negative
+            letter-spacing compresses the space between glyphs, visibly
+            degrading the joins. */}
+        <h1 className="text-2xl font-bold">الإعدادات العامة</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           إعدادات النظام: بيانات الشركة والمخزن الافتراضي — والعمليات المالية تُضبط من إعدادات المحاسبة
         </p>
@@ -203,13 +209,23 @@ export default function GeneralSettingsPage() {
                 label="المخزن الافتراضي"
                 error={errors.defaultWarehouseId?.message}
               >
-                <SelectField
-                  id="defaultWarehouseId"
-                  className={inputCls}
-                  options={warehouseOptions}
-                  placeholder="بدون مخزن افتراضي"
-                  {...register('defaultWarehouseId')}
-                />
+              {/*
+                C22: `SelectField`'s `className` lands on the CONTAINER, so the
+                native-input classes must move to `triggerClassName` — passing
+                them as `className` styled the wrapper as if it were a control
+                while the trigger kept its own border, doubling both.
+                F5: the outer `<Field>` label points at the hidden native
+                `<select>` (ids are `<id>-native` / `<id>-button`), so the
+                trigger had NO accessible name of its own; `ariaLabel` names it.
+              */}
+              <SelectField
+                id="defaultWarehouseId"
+                ariaLabel="المخزن الافتراضي"
+                triggerClassName={inputCls}
+                options={warehouseOptions}
+                placeholder="بدون مخزن افتراضي"
+                {...register('defaultWarehouseId')}
+              />
               </Field>
               <Field
                 id="expiryAlertDays"
@@ -231,7 +247,7 @@ export default function GeneralSettingsPage() {
                   className="h-4 w-4 rounded border-input text-primary"
                   {...register('allowNegativeStock')}
                 />
-                <span className="text-sm font-medium leading-none">
+                <span className="text-sm font-medium leading-snug">
                   السماح بكميات سالبة في المخزون
                 </span>
               </label>
@@ -297,18 +313,20 @@ export default function GeneralSettingsPage() {
 
         {settings && (
           <p className="text-xs text-muted-foreground">
-            أنشئ في: {settings.createdAt?.toDate?.()?.toLocaleDateString('ar-EG') ?? '—'}
+            {`أنشئ في: ${arDate(settings.createdAt)}`}
             {' · '}
-            آخر تحديث: {settings.updatedAt?.toDate?.()?.toLocaleDateString('ar-EG') ?? '—'}
+            {`آخر تحديث: ${arDate(settings.updatedAt)}`}
           </p>
         )}
         </fieldset>
 
-        <div className="flex gap-3">
+        {/* `flex-wrap`: two Arabic buttons ≈300px with no way to reflow inside
+            a 272px content column at 320px. */}
+        <div className="flex flex-wrap gap-3">
           <button
             type="submit"
             disabled={!canWriteSettings || updateSettings.isPending || !isDirty || !isValid}
-            className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground ring-offset-background transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+            className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground ring-offset-background transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
           >
             {updateSettings.isPending ? 'جاري الحفظ...' : 'حفظ الإعدادات'}
           </button>
@@ -316,7 +334,7 @@ export default function GeneralSettingsPage() {
             type="button"
             onClick={() => reset()}
             disabled={updateSettings.isPending || !isDirty}
-            className="inline-flex h-9 items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium ring-offset-background transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+            className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md border border-input bg-background px-4 py-2 text-sm font-medium ring-offset-background transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
           >
             إعادة تعيين
           </button>

@@ -24,7 +24,7 @@ import { useCostCenterList } from '../../../hooks/useCostCenters';
 import { useSelectedReferences } from '../../../hooks/useReferenceOptions';
 import { costCenterService } from '../../../services/CostCenterService';
 import { customerOption, productOption, costCenterOption, warehouseOption } from '../../../lib/selectLabels';
-import { toDateSafe } from '../../../lib/arLocale';
+import { toDateSafe, fmtNum } from '../../../lib/arLocale';
 import { useFormatCurrency, useCurrencySymbol } from '../../../hooks/useCurrencySymbol';
 import type { Quotation, QuotationItem } from '../../../types/firebase/quotations';
 import { computeQuotationTotals } from '../../../services/SalesService';
@@ -416,6 +416,9 @@ export default function QuotationsPage() {
     quotationColumnHelper.display({
       id: 'items',
       header: 'الصنف',
+      // E2/E7: secondary + free text → steps in at `lg` and is width-bounded so
+      // one long product name cannot set the width of the whole table.
+      meta: { className: 'hidden lg:table-cell' },
       cell: (info) => {
         const lines = info.row.original.items ?? [];
         const visibleLines = lines.slice(0, 2);
@@ -423,13 +426,17 @@ export default function QuotationsPage() {
         return visibleLines.length > 0 ? (
           <span className="flex flex-col gap-0.5 text-xs">
             {visibleLines.map((it) => (
-              <span key={it.productId}>
+              <span key={it.productId} title={`${it.productName} × ${it.quantity} ${it.unit}`} className="block max-w-[220px] truncate">
                 <span className="font-medium">{it.productName}</span>
-                <span className="text-muted-foreground"> × {it.quantity} {it.unit}</span>
+                {/* C11: `×` is bidi-neutral between an Arabic name and a Latin
+                    numeral, so the separator migrates to the wrong side. It is
+                    hidden from AT and the figure is isolated instead. */}
+                <span className="text-muted-foreground" aria-hidden="true"> × </span>
+                <bdi>{`${it.quantity} ${it.unit}`}</bdi>
               </span>
             ))}
             {overflow > 0 && (
-              <span className="text-muted-foreground">+{overflow} أصناف أخرى</span>
+              <span className="text-muted-foreground">{`+${overflow} أصناف أخرى`}</span>
             )}
           </span>
         ) : (
@@ -439,6 +446,8 @@ export default function QuotationsPage() {
     }),
     quotationColumnHelper.accessor('total', {
       header: 'الإجمالي',
+      // D21: money column.
+      meta: { className: 'text-end tabular-nums whitespace-nowrap' },
       cell: (info) => fmtCurrency(info.getValue()),
     }),
     quotationColumnHelper.accessor('status', {
@@ -448,17 +457,19 @@ export default function QuotationsPage() {
     quotationColumnHelper.accessor((q) => toDateSafe(q.validUntil)?.getTime() ?? 0, {
       id: 'validUntil',
       header: 'صالح حتى',
+      // D21: date column.
+      meta: { className: 'hidden md:table-cell whitespace-nowrap' },
       cell: (info) => {
         const q = info.row.original;
         const validity = validityOf(q.validUntil);
         return (
-          <span className="text-muted-foreground">
-            {toDateSafe(q.validUntil)?.toLocaleDateString('ar-EG') ?? '-'}
+          <span className="whitespace-nowrap text-muted-foreground">
+            <bdi>{toDateSafe(q.validUntil)?.toLocaleDateString('ar-EG') ?? '-'}</bdi>
             {validity.state === 'expired' && (
-              <span className="ms-2 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-medium text-red-800">منتهية الصلاحية</span>
+              <span className="ms-2 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-medium text-red-800 dark:bg-red-950/50 dark:text-red-200">منتهية الصلاحية</span>
             )}
             {validity.state === 'expiring' && (
-              <span className="ms-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">تنتهي خلال {validity.daysLeft} يوم</span>
+              <span className="ms-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-200">{`تنتهي خلال ${validity.daysLeft} يوم`}</span>
             )}
           </span>
         );
@@ -467,10 +478,11 @@ export default function QuotationsPage() {
     quotationColumnHelper.display({
       id: 'salesOrder',
       header: 'أمر البيع',
+      meta: { className: 'hidden xl:table-cell' },
       cell: (info) => {
         const so = soByQuotationId.get(info.row.original.id);
         return so ? (
-          <Link to="/sales/orders" className="text-xs text-primary hover:underline">{so.soNumber}</Link>
+          <Link to="/sales/orders" className="whitespace-nowrap text-xs text-primary hover:underline">{so.soNumber}</Link>
         ) : (
           <span className="text-xs text-muted-foreground">-</span>
         );
@@ -479,6 +491,10 @@ export default function QuotationsPage() {
     quotationColumnHelper.display({
       id: 'actions',
       header: 'إجراءات',
+      // The status-conditional actions stay in a COLUMN here (they are at most
+      // two at once, and they carry status text like "منتهي الصلاحية"), but they
+      // are given a real hit area and a keyboard focus ring, which the bare
+      // `text-xs hover:underline` links had neither of.
       cell: (info) => {
         const q = info.row.original;
         const validity = validityOf(q.validUntil);
@@ -487,7 +503,7 @@ export default function QuotationsPage() {
             {q.status === 'draft' && canWrite && (
               <button
                 onClick={() => openQuotationForEdit(q)}
-                className="text-xs text-muted-foreground hover:underline"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0"
               >
                 تعديل
               </button>
@@ -496,7 +512,7 @@ export default function QuotationsPage() {
               <button
                 onClick={() => handleApprove(q)}
                 disabled={approveQuotation.isPending}
-                className="text-xs text-emerald-700 hover:underline disabled:opacity-50"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-md px-2 text-xs text-emerald-700 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 sm:min-h-0 dark:text-emerald-400"
               >
                 اعتماد
               </button>
@@ -509,16 +525,16 @@ export default function QuotationsPage() {
                   setConvertWarehouseId(defaultWarehouseId ?? '');
                   setConvertCostCenterId('');
                 }}
-                className="text-xs text-blue-600 hover:underline"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-md px-2 text-xs text-blue-600 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-blue-400"
               >
                 تحويل لأمر
               </button>
             )}
             {(q.status === 'draft' || q.status === 'approved') && validity.state === 'expired' && (
-              <span className="text-[10px] text-red-600">منتهي الصلاحية</span>
+              <span className="text-[10px] text-red-600 dark:text-red-400">منتهي الصلاحية</span>
             )}
             {q.status === 'draft' && validity.state === 'expiring' && (
-              <span className="text-[10px] text-amber-700">ينتهي خلال {validity.daysLeft} يوم</span>
+              <span className="text-[10px] text-amber-700 dark:text-amber-400">{`ينتهي خلال ${validity.daysLeft} يوم`}</span>
             )}
             {q.status !== 'draft' && q.status !== 'approved' && (
               <span className="text-xs text-muted-foreground">-</span>
@@ -551,7 +567,7 @@ export default function QuotationsPage() {
               resetQuotationForm();
               setCreateOpen(true);
             }}
-            className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             + عرض سعر جديد
           </button>
@@ -603,7 +619,7 @@ export default function QuotationsPage() {
         {selectedCustomer && (selectedCustomer.creditLimit != null || selectedCustomer.paymentTerms) && (
           <p className="rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
             {selectedCustomer.creditLimit != null && (
-              <span>الحد الائتماني: {selectedCustomer.creditLimit.toLocaleString()}</span>
+              <span>{`الحد الائتماني: ${fmtNum(selectedCustomer.creditLimit)}`}</span>
             )}
             {selectedCustomer.creditLimit != null && selectedCustomer.paymentTerms && <span> — </span>}
             {selectedCustomer.paymentTerms && (
@@ -613,8 +629,14 @@ export default function QuotationsPage() {
         )}
         {form.lines.map((line, idx) => (
           <div key={idx} className="flex flex-col gap-2 rounded-lg border bg-muted/20 p-3">
-            <div className="flex items-center gap-2">
-              <span className="w-8 font-mono text-xs text-muted-foreground">{idx + 1}</span>
+            {/* `min-w-0 flex-1` on the picker container (it already carries
+                `min-w-0`; `flex-1` is what lets it actually shrink) and
+                `flex-wrap` so the 32px index, the picker and the delete button
+                reflow instead of overflowing a 240px dialog body.
+                C8: `ms-auto`, not `ml-auto` — `ml` is the RIGHT edge in RTL, so
+                the delete button landed on the same edge as the first field. */}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="w-8 shrink-0 font-mono text-xs text-muted-foreground">{idx + 1}</span>
               <SelectField
                 label=""
                 ariaLabel="المنتج"
@@ -622,13 +644,13 @@ export default function QuotationsPage() {
                 value={line.productId}
                 onChange={(e) => handleLineProductChange(idx, e.target.value)}
                 placeholder="اختر المنتج"
-                className="flex-1"
+                className="min-w-0 flex-1"
               />
               <button
                 type="button"
                 onClick={() => removeLine(idx)}
                 disabled={form.lines.length <= 1}
-                className="ml-auto text-destructive hover:text-destructive/80 disabled:pointer-events-none disabled:opacity-30"
+                className="ms-auto inline-flex h-10 w-10 items-center justify-center rounded-md text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-30"
                 aria-label={`حذف السطر ${idx + 1}`}
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
@@ -681,9 +703,9 @@ export default function QuotationsPage() {
                   const qty = Number(line.quantity) || 0;
                   return (
                     <p>
-                      المخزون: المتاح {s.available.toLocaleString()} / الإجمالي {s.onHand.toLocaleString()}{stockPartial ? ' (حسب البيانات المحملة)' : ''}
+                      المخزون: المتاح <bdi>{fmtNum(s.available)}</bdi> / الإجمالي <bdi>{fmtNum(s.onHand)}</bdi>{stockPartial ? ' (حسب البيانات المحملة)' : ''}
                       {qty > s.available && (
-                        <span> — تنبيه: الكمية المطلوبة ({qty.toLocaleString()}) تتجاوز المتاح — استرشادي فقط ولا يمنع الحفظ.</span>
+                        <span>{` — تنبيه: الكمية المطلوبة (${fmtNum(qty)}) تتجاوز المتاح — استرشادي فقط ولا يمنع الحفظ.`}</span>
                       )}
                     </p>
                   );
@@ -700,7 +722,7 @@ export default function QuotationsPage() {
                   return (
                     <div className="space-y-1">
                       <p>
-                        سعر القائمة ({hint.source}): {hint.price.toLocaleString()} {hint.currency ?? ''} — سارٍ الآن
+                        سعر القائمة ({hint.source}): <bdi>{`${fmtNum(hint.price)} ${hint.currency ?? ''}`}</bdi> — سارٍ الآن
                         {differs && <span> — يختلف عن السعر المدخل.</span>}
                       </p>
                       {differs && (

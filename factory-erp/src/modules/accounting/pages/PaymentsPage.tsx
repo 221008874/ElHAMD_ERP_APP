@@ -35,7 +35,8 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { registerNumber, toInputDate } from '../../../lib/formNumber';
 import { useAccountingSettings } from '../hooks/useAccounts';
 import { supplierOption, customerOption, accountOption, invoiceAllocationOption } from '../../../lib/selectLabels';
-import { toDateSafe } from '../../../lib/arLocale';
+// C15: one numeral system for the whole module — see CustomerInvoicesPage.
+import { fmtCurrency, fmtNum, toDateSafe } from '../../../lib/arLocale';
 import type { Payment, PaymentStatus, PaymentDirection, PaymentMethod } from '../../../types/firebase';
 
 const paymentColumnHelper = createColumnHelper<Payment>();
@@ -345,15 +346,17 @@ const [formOpen, setFormOpen] = useState(false);
   const columns = [
     paymentColumnHelper.accessor('paymentNumber', {
       header: 'رقم الدفعة',
-      cell: (info) => <span className="font-mono text-xs text-muted-foreground">{info.getValue()}</span>,
+      // C13: document number — a Latin identifier, isolated and capped.
+      cell: (info) => <span dir="ltr" className="block max-w-[140px] truncate font-mono text-xs text-muted-foreground" title={info.getValue()}>{info.getValue()}</span>,
     }),
     paymentColumnHelper.accessor('counterpartyName', {
       header: 'الطرف المقابل',
+      meta: { className: 'max-w-[220px]' },
       cell: (info) => {
         const p = info.row.original;
         return (
-          <span className="min-w-0 truncate">
-            {info.getValue()} {p.unallocatedAmount > 0.005 && <span className="ms-1 rounded bg-amber-100 px-1 py-0.5 text-[10px] text-amber-800">مقدم {p.unallocatedAmount.toLocaleString()}</span>}
+          <span className="min-w-0 truncate" title={info.getValue()}>
+            {info.getValue()} {p.unallocatedAmount > 0.005 && <span className="ms-1 rounded bg-amber-100 px-1 py-0.5 text-[10px] text-amber-800">مقدم <bdi dir="ltr" className="tabular-nums">{fmtNum(p.unallocatedAmount)}</bdi></span>}
           </span>
         );
       },
@@ -361,24 +364,28 @@ const [formOpen, setFormOpen] = useState(false);
     paymentColumnHelper.display({
       id: 'direction',
       header: 'النوع',
+      meta: { className: 'hidden md:table-cell whitespace-nowrap' },
       cell: (info) => <span>{info.row.original.direction === 'payable' ? 'دفع' : 'قبض'}</span>,
     }),
     paymentColumnHelper.accessor((p) => paymentMethods.find(m => m.value === p.method)?.label ?? p.method, {
       id: 'method',
       header: 'الطريقة',
-      cell: (info) => info.getValue(),
+      meta: { className: 'hidden lg:table-cell' },
+      cell: (info) => <span className="min-w-0 truncate" title={info.getValue()}>{info.getValue()}</span>,
     }),
     paymentColumnHelper.accessor('amount', {
       header: 'المبلغ',
+      meta: { className: 'text-end tabular-nums whitespace-nowrap' },
       cell: (info) => {
         const p = info.row.original;
-        return <span className="font-mono">{info.getValue().toLocaleString()} {p.currency}</span>;
+        return <span className="font-mono tabular-nums whitespace-nowrap"><bdi dir="ltr">{fmtCurrency(info.getValue())} {p.currency}</bdi></span>;
       },
     }),
     paymentColumnHelper.accessor((p) => toDateSafe(p.paymentDate)?.getTime() ?? 0, {
       id: 'paymentDate',
       header: 'التاريخ',
-      cell: (info) => toDateSafe(info.row.original.paymentDate)?.toLocaleDateString('ar-EG') ?? '—',
+      meta: { className: 'hidden md:table-cell whitespace-nowrap' },
+      cell: (info) => <bdi dir="ltr">{toDateSafe(info.row.original.paymentDate)?.toLocaleDateString('ar-EG') ?? '—'}</bdi>,
     }),
     paymentColumnHelper.accessor('status', {
       header: 'الحالة',
@@ -391,29 +398,29 @@ const [formOpen, setFormOpen] = useState(false);
         const p = info.row.original;
         return (
           <div className="flex shrink-0 flex-wrap justify-end gap-1">
-             <button onClick={() => setDetailsId(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
-             <button onClick={() => setPrintId(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">طباعة</button>
+             <button onClick={() => setDetailsId(p.id)} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">عرض</button>
+             <button onClick={() => setPrintId(p.id)} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">طباعة</button>
              {canManage && p.status === 'draft' && (
               <>
-                <button onClick={() => openEdit(p)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">تعديل</button>
+                <button onClick={() => openEdit(p)} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground">تعديل</button>
                 {canPost && (
                   <PostPaymentButton payment={p} />
                 )}
-                <button onClick={() => handleCancel(p.id)} disabled={cancelMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">حذف</button>
+                <button onClick={() => handleCancel(p.id)} disabled={cancelMutation.isPending} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-destructive hover:bg-destructive/10">حذف</button>
               </>
             )}
             {canPost && p.status === 'posted' && (
               <>
-                <button onClick={() => handleReverse(p.id)} disabled={reverseMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-orange-600 hover:bg-orange-50">عكس</button>
-                <button onClick={() => handleMarkCleared(p.id)} disabled={markClearedMutation.isPending} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-emerald-700 hover:bg-emerald-50">تسوية</button>
-                <button onClick={() => setBouncedId(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-red-600 hover:bg-red-50">مرتجع</button>
+                <button onClick={() => handleReverse(p.id)} disabled={reverseMutation.isPending} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-orange-600 hover:bg-orange-50">عكس</button>
+                <button onClick={() => handleMarkCleared(p.id)} disabled={markClearedMutation.isPending} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-emerald-700 hover:bg-emerald-50">تسوية</button>
+                <button onClick={() => setBouncedId(p.id)} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-red-600 hover:bg-red-50">مرتجع</button>
               </>
             )}
             {canPost && p.status === 'posted' && p.unallocatedAmount > 0.005 && (
-              <button onClick={() => { setAdvancePaymentId(p.id); setAdvanceInvoiceId(''); setAdvanceAmount(Math.min(p.unallocatedAmount, 1000)); }} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-sky-700 hover:bg-sky-50">تطبيق مقدم</button>
+              <button onClick={() => { setAdvancePaymentId(p.id); setAdvanceInvoiceId(''); setAdvanceAmount(Math.min(p.unallocatedAmount, 1000)); }} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-sky-700 hover:bg-sky-50">تطبيق مقدم</button>
             )}
             {canPost && p.status === 'cleared' && (
-              <button onClick={() => setBouncedId(p.id)} className="inline-flex h-8 items-center justify-center rounded-md px-2 text-xs text-red-600 hover:bg-red-50">مرتجع</button>
+              <button onClick={() => setBouncedId(p.id)} className="inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs text-red-600 hover:bg-red-50">مرتجع</button>
             )}
           </div>
         );
@@ -439,27 +446,27 @@ const [formOpen, setFormOpen] = useState(false);
   const reverseAllocSummary = !reversePayment
     ? ''
     : reversePayment.allocations.length > 0
-      ? `عدد التوزيعات المتأثرة: ${reversePayment.allocations.length} بقيمة إجمالية ${reversePayment.totalAllocated.toLocaleString()} ${reversePayment.currency} (${reversePayment.allocations.map(a => `${a.invoiceNumber}: ${a.amountAllocated.toLocaleString()}`).join('؛ ')})`
+      ? `عدد التوزيعات المتأثرة: ${reversePayment.allocations.length} بقيمة إجمالية ${fmtCurrency(reversePayment.totalAllocated)} ${reversePayment.currency} (${reversePayment.allocations.map(a => `${a.invoiceNumber}: ${fmtCurrency(a.amountAllocated)}`).join('؛ ')})`
       : 'بدون توزيعات — لن تتأثر أي فاتورة';
   const reverseDescription = reversePayment
-    ? `سيتم عكس الدفعة ${reversePayment.paymentNumber} (${reversePayment.counterpartyName}) بمبلغ ${reversePayment.amount.toLocaleString()} ${reversePayment.currency}. ${reverseAllocSummary}. سيتم إنشاء قيد عكسي وإلغاء التوزيعات على الفواتير.`
+    ? `سيتم عكس الدفعة ${reversePayment.paymentNumber} (${reversePayment.counterpartyName}) بمبلغ ${fmtCurrency(reversePayment.amount)} ${reversePayment.currency}. ${reverseAllocSummary}. سيتم إنشاء قيد عكسي وإلغاء التوزيعات على الفواتير.`
     : 'سيتم إنشاء قيد عكسي وإلغاء التوزيعات على الفواتير.';
   const bouncedAllocSummary = !bouncedPayment
     ? ''
     : bouncedPayment.allocations.length > 0
-      ? `التوزيعات التي ستُعكس: ${bouncedPayment.allocations.map(a => `${a.invoiceNumber}: ${a.amountAllocated.toLocaleString()}`).join('؛ ')}`
+      ? `التوزيعات التي ستُعكس: ${bouncedPayment.allocations.map(a => `${a.invoiceNumber}: ${fmtCurrency(a.amountAllocated)}`).join('؛ ')}`
       : 'بدون توزيعات — لن تتأثر أي فاتورة';
   const bouncedDescription = bouncedPayment
-    ? `سيتم تسجيل ارتجاع بنكي للدفعة ${bouncedPayment.paymentNumber} (${bouncedPayment.counterpartyName}) بمبلغ ${bouncedPayment.amount.toLocaleString()} ${bouncedPayment.currency}. ${bouncedAllocSummary}. سيتم عكس توزيعات الفاتورة وإعادة الرصيد.`
+    ? `سيتم تسجيل ارتجاع بنكي للدفعة ${bouncedPayment.paymentNumber} (${bouncedPayment.counterpartyName}) بمبلغ ${fmtCurrency(bouncedPayment.amount)} ${bouncedPayment.currency}. ${bouncedAllocSummary}. سيتم عكس توزيعات الفاتورة وإعادة الرصيد.`
     : 'سيتم عكس توزيعات الفاتورة وإعادة الرصيد.';
   const cancelPayment = deleteId ? payments?.find(p => p.id === deleteId) : undefined;
   const cancelAllocSummary = !cancelPayment
     ? ''
     : cancelPayment.allocations.length > 0
-      ? `التوزيعات: ${cancelPayment.allocations.map(a => `${a.invoiceNumber}: ${a.amountAllocated.toLocaleString()}`).join('؛ ')}`
+      ? `التوزيعات: ${cancelPayment.allocations.map(a => `${a.invoiceNumber}: ${fmtCurrency(a.amountAllocated)}`).join('؛ ')}`
       : 'بدون توزيعات';
   const cancelDescription = cancelPayment
-    ? `سيتم إلغاء الدفعة ${cancelPayment.paymentNumber} (${cancelPayment.counterpartyName}) بمبلغ ${cancelPayment.amount.toLocaleString()} ${cancelPayment.currency}. ${cancelAllocSummary}. ستصبح حالتها ملغي. لا يمكن إلغاء دفعة مرحل.`
+    ? `سيتم إلغاء الدفعة ${cancelPayment.paymentNumber} (${cancelPayment.counterpartyName}) بمبلغ ${fmtCurrency(cancelPayment.amount)} ${cancelPayment.currency}. ${cancelAllocSummary}. ستصبح حالتها ملغي. لا يمكن إلغاء دفعة مرحل.`
     : 'سيتم إلغاء الدفعة المحددة (—). ستصبح حالتها ملغي. لا يمكن إلغاء دفعة مرحل.';
   const detailsFields: DetailField[] = detailsPayment ? [
     { label: 'رقم الدفعة', value: detailsPayment.paymentNumber },
@@ -471,22 +478,22 @@ const [formOpen, setFormOpen] = useState(false);
     { label: 'الحساب', value: `${detailsPayment.accountCode} — ${detailsPayment.accountName}` },
     { label: 'العملة', value: detailsPayment.currency },
     { label: 'سعر الصرف', value: String(detailsPayment.exchangeRate ?? 1) },
-    { label: 'المبلغ', value: `${detailsPayment.amount.toLocaleString()} ${detailsPayment.currency}` },
-    { label: 'المبلغ الأساسي', value: `${detailsPayment.baseAmount.toLocaleString()} ${baseCurrency}` },
+    { label: 'المبلغ', value: `${fmtCurrency(detailsPayment.amount)} ${detailsPayment.currency}` },
+    { label: 'المبلغ الأساسي', value: `${fmtCurrency(detailsPayment.baseAmount)} ${baseCurrency}` },
     { label: 'المرجع', value: detailsPayment.reference ?? '-' },
     { label: 'الحالة', value: <StatusBadge status={detailsPayment.status} /> },
-    ...(detailsPayment.postedEntryId ? [{ label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsPayment.postedEntryId}`} className="text-primary hover:underline">عرض القيد ←</Link> }] : []),
-    { label: 'إجمالي الموزع', value: `${detailsPayment.totalAllocated.toLocaleString()} ${detailsPayment.currency}` },
-    { label: 'غير الموزع', value: `${detailsPayment.unallocatedAmount.toLocaleString()} ${detailsPayment.currency}` },
+    ...(detailsPayment.postedEntryId ? [{ label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsPayment.postedEntryId}`} className="inline-flex items-center gap-1 text-primary hover:underline">عرض القيد<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="inline-block rtl:scale-x-[-1]"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg></Link> }] : []),
+    { label: 'إجمالي الموزع', value: `${fmtCurrency(detailsPayment.totalAllocated)} ${detailsPayment.currency}` },
+    { label: 'غير الموزع', value: `${fmtCurrency(detailsPayment.unallocatedAmount)} ${detailsPayment.currency}` },
     { label: 'التوزيعات', value: detailsPayment.allocations.length > 0 ? (
       <span className="flex flex-wrap gap-1">
         {detailsPayment.allocations.map((a) => (
           <Link key={a.invoiceId} to={detailsPayment.direction === 'payable' ? '/accounting/supplier-invoices' : '/accounting/customer-invoices'} className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-primary hover:underline" title={`فتح قائمة الفواتير — ${a.invoiceNumber}`}>
-            {a.invoiceNumber}: {a.amountAllocated.toLocaleString()}
+            <bdi dir="ltr">{a.invoiceNumber}: {fmtCurrency(a.amountAllocated)}</bdi>
           </Link>
         ))}
       </span>
-    ) : (detailsPayment.unallocatedAmount > 0.005 ? `مقدم غير موزع ${detailsPayment.unallocatedAmount.toLocaleString()} ${detailsPayment.currency}` : '-') },
+    ) : (detailsPayment.unallocatedAmount > 0.005 ? `مقدم غير موزع ${fmtCurrency(detailsPayment.unallocatedAmount)} ${detailsPayment.currency}` : '-') },
      { label: 'الوصف', value: detailsPayment.description ?? '-' },
      { label: 'سلسلة المستندات', value: <DocumentChain documentId={detailsPayment.id} documentType="payment" /> },
    ] : [];
@@ -509,15 +516,15 @@ const [formOpen, setFormOpen] = useState(false);
             quantity: '1',
             unit: 'توزيع',
             unitPrice: '',
-            total: `${allocation.amountAllocated.toLocaleString()} ${printPayment.currency}`,
+            total: `${fmtCurrency(allocation.amountAllocated)} ${printPayment.currency}`,
           }))
-        : [{ code: '', name: 'دفعة غير موزعة', quantity: '1', unit: 'دفعة', unitPrice: '', total: `${printPayment.amount.toLocaleString()} ${printPayment.currency}` }])
+        : [{ code: '', name: 'دفعة غير موزعة', quantity: '1', unit: 'دفعة', unitPrice: '', total: `${fmtCurrency(printPayment.amount)} ${printPayment.currency}` }])
     : [];
   const printTotals = printPayment
     ? [
-        { label: 'المبلغ', value: `${printPayment.amount.toLocaleString()} ${printPayment.currency}` },
-        { label: 'إجمالي الموزع', value: `${printPayment.totalAllocated.toLocaleString()} ${printPayment.currency}` },
-        { label: 'غير الموزع', value: `${printPayment.unallocatedAmount.toLocaleString()} ${printPayment.currency}` },
+        { label: 'المبلغ', value: `${fmtCurrency(printPayment.amount)} ${printPayment.currency}` },
+        { label: 'إجمالي الموزع', value: `${fmtCurrency(printPayment.totalAllocated)} ${printPayment.currency}` },
+        { label: 'غير الموزع', value: `${fmtCurrency(printPayment.unallocatedAmount)} ${printPayment.currency}` },
       ]
     : [];
 
@@ -538,7 +545,7 @@ const [formOpen, setFormOpen] = useState(false);
       }
     >
       <div className="flex flex-wrap items-center gap-3">
-        <input value={search} onChange={e => { setSearch(e.target.value); resetPaging(); }} placeholder="بحث برقم الدفعة أو الطرف المقابل..." className="h-9 w-64 rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
+        <input value={search} onChange={e => { setSearch(e.target.value); resetPaging(); }} placeholder="بحث برقم الدفعة أو الطرف المقابل..." className="h-9 w-full sm:w-64 rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
         <select value={directionFilter} onChange={e => { setDirectionFilter(e.target.value as PaymentDirection); form.reset(emptyDefaults(e.target.value as PaymentDirection)); resetPaging(); }} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
           <option value="payable">دفع للموردين</option>
           <option value="receivable">قبض من العملاء</option>
@@ -586,7 +593,7 @@ const [formOpen, setFormOpen] = useState(false);
         </div>
         <div className="space-y-2">
           <label className="text-sm font-medium">توزيع الدفعة على الفواتير (اختياري للمقدمات)</label>
-          <p className="text-sm text-muted-foreground">إن وُجد، يجب أن يساوي مجموع التوزيع مبلغ الدفعة: {form.watch('amount').toLocaleString()} {form.watch('currency')}</p>
+          <p className="text-sm text-muted-foreground">إن وُجد، يجب أن يساوي مجموع التوزيع مبلغ الدفعة: {fmtCurrency(Number(form.watch('amount') ?? 0))} {form.watch('currency')}</p>
           {outstandingTruncated && (
             <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
               تعرض القائمة أول 100 فاتورة مستحقة فقط — قد لا تظهر الفواتير الأقدم هنا.
@@ -594,7 +601,11 @@ const [formOpen, setFormOpen] = useState(false);
           )}
           <div className="space-y-2 max-h-60 overflow-y-auto">
             {(form.watch('allocations') ?? []).map((alloc, idx) => (
-              <div key={alloc.invoiceId ?? idx} className="flex gap-2 p-2 border rounded">
+              /* B25: `flex gap-2` with no wrap — a `flex-1` invoice SelectField
+                 (which cannot shrink below its longest option label), a `w-32`
+                 amount and the delete button, in a 240px dialog body at 320px.
+                 The amount and delete control were off screen. */
+              <div key={alloc.invoiceId ?? idx} className="flex flex-wrap items-end gap-2 rounded border p-2">
                 <SelectField
                   label="الفاتورة"
                   value={alloc.invoiceId ?? ''}
@@ -603,10 +614,10 @@ const [formOpen, setFormOpen] = useState(false);
                     ? [...invoiceOptions, { value: alloc.invoiceId, label: alloc.invoiceNumber ?? alloc.invoiceId }]
                     : invoiceOptions}
                   placeholder="اختر الفاتورة..."
-                  className="flex-1"
+                  className="min-w-0 basis-full sm:basis-auto sm:flex-1"
                 />
-                <TextField label="المبلغ المخصص" type="number" value={alloc.amountAllocated} onChange={e => { const arr = form.getValues('allocations') ?? []; arr[idx] = { ...arr[idx], amountAllocated: parseFloat(e.target.value) || 0 }; form.setValue('allocations', arr); }} className="w-32" />
-                <button type="button" onClick={() => form.setValue('allocations', (form.getValues('allocations') ?? []).filter((_, i) => i !== idx))} className="text-destructive hover:text-destructive/80">حذف</button>
+                <TextField label="المبلغ المخصص" type="number" value={alloc.amountAllocated} onChange={e => { const arr = form.getValues('allocations') ?? []; arr[idx] = { ...arr[idx], amountAllocated: parseFloat(e.target.value) || 0 }; form.setValue('allocations', arr); }} className="w-full sm:w-32" />
+                <button type="button" onClick={() => form.setValue('allocations', (form.getValues('allocations') ?? []).filter((_, i) => i !== idx))} className="shrink-0 whitespace-nowrap text-destructive hover:text-destructive/80">حذف</button>
               </div>
             ))}
           </div>
@@ -634,7 +645,7 @@ const [formOpen, setFormOpen] = useState(false);
         </div>
       </ConfirmDialog>
 
-      <ConfirmDialog open={!!advancePaymentId} onOpenChange={(open) => { if (!open) { setAdvancePaymentId(null); setAdvanceInvoiceId(''); } }} title="تطبيق دفعة مقدمة" description={advancePayment ? `تطبيق من ${advancePayment.paymentNumber} (متبقي ${advancePayment.unallocatedAmount.toLocaleString()} ${advancePayment.currency})` : ''} confirmLabel="تطبيق" onConfirm={handleApplyAdvance} isLoading={applyAdvanceMutation.isPending}>
+      <ConfirmDialog open={!!advancePaymentId} onOpenChange={(open) => { if (!open) { setAdvancePaymentId(null); setAdvanceInvoiceId(''); } }} title="تطبيق دفعة مقدمة" description={advancePayment ? `تطبيق من ${advancePayment.paymentNumber} (متبقي ${fmtCurrency(advancePayment.unallocatedAmount)} ${advancePayment.currency})` : ''} confirmLabel="تطبيق" onConfirm={handleApplyAdvance} isLoading={applyAdvanceMutation.isPending}>
         <div className="space-y-3 mt-2">
           <SelectField label="الفاتورة" options={advanceInvoiceOptions} value={advanceInvoiceId} onChange={e => setAdvanceInvoiceId(e.target.value)} placeholder="اختر الفاتورة..." />
           <TextField label="المبلغ" type="number" value={advanceAmount} onChange={e => setAdvanceAmount(parseFloat(e.target.value) || 0)} />

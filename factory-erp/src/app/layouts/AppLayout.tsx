@@ -1,4 +1,4 @@
-import { useState, useEffect, Suspense } from 'react';
+import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar';
 import { Breadcrumbs } from '../components/Breadcrumbs';
@@ -9,14 +9,86 @@ import { QuickCreateFab } from '../../components/layout/QuickCreateFab';
 import { ThemeToggle } from '../../components/layout/ThemeToggle';
 import { PageSpinner } from '../../components/layout/PageSpinner';
 
-export function AppLayout() {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+/** Matches the `md:` breakpoint the sidebar's off-canvas transforms key off. */
+const DESKTOP_QUERY = '(min-width: 768px)';
+
+function hasMatchMedia(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function';
+}
+
+function desktopSnapshot(): boolean {
+  return hasMatchMedia() ? window.matchMedia(DESKTOP_QUERY).matches : false;
+}
+
+/**
+ * `window.innerWidth` read during render (the previous approach) only ever
+ * produced a correct value on the first paint: a resize past 768px left `inert`
+ * and `aria-hidden` on the desktop sidebar and off `<main>` until something
+ * else happened to re-render. Subscribing to the `matchMedia` change event
+ * keeps both in sync with the real breakpoint (audit B12).
+ *
+ * `onEnterDesktop` runs inside the change handler rather than in a follow-up
+ * effect, so the state update belongs to the external event that caused it.
+ */
+function useDesktopBreakpoint(onEnterDesktop: () => void): boolean {
+  // The lazy initializer reads the current value during the first render; the
+  // subscription below then only has to report crossings.
+  const [isDesktop, setIsDesktop] = useState<boolean>(desktopSnapshot);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && sidebarOpen) setSidebarOpen(false); };
+    if (!hasMatchMedia()) return;
+    const mql = window.matchMedia(DESKTOP_QUERY);
+    const onChange = (e: MediaQueryListEvent) => {
+      setIsDesktop(e.matches);
+      if (e.matches) onEnterDesktop();
+    };
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, [onEnterDesktop]);
+
+  return isDesktop;
+}
+
+export function AppLayout() {
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const sidebarRef = useRef<HTMLDivElement>(null);
+  const hamburgerRef = useRef<HTMLButtonElement>(null);
+
+  // Counterpart to `inert`: once `inert` actually works, a focused element
+  // inside an inert subtree is blurred by the browser, so the open drawer has to
+  // take focus and closing it has to give focus back. Without this the user's
+  // focus position is lost to `<body>` every time the drawer is used.
+  const openDrawer = useCallback(() => setSidebarOpen(true), []);
+  const closeDrawer = useCallback(() => {
+    setSidebarOpen(false);
+    hamburgerRef.current?.focus();
+  }, []);
+  // No focus restore: used when the viewport crossing means there is no longer a
+  // drawer to return to.
+  const closeSilently = useCallback(() => setSidebarOpen(false), []);
+
+  // Stable identity so the `matchMedia` subscription is not torn down and
+  // re-attached on every render.
+  const isDesktop = useDesktopBreakpoint(closeSilently);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && sidebarOpen) closeDrawer(); };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [sidebarOpen]);
+  }, [sidebarOpen, closeDrawer]);
+
+  // Real booleans, not `'' as unknown as boolean` (audit B12): React 19 only
+  // applies `inert` for `true`, so the string placeholder was silently dropped
+  // and the closed drawer stayed keyboard-reachable.
+  const drawerOpen = sidebarOpen && !isDesktop;
+  const sidebarInert = !isDesktop && !drawerOpen;
+  const mainInert = drawerOpen;
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const node = sidebarRef.current;
+    if (node && !node.contains(document.activeElement)) node.focus();
+  }, [drawerOpen]);
 
   return (
     <ToastProvider>
@@ -26,34 +98,52 @@ export function AppLayout() {
       >
         تخطي إلى المحتوى الرئيسي
       </a>
-      <div className="flex h-screen bg-background text-foreground">
-        {sidebarOpen && (
+      {/*
+        `100dvh`, not `100vh` (audit B10): `h-screen` is 100vh, which on a mobile
+        browser is the height measured with the retracting toolbar hidden — the
+        last table rows and the pagination sat underneath it. The `100vh`
+        declaration stays as a plain fallback and `100dvh` overrides it inside
+        `@supports`, so engines without `dvh` still get a full-height shell
+        while modern ones get the dynamic viewport.
+      */}
+      <div className="flex h-screen supports-[height:100dvh]:h-[100dvh] bg-background text-foreground">
+        {drawerOpen && (
           <div
             className="fixed inset-0 z-40 bg-black/40 md:hidden"
-            onClick={() => setSidebarOpen(false)}
+            onClick={closeDrawer}
             aria-hidden="true"
           />
         )}
         <div
           id="app-sidebar"
-          className={`fixed inset-y-0 start-0 z-50 w-64 transform transition-transform duration-200 md:static md:z-auto ${
-            sidebarOpen
+          ref={sidebarRef}
+          tabIndex={-1}
+          className={`fixed inset-y-0 start-0 z-50 w-64 transform transition-transform duration-200 md:static md:z-auto focus:outline-none ${
+            drawerOpen
               ? 'translate-x-0'
               : '-translate-x-full rtl:translate-x-full md:translate-x-0 md:rtl:translate-x-0'
           }`}
-          aria-hidden={!sidebarOpen && typeof window !== 'undefined' && window.innerWidth < 768 ? true : undefined}
-          inert={sidebarOpen ? undefined : (typeof window !== 'undefined' && window.innerWidth < 768 ? '' as unknown as boolean : undefined)}
+          aria-hidden={sidebarInert ? true : undefined}
+          inert={sidebarInert}
         >
-          <Sidebar onNavigate={() => setSidebarOpen(false)} />
+          <Sidebar onNavigate={closeDrawer} />
         </div>
-        <main className="relative flex flex-1 flex-col overflow-hidden" inert={sidebarOpen ? '' as unknown as boolean : undefined}>
-          <header className="flex h-14 shrink-0 items-center gap-3 border-b px-6 md:hidden">
+        <main className="relative flex flex-1 flex-col overflow-hidden" inert={mainInert}>
+          {/*
+            ONE header element, layout switched by CSS at `md` (audit B11).
+            There used to be two (`md:hidden` / `hidden md:flex`), each mounting
+            its own <NotificationBell/>, so the 30s Firestore poll ran twice on
+            every page and the hidden copy could raise toasts. Inside this single
+            header the breadcrumb simply hides below `md` — one bell, one poll.
+          */}
+          <header className="flex h-14 shrink-0 items-center gap-3 border-b px-4 sm:px-6">
             <button
-              onClick={() => setSidebarOpen(true)}
+              ref={hamburgerRef}
+              onClick={openDrawer}
               aria-label="فتح القائمة"
-              aria-expanded={sidebarOpen}
+              aria-expanded={drawerOpen}
               aria-controls="app-sidebar"
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent md:hidden"
             >
               <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <line x1="4" x2="20" y1="6" y2="6" />
@@ -62,24 +152,28 @@ export function AppLayout() {
               </svg>
             </button>
             <div className="min-w-0 flex-1">
-              <Breadcrumbs variant="current" />
+              {/* Tight header below `md`: the full trail is hidden by CSS
+                  (`hidden md:block`) so a deep path cannot push the bell
+                  off-screen, but it stays in the DOM and is focusable. */}
+              <div className="hidden min-w-0 md:block">
+                <Breadcrumbs />
+              </div>
+              <div className="md:hidden">
+                <Breadcrumbs variant="current" />
+              </div>
             </div>
-            <div className="ms-auto flex items-center gap-2">
-              <NotificationBell />
-              <ThemeToggle className="ms-auto text-muted-foreground hover:bg-accent hover:text-accent-foreground md:ms-0" />
-            </div>
-          </header>
-          <header className="hidden h-14 shrink-0 items-center gap-3 border-b px-6 md:flex">
-            <div className="min-w-0 flex-1">
-              <Breadcrumbs />
-            </div>
-            <div className="ms-auto flex items-center gap-2">
+            <div className="ms-auto flex shrink-0 items-center gap-1 sm:gap-2">
               <NotificationBell />
               <ThemeToggle className="text-muted-foreground hover:bg-accent hover:text-accent-foreground" />
             </div>
           </header>
           <StatusBanners />
-          <div id="main-content" tabIndex={-1} className="flex-1 overflow-auto p-6 focus:outline-none">
+          {/*
+            `p-4 sm:p-6` (audit B9): a fixed `p-6` left 272px of usable content
+            width at a 320px viewport — the root cause most "too wide" findings
+            in the audit are measured against.
+          */}
+          <div id="main-content" tabIndex={-1} className="flex-1 overflow-auto p-4 focus:outline-none sm:p-6">
             {/* Every page under this outlet is React.lazy(). Routes that are not
                 nested inside one of the section outlets (e.g. /dashboard,
                 /master-data/*, /settings/*, /users, /roles, /audit-logs,
