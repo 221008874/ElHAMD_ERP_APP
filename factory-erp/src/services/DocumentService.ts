@@ -75,6 +75,10 @@ export class DocumentService extends BaseEntityService<DocumentRecord> {
     userEmail: string,
     options: { retentionClass?: DocumentRetentionClass; expiresAt?: Timestamp } = {},
   ): Promise<DocumentRecord> {
+    // PHASE 5: the rules already require documents:write on the metadata row,
+    // but the bytes land in the document store first, so the check has to come
+    // before the first externally visible side effect, not after it.
+    await AuthorizationService.requirePermission(Permissions.DOCUMENTS_WRITE);
     const lifecycle = validateDocumentLifecycle({
       retentionClass: options.retentionClass,
       version: MIN_DOCUMENT_VERSION,
@@ -183,6 +187,9 @@ export class DocumentService extends BaseEntityService<DocumentRecord> {
   }
 
   async deleteDocument(id: string, userId: string, userEmail: string): Promise<void> {
+    // documents:write is the permission the rules use for every documents write
+    // (there is no documents:delete); the lifecycle ends in a soft delete.
+    await AuthorizationService.requirePermission(Permissions.DOCUMENTS_WRITE);
     const doc = await this.getById(id);
     if (!doc) throw new Error('Document not found');
 
@@ -238,6 +245,10 @@ export class DocumentService extends BaseEntityService<DocumentRecord> {
   }
 
   async getDownloadUrl(id: string, userId: string, userEmail: string): Promise<DownloadResult> {
+    // Returning a signed URL is a privilege-bearing read, not a neutral one: it
+    // hands the caller the bytes regardless of what the metadata row would let
+    // them see, so documents:read is required before anything is looked up.
+    await AuthorizationService.requirePermission(Permissions.DOCUMENTS_READ);
     const doc = await this.getById(id);
     if (!doc) throw new Error('Document not found');
 

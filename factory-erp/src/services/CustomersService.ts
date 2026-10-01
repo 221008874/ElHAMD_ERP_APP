@@ -1,3 +1,4 @@
+import { Permissions } from '../constants/permissions';
 import { where } from 'firebase/firestore';
 import { CodedMasterDataService } from './MasterDataService';
 import { BaseService } from './BaseService';
@@ -7,7 +8,7 @@ import type { Customer } from '../types/firebase/customers';
 export class CustomersService extends CodedMasterDataService<Customer> {
   private static instance: CustomersService;
   protected readonly entityLabel = 'Customer';
-  protected readonly codeLabel = 'Customer';
+  protected readonly writePermission = Permissions.CUSTOMERS_WRITE;  protected readonly codeLabel = 'Customer';
 
   private constructor() {
     super(COLLECTIONS.CUSTOMERS);

@@ -1,3 +1,4 @@
+import { Permissions } from '../constants/permissions';
 import { where } from 'firebase/firestore';
 import { CodedMasterDataService, requireActiveReference } from './MasterDataService';
 import { COLLECTIONS } from '../constants/collections';
@@ -7,7 +8,7 @@ import type { TransactionContext } from './TransactionContext';
 export class LocationsService extends CodedMasterDataService<Location> {
   private static instance: LocationsService;
   protected readonly entityLabel = 'Location';
-  protected readonly codeLabel = 'Location';
+  protected readonly writePermission = Permissions.LOCATIONS_WRITE;  protected readonly codeLabel = 'Location';
 
   private constructor() {
     super(COLLECTIONS.LOCATIONS);

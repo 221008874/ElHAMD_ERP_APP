@@ -1,3 +1,4 @@
+import { Permissions } from '../constants/permissions';
 import { where, type QueryConstraint } from 'firebase/firestore';
 import { CodedMasterDataService, requireActiveReference } from './MasterDataService';
 import { isSelectableReference } from './referencePicker';
@@ -17,7 +18,7 @@ import type { TransactionContext } from './TransactionContext';
 export class ProductsService extends CodedMasterDataService<Product> {
   private static instance: ProductsService;
   protected readonly entityLabel = 'Product';
-  protected readonly codeLabel = 'Product';
+  protected readonly writePermission = Permissions.PRODUCTS_WRITE;  protected readonly codeLabel = 'Product';
 
   private stockLevels = new BaseService<StockLevel>(COLLECTIONS.STOCK_LEVELS);
   private boms = new BaseService<Bom>(COLLECTIONS.BOMS);

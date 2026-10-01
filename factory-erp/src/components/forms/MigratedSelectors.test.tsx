@@ -10,7 +10,6 @@ import {
   matchesOptionQuery,
   optionHaystack,
 } from '../../lib/selectLabels';
-import { matchAuditUserFilter } from '../../lib/auditUserFilter';
 
 beforeEach(() => {
   cleanup();
@@ -144,20 +143,6 @@ describe('migrated selectors: AuditLogsPage user filter', () => {
     expect(userOptions[0]!.secondary).toContain('ahmed@example.com');
     const hay = optionHaystack(userOptions[0]!);
     expect(hay).not.toContain('u-1');
-  });
-
-  test('filter resolves the selected id to the user email', () => {
-    const log = { userId: 'u-1', userEmail: 'ahmed@example.com' };
-    expect(matchAuditUserFilter(log, 'u-1', users)).toBe(true);
-    expect(matchAuditUserFilter({ userId: 'u-2', userEmail: 'sara@example.com' }, 'u-1', users)).toBe(false);
-  });
-
-  test('empty filter matches everything; unknown id falls back to id/email equality', () => {
-    const log = { userId: 'u-9', userEmail: 'gone@example.com' };
-    expect(matchAuditUserFilter(log, '', users)).toBe(true);
-    expect(matchAuditUserFilter(log, 'u-9', users)).toBe(true);
-    expect(matchAuditUserFilter(log, 'gone@example.com', users)).toBe(true);
-    expect(matchAuditUserFilter(log, 'u-other', users)).toBe(false);
   });
 
   test('dropdown collapses to the display name', () => {

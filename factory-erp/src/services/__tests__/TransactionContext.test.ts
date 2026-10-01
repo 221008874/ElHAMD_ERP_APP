@@ -251,6 +251,145 @@ describe('TransactionContext', () => {
     expect(auditEntries[0].details).toEqual({ note: 'hello' });
   });
 
+  // ── Phase 1: audit metadata redaction ──────────────────────────────────────
+  // TransactionContext used to pass `entry.metadata` straight into the audit
+  // document, so a `users` snapshot reached audit_logs with email/phone/contact
+  // in cleartext — while BaseService, BaseEntityService and SettingsService all
+  // redacted. These assert the shared auditRedaction policy is now applied, and
+  // that it is scoped by the audit entry's `resource` (the collection name),
+  // exactly as those services scope it by their own collectionName.
+  describe('audit metadata redaction', () => {
+    const PII = {
+      email: 'victim@example.com',
+      phone: '01000000000',
+      contact: { line1: '1 Road', city: 'Cairo' },
+      photoURL: 'https://example.com/p.png',
+      displayName: 'Victim',
+      roleId: 'admin-role',
+    };
+
+    function readDetails(): Record<string, unknown> {
+      const entries = Object.values(mockStore.data[COLLECTIONS.AUDIT_LOGS] ?? {});
+      expect(entries.length).toBe(1);
+      return entries[0].details as Record<string, unknown>;
+    }
+
+    it('redacts users PII passed via the audit option (runBusinessTransaction)', async () => {
+      await runBusinessTransaction({
+        operation: async (ctx) => {
+          ctx.set(ctx.docRef('users', 'u-1'), { ...PII });
+          return { id: 'u-1' };
+        },
+        audit: {
+          action: 'update',
+          resource: 'users',
+          resourceId: 'u-1',
+          metadata: { data: PII },
+        },
+      });
+
+      const details = readDetails();
+      const data = details.data as Record<string, unknown>;
+      for (const field of ['email', 'phone', 'contact', 'photoURL']) {
+        expect(data[field]).toBe('[redacted]');
+      }
+      // Non-PII must survive: the trail still answers "what changed".
+      expect(data.displayName).toBe('Victim');
+      expect(data.roleId).toBe('admin-role');
+    });
+
+    it('redacts users PII passed via ctx.addAuditEntry (the transaction flush path)', async () => {
+      await runBusinessTransaction({
+        operation: async (ctx) => {
+          ctx.addAuditEntry('USER_UPDATED', 'users', 'u-2', { data: PII });
+          return true;
+        },
+      });
+
+      const data = readDetails().data as Record<string, unknown>;
+      for (const field of ['email', 'phone', 'contact', 'photoURL']) {
+        expect(data[field]).toBe('[redacted]');
+      }
+      expect(data.displayName).toBe('Victim');
+    });
+
+    it('redacts the before/after snapshot shape BaseService-style payloads use', async () => {
+      await runBusinessTransaction({
+        operation: async () => true,
+        audit: {
+          action: 'update',
+          resource: 'users',
+          resourceId: 'u-3',
+          metadata: { before: { ...PII }, after: { ...PII } },
+        },
+      });
+
+      const details = readDetails();
+      for (const side of ['before', 'after']) {
+        const snap = details[side] as Record<string, unknown>;
+        for (const field of ['email', 'phone', 'contact', 'photoURL']) {
+          expect(snap[field]).toBe('[redacted]');
+        }
+        expect(snap.displayName).toBe('Victim');
+      }
+    });
+
+    it('redacts users PII through runBusinessBatch too', async () => {
+      await runBusinessBatch({
+        operation: async (ctx) => {
+          ctx.set(ctx.docRef('users', 'u-4'), { ...PII });
+          return true;
+        },
+        audit: {
+          action: 'create',
+          resource: 'users',
+          resourceId: 'u-4',
+          metadata: { data: PII },
+        },
+      });
+
+      const data = readDetails().data as Record<string, unknown>;
+      for (const field of ['email', 'phone', 'contact', 'photoURL']) {
+        expect(data[field]).toBe('[redacted]');
+      }
+    });
+
+    it('redacts the global credential fields regardless of collection', async () => {
+      await runBusinessTransaction({
+        operation: async () => true,
+        audit: {
+          action: 'TEST',
+          resource: 'not_a_sensitive_collection',
+          resourceId: 'x-1',
+          metadata: { password: 'hunter2', idToken: 'tok_abc', apiKey: 'k' },
+        },
+      });
+
+      const details = readDetails();
+      for (const field of ['password', 'idToken', 'apiKey']) {
+        expect(details[field]).toBe('[redacted]');
+      }
+    });
+
+    it('does NOT apply the users-only field set to an unrelated collection', async () => {
+      // `email` is PII on a user but an ordinary business field on a supplier;
+      // the scoping must follow `resource`, matching BaseService's behaviour.
+      await runBusinessTransaction({
+        operation: async () => true,
+        audit: {
+          action: 'TEST',
+          resource: 'suppliers',
+          resourceId: 'sup-1',
+          metadata: { email: 'buyer@example.com', name: 'Acme' },
+        },
+      });
+
+      const details = readDetails();
+      expect(details.email).toBe('buyer@example.com');
+      expect(details.name).toBe('Acme');
+    });
+  });
+
   it('aborts atomically (no writes, no audit) when the operation throws', async () => {
     await expect(
       runBusinessTransaction({

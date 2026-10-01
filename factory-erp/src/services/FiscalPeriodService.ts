@@ -43,6 +43,8 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
   private static instance: FiscalPeriodService;
 
   private static readonly CLOSING_SOURCE_DOCUMENT_TYPE = 'period_closing';
+  /** The only granularities the domain accepts (mirrors FiscalPeriod.granularity). */
+  private static readonly GRANULARITIES: ReadonlyArray<FiscalPeriodCreate['granularity']> = ['monthly', 'quarterly', 'yearly'];
 
   private constructor() {
     super(COLLECTIONS.FISCAL_PERIODS);
@@ -110,6 +112,30 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
   async createPeriod(data: FiscalPeriodCreate, _userId: string, _userEmail: string): Promise<FiscalPeriod> {
     await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
 
+    // PHASE 6: payload validation before any read or write.
+    //
+    // `firestore.rules` now carries `validFiscalPeriodSchema`, but the rules are
+    // the DATABASE boundary; this is the SERVICE boundary, and it is what runs
+    // for a caller that never goes near Firestore rules (a unit test, a script,
+    // a future non-Firestore transport). The canonical shape is taken from the
+    // production writer rather than invented: `FiscalPeriodCreate` carries only
+    // name/startDate/endDate/granularity, and `periodNumber` + `status` are
+    // server-controlled (DocumentNumberService and the forced 'open'), so a
+    // caller cannot smuggle either in through the payload.
+    const name = typeof data.name === 'string' ? data.name.trim() : '';
+    if (name === '') {
+      throw new Error('اسم الفترة المحاسبية مطلوب');
+    }
+    if (!FiscalPeriodService.GRANULARITIES.includes(data.granularity)) {
+      throw new Error('نوع الفترة غير صالح');
+    }
+    if (!(data.startDate instanceof Date) || Number.isNaN(data.startDate.getTime())) {
+      throw new Error('تاريخ بداية الفترة غير صالح');
+    }
+    if (!(data.endDate instanceof Date) || Number.isNaN(data.endDate.getTime())) {
+      throw new Error('تاريخ نهاية الفترة غير صالح');
+    }
+
     const existing = await this.getAll();
 
     // Check for overlapping periods
@@ -132,7 +158,7 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
     const periodNumber = await documentNumberService.next('FP');
     const docData = {
       periodNumber,
-      name: data.name,
+      name,
       startDate: Timestamp.fromDate(data.startDate),
       endDate: Timestamp.fromDate(data.endDate),
       granularity: data.granularity,

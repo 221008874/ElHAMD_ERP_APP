@@ -23,6 +23,12 @@ vi.mock('../TransactionContext', () => ({
   runBusinessTransaction: (...args: unknown[]) => mockRunBusinessTransaction(...args),
 }));
 
+// PHASE 5: UsersService now imports AuthorizationService (for restoreUser's
+// users:write check), which constructs the Firestore client at import time. The
+// suite never issues I/O, but the firestore-io gate is reachability-based, so the
+// client must be replaced rather than merely left unused.
+vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
+
 vi.mock('../BaseService', () => ({
   BaseService: class {
     protected collectionName: string;

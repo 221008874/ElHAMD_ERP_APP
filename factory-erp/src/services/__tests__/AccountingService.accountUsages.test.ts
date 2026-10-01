@@ -172,7 +172,10 @@ describe('findAccountUsages (WI-3)', () => {
 
   it('returns empty usages for an unwired account', async () => {
     const u = await accountingService.findAccountUsages('acc-free');
-    expect(u).toEqual({ settings: [], assets: [] });
+    // PHASE 4: `documents` is ADDITIVE — it reports the payments /
+    // bank_statements / bank_transactions references that the previous scan
+    // never looked at. `settings` and `assets` keep their original meaning.
+    expect(u).toEqual({ settings: [], assets: [], documents: [] });
   });
 });
 

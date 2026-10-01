@@ -106,6 +106,39 @@ function reservationBody(id: string) {
 }
 
 async function seed() {
+  // PHASE 2: hasPerm now requires the caller to have an ACTIVE `users`
+  // document (firestore.rules isActiveUser), and that check is fail-closed.
+  // These records MUST be written with the rules disabled: creating them through
+  // the OWNER context would be a bootstrap deadlock, because the `users` create
+  // rule itself calls hasPerm('users:write') -> isActiveUser() -> get() on the
+  // very document being created. In production this is a non-issue because every
+  // user document is provisioned by the Admin SDK (api/users/create.ts), which
+  // bypasses rules; the client never creates its own user record.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const admin = ctx.firestore();
+    await setDoc(doc(admin, 'users', OWNER), {
+      firebaseUid: OWNER,
+      email: 'owner@example.com',
+      displayName: 'Owner',
+      roleId: 'owner',
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      createdBy: OWNER,
+      deletedAt: null,
+    });
+    await setDoc(doc(admin, 'users', 'viewer-user'), {
+      firebaseUid: 'viewer-user',
+      email: 'viewer@example.com',
+      displayName: 'Viewer',
+      roleId: 'no-such-role',
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      createdBy: OWNER,
+      deletedAt: null,
+    });
+  });
   const d = db();
   await setDoc(doc(d, 'stock_levels', STOCK_LEVEL_ID), {
     productId: PRODUCT,
@@ -173,14 +206,20 @@ maybeDescribe('sales order confirm write set', () => {
 
   it('accepts the audit entry', async () => {
     const d = db();
+    // Phase 1: `audit_logs` is payload-validated, so this fixture now carries
+    // the exact key set AuditService.log / TransactionContext emit. Note the
+    // rename from `createdAt` to `timestamp` (the field the rules pin to
+    // request.time) and the required `userEmail` — the old rule accepted a
+    // `createdAt` here only because it validated nothing but `userId`.
     await expect(
       setDoc(doc(d, 'audit_logs', 'audit-confirm'), {
         action: 'SALES_ORDER_CONFIRMED',
         resource: 'sales_orders',
         resourceId: SO_ID,
         userId: OWNER,
+        userEmail: 'owner@example.com',
         details: { soNumber: SO_NUMBER },
-        createdAt: serverTimestamp(),
+        timestamp: serverTimestamp(),
       }),
     ).resolves.toBeUndefined();
   });

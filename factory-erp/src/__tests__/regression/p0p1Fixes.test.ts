@@ -43,7 +43,13 @@ vi.mock('firebase-admin/firestore', () => ({
 }));
 
 function seedRole(id: string, permissions: string[], extra: Record<string, unknown> = {}): void {
-  store.docs.set(`roles/${id}`, { id, name: id, permissions, isSystem: true, ...extra });
+  // PHASE 3: seeded roles now default to `isActive: true`.
+  // evaluateRoleAssignment checks the TARGET role with a strict
+  // `isActive === true`, so a fixture that omits the field is now correctly
+  // refused as unassignable (400 'Cannot assign an inactive role') before the
+  // subset/self-assignment checks it is meant to be exercising. An explicit
+  // `{ isActive: false }` in `extra` still overrides this.
+  store.docs.set(`roles/${id}`, { id, name: id, permissions, isSystem: true, isActive: true, ...extra });
 }
 function seedUser(uid: string, extra: Record<string, unknown> = {}): void {
   store.docs.set(`users/${uid}`, {

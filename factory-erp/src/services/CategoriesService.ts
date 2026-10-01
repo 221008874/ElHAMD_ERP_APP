@@ -1,3 +1,4 @@
+import { Permissions } from '../constants/permissions';
 import { MasterDataService, requireActiveReference } from './MasterDataService';
 import { COLLECTIONS } from '../constants/collections';
 import type { Category } from '../types/firebase/categories';
@@ -20,7 +21,7 @@ export type CategoryPickerPage = ReferencePickerPage<Category>;
 export class CategoriesService extends MasterDataService<Category> {
   private static instance: CategoriesService;
   protected readonly entityLabel = 'Category';
-
+  protected readonly writePermission = Permissions.CATEGORIES_WRITE;
   private constructor() {
     super(COLLECTIONS.CATEGORIES);
   }

@@ -12,6 +12,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { AuthorizationService } from './AuthorizationService';
+import { redactAuditMetadata } from './auditRedaction';
 import { COLLECTIONS } from '../constants/collections';
 import { TransactionError } from '../types/errors';
 
@@ -163,7 +164,7 @@ class TransactionalContextImpl implements TransactionContext {
         resourceId: entry.resourceId,
         userId: this.userId,
         userEmail: this.userEmail,
-        details: entry.metadata,
+        details: redactAuditMetadata(entry.metadata, entry.resource),
         timestamp: serverTimestamp(),
       });
     }
@@ -222,7 +223,7 @@ class BatchContextImpl implements BatchContext {
         resourceId: entry.resourceId,
         userId: entry.userId ?? this.userId,
         userEmail: entry.userEmail ?? this.userEmail,
-        details: entry.metadata,
+        details: redactAuditMetadata(entry.metadata, entry.resource),
         timestamp: serverTimestamp(),
       });
     }
@@ -313,7 +314,7 @@ export async function runBusinessTransaction<T>(
           resourceId: entry.resourceId,
           userId: entry.userId ?? userId,
           userEmail: entry.userEmail ?? userEmail,
-          details: entry.metadata,
+          details: redactAuditMetadata(entry.metadata, entry.resource),
           timestamp: serverTimestamp(),
         });
       }
@@ -383,16 +384,16 @@ export async function runBusinessBatch<T>(
         action: entry.action,
         resource: entry.resource,
         resourceId: entry.resourceId,
-        userId,
-        userEmail,
-        details: entry.metadata,
-        timestamp: serverTimestamp(),
-      });
-    }
+          userId,
+          userEmail,
+          details: redactAuditMetadata(entry.metadata, entry.resource),
+          timestamp: serverTimestamp(),
+        });
+      }
 
-    ctx.flush();
+      ctx.flush();
 
-    await batch.commit();
+      await batch.commit();
   } catch (error) {
     throw new TransactionError(
       error instanceof Error ? error.message : 'Batch write failed',

@@ -23,6 +23,7 @@ export default function RolesPage() {
   const [formOpen, setFormOpen] = useCreateQueryParam();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [reactivateId, setReactivateId] = useState<string | null>(null);
   const [formName, setFormName] = useState('');
   const [formDescription, setFormDescription] = useState('');
   const [formPermissions, setFormPermissions] = useState<Permission[]>([]);
@@ -64,6 +65,28 @@ export default function RolesPage() {
 
   const deactivateMutation = useMutation({
     mutationFn: (id: string) => rolesService.deactivateRole(id, actorId, actorEmail),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['roles'] });
+    },
+  });
+
+  /**
+   * PHASE 7: reactivation, the missing half of the role lifecycle.
+   *
+   * `RolesService.reactivateRole` has existed (and been covered since Phase 3),
+   * and the rules permit it even for a SYSTEM role - that exemption is
+   * deliberate, so a bootstrap role switched off by mistake is recoverable.
+   * Without this control the UI offered deactivation only, making an inactive
+   * role a one-way door from the interface even though the backend supports the
+   * return trip - and inconsistent with UsersPage, which can reactivate.
+   *
+   * The permission and the `roles:write` floor are NOT re-implemented here:
+   * `reactivateRole` calls `assertCanWriteRoles()` and the authority-floor check
+   * itself, so the button is a convenience, never the boundary. Mirrors the
+   * existing deactivate button so no new UI pattern is introduced.
+   */
+  const reactivateMutation = useMutation({
+    mutationFn: (id: string) => rolesService.reactivateRole(id, actorId, actorEmail),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['roles'] });
     },
@@ -114,6 +137,18 @@ export default function RolesPage() {
     }
   }, [deleteId, deactivateMutation, toast, t]);
 
+  const handleReactivate = useCallback(async () => {
+    if (!reactivateId) return;
+    try {
+      await reactivateMutation.mutateAsync(reactivateId);
+      setReactivateId(null);
+      toast({ type: 'success', title: 'تم تفعيل الدور' });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : t('settings.error');
+      toast({ type: 'error', title: message });
+    }
+  }, [reactivateId, reactivateMutation, toast, t]);
+
   const togglePermission = useCallback((perm: Permission) => {
     setFormPermissions((prev) =>
       prev.includes(perm) ? prev.filter((p) => p !== perm) : [...prev, perm],
@@ -122,6 +157,7 @@ export default function RolesPage() {
 
   // Display-only: the role pending deletion + how many loaded users hold it.
   const deleteRole = (roles ?? []).find((r) => r.id === deleteId) ?? null;
+  const reactivateRole = (roles ?? []).find((r) => r.id === reactivateId) ?? null;
   const affectedUserCount = useMemo(
     () => (userList?.data ?? []).filter((u) => u.roleId === deleteRole?.id).length,
     [userList, deleteRole],
@@ -198,22 +234,39 @@ export default function RolesPage() {
                     </span>
                   )}
                 </div>
-                {canWrite && !role.isSystem && (
+                {canWrite && (role.isActive === false || !role.isSystem) && (
                   <div className="flex shrink-0 items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleEdit(role)}
-                      className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm font-medium text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      تعديل
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteId(role.id)}
-                      className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm font-medium text-red-600 hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      تعطيل
-                    </button>
+                    {/* Editing and deactivation are for non-system roles only, but
+                        REACTIVATION is offered for any inactive role including a
+                        system one, matching the Phase 3 rule that a system role may
+                        be switched back on. */}
+                    {role.isActive === false && (
+                      <button
+                        type="button"
+                        onClick={() => setReactivateId(role.id)}
+                        className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm font-medium text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        تفعيل
+                      </button>
+                    )}
+                    {!role.isSystem && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleEdit(role)}
+                          className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm font-medium text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          تعديل
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteId(role.id)}
+                          className="inline-flex h-8 items-center justify-center rounded-md px-2 text-sm font-medium text-red-600 hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          تعطيل
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -311,6 +364,21 @@ export default function RolesPage() {
           </div>
         </div>
       </FormDialog>
+
+      {reactivateId && (
+        <ConfirmDialog
+          open={!!reactivateId}
+          onOpenChange={(open) => { if (!open) setReactivateId(null); }}
+          title="تفعيل دور معطّل؟"
+          description={
+            reactivateRole
+              ? `سيُعاد تفعيل الدور "${reactivateRole.name}". سيستعيد كل حامل لهصلاحيات هذا الدور.`
+              : 'سيُعاد تفعيل الدور المحدد.'
+          }
+          onConfirm={handleReactivate}
+          isLoading={reactivateMutation.isPending}
+        />
+      )}
 
       {deleteId && (
         <ConfirmDialog

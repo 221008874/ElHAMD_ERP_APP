@@ -95,9 +95,19 @@ export function hasNoUsableRole(state: { user: User | null; role: Role | null })
 }
 
 function assertAccountCanAccess(user: User | null): User | null {
+  // A null document is NOT a rejection: it is the loading / not-yet-provisioned
+  // state, and treating it as "inactive" would sign the user out during session
+  // restoration. The gate applies only once a document has actually been read.
   if (!user) return null;
   if (user.deletedAt != null) throw new Error(DELETED_ACCOUNT_ERROR);
-  if (user.isActive === false) throw new Error(INACTIVE_ACCOUNT_ERROR);
+  // PHASE 5 - strict activation, matching firestore.rules (`isActive == true`),
+  // the API and AuthorizationService. This used to be `isActive === false`, so a
+  // user document with a MISSING, null or otherwise non-true `isActive` was
+  // treated as active: fail-open, and inconsistent with every other enforcement
+  // point. Fail closed here instead. A pre-isActive legacy document is therefore
+  // refused until an administrator sets the flag, which is the intended
+  // consequence of making the client agree with the authoritative rule.
+  if (user.isActive !== true) throw new Error(INACTIVE_ACCOUNT_ERROR);
   return user;
 }
 

@@ -30,7 +30,12 @@ vi.mock('../../../lib/firebase', () => ({ auth: { currentUser: null } }));
 vi.mock('../../../components/feedback/toast/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 
 const userPage = vi.hoisted(() => ({ listActive: vi.fn(), getById: vi.fn(), updateWithAudit: vi.fn(), softDeleteWithAudit: vi.fn() }));
-vi.mock('../../../services/UsersService', () => ({ usersService: userPage }));
+// isDeletedUser is imported alongside the service (PHASE 5), so the mock must
+// carry it or the component throws on import.
+vi.mock('../../../services/UsersService', () => ({
+  usersService: userPage,
+  isDeletedUser: (u: { deletedAt?: unknown }) => u?.deletedAt != null,
+}));
 
 vi.mock('../../../hooks/useRoles', () => ({
   useRoles: () => ({ data: [{ id: 'role-1', name: 'مدير', permissions: [] }] }),

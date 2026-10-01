@@ -8,6 +8,11 @@ export interface EntityListParams {
   cursor?: unknown;
   pageSize?: number;
   includeInactive?: boolean;
+  // PHASE 5: opt-in soft-delete visibility. Deliberately separate from
+  // includeInactive, because the two flags answer different questions (the
+  // `isActive` switch vs the soft delete). Conflating them is what let a
+  // soft-deleted account render as an ordinary deactivated one.
+  includeDeleted?: boolean;
   enabled?: boolean;
 }
 
@@ -44,6 +49,7 @@ export function makeEntityHooks<T extends { id: string }>(
           searchField,
           orderByField: orderByField ?? searchField,
           includeInactive: queryParams.includeInactive,
+          includeDeleted: queryParams.includeDeleted,
         });
         return result as EntityListResult<T>;
       },

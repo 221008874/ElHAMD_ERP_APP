@@ -25,16 +25,57 @@ service cloud.firestore {
       return isRoleUsable(role) ? role.permissions : [];
     }
 
+    // ── Account activation (Phase 2) ───────────────────────────────────────────
+    // The caller's own application user document, on a SINGLE constant path.
+    //
+    // Every permission-gated rule in this file resolves through hasPerm /
+    // hasAnyPerm / hasAllPerms, so gating those three gates the entire
+    // permission surface centrally instead of duplicating a check across
+    // hundreds of match blocks.
+    //
+    // Read cost: one additional document read per REQUEST, not per permission
+    // check, because the path never varies. It mirrors the roleDoc() get() that
+    // hasPerm already performs on every evaluation.
+    //
+    // Fail-closed on a missing document: get() against a non-existent path
+    // raises an evaluation error, which denies. That is the same outcome as
+    // api/_lib/auth.ts assertUserIsActive, which rejects a Firebase identity
+    // with no application record as "Account is not provisioned".
+    function callerUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // A deactivated or soft-deleted account must retain NO authority, including
+    // the 'owner' short-circuit below: a compromised super-admin is exactly the
+    // account an administrator needs to be able to switch off.
+    //
+    // Deliberately STRICT -- `isActive` must be present AND true. This mirrors
+    // api/_lib/auth.ts (`if (data.isActive !== true) throw`), so the Firestore
+    // boundary and the API boundary cannot disagree about the same account. A
+    // document lacking the key therefore DENIES rather than allows. Every
+    // production write path (api/users/create.ts and the audited client writes)
+    // sets the field, so this only ever rejects hand-made legacy data.
+    //
+    // This is deliberately NOT `isRoleUsable`-shaped (absent == usable): user
+    // activation is an access control, role activation is a configuration
+    // toggle, and they must not share a default.
+    function isActiveUser() {
+      let u = callerUserDoc();
+      return u.keys().hasAll(['isActive'])
+        && u.isActive == true
+        && (!u.keys().hasAny(['deletedAt']) || u.deletedAt == null);
+    }
+
     function hasPerm(perm) {
-      return isAuth() && (roleId() == 'owner' || rolePermissions().hasAny([perm]));
+      return isAuth() && isActiveUser() && (roleId() == 'owner' || rolePermissions().hasAny([perm]));
     }
 
     function hasAnyPerm(perms) {
-      return isAuth() && (roleId() == 'owner' || rolePermissions().hasAny(perms));
+      return isAuth() && isActiveUser() && (roleId() == 'owner' || rolePermissions().hasAny(perms));
     }
 
     function hasAllPerms(perms) {
-      return isAuth() && (roleId() == 'owner' || rolePermissions().hasAll(perms));
+      return isAuth() && isActiveUser() && (roleId() == 'owner' || rolePermissions().hasAll(perms));
     }
 
     function hasSalesCompletionPerms() {
@@ -1056,6 +1097,17 @@ service cloud.firestore {
 
     // ── Roles (admin-only write, role-administration read) ──────────────────────
 
+    // PHASE 3: a system role is not reconfigured, with ONE exception — it may be
+    // REACTIVATED. RolesService.reactivateRole deliberately allows that too: a
+    // system role deactivated by an older build, or by a direct write, would
+    // otherwise be stranded with no way back, and reactivation only restores the
+    // permission set the application itself seeded. Deactivation and every other
+    // field stay frozen.
+    //
+    // The keys() guards are required, not defensive: dereferencing an ABSENT key
+    // raises an evaluation error in this language, which fails closed and would
+    // deny legitimate writes to role documents written before `isSystem` /
+    // `isActive` existed.
     match /roles/{roleDocId} {
       // Reading the permission set of EVERY role is role administration
       // (`roles:read`). Any authenticated caller may still read the one role
@@ -1080,6 +1132,14 @@ service cloud.firestore {
       // never wrote one -- so role creation from the UI was denied outright.
       allow create: if hasPerm('roles:write')
         && roleDocId != 'owner'
+        // PHASE 3: a created role may not be born a system role. Without this a
+        // client could mint a role with isSystem: true, which the update branch
+        // below then refuses to let anyone edit or deactivate — a self-inflicted
+        // permanent lockout of a permission set, and a way to place a role
+        // outside the application's own lifecycle. RolesService always writes
+        // isSystem: false.
+        && (!request.resource.data.keys().hasAny(['isSystem'])
+          || request.resource.data.isSystem != true)
         && request.resource.data.permissions is list
         && (roleId() == 'owner'
           || request.resource.data.permissions.hasOnly(rolePermissions()));
@@ -1101,9 +1161,32 @@ service cloud.firestore {
       // before permissions existed is not denied on a missing-key evaluation
       // error; once the key is present it must be a list of strings drawn from
       // the caller's own set.
+      // PHASE 3: a system role is not reconfigured. `isSystem` marks the seeded
+      // bootstrap roles, and RolesPage has always hidden edit/deactivate for
+      // them, so that restriction was UI-only while the rules permitted the
+      // write. RolesService now refuses it too, and this closes the direct
+      // client path as well — otherwise the service guard would be bypassable by
+      // a plain setDoc. The two checks are deliberately different fields:
+      // `resource.data` is the role AS STORED (a role that is already a system
+      // role), while the pre-existing immutableFields(['isSystem']) above
+      // prevents flipping the flag on a non-system role and is left untouched.
       allow update: if hasPerm('roles:write')
         && roleId() != roleDocId
         && roleDocId != 'owner'
+        // PHASE 3: frozen unless this write is a reactivation. Written INLINE in
+        // the rule expression, not via a helper: the rules language raises an
+        // evaluation error (fail-closed) for an absent-key dereference, and that
+        // short-circuiting is only reliable for operands written directly in the
+        // rule expression -- not inside a helper's return value. The same
+        // reasoning is why the users subset chain is written inline.
+        && (!resource.data.keys().hasAny(['isSystem'])
+          || resource.data.isSystem != true
+          || (
+            request.resource.data.keys().hasAny(['isActive'])
+            && request.resource.data.isActive == true
+            && !request.resource.data.diff(resource.data).affectedKeys()
+              .hasAny(['name', 'description', 'permissions', 'isSystem'])
+          ))
         && immutableFields(['isSystem'])
         && (roleId() == 'owner'
           || !request.resource.data.keys().hasAny(['permissions'])
@@ -1117,13 +1200,22 @@ service cloud.firestore {
     // ── Role permission projection (notification targeting) ────────────────────
 
     match /role_permission_index/{roleId} {
-      // Readable by ANY authenticated caller: it carries roleId + permissions
-      // and nothing of the role catalogue (no name, description, isSystem or
-      // lifecycle metadata), so the notification fanout can resolve its
-      // targets for callers that cannot read `roles`. Only roles:write may
-      // publish a projection, so the permission set a caller sees is always one
-      // an administrator actually granted.
-      allow read: if isAuth();
+      // PHASE 5 - read boundary corrected.
+      //
+      // This was `allow read: if isAuth()`, justified in a comment as "the
+      // notification fanout can resolve its targets for callers that cannot read
+      // `roles`". That consumer does not exist: the ONLY client reader,
+      // `RolePermissionIndexService.getPermissionIndex()`, has no production
+      // caller, and the real fanout is server-side (`api/notifications/fanout.ts`
+      // -> `api/_lib/roles.ts` on the Admin SDK), which bypasses rules entirely.
+      //
+      // So the collection is what it is - internal authorization infrastructure,
+      // a derived projection - and it was handing every authenticated user the
+      // full role->permission map for no reason. Reads now require `roles:read`,
+      // the same boundary that guards the `roles` catalogue it projects, which
+      // is the minimum EXISTING permission for this data. This is not a new
+      // permission and it changes no production caller, because there is none.
+      allow read: if hasPerm('roles:read');
       allow create, update: if hasPerm('roles:write') && validRolePermissionIndex(request.resource.data, roleId);
       // The removal path is deactivation, which deletes the projection so a
       // deactivated role can never be a notification target.
@@ -1133,6 +1225,12 @@ service cloud.firestore {
     // ── Users ────────────────────────────────────────────────────────────────────
 
     match /users/{userId} {
+      // The isOwner('firebaseUid') branch is deliberately NOT gated on
+      // isActiveUser(): a switched-off account must still be able to read its own
+      // record, otherwise the client cannot render the "your account is
+      // deactivated" state, and an administrator cannot inspect the row that
+      // needs reactivation. Reading one's own record grants no authority --
+      // every mutating branch below is gated on an active account.
       allow read: if isAuth() && (hasPerm('users:read') || isOwner('firebaseUid'));
       // roleId/firebaseUid are NOT client-writable: role changes must go through
       // /api/users/update-role (Admin SDK), which prevents owner escalation.
@@ -1182,8 +1280,16 @@ service cloud.firestore {
           && validUserUpdateFields()
         )
         ||
-        // self-service profile edits only
+        // self-service profile edits only.
+        // Gated on isActiveUser() so a deactivated account cannot keep writing:
+        // the affected-key allow-list already prevents it from touching
+        // isActive/roleId (so this is not a privilege-escalation path), but a
+        // switched-off account should be inert at the database too, exactly as
+        // it already is in authStore.assertAccountCanAccess and
+        // api/_lib/auth.ts assertUserIsActive. While ACTIVE, the self branch is
+        // unchanged.
         (isSelf() &&
+          isActiveUser() &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'phone', 'photoURL', 'updatedAt', 'updatedBy']));
       allow delete: if hasPerm('users:delete');
     }
@@ -2519,10 +2625,109 @@ service cloud.firestore {
 
     // ── Accounts (Chart of Accounts) ─────────────────────────────────────────────
 
+    // Field set for an account document: the Account domain fields
+    // (types/firebase/accounts.ts) plus the metadata keys the audited write
+    // paths stamp (BaseEntityService.createWithAudit / updateWithAudit /
+    // softDeleteWithAudit). `id` is deliberately absent — the service writes the
+    // account under an auto-id and never stores an `id` field on it. Anything
+    // outside this set is rejected so an account cannot carry injected data
+    // that no service or report reads.
+    function validAccountKeys() {
+      return request.resource.data.keys().hasOnly([
+        'code', 'name', 'parentId', 'parentCode', 'parentName',
+        'accountType', 'level', 'isGroup', 'allowPosting', 'isActive',
+        'description', 'category', 'cashFlowCategory', 'isInventory',
+        'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deletedAt'
+      ]);
+    }
+
+    // createAccount and updateAccount both emit an explicit `null` for an absent
+    // parent/description/classification field, so the contract is "null or the
+    // right type". The `keys().hasAny` guard matters: reading an absent key in
+    // the rules language is an evaluation error, which fails closed and would
+    // deny every legitimate write.
+    function validNullableString(data, field) {
+      return !data.keys().hasAny([field])
+        || data[field] == null
+        || data[field] is string;
+    }
+
+    function validNullableBool(data, field) {
+      return !data.keys().hasAny([field])
+        || data[field] == null
+        || data[field] is bool;
+    }
+
+    function validNullableEnum(data, field, allowed) {
+      return !data.keys().hasAny([field])
+        || data[field] == null
+        || data[field] in allowed;
+    }
+
+    // The group/leaf posting invariant AccountingService enforces on both
+    // createAccount and updateAccount: a group account may never allow posting.
+    // It was previously enforced only for *references* to an account
+    // (isPostingAccountDoc, consumed by accounting_settings) and never for the
+    // account document itself, so a direct write could persist
+    // {isGroup: true, allowPosting: true} and have getPostingAccounts() offer an
+    // account that must not carry postings. AccountingService.ts:159-162 claims
+    // this is "independently enforced in firestore.rules" — that claim is now
+    // actually true.
+    function validAccountPostingInvariant(data) {
+      return data.isGroup != true || data.allowPosting == false;
+    }
+
+    function validAccountSchema() {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+        'code', 'name', 'accountType', 'level', 'isGroup', 'allowPosting', 'isActive'
+      ])
+        && isNonEmptyString(data.code) && data.code.size() <= 64
+        && isNonEmptyString(data.name) && data.name.size() <= 256
+        && data.accountType in ['asset', 'liability', 'equity', 'revenue', 'expense']
+        && data.level is number && data.level >= 1
+        && data.isGroup is bool
+        && data.allowPosting is bool
+        && data.isActive is bool
+        && validNullableEnum(data, 'category', [
+          'current_asset', 'non_current_asset', 'accum_depreciation',
+          'current_liability', 'non_current_liability', 'equity',
+          'revenue', 'cogs', 'operating_expense', 'other_income', 'other_expense'
+        ])
+        && validNullableEnum(data, 'cashFlowCategory', ['operating', 'investing', 'financing'])
+        && validNullableString(data, 'parentId')
+        && validNullableString(data, 'parentCode')
+        && validNullableString(data, 'parentName')
+        && validNullableString(data, 'description')
+        && validNullableBool(data, 'isInventory')
+        && validAccountPostingInvariant(data);
+    }
+
     match /accounts/{accountId} {
       allow read: if hasPerm('accounting:read');
-      allow create: if hasPerm('accounting:write');
-      allow update: if hasPerm('accounting:write');
+      // Payload validation (not just the permission) because a bare
+      // `accounting:write` could otherwise write a structurally invalid chart
+      // document that no service would ever produce — a group account that also
+      // allows posting, a duplicate/injected field, or a malformed identity.
+      // Invariants that genuinely need a cross-document query (code uniqueness
+      // across the chart, parent existence, cycle prevention, and the
+      // journal-reference / non-zero-balance refusals in deleteAccount) stay in
+      // AccountingService; see the compatibility notes in the test suite.
+      allow create: if hasPerm('accounting:write')
+        && validAccountKeys()
+        && validAccountSchema()
+        && validCreateMetadata();
+      // The resulting document must still satisfy the same schema, so an update
+      // cannot introduce a shape a create could not. validUpdateMetadata pins
+      // createdAt/createdBy immutable, updatedAt == request.time, and the
+      // deletedAt null -> request.time soft-delete transition; the explicit
+      // immutableFields call additionally refuses un-deleting a soft-deleted
+      // account, which validUpdateMetadata alone does not cover.
+      allow update: if hasPerm('accounting:write')
+        && validAccountKeys()
+        && validAccountSchema()
+        && validUpdateMetadata()
+        && immutableFields(['createdAt', 'createdBy', 'deletedAt']);
       // No hard delete. Posted journal entries reference account ids, and
       // AccountingReportService.getReportAccounts() synthesises a placeholder
       // with an empty accountType for any account id missing from the chart;
@@ -2700,6 +2905,81 @@ service cloud.firestore {
     // ── Fiscal Periods ──────────────────────────────────────────────────────────
 
     // ── Fiscal Periods ──────────────────────────────────────────────────────────
+    // The canonical shape of a fiscal period, derived from the production write
+    // path rather than invented here: `FiscalPeriodService.createPeriod` sends
+    // {periodNumber, name, startDate, endDate, granularity, status} and
+    // `BaseService.create` adds createdAt/updatedAt (server sentinels) and
+    // createdBy. `deletedAt` is deliberately NOT in this list: unlike the
+    // audited collections, a fiscal period is created through `BaseService.create`
+    // (addDoc), which does not stamp a soft-delete field, and the period lifecycle
+    // ends in `locked`, never in a soft delete.
+    //
+    // `periodNumber` and `status` are SERVER-controlled on the service side (the
+    // number comes from DocumentNumberService and the status is always forced to
+    // 'open'), which this validator pins: a client cannot create a period that
+    // arrives already closed, or invent its own number. What the rules language
+    // CANNOT do is prove the number was actually minted by the counter - the
+    // counter's own single-field rule (`isDocumentNumberIssuer`) is the control
+    // there. See the report for the RULES LIMITATION note.
+    function validFiscalPeriodSchema(data) {
+      return data.keys().hasOnly([
+          'periodNumber', 'name', 'startDate', 'endDate', 'granularity',
+          'status', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ])
+        && data.keys().hasAll([
+          'periodNumber', 'name', 'startDate', 'endDate', 'granularity',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && isNonEmptyString(data.periodNumber)
+        && isNonEmptyString(data.name)
+        && data.startDate is timestamp
+        && data.endDate is timestamp
+        // Date ordering: a period that ends before it starts can never contain a
+        // date, so nothing could ever be posted into it.
+        && data.startDate <= data.endDate
+        && data.granularity in ['monthly', 'quarterly', 'yearly']
+        // A period is born open. Creating one as 'closed' or 'locked' would let a
+        // write-permission holder mint a period that no posting can ever use, or
+        // permanently lock one without the close step that posts the closing
+        // entry.
+        && data.status == 'open'
+        && data.createdAt == request.time
+        && data.updatedAt == request.time
+        && isNonEmptyString(data.createdBy)
+        && data.createdBy == request.auth.uid
+        && (!data.keys().hasAny(['updatedBy']) || data.updatedBy == request.auth.uid);
+    }
+
+    // The update counterpart of validFiscalPeriodSchema.
+    //
+    // Deliberately NOT an allow-list: closing and locking a period legitimately
+    // ADD fields the service owns (`closingEntryId`, `closedBy`, `closedAt`,
+    // `lockedBy`, `lockedAt`, `reopenedBy`, `reopenedAt`), so rejecting unknown
+    // keys here would break the lifecycle this file exists to protect. What is
+    // pinned instead is that the canonical fields keep their type and value
+    // meaning across an update, and that every update carries a fresh updatedAt.
+    function validFiscalPeriodUpdateShape(data) {
+      return data.keys().hasAll([
+          'periodNumber', 'name', 'startDate', 'endDate', 'granularity',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && isNonEmptyString(data.periodNumber)
+        && isNonEmptyString(data.name)
+        && data.startDate is timestamp
+        && data.endDate is timestamp
+        && data.startDate <= data.endDate
+        && data.granularity in ['monthly', 'quarterly', 'yearly']
+        && data.status in ['open', 'closed', 'locked']
+        && data.createdAt is timestamp
+        // Every production update path stamps updatedAt: updatePeriod (L159),
+        // reopenPeriod (L194), closePeriod (L330), lockPeriod (L394).
+        && request.resource.data.diff(resource.data).affectedKeys().hasAll(['updatedAt'])
+        // createdAt / createdBy may not be rewritten by an update either.
+        && data.createdAt == resource.data.createdAt
+        && (!data.keys().hasAny(['createdBy']) || data.createdBy == resource.data.createdBy)
+        && (!data.keys().hasAny(['updatedBy']) || data.updatedBy == request.auth.uid);
+    }
+
     // `fiscal_periods` is the gate every posting service defers to
     // (FiscalPeriodService.requireOpenPeriod) and that postedRequiresOpenPeriod()
     // trusts for journal entries. It was previously a bare
@@ -2711,48 +2991,212 @@ service cloud.firestore {
     // period window freezes the moment the period leaves 'open' so a closed
     // period can never be re-opened by editing its dates. A 'locked' period is
     // terminal: it is neither 'open' nor a source of any valid transition.
+    //
+    // PHASE 6 - two corrections, both toward the service, never away from it:
+    //
+    // 1. The window is now immutable ALWAYS, not only once the period leaves
+    //    'open'. Both guard clauses used to be `resource.data.status == 'open' ||
+    //    <restriction>`, so an OPEN period skipped the `immutableFields` list
+    //    entirely and `accounting:write` could move startDate / endDate /
+    //    periodNumber / granularity - re-pointing `getOpenPeriodForDate`, which
+    //    matches on `status == 'open'` plus the date window, at entirely
+    //    different months. The domain never intends this: `FiscalPeriodUpdate`
+    //    carries only `{name?, status?}`, and `FiscalPeriodService.updatePeriod`
+    //    writes nothing but `name`. The rules were the more permissive layer.
+    //
+    // 2. `validTransition('open', 'locked')` was removed. The service's
+    //    `allowedTargets` table is {open: ['closed'], closed: ['locked','open'],
+    //    locked: []} and `lockPeriod` calls `assertTransition(status, 'locked')`,
+    //    so the domain refuses open -> locked: a period is closed (which posts
+    //    the closing entry and computes net income) BEFORE it is locked. Allowing
+    //    it here let a direct write skip the closing entry entirely.
     match /fiscal_periods/{periodId} {
       allow read: if hasPerm('accounting:read');
-      allow create: if hasPerm('accounting:write');
+      allow create: if hasPerm('accounting:write') && validFiscalPeriodSchema(request.resource.data);
       allow update: if hasPerm('accounting:write')
+        // Identity and the period window never move, in any status.
+        && immutableFields([
+          'periodNumber', 'startDate', 'endDate', 'granularity',
+          'createdAt', 'createdBy', 'deletedAt'
+        ])
+        // The rest of the canonical shape is preserved on every update.
+        && validFiscalPeriodUpdateShape(request.resource.data)
         && (
           !resource.data.keys().hasAny(['status'])
-          || resource.data.status == 'open'
+          || resource.data.status == request.resource.data.status
           || (
             hasPerm('accounting:post')
             && (
               validTransition('open', 'closed')
               || validTransition('closed', 'open')
-              || validTransition('open', 'locked')
               || validTransition('closed', 'locked')
             )
           )
-        )
-        && (
-          !resource.data.keys().hasAny(['status'])
-          || resource.data.status == 'open'
-          || immutableFields([
-            'startDate', 'endDate', 'periodNumber', 'granularity', 'createdAt', 'createdBy'
-          ])
         );
       allow delete: if false;
     }
 
     // ── Account Balances ────────────────────────────────────────────────────────
 
+    // account_balances is a denormalized cache of journal movements
+    // (AccountBalanceService); journal_entries stays authoritative. The rule
+    // used to be a bare `hasPerm('accounting:write')` on create AND update with
+    // no payload validation, so an `accounting:write` client could forge any
+    // opening/closing/net figure. That is not cosmetic: deleteAccount consults
+    // hasNonZeroBalance, so a forged zero balance unblocks the deletion of an
+    // account that still carries real movements, and reconcile() would report a
+    // phantom mismatch either way. The checks below are derived from the exact
+    // shape AccountBalanceService.upsertBalancesBatch writes.
+    function validAccountBalanceKeys() {
+      return request.resource.data.keys().hasOnly([
+        'id', 'accountId', 'accountCode', 'accountName', 'periodId',
+        'openingDebit', 'openingCredit', 'periodDebit', 'periodCredit',
+        'closingDebit', 'closingCredit', 'netBalance', 'balanceSide',
+        'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deletedAt'
+      ]);
+    }
+
+    // Deliberately tolerant of absent deletedAt/updatedBy, unlike
+    // validCreateMetadata(): carryForward() writes through
+    // BaseService.createWithId (which stamps only createdAt/updatedAt/
+    // createdBy) while upsertBalancesBatch writes through TransactionContext.set
+    // whose stampMeta adds the same three keys. Requiring deletedAt == null here
+    // would deny every period carry-forward.
+    function validAccountBalanceMetadata() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['createdAt', 'updatedAt', 'createdBy'])
+        && data.createdAt == request.time
+        && data.updatedAt == request.time
+        && data.createdBy is string
+        && data.createdBy == request.auth.uid
+        && (!data.keys().hasAny(['deletedAt']) || data.deletedAt == null)
+        && (!data.keys().hasAny(['updatedBy']) || data.updatedBy == request.auth.uid);
+    }
+
+    // `balanceId` is the match path variable, threaded in the same way
+    // validRolePermissionIndex(data, id) receives its id.
+    function validAccountBalanceSchema(balanceId) {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+        'id', 'accountId', 'accountCode', 'accountName', 'periodId',
+        'openingDebit', 'openingCredit', 'periodDebit', 'periodCredit',
+        'closingDebit', 'closingCredit', 'netBalance', 'balanceSide'
+      ])
+        // The document id is the deterministic composite key
+        // "${accountId}_${periodId}" that AccountBalanceService builds and that
+        // getByAccountAndPeriod() looks up, so the stored id must be the path
+        // id. The split itself is NOT derivable in rules (either part may
+        // contain an underscore), so only the equality is asserted — no
+        // cross-document get() is added, which would double the read cost of
+        // every journal posting on a read-capped project.
+        && data.id == balanceId
+        && isNonEmptyString(data.accountId)
+        && isNonEmptyString(data.periodId)
+        // accountCode/accountName are denormalized and fall back to '' when the
+        // account could not be resolved (`acc?.code ?? ''`), so the contract is
+        // "a string", not "a non-empty string".
+        && data.accountCode is string
+        && data.accountName is string
+        && data.openingDebit is number
+        && data.openingCredit is number
+        && data.periodDebit is number
+        && data.periodCredit is number
+        && data.closingDebit is number
+        && data.closingCredit is number
+        && data.netBalance is number
+        // The arithmetic identity the service maintains on every write:
+        // netBalance = closingDebit - closingCredit. This is the check that
+        // stops a forged net figure, and it costs no reads.
+        && data.netBalance == data.closingDebit - data.closingCredit
+        && data.balanceSide in ['debit', 'credit'];
+    }
+
     match /account_balances/{balanceId} {
       allow read: if hasPerm('accounting:read');
-      allow create: if hasPerm('accounting:write');
-      allow update: if hasPerm('accounting:write');
+      allow create: if hasPerm('accounting:write')
+        && validAccountBalanceKeys()
+        && validAccountBalanceSchema(balanceId)
+        && validAccountBalanceMetadata();
+      // Only the period-movement columns are mutable. Opening balances and the
+      // identity/reference columns are written once (upsertBalancesBatch create
+      // branch, or carryForward) and never revisited, so a direct update that
+      // rewrites them is refused. validAccountBalanceSchema re-validates the
+      // resulting document, which also blocks an injected extra key.
+      // updatedAt is allowed to stay put because the service's balance update
+      // path (ctx.update with the six movement columns) does not stamp it.
+      allow update: if hasPerm('accounting:write')
+        && validAccountBalanceKeys()
+        && validAccountBalanceSchema(balanceId)
+        && immutableFields([
+          'id', 'accountId', 'accountCode', 'accountName', 'periodId',
+          'openingDebit', 'openingCredit', 'createdAt', 'createdBy', 'deletedAt'
+        ])
+        && (
+          !request.resource.data.keys().hasAny(['updatedAt'])
+          || request.resource.data.updatedAt == resource.data.updatedAt
+          || request.resource.data.updatedAt == request.time
+        );
       allow delete: if false;
     }
 
     // ── Supplier Invoices ───────────────────────────────────────────────────────
 
+    // ── Supplier invoices: the payable mirror of the customer-invoice controls ──
+    //
+    // GO FIX (final readiness audit blocker B1). `supplier_invoices` update was
+    // only `(accounting:write || procurement:write) && postedRequiresPostPerm()`,
+    // and `postedRequiresPostPerm()` is trivially true the moment the NEW status
+    // is anything other than 'posted'. A `procurement:write` holder with no
+    // `accounting:post` could therefore move a POSTED payable back to 'draft' and
+    // restate `total` / `lines`. Persisted-state proof, with the immutable
+    // recognition entry left holding the original figure:
+    //
+    //     invoice: total 1000 -> 50000, status posted -> draft
+    //     journal: totalCredit 1000, status posted   (cannot be edited to match)
+    //
+    // That is a permanent AP-subledger / GL divergence with no supported way back
+    // (re-posting needs accounting:post), and every AP aging, trial balance and
+    // financial report then reads two different figures for one liability.
+    //
+    // These are the SAME two controls `customer_invoices` has carried since that
+    // fix, mirrored verbatim so the two sides of the ledger cannot disagree about
+    // what "recognised" means.
+    //
+    // Verified against the real domain before adding - none of these breaks a
+    // legitimate flow:
+    //   * `InvoiceService.matchInvoice` already throws "already been posted; it
+    //     cannot be matched", so `lines` is only ever rewritten PRE-recognition;
+    //   * `postInvoice` moves draft/matched -> posted, i.e. the OLD status is not
+    //     recognised, so the guard does not apply to it;
+    //   * `applyPayment` and `reversePayment` move posted <-> partially_paid <->
+    //     paid and touch only `paidAmount` / `balance` - deliberately NOT frozen,
+    //     for the same reason the customer-invoice comment gives;
+    //   * `cancelInvoice` moves a recognised invoice to 'cancelled', which is why
+    //     'cancelled' is an allowed destination here;
+    //   * `exchangeRate` is only ever READ after creation (AccountingEventHandler),
+    //     never rewritten by a service flow, so freezing it costs nothing.
+    function supplierInvoiceIsRecognised() {
+      return resource.data.keys().hasAny(['status'])
+        && resource.data.status in ['posted', 'partially_paid', 'paid'];
+    }
+
+    function supplierInvoiceBilledAmountImmutable() {
+      return !supplierInvoiceIsRecognised()
+        || immutableFields(['total', 'lines', 'exchangeRate']);
+    }
+
+    function supplierInvoiceStaysRecognised() {
+      return !supplierInvoiceIsRecognised()
+        || request.resource.data.status in ['posted', 'partially_paid', 'paid', 'cancelled'];
+    }
+
     match /supplier_invoices/{invoiceId} {
       allow read: if hasPerm('accounting:read') || hasPerm('procurement:read');
       allow create: if (hasPerm('accounting:write') || hasPerm('procurement:write')) && postedRequiresPostPerm();
-      allow update: if (hasPerm('accounting:write') || hasPerm('procurement:write')) && postedRequiresPostPerm();
+      allow update: if (hasPerm('accounting:write') || hasPerm('procurement:write'))
+        && postedRequiresPostPerm()
+        && supplierInvoiceBilledAmountImmutable()
+        && supplierInvoiceStaysRecognised();
       allow delete: if false;
     }
 
@@ -2887,12 +3331,62 @@ service cloud.firestore {
 
     // ── Audit Logs (append-only, read with permission) ───────────────────────────
 
+    // Both writers emit exactly this key set: AuditService.log spreads its typed
+    // entry ({action, resource, resourceId, userId, userEmail, details,
+    // ipAddress?}) plus timestamp, and the four TransactionContext audit paths
+    // write the same seven fields. The previous rule constrained a single field
+    // — `userId == request.auth.uid` — so any signed-in account, including one
+    // with an empty role and no permissions, could write a fully-formed entry
+    // with an arbitrary action/resource and a client-chosen (backdatable)
+    // timestamp. Such an entry is indistinguishable from a genuine one in the
+    // audit UI, and the old rule's own comment claimed it "prevents forged
+    // audit trails".
+    function validAuditLogKeys() {
+      return request.resource.data.keys().hasOnly([
+        'action', 'resource', 'resourceId', 'userId', 'userEmail',
+        'details', 'ipAddress', 'timestamp'
+      ]);
+    }
+
+    function validAuditLogSchema() {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+        'action', 'resource', 'resourceId', 'userId', 'userEmail', 'details', 'timestamp'
+      ])
+        && isNonEmptyString(data.action)
+        && isNonEmptyString(data.resource)
+        // resourceId is '' when an AuditPayload omits it (normalizeAuditEntries
+        // defaults to ''), so the contract is "a string", not a non-empty one.
+        && data.resourceId is string
+        && data.userId is string
+        && data.userId == request.auth.uid
+        // userEmail degrades to '' when the Auth record has no email
+        // (AuthorizationService.resolveAuthContext), so '' is legal here.
+        && data.userEmail is string
+        && data.details is map
+        && (!data.keys().hasAny(['ipAddress']) || data.ipAddress is string)
+        // Every writer uses serverTimestamp(), which resolves to request.time.
+        // Pinning it here makes backdating and future-dating impossible without
+        // changing the stored representation (still a Firestore timestamp).
+        && data.timestamp == request.time;
+    }
+
     match /audit_logs/{logId} {
       allow read: if hasPerm('audit:read');
-      // written atomically by runBusinessTransaction/runBusinessBatch; the actor
-      // must be the authenticated user (prevents forged audit trails and no longer
-      // requires audit:read just to perform business operations)
-      allow create: if isAuth() && request.resource.data.userId == request.auth.uid;
+      // written atomically by runBusinessTransaction/runBusinessBatch and by
+      // BaseService.audit; no longer requires audit:read just to perform a
+      // business operation.
+      //
+      // isActiveUser() is added here for the same reason the permission helpers
+      // carry it: an account that was switched off must not retain the ability
+      // to append to the compliance trail at all. It does NOT add a permission
+      // requirement -- only the activation check that every business operation
+      // already has to pass, so an active user with no special permission is
+      // still able to write the audit entries its own operation produces.
+      allow create: if isAuth()
+        && isActiveUser()
+        && validAuditLogKeys()
+        && validAuditLogSchema();
       allow update: if false;
       allow delete: if false;
     }

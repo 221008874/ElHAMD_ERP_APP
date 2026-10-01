@@ -213,16 +213,21 @@ beforeEach(() => {
     createdAt: { __original: true },
     deletedAt: null,
   }, false);
-  writeDoc('roles', 'viewer-role', { id: 'viewer-role', name: 'Viewer', permissions: ['products:read'], isSystem: true }, false);
+  // PHASE 3: every seeded role now carries an explicit `isActive: true`.
+  // evaluateRoleAssignment checks the TARGET role with a strict
+  // `isActive === true` (a new grant of authority held to the Phase 2 standard),
+  // so a fixture that omits the field is now correctly refused as unassignable.
+  // These four are live roles.
+  writeDoc('roles', 'viewer-role', { id: 'viewer-role', name: 'Viewer', permissions: ['products:read'], isSystem: true, isActive: true }, false);
   // A real admin role carries the full permission set. `products:read` is
   // present so that `viewer-role` ([products:read]) is a genuine SUBSET of
   // admin-role -- role assignment is now a subset rule, so an admin that does
   // not itself hold the target role's permissions must not be able to grant
   // them.
-  writeDoc('roles', 'admin-role', { id: 'admin-role', name: 'Admin', permissions: ['users:read', 'users:write', 'roles:write', 'products:read'], isSystem: true }, false);
-  writeDoc('roles', 'hr-role', { id: 'hr-role', name: 'HR', permissions: ['users:read', 'users:write'], isSystem: true }, false);
-  writeDoc('roles', 'superuser', { id: 'superuser', name: 'Superuser', permissions: ['users:read', 'users:write', 'users:delete', 'roles:write'], isSystem: false }, false);
-  writeDoc('roles', 'owner', { id: 'owner', name: 'Owner', permissions: [], isSystem: true }, false);
+  writeDoc('roles', 'admin-role', { id: 'admin-role', name: 'Admin', permissions: ['users:read', 'users:write', 'roles:write', 'products:read'], isSystem: true, isActive: true }, false);
+  writeDoc('roles', 'hr-role', { id: 'hr-role', name: 'HR', permissions: ['users:read', 'users:write'], isSystem: true, isActive: true }, false);
+  writeDoc('roles', 'superuser', { id: 'superuser', name: 'Superuser', permissions: ['users:read', 'users:write', 'users:delete', 'roles:write'], isSystem: false, isActive: true }, false);
+  writeDoc('roles', 'owner', { id: 'owner', name: 'Owner', permissions: [], isSystem: true, isActive: true }, false);
 
   adminAuthState.verifyIdToken.mockResolvedValue({ uid: 'actor-1', roleId: 'admin-role' });
   adminAuthState.createUser.mockResolvedValue({ uid: 'uid-new' });
@@ -298,12 +303,59 @@ describe('api/_lib/roles privilege-based role assignment', () => {
     });
   });
 
-  it('still lets a deactivated role document be the target of an assignment', async () => {
+  // PHASE 3: this previously asserted `{ ok: true }` — that a DEACTIVATED role
+  // could be assigned, by any caller including `owner`. That was the documented
+  // gap. A deactivated role grants nothing, so assigning one locks the target out
+  // of every permission the UI believes they hold. The target role's activation
+  // state is now checked with a STRICT `isActive === true` before the owner
+  // short-circuit, because the owner short-circuit would otherwise skip it
+  // entirely.
+  it('refuses a deactivated role as the target of an assignment, even for the owner caller', async () => {
     writeDoc('roles', 'retired-admin', {
       id: 'retired-admin', name: 'Retired Admin', permissions: [], isSystem: true, isActive: false,
     }, false);
 
-    expect(await evaluateRoleAssignment('retired-admin', { uid: 'a', roleId: 'owner' })).toEqual({ ok: true });
+    expect(await evaluateRoleAssignment('retired-admin', { uid: 'a', roleId: 'owner' })).toEqual({
+      ok: false,
+      status: 400,
+      error: 'Cannot assign an inactive role',
+    });
+  });
+
+  it('refuses a role with no isActive field at all (strict predicate, not opt-out)', async () => {
+    // A lax `isActive !== false` test would accept this document. Phase 2
+    // established the same strict standard for the caller's own account
+    // (firestore.rules isActiveUser, assertUserIsActive, loadActivation); a new
+    // grant of authority is held to the same bar.
+    writeDoc('roles', 'flagless-role', {
+      id: 'flagless-role', name: 'Flagless', permissions: ['users:read'],
+    }, false);
+
+    expect(await evaluateRoleAssignment('flagless-role', { uid: 'a', roleId: 'owner' })).toEqual({
+      ok: false,
+      status: 400,
+      error: 'Cannot assign an inactive role',
+    });
+  });
+
+  it('still accepts an explicitly active role', async () => {
+    writeDoc('roles', 'live-role', {
+      id: 'live-role', name: 'Live', permissions: ['users:read'], isActive: true,
+    }, false);
+
+    expect(await evaluateRoleAssignment('live-role', { uid: 'a', roleId: 'owner' })).toEqual({ ok: true });
+  });
+
+  it('checks the target role before the subset test, so an inactive role cannot pass vacuously', async () => {
+    // permissionList() returns [] for an inactive role, which would make the
+    // subset check pass trivially; the activation gate must come first.
+    writeDoc('roles', 'retired-admin', {
+      id: 'retired-admin', name: 'Retired Admin', permissions: ['users:delete'], isSystem: true, isActive: false,
+    }, false);
+
+    const result = await evaluateRoleAssignment('retired-admin', { uid: 'a', roleId: 'admin-role' });
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe('Cannot assign an inactive role');
   });
 });
 

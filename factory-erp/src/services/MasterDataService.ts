@@ -1,5 +1,7 @@
 import { doc, serverTimestamp, where, type QueryConstraint } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
+import { AuthorizationService } from './AuthorizationService';
+import type { Permission } from '../constants/permissions';
 import { runBusinessTransaction } from './TransactionContext';
 import type { TransactionContext } from './TransactionContext';
 import { codeTakenMessage } from '../lib/codeGenerator';
@@ -44,6 +46,22 @@ function editableMasterData<T>(before: T, data: Record<string, unknown>): Record
 
 export abstract class MasterDataService<T extends { id: string }> extends BaseEntityService<T> {
   protected abstract readonly entityLabel: string;
+
+  /**
+   * PHASE 5 - the permission that governs a write to this collection.
+   *
+   * Each subclass declares the permission its Firestore rules already enforce,
+   * so the service check and the rule check can never name different things:
+   * CategoriesService -> categories:write, ProductsService -> products:write, and
+   * so on. Declared per subclass rather than derived from the collection name,
+   * because a name-derived mapping would be a second source of truth to drift.
+   */
+  protected abstract readonly writePermission: Permission;
+
+  /** Before any mutation or externally visible side effect. */
+  protected async assertCanWrite(): Promise<void> {
+    await AuthorizationService.requirePermission(this.writePermission);
+  }
 
   protected async validateCreateData(_data: Record<string, unknown>, _ctx: TransactionContext): Promise<void> {
     return;
@@ -152,6 +170,7 @@ export abstract class MasterDataService<T extends { id: string }> extends BaseEn
     userId: string,
     userEmail: string,
   ): Promise<T> {
+    await this.assertCanWrite();
     const ref = doc(this.getCollectionRef());
     await runBusinessTransaction({
       operation: async (ctx) => {
@@ -182,6 +201,7 @@ export abstract class MasterDataService<T extends { id: string }> extends BaseEn
     userId: string,
     userEmail: string,
   ): Promise<void> {
+    await this.assertCanWrite();
     const ref = this.getDocRef(id);
     await runBusinessTransaction({
       operation: async (ctx) => {
@@ -244,6 +264,7 @@ export abstract class CodedMasterDataService<T extends { id: string; code: strin
     userId: string,
     userEmail: string,
   ): Promise<T> {
+    await this.assertCanWrite();
     const code = normalizeMasterCode(data.code, this.codeLabel);
     await this.assertCodeAvailable(code);
 
@@ -282,6 +303,7 @@ export abstract class CodedMasterDataService<T extends { id: string; code: strin
     userId: string,
     userEmail: string,
   ): Promise<void> {
+    await this.assertCanWrite();
     const ref = this.getDocRef(id);
     await runBusinessTransaction({
       operation: async (ctx) => {

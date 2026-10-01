@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-query';
 import { router } from './app/routes';
 import { useAuthStore } from './stores/authStore';
+import { AuthorizationService } from './services/AuthorizationService';
 import { ErrorBoundary } from './app/components/ErrorBoundary';
 import { surfaceError } from './lib/surfaceError';
 
@@ -73,6 +74,13 @@ function AppInitializer({ children }: { children: React.ReactNode }) {
   const isInitialized = useAuthStore((s) => s.isInitialized);
 
   useEffect(() => {
+    // PHASE 2: AuthorizationService.init() was previously never called outside
+    // its own unit test, so its permission cache was only ever bounded by the
+    // 60s TTL. Installing the onIdTokenChanged listener here makes a sign-out
+    // or token refresh drop the cached activation/permission verdict
+    // immediately, which is what keeps a deactivated account from lingering in
+    // the client after the server has already refused it. init() is idempotent.
+    AuthorizationService.init();
     const unsubscribe = initialize();
     return unsubscribe;
   }, [initialize]);

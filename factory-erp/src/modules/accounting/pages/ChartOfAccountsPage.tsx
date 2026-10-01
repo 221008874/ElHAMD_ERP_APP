@@ -16,6 +16,8 @@ import {
   accountFormSchema,
   accountTypeOptions,
   accountTypeLabels,
+  accountCategoryOptions,
+  cashFlowCategoryOptions,
   type AccountFormData,
 } from '../schemas/accountSchema';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
@@ -65,6 +67,11 @@ const emptyDefaults = (): AccountFormData => ({
   isGroup: true,
   allowPosting: false,
   description: '',
+  // PHASE 4: unset by default, which persists as `null` and keeps the
+  // documented "absent means excluded / fall back by accountType" behaviour.
+  category: undefined,
+  cashFlowCategory: undefined,
+  isInventory: false,
 });
 
 export default function ChartOfAccountsPage() {
@@ -143,6 +150,13 @@ export default function ChartOfAccountsPage() {
       isGroup: account.isGroup,
       allowPosting: account.allowPosting,
       description: account.description ?? '',
+      // PHASE 4: pre-fill the stored classifications so an edit round-trips them
+      // instead of silently writing `null` over a configured value. A missing or
+      // null value stays undefined (the "unset" state), so historical accounts
+      // are unchanged by opening and saving the dialog.
+      category: account.category ?? undefined,
+      cashFlowCategory: account.cashFlowCategory ?? undefined,
+      isInventory: account.isInventory === true,
     });
     setFormOpen(true);
   }, [form]);
@@ -160,6 +174,14 @@ export default function ChartOfAccountsPage() {
       isGroup: values.isGroup,
       allowPosting: values.isGroup ? false : values.allowPosting,
       description: values.description || undefined,
+      // PHASE 4: the reporting classifications. AccountingService already
+      // persisted all three; they were simply unreachable from the UI, so every
+      // user-created account landed with `null` and was excluded from the
+      // cash-flow statement and inventory valuation. An empty string means
+      // "not set" and is sent as undefined, which the service stores as null.
+      category: values.category || undefined,
+      cashFlowCategory: values.cashFlowCategory || undefined,
+      isInventory: values.isInventory === true,
     };
 
     try {
@@ -529,6 +551,32 @@ export default function ChartOfAccountsPage() {
             disabled={watchIsGroup}
           />
         </div>
+        {/* PHASE 4: the three reporting classifications. They were already part of
+            the domain (Account / AccountCreate) and already persisted by
+            AccountingService, but unreachable from the UI, so every
+            user-created account was stored with null and silently dropped out of
+            the cash-flow statement and inventory valuation. Nothing is inferred
+            from the code or the name: an unset value stays unset, and the
+            reports' documented fallbacks apply. */}
+        <SelectField
+          label="����� ����� ����� ����������"
+          options={accountCategoryOptions}
+          value={form.watch('category') ?? ''}
+          onChange={(e) => form.setValue('category', (e.target.value || undefined) as AccountFormData['category'])}
+          placeholder="��� ����"
+        />
+        <SelectField
+          label="����� ������ ������"
+          options={cashFlowCategoryOptions}
+          value={form.watch('cashFlowCategory') ?? ''}
+          onChange={(e) => form.setValue('cashFlowCategory', (e.target.value || undefined) as AccountFormData['cashFlowCategory'])}
+          placeholder="������ �� ����� �������� �������"
+        />
+        <CheckboxField
+          label="���� ����� (������ �������)"
+          checked={form.watch('isInventory') === true}
+          onChange={(e) => form.setValue('isInventory', e.target.checked)}
+        />
         <TextAreaField label="الوصف" error={form.formState.errors.description?.message} {...form.register('description')} />
       </FormDialog>
 

@@ -73,7 +73,25 @@ const DEFAULT_CHART: SeedAccountDef[] = [
   { code: '5500', name: 'مصروفات التصنيع', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'تكلفة العمالة والآلات المحملة على الإنتاج', category: 'operating_expense', cashFlowCategory: 'operating' },
   { code: '5600', name: 'البواقي الإنتاجية', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'تكلفة المواد والمنتجات التالفة أثناء الإنتاج', category: 'operating_expense', cashFlowCategory: 'operating' },
   { code: '5700', name: 'فروقات التكلفة الإنتاجية', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'الفرق بين التكلفة الفعلية والتكلفة المعيارية', category: 'operating_expense', cashFlowCategory: 'operating' },
-  { code: '5800', name: 'مصروف الإهلاك', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'تكلفة إهلاك الأصول الثابتة', category: 'other_income' },
+  // PHASE 4: `5800` is a depreciation EXPENSE (accountType 'expense') but was
+  // tagged `other_income`, which made AccountingReportService.getIncomeStatement
+  // book the whole charge into the other-income line (that section sums debitMap
+  // for `category === 'other_income'`) and exclude it from operating expenses --
+  // inflating net income by the entire depreciation charge.
+  //
+  // `operating_expense` is the correct existing value, and it is exactly what
+  // AccountingReportService.resolveCategory ALREADY infers for any expense
+  // account with no explicit category, so this also removes the inconsistency
+  // between 5800 and the fallback. Its sibling 5900 (disposal loss) stays
+  // `other_expense`, which is genuinely non-operating.
+  //
+  // `cashFlowCategory` is deliberately LEFT ABSENT. AccountingReportService
+  // builds operating cash OUTFLOWS from `cashFlowCategory === 'operating' &&
+  // accountType === 'expense'` using debitMap, so tagging 5800 as operating
+  // would report a non-cash charge as cash leaving the business. Excluding it
+  // from the cash-flow statement is the accounting-correct outcome and matches
+  // how depreciation is handled there.
+  { code: '5800', name: 'مصروف الإهلاك', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'تكلفة إهلاك الأصول الثابتة', category: 'operating_expense' },
   { code: '5900', name: 'خسارة التخلص من الأصول', accountType: 'expense', level: 2, parentCode: '5000', isGroup: false, allowPosting: true, description: 'الخسارة الناتجة عن التخلص من أصل أقل من القيمة الدفترية', category: 'other_expense' },
 ];
 
@@ -101,6 +119,20 @@ const SETTING_ACCOUNT_TYPES: Record<string, readonly AccountType[]> = {
   defaultDisposalGainLossAccountId: ['expense', 'revenue'],
   defaultExchangeGainLossAccountId: ['expense', 'revenue'],
 };
+
+/**
+ * Is this record still live for usage purposes?
+ *
+ * `deletedAt == null` on the field alone would be WRONG for usage counting: a
+ * Firestore equality on `null` does not match documents where the field is
+ * absent, and older rows written before the soft-delete stamp existed have no
+ * `deletedAt` at all. Those rows are live records and must keep blocking a
+ * deletion. So a missing field means "not deleted", and only a non-null value
+ * (or a domain-level `status: 'retired'`) excludes a record.
+ */
+function isNotSoftDeleted(row: { deletedAt?: unknown }): boolean {
+  return row.deletedAt == null;
+}
 
 export class AccountingService extends BaseEntityService<Account> {
   private static instance: AccountingService;
@@ -136,6 +168,15 @@ export class AccountingService extends BaseEntityService<Account> {
   }
 
   async createAccount(data: AccountCreate, userId: string, userEmail: string): Promise<Account> {
+    // PHASE 4: the chart is ledger structure, and `deleteAccount`/`saveSettings`
+    // already require this exact permission in this same boundary. create /
+    // update / seed were the three mutators left ungated, so the service was not
+    // an authorization boundary for the one collection whose integrity the
+    // reports depend on. No new permission: `accounting:write` is the existing
+    // model for "may change the chart", and firestore.rules already requires
+    // exactly this for a direct client write.
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
+
     const chart = await this.getChart();
     const code = data.code.trim();
     if (chart.some((a) => a.code.trim() === code)) {
@@ -193,8 +234,20 @@ export class AccountingService extends BaseEntityService<Account> {
   }
 
   async updateAccount(id: string, data: AccountUpdate, userId: string, userEmail: string): Promise<void> {
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
+
     const existing = await this.getById(id);
     if (!existing) throw new Error('الحساب غير موجود');
+
+    // PHASE 4: deactivation is the same destructive act as deletion for every
+    // downstream consumer (see assertNoProhibitedUsages), so it is guarded
+    // identically and BEFORE any write. Reactivation (false -> true) is always
+    // allowed: it cannot break a consumer, and the domain has no separate
+    // restore workflow to gate.
+    if (data.isActive === false && existing.isActive !== false) {
+      await this.assertNoProhibitedUsages(id, existing, 'deactivate');
+    }
+
     const chart = await this.getChart();
 
     const code = data.code?.trim() || existing.code;
@@ -274,15 +327,45 @@ export class AccountingService extends BaseEntityService<Account> {
   }
 
   /**
-   * Where an account is wired as posting infrastructure (WI-3).
+   * Every non-journal, non-balance collection that stores an account id.
    *
-   * Returns Arabic setting labels whose default account id equals `id`,
-   * plus asset tags whose linked account equals `id`. Deleting a wired
-   * account breaks all future automatic posting, so deletion is
-   * hard-blocked while any usage remains (no override — recovery from a
-   * deleted posting account is worse than refusing the delete).
+   * Each entry is (collection, field). Kept as one table so a new account
+   * reference cannot be added without it appearing here: the Phase 3/4 audit
+   * found `payments`, `bank_statements` and `bank_transactions` all holding an
+   * account id that no usage scan looked at, so an account could be reported
+   * "unused" while live business records still pointed at it.
    */
-  async findAccountUsages(id: string): Promise<{ settings: string[]; assets: string[] }> {
+  private static readonly ACCOUNT_REFERENCES: ReadonlyArray<{
+    collection: string;
+    field: string;
+    label: string;
+  }> = [
+    { collection: COLLECTIONS.PAYMENTS, field: 'accountId', label: 'دفعة' },
+    { collection: COLLECTIONS.BANK_STATEMENTS, field: 'bankAccountId', label: 'كشف حساب' },
+    { collection: COLLECTIONS.BANK_TRANSACTIONS, field: 'bankAccountId', label: 'حركة بنكية' },
+  ];
+
+  /**
+   * Where an account is referenced (WI-3).
+   *
+   * `settings` and `assets` keep their original meaning and shape; `documents`
+   * is ADDITIVE, so existing callers that read only the first two are unaffected.
+   * Deleting a referenced account breaks automatic posting or leaves a dangling
+   * reference in a financial record, so deletion is hard-blocked while any usage
+   * remains (no override — recovery from a deleted posting account is worse than
+   * refusing the delete).
+   *
+   * Soft-delete semantics: only records the domain considers deleted stop
+   * counting. That is `deletedAt != null` for the queryable collections. An asset
+   * with `status: 'retired'` is NOT excluded: it is still on the balance sheet
+   * and still carries the linked account, so it keeps blocking. Erring toward
+   * "still counts" can only ever refuse a deletion, never permit a dangling one.
+   */
+  async findAccountUsages(id: string): Promise<{
+    settings: string[];
+    assets: string[];
+    documents: string[];
+  }> {
     const settings = await accountingSettingsService.getSettings();
     const usedSettings: string[] = [];
     if (settings) {
@@ -293,11 +376,96 @@ export class AccountingService extends BaseEntityService<Account> {
     }
     // Local reader (not assetService) to avoid a service import cycle:
     // AssetService -> AccountingEventHandler -> AccountingService.
+    //
+    // ONE equality per query, on purpose. `where(x == id) + where(deletedAt ==
+    // null)` is two equality fields, which Firestore only answers with a
+    // composite index; those composites are not deployed for any of these
+    // collections (see the same trap documented on
+    // `BaseEntityService.getAllActive`), so the read would fail and report an
+    // account as unused. The reference field is auto-indexed, so query on it and
+    // drop soft-deleted rows in memory.
     const assetReader = new BaseService<Asset>(COLLECTIONS.ASSETS);
-    const linked = await assetReader.query({
+    const linked = (await assetReader.query({
       constraints: [where('linkedAccountId', '==', id)],
-    });
-    return { settings: usedSettings, assets: linked.map((a) => a.assetTag || a.name || a.id) };
+    })).filter((a) => isNotSoftDeleted(a));
+
+    const documents: string[] = [];
+    for (const ref of AccountingService.ACCOUNT_REFERENCES) {
+      // BaseService<T> requires an id, so the untyped reader declares the one
+      // field the query results are read through, plus the loose payload shape and
+      // the soft-delete field the in-memory filter narrows on.
+      const reader = new BaseService<{ id: string; deletedAt?: unknown } & Record<string, unknown>>(ref.collection);
+      const rows = (await reader.query({
+        constraints: [where(ref.field, '==', id)],
+        limitCount: 10,
+      })).filter((row) => isNotSoftDeleted(row));
+      for (const row of rows.slice(0, 3)) {
+        const label = String(
+          row.paymentNumber ?? row.statementNumber ?? row.reference ?? row.id ?? ref.label,
+        );
+        documents.push(`${ref.label} ${label}`);
+      }
+    }
+
+    return {
+      settings: usedSettings,
+      assets: linked.map((a) => a.assetTag || a.name || a.id),
+      documents,
+    };
+  }
+
+  /**
+   * The single guard behind both deletion and deactivation.
+   *
+   * A reference that makes an account unsafe to REMOVE also makes it unsafe to
+   * switch off: every consumer of such a reference would start failing at
+   * resolve time (`JournalService.postEntry` refuses a non-active account, and
+   * `AccountingEventHandler` resolves against the same posting accounts), so the
+   * failure would be late and hard to attribute. `action` only shapes the Arabic
+   * message; the reference set is identical.
+   */
+  private async assertNoProhibitedUsages(
+    id: string,
+    account: Account,
+    action: 'delete' | 'deactivate',
+  ): Promise<void> {
+    const label = action === 'delete' ? 'حذف' : 'تعطيل';
+    const chart = await this.getChart();
+    if (chart.some((a) => a.parentId === id)) {
+      throw new Error('لا يمكن حذف حساب له فروع');
+    }
+
+    const usages = await this.findAccountUsages(id);
+    const refs = [
+      ...usages.settings,
+      ...usages.assets.map((t) => `الأصل ${t}`),
+      ...usages.documents,
+    ];
+    if (refs.length > 0) {
+      throw new Error(
+        `لا يمكن ${label} الحساب "${account.code} - ${account.name}" لأنه مضبوط ضمن بنية الترحيل التلقائي (${refs.join('، ')}). غيّر الإعدادات أولاً.`,
+      );
+    }
+
+    // Journal lines are the authoritative record of movement. `hasJournalLineReference`
+    // queries `lines.accountId`, which is the only check that answers "does any entry
+    // actually use this account". PHASE 4: the previous code ALSO called
+    // getEntriesBySource(id), which searches `sourceDocumentId` -- a business
+    // document id (a goods receipt, an invoice, a delivery), never an account id.
+    // It could only ever produce a false positive when an auto-generated document
+    // id happened to collide with an account id, at the cost of a full collection
+    // query on every deletion. Removed rather than renamed.
+    if (await journalService.hasJournalLineReference(id)) {
+      throw new Error(
+        `لا يمكن ${label} الحساب "${account.code} - ${account.name}" لأنه مرتبط بقيود محاسبية`,
+      );
+    }
+
+    if (await accountBalanceService.hasNonZeroBalance(id)) {
+      throw new Error(
+        `لا يمكن ${label} الحساب "${account.code} - ${account.name}" لأنه يحتوي على أرصدة`,
+      );
+    }
   }
 
   async deleteAccount(id: string, userId: string, userEmail: string): Promise<void> {
@@ -305,34 +473,10 @@ export class AccountingService extends BaseEntityService<Account> {
 
     const existing = await this.getById(id);
     if (!existing) throw new Error('الحساب غير موجود');
-    const chart = await this.getChart();
-    if (chart.some((a) => a.parentId === id)) {
-      throw new Error('لا يمكن حذف حساب له فروع');
-    }
 
-    const usages = await this.findAccountUsages(id);
-    const refs = [...usages.settings, ...usages.assets.map((t) => `الأصل ${t}`)];
-    if (refs.length > 0) {
-      throw new Error(
-        `لا يمكن حذف الحساب "${existing.code} - ${existing.name}" لأنه مضبوط ضمن بنية الترحيل التلقائي (${refs.join('، ')}). غيّر الإعدادات أولاً.`
-      );
-    }
-
-    const sourceEntries = await journalService.getEntriesBySource(id);
-    const hasJournalLineReference = await journalService.hasJournalLineReference(id);
-    if (sourceEntries.length > 0 || hasJournalLineReference) {
-      throw new Error(
-        `لا يمكن حذف الحساب "${existing.code} - ${existing.name}" لأنه مرتبط بقيود محاسبية`
-      );
-    }
-
-    // Cannot delete account with non-zero balance
-    const hasBalance = await accountBalanceService.hasNonZeroBalance(id);
-    if (hasBalance) {
-      throw new Error(
-        `لا يمكن حذف الحساب "${existing.code} - ${existing.name}" لأنه يحتوي على أرصدة`
-      );
-    }
+    // assertNoProhibitedUsages already covers the non-zero-balance refusal, the
+    // journal-reference refusal, the hierarchy refusal and every wiring check.
+    await this.assertNoProhibitedUsages(id, existing, 'delete');
 
     await this.softDeleteWithAudit(id, userId, userEmail);
   }
@@ -343,6 +487,10 @@ export class AccountingService extends BaseEntityService<Account> {
    * parent links correct.
    */
   async seedDefaultChart(userId: string, userEmail: string): Promise<Account[]> {
+    // PHASE 4: seeding writes 40 account documents, so it is the highest-impact
+    // unguarded mutator in the class. Same permission as every other chart write.
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
+
     const chart = await this.getChart();
     if (chart.length > 0) throw new Error('دليل الحسابات يحتوي بالفعل على حسابات');
 

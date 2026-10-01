@@ -20,6 +20,27 @@ interface RoleData {
   permissions?: unknown;
 }
 
+/**
+ * PHASE 3: a role may only be assigned when it is demonstrably active.
+ *
+ * STRICT (`isActive === true`), matching the three enforcement layers
+ * established for the caller's own account in Phase 2: firestore.rules
+ * `isActiveUser`, `api/_lib/auth.ts` `assertUserIsActive`, and
+ * `AuthorizationService.loadActivation`. A lax `isActive !== false` test would
+ * accept a document whose activation state is missing or malformed — exactly
+ * the class of record the strict predicate refuses elsewhere.
+ *
+ * This is deliberately NOT `isRoleUsable`'s opt-out shape. `permissionList`
+ * below keeps the opt-out shape on purpose (see its own comment): an existing
+ * role written before the flag existed must keep granting what it granted, or
+ * role reads would change behaviour for documents the application never
+ * touched. The ASSIGNMENT path is a different question — it is a new grant of
+ * authority, and a new grant is held to the strict standard.
+ */
+function isRoleAssignable(data: RoleData | null): boolean {
+  return data !== null && data.isActive === true;
+}
+
 async function readRole(roleId: string | undefined): Promise<RoleData | null> {
   if (!roleId) return null;
 
@@ -79,6 +100,16 @@ export async function evaluateRoleAssignment(
       return { ok: false, status: 400, error: 'Invalid role' };
     }
 
+    // PHASE 3: a deactivated role grants nothing, so assigning one locks the
+    // target out of every permission the application believes they have. Checked
+    // BEFORE the owner short-circuit, so the super-user path cannot assign an
+    // inert role either, and before the subset test, which would otherwise
+    // treat a deactivated role as an empty permission set and pass vacuously.
+    const targetData = targetRoleDoc.data() as RoleData;
+    if (!isRoleAssignable(targetData)) {
+      return { ok: false, status: 400, error: 'Cannot assign an inactive role' };
+    }
+
     if (caller.roleId === OWNER_ROLE_ID) return { ok: true };
     if (!caller.roleId) return { ...INSUFFICIENT };
 
@@ -93,7 +124,7 @@ export async function evaluateRoleAssignment(
 
     // Subset check: every permission the target role grants must already be
     // granted to the caller. An empty target role is always a subset.
-    const targetPermissions = permissionList(targetRoleDoc.data() as RoleData);
+    const targetPermissions = permissionList(targetData);
     const callerPermissions = permissionList(await readRole(caller.roleId));
     const escalations = targetPermissions.filter((p) => !callerPermissions.includes(p));
     if (escalations.length > 0) {

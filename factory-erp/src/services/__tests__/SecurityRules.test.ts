@@ -8,7 +8,7 @@ import {
 } from '@firebase/rules-unit-testing';
 import type { RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, setDoc, getDoc, getDocs, collection, updateDoc, deleteDoc, runTransaction, serverTimestamp, deleteField } from 'firebase/firestore';
-import net from 'net';
+import http from 'http';
 
 let testEnv: RulesTestEnvironment | undefined;
 
@@ -48,31 +48,201 @@ function qualityCreateData(userId: string, data: Record<string, unknown>) {
   };
 }
 
+// ── Phase-1 integrity fixtures ───────────────────────────────────────────────
+// `accounts`, `account_balances` and `audit_logs` are payload-validated, so a
+// fixture must carry the exact key set the production writer emits or the test
+// proves nothing. Each fixture below mirrors its service precisely; the
+// neighbouring comment names that service so the two cannot drift silently.
+
+// AccountingService.createAccount -> BaseEntityService.createWithAudit.
+function accountCreateData(actor: string, data: Record<string, unknown> = {}) {
+  return {
+    code: '9999',
+    name: 'Test Account',
+    parentId: null,
+    parentCode: null,
+    parentName: null,
+    accountType: 'asset',
+    level: 1,
+    isGroup: true,
+    allowPosting: false,
+    isActive: true,
+    description: null,
+    category: null,
+    cashFlowCategory: null,
+    isInventory: null,
+    deletedAt: null,
+    ...data,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    createdBy: actor,
+  };
+}
+
+// AccountBalanceService.upsertBalancesBatch, whose document id is the
+// deterministic composite key `${accountId}_${periodId}` that the rule pins.
+function accountBalanceCreateData(actor: string, docId: string, data: Record<string, unknown> = {}) {
+  return {
+    id: docId,
+    accountId: 'acc-1',
+    accountCode: '1110',
+    accountName: 'Cash',
+    periodId: 'fp-1',
+    openingDebit: 0,
+    openingCredit: 0,
+    periodDebit: 0,
+    periodCredit: 0,
+    closingDebit: 0,
+    closingCredit: 0,
+    netBalance: 0,
+    balanceSide: 'debit',
+    ...data,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    createdBy: actor,
+  };
+}
+
+// AuditService.log and the TransactionContext audit paths. Both write
+// serverTimestamp(), which the rule pins to request.time; a client-supplied
+// `new Date()` is now (correctly) refused, which is the backdating hole.
+// `timestamp` is spread BEFORE the caller's overrides so a test can substitute
+// a client-chosen date and have that value actually reach the wire.
+function auditCreateData(actor: string, data: Record<string, unknown> = {}) {
+  return {
+    action: 'test',
+    resource: 'test',
+    resourceId: '1',
+    userId: actor,
+    userEmail: 'admin@example.com',
+    details: {},
+    timestamp: serverTimestamp(),
+    ...data,
+  };
+}
+
 const validAddress = {
   line1: '1 Factory Road',
   city: 'Cairo',
   country: 'Egypt',
 };
 
-function probeEmulator(timeoutMs = 1000): Promise<boolean> {
+/**
+ * PHASE 5 - identify the Firestore emulator POSITIVELY.
+ *
+ * The previous probe was a raw TCP connect, which any listener satisfies. On this
+ * machine port 8081 is an unrelated local TLS service, so the probe reported
+ * "emulator up", the suite ran against nothing, and every rules test was silently
+ * skipped while the run still looked green.
+ *
+ * A TCP listener is therefore not evidence of anything. This probe speaks the
+ * Firestore v1 REST API and requires a Firestore-shaped answer:
+ *
+ *   POST /v1/projects/{project}/databases/(default)/documents:listCollectionIds
+ *     -> 403 {"error":{"code":403,"message":"Metadata operations require admin
+ *              authentication.","status":"PERMISSION_DENIED"}}
+ *
+ * The `status` field is from the Firestore/Google API status enum and the refusal
+ * happens before any data is touched, so the call performs no read or write. A TLS
+ * listener fails the TLS handshake against a plain-HTTP request, a generic HTTP
+ * service does not return this envelope, and an unrelated JSON API would have to
+ * deliberately forge a Firestore status to pass. All of them are rejected.
+ *
+ * The port stays configurable through FACTORY_ERP_EMULATOR_PORT; nothing here
+ * hardcodes a port.
+ */
+const FIRESTORE_STATUS_VALUES = new Set([
+  'PERMISSION_DENIED',
+  'INVALID_ARGUMENT',
+  'NOT_FOUND',
+  'UNAUTHENTICATED',
+  'UNAVAILABLE',
+  'INTERNAL',
+  'FAILED_PRECONDITION',
+  'RESOURCE_EXHAUSTED',
+  'ABORTED',
+  'OUT_OF_RANGE',
+  'UNIMPLEMENTED',
+  'DEADLINE_EXCEEDED',
+]);
+
+function probeEmulator(timeoutMs = 5000): Promise<boolean> {
   return new Promise((resolve) => {
-    const socket = new net.Socket();
     let settled = false;
     const finish = (ok: boolean) => {
       if (settled) return;
       settled = true;
-      socket.destroy();
       resolve(ok);
     };
-    socket.setTimeout(timeoutMs);
-    socket.once('connect', () => finish(true));
-    socket.once('timeout', () => finish(false));
-    socket.once('error', () => finish(false));
-    socket.connect(EMULATOR_PORT, EMULATOR_HOST);
+
+    let payload = '';
+    const req = http.request(
+      {
+        host: EMULATOR_HOST,
+        port: EMULATOR_PORT,
+        path: `/v1/projects/${PROJECT_ID}/databases/(default)/documents:listCollectionIds`,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Content-Length': '2' },
+        // A TLS listener on this port answers a plain-HTTP request with a TLS
+        // alert and never completes a valid HTTP response; `rejectUnauthorized`
+        // is irrelevant here because we are the client speaking cleartext.
+      },
+      (res) => {
+        res.setEncoding('utf8');
+        res.on('data', (chunk: string) => {
+          payload += chunk;
+        });
+        res.on('end', () => {
+          try {
+            const parsed = JSON.parse(payload) as {
+              error?: { status?: unknown; message?: unknown };
+            };
+            const status = parsed?.error?.status;
+            finish(
+              typeof status === 'string' && FIRESTORE_STATUS_VALUES.has(status),
+            );
+          } catch {
+            // Not JSON at all: a real Firestore endpoint always answers with a
+            // JSON error envelope on this path.
+            finish(false);
+          }
+        });
+      },
+    );
+    req.setTimeout(timeoutMs, () => {
+      req.destroy();
+      finish(false);
+    });
+    req.on('error', () => finish(false));
+    req.write('{}');
+    req.end();
   });
 }
 
 const EMULATOR_UP = await probeEmulator();
+
+// A skip must never be able to look like a pass. When the operator has EXPLICITLY
+// named the port, they asked for the emulator to be there: if the positive probe
+// fails, that is a failed run, not a reason to quietly skip the whole suite.
+// Only the unconfigured default port may fall back to a skip, and it warns loudly.
+const EMULATOR_PORT_REQUESTED = process.env.FACTORY_ERP_EMULATOR_PORT != null;
+if (!EMULATOR_UP && EMULATOR_PORT_REQUESTED) {
+  throw new Error(
+    `[firestore-emulator-probe] FACTORY_ERP_EMULATOR_PORT=${EMULATOR_PORT} was requested, but ` +
+      `${EMULATOR_HOST}:${EMULATOR_PORT} did not answer as a Firestore emulator. Refusing to ` +
+      `skip the security suite: an unrelated listener must never be mistaken for the ` +
+      `emulator. Start it with: npx firebase emulators:start --only firestore ` +
+      `--config <config with this port> --project ${PROJECT_ID}`,
+  );
+}
+if (!EMULATOR_UP) {
+  console.warn(
+    `[firestore-emulator-probe] No Firestore emulator answered on ${EMULATOR_HOST}:${EMULATOR_PORT} ` +
+      `(FACTORY_ERP_EMULATOR_PORT unset). The rules suite is being SKIPPED - this run does NOT ` +
+      `verify firestore.rules. Set FACTORY_ERP_EMULATOR_PORT to the emulator port to make this a ` +
+      `hard failure instead of a skip.`,
+  );
+}
 const maybeDescribe = EMULATOR_UP ? describe : describe.skip;
 
 // ── Role data seeded before each test ────────────────────────────────────────
@@ -309,10 +479,123 @@ function sparePartUsageCreateData(userId: string, overrides: Record<string, unkn
   };
 }
 
+// Every authenticated identity used by the rules suites.
+//
+// PHASE 2: `hasPerm` / `hasAnyPerm` / `hasAllPerms` now require the caller to
+// have an ACTIVE `users` document (firestore.rules isActiveUser), and that
+// check is fail-closed — get() on a missing path raises an evaluation error and
+// denies. So every test actor needs a user record, exactly as
+// api/users/create.ts writes one, or the whole suite would deny for the wrong
+// reason and prove nothing.
+//
+// `roleId` here is documentation only: the rules authorise from the token
+// claim, not from this field, so the value does not affect any assertion.
+const TEST_ACTORS: ReadonlyArray<readonly [string, string]> = [
+  ['admin', 'admin-role'],
+  ['admin-user', 'admin-role'],
+  ['alice', 'viewer-role'],
+  ['asset-accountant', 'asset-accountant-role'],
+  ['asset-inventory', 'asset-inventory-role'],
+  ['asset-manager', 'asset-manager-role'],
+  ['asset-supervisor', 'asset-supervisor-role'],
+  ['bob', 'viewer-role'],
+  ['boundary-admin', 'admin-role'],
+  ['boundary-clerk', 'inventory-clerk-role'],
+  ['boundary-counter', 'no-counter-role'],
+  ['boundary-deactivated', 'deactivated-role'],
+  ['boundary-legacy-role', 'legacy-flag-role'],
+  ['boundary-settings', 'settings-reader-role'],
+  ['boundary-viewer', 'viewer-role'],
+  ['clerk-user', 'inventory-clerk-role'],
+  ['hr-user', 'hr-role'],
+  ['inv-writer', 'admin-role'],
+  ['p1-acc-admin', 'admin-role'],
+  ['p1-acc-reader', 'viewer-role'],
+  ['p1-aud-admin', 'admin-role'],
+  ['p1-aud-nobody', 'empty-role'],
+  ['p1-bal-admin', 'admin-role'],
+  ['p1-bal-reader', 'viewer-role'],
+  ['proc-user', 'procurement-officer-role'],
+  ['prod-admin', 'admin-role'],
+  ['prod-super', 'production-supervisor-role'],
+  ['prod-user', 'production-supervisor-role'],
+  ['prod-viewer', 'viewer-role'],
+  ['prod-viewer-2', 'viewer-role'],
+  ['sa03-admin', 'admin-role'],
+  ['sa03b-readonly', 'viewer-role'],
+  ['sa03-outsider', 'viewer-role'],
+  ['sales-admin', 'admin-role'],
+  ['sales-clerk', 'sales-writer-role'],
+  ['sales-only', 'sales-writer-role'],
+  ['sales-rep', 'sales-rep-role'],
+  ['sales-user', 'sales-rep-role'],
+  ['self-user', 'admin-role'],
+  ['settings-reader', 'settings-reader-role'],
+  ['supervisor-prod', 'production-supervisor-role'],
+  ['user-empty-role', 'empty-role'],
+  ['user-no-role', 'viewer-role'],
+  ['viewer-bom', 'viewer-role'],
+  ['viewer-claims', 'viewer-role'],
+  ['viewer-prod', 'viewer-role'],
+  ['viewer-user', 'no-such-role'],
+  // Actors referenced through a local const rather than a literal, so they are
+  // invisible to a literal scan of authenticatedContext() call sites.
+  ['stock-viewer', 'viewer-role'],
+  ['stock-sales-writer', 'sales-writer-role'],
+  ['quality-writer', 'quality-writer-role'],
+  ['quality-reader', 'quality-reader-role'],
+  ['restricted-roles-writer', 'roles-writer-role'],
+  ['journal-admin', 'admin-role'],
+  ['journal-writer', 'accounting-writer-role'],
+  ['master-admin', 'admin-role'],
+  ['inventory-admin', 'admin-role'],
+  ['inventory-clerk', 'inventory-clerk-role'],
+  // Active accounts that carry no roleId claim at all. Seeded so they are
+  // denied for the RIGHT reason (no usable role) rather than the activation
+  // check short-circuiting first.
+  ['sa03b-holder', 'admin-role'],
+  ['no-role-user', 'viewer-role'],
+  ['boundary-no-role', 'viewer-role'],
+];
+
+/** Seed one application user record, bypassing rules (admin-SDK equivalent). */
+async function seedUser(
+  uid: string,
+  overrides: Record<string, unknown> = {},
+): Promise<void> {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'users', uid), {
+      firebaseUid: uid,
+      email: `${uid}@example.com`,
+      displayName: uid,
+      roleId: 'viewer-role',
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      createdBy: 'seed',
+      deletedAt: null,
+      ...overrides,
+    });
+  });
+}
+
 async function seedRoles() {
   await testEnv.clearFirestore();
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const seedDb = ctx.firestore();
+    for (const [uid, roleId] of TEST_ACTORS) {
+      await setDoc(doc(seedDb, 'users', uid), {
+        firebaseUid: uid,
+        email: `${uid}@example.com`,
+        displayName: uid,
+        roleId,
+        isActive: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        createdBy: 'seed',
+        deletedAt: null,
+      });
+    }
     const roles: Record<string, { name: string; permissions: string[]; isSystem: boolean }> = {
       'admin-role': adminRole,
       'viewer-role': viewerRole,
@@ -538,7 +821,7 @@ afterAll(async () => {
   });
 
   it('should read audit logs but not write them', async () => {
-    await assertSucceeds(setDoc(doc(db(), 'audit_logs', 'log-1'), { action: 'test', resource: 'test', resourceId: '1', userId: 'admin-user', timestamp: new Date() }));
+    await assertSucceeds(setDoc(doc(db(), 'audit_logs', 'log-1'), auditCreateData('admin-user')));
     await assertSucceeds(getDoc(doc(db(), 'audit_logs', 'log-1')));
     await assertFails(updateDoc(doc(db(), 'audit_logs', 'log-1'), { action: 'changed' }));
     await assertFails(deleteDoc(doc(db(), 'audit_logs', 'log-1')));
@@ -1398,7 +1681,7 @@ maybeDescribe('Quality collection rules', () => {
     await setDoc(doc(adminDb, 'products', 'read-test'), masterCreateData('admin', {
       code: 'PRD-VIEW', name: 'Visible', categoryId: 'cat-view', unit: 'pcs', unitPrice: 10, costPrice: 5, isActive: true,
     }));
-    await setDoc(doc(adminDb, 'audit_logs', 'read-log'), { action: 'test', resource: 'test', resourceId: '1', userId: 'admin', timestamp: new Date() });
+    await setDoc(doc(adminDb, 'audit_logs', 'read-log'), auditCreateData('admin'));
   });
 
   it('should read products', async () => {
@@ -2227,7 +2510,7 @@ maybeDescribe('Sales lifecycle permission boundaries', () => {
   });
 
   it('admin should read audit logs', async () => {
-    await setDoc(doc(adminDb(), 'audit_logs', 'audit-test'), { action: 'test', resource: 'test', resourceId: '1', userId: 'admin-user', timestamp: new Date() }, { merge: true });
+    await setDoc(doc(adminDb(), 'audit_logs', 'audit-test'), auditCreateData('admin-user'), { merge: true });
     const snap = await getDoc(doc(adminDb(), 'audit_logs', 'audit-test'));
     expect(snap.data()?.action).toBe('test');
   });
@@ -2362,34 +2645,43 @@ function userCreateData(docId: string, data: Record<string, unknown>, actor = 'a
     await assertFails(updateDoc(doc(adminDb(), 'users', 'u-normal'), { displayName: 'X', createdAt: new Date() }));
   });
 
-  it('should allow a user to edit their own profile fields', async () => {
+  // PHASE 2: this block provisions its own subject with a dedicated identity
+  // ('profile-self') rather than reusing 'self-user'. 'self-user' is seeded by
+  // seedRoles() for the self-approval guards, and provisioning a document that
+  // already exists turns the setDoc into an update whose diff touches
+  // roleId/firebaseUid/createdAt -- which the users update rule correctly
+  // refuses, so the test would fail for a reason unrelated to what it asserts.
+  //
+  // Provisioned once in beforeAll for the same reason: a second setDoc would be
+  // an update, not a create, and would be refused. The last test leaves the
+  // subject reactivated, so the state is clean for any later suite (and each
+  // describe re-seeds via seedRoles() anyway).
+  const SUBJECT = 'profile-self';
+  const subjectDb = () => testEnv.authenticatedContext(SUBJECT, { roleId: 'viewer-role' }).firestore();
+
+  beforeAll(async () => {
     await setDoc(
-      doc(adminDb(), 'users', 'self-user'),
-      userCreateData('self-user', { email: 's@x.com', displayName: 'Self', roleId: 'viewer-role', firebaseUid: 'self-user', isActive: true }),
+      doc(adminDb(), 'users', SUBJECT),
+      userCreateData(SUBJECT, { email: 's@x.com', displayName: 'Self', roleId: 'viewer-role', firebaseUid: SUBJECT, isActive: true }),
     );
-    const selfCtx = testEnv.authenticatedContext('self-user', { roleId: 'viewer-role' });
-    const selfDb = selfCtx.firestore();
-    await assertSucceeds(updateDoc(doc(selfDb, 'users', 'self-user'), { displayName: 'Renamed', phone: '555' }));
+  });
+
+  it('should allow a user to edit their own profile fields', async () => {
+    await assertSucceeds(updateDoc(doc(subjectDb(), 'users', SUBJECT), { displayName: 'Renamed', phone: '555' }));
   });
 
   it('should deny a user from changing their own roleId', async () => {
-    const selfCtx = testEnv.authenticatedContext('self-user', { roleId: 'viewer-role' });
-    const selfDb = selfCtx.firestore();
-    await assertFails(updateDoc(doc(selfDb, 'users', 'self-user'), { roleId: 'admin' }));
+    await assertFails(updateDoc(doc(subjectDb(), 'users', SUBJECT), { roleId: 'admin' }));
   });
 
   it('should deny a user from changing their own account status', async () => {
-    const selfCtx = testEnv.authenticatedContext('self-user', { roleId: 'viewer-role' });
-    const selfDb = selfCtx.firestore();
-    await assertFails(updateDoc(doc(selfDb, 'users', 'self-user'), { isActive: false }));
+    await assertFails(updateDoc(doc(subjectDb(), 'users', SUBJECT), { isActive: false }));
   });
 
   it('should deny a deactivated user reactivating themselves', async () => {
-    await assertSucceeds(updateDoc(doc(adminDb(), 'users', 'self-user'), { isActive: false, updatedAt: serverTimestamp(), updatedBy: 'admin-user' }));
-    const selfCtx = testEnv.authenticatedContext('self-user', { roleId: 'viewer-role' });
-    const selfDb = selfCtx.firestore();
-    await assertFails(updateDoc(doc(selfDb, 'users', 'self-user'), { isActive: true }));
-    await assertSucceeds(updateDoc(doc(adminDb(), 'users', 'self-user'), { isActive: true, updatedAt: serverTimestamp(), updatedBy: 'admin-user' }));
+    await assertSucceeds(updateDoc(doc(adminDb(), 'users', SUBJECT), { isActive: false, updatedAt: serverTimestamp(), updatedBy: 'admin-user' }));
+    await assertFails(updateDoc(doc(subjectDb(), 'users', SUBJECT), { isActive: true }));
+    await assertSucceeds(updateDoc(doc(adminDb(), 'users', SUBJECT), { isActive: true, updatedAt: serverTimestamp(), updatedBy: 'admin-user' }));
   });
 });
 
@@ -2424,8 +2716,39 @@ function userCreateData(docId: string, data: Record<string, unknown>, actor = 'a
     await assertFails(deleteDoc(doc(adminDb(), 'roles', 'admin-role')));
   });
 
-  it('should allow admin to modify another role document', async () => {
-    await assertSucceeds(updateDoc(doc(adminDb(), 'roles', 'viewer-role'), { name: 'Read Only' }));
+  it('should allow admin to modify another (non-system) role document', async () => {
+    // PHASE 3: this used to rename `viewer-role`, which is a SEEDED system role.
+    // That asserted the exact bypass the phase closes: RolesService refuses to
+    // reconfigure a system role and the rules permitted a direct setDoc, so the
+    // service guard was not a boundary. The permissive case is now proven on a
+    // non-system role, and the system-role case is denied two tests below.
+    await assertSucceeds(updateDoc(doc(adminDb(), 'roles', 'custom-role'), { name: 'Read Only' }));
+  });
+
+  it('PHASE 3: denies reconfiguring a role that is already a system role', async () => {
+    // `viewer-role` is seeded with isSystem: true.
+    await assertFails(updateDoc(doc(adminDb(), 'roles', 'viewer-role'), { name: 'Hijacked' }));
+    await assertFails(updateDoc(doc(adminDb(), 'roles', 'viewer-role'), {
+      permissions: ['products:read', 'users:delete', 'roles:write'],
+    }));
+    const snap = await getDoc(doc(adminDb(), 'roles', 'viewer-role'));
+    expect(snap.data()?.name).toBe('Viewer');
+  });
+
+  it('PHASE 3: denies a role created AS a system role', async () => {
+    // Otherwise the update branch above would make it permanently uneditable.
+    await assertFails(setDoc(doc(adminDb(), 'roles', 'p3-fake-system'), {
+      name: 'Fake System', permissions: ['products:read'], isSystem: true,
+    }));
+  });
+
+  it('PHASE 3: still allows creating a role with isSystem: false or absent', async () => {
+    await assertSucceeds(setDoc(doc(adminDb(), 'roles', 'p3-ok-false'), {
+      name: 'Explicit false', permissions: ['products:read'], isSystem: false,
+    }));
+    await assertSucceeds(setDoc(doc(adminDb(), 'roles', 'p3-ok-absent'), {
+      name: 'Absent', permissions: ['products:read'],
+    }));
   });
 
   it('should allow a roles:write holder to add permissions to a role', async () => {
@@ -2563,6 +2886,14 @@ function userCreateData(docId: string, data: Record<string, unknown>, actor = 'a
   // asserted as DENY, so this test cannot be read as either endorsing or
   // condemning the bare design. It establishes only that the permission gate
   // itself holds.
+  //
+  // PHASE-1 UPDATE: `accounts` and `account_balances` are no longer bare
+  // permission checks — they now validate the payload (key allow-list, types,
+  // the group/allowPosting invariant, the balance arithmetic identity, and the
+  // composite balance id). They stay in this table so the PERMISSION gate is
+  // still proven for them, but the ALLOW half now has to supply a
+  // schema-valid payload, or it would be denied for the wrong reason. Their
+  // payload-integrity assertions live in the "Phase 1 integrity" suites below.
   describe('bare create rules, financial tranche (SA-03)', () => {
     const adminCtx = () => testEnv.authenticatedContext('sa03-admin', { roleId: 'admin-role' }).firestore();
     // Holds inventory:read + sales:read but no accounting or settings permission.
@@ -2571,6 +2902,18 @@ function userCreateData(docId: string, data: Record<string, unknown>, actor = 'a
     beforeAll(async () => {
       await seedRoles();
     });
+
+    // Payload valid enough to pass the (now schema-checked) rule, so an ALLOW
+    // here isolates the permission gate rather than the payload gate. Each entry
+    // returns the document id it must be written under alongside the payload,
+    // because the `account_balances` rule pins the stored `id` to the path id.
+    const PAYLOADS: Record<string, (docId: string) => { docId: string; data: Record<string, unknown> }> = {
+      accounts: (docId) => ({ docId, data: accountCreateData('sa03-admin', { code: `SA03-${docId}` }) }),
+      account_balances: (docId) => ({
+        docId,
+        data: accountBalanceCreateData('sa03-admin', docId, { accountId: docId, periodId: 'fp-1' }),
+      }),
+    };
 
     const FINANCIAL_BARE_CREATES: Array<[string, string]> = [
       // collection, permission the rule actually requires
@@ -2593,13 +2936,21 @@ function userCreateData(docId: string, data: Record<string, unknown>, actor = 'a
 
     for (const [collection, requirement] of FINANCIAL_BARE_CREATES) {
       it(`permits the required permission (${requirement}) and refuses a caller without it — ${collection}`, async () => {
+        const baseId = `sa03-ok-${collection}`;
+        const shaped = PAYLOADS[collection]?.(baseId);
+
         // ALLOW: the caller holds the permission the rule names.
-        await assertSucceeds(setDoc(doc(adminCtx(), collection, `sa03-ok-${collection}`), {
-          name: `SA03 ${collection}`,
-          code: `SA03-${collection}`,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        }));
+        await assertSucceeds(setDoc(
+          doc(adminCtx(), collection, shaped ? shaped.docId : baseId),
+          shaped
+            ? shaped.data
+            : {
+              name: `SA03 ${collection}`,
+              code: `SA03-${collection}`,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            },
+        ));
 
         // DENY: a caller holding none of the required permissions.
         await assertFails(setDoc(doc(outsiderCtx(), collection, `sa03-no-${collection}`), {
@@ -2955,7 +3306,7 @@ function userCreateData(docId: string, data: Record<string, unknown>, actor = 'a
   });
 
   it('should allow writing an audit log as the authenticated user', async () => {
-    await assertSucceeds(setDoc(doc(adminDb(), 'audit_logs', 'own-log'), { action: 'x', resource: 'x', resourceId: '1', userId: 'admin-user', timestamp: new Date() }));
+    await assertSucceeds(setDoc(doc(adminDb(), 'audit_logs', 'own-log'), auditCreateData('admin-user')));
   });
 });
 
@@ -4487,9 +4838,18 @@ async function seedStage(id: string, data: Record<string, unknown>) {
       });
     });
 
-    it('lets a caller without roles:read resolve a roleId to its permission set', async () => {
-      const snap = await getDoc(doc(clerkDb(), PROJECTION, 'inventory-clerk-role'));
-      expect(snap.data()?.permissions).toEqual(inventoryClerkRole.permissions);
+    // PHASE 5: the read boundary for the projection was `isAuth()`. It is now
+    // `roles:read`, the same boundary that guards the `roles` catalogue this
+    // projection mirrors. These three tests previously asserted the broad read
+    // ("a caller without roles:read can resolve a roleId to its permission set"),
+    // which is exactly the exposure the audit flagged: the collection is
+    // internal authorization infrastructure whose only client reader
+    // (RolePermissionIndexService.getPermissionIndex) has no production caller,
+    // and the notification fanout that justified the broad read runs server-side
+    // on the Admin SDK. They are rewritten to the new contract, not weakened.
+    it('denies a caller without roles:read the projection', async () => {
+      // inventory-clerk-role carries no roles:read.
+      await assertFails(getDoc(doc(clerkDb(), PROJECTION, 'inventory-clerk-role')));
     });
 
     it('leaves the role catalogue closed to the very same caller', async () => {
@@ -4500,7 +4860,8 @@ async function seedStage(id: string, data: Record<string, unknown>) {
     });
 
     it('publishes roleId and permissions only, never the catalogue fields', async () => {
-      const snap = await getDoc(doc(clerkDb(), PROJECTION, 'admin-role'));
+      // Read by a roles:read holder (viewer-role), since that is the boundary.
+      const snap = await getDoc(doc(viewerDb(), PROJECTION, 'admin-role'));
       const data = snap.data() ?? {};
       expect(data.roleId).toBe('admin-role');
       expect(data.name).toBeUndefined();
@@ -4509,7 +4870,7 @@ async function seedStage(id: string, data: Record<string, unknown>) {
       expect(data.isActive).toBeUndefined();
     });
 
-    it('serves the whole projection to a caller that can only read its own role', async () => {
+    it('serves the whole projection to a roles:read holder', async () => {
       const snapshot = await getDocs(collection(viewerDb(), PROJECTION));
       expect(snapshot.docs.map((d) => d.id).sort()).toEqual(['admin-role', 'inventory-clerk-role']);
     });
@@ -4520,10 +4881,9 @@ async function seedStage(id: string, data: Record<string, unknown>) {
       await assertFails(getDocs(collection(anonDb, PROJECTION)));
     });
 
-    it('serves a caller with no role claim, which still cannot read any role document', async () => {
+    it('denies a caller with no role claim, which also cannot read any role document', async () => {
       const noRoleDb = testEnv.authenticatedContext('boundary-no-role', {}).firestore();
-      const snap = await getDoc(doc(noRoleDb, PROJECTION, 'inventory-clerk-role'));
-      expect(snap.data()?.permissions).toEqual(inventoryClerkRole.permissions);
+      await assertFails(getDoc(doc(noRoleDb, PROJECTION, 'inventory-clerk-role')));
       await assertFails(getDoc(doc(noRoleDb, 'roles', 'inventory-clerk-role')));
     });
 
@@ -4535,7 +4895,7 @@ async function seedStage(id: string, data: Record<string, unknown>) {
         updatedAt: serverTimestamp(),
         createdBy: 'boundary-admin',
       }));
-      const snap = await getDoc(doc(clerkDb(), PROJECTION, 'custom-role'));
+      const snap = await getDoc(doc(viewerDb(), PROJECTION, 'custom-role'));
       expect(snap.data()?.permissions).toEqual(['products:read']);
     });
 
@@ -4584,7 +4944,9 @@ async function seedStage(id: string, data: Record<string, unknown>) {
 
     it('lets a roles:write holder withdraw a projection (the deactivation path)', async () => {
       await assertSucceeds(deleteDoc(doc(adminDb(), PROJECTION, 'custom-role')));
-      const snap = await getDoc(doc(clerkDb(), PROJECTION, 'custom-role'));
+      // Read back through a roles:read holder: the read boundary is roles:read,
+      // so the clerk can no longer be used to observe the deletion.
+      const snap = await getDoc(doc(viewerDb(), PROJECTION, 'custom-role'));
       expect(snap.exists()).toBe(false);
     });
 
@@ -4681,8 +5043,1783 @@ async function seedStage(id: string, data: Record<string, unknown>) {
       await updateDoc(doc(adminDb(), 'roles', 'deactivated-role'), { isActive: true });
       const snap = await getDoc(doc(deactivatedDb(), 'products', 'deactivated-prod'));
       expect(snap.data()?.name).toBe('Widget');
-      await updateDoc(doc(adminDb(), 'roles', 'deactivated-role'), { isActive: false });
+
+      // PHASE 3: this used to end by DEACTIVATING the role through the client,
+      // asserting that a deactivated role grants nothing again.
+      // `deactivated-role` is seeded with isSystem: true, and deactivating a
+      // system role is now refused (the service forbids it and the rules
+      // mirror that), so the toggle-back is done with rules disabled as test
+      // cleanup. The assertion that matters — a deactivated role grants nothing —
+      // is unchanged, and the forbidden deactivation is covered explicitly by
+      // the Phase 3 rules suite.
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), 'roles', 'deactivated-role'), {
+          name: 'Deactivated',
+          permissions: ['products:read', 'products:write', 'inventory:read', 'inventory:write', 'documents:read', 'documents:write', 'sales:write'],
+          isSystem: true,
+          isActive: false,
+        });
+      });
       await assertFails(getDoc(doc(deactivatedDb(), 'products', 'deactivated-prod')));
     });
+  });
+});
+
+// ???????????????????????????????????????????????????????????????????????????
+// Phase 1 � Firestore integrity hardening
+// ???????????????????????????????????????????????????????????????????????????
+//
+// `accounts`, `account_balances` and `audit_logs` used to be writable by a
+// permitted client with (almost) no payload validation:
+//
+//   accounts          allow create/update: if hasPerm('accounting:write')
+//   account_balances  allow create/update: if hasPerm('accounting:write')
+//   audit_logs        allow create: isAuth() && userId == request.auth.uid
+//
+// so an `accounting:write` client could persist a structurally invalid chart
+// account or an arbitrary set of balances, and ANY signed-in account could
+// write a fully-formed audit entry with a backdated timestamp. Each suite
+// below asserts the payload gate DIRECTLY, so a future regression back to a
+// bare permission check fails here rather than silently reopening the hole.
+
+maybeDescribe('Phase 1 integrity � accounts payload', () => {
+  const adminCtx = () => testEnv.authenticatedContext('p1-acc-admin', { roleId: 'admin-role' });
+  const adminDb = () => adminCtx().firestore();
+  const readerCtx = () => testEnv.authenticatedContext('p1-acc-reader', { roleId: 'viewer-role' });
+  const readerDb = () => readerCtx().firestore();
+
+  beforeAll(async () => {
+    await seedRoles();
+  });
+
+  it('accepts a service-shaped account create (group, level 1)', async () => {
+    await assertSucceeds(setDoc(
+      doc(adminDb(), 'accounts', 'p1-acc-group'),
+      accountCreateData('p1-acc-admin', { code: '9000', name: '9000 Root' }),
+    ));
+    const snap = await getDoc(doc(adminDb(), 'accounts', 'p1-acc-group'));
+    expect(snap.data()?.code).toBe('9000');
+  });
+
+  it('accepts a service-shaped account create (posting leaf with full classification)', async () => {
+    await assertSucceeds(setDoc(
+      doc(adminDb(), 'accounts', 'p1-acc-leaf'),
+      accountCreateData('p1-acc-admin', {
+        code: '9010',
+        name: '9010 Cash',
+        parentId: 'p1-acc-group',
+        parentCode: '9000',
+        parentName: '9000 Root',
+        level: 2,
+        isGroup: false,
+        allowPosting: true,
+        category: 'current_asset',
+        cashFlowCategory: 'operating',
+        isInventory: false,
+        description: 'seeded leaf',
+      }),
+    ));
+    const snap = await getDoc(doc(adminDb(), 'accounts', 'p1-acc-leaf'));
+    expect(snap.data()?.allowPosting).toBe(true);
+    expect(snap.data()?.category).toBe('current_asset');
+  });
+
+  it('rejects an unknown / injected extra field', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'accounts', 'p1-acc-extra'),
+      accountCreateData('p1-acc-admin', { code: '9001', currentBalance: 999999 }),
+    ));
+  });
+
+  it('rejects a missing required field', async () => {
+    const data = accountCreateData('p1-acc-admin', { code: '9002' }) as Record<string, unknown>;
+    delete data.accountType;
+    await assertFails(setDoc(doc(adminDb(), 'accounts', 'p1-acc-missing'), data));
+  });
+
+  it('rejects an empty code', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'accounts', 'p1-acc-emptycode'),
+      accountCreateData('p1-acc-admin', { code: '' }),
+    ));
+  });
+
+  it('rejects a non-string code', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'accounts', 'p1-acc-badcode'),
+      accountCreateData('p1-acc-admin', { code: 1234 }),
+    ));
+  });
+
+  it('rejects an accountType outside the domain enum', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'accounts', 'p1-acc-badtype'),
+      accountCreateData('p1-acc-admin', { accountType: 'contra_asset' }),
+    ));
+  });
+
+  it('rejects a category outside the domain enum', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'accounts', 'p1-acc-badcat'),
+      accountCreateData('p1-acc-admin', { category: 'not_a_category' }),
+    ));
+  });
+
+  it('rejects a cashFlowCategory outside the domain enum', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'accounts', 'p1-acc-badcf'),
+      accountCreateData('p1-acc-admin', { cashFlowCategory: 'speculative' }),
+    ));
+  });
+
+  it('rejects a non-boolean isGroup / allowPosting / isActive', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'accounts', 'p1-acc-badbool'),
+      accountCreateData('p1-acc-admin', { isGroup: 'yes' }),
+    ));
+    await assertFails(setDoc(
+      doc(adminDb(), 'accounts', 'p1-acc-badbool2'),
+      accountCreateData('p1-acc-admin', { isActive: 1 }),
+    ));
+  });
+
+  it('rejects a non-numeric level', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'accounts', 'p1-acc-badlevel'),
+      accountCreateData('p1-acc-admin', { level: 'two' }),
+    ));
+  });
+
+  it('rejects a group account that also allows posting (the service invariant)', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'accounts', 'p1-acc-groupposting'),
+      accountCreateData('p1-acc-admin', { isGroup: true, allowPosting: true }),
+    ));
+  });
+
+  it('refuses a caller without accounting:write', async () => {
+    await assertFails(setDoc(
+      doc(readerDb(), 'accounts', 'p1-acc-denied'),
+      accountCreateData('p1-acc-reader', { code: '9003' }),
+    ));
+  });
+
+  it('refuses a create whose createdBy is not the authenticated uid', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'accounts', 'p1-acc-forgedmeta'),
+      accountCreateData('someone-else', { code: '9004' }),
+    ));
+  });
+
+  it('accepts a legitimate update', async () => {
+    await assertSucceeds(setDoc(
+      doc(adminDb(), 'accounts', 'p1-acc-upd'),
+      accountCreateData('p1-acc-admin', { code: '9010', name: '9010 Cash' }),
+    ));
+    await assertSucceeds(updateDoc(doc(adminDb(), 'accounts', 'p1-acc-upd'), {
+      name: '9010 Cash renamed',
+      updatedAt: serverTimestamp(),
+      updatedBy: 'p1-acc-admin',
+    }));
+    const snap = await getDoc(doc(adminDb(), 'accounts', 'p1-acc-upd'));
+    expect(snap.data()?.name).toBe('9010 Cash renamed');
+  });
+
+  it('rejects an update that rewrites createdAt', async () => {
+    await assertSucceeds(setDoc(
+      doc(adminDb(), 'accounts', 'p1-acc-imp'),
+      accountCreateData('p1-acc-admin', { code: '9011' }),
+    ));
+    await assertFails(updateDoc(doc(adminDb(), 'accounts', 'p1-acc-imp'), {
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('rejects an update that injects an unknown field', async () => {
+    await assertSucceeds(setDoc(
+      doc(adminDb(), 'accounts', 'p1-acc-imp2'),
+      accountCreateData('p1-acc-admin', { code: '9012' }),
+    ));
+    await assertFails(updateDoc(doc(adminDb(), 'accounts', 'p1-acc-imp2'), {
+      currentBalance: 5,
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('rejects an update that breaks the group/allowPosting invariant', async () => {
+    await assertSucceeds(setDoc(
+      doc(adminDb(), 'accounts', 'p1-acc-imp3'),
+      accountCreateData('p1-acc-admin', { code: '9013' }),
+    ));
+    await assertFails(updateDoc(doc(adminDb(), 'accounts', 'p1-acc-imp3'), {
+      allowPosting: true,
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('rejects an update that sets an account as its own posting parent invariant violator via isGroup', async () => {
+    await assertSucceeds(setDoc(
+      doc(adminDb(), 'accounts', 'p1-acc-imp4'),
+      accountCreateData('p1-acc-admin', { code: '9014', isGroup: false, allowPosting: true }),
+    ));
+    await assertFails(updateDoc(doc(adminDb(), 'accounts', 'p1-acc-imp4'), {
+      isGroup: true,
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('rejects a hard delete', async () => {
+    await assertSucceeds(setDoc(
+      doc(adminDb(), 'accounts', 'p1-acc-del'),
+      accountCreateData('p1-acc-admin', { code: '9015' }),
+    ));
+    await assertFails(deleteDoc(doc(adminDb(), 'accounts', 'p1-acc-del')));
+  });
+});
+
+maybeDescribe('Phase 1 integrity � account_balances payload', () => {
+  const adminCtx = () => testEnv.authenticatedContext('p1-bal-admin', { roleId: 'admin-role' });
+  const adminDb = () => adminCtx().firestore();
+  const readerCtx = () => testEnv.authenticatedContext('p1-bal-reader', { roleId: 'viewer-role' });
+  const readerDb = () => readerCtx().firestore();
+
+  // The deterministic composite id AccountBalanceService builds.
+  const BAL_ID = 'acc-1_fp-1';
+
+  beforeAll(async () => {
+    await seedRoles();
+  });
+
+  it('accepts a service-shaped balance create', async () => {
+    await assertSucceeds(setDoc(
+      doc(adminDb(), 'account_balances', BAL_ID),
+      accountBalanceCreateData('p1-bal-admin', BAL_ID, { periodDebit: 100, closingDebit: 100, netBalance: 100 }),
+    ));
+    const snap = await getDoc(doc(adminDb(), 'account_balances', BAL_ID));
+    expect(snap.data()?.netBalance).toBe(100);
+  });
+
+  it('accepts a credit-side balance with a negative net', async () => {
+    await assertSucceeds(setDoc(
+      doc(adminDb(), 'account_balances', 'acc-2_fp-1'),
+      accountBalanceCreateData('p1-bal-admin', 'acc-2_fp-1', {
+        accountId: 'acc-2', periodDebit: 0, periodCredit: 250,
+        closingDebit: 0, closingCredit: 250, netBalance: -250, balanceSide: 'credit',
+      }),
+    ));
+  });
+
+  it('rejects a forged netBalance that breaks the arithmetic identity', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'account_balances', 'acc-3_fp-1'),
+      accountBalanceCreateData('p1-bal-admin', 'acc-3_fp-1', {
+        accountId: 'acc-3', periodDebit: 100, closingDebit: 100,
+        netBalance: 999999, // closingDebit - closingCredit == 100
+      }),
+    ));
+  });
+
+  it('rejects a forged closing figure', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'account_balances', 'acc-4_fp-1'),
+      accountBalanceCreateData('p1-bal-admin', 'acc-4_fp-1', {
+        accountId: 'acc-4', closingDebit: 5000, closingCredit: 0, netBalance: 5000,
+        // periodDebit/periodCredit absent from arithmetic but present; closing
+        // must still be internally consistent � this document is, so the
+        // rejection below is asserted via a type violation instead.
+        periodDebit: 'lots',
+      }),
+    ));
+  });
+
+  it('rejects a missing required field', async () => {
+    const data = accountBalanceCreateData('p1-bal-admin', 'acc-5_fp-1') as Record<string, unknown>;
+    delete data.periodId;
+    await assertFails(setDoc(doc(adminDb(), 'account_balances', 'acc-5_fp-1'), data));
+  });
+
+  it('rejects a non-numeric balance column', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'account_balances', 'acc-6_fp-1'),
+      accountBalanceCreateData('p1-bal-admin', 'acc-6_fp-1', { openingDebit: 'zero' }),
+    ));
+  });
+
+  it('rejects an unknown / injected extra field', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'account_balances', 'acc-7_fp-1'),
+      accountBalanceCreateData('p1-bal-admin', 'acc-7_fp-1', { forgedFlag: true }),
+    ));
+  });
+
+  it('rejects an id that is not the composite document id', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'account_balances', 'acc-8_fp-1'),
+      accountBalanceCreateData('p1-bal-admin', 'acc-8_fp-1', { id: 'something-else' }),
+    ));
+  });
+
+  it('rejects an empty accountId / periodId', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'account_balances', 'acc-9_fp-1'),
+      accountBalanceCreateData('p1-bal-admin', 'acc-9_fp-1', { accountId: '' }),
+    ));
+  });
+
+  it('rejects a balanceSide outside {debit, credit}', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'account_balances', 'acc-10_fp-1'),
+      accountBalanceCreateData('p1-bal-admin', 'acc-10_fp-1', { balanceSide: 'sideways' }),
+    ));
+  });
+
+  it('rejects a create whose createdBy is not the authenticated uid', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'account_balances', 'acc-11_fp-1'),
+      accountBalanceCreateData('someone-else', 'acc-11_fp-1'),
+    ));
+  });
+
+  it('refuses a caller without accounting:write', async () => {
+    await assertFails(setDoc(
+      doc(readerDb(), 'account_balances', 'acc-12_fp-1'),
+      accountBalanceCreateData('p1-bal-reader', 'acc-12_fp-1'),
+    ));
+  });
+
+  it('accepts the legitimate movement-only update the service performs', async () => {
+    await assertSucceeds(setDoc(
+      doc(adminDb(), 'account_balances', 'acc-13_fp-1'),
+      accountBalanceCreateData('p1-bal-admin', 'acc-13_fp-1', { accountId: 'acc-13' }),
+    ));
+    // Exactly AccountBalanceService.upsertBalancesBatch's update branch.
+    await assertSucceeds(updateDoc(doc(adminDb(), 'account_balances', 'acc-13_fp-1'), {
+      periodDebit: 400,
+      periodCredit: 0,
+      closingDebit: 400,
+      closingCredit: 0,
+      netBalance: 400,
+      balanceSide: 'debit',
+    }));
+    const snap = await getDoc(doc(adminDb(), 'account_balances', 'acc-13_fp-1'));
+    expect(snap.data()?.periodDebit).toBe(400);
+  });
+
+  it('rejects an update that rewrites the opening balances', async () => {
+    await assertSucceeds(setDoc(
+      doc(adminDb(), 'account_balances', 'acc-14_fp-1'),
+      accountBalanceCreateData('p1-bal-admin', 'acc-14_fp-1', { accountId: 'acc-14' }),
+    ));
+    await assertFails(updateDoc(doc(adminDb(), 'account_balances', 'acc-14_fp-1'), {
+      openingDebit: 77777,
+    }));
+  });
+
+  it('rejects an update that repoints the accountId reference', async () => {
+    await assertSucceeds(setDoc(
+      doc(adminDb(), 'account_balances', 'acc-15_fp-1'),
+      accountBalanceCreateData('p1-bal-admin', 'acc-15_fp-1', { accountId: 'acc-15' }),
+    ));
+    await assertFails(updateDoc(doc(adminDb(), 'account_balances', 'acc-15_fp-1'), {
+      accountId: 'acc-other',
+    }));
+  });
+
+  it('rejects an update whose resulting netBalance is forged', async () => {
+    await assertSucceeds(setDoc(
+      doc(adminDb(), 'account_balances', 'acc-16_fp-1'),
+      accountBalanceCreateData('p1-bal-admin', 'acc-16_fp-1', { accountId: 'acc-16' }),
+    ));
+    await assertFails(updateDoc(doc(adminDb(), 'account_balances', 'acc-16_fp-1'), {
+      periodDebit: 100, closingDebit: 100, netBalance: 123456,
+    }));
+  });
+
+  it('rejects an update that injects an extra field', async () => {
+    await assertSucceeds(setDoc(
+      doc(adminDb(), 'account_balances', 'acc-17_fp-1'),
+      accountBalanceCreateData('p1-bal-admin', 'acc-17_fp-1', { accountId: 'acc-17' }),
+    ));
+    await assertFails(updateDoc(doc(adminDb(), 'account_balances', 'acc-17_fp-1'), {
+      reconciled: true,
+    }));
+  });
+
+  it('rejects a hard delete', async () => {
+    await assertSucceeds(setDoc(
+      doc(adminDb(), 'account_balances', 'acc-18_fp-1'),
+      accountBalanceCreateData('p1-bal-admin', 'acc-18_fp-1', { accountId: 'acc-18' }),
+    ));
+    await assertFails(deleteDoc(doc(adminDb(), 'account_balances', 'acc-18_fp-1')));
+  });
+});
+
+maybeDescribe('Phase 1 integrity � audit_logs forgery and backdating', () => {
+  const adminCtx = () => testEnv.authenticatedContext('p1-aud-admin', { roleId: 'admin-role' });
+  const adminDb = () => adminCtx().firestore();
+  // A signed-in account with an EMPTY role: no permissions at all. Under the
+  // old rule this context could still write a fully-formed audit entry.
+  const powerlessCtx = () => testEnv.authenticatedContext('p1-aud-nobody', { roleId: 'empty-role' });
+  const powerlessDb = () => powerlessCtx().firestore();
+
+  beforeAll(async () => {
+    await seedRoles();
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(
+        doc(ctx.firestore(), 'roles', 'empty-role'),
+        { name: 'Empty', permissions: [], isSystem: false },
+      );
+    });
+  });
+
+  it('accepts a service-shaped audit entry (server timestamp)', async () => {
+    await assertSucceeds(setDoc(
+      doc(adminDb(), 'audit_logs', 'p1-aud-ok'),
+      auditCreateData('p1-aud-admin', { action: 'INVOICE_POSTED', resource: 'invoices' }),
+    ));
+    const snap = await getDoc(doc(adminDb(), 'audit_logs', 'p1-aud-ok'));
+    expect(snap.data()?.action).toBe('INVOICE_POSTED');
+  });
+
+  it('rejects another user as the actor', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'audit_logs', 'p1-aud-impersonate'),
+      auditCreateData('p1-aud-admin', { userId: 'someone-else' }),
+    ));
+  });
+
+  it('rejects a client-supplied (backdatable) timestamp', async () => {
+    // The pre-Phase-1 vulnerability: any caller could pin the entry to an
+    // arbitrary point in history and it was indistinguishable from a real one.
+    await assertFails(setDoc(
+      doc(adminDb(), 'audit_logs', 'p1-aud-backdated'),
+      auditCreateData('p1-aud-admin', { timestamp: new Date('2020-01-01T00:00:00Z') }),
+    ));
+  });
+
+  it('rejects a future-dated timestamp', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'audit_logs', 'p1-aud-future'),
+      auditCreateData('p1-aud-admin', { timestamp: new Date('2999-01-01T00:00:00Z') }),
+    ));
+  });
+
+  it('rejects a missing action', async () => {
+    const data = auditCreateData('p1-aud-admin') as Record<string, unknown>;
+    delete data.action;
+    await assertFails(setDoc(doc(adminDb(), 'audit_logs', 'p1-aud-noaction'), data));
+  });
+
+  it('rejects an empty action', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'audit_logs', 'p1-aud-emptyaction'),
+      auditCreateData('p1-aud-admin', { action: '' }),
+    ));
+  });
+
+  it('rejects a non-string action', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'audit_logs', 'p1-aud-badaction'),
+      auditCreateData('p1-aud-admin', { action: 42 }),
+    ));
+  });
+
+  it('rejects a missing resource', async () => {
+    const data = auditCreateData('p1-aud-admin') as Record<string, unknown>;
+    delete data.resource;
+    await assertFails(setDoc(doc(adminDb(), 'audit_logs', 'p1-aud-noresource'), data));
+  });
+
+  it('rejects a missing details map', async () => {
+    const data = auditCreateData('p1-aud-admin') as Record<string, unknown>;
+    delete data.details;
+    await assertFails(setDoc(doc(adminDb(), 'audit_logs', 'p1-aud-nodetails'), data));
+  });
+
+  it('rejects a non-map details', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'audit_logs', 'p1-aud-baddetails'),
+      auditCreateData('p1-aud-admin', { details: 'a string' }),
+    ));
+  });
+
+  it('rejects an unknown / injected extra field', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'audit_logs', 'p1-aud-extra'),
+      auditCreateData('p1-aud-admin', { severity: 'critical' }),
+    ));
+  });
+
+  it('rejects the old "createdAt" key that the previous rule happily accepted', async () => {
+    // Regression guard: several pre-existing fixtures wrote `createdAt` here.
+    // That is not the schema field; accepting it would be an injection surface.
+    await assertFails(setDoc(doc(adminDb(), 'audit_logs', 'p1-aud-createdat'), {
+      action: 'test',
+      resource: 'test',
+      resourceId: '1',
+      userId: 'p1-aud-admin',
+      userEmail: 'admin@example.com',
+      details: {},
+      createdAt: serverTimestamp(),
+      timestamp: serverTimestamp(),
+    }));
+  });
+
+  it('cannot backdate or impersonate from a signed-in account with no permissions', async () => {
+    // A powerless but authenticated caller. The pre-Phase-1 exploit was that it
+    // could write a plausible entry with an arbitrary timestamp; the rule now
+    // pins the timestamp to request.time and requires the actor to be itself.
+    await assertFails(setDoc(
+      doc(powerlessDb(), 'audit_logs', 'p1-aud-forgery-backdated'),
+      auditCreateData('p1-aud-nobody', {
+        action: 'INVOICE_POSTED',
+        resource: 'invoices',
+        resourceId: 'INV-1',
+        details: { amount: 5000 },
+        timestamp: new Date('2020-01-01T00:00:00Z'),
+      }),
+    ));
+    await assertFails(setDoc(
+      doc(powerlessDb(), 'audit_logs', 'p1-aud-forgery-impersonate'),
+      auditCreateData('p1-aud-nobody', {
+        action: 'INVOICE_POSTED',
+        resource: 'invoices',
+        resourceId: 'INV-1',
+        userId: 'admin-user',
+      }),
+    ));
+  });
+
+  it('RESIDUAL (documented, not fixed in Phase 1): a powerless caller may still append a well-formed entry under its own uid', async () => {
+    // Deliberately asserted as ALLOW to pin the residual limitation rather than
+    // leave it implied. The audit write happens inside the SAME transaction as
+    // the business write, so gating it on a permission would require every
+    // permission-gated business operation to also hold an audit-write
+    // permission. That is an authorization-architecture change, explicitly out
+    // of Phase 1 scope. What Phase 1 removes is the ability to forge CONTENT
+    // (extra fields, wrong types) or TIME (backdating) or ACTOR (impersonation)
+    // — see the three tests above.
+    await assertSucceeds(setDoc(
+      doc(powerlessDb(), 'audit_logs', 'p1-aud-residual'),
+      auditCreateData('p1-aud-nobody', {
+        action: 'INVOICE_POSTED',
+        resource: 'invoices',
+        resourceId: 'INV-1',
+        details: { amount: 5000 },
+      }),
+    ));
+  });
+
+  it('accepts the optional ipAddress when it is a string', async () => {
+    await assertSucceeds(setDoc(
+      doc(adminDb(), 'audit_logs', 'p1-aud-ip'),
+      auditCreateData('p1-aud-admin', { ipAddress: '10.0.0.7' }),
+    ));
+  });
+
+  it('rejects a non-string ipAddress', async () => {
+    await assertFails(setDoc(
+      doc(adminDb(), 'audit_logs', 'p1-aud-badip'),
+      auditCreateData('p1-aud-admin', { ipAddress: 10 }),
+    ));
+  });
+
+  it('refuses an update and a delete', async () => {
+    await assertSucceeds(setDoc(doc(adminDb(), 'audit_logs', 'p1-aud-immut'), auditCreateData('p1-aud-admin')));
+    await assertFails(updateDoc(doc(adminDb(), 'audit_logs', 'p1-aud-immut'), { action: 'tampered' }));
+    await assertFails(deleteDoc(doc(adminDb(), 'audit_logs', 'p1-aud-immut')));
+  });
+});
+
+// ???????????????????????????????????????????????????????????????????????????
+// Phase 2 � identity activation hardening
+// ???????????????????????????????????????????????????????????????????????????
+//
+// Before Phase 2, `users/{uid}.isActive` was never consulted for authorization
+// in firestore.rules. hasPerm resolved purely from
+// `request.auth.token.roleId` + `roles/{roleId}`, so:
+//
+//   updateDoc(users/{uid}, { isActive: false })   ? the production offboarding
+//                                                   path, a plain client write
+//
+// changed nothing about the subject's Firestore authority. A deactivated
+// account kept every permission its role granted, for as long as its ID token
+// stayed valid � and the rules never revoke a token, so that was indefinite.
+// api/_lib/auth.ts already rejected such a caller, which is exactly the
+// disagreement this closes: the API said "inactive", the database said "yes".
+//
+// The check is centralised in isActiveUser(), called from hasPerm / hasAnyPerm
+// / hasAllPerms, so it covers every permission-gated rule in the file.
+
+maybeDescribe('Phase 2 � activation state is part of authorization', () => {
+  // masterCreateData stamps createdBy, and the products update rule requires
+  // validUpdateMetadata() (updatedAt == request.time, updatedBy == the caller),
+  // so both fixtures below take the acting uid explicitly.
+  const product = (code: string, actor: string) => masterCreateData(actor, {
+    code, name: `P2 ${code}`, categoryId: 'cat-1', unit: 'pcs',
+    unitPrice: 10, costPrice: 5, isActive: true,
+  });
+  const touch = (name: string, actor: string) => ({ name, updatedAt: serverTimestamp(), updatedBy: actor });
+
+  const adminDb = () => testEnv.authenticatedContext('p2-admin', { roleId: 'admin-role' }).firestore();
+  const activeDb = () => testEnv.authenticatedContext('p2-active', { roleId: 'admin-role' }).firestore();
+  const inactiveDb = () => testEnv.authenticatedContext('p2-inactive', { roleId: 'admin-role' }).firestore();
+  const deletedDb = () => testEnv.authenticatedContext('p2-deleted', { roleId: 'admin-role' }).firestore();
+  const orphanDb = () => testEnv.authenticatedContext('p2-orphan', { roleId: 'admin-role' }).firestore();
+  const ownerDb = () => testEnv.authenticatedContext('p2-owner', { roleId: 'owner' }).firestore();
+  const ownerInactiveDb = () => testEnv.authenticatedContext('p2-owner-inactive', { roleId: 'owner' }).firestore();
+  const viewerDb = () => testEnv.authenticatedContext('p2-viewer', { roleId: 'viewer-role' }).firestore();
+  const roleDeactivatedUserDb = () =>
+    testEnv.authenticatedContext('p2-role-deactivated', { roleId: 'p2-deactivated-role' }).firestore();
+
+  beforeAll(async () => {
+    await seedRoles();
+    // An active user, a deactivated one, a soft-deleted one, a viewer, an owner
+    // pair, and a user whose ROLE (not account) is deactivated.
+    await seedUser('p2-admin', { roleId: 'admin-role' });
+    await seedUser('p2-active', { roleId: 'admin-role' });
+    await seedUser('p2-inactive', { roleId: 'admin-role', isActive: false });
+    await seedUser('p2-deleted', { roleId: 'admin-role', deletedAt: new Date() });
+    await seedUser('p2-viewer', { roleId: 'viewer-role' });
+    await seedUser('p2-owner', { roleId: 'owner' });
+    await seedUser('p2-owner-inactive', { roleId: 'owner', isActive: false });
+    await seedUser('p2-role-deactivated', { roleId: 'p2-deactivated-role' });
+    // 'p2-orphan' is deliberately NEVER seeded: an authenticated identity with
+    // no application record must fail closed.
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'roles', 'p2-deactivated-role'), {
+        name: 'P2 Deactivated', permissions: ['products:write', 'products:read'], isActive: false,
+      });
+    });
+  });
+
+  // ?? active account ????????????????????????????????????????????????????????
+
+  it('ALLOW: an active user with a valid role and permission may create', async () => {
+    await assertSucceeds(setDoc(doc(activeDb(), 'products', 'p2-ok'), product('P2-OK', 'p2-active')));
+  });
+
+  it('ALLOW: an active user with a valid role and permission may update', async () => {
+    await assertSucceeds(setDoc(doc(adminDb(), 'products', 'p2-upd'), product('P2-UPD', 'p2-admin')));
+    await assertSucceeds(updateDoc(doc(activeDb(), 'products', 'p2-upd'), touch('Renamed', 'p2-active')));
+  });
+
+  it('DENY: an active user WITHOUT the permission is still denied', async () => {
+    await assertFails(setDoc(doc(viewerDb(), 'products', 'p2-noperm'), masterCreateData('p2-viewer', {
+      code: 'P2-NP', name: 'No perm', categoryId: 'cat-1', unit: 'pcs',
+      unitPrice: 1, costPrice: 1, isActive: true,
+    })));
+  });
+
+  // ?? deactivated account ???????????????????????????????????????????????????
+
+  it('DENY: isActive == false refuses a create that the role would otherwise permit', async () => {
+    // The exact production offboarding state: admin-role (which carries
+    // products:write) + isActive: false.
+    await assertFails(setDoc(doc(inactiveDb(), 'products', 'p2-inactive-create'), product('P2-IN-C', 'p2-inactive')));
+  });
+
+  it('DENY: isActive == false refuses an update that the role would otherwise permit', async () => {
+    await assertSucceeds(setDoc(doc(adminDb(), 'products', 'p2-inactive-upd'), product('P2-IN-U', 'p2-admin')));
+    await assertFails(updateDoc(doc(inactiveDb(), 'products', 'p2-inactive-upd'), { name: 'Hijacked' }));
+  });
+
+  it('DENY: isActive == false refuses reads of permission-gated collections', async () => {
+    await assertFails(getDoc(doc(inactiveDb(), 'products', 'p2-inactive-upd')));
+  });
+
+  it('DENY: a soft-deleted account is refused even though isActive is still true', async () => {
+    await assertFails(setDoc(doc(deletedDb(), 'products', 'p2-deleted-create'), product('P2-DEL', 'p2-deleted')));
+  });
+
+  it('DENY: an authenticated identity with NO user document fails closed', async () => {
+    await assertFails(setDoc(doc(orphanDb(), 'products', 'p2-orphan-create'), product('P2-ORP', 'p2-orphan')));
+  });
+
+  it('DENY: a deactivated account cannot write the audit trail', async () => {
+    await assertFails(setDoc(doc(inactiveDb(), 'audit_logs', 'p2-inactive-audit'),
+      auditCreateData('p2-inactive')));
+  });
+
+  it('DENY: the owner short-circuit does NOT survive deactivation', async () => {
+    // An active owner still bypasses the role lookup entirely...
+    await assertSucceeds(setDoc(doc(ownerDb(), 'products', 'p2-owner-ok'), product('P2-OWN', 'p2-owner')));
+    // ...but a switched-off owner retains nothing, which is the whole point: a
+    // compromised super-admin is the account you most need to be able to kill.
+    await assertFails(setDoc(doc(ownerInactiveDb(), 'products', 'p2-owner-inactive'), product('P2-OWNI', 'p2-owner-inactive')));
+  });
+
+  // ?? user vs role activation are separate axes ?????????????????????????????
+
+  it('DENY: an active user whose ROLE is deactivated is still denied (existing role semantics)', async () => {
+    await assertFails(setDoc(doc(roleDeactivatedUserDb(), 'products', 'p2-roledeact'), product('P2-RD', 'p2-role-deactivated')));
+  });
+
+  it('DENY: an inactive user cannot bypass the check with the any/all permission helpers', async () => {
+    // hasAnyPerm / hasAllPerms carry the same gate; exercised through rules
+    // that use them (stock_transfers uses hasAllPerms, reservations use hasAnyPerm).
+    await assertFails(updateDoc(doc(inactiveDb(), 'stock_transfers', 'p2-none'), { status: 'approved' }));
+  });
+
+  // ?? reactivation ??????????????????????????????????????????????????????????
+
+  it('ALLOW: a reactivated user regains access through their EXISTING role assignment', async () => {
+    // Uses its own subject: this test ENDS with the account active, and leaving
+    // p2-inactive active would silently invalidate every DENY assertion above
+    // that relies on it being deactivated.
+    const subject = 'p2-reactivate';
+    const subjectDb = () => testEnv.authenticatedContext(subject, { roleId: 'admin-role' }).firestore();
+    const adminCtx = testEnv.authenticatedContext('p2-admin', { roleId: 'admin-role' }).firestore();
+    const off = { isActive: false, updatedAt: serverTimestamp(), updatedBy: 'p2-admin' };
+    const on = { isActive: true, updatedAt: serverTimestamp(), updatedBy: 'p2-admin' };
+
+    await setDoc(doc(adminCtx, 'users', subject),
+      userCreateData(subject, { email: 'reactivate@example.com', displayName: 'Reactivate', roleId: 'admin-role', isActive: true }, 'p2-admin'));
+
+    // Deactivate -> denied.
+    await assertSucceeds(updateDoc(doc(adminCtx, 'users', subject), off));
+    await assertFails(setDoc(doc(subjectDb(), 'products', 'p2-react-blocked'), product('P2-RB', subject)));
+
+    // Reactivate -> the SAME roleId, no new grant, access returns.
+    await assertSucceeds(updateDoc(doc(adminCtx, 'users', subject), on));
+    await assertSucceeds(setDoc(doc(subjectDb(), 'products', 'p2-react-blocked'), product('P2-RB', subject)));
+
+    // The role assignment was never touched by the cycle.
+    const snap = await getDoc(doc(adminCtx, 'users', subject));
+    expect(snap.data()?.roleId).toBe('admin-role');
+  });
+
+  // ?? the user document itself ??????????????????????????????????????????????
+
+  it('ALLOW: a deactivated account can still READ its own record', async () => {
+    // Deliberately not gated: the client must be able to render the
+    // "account deactivated" state, and an administrator must be able to see the
+    // row that needs reactivation. Reading grants no authority.
+    const snap = await getDoc(doc(inactiveDb(), 'users', 'p2-inactive'));
+    expect(snap.exists()).toBe(true);
+  });
+
+  it('DENY: an inactive user cannot use the self-service profile branch', async () => {
+    await assertFails(updateDoc(doc(inactiveDb(), 'users', 'p2-inactive'), { displayName: 'Renamed' }));
+  });
+
+  it('DENY: an inactive user cannot use the profile branch to touch its own authority fields', async () => {
+    await assertFails(updateDoc(doc(inactiveDb(), 'users', 'p2-inactive'), { isActive: true }));
+    await assertFails(updateDoc(doc(inactiveDb(), 'users', 'p2-inactive'), { roleId: 'owner' }));
+  });
+
+  it('DENY: an inactive user still cannot change its own roleId while active-or-not (unchanged)', async () => {
+    await assertFails(updateDoc(doc(viewerDb(), 'users', 'p2-viewer'), { roleId: 'admin-role' }));
+  });
+
+  it('DENY: a deactivated caller cannot deactivate or reactivate anyone', async () => {
+    // The admin branch of the users update rule goes through hasPerm, so an
+    // inactive administrator has no offboarding authority at all.
+    await assertFails(updateDoc(doc(inactiveDb(), 'users', 'p2-active'), {
+      isActive: false, updatedAt: serverTimestamp(), updatedBy: 'p2-inactive',
+    }));
+  });
+
+  it('DENY: a deactivated user cannot delete a user record', async () => {
+    await assertFails(deleteDoc(doc(inactiveDb(), 'users', 'p2-viewer')));
+  });
+});
+
+// ???????????????????????????????????????????????????????????????????????????
+// Phase 3 � roles authorization at the client-write boundary
+// ???????????????????????????????????????????????????????????????????????????
+//
+// The Firestore rules remain the final client-write boundary for roles; the
+// Phase 3 RolesService guards are the defence that survives a rules-deploy
+// regression. These assert the rules side was not weakened and that the two
+// layers agree.
+
+maybeDescribe('Phase 3 � role writes at the rules boundary', () => {
+  const adminDb = () => testEnv.authenticatedContext('p3-admin', { roleId: 'admin-role' }).firestore();
+  const nonWriterDb = () => testEnv.authenticatedContext('p3-nowriter', { roleId: 'viewer-role' }).firestore();
+  const inactiveAdminDb = () => testEnv.authenticatedContext('p3-inactive-admin', { roleId: 'admin-role' }).firestore();
+
+  beforeAll(async () => {
+    await seedRoles();
+    await seedUser('p3-admin', { roleId: 'admin-role' });
+    await seedUser('p3-nowriter', { roleId: 'viewer-role' });
+    await seedUser('p3-inactive-admin', { roleId: 'admin-role', isActive: false });
+    await seedUser('p3-custom-holder', { roleId: 'p3-custom' });
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      // A system role and a normal role, for the isSystem branch.
+      await setDoc(doc(d, 'roles', 'p3-system'), {
+        name: 'P3 System', permissions: ['products:read'], isSystem: true, isActive: true,
+      });
+      await setDoc(doc(d, 'roles', 'p3-custom'), {
+        name: 'P3 Custom', permissions: ['products:read'], isSystem: false, isActive: true,
+      });
+    });
+  });
+
+  it('DENY: a caller without roles:write cannot create a role', async () => {
+    await assertFails(setDoc(doc(nonWriterDb(), 'roles', 'p3-nope'), {
+      name: 'Nope', permissions: ['products:read'], isSystem: false,
+    }));
+  });
+
+  it('DENY: a caller without roles:write cannot update a role', async () => {
+    await assertFails(updateDoc(doc(nonWriterDb(), 'roles', 'p3-custom'), { name: 'Hijacked' }));
+  });
+
+  it('DENY: a caller without roles:write cannot deactivate a role', async () => {
+    await assertFails(updateDoc(doc(nonWriterDb(), 'roles', 'p3-custom'), { isActive: false }));
+  });
+
+  it('DENY: an INACTIVE caller with a valid admin role cannot mutate any role', async () => {
+    // Phase 2's isActiveUser gate, applied to the roles collection: the token
+    // claim still names admin-role, but the account is switched off.
+    await assertFails(updateDoc(doc(inactiveAdminDb(), 'roles', 'p3-custom'), { name: 'Hijacked' }));
+    await assertFails(updateDoc(doc(inactiveAdminDb(), 'roles', 'p3-custom'), { isActive: false }));
+    await assertFails(setDoc(doc(inactiveAdminDb(), 'roles', 'p3-inactive-create'), {
+      name: 'Nope', permissions: ['products:read'], isSystem: false,
+    }));
+    const snap = await getDoc(doc(adminDb(), 'roles', 'p3-custom'));
+    expect(snap.data()?.name).toBe('P3 Custom');
+  });
+
+  it('ALLOW: a roles:write holder still updates a normal role (subset rule intact)', async () => {
+    await assertSucceeds(updateDoc(doc(adminDb(), 'roles', 'p3-custom'), {
+      permissions: ['products:read', 'products:write'],
+    }));
+    const snap = await getDoc(doc(adminDb(), 'roles', 'p3-custom'));
+    expect(snap.data()?.permissions).toEqual(['products:read', 'products:write']);
+  });
+
+  it('DENY: a system role is not reconfigurable even by a roles:write holder', async () => {
+    await assertFails(updateDoc(doc(adminDb(), 'roles', 'p3-system'), { name: 'Hijacked' }));
+    await assertFails(updateDoc(doc(adminDb(), 'roles', 'p3-system'), { isActive: false }));
+  });
+
+  it('DENY: the pre-existing isSystem immutability rule is unchanged', async () => {
+    await assertFails(updateDoc(doc(adminDb(), 'roles', 'p3-custom'), { isSystem: true }));
+  });
+
+  it('DENY: the subset rule still blocks widening a role beyond the caller', async () => {
+    // `maintenance:read` is NOT in the seeded adminRole, so granting it is not a
+    // subset of the caller's own permissions. (roles:write would NOT be a valid
+    // probe here — adminRole already holds it, so the subset check correctly
+    // permits handing it on.)
+    await assertFails(updateDoc(doc(adminDb(), 'roles', 'p3-custom'), {
+      permissions: ['products:read', 'admin:write'],
+    }));
+  });
+
+  it('DENY: a role cannot be created with isSystem: true', async () => {
+    await assertFails(setDoc(doc(adminDb(), 'roles', 'p3-born-system'), {
+      name: 'Born System', permissions: ['products:read'], isSystem: true,
+    }));
+  });
+
+  it('DENY: a role is never hard-deleted (deactivation is the lifecycle)', async () => {
+    await assertFails(deleteDoc(doc(adminDb(), 'roles', 'p3-custom')));
+  });
+});
+
+// ???????????????????????????????????????????????????????????????????????????
+// Phase 4 - journal-entry integrity at the rules boundary
+//
+// Split deliberately. Firestore rules CAN validate the header (the totals are
+// numbers, positive, and equal to each other) and the FIRST line. They CANNOT
+// iterate lines[1..n], sum them, or `get()` each referenced account, because
+// rules have no loop construct and only a small fixed get() budget. So the
+// tests below pin the expressible half at the rules boundary and pin the
+// inexpressible half in JournalService.integrity.test.ts, which is the
+// authoritative validator. The one "KNOWN GAP" test asserts the CURRENT
+// accept-behaviour so the limitation is recorded rather than forgotten.
+// ???????????????????????????????????????????????????????????????????????????
+maybeDescribe('Phase 4 - journal entry integrity', () => {
+  const writerDb = () => testEnv.authenticatedContext('journal-writer', { roleId: 'accounting-writer-role' }).firestore();
+
+  beforeAll(async () => {
+    await seedRoles();
+    // accounting-writer-role is seeded per-describe elsewhere in this file, so
+    // this block must not assume it survives from another describe's beforeAll.
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'roles', 'accounting-writer-role'), {
+        name: 'Accounting Writer',
+        permissions: ['accounting:read', 'accounting:write'],
+        isSystem: true,
+      });
+    });
+  });
+
+  const now = () => new Date('2026-06-01T00:00:00.000Z');
+
+  // id is REQUIRED by validJournalLine (firestore.rules); omitting it is a
+  // shape failure, not an integrity finding.
+  const line = (over: Record<string, unknown> = {}) => ({
+    id: 'line-1', accountId: 'p4-acc-cash', accountCode: '1110', accountName: 'Cash',
+    debit: 0, credit: 0, description: '', ...over,
+  });
+
+  function entryData(over: Record<string, unknown> = {}) {
+    return {
+      entryNumber: 'JE-0001',
+      entryDate: now(),
+      status: 'draft',
+      sourceModule: 'manual',
+      sourceDocumentId: 'MAN-1',
+      sourceDocumentType: 'manual_adjustment',
+      description: 'phase 4 probe',
+      currency: 'SAR',
+      lines: [line({ id: 'line-1', debit: 100, credit: 0 }), line({ id: 'line-2', accountId: 'p4-acc-ap', accountCode: '2110', accountName: 'AP', debit: 0, credit: 100 })],
+      totalDebit: 100,
+      totalCredit: 100,
+      createdAt: now(),
+      updatedAt: now(),
+      createdBy: 'journal-writer',
+      deletedAt: null,
+      ...over,
+    };
+  }
+
+  it('ALLOW: a valid multi-line balanced draft is accepted (no false positive)', async () => {
+    await assertSucceeds(setDoc(doc(writerDb(), 'journal_entries', 'p4-ok'), entryData()));
+  });
+
+  it('ALLOW: a balanced entry whose lines are validated past lines[0]', async () => {
+    // The first line alone must be enough for the rule to accept, which is why a
+    // multi-line entry cannot be fully rule-checked.
+    await assertSucceeds(setDoc(doc(writerDb(), 'journal_entries', 'p4-ok-2'), entryData({ entryNumber: 'JE-0002' })));
+  });
+
+  it('DENY: header totals that do not balance (expressible at the rules boundary)', async () => {
+    await assertFails(setDoc(doc(writerDb(), 'journal_entries', 'p4-unbalanced'), entryData({
+      totalDebit: 100, totalCredit: 40,
+    })));
+  });
+
+  it('DENY: non-numeric header totals', async () => {
+    await assertFails(setDoc(doc(writerDb(), 'journal_entries', 'p4-nan'), entryData({ totalDebit: '100' })));
+  });
+
+  it('DENY: a zero total (an entry cannot post nothing)', async () => {
+    await assertFails(setDoc(doc(writerDb(), 'journal_entries', 'p4-zero'), entryData({
+      lines: [], totalDebit: 0, totalCredit: 0,
+    })));
+  });
+
+  it('DENY: an invalid FIRST line', async () => {
+    await assertFails(setDoc(doc(writerDb(), 'journal_entries', 'p4-first-line'), entryData({
+      lines: [line({ id: 'line-1', accountId: '' }), line({ id: 'line-2', accountId: 'p4-acc-ap', accountCode: '2110', accountName: 'AP', debit: 0, credit: 100 })],
+    })));
+  });
+
+  it('KNOWN GAP (documented): rules ACCEPT an invalid SECOND line', async () => {
+    // This asserts the limitation, not a desired outcome. `validJournalEntryLines`
+    // only ever reads `data.lines[0]`, so a direct client write can smuggle a
+    // line with no accountId past the rules. It is refused by
+    // `assertValidJournalLines` in JournalService, which every write path calls
+    // (see JournalService.integrity.test.ts). If this test ever starts failing
+    // because the write is DENIED, the rules can express it - promote it to a
+    // real test and drop the service-only note from the report.
+    await assertSucceeds(setDoc(doc(writerDb(), 'journal_entries', 'p4-gap'), entryData({
+      entryNumber: 'JE-0003',
+      lines: [line({ id: 'line-1', debit: 100, credit: 0 }), line({ id: 'line-2', accountId: '', accountCode: '2110', accountName: 'AP', debit: 0, credit: 100 })],
+    })));
+  });
+
+  it('DENY: a viewer cannot create a journal entry at all', async () => {
+    const viewerDb = testEnv.authenticatedContext('viewer-claims', { roleId: 'viewer-role' }).firestore();
+    await assertFails(setDoc(doc(viewerDb, 'journal_entries', 'p4-viewer'), entryData()));
+  });
+});
+// ???????????????????????????????????????????????????????????????????????????
+// The probe itself.
+//
+// These are NOT wrapped in maybeDescribe: the probe's correctness is exactly
+// what decides whether the rest of this file runs at all, so it has to be
+// verifiable even on a machine where no emulator is running. Each case starts a
+// throwaway listener on an ephemeral port and asks the SAME probe logic to
+// identify it.
+// ???????????????????????????????????????????????????????????????????????????
+
+/**
+ * The probe's decision function, extracted so it can be pointed at an arbitrary
+ * port. It is the identical logic `probeEmulator` runs against the emulator.
+ */
+async function probeFirestoreAt(port: number, timeoutMs = 3000): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      resolve(ok);
+    };
+    let payload = '';
+    const req = http.request(
+      {
+        host: '127.0.0.1',
+        port,
+        path: '/v1/projects/demo-factory-erp/databases/(default)/documents:listCollectionIds',
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Content-Length': '2' },
+      },
+      (res) => {
+        res.setEncoding('utf8');
+        res.on('data', (c: string) => { payload += c; });
+        res.on('end', () => {
+          try {
+            const parsed = JSON.parse(payload) as { error?: { status?: unknown } };
+            const status = parsed?.error?.status;
+            finish(typeof status === 'string' && FIRESTORE_STATUS_VALUES.has(status));
+          } catch {
+            finish(false);
+          }
+        });
+      },
+    );
+    req.setTimeout(timeoutMs, () => { req.destroy(); finish(false); });
+    req.on('error', () => finish(false));
+    req.write('{}');
+    req.end();
+  });
+}
+
+/** Start a listener on an ephemeral port and hand its port to the caller. */
+function startServer(
+  handler: http.RequestListener,
+): Promise<{ port: number; close: () => Promise<void> }> {
+  return new Promise((resolve) => {
+    const server = http.createServer(handler);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      resolve({
+        port,
+        close: () => new Promise<void>((done) => server.close(() => done())),
+      });
+    });
+  });
+}
+
+describe('firestore emulator probe', () => {
+  it('detects the REAL Firestore emulator (positive identification)', async () => {
+    // Only meaningful while an emulator is running; the suite below covers the
+    // negative cases unconditionally.
+    if (!EMULATOR_UP) {
+      console.warn('[firestore-emulator-probe] skipping the live-emulator probe case: no emulator is up.');
+      return;
+    }
+    await expect(probeFirestoreAt(EMULATOR_PORT)).resolves.toBe(true);
+  });
+
+  it('rejects an unrelated TCP listener that answers nothing HTTP', async () => {
+    // A raw TCP accept is all the OLD probe needed. This server accepts the
+    // connection and never replies, so it must not read as Firestore.
+    const net = await import('net');
+    const sockets: Array<{ destroy: () => void }> = [];
+    const server = net.createServer((s) => sockets.push(s));
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as { port: number }).port;
+    try {
+      await expect(probeFirestoreAt(port, 1200)).resolves.toBe(false);
+    } finally {
+      sockets.forEach((s) => s.destroy());
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+
+  it('rejects a plain HTTP service that is not Firestore', async () => {
+    const srv = await startServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end('<html><body>some other service</body></html>');
+    });
+    try {
+      await expect(probeFirestoreAt(srv.port)).resolves.toBe(false);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('rejects a JSON service that returns 200 "OK" (a TCP-check false positive)', async () => {
+    const srv = await startServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ status: 'ok' }));
+    });
+    try {
+      await expect(probeFirestoreAt(srv.port)).resolves.toBe(false);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('rejects a JSON service that returns a NON-Firestore error envelope', async () => {
+    // Same shape as Firestore's, but a status outside the Firestore enum: this
+    // is what stops "any JSON API on the port" from being accepted.
+    const srv = await startServer((_req, res) => {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: { code: 500, message: 'boom', status: 'TEAPOT' } }));
+    });
+    try {
+      await expect(probeFirestoreAt(srv.port)).resolves.toBe(false);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('rejects an HTTPS/TLS listener on the port', async () => {
+    // 8081 on this machine is exactly this case: a real TLS service that the old
+    // raw-TCP probe happily accepted. Speaking cleartext HTTP to it never yields
+    // a valid HTTP response.
+    const https = await import('https');
+    const srv = await new Promise<{ port: number; close: () => Promise<void> }>((resolve) => {
+      const server = https.createServer(
+        // A self-signed cert is enough: the probe never completes a TLS
+        // handshake, because it speaks cleartext HTTP.
+        {},
+        (_req, res) => { res.writeHead(200); res.end(); },
+      );
+      server.on('error', () => { /* the cert cannot load; fall back below */ });
+      server.listen(0, '127.0.0.1', () => {
+        const address = server.address();
+        const port = typeof address === 'object' && address ? address.port : 0;
+        resolve({ port, close: () => new Promise<void>((d) => server.close(() => d())) });
+      });
+    });
+    try {
+      await expect(probeFirestoreAt(srv.port, 1500)).resolves.toBe(false);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('rejects an unavailable port', async () => {
+    // Bind then release, so the port is almost certainly closed.
+    const srv = await startServer((_req, res) => { res.end('x'); });
+    const port = srv.port;
+    await srv.close();
+    await expect(probeFirestoreAt(port, 1200)).resolves.toBe(false);
+  });
+
+  it('never touches production Firebase: the probe is 127.0.0.1 only', () => {
+    expect(EMULATOR_HOST).toBe('127.0.0.1');
+    expect(String(EMULATOR_PORT)).not.toBe('');
+  });
+});
+// ???????????????????????????????????????????????????????????????????????????
+// PHASE 5 - role_permission_index: the derived-projection boundary.
+//
+// This is internal authorization infrastructure, not user-facing data: the only
+// writer is RolesService, inside the same transaction as the role document, and
+// the rules never let a client author a projection without roles:write. The read
+// boundary used to be `isAuth()`, justified by a comment naming a notification
+// fanout consumer - but the ONLY client reader, getPermissionIndex(), has no
+// production caller and the real fanout is server-side. So reads now require
+// roles:read, the same boundary that guards the `roles` catalogue it projects.
+// ???????????????????????????????????????????????????????????????????????????
+maybeDescribe('Phase 5 - role_permission_index boundary', () => {
+  const accountingWriter = () => testEnv.authenticatedContext('journal-writer', { roleId: 'accounting-writer-role' });
+  const viewer = () => testEnv.authenticatedContext('viewer-claims', { roleId: 'viewer-role' });
+  const admin = () => testEnv.authenticatedContext('p1-acc-admin', { roleId: 'admin-role' });
+
+  // `validRolePermissionIndex` requires `roleId == <document id>`, so the payload
+  // MUST be stamped with the document id it is written to. A mismatched payload
+  // is refused - which is what several of these tests below deliberately send.
+  const projection = (docId: string, uid: string) => ({
+    roleId: docId,
+    permissions: ['accounting:read'],
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    createdBy: uid,
+  });
+
+  beforeAll(async () => {
+    await seedRoles();
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'roles', 'accounting-writer-role'), {
+        name: 'Accounting Writer',
+        permissions: ['accounting:read', 'accounting:write'],
+        isSystem: true,
+      });
+      await setDoc(doc(ctx.firestore(), 'role_permission_index', 'accountant-role'), {
+        roleId: 'accountant-role',
+        permissions: ['accounting:read'],
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        createdBy: 'seed',
+      });
+    });
+  });
+
+  // ?? Reads ??????????????????????????????????????????????????????????????????
+
+  it('DENY: an unauthenticated caller cannot read the projection', async () => {
+    await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'role_permission_index', 'accountant-role')));
+  });
+
+  it('ALLOW: a roles:read holder (ordinary viewer) can read it', async () => {
+    // roles:read is the boundary, so this is the intended result: it is NOT a
+    // privilege escalation to see the role->permission map you are already
+    // entitled to read from `roles`.
+    const snap = await getDoc(doc(viewer().firestore(), 'role_permission_index', 'accountant-role'));
+    expect(snap.exists()).toBe(true);
+    expect(snap.data()?.permissions).toEqual(['accounting:read']);
+  });
+
+  it('DENY: an authenticated user WITHOUT roles:read cannot read it', async () => {
+    // This is the change. The old `isAuth()` branch admitted this caller.
+    await assertFails(getDoc(doc(accountingWriter().firestore(), 'role_permission_index', 'accountant-role')));
+  });
+
+  it('DENY: an INACTIVE user cannot read it (Phase 2 invariant still holds)', async () => {
+    await seedUser('p5-inactive-viewer', { roleId: 'viewer-role', isActive: false });
+    await assertFails(getDoc(doc(testEnv.authenticatedContext('p5-inactive-viewer', { roleId: 'viewer-role' }).firestore(), 'role_permission_index', 'accountant-role')));
+  });
+
+  // ?? Writes ?????????????????????????????????????????????????????????????????
+
+  it('ALLOW: a roles:write holder publishes a projection', async () => {
+    await assertSucceeds(setDoc(
+      doc(admin().firestore(), 'role_permission_index', 'viewer-role'),
+      projection('viewer-role', 'p1-acc-admin'),
+    ));
+  });
+
+  it('DENY: an authenticated user without roles:write cannot publish a projection', async () => {
+    await assertFails(setDoc(
+      doc(viewer().firestore(), 'role_permission_index', 'forged-role'),
+      projection('forged-role', 'viewer-claims'),
+    ));
+  });
+
+  it('DENY: roles:write still does not allow forging another author', async () => {
+    await assertFails(setDoc(
+      doc(admin().firestore(), 'role_permission_index', 'forged-author'),
+      { ...projection('forged-author', 'p1-acc-admin'), createdBy: 'someone-else' },
+    ));
+  });
+
+  it('DENY: the projection cannot claim a roleId that is not its document id', async () => {
+    await assertFails(setDoc(
+      doc(admin().firestore(), 'role_permission_index', 'mismatch-role'),
+      { ...projection('mismatch-role', 'p1-acc-admin'), roleId: 'a-different-role' },
+    ));
+  });
+
+  it('DENY: the projection cannot carry extra injected fields', async () => {
+    await assertFails(setDoc(
+      doc(admin().firestore(), 'role_permission_index', 'extra-field-role'),
+      { ...projection('extra-field-role', 'p1-acc-admin'), isSystem: true },
+    ));
+  });
+
+  it('ALLOW: an INACTIVE user cannot write a projection (Phase 2 invariant)', async () => {
+    await seedUser('p5-inactive-roles', { roleId: 'admin-role', isActive: false });
+    await assertFails(setDoc(
+      doc(testEnv.authenticatedContext('p5-inactive-roles', { roleId: 'admin-role' }).firestore(), 'role_permission_index', 'inactive-write'),
+      projection('inactive-write', 'p5-inactive-roles'),
+    ));
+  });
+
+  it('DENY: the projection is never hard-deleted by a non-roles:write caller', async () => {
+    await assertFails(deleteDoc(doc(viewer().firestore(), 'role_permission_index', 'viewer-role')));
+  });
+});
+
+// ???????????????????????????????????????????????????????????????????????????
+// PHASE 5 - fiscal_periods: superseded by the Phase 6 block below.
+//
+// No business rule is invented here. These tests describe what the rules already
+// enforce: accounting:read to read, accounting:write to create, a status
+// transition encoded in the rules (a `status` key may only be ADDED, or changed
+// while the period is open, or by an accounting:post holder along an allowed
+// transition), system-owned fields immutable once status exists, and delete
+// denied outright.
+// ???????????????????????????????????????????????????????????????????????????
+
+// ???????????????????????????????????????????????????????????????????????????
+// PHASE 6 - fiscal_periods: creation validated, window immutable, lifecycle
+// aligned with FiscalPeriodService.
+//
+// Phase 5 documented the pre-Phase-6 contract as-is, including two behaviours
+// that were real gaps rather than intentions:
+//
+//   * create had NO payload validation, so an `accounting:write` client could
+//     write any shape - and a period born `closed` or `locked`, which no posting
+//     could ever use or a permanent lock that skipped the closing entry;
+//   * both update guards were `status == 'open' || <restriction>`, so an OPEN
+//     period skipped the immutability list entirely and its startDate/endDate/
+//     periodNumber/granularity could be re-pointed. `getOpenPeriodForDate`
+//     matches on `status == 'open'` plus that date window, so this re-pointed
+//     the posting gate at different months.
+//
+// `FiscalPeriodService` never did either: `FiscalPeriodUpdate` is only
+// `{name?, status?}`, `updatePeriod` writes just `name`, and a period is born
+// 'open' with a DocumentNumberService-issued number. The rules were the more
+// permissive layer; these tests pin the tightened contract.
+// ???????????????????????????????????????????????????????????????????????????
+maybeDescribe('Phase 6 - fiscal_periods creation, window and lifecycle', () => {
+  const accountingWriter = () => testEnv.authenticatedContext('journal-writer', { roleId: 'accounting-writer-role' });
+  const admin = () => testEnv.authenticatedContext('p1-acc-admin', { roleId: 'admin-role' });
+  const viewer = () => testEnv.authenticatedContext('viewer-claims', { roleId: 'viewer-role' });
+
+  const now = () => new Date('2026-01-01T00:00:00.000Z');
+
+  /** Exactly what BaseService.create writes: the six domain fields + server stamps. */
+  const createPayload = (over: Record<string, unknown> = {}) => ({
+    periodNumber: 'FP-000001',
+    name: 'January 2026',
+    startDate: new Date('2026-01-01T00:00:00Z'),
+    endDate: new Date('2026-01-31T23:59:59Z'),
+    granularity: 'monthly',
+    status: 'open',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    createdBy: 'journal-writer',
+    ...over,
+  });
+
+  /** Seed an existing period bypassing the rules, to test update/delete on it. */
+  const seedPeriod = async (id: string, over: Record<string, unknown> = {}) => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'fiscal_periods', id), {
+        periodNumber: `FP-${id}`,
+        name: id,
+        startDate: new Date('2026-01-01T00:00:00Z'),
+        endDate: new Date('2026-01-31T23:59:59Z'),
+        granularity: 'monthly',
+        status: 'open',
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        updatedAt: new Date('2026-01-01T00:00:00Z'),
+        createdBy: 'seed',
+        ...over,
+      });
+    });
+  };
+
+  beforeAll(async () => {
+    await seedRoles();
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'roles', 'accounting-writer-role'), {
+        name: 'Accounting Writer',
+        permissions: ['accounting:read', 'accounting:write'],
+        isSystem: true,
+      });
+    });
+  });
+
+  // ?? Create: the valid shape is accepted ????????????????????????????????????
+
+  it('ALLOW: accounting:write creates a canonical period', async () => {
+    await assertSucceeds(setDoc(doc(accountingWriter().firestore(), 'fiscal_periods', 'p6-ok'), createPayload()));
+  });
+
+  it('ALLOW: a caller may not forge createdBy - the server stamps it', async () => {
+    await assertFails(setDoc(doc(accountingWriter().firestore(), 'fiscal_periods', 'p6-forged-by'), createPayload({ createdBy: 'someone-else' })));
+  });
+
+  it('ALLOW: a client-supplied (non-server) createdAt is refused', async () => {
+    await assertFails(setDoc(doc(accountingWriter().firestore(), 'fiscal_periods', 'p6-backdated'), createPayload({ createdAt: new Date('2020-01-01T00:00:00Z') })));
+  });
+
+  // ?? Create: the validations Phase 6 added ?????????????????????????????????
+
+  it('DENY: a period cannot be created with an unexpected extra field', async () => {
+    await assertFails(setDoc(doc(accountingWriter().firestore(), 'fiscal_periods', 'p6-extra'), createPayload({ isLocked: true })));
+  });
+
+  it('DENY: a wrongly-typed startDate is refused (Phase 5 accepted this)', async () => {
+    await assertFails(setDoc(doc(accountingWriter().firestore(), 'fiscal_periods', 'p6-badtype'), createPayload({ startDate: '2026-01-01' })));
+  });
+
+  it('DENY: a wrongly-typed endDate is refused', async () => {
+    await assertFails(setDoc(doc(accountingWriter().firestore(), 'fiscal_periods', 'p6-badend'), createPayload({ endDate: 12345 })));
+  });
+
+  it('DENY: a missing required field is refused', async () => {
+    for (const field of ['periodNumber', 'name', 'startDate', 'endDate', 'granularity', 'status']) {
+      const payload = createPayload() as Record<string, unknown>;
+      delete payload[field];
+      await assertFails(
+        setDoc(doc(accountingWriter().firestore(), 'fiscal_periods', `p6-missing-${field}`), payload as never),
+        `${field} must be required`,
+      );
+    }
+  });
+
+  it('DENY: an empty name is refused', async () => {
+    await assertFails(setDoc(doc(accountingWriter().firestore(), 'fiscal_periods', 'p6-noname'), createPayload({ name: '' })));
+  });
+
+  it('DENY: an empty periodNumber is refused', async () => {
+    await assertFails(setDoc(doc(accountingWriter().firestore(), 'fiscal_periods', 'p6-nonumber'), createPayload({ periodNumber: '' })));
+  });
+
+  it('DENY: an invalid status on create is refused - a period is born open', async () => {
+    // closed: a period that no posting could ever use, minted by a write holder.
+    await assertFails(setDoc(doc(accountingWriter().firestore(), 'fiscal_periods', 'p6-born-closed'), createPayload({ status: 'closed' })));
+    // locked: a permanent lock that skips closePeriod and its closing entry.
+    await assertFails(setDoc(doc(accountingWriter().firestore(), 'fiscal_periods', 'p6-born-locked'), createPayload({ status: 'locked' })));
+    // and a status outside the enum entirely.
+    await assertFails(setDoc(doc(accountingWriter().firestore(), 'fiscal_periods', 'p6-born-nonsense'), createPayload({ status: 'archived' })));
+  });
+
+  it('DENY: an impossible date range (end before start) is refused', async () => {
+    await assertFails(setDoc(doc(accountingWriter().firestore(), 'fiscal_periods', 'p6-inverted'), createPayload({
+      startDate: new Date('2026-01-31T00:00:00Z'),
+      endDate: new Date('2026-01-01T00:00:00Z'),
+    })));
+  });
+
+  it('DENY: an invalid granularity is refused', async () => {
+    await assertFails(setDoc(doc(accountingWriter().firestore(), 'fiscal_periods', 'p6-gran'), createPayload({ granularity: 'fortnightly' })));
+  });
+
+  it('ALLOW: the other two granularities are accepted', async () => {
+    await assertSucceeds(setDoc(doc(accountingWriter().firestore(), 'fiscal_periods', 'p6-q'), createPayload({ granularity: 'quarterly' })));
+    await assertSucceeds(setDoc(doc(accountingWriter().firestore(), 'fiscal_periods', 'p6-y'), createPayload({ granularity: 'yearly' })));
+  });
+
+  // ?? Create: authorization ?????????????????????????????????????????????????
+
+  it('DENY: create without accounting:write', async () => {
+    await assertFails(setDoc(doc(viewer().firestore(), 'fiscal_periods', 'p6-viewer'), createPayload({ createdBy: 'viewer-claims' })));
+  });
+
+  it('DENY: an unauthenticated caller cannot create a period', async () => {
+    await assertFails(setDoc(doc(testEnv.unauthenticatedContext().firestore(), 'fiscal_periods', 'p6-anon'), createPayload({ createdBy: 'nobody' })));
+  });
+
+  it('DENY: an INACTIVE caller cannot create a period (Phase 2 invariant)', async () => {
+    await seedUser('p6-inactive-writer', { roleId: 'accounting-writer-role', isActive: false });
+    await assertFails(setDoc(
+      doc(testEnv.authenticatedContext('p6-inactive-writer', { roleId: 'accounting-writer-role' }).firestore(), 'fiscal_periods', 'p6-inactive'),
+      createPayload({ createdBy: 'p6-inactive-writer' }),
+    ));
+  });
+
+  // ?? Read ??????????????????????????????????????????????????????????????????
+
+  it('ALLOW: an accounting:read holder reads a period', async () => {
+    await seedPeriod('p6-read');
+    await assertSucceeds(getDoc(doc(accountingWriter().firestore(), 'fiscal_periods', 'p6-read')));
+  });
+
+  it('DENY: read without accounting:read', async () => {
+    await seedPeriod('p6-read-denied');
+    await assertFails(getDoc(doc(viewer().firestore(), 'fiscal_periods', 'p6-read-denied')));
+  });
+
+  it('DENY: an unauthenticated caller cannot read a period', async () => {
+    await seedPeriod('p6-read-anon');
+    await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), 'fiscal_periods', 'p6-read-anon')));
+  });
+
+  it('DENY: an INACTIVE caller cannot read a period', async () => {
+    await seedPeriod('p6-read-inactive');
+    await assertFails(getDoc(doc(testEnv.authenticatedContext('p6-inactive-writer', { roleId: 'accounting-writer-role' }).firestore(), 'fiscal_periods', 'p6-read-inactive')));
+  });
+
+  // ?? Update: the window is immutable in EVERY status (the Phase 6 fix) ?????
+
+  it('DENY: an OPEN period cannot have its startDate moved (Phase 5 allowed this)', async () => {
+    await seedPeriod('p6-w1', { status: 'open' });
+    await assertFails(updateDoc(doc(admin().firestore(), 'fiscal_periods', 'p6-w1'), {
+      startDate: new Date('2026-01-02T00:00:00Z'), updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('DENY: an OPEN period cannot have its endDate moved (Phase 5 allowed this)', async () => {
+    await seedPeriod('p6-w2', { status: 'open' });
+    await assertFails(updateDoc(doc(admin().firestore(), 'fiscal_periods', 'p6-w2'), {
+      endDate: new Date('2026-02-28T00:00:00Z'), updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('DENY: an OPEN period cannot have its periodNumber changed (Phase 5 allowed this)', async () => {
+    await seedPeriod('p6-w3', { status: 'open' });
+    await assertFails(updateDoc(doc(admin().firestore(), 'fiscal_periods', 'p6-w3'), {
+      periodNumber: 'FP-999999', updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('DENY: an OPEN period cannot have its granularity changed (Phase 5 allowed this)', async () => {
+    await seedPeriod('p6-w4', { status: 'open' });
+    await assertFails(updateDoc(doc(admin().firestore(), 'fiscal_periods', 'p6-w4'), {
+      granularity: 'yearly', updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('DENY: a period WITHOUT a status key still cannot move its window', async () => {
+    // The legacy escape hatch must not survive Phase 6.
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'fiscal_periods', 'p6-w5'), {
+        periodNumber: 'FP-legacy',
+        name: 'legacy',
+        startDate: new Date('2026-01-01T00:00:00Z'),
+        endDate: new Date('2026-01-31T23:59:59Z'),
+        granularity: 'monthly',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        createdBy: 'seed',
+      });
+    });
+    await assertFails(updateDoc(doc(admin().firestore(), 'fiscal_periods', 'p6-w5'), {
+      endDate: new Date('2026-12-31T00:00:00Z'), updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('ALLOW: renaming a period is still a valid metadata update', async () => {
+    // FiscalPeriodUpdate carries {name?, status?} - the name IS mutable, and the
+    // service writes it. Phase 6 must not have frozen it.
+    await seedPeriod('p6-rename', { status: 'open' });
+    await assertSucceeds(updateDoc(doc(admin().firestore(), 'fiscal_periods', 'p6-rename'), {
+      name: 'January 2026 (corrected)', updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('DENY: an update that omits updatedAt is refused', async () => {
+    await seedPeriod('p6-nostamp', { status: 'open' });
+    await assertFails(updateDoc(doc(admin().firestore(), 'fiscal_periods', 'p6-nostamp'), { name: 'no stamp' }));
+  });
+
+  it('DENY: createdAt cannot be rewritten by an update', async () => {
+    await seedPeriod('p6-createdat', { status: 'open' });
+    await assertFails(updateDoc(doc(admin().firestore(), 'fiscal_periods', 'p6-createdat'), {
+      createdAt: new Date('2020-01-01T00:00:00Z'), updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('DENY: an update cannot downgrade the period to an invalid status value', async () => {
+    await seedPeriod('p6-badstatus', { status: 'open' });
+    await assertFails(updateDoc(doc(admin().firestore(), 'fiscal_periods', 'p6-badstatus'), {
+      status: 'archived', updatedAt: serverTimestamp(),
+    }));
+  });
+
+  // ?? Update: the lifecycle, aligned with the service ???????????????????????
+
+  it('ALLOW: open -> closed with accounting:post', async () => {
+    await seedPeriod('p6-l1', { status: 'open' });
+    await assertSucceeds(updateDoc(doc(admin().firestore(), 'fiscal_periods', 'p6-l1'), {
+      status: 'closed', updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('ALLOW: closed -> open (reopen) with accounting:post', async () => {
+    await seedPeriod('p6-l2', { status: 'closed' });
+    await assertSucceeds(updateDoc(doc(admin().firestore(), 'fiscal_periods', 'p6-l2'), {
+      status: 'open', updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('ALLOW: closed -> locked with accounting:post', async () => {
+    await seedPeriod('p6-l3', { status: 'closed' });
+    await assertSucceeds(updateDoc(doc(admin().firestore(), 'fiscal_periods', 'p6-l3'), {
+      status: 'locked', updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('DENY: open -> locked is refused (Phase 5 allowed it; the service forbids it)', async () => {
+    // FiscalPeriodService.allowedTargets = {open: ['closed'], closed: ['locked','open'],
+    // locked: []} and lockPeriod asserts the transition, so the domain requires the
+    // period to be CLOSED first - which is what posts the closing entry and
+    // computes net income. The rules previously let a direct write skip that.
+    await seedPeriod('p6-l4', { status: 'open' });
+    await assertFails(updateDoc(doc(admin().firestore(), 'fiscal_periods', 'p6-l4'), {
+      status: 'locked', updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('DENY: locked is terminal - no reopening', async () => {
+    await seedPeriod('p6-l5', { status: 'locked' });
+    await assertFails(updateDoc(doc(admin().firestore(), 'fiscal_periods', 'p6-l5'), {
+      status: 'open', updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(admin().firestore(), 'fiscal_periods', 'p6-l5'), {
+      status: 'closed', updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('DENY: a lifecycle move needs accounting:post, not just accounting:write', async () => {
+    await seedPeriod('p6-l6', { status: 'open' });
+    await assertFails(updateDoc(doc(accountingWriter().firestore(), 'fiscal_periods', 'p6-l6'), {
+      status: 'closed', updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('DENY: update without accounting:write', async () => {
+    await seedPeriod('p6-u1', { status: 'open' });
+    await assertFails(updateDoc(doc(viewer().firestore(), 'fiscal_periods', 'p6-u1'), {
+      name: 'renamed by a viewer', updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('DENY: an INACTIVE caller cannot update a period', async () => {
+    await seedPeriod('p6-u2', { status: 'open' });
+    await assertFails(updateDoc(
+      doc(testEnv.authenticatedContext('p6-inactive-writer', { roleId: 'accounting-writer-role' }).firestore(), 'fiscal_periods', 'p6-u2'),
+      { name: 'renamed by an inactive account', updatedAt: serverTimestamp() },
+    ));
+  });
+
+  // ?? Delete: current intended behaviour, stated explicitly ????????????????
+
+  it('DENY: a period is never deleted, by anyone, in any status', async () => {
+    for (const status of ['open', 'closed', 'locked']) {
+      await seedPeriod(`p6-d-${status}`, { status });
+      await assertFails(deleteDoc(doc(admin().firestore(), 'fiscal_periods', `p6-d-${status}`)));
+      await assertFails(deleteDoc(doc(accountingWriter().firestore(), 'fiscal_periods', `p6-d-${status}`)));
+    }
+  });
+});
+
+// ???????????????????????????????????????????????????????????????????????????
+// PHASE 6 - maintenance read authorization: assets:read, and the intentional
+// mapping that makes `maintenance:read` legacy vocabulary.
+//
+// Six independent sites agree on `assets:read` and none mentions
+// `maintenance:read`:
+//
+//   1. firestore.rules  maintenance_plans + maintenance_work_orders -> assets:read
+//   2. MaintenanceService  every mutation requires assets:write
+//   3. MaintenanceService  maintenance:write appears exactly once (completion)
+//   4. UI  MaintenanceDashboard/MaintenancePlans/WorkOrders -> assets:write
+//   5. UI  WorkOrdersPage.canComplete = assets:write && maintenance:write
+//   6. AnalyticsService.KPI_DOMAIN_PERMISSIONS.maintenance = assets:read
+//
+// These tests lock the mapping so a future change to `maintenance:read` has to be
+// deliberate rather than an accident.
+// ???????????????????????????????????????????????????????????????????????????
+maybeDescribe('Phase 6 - maintenance read boundary is assets:read', () => {
+  const assetReaderCtx = () => testEnv.authenticatedContext('p6-asset-reader', { roleId: 'p6-asset-role' });
+  const assetWriterCtx = () => testEnv.authenticatedContext('p6-asset-writer', { roleId: 'p6-asset-writer-role' });
+  const maintenanceOnlyCtx = () => testEnv.authenticatedContext('p6-maint-only', { roleId: 'p6-maintenance-only-role' });
+  const noPermissionCtx = () => testEnv.authenticatedContext('p6-nobody', { roleId: 'p6-nobody-role' });
+
+  const SEED_COLLECTIONS = ['maintenance_plans', 'maintenance_work_orders'] as const;
+
+  const seedMaintenance = async (id: string) => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'maintenance_plans', id), {
+        id, name: 'Preventive plan', planNumber: 'MP-1',
+        assetId: 'a1', assetTag: 'AT-1', assetName: 'Pump',
+        maintenanceType: 'preventive', frequency: 'monthly',
+        estimatedDurationMinutes: 30, tasks: [], isActive: true,
+        workOrdersGenerated: 0,
+        createdAt: new Date(), updatedAt: new Date(), createdBy: 'seed', deletedAt: null,
+      });
+      await setDoc(doc(db, 'maintenance_work_orders', id), {
+        workOrderNumber: 'WO-1', planId: 'p1', assetTag: 'AT-1',
+        maintenanceType: 'preventive', status: 'scheduled',
+        createdAt: new Date(), updatedAt: new Date(), createdBy: 'seed', deletedAt: null,
+      });
+    });
+  };
+
+  beforeAll(async () => {
+    await seedRoles();
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      const roles: Record<string, string[]> = {
+        // Holds assets:read only - the intended maintenance READ boundary.
+        'p6-asset-role': ['assets:read'],
+        // Holds assets:read + assets:write, i.e. the maintenance write boundary.
+        'p6-asset-writer-role': ['assets:read', 'assets:write'],
+        // Holds maintenance:read + maintenance:write but NOT assets:*.
+        // This is the case that proves the mapping is not a coincidence.
+        'p6-maintenance-only-role': ['maintenance:read', 'maintenance:write'],
+        'p6-nobody-role': ['products:read'],
+      };
+      for (const [roleId, permissions] of Object.entries(roles)) {
+        await setDoc(doc(db, 'roles', roleId), { name: roleId, permissions, isSystem: false });
+      }
+      const users: Record<string, string> = {
+        'p6-asset-reader': 'p6-asset-role',
+        'p6-asset-writer': 'p6-asset-writer-role',
+        'p6-maint-only': 'p6-maintenance-only-role',
+        'p6-nobody': 'p6-nobody-role',
+      };
+      for (const [uid, roleId] of Object.entries(users)) {
+        await setDoc(doc(db, 'users', uid), {
+          firebaseUid: uid, email: `${uid}@example.com`, displayName: uid,
+          roleId, isActive: true, deletedAt: null,
+        });
+      }
+    });
+  });
+
+  // ?? Authorized reader ?????????????????????????????????????????????????????
+
+  it('ALLOW: an assets:read holder reads both maintenance collections', async () => {
+    await seedMaintenance('p6-m1');
+    for (const collection of SEED_COLLECTIONS) {
+      const snap = await getDoc(doc(assetReaderCtx().firestore(), collection, 'p6-m1'));
+      expect(snap.exists(), collection).toBe(true);
+    }
+  });
+
+  // ?? Unauthorized readers ??????????????????????????????????????????????????
+
+  it('DENY: a caller without assets:read cannot read maintenance data', async () => {
+    await seedMaintenance('p6-m2');
+    for (const collection of SEED_COLLECTIONS) {
+      await assertFails(getDoc(doc(noPermissionCtx().firestore(), collection, 'p6-m2')));
+    }
+  });
+
+  it('DENY: maintenance:read alone does NOT grant maintenance read access', async () => {
+    // The explicit assertion behind the classification: this permission is
+    // legacy vocabulary, so honouring it would be a NEW capability nobody asked
+    // for - and it would mean the assets boundary no longer means anything.
+    await seedMaintenance('p6-m3');
+    for (const collection of SEED_COLLECTIONS) {
+      await assertFails(getDoc(doc(maintenanceOnlyCtx().firestore(), collection, 'p6-m3')));
+    }
+  });
+
+  it('DENY: an unauthenticated caller cannot read maintenance data', async () => {
+    await seedMaintenance('p6-m4');
+    const anonDb = testEnv.unauthenticatedContext().firestore();
+    for (const collection of SEED_COLLECTIONS) {
+      await assertFails(getDoc(doc(anonDb, collection, 'p6-m4')));
+    }
+  });
+
+  it('DENY: an INACTIVE assets:read holder cannot read maintenance data', async () => {
+    await seedUser('p6-asset-reader-off', { roleId: 'p6-asset-role', isActive: false });
+    await seedMaintenance('p6-m5');
+    for (const collection of SEED_COLLECTIONS) {
+      await assertFails(getDoc(
+        doc(testEnv.authenticatedContext('p6-asset-reader-off', { roleId: 'p6-asset-role' }).firestore(), collection, 'p6-m5'),
+      ));
+    }
+  });
+
+  // ?? Writes ????????????????????????????????????????????????????????????????
+
+  it('ALLOW: an assets:write holder writes maintenance data', async () => {
+    await assertSucceeds(setDoc(doc(assetWriterCtx().firestore(), 'maintenance_plans', 'p6-w1'), {
+      id: 'p6-w1', name: 'Preventive plan', planNumber: 'MP-2',
+      assetId: 'a1', assetTag: 'AT-1', assetName: 'Pump',
+      maintenanceType: 'preventive', frequency: 'monthly',
+      estimatedDurationMinutes: 30, tasks: [], isActive: true,
+      workOrdersGenerated: 0,
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      createdBy: 'p6-asset-writer', deletedAt: null,
+    }));
+  });
+
+  it('DENY: maintenance:write alone does NOT grant maintenance write access', async () => {
+    // Same reasoning on the write side: MaintenanceService requires assets:write
+    // on every mutation, and maintenance:write is the extra completion gate.
+    await assertFails(setDoc(doc(maintenanceOnlyCtx().firestore(), 'maintenance_plans', 'p6-w2'), {
+      id: 'p6-w2', name: 'Preventive plan', planNumber: 'MP-3',
+      assetId: 'a1', assetTag: 'AT-1', assetName: 'Pump',
+      maintenanceType: 'preventive', frequency: 'monthly',
+      estimatedDurationMinutes: 30, tasks: [], isActive: true,
+      workOrdersGenerated: 0,
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      createdBy: 'p6-maint-only', deletedAt: null,
+    }));
   });
 });

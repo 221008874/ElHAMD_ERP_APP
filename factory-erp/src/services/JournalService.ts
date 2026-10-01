@@ -7,6 +7,10 @@ import { documentNumberService } from './DocumentNumberService';
 import { accountingService, accountingSettingsService } from './AccountingService';
 import { fiscalPeriodService } from './FiscalPeriodService';
 import { accountBalanceService } from './AccountBalanceService';
+import { assertValidJournalLines, assertHeaderTotalsMatchLines } from './journalValidation';
+// Re-exported so ssertValidJournalLines keeps one obvious entry point even
+// though the validator itself lives in its own module.
+export { assertValidJournalLines, assertHeaderTotalsMatchLines };
 import { COLLECTIONS } from '../constants/collections';
 import type {
   JournalEntry,
@@ -220,12 +224,12 @@ export class JournalService extends BaseEntityService<JournalEntry> {
           id: `line-${idx + 1}`,
         }));
 
-        const totalDebit = linesWithId.reduce((sum, l) => sum + l.debit, 0);
-        const totalCredit = linesWithId.reduce((sum, l) => sum + l.credit, 0);
-
-        if (Math.abs(totalDebit - totalCredit) > 0.005) {
-          throw new Error('Journal entry must balance: total debit must equal total credit');
-        }
+        // PHASE 4: full structural validation of EVERY line, plus the balance
+        // check, before anything is written.
+        const { totalDebit, totalCredit } = assertValidJournalLines(
+          linesWithId,
+          'createDraft',
+        );
 
         const settings = await accountingSettingsService.getSettings();
         const currency = settings?.currency ?? 'SAR';
@@ -272,11 +276,12 @@ export class JournalService extends BaseEntityService<JournalEntry> {
       id: `line-${idx + 1}`,
     }));
 
-    const totalDebit = linesWithId.reduce((sum, l) => sum + l.debit, 0);
-    const totalCredit = linesWithId.reduce((sum, l) => sum + l.credit, 0);
-    if (Math.abs(totalDebit - totalCredit) > 0.005) {
-      throw new Error('Journal entry must balance: total debit must equal total credit');
-    }
+    // PHASE 4: same validator as createDraft, so a draft cannot be edited into a
+    // shape that createDraft would have refused.
+    const { totalDebit, totalCredit } = assertValidJournalLines(
+      linesWithId,
+      'updateDraft',
+    );
 
     const payload: Record<string, unknown> = {
       lines: linesWithId,
@@ -297,6 +302,13 @@ export class JournalService extends BaseEntityService<JournalEntry> {
     if (existing.status !== 'draft') throw new Error('Only draft entries can be posted');
 
     await AuthorizationService.requirePermission(Permissions.ACCOUNTING_POST);
+
+    // PHASE 4: re-validate the persisted document immediately before posting.
+    // createDraft/updateDraft compute the totals themselves, but a direct client
+    // write can alter a draft in between, and a posted entry whose lines are
+    // malformed, unbalanced, or disagree with its header would misstate every
+    // report and every derived balance. Refused here rather than repaired.
+    assertHeaderTotalsMatchLines(existing, 'postEntry');
 
     // Validate fiscal period is open
     const entryDate = (existing.entryDate as Timestamp).toDate();

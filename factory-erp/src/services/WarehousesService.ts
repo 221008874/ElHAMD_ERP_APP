@@ -1,3 +1,4 @@
+import { Permissions } from '../constants/permissions';
 import { where } from 'firebase/firestore';
 import { CodedMasterDataService } from './MasterDataService';
 import { BaseService } from './BaseService';
@@ -8,7 +9,7 @@ import type { StockLevel } from '../types/firebase/stock_levels';
 export class WarehousesService extends CodedMasterDataService<Warehouse> {
   private static instance: WarehousesService;
   protected readonly entityLabel = 'Warehouse';
-  protected readonly codeLabel = 'Warehouse';
+  protected readonly writePermission = Permissions.WAREHOUSES_WRITE;  protected readonly codeLabel = 'Warehouse';
   private stockLevels = new BaseService<StockLevel>(COLLECTIONS.STOCK_LEVELS);
 
   private constructor() {

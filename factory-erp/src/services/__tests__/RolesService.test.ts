@@ -4,6 +4,12 @@ const mockGetById = vi.fn();
 const mockGetAll = vi.fn();
 const mockDeleteDoc = vi.fn();
 const mockRunBusinessTransaction = vi.hoisted(() => vi.fn());
+// PHASE 3: RolesService now gates every mutation on AuthorizationService and
+// reads the `users` collection for the last-roles:write floor, so the harness
+// needs both surfaces.
+const mockRequirePermission = vi.hoisted(() => vi.fn());
+const mockInvalidateCache = vi.hoisted(() => vi.fn());
+const mockUserQuery = vi.hoisted(() => vi.fn());
 const mockCtx = vi.hoisted(() => ({
   userId: 'actor-1',
   userEmail: 'actor@example.com',
@@ -28,6 +34,19 @@ vi.mock('../TransactionContext', () => ({
   runBusinessTransaction: (...args: unknown[]) => mockRunBusinessTransaction(...args),
 }));
 
+// PHASE 3: RolesService imports AuthorizationService, which reaches
+// ../lib/firebase and constructs a Firestore client at import time. Mocked
+// directly so the permission gate is observable and no client is built.
+vi.mock('../AuthorizationService', () => ({
+  AuthorizationService: {
+    requirePermission: (...args: unknown[]) => mockRequirePermission(...args),
+    invalidateCache: (...args: unknown[]) => mockInvalidateCache(...args),
+    clearCache: vi.fn(),
+  },
+}));
+
+vi.mock('../lib/firebase', () => ({ db: {}, auth: {} }));
+
 vi.mock('../BaseService', () => ({
   BaseService: class {
     protected collectionName: string;
@@ -40,6 +59,8 @@ vi.mock('../BaseService', () => ({
     getDocRef = (id: string) => ({ id, col: this.collectionName });
     getById = (...args: unknown[]) => mockGetById(...args);
     getAll = (...args: unknown[]) => mockGetAll(...args);
+    /** PHASE 3: the `users` read behind the last-roles:write floor. */
+    query = (...args: unknown[]) => mockUserQuery(...args);
   },
 }));
 
@@ -93,6 +114,17 @@ describe('RolesService audited role mutations', () => {
     });
     mockGetById.mockResolvedValue(STORED_ROLE);
     mockGetAll.mockResolvedValue([STORED_ROLE]);
+    // PHASE 3: default gate + floor state. The caller holds roles:write, and one
+    // active user holds the role, so the last-authority floor is satisfied and
+    // these pre-existing assertions keep testing auditing rather than the new
+    // guards (which have their own describe below).
+    mockRequirePermission.mockResolvedValue({
+      userId: 'actor-1', userEmail: 'actor@example.com', roleId: 'admin-role',
+      permissions: ['roles:write', 'roles:read'],
+    });
+    mockUserQuery.mockResolvedValue([
+      { id: 'holder-1', firebaseUid: 'holder-1', email: 'h1@x.test', displayName: 'H1', roleId: 'custom-role', isActive: true, deletedAt: null },
+    ]);
   });
 
   it('writes a role creation and its audit in one transaction', async () => {
@@ -248,6 +280,17 @@ describe('RolesService audited role mutations', () => {
 
 describe('RolesService role permission projection', () => {
   beforeEach(() => {
+    // PHASE 3: default gate + floor state. The caller holds roles:write, and one
+    // active user holds the role, so the last-authority floor is satisfied and
+    // these pre-existing assertions keep testing auditing rather than the new
+    // guards (which have their own describe below).
+    mockRequirePermission.mockResolvedValue({
+      userId: 'actor-1', userEmail: 'actor@example.com', roleId: 'admin-role',
+      permissions: ['roles:write', 'roles:read'],
+    });
+    mockUserQuery.mockResolvedValue([
+      { id: 'holder-1', firebaseUid: 'holder-1', email: 'h1@x.test', displayName: 'H1', roleId: 'custom-role', isActive: true, deletedAt: null },
+    ]);
     vi.clearAllMocks();
     mockRunBusinessTransaction.mockImplementation(
       async ({ operation }: { operation: (ctx: typeof mockCtx) => Promise<unknown> }) => operation(mockCtx),
@@ -378,5 +421,380 @@ describe('RolesService role permission projection', () => {
 
     await expect(partialUpdate(svc, 'custom-role', { name: 'X' })).rejects.toThrow(/projection write denied/);
     expect(mockCtx.set).not.toHaveBeenCalled();
+  });
+});
+
+// ???????????????????????????????????????????????????????????????????????????
+// Phase 3 � roles authorization hardening
+// ???????????????????????????????????????????????????????????????????????????
+
+describe('RolesService � roles:write authorization', () => {
+  const withCaller = (permissions: string[]) =>
+    mockRequirePermission.mockResolvedValue({
+      userId: 'actor-1', userEmail: 'actor@example.com', roleId: 'admin-role', permissions,
+    });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRunBusinessTransaction.mockImplementation(
+      async ({ operation }: { operation: (ctx: typeof mockCtx) => Promise<unknown> }) => operation(mockCtx),
+    );
+    mockCtx.get.mockResolvedValue({ id: 'custom-role', exists: () => true, data: () => STORED_ROLE });
+    mockGetById.mockResolvedValue(STORED_ROLE);
+    mockGetAll.mockResolvedValue([STORED_ROLE]);
+    withCaller(['roles:write']);
+    mockUserQuery.mockResolvedValue([
+      { id: 'holder-1', firebaseUid: 'holder-1', email: 'h1@x.test', displayName: 'H1', roleId: 'custom-role', isActive: true, deletedAt: null },
+    ]);
+  });
+
+  it('requires exactly the roles:write permission on every mutation', async () => {
+    const svc = new RolesService();
+    await svc.createRole({ name: 'W', description: 'd', permissions: ['inventory:read'] }, 'actor-1', 'actor@example.com');
+    await svc.updateRole('custom-role', { name: 'C', description: 'd', permissions: ['products:read'] }, 'actor-1', 'actor@example.com');
+    await svc.deactivateRole('custom-role', 'actor-1', 'actor@example.com');
+    await svc.reactivateRole('custom-role', 'actor-1', 'actor@example.com');
+
+    expect(mockRequirePermission).toHaveBeenCalledTimes(4);
+    for (const call of mockRequirePermission.mock.calls) {
+      expect(call[0]).toBe('roles:write');
+    }
+  });
+
+  it('rejects createRole when the caller lacks roles:write, and writes nothing', async () => {
+    mockRequirePermission.mockRejectedValue(new Error('Missing required permission: roles:write'));
+    const svc = new RolesService();
+
+    await expect(
+      svc.createRole({ name: 'X', description: 'd', permissions: [] }, 'actor-1', 'actor@example.com'),
+    ).rejects.toThrow(/roles:write/);
+    expect(mockRunBusinessTransaction).not.toHaveBeenCalled();
+    expect(mockCtx.set).not.toHaveBeenCalled();
+  });
+
+  it('rejects updateRole, deactivateRole and reactivateRole when the caller lacks roles:write', async () => {
+    const svc = new RolesService();
+    mockRequirePermission.mockRejectedValue(new Error('Missing required permission: roles:write'));
+
+    await expect(svc.updateRole('custom-role', { name: 'X', description: 'd', permissions: [] }, 'a', 'a@b')).rejects.toThrow(/roles:write/);
+    await expect(svc.deactivateRole('custom-role', 'a', 'a@b')).rejects.toThrow(/roles:write/);
+    await expect(svc.reactivateRole('custom-role', 'a', 'a@b')).rejects.toThrow(/roles:write/);
+
+    expect(mockRunBusinessTransaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects a mutation from an unauthenticated caller (NOT_AUTHENTICATED)', async () => {
+    mockRequirePermission.mockRejectedValue(Object.assign(new Error('User is not authenticated'), { code: 'NOT_AUTHENTICATED' }));
+    const svc = new RolesService();
+
+    await expect(svc.deactivateRole('custom-role', 'a', 'a@b')).rejects.toMatchObject({ code: 'NOT_AUTHENTICATED' });
+    expect(mockRunBusinessTransaction).not.toHaveBeenCalled();
+  });
+
+  it('does not protect reads with roles:write', async () => {
+    const svc = new RolesService();
+    await svc.getAllRoles();
+    expect(mockRequirePermission).not.toHaveBeenCalled();
+  });
+});
+
+describe('RolesService � system roles', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRunBusinessTransaction.mockImplementation(
+      async ({ operation }: { operation: (ctx: typeof mockCtx) => Promise<unknown> }) => operation(mockCtx),
+    );
+    mockCtx.get.mockResolvedValue({ id: 'x', exists: () => true, data: () => STORED_ROLE });
+    mockRequirePermission.mockResolvedValue({
+      userId: 'actor-1', userEmail: 'actor@example.com', roleId: 'admin-role', permissions: ['roles:write'],
+    });
+    mockUserQuery.mockResolvedValue([
+      { id: 'holder-1', firebaseUid: 'holder-1', email: 'h1@x.test', displayName: 'H1', roleId: 'admin-role', isActive: true, deletedAt: null },
+    ]);
+  });
+
+  it('refuses to reconfigure a system role', async () => {
+    mockGetById.mockResolvedValue({ ...STORED_ROLE, id: 'admin-role', isSystem: true });
+    mockGetAll.mockResolvedValue([{ ...STORED_ROLE, id: 'admin-role', isSystem: true }]);
+    const svc = new RolesService();
+
+    await expect(
+      svc.updateRole('admin-role', { name: 'Hacked', description: 'd', permissions: ['users:delete'] }, 'actor-1', 'actor@example.com'),
+    ).rejects.toThrow(/system role/i);
+    expect(mockRunBusinessTransaction).not.toHaveBeenCalled();
+  });
+
+  it('refuses to deactivate a system role', async () => {
+    mockGetById.mockResolvedValue({ ...STORED_ROLE, id: 'admin-role', isSystem: true });
+    const svc = new RolesService();
+
+    await expect(svc.deactivateRole('admin-role', 'actor-1', 'actor@example.com'))
+      .rejects.toThrow(/system role/i);
+    expect(mockCtx.update).not.toHaveBeenCalled();
+  });
+
+  it('permits reactivation of a system role, so a stranded one is recoverable', async () => {
+    mockGetById.mockResolvedValue({ ...STORED_ROLE, id: 'admin-role', isSystem: true, isActive: false });
+    const svc = new RolesService();
+
+    await svc.reactivateRole('admin-role', 'actor-1', 'actor@example.com');
+    expect(mockCtx.update).toHaveBeenCalledWith(
+      { id: 'admin-role', col: 'roles' },
+      { isActive: true, updatedBy: 'actor-1', updatedAt: { __sentinel: 'serverTimestamp' } },
+    );
+  });
+
+  it('allows a normal (non-system) role to be reconfigured when authorized', async () => {
+    mockGetById.mockResolvedValue({ ...STORED_ROLE, isSystem: false });
+    mockGetAll.mockResolvedValue([{ ...STORED_ROLE, isSystem: false }]);
+    const svc = new RolesService();
+
+    await svc.updateRole('custom-role', { name: 'Renamed', description: 'd', permissions: ['products:read'] }, 'actor-1', 'actor@example.com');
+    expect(mockRunBusinessTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a mutation of a role that does not exist', async () => {
+    mockGetById.mockResolvedValue(null);
+    const svc = new RolesService();
+    await expect(svc.deactivateRole('ghost', 'actor-1', 'actor@example.com')).rejects.toThrow(/not found/i);
+  });
+});
+
+describe('RolesService � last effective roles:write holder floor', () => {
+  const role = (id: string, permissions: string[], isActive = true) => ({
+    id, name: id, description: '', permissions, isSystem: false, isActive,
+  });
+  const user = (id: string, roleId: string, isActive = true, deletedAt: unknown = null) => ({
+    id, firebaseUid: id, email: `${id}@x.test`, displayName: id, roleId, isActive, deletedAt,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRunBusinessTransaction.mockImplementation(
+      async ({ operation }: { operation: (ctx: typeof mockCtx) => Promise<unknown> }) => operation(mockCtx),
+    );
+    mockCtx.get.mockResolvedValue({ id: 'r', exists: () => true, data: () => role('r', ['roles:write']) });
+    mockRequirePermission.mockResolvedValue({
+      userId: 'actor-1', userEmail: 'actor@example.com', roleId: 'admin-role', permissions: ['roles:write'],
+    });
+  });
+
+  it('1. rejects deactivating the role holding the ONLY effective roles:write', async () => {
+    mockGetAll.mockResolvedValue([role('r', ['roles:write', 'users:read'])]);
+    mockGetById.mockResolvedValue(role('r', ['roles:write', 'users:read']));
+    mockUserQuery.mockResolvedValue([user('u1', 'r')]);
+    const svc = new RolesService();
+
+    await expect(svc.deactivateRole('r', 'actor-1', 'actor@example.com'))
+      .rejects.toThrow(/last active account able to manage roles/i);
+    expect(mockRunBusinessTransaction).not.toHaveBeenCalled();
+  });
+
+  it('1b. rejects removing roles:write from the only role that grants it', async () => {
+    mockGetAll.mockResolvedValue([role('r', ['roles:write', 'users:read'])]);
+    mockGetById.mockResolvedValue(role('r', ['roles:write', 'users:read']));
+    mockUserQuery.mockResolvedValue([user('u1', 'r')]);
+    const svc = new RolesService();
+
+    await expect(
+      svc.updateRole('r', { name: 'r', description: '', permissions: ['users:read'] }, 'actor-1', 'actor@example.com'),
+    ).rejects.toThrow(/last active account able to manage roles/i);
+    expect(mockRunBusinessTransaction).not.toHaveBeenCalled();
+  });
+
+  it('2. allows removing authority when a SECOND active holder exists on another role', async () => {
+    mockGetAll.mockResolvedValue([role('r', ['roles:write']), role('backup', ['roles:write', 'users:read'])]);
+    mockGetById.mockResolvedValue(role('r', ['roles:write']));
+    mockUserQuery.mockResolvedValue([user('u1', 'r'), user('u2', 'backup')]);
+    const svc = new RolesService();
+
+    await svc.updateRole('r', { name: 'r', description: '', permissions: ['users:read'] }, 'actor-1', 'actor@example.com');
+    expect(mockRunBusinessTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('3. rejects deactivating one of two roles when the OTHER role is inactive', async () => {
+    // Effective permissions, not names: `backup` grants roles:write on paper but
+    // is deactivated, so it grants nothing, so `r` is the only real authority.
+    mockGetAll.mockResolvedValue([role('r', ['roles:write']), role('backup', ['roles:write'], false)]);
+    mockGetById.mockResolvedValue(role('r', ['roles:write']));
+    mockUserQuery.mockResolvedValue([user('u1', 'r'), user('u2', 'backup')]);
+    const svc = new RolesService();
+
+    await expect(svc.deactivateRole('r', 'actor-1', 'actor@example.com'))
+      .rejects.toThrow(/last active account able to manage roles/i);
+  });
+
+  it('4. allows deactivating a role when another ACTIVE holder remains', async () => {
+    mockGetAll.mockResolvedValue([role('r', ['roles:write']), role('backup', ['roles:write'])]);
+    mockGetById.mockResolvedValue(role('r', ['roles:write']));
+    mockUserQuery.mockResolvedValue([user('u1', 'r'), user('u2', 'backup')]);
+    const svc = new RolesService();
+
+    await svc.deactivateRole('r', 'actor-1', 'actor@example.com');
+    expect(mockRunBusinessTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('5. allows removing roles:write from one role while another still grants it', async () => {
+    mockGetAll.mockResolvedValue([role('r', ['roles:write', 'users:read']), role('keep', ['roles:write'])]);
+    mockGetById.mockResolvedValue(role('r', ['roles:write', 'users:read']));
+    mockUserQuery.mockResolvedValue([user('u1', 'keep')]);
+    const svc = new RolesService();
+
+    await svc.updateRole('r', { name: 'r', description: '', permissions: ['users:read'] }, 'actor-1', 'actor@example.com');
+    expect(mockRunBusinessTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  // The three tests below all use the same shape: one ACTIVE holder of the role
+  // being deactivated (so `before` is 1 and the floor is armed), plus a second
+  // candidate on a different role who is inactive / soft-deleted / a deactivated
+  // owner. If the filter were wrong and that second candidate counted, `after`
+  // would be 1 and the mutation would be ALLOWED — so each test fails if the
+  // filter is removed.
+
+  it('6. an INACTIVE user does not count as a holder', async () => {
+    mockGetAll.mockResolvedValue([role('r', ['roles:write']), role('backup', ['roles:write'])]);
+    mockGetById.mockResolvedValue(role('r', ['roles:write']));
+    mockUserQuery.mockResolvedValue([user('u1', 'r'), user('u2', 'backup', false)]);
+    const svc = new RolesService();
+
+    // before = 1 (u1), after = 0 (u2 is inactive) -> refused.
+    await expect(svc.deactivateRole('r', 'actor-1', 'actor@example.com'))
+      .rejects.toThrow(/last active account able to manage roles/i);
+  });
+
+  it('6b. a SOFT-DELETED user does not count as a holder', async () => {
+    mockGetAll.mockResolvedValue([role('r', ['roles:write']), role('backup', ['roles:write'])]);
+    mockGetById.mockResolvedValue(role('r', ['roles:write']));
+    mockUserQuery.mockResolvedValue([user('u1', 'r'), user('u2', 'backup', true, new Date())]);
+    const svc = new RolesService();
+
+    await expect(svc.deactivateRole('r', 'actor-1', 'actor@example.com'))
+      .rejects.toThrow(/last active account able to manage roles/i);
+  });
+
+  it('7. an active owner holder satisfies the floor, because owner can restore any role', async () => {
+    mockGetAll.mockResolvedValue([role('r', ['roles:write']), role('backup', ['roles:write'], false)]);
+    mockGetById.mockResolvedValue(role('r', ['roles:write']));
+    mockUserQuery.mockResolvedValue([user('owner-1', 'owner')]);
+    const svc = new RolesService();
+
+    await svc.deactivateRole('r', 'actor-1', 'actor@example.com');
+    expect(mockRunBusinessTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('7b. a DEACTIVATED owner does not satisfy the floor', async () => {
+    mockGetAll.mockResolvedValue([role('r', ['roles:write']), role('backup', ['roles:write'])]);
+    mockGetById.mockResolvedValue(role('r', ['roles:write']));
+    mockUserQuery.mockResolvedValue([user('u1', 'r'), user('owner-1', 'owner', false)]);
+    const svc = new RolesService();
+
+    // The active owner is the only thing that would have kept authority alive.
+    await expect(svc.deactivateRole('r', 'actor-1', 'actor@example.com'))
+      .rejects.toThrow(/last active account able to manage roles/i);
+  });
+
+  it('does not deadlock a deployment that has ALREADY lost its last holder', async () => {
+    // Before = 0, so the floor must not refuse: refusing would freeze role
+    // administration forever, including the edit that would restore authority.
+    mockGetAll.mockResolvedValue([role('r', ['users:read'])]);
+    mockGetById.mockResolvedValue(role('r', ['users:read']));
+    mockUserQuery.mockResolvedValue([user('u1', 'r')]);
+    const svc = new RolesService();
+
+    await svc.deactivateRole('r', 'actor-1', 'actor@example.com');
+    expect(mockRunBusinessTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('creating a role never trips the floor (creation only adds authority)', async () => {
+    mockGetAll.mockResolvedValue([role('r', ['roles:write'])]);
+    mockUserQuery.mockResolvedValue([user('u1', 'r')]);
+    const svc = new RolesService();
+
+    await svc.createRole({ name: 'New', description: 'd', permissions: ['roles:write'] }, 'actor-1', 'actor@example.com');
+    expect(mockRunBusinessTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the users collection rather than the role_permission_index projection', async () => {
+    // A second roles:write holder exists so the floor is not what is under test.
+    mockGetAll.mockResolvedValue([role('r', ['roles:write']), role('keep', ['roles:write'])]);
+    mockGetById.mockResolvedValue(role('r', ['roles:write']));
+    mockUserQuery.mockResolvedValue([user('u1', 'keep')]);
+    const svc = new RolesService();
+
+    await svc.updateRole('r', { name: 'r', description: '', permissions: ['users:read'] }, 'actor-1', 'actor@example.com');
+    expect(mockUserQuery).toHaveBeenCalled();
+    const writtenCollections = [
+      ...mockCtx.set.mock.calls.map((c) => (c[0] as { col?: string })?.col),
+      ...mockCtx.update.mock.calls.map((c) => (c[0] as { col?: string })?.col),
+    ];
+    // The projection is still written (it is a notification cache), but the
+    // floor never reads it, and no users document is ever written.
+    expect(writtenCollections).not.toContain('users');
+  });
+});
+
+describe('RolesService � role-mutation cache invalidation', () => {
+  const role = (id: string, permissions: string[]) => ({
+    id, name: id, description: '', permissions, isSystem: false, isActive: true,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRunBusinessTransaction.mockImplementation(
+      async ({ operation }: { operation: (ctx: typeof mockCtx) => Promise<unknown> }) => operation(mockCtx),
+    );
+    mockRequirePermission.mockResolvedValue({
+      userId: 'actor-1', userEmail: 'actor@example.com', roleId: 'admin-role', permissions: ['roles:write'],
+    });
+    mockGetAll.mockResolvedValue([role('r', ['roles:write']), role('keep', ['roles:write'])]);
+    mockGetById.mockResolvedValue(role('r', ['roles:write']));
+  });
+
+  it('invalidates the cached context of every holder of the mutated role, and nobody else', async () => {
+    mockUserQuery.mockResolvedValue([
+      { id: 'h1', firebaseUid: 'h1', email: 'h1@x.test', displayName: 'H1', roleId: 'r', isActive: true, deletedAt: null },
+      { id: 'h2', firebaseUid: 'h2', email: 'h2@x.test', displayName: 'H2', roleId: 'r', isActive: true, deletedAt: null },
+      { id: 'z1', firebaseUid: 'z1', email: 'z1@x.test', displayName: 'Z1', roleId: 'keep', isActive: true, deletedAt: null },
+    ]);
+    const svc = new RolesService();
+
+    await svc.updateRole('r', { name: 'r', description: '', permissions: ['users:read'] }, 'actor-1', 'actor@example.com');
+
+    const invalidated = mockInvalidateCache.mock.calls.map((c) => c[0]).sort();
+    expect(invalidated).toEqual(['h1', 'h2']);
+  });
+
+  it('invalidates holders on deactivation as well', async () => {
+    mockUserQuery.mockResolvedValue([
+      { id: 'h1', firebaseUid: 'h1', email: 'h1@x.test', displayName: 'H1', roleId: 'r', isActive: true, deletedAt: null },
+      { id: 'z1', firebaseUid: 'z1', email: 'z1@x.test', displayName: 'Z1', roleId: 'keep', isActive: true, deletedAt: null },
+    ]);
+    const svc = new RolesService();
+
+    await svc.deactivateRole('r', 'actor-1', 'actor@example.com');
+    expect(mockInvalidateCache.mock.calls.map((c) => c[0])).toEqual(['h1']);
+  });
+
+  it('does not invalidate anything for a role that has no holders', async () => {
+    mockUserQuery.mockResolvedValue([
+      { id: 'z1', firebaseUid: 'z1', email: 'z1@x.test', displayName: 'Z1', roleId: 'keep', isActive: true, deletedAt: null },
+    ]);
+    const svc = new RolesService();
+
+    await svc.updateRole('r', { name: 'r', description: '', permissions: ['users:read'] }, 'actor-1', 'actor@example.com');
+    expect(mockInvalidateCache).not.toHaveBeenCalled();
+  });
+
+  it('a refused mutation creates no audit entry and invalidates nothing', async () => {
+    mockRequirePermission.mockRejectedValue(new Error('Missing required permission: roles:write'));
+    mockUserQuery.mockResolvedValue([
+      { id: 'h1', firebaseUid: 'h1', email: 'h1@x.test', displayName: 'H1', roleId: 'r', isActive: true, deletedAt: null },
+    ]);
+    const svc = new RolesService();
+
+    await expect(svc.updateRole('r', { name: 'x', description: '', permissions: [] }, 'actor-1', 'actor@example.com'))
+      .rejects.toThrow(/roles:write/);
+    expect(mockRunBusinessTransaction).not.toHaveBeenCalled();
+    expect(mockInvalidateCache).not.toHaveBeenCalled();
   });
 });

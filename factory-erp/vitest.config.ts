@@ -3,8 +3,15 @@ import { defineConfig } from 'vitest/config';
 const EMULATOR_TESTS = [
   'src/services/__tests__/SecurityRules.test.ts',
   'src/services/__tests__/SalesConfirm.rules.test.ts',
+  // PHASE 7: audit-log provenance is enforced by firestore.rules, so these
+  // assertions need a real Firestore emulator, not a unit mock.
+  'src/services/__tests__/auditLogProvenance.phase7.test.ts',
+  // Final readiness audit: the accounting + master-data chains, asserted on
+  // PERSISTED state.
+  'src/services/__tests__/accountingChain.e2e.test.ts',
+  'src/services/__tests__/masterDataChain.e2e.test.ts',
+  'src/services/__tests__/postedPayable.e2e.test.ts',
 ];
-
 const shared = {
   environment: 'jsdom' as const,
   setupFiles: ['src/tests/accessibility.setup.ts'],

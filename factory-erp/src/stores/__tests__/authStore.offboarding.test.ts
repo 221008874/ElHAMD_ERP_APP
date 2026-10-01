@@ -55,6 +55,91 @@ describe('authStore offboarding enforcement', () => {
     expect(signOut).not.toHaveBeenCalled();
   });
 
+  /**
+   * PHASE 5 - the client gate must agree with the authoritative rule.
+   *
+   * firestore.rules, the API and AuthorizationService all read
+   * `isActive == true`. The store used to read `isActive === false`, so anything
+   * that was not literally `false` - a missing field on a legacy document, a
+   * `null` from a partial write - was admitted. Each case below is refused for
+   * the SAME reason and with the SAME outcome, so there is no value of
+   * `isActive` other than `true` that reaches a session.
+   */
+  describe('strict activation: only isActive === true is active', () => {
+    const cases: Array<{ label: string; isActive: unknown }> = [
+      { label: 'true is active', isActive: true },
+      { label: 'false is inactive', isActive: false },
+      { label: 'null is not active', isActive: null },
+      { label: 'undefined / missing is not active', isActive: undefined },
+    ];
+
+    for (const { label, isActive } of cases) {
+      it(`${label}`, async () => {
+        const { isActive: _ignored, ...withoutFlag } = ACTIVE_USER;
+        const doc = isActive === undefined ? withoutFlag : { ...withoutFlag, isActive };
+        usersGetById.mockResolvedValue(doc as never);
+        rolesGetById.mockResolvedValue(VIEWER_ROLE);
+        signInWithEmailAndPassword.mockResolvedValue({ user: { uid: 'uid-1' } });
+
+        if (isActive === true) {
+          await useAuthStore.getState().login('active@example.com', 'password123');
+          expect(useAuthStore.getState().user?.id).toBe('uid-1');
+          expect(signOut).not.toHaveBeenCalled();
+          return;
+        }
+
+        await expect(useAuthStore.getState().login('active@example.com', 'password123')).rejects.toThrow(
+          INACTIVE_ACCOUNT_ERROR,
+        );
+        const state = useAuthStore.getState();
+        expect(state.user).toBeNull();
+        expect(state.role).toBeNull();
+        expect(state.firebaseUser).toBeNull();
+        expect(signOut).toHaveBeenCalledTimes(1);
+        // No role is loaded for a refused account: it must not be provisioned.
+        expect(rolesGetById).not.toHaveBeenCalled();
+      });
+    }
+
+    it('does NOT sign the user out while the user document is still loading', async () => {
+      // A null document is the loading / not-yet-provisioned state. Fail-closed
+      // on the FLAG must not become fail-closed on the READ, or session
+      // restoration would log every signed-in user out.
+      usersGetById.mockResolvedValue(null);
+      rolesGetById.mockResolvedValue(VIEWER_ROLE);
+      signInWithEmailAndPassword.mockResolvedValue({ user: { uid: 'uid-1' } });
+
+      await useAuthStore.getState().login('active@example.com', 'password123');
+
+      const state = useAuthStore.getState();
+      expect(state.user).toBeNull();
+      expect(state.error).toBeNull();
+      expect(signOut).not.toHaveBeenCalled();
+    });
+
+    it('applies the same strict rule when a session is restored, not only on login', async () => {
+      usersGetById.mockResolvedValue({ ...ACTIVE_USER, isActive: null } as never);
+      rolesGetById.mockResolvedValue(VIEWER_ROLE);
+
+      let captured: ((u: unknown) => void) | null = null;
+      onAuthStateChanged.mockImplementation((cb: (u: unknown) => void) => {
+        captured = cb;
+        return vi.fn();
+      });
+
+      const unsubscribe = useAuthStore.getState().initialize();
+      captured?.({ uid: 'uid-1' });
+      // Let the async auth-state handler settle.
+      await vi.waitFor(() => expect(useAuthStore.getState().isInitialized).toBe(true));
+
+      expect(useAuthStore.getState().error).toBe(INACTIVE_ACCOUNT_ERROR);
+      expect(useAuthStore.getState().user).toBeNull();
+      expect(useAuthStore.getState().role).toBeNull();
+      expect(signOut).toHaveBeenCalledTimes(1);
+      unsubscribe();
+    });
+  });
+
   it('rejects a deactivated user and tears down the session', async () => {
     usersGetById.mockResolvedValue({ ...ACTIVE_USER, isActive: false });
     signInWithEmailAndPassword.mockResolvedValue({ user: { uid: 'uid-1' } });

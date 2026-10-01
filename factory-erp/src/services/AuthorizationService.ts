@@ -25,6 +25,13 @@ export class AuthorizationService {
   private static permissionCache = new Map<string, CachedPermissions>();
   private static tokenListenerInitialized = false;
 
+  /**
+   * PHASE 2: install the token-change listener.
+   *
+   * This was previously only ever called from the unit test, so the permission
+   * cache was in practice bounded only by CACHE_TTL_MS — a sign-out or a token
+   * refresh left a stale entry in place. It is now called during app startup.
+   */
   static init(): void {
     if (this.tokenListenerInitialized) return;
 
@@ -43,6 +50,32 @@ export class AuthorizationService {
     this.permissionCache.delete(userId);
   }
 
+  /**
+   * PHASE 2: is this account allowed to act at all?
+   *
+   * Deliberately NOT cached. A cached `true` would keep a just-deactivated
+   * account resolving for up to CACHE_TTL_MS, which is precisely the window the
+   * phase is meant to close; and there is no client-side mechanism that can
+   * revoke it earlier, because `invalidateCache` runs in the ADMINISTRATOR's
+   * browser, not the subject's. Re-reading is one document read, which the
+   * Firestore client normally serves from its local cache, and it is what keeps
+   * the client from disagreeing with the two server-side boundaries.
+   *
+   * Fail-closed, and STRICT (`isActive === true`) so this service,
+   * firestore.rules isActiveUser and api/_lib/auth.ts assertUserIsActive all
+   * answer the same question the same way. A missing document is inactive: a
+   * Firebase identity with no application record has nothing the application
+   * can show or revoke.
+   */
+  private static async loadActivation(uid: string): Promise<boolean> {
+    const snap = await getDoc(doc(db, COLLECTIONS.USERS, uid));
+    if (!snap.exists()) return false;
+    const user = snap.data() as { isActive?: boolean; deletedAt?: unknown } | undefined;
+    if (!user) return false;
+    if (user.deletedAt !== null && user.deletedAt !== undefined) return false;
+    return user.isActive === true;
+  }
+
   static async resolveAuthContext(): Promise<AuthorizationContext> {
     const firebaseUser = auth.currentUser;
     if (!firebaseUser) {
@@ -56,23 +89,26 @@ export class AuthorizationService {
       throw new AuthorizationError('User has no role assignment', 'NO_ROLE');
     }
 
+    const base = {
+      userId: firebaseUser.uid,
+      userEmail: firebaseUser.email ?? '',
+      roleId,
+    };
+
+    // Activation is resolved BEFORE the 'owner' short-circuit and before the
+    // permission cache, so a switched-off super-admin retains nothing and no
+    // cache entry can outlive a deactivation.
+    if (!(await this.loadActivation(firebaseUser.uid))) {
+      throw new AuthorizationError('Account is deactivated', 'ACCOUNT_INACTIVE');
+    }
+
     if (roleId === 'owner') {
-      return {
-        userId: firebaseUser.uid,
-        userEmail: firebaseUser.email ?? '',
-        roleId,
-        permissions: ALL_PERMISSIONS,
-      };
+      return { ...base, permissions: ALL_PERMISSIONS };
     }
 
     const cached = this.permissionCache.get(firebaseUser.uid);
     if (cached && Date.now() - cached.cachedAt < CACHE_TTL_MS && cached.roleId === roleId) {
-      return {
-        userId: firebaseUser.uid,
-        userEmail: firebaseUser.email ?? '',
-        roleId,
-        permissions: cached.permissions,
-      };
+      return { ...base, permissions: cached.permissions };
     }
 
     const roleSnap = await getDoc(doc(db, COLLECTIONS.ROLES, roleId));
@@ -96,12 +132,7 @@ export class AuthorizationService {
       cachedAt: Date.now(),
     });
 
-    return {
-      userId: firebaseUser.uid,
-      userEmail: firebaseUser.email ?? '',
-      roleId,
-      permissions,
-    };
+    return { ...base, permissions };
   }
 
   static async requirePermission(permission: Permission): Promise<AuthorizationContext> {

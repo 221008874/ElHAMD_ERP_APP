@@ -1,4 +1,7 @@
 import { journalService } from './JournalService';
+// Imported from the validator's own module, not from JournalService: suites that
+// replace JournalService wholesale would otherwise leave this undefined here.
+import { assertValidJournalLines } from './journalValidation';
 import { accountingService, accountingSettingsService } from './AccountingService';
 import type { AccountingEvent } from '../types/firebase/accounting_events';
 import type { AccountingSettings } from '../types/firebase';
@@ -252,6 +255,19 @@ class AccountingEventHandler {
     const baseCurrency = (settings.currency ?? 'SAR').trim().toUpperCase();
     const conversion = resolveCurrencyConversion(event.data, baseCurrency);
     const lines = convertLinesToBase(costCentred, conversion.rate);
+
+    // PHASE 4: the auto-posted inline entries (postInvoice, postPayment,
+    // postGoodsReceipt, completeDelivery) write their journal document directly
+    // and never pass through JournalService.createDraft, so this is the ONLY point
+    // where their lines can be structurally validated. Routing them through the
+    // same exported validator as the manual paths means an automatic posting
+    // cannot produce a malformed or unbalanced entry that a manual one is
+    // refused. The balance check is therefore enforced at the single funnel every
+    // posting passes through, not only on the two draft methods.
+    assertValidJournalLines(
+      lines as unknown as Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number }>,
+      `resolveEntry:${event.eventType}`,
+    );
 
     if (conversion.rate === 1) {
       return { lines, currency: baseCurrency };

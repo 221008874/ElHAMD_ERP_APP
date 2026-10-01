@@ -17,6 +17,9 @@ vi.mock('../../lib/firebase', () => ({ db: {}, auth: {} }));
 vi.mock('../AuthorizationService', () => ({
   AuthorizationService: {
     resolveAuthContext: vi.fn().mockResolvedValue({ userId: 'u1', userEmail: 'u1@test.com' }),
+    // PHASE 5: master-data mutations now require their entity write permission.
+    requirePermission: vi.fn().mockResolvedValue({ userId: 'u1', userEmail: 'u1@test.com' }),
+    requireAllPermissions: vi.fn().mockResolvedValue({ userId: 'u1', userEmail: 'u1@test.com' }),
   },
 }));
 

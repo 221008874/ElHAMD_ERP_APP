@@ -33,6 +33,18 @@ vi.mock('../../lib/apiAuth', () => ({
   getAuthHeaders: async () => ({ 'Content-Type': 'application/json', Authorization: 'Bearer test-token' }),
 }));
 
+// PHASE 5: `deleteDocument` now requires `documents:write` in the SERVICE, before
+// any request. The tests below are about the blob/record failure modes, so the
+// caller is granted the permission; the gate itself is covered by
+// ServiceAuthorization.phase5.test.ts.
+vi.mock('../AuthorizationService', () => ({
+  AuthorizationService: {
+    requirePermission: vi.fn().mockResolvedValue({ userId: 'u1', userEmail: 'u1@test.com' }),
+    requireAllPermissions: vi.fn().mockResolvedValue({ userId: 'u1', userEmail: 'u1@test.com' }),
+    resolveAuthContext: vi.fn().mockResolvedValue({ userId: 'u1', userEmail: 'u1@test.com' }),
+  },
+}));
+
 const { documentService } = await import('../DocumentService');
 
 const record = {

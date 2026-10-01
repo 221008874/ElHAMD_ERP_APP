@@ -1,3 +1,4 @@
+import { Permissions } from '../constants/permissions';
 import { where } from 'firebase/firestore';
 import { CodedMasterDataService } from './MasterDataService';
 import { BaseService } from './BaseService';
@@ -19,7 +20,7 @@ function normalizePaymentTermsData(data: Record<string, unknown>): Record<string
 export class SuppliersService extends CodedMasterDataService<Supplier> {
   private static instance: SuppliersService;
   protected readonly entityLabel = 'Supplier';
-  protected readonly codeLabel = 'Supplier';
+  protected readonly writePermission = Permissions.SUPPLIERS_WRITE;  protected readonly codeLabel = 'Supplier';
 
   private constructor() {
     super(COLLECTIONS.SUPPLIERS);

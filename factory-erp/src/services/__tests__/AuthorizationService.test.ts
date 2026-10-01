@@ -68,9 +68,23 @@ const mockFirestore = vi.hoisted(() => {
 
   return {
     roles,
+    /**
+     * PHASE 2: the `users` collection the activation check reads. Defaults to
+     * an active record for every uid that has no explicit entry, so the existing
+     * role-caching assertions keep testing role caching rather than activation.
+     */
+    users: new Map<string, Record<string, unknown>>(),
+    /**
+     * Counts ROLE document reads only. Every existing assertion in this file
+     * uses it to prove "the role document is fetched once and then served from
+     * cache", so folding the separate activation read into the same counter
+     * would obscure that intent. `userDocCalls` counts activation reads.
+     */
     getDocCalls: 0,
+    userDocCalls: 0,
     reset() {
       this.getDocCalls = 0;
+      this.userDocCalls = 0;
     },
   };
 });
@@ -90,6 +104,14 @@ vi.mock('../../lib/firebase', () => ({
 vi.mock('firebase/firestore', () => ({
   doc: vi.fn((_db: unknown, path: string, id: string) => ({ path, id })),
   getDoc: vi.fn(async (ref: { path: string; id: string }) => {
+    if (ref.path === 'users') {
+      // PHASE 2: activation read (AuthorizationService.loadActivation). An
+      // explicit fixture wins; otherwise the account is treated as active so the
+      // pre-existing role assertions are unaffected.
+      mockFirestore.userDocCalls++;
+      const user = mockFirestore.users.get(ref.id) ?? { isActive: true, deletedAt: null };
+      return { exists: () => true, data: () => ({ ...user }), id: ref.id };
+    }
     mockFirestore.getDocCalls++;
     const role = mockFirestore.roles.get(ref.id);
     if (!role) {
@@ -477,5 +499,119 @@ describe('AuthorizationService', () => {
       AuthorizationService.init();
       expect(onIdTokenChanged).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+// ???????????????????????????????????????????????????????????????????????????
+// Phase 2 � account activation is part of authorization
+// ???????????????????????????????????????????????????????????????????????????
+//
+// Before Phase 2, resolveAuthContext() read the token claim and the role
+// document and nothing else, so a deactivated account kept every permission its
+// role granted for as long as its token stayed valid. The activation predicate
+// here is the client-side third of a three-layer invariant:
+//
+//   firestore.rules  isActiveUser()          � strict, fail-closed
+//   api/_lib/auth.ts assertUserIsActive()    � strict, fail-closed
+//   this service     loadActivation()        � strict, fail-closed
+//
+// All three use `isActive === true` so they cannot disagree about one account.
+
+describe('AuthorizationService � activation state (Phase 2)', () => {
+  const ACTIVE_UID = 'phase2-user';
+
+  beforeEach(() => {
+    mockFirestore.reset();
+    mockFirestore.users.clear();
+    testUser.current = { uid: ACTIVE_UID, email: `${ACTIVE_UID}@example.test`, getIdTokenResult: async () => ({ claims: { roleId: 'admin-role' } }) } as never;
+    AuthorizationService.clearCache();
+  });
+
+  it('resolves normally for an active account', async () => {
+    mockFirestore.users.set(ACTIVE_UID, { isActive: true, deletedAt: null });
+    const ctx = await AuthorizationService.resolveAuthContext();
+    expect(ctx.userId).toBe(ACTIVE_UID);
+    expect(ctx.roleId).toBe('admin-role');
+  });
+
+  it('rejects a deactivated account with ACCOUNT_INACTIVE', async () => {
+    mockFirestore.users.set(ACTIVE_UID, { isActive: false, deletedAt: null });
+    await expect(AuthorizationService.resolveAuthContext())
+      .rejects.toMatchObject({ code: 'ACCOUNT_INACTIVE' });
+  });
+
+  it('rejects a soft-deleted account even when isActive is still true', async () => {
+    mockFirestore.users.set(ACTIVE_UID, { isActive: true, deletedAt: new Date() });
+    await expect(AuthorizationService.resolveAuthContext())
+      .rejects.toMatchObject({ code: 'ACCOUNT_INACTIVE' });
+  });
+
+  it('rejects a legacy record with no isActive field (strict predicate)', async () => {
+    mockFirestore.users.set(ACTIVE_UID, { deletedAt: null });
+    await expect(AuthorizationService.resolveAuthContext())
+      .rejects.toMatchObject({ code: 'ACCOUNT_INACTIVE' });
+  });
+
+  it('rejects a deactivated account at requirePermission, before the permission check', async () => {
+    mockFirestore.users.set(ACTIVE_UID, { isActive: false, deletedAt: null });
+    // 'users:write' IS in adminRole, so this can only fail on activation.
+    await expect(AuthorizationService.requirePermission('users:write' as never))
+      .rejects.toMatchObject({ code: 'ACCOUNT_INACTIVE' });
+  });
+
+  it('rejects a deactivated owner: the owner short-circuit does not skip activation', async () => {
+    testUser.current = { uid: ACTIVE_UID, email: 'o@x', getIdTokenResult: async () => ({ claims: { roleId: 'owner' } }) } as never;
+    mockFirestore.users.set(ACTIVE_UID, { isActive: false, deletedAt: null });
+    await expect(AuthorizationService.resolveAuthContext())
+      .rejects.toMatchObject({ code: 'ACCOUNT_INACTIVE' });
+  });
+
+  it('still resolves an active owner with every permission', async () => {
+    testUser.current = { uid: ACTIVE_UID, email: 'o@x', getIdTokenResult: async () => ({ claims: { roleId: 'owner' } }) } as never;
+    mockFirestore.users.set(ACTIVE_UID, { isActive: true, deletedAt: null });
+    const ctx = await AuthorizationService.resolveAuthContext();
+    expect(ctx.permissions.length).toBeGreaterThan(0);
+  });
+
+  it('does not cache the activation verdict, so deactivation and reactivation are both immediate', async () => {
+    mockFirestore.users.set(ACTIVE_UID, { isActive: true, deletedAt: null });
+    await expect(AuthorizationService.resolveAuthContext()).resolves.toBeDefined();
+
+    // Deactivated — still well inside the 60s permission-cache TTL, and with no
+    // manual invalidation. The activation read is unconditional, so this is
+    // refused on the very next call.
+    mockFirestore.users.set(ACTIVE_UID, { isActive: false, deletedAt: null });
+    await expect(AuthorizationService.resolveAuthContext())
+      .rejects.toMatchObject({ code: 'ACCOUNT_INACTIVE' });
+
+    // Reactivated: access returns immediately, with no TTL wait and no manual
+    // cache clear, because the inactive path never wrote a cache entry.
+    mockFirestore.users.set(ACTIVE_UID, { isActive: true, deletedAt: null });
+    await expect(AuthorizationService.resolveAuthContext()).resolves.toBeDefined();
+  });
+
+  it('invalidateCache still forces the ROLE document to be re-read', async () => {
+    mockFirestore.users.set(ACTIVE_UID, { isActive: true, deletedAt: null });
+    await AuthorizationService.resolveAuthContext();
+    await AuthorizationService.resolveAuthContext();
+    expect(mockFirestore.getDocCalls).toBe(1);
+
+    AuthorizationService.invalidateCache(ACTIVE_UID);
+    await AuthorizationService.resolveAuthContext();
+    expect(mockFirestore.getDocCalls).toBe(2);
+  });
+
+  it('re-reads activation on every call but caches the role document', async () => {
+    mockFirestore.users.set(ACTIVE_UID, { isActive: true, deletedAt: null });
+    mockFirestore.reset();
+    await AuthorizationService.resolveAuthContext();
+    expect(mockFirestore.userDocCalls).toBe(1);
+    expect(mockFirestore.getDocCalls).toBe(1);
+
+    // Second call inside the TTL: the role document is served from cache, but
+    // activation is still re-read — that is the whole point.
+    await AuthorizationService.resolveAuthContext();
+    expect(mockFirestore.userDocCalls).toBe(2);
+    expect(mockFirestore.getDocCalls).toBe(1);
   });
 });

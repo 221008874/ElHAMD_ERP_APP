@@ -45,6 +45,16 @@ function assertGenericEditFieldsMutable(data: Record<string, unknown>): void {
 }
 
 export class BaseEntityService<T extends { id: string }> extends BaseService<T> {
+  /**
+   * `includeDeleted` is accepted here so the generic entity hooks can forward
+   * it, but this base implementation does NOT act on it: the base's own
+   * `includeInactive` behaviour is unchanged, and it is the subclasses that own
+   * their soft-delete visibility (`UsersService` implements it, PHASE 5).
+   *
+   * Deliberately not generalised: the other seven admin pages that pass
+   * `includeInactive: true` keep exactly the behaviour they have today, so this
+   * is a type widening rather than a cross-collection behaviour change.
+   */
   async listActive(options?: {
     pageSize?: number;
     cursor?: unknown;
@@ -52,6 +62,7 @@ export class BaseEntityService<T extends { id: string }> extends BaseService<T> 
     searchField?: string;
     orderByField?: string;
     includeInactive?: boolean;
+    includeDeleted?: boolean;
   }): Promise<PaginatedResult<T>> {
     const constraints: QueryConstraint[] = [];
     if (!options?.includeInactive) {
