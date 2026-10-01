@@ -26,8 +26,49 @@ import { unitOptions } from '../../../components/forms/unitOptions';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { isCodeTakenError, nextCode } from '../../../lib/codeGenerator';
+import { translateError } from '../../../lib/surfaceError';
 import { registerNumber } from '../../../lib/formNumber';
 import type { Product } from '../../../types/firebase/products';
+
+/**
+ * Products needs `categories:read` on top of `products:read`.
+ *
+ * The category picker is read UNCONDITIONALLY: `useCategoryOptions` defaults to
+ * `enabled: true` (see `hooks/useCategories.ts`), so this page issues a
+ * `categories` query on every load, and the category column resolves through
+ * it. But the route guard in `app/routes/index.tsx` declares only
+ * `products:read`, while `categories` has its own screen and its own guard
+ * (`categories:read`). A role holding `products:read` without
+ * `categories:read` therefore passes the guard, loads the product table, and
+ * is then refused by `firestore.rules`
+ * `match /categories/{categoryId} { allow read: if hasPerm('categories:read'); }`.
+ *
+ * The dependency is declared here instead of staying implicit. The guard is
+ * deliberately NOT widened: adding `categories:read` to it would lock out a
+ * role that can still browse the product list, and that is a product decision
+ * about role design, not an authorization correction.
+ */
+const CATEGORY_READ_PERMISSION = 'categories:read';
+
+/**
+ * Name the actual reason, following `DashboardPage.kpiErrorMessage`.
+ *
+ * This used to render the raw Firestore message, so a clerk saw
+ * "Missing or insufficient permissions" with no indication of WHICH read failed
+ * or WHICH permission was missing, which points support at the account instead
+ * of at the missing grant.
+ */
+function categoryErrorMessage(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  const code =
+    error && typeof error === 'object' && typeof (error as { code?: unknown }).code === 'string'
+      ? (error as { code: string }).code
+      : '';
+  if (code.includes('permission-denied')) {
+    return `تعذّر تحميل الفئات: لا يملك حسابك صلاحية «${CATEGORY_READ_PERMISSION}». راجع الأدوار الممنوحة لك.`;
+  }
+  return `تعذّر تحميل الفئات: ${translateError(raw) ?? raw}`;
+}
 
 export default function ProductsPage() {
   const [search, setSearch] = useState('');
@@ -299,7 +340,7 @@ export default function ProductsPage() {
           </div>
           {categoryOptionsError && (
             <p role="alert" className="text-sm text-destructive">
-              تعذّر تحميل الفئات: {categoryOptionsError.message}
+              {categoryErrorMessage(categoryOptionsError)}
             </p>
           )}
           <TextField label="الاسم" error={form.formState.errors.name?.message} {...form.register('name')} />

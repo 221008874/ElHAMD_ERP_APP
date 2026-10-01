@@ -201,4 +201,24 @@ describe('product form category picker', () => {
     const alert = await screen.findByRole('alert', {}, { timeout: 3000 });
     expect(alert.textContent).toContain('FAILED_PRECONDITION');
   });
+
+  /**
+   * The picker is read unconditionally but the route guard only declares
+   * `products:read`, so a role without `categories:read` is refused mid-render.
+   * The raw Firestore string ("Missing or insufficient permissions") names
+   * neither the read nor the permission, so it has to be replaced with one that
+   * names the missing grant.
+   */
+  it('names the missing categories:read grant rather than leaking the raw Firestore message', async () => {
+    const denied = Object.assign(new Error('Missing or insufficient permissions.'), {
+      code: 'permission-denied',
+    });
+    categories.listForPicker.mockRejectedValue(denied);
+    renderPage();
+    await openCreateDialog();
+
+    const alert = await screen.findByRole('alert', {}, { timeout: 3000 });
+    expect(alert.textContent).toContain('categories:read');
+    expect(alert.textContent).not.toContain('Missing or insufficient permissions');
+  }, 20000);
 });
