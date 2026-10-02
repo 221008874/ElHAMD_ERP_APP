@@ -9,6 +9,7 @@ import {
 import type { RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, setDoc, getDoc, getDocs, collection, updateDoc, deleteDoc, runTransaction, serverTimestamp, deleteField } from 'firebase/firestore';
 import http from 'http';
+import { probeFirestoreEmulator } from '../../tests/emulatorProbe';
 
 let testEnv: RulesTestEnvironment | undefined;
 
@@ -135,91 +136,23 @@ const validAddress = {
  * "emulator up", the suite ran against nothing, and every rules test was silently
  * skipped while the run still looked green.
  *
- * A TCP listener is therefore not evidence of anything. This probe speaks the
- * Firestore v1 REST API and requires a Firestore-shaped answer:
- *
- *   POST /v1/projects/{project}/databases/(default)/documents:listCollectionIds
- *     -> 403 {"error":{"code":403,"message":"Metadata operations require admin
- *              authentication.","status":"PERMISSION_DENIED"}}
- *
- * The `status` field is from the Firestore/Google API status enum and the refusal
- * happens before any data is touched, so the call performs no read or write. A TLS
- * listener fails the TLS handshake against a plain-HTTP request, a generic HTTP
- * service does not return this envelope, and an unrelated JSON API would have to
- * deliberately forge a Firestore status to pass. All of them are rejected.
- *
- * The port stays configurable through FACTORY_ERP_EMULATOR_PORT; nothing here
- * hardcodes a port.
+ * The positive check now lives in `src/tests/emulatorProbe.ts` and is used through
+ * `probeFirestoreEmulator` below; the reasoning it encodes is preserved in that
+ * file's header. The port stays configurable through FACTORY_ERP_EMULATOR_PORT.
  */
-const FIRESTORE_STATUS_VALUES = new Set([
-  'PERMISSION_DENIED',
-  'INVALID_ARGUMENT',
-  'NOT_FOUND',
-  'UNAUTHENTICATED',
-  'UNAVAILABLE',
-  'INTERNAL',
-  'FAILED_PRECONDITION',
-  'RESOURCE_EXHAUSTED',
-  'ABORTED',
-  'OUT_OF_RANGE',
-  'UNIMPLEMENTED',
-  'DEADLINE_EXCEEDED',
-]);
 
-function probeEmulator(timeoutMs = 5000): Promise<boolean> {
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (ok: boolean) => {
-      if (settled) return;
-      settled = true;
-      resolve(ok);
-    };
-
-    let payload = '';
-    const req = http.request(
-      {
-        host: EMULATOR_HOST,
-        port: EMULATOR_PORT,
-        path: `/v1/projects/${PROJECT_ID}/databases/(default)/documents:listCollectionIds`,
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Content-Length': '2' },
-        // A TLS listener on this port answers a plain-HTTP request with a TLS
-        // alert and never completes a valid HTTP response; `rejectUnauthorized`
-        // is irrelevant here because we are the client speaking cleartext.
-      },
-      (res) => {
-        res.setEncoding('utf8');
-        res.on('data', (chunk: string) => {
-          payload += chunk;
-        });
-        res.on('end', () => {
-          try {
-            const parsed = JSON.parse(payload) as {
-              error?: { status?: unknown; message?: unknown };
-            };
-            const status = parsed?.error?.status;
-            finish(
-              typeof status === 'string' && FIRESTORE_STATUS_VALUES.has(status),
-            );
-          } catch {
-            // Not JSON at all: a real Firestore endpoint always answers with a
-            // JSON error envelope on this path.
-            finish(false);
-          }
-        });
-      },
-    );
-    req.setTimeout(timeoutMs, () => {
-      req.destroy();
-      finish(false);
-    });
-    req.on('error', () => finish(false));
-    req.write('{}');
-    req.end();
-  });
-}
-
-const EMULATOR_UP = await probeEmulator();
+// PHASE 5 - identify the Firestore emulator POSITIVELY, via the shared probe.
+//
+// This file previously carried its own inline copy of that probe. It was a
+// duplicate of `src/tests/emulatorProbe.ts` with no retry, and it ran at module
+// scope during test collection - so a cold emulator compiling `firestore.rules`
+// on its first request could outlast the single 5s attempt. The result was a
+// SILENT SKIP of this entire 670-assertion suite while the run still reported
+// green. The shared probe keeps the same positive check (it speaks the
+// listCollectionIds REST surface and requires a Firestore status envelope, so a
+// TLS alert or an unrelated listener is still rejected) and adds bounded
+// retries for the warm-up.
+const EMULATOR_UP = await probeFirestoreEmulator(EMULATOR_PORT, PROJECT_ID);
 
 // A skip must never be able to look like a pass. When the operator has EXPLICITLY
 // named the port, they asked for the emulator to be there: if the positive probe
@@ -2687,6 +2620,35 @@ function userCreateData(docId: string, data: Record<string, unknown>, actor = 'a
 
 // ── Role Self-Escalation Guards ───────────────────────────────────────────────
 
+/**
+ * Metadata that every real `roles` write carries, and that the rules now require.
+ *
+ * `RolesService.createRole` goes through `BaseEntityService.createWithAudit`,
+ * which writes `createdAt`/`updatedAt` = serverTimestamp(), `createdBy` =
+ * ctx.userId and `deletedAt: null`; `updateRole` / `deactivateRole` /
+ * `reactivateRole` go through `updateWithAudit`, which writes `updatedAt` =
+ * serverTimestamp() and `updatedBy` on top of the stored metadata. `roles`
+ * documents gained `validRoleCreateMetadata` / `validRoleUpdateMetadata` to
+ * match, so a fixture that omits these no longer represents a write the
+ * application can make.
+ *
+ * Both helpers are also spread into the DENY fixtures on purpose: an assertion
+ * that passes because the metadata is missing would prove the wrong thing, and
+ * the point of each deny case is the specific restriction it names.
+ */
+function roleCreateMeta(uid: string) {
+  return {
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    createdBy: uid,
+    deletedAt: null,
+  };
+}
+
+function roleUpdateMeta(uid: string) {
+  return { updatedAt: serverTimestamp(), updatedBy: uid };
+}
+
   maybeDescribe('Role self-escalation guards', () => {
   const adminCtx = () => testEnv.authenticatedContext('admin-user', { roleId: 'admin-role' });
   const adminDb = () => adminCtx().firestore();
@@ -2722,14 +2684,15 @@ function userCreateData(docId: string, data: Record<string, unknown>, actor = 'a
     // reconfigure a system role and the rules permitted a direct setDoc, so the
     // service guard was not a boundary. The permissive case is now proven on a
     // non-system role, and the system-role case is denied two tests below.
-    await assertSucceeds(updateDoc(doc(adminDb(), 'roles', 'custom-role'), { name: 'Read Only' }));
+    await assertSucceeds(updateDoc(doc(adminDb(), 'roles', 'custom-role'), { name: 'Read Only', ...roleUpdateMeta('admin-user') }));
   });
 
   it('PHASE 3: denies reconfiguring a role that is already a system role', async () => {
     // `viewer-role` is seeded with isSystem: true.
-    await assertFails(updateDoc(doc(adminDb(), 'roles', 'viewer-role'), { name: 'Hijacked' }));
+    await assertFails(updateDoc(doc(adminDb(), 'roles', 'viewer-role'), { name: 'Hijacked', ...roleUpdateMeta('admin-user') }));
     await assertFails(updateDoc(doc(adminDb(), 'roles', 'viewer-role'), {
       permissions: ['products:read', 'users:delete', 'roles:write'],
+      ...roleUpdateMeta('admin-user'),
     }));
     const snap = await getDoc(doc(adminDb(), 'roles', 'viewer-role'));
     expect(snap.data()?.name).toBe('Viewer');
@@ -2738,34 +2701,36 @@ function userCreateData(docId: string, data: Record<string, unknown>, actor = 'a
   it('PHASE 3: denies a role created AS a system role', async () => {
     // Otherwise the update branch above would make it permanently uneditable.
     await assertFails(setDoc(doc(adminDb(), 'roles', 'p3-fake-system'), {
-      name: 'Fake System', permissions: ['products:read'], isSystem: true,
+      name: 'Fake System', permissions: ['products:read'], isSystem: true, ...roleCreateMeta('admin-user'),
     }));
   });
 
   it('PHASE 3: still allows creating a role with isSystem: false or absent', async () => {
     await assertSucceeds(setDoc(doc(adminDb(), 'roles', 'p3-ok-false'), {
-      name: 'Explicit false', permissions: ['products:read'], isSystem: false,
+      name: 'Explicit false', permissions: ['products:read'], isSystem: false, ...roleCreateMeta('admin-user'),
     }));
     await assertSucceeds(setDoc(doc(adminDb(), 'roles', 'p3-ok-absent'), {
-      name: 'Absent', permissions: ['products:read'],
+      name: 'Absent', permissions: ['products:read'], ...roleCreateMeta('admin-user'),
     }));
   });
 
   it('should allow a roles:write holder to add permissions to a role', async () => {
     await assertSucceeds(updateDoc(doc(adminDb(), 'roles', 'custom-role'), {
       permissions: ['products:read', 'products:write', 'accounting:post'],
+      ...roleUpdateMeta('admin-user'),
     }));
   });
 
   it('should deny adding permissions to a role without roles:write', async () => {
     await assertFails(updateDoc(doc(hrDb(), 'roles', 'custom-role'), {
       permissions: ['products:read', 'roles:write', 'users:delete'],
+      ...roleUpdateMeta('hr-user'),
     }));
   });
 
   it('should deny a roles:write holder flipping isSystem', async () => {
-    await assertFails(updateDoc(doc(adminDb(), 'roles', 'custom-role'), { isSystem: true }));
-    await assertSucceeds(updateDoc(doc(adminDb(), 'roles', 'custom-role'), { name: 'Custom Renamed' }));
+    await assertFails(updateDoc(doc(adminDb(), 'roles', 'custom-role'), { isSystem: true, ...roleUpdateMeta('admin-user') }));
+    await assertSucceeds(updateDoc(doc(adminDb(), 'roles', 'custom-role'), { name: 'Custom Renamed', ...roleUpdateMeta('admin-user') }));
   });
 
   it('should deny hard-deleting a role even for a roles:write holder', async () => {
@@ -2773,17 +2738,17 @@ function userCreateData(docId: string, data: Record<string, unknown>, actor = 'a
   });
 
   it('should deny deactivating a role without roles:write', async () => {
-    await assertFails(updateDoc(doc(hrDb(), 'roles', 'custom-role'), { isActive: false }));
+    await assertFails(updateDoc(doc(hrDb(), 'roles', 'custom-role'), { isActive: false, ...roleUpdateMeta('hr-user') }));
   });
 
   it('should allow deactivating a role with roles:write (deactivation replaces deletion)', async () => {
-    await assertSucceeds(updateDoc(doc(adminDb(), 'roles', 'custom-role'), { isActive: false }));
-    await assertSucceeds(updateDoc(doc(adminDb(), 'roles', 'custom-role'), { isActive: true }));
+    await assertSucceeds(updateDoc(doc(adminDb(), 'roles', 'custom-role'), { isActive: false, ...roleUpdateMeta('admin-user') }));
+    await assertSucceeds(updateDoc(doc(adminDb(), 'roles', 'custom-role'), { isActive: true, ...roleUpdateMeta('admin-user') }));
   });
 
   it('should deny creating a role without roles:write', async () => {
     await assertFails(setDoc(doc(hrDb(), 'roles', 'sneaky-role'), {
-      name: 'Sneaky', permissions: ['roles:write'], isSystem: false,
+      name: 'Sneaky', permissions: ['roles:write'], isSystem: false, ...roleCreateMeta('hr-user'),
     }));
   });
 
@@ -2829,6 +2794,7 @@ function userCreateData(docId: string, data: Record<string, unknown>, actor = 'a
         name: 'Subset OK',
         permissions: ['products:read', 'products:write'],
         isSystem: false,
+        ...roleCreateMeta('admin-user'),
       }));
     });
 
@@ -2839,6 +2805,7 @@ function userCreateData(docId: string, data: Record<string, unknown>, actor = 'a
         name: 'Escalation',
         permissions: [...restrictedPermissions, 'users:delete'],
         isSystem: false,
+        ...roleCreateMeta(restrictedUser),
       }));
     });
 
@@ -2850,6 +2817,7 @@ function userCreateData(docId: string, data: Record<string, unknown>, actor = 'a
         name: 'Owner',
         permissions: ['users:delete', 'roles:write'],
         isSystem: false,
+        ...roleCreateMeta('admin-user'),
       }));
     });
 
@@ -2859,6 +2827,7 @@ function userCreateData(docId: string, data: Record<string, unknown>, actor = 'a
         name: 'Malformed',
         permissions: 'products:read',
         isSystem: false,
+        ...roleCreateMeta('admin-user'),
       }));
 
       await assertFails(setDoc(doc(adminDb(), 'roles', 'malformed-perms-object'), {
@@ -2866,6 +2835,7 @@ function userCreateData(docId: string, data: Record<string, unknown>, actor = 'a
         name: 'Malformed',
         permissions: { read: 'products:read' },
         isSystem: false,
+        ...roleCreateMeta('admin-user'),
       }));
     });
   });
@@ -5040,7 +5010,10 @@ async function seedStage(id: string, data: Record<string, unknown>) {
     });
 
     it('restores nothing until the role is reactivated', async () => {
-      await updateDoc(doc(adminDb(), 'roles', 'deactivated-role'), { isActive: true });
+      await assertSucceeds(updateDoc(doc(adminDb(), 'roles', 'deactivated-role'), {
+        isActive: true,
+        ...roleUpdateMeta('boundary-admin'),
+      }));
       const snap = await getDoc(doc(deactivatedDb(), 'products', 'deactivated-prod'));
       expect(snap.data()?.name).toBe('Widget');
 
@@ -5887,14 +5860,15 @@ maybeDescribe('Phase 3 � role writes at the rules boundary', () => {
   it('ALLOW: a roles:write holder still updates a normal role (subset rule intact)', async () => {
     await assertSucceeds(updateDoc(doc(adminDb(), 'roles', 'p3-custom'), {
       permissions: ['products:read', 'products:write'],
+      ...roleUpdateMeta('p3-admin'),
     }));
     const snap = await getDoc(doc(adminDb(), 'roles', 'p3-custom'));
     expect(snap.data()?.permissions).toEqual(['products:read', 'products:write']);
   });
 
   it('DENY: a system role is not reconfigurable even by a roles:write holder', async () => {
-    await assertFails(updateDoc(doc(adminDb(), 'roles', 'p3-system'), { name: 'Hijacked' }));
-    await assertFails(updateDoc(doc(adminDb(), 'roles', 'p3-system'), { isActive: false }));
+    await assertFails(updateDoc(doc(adminDb(), 'roles', 'p3-system'), { name: 'Hijacked', ...roleUpdateMeta('p3-admin') }));
+    await assertFails(updateDoc(doc(adminDb(), 'roles', 'p3-system'), { isActive: false, ...roleUpdateMeta('p3-admin') }));
   });
 
   it('DENY: the pre-existing isSystem immutability rule is unchanged', async () => {
@@ -6045,42 +6019,21 @@ maybeDescribe('Phase 4 - journal entry integrity', () => {
  * The probe's decision function, extracted so it can be pointed at an arbitrary
  * port. It is the identical logic `probeEmulator` runs against the emulator.
  */
-async function probeFirestoreAt(port: number, timeoutMs = 3000): Promise<boolean> {
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (ok: boolean) => {
-      if (settled) return;
-      settled = true;
-      resolve(ok);
-    };
-    let payload = '';
-    const req = http.request(
-      {
-        host: '127.0.0.1',
-        port,
-        path: '/v1/projects/demo-factory-erp/databases/(default)/documents:listCollectionIds',
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Content-Length': '2' },
-      },
-      (res) => {
-        res.setEncoding('utf8');
-        res.on('data', (c: string) => { payload += c; });
-        res.on('end', () => {
-          try {
-            const parsed = JSON.parse(payload) as { error?: { status?: unknown } };
-            const status = parsed?.error?.status;
-            finish(typeof status === 'string' && FIRESTORE_STATUS_VALUES.has(status));
-          } catch {
-            finish(false);
-          }
-        });
-      },
-    );
-    req.setTimeout(timeoutMs, () => { req.destroy(); finish(false); });
-    req.on('error', () => finish(false));
-    req.write('{}');
-    req.end();
-  });
+/**
+ * The self-test helper now exercises the SHARED probe instead of a fourth copy.
+ *
+ * `src/tests/emulatorProbe.ts` is the single implementation; this file had two
+ * further duplicates of it (the collection-time gate and this self-test), and
+ * they had already drifted - the collection-time one lacked a retry, so a cold
+ * emulator could make it SKIP this whole security suite while the run still
+ * reported green. One implementation, tested in place, is the only way the
+ * self-test keeps meaning anything.
+ *
+ * `attempts = 1` on purpose: the negative cases below must observe a SINGLE
+ * attempt, or they would each pay the retry budget before reporting a refusal.
+ */
+function probeFirestoreAt(port: number, timeoutMs = 3000): Promise<boolean> {
+  return probeFirestoreEmulator(port, PROJECT_ID, timeoutMs, 1, 0);
 }
 
 /** Start a listener on an ephemeral port and hand its port to the caller. */

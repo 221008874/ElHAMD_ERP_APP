@@ -268,7 +268,13 @@ export const router = createBrowserRouter([
           { path: 'fiscal-periods', element: <FiscalPeriodsPage /> },
           { path: 'settings', element: <AccountingSettingsPage /> },
           { path: 'supplier-invoices', element: <ProtectedRouteConfig requiredPermissions={[Permissions.PROCUREMENT_READ]}><SupplierInvoicesPage /></ProtectedRouteConfig> },
-          { path: 'customer-invoices', element: <ProtectedRouteConfig requiredPermissions={[Permissions.SALES_WRITE]}><CustomerInvoicesPage /></ProtectedRouteConfig> },
+          // `firestore.rules` reads `customer_invoices` on `accounting:read` OR
+          // `sales:read`, and the page's own actions are already gated on
+          // `sales:write` / `accounting:write+post` inside the component. Demanding
+          // `sales:write` at the ROUTE locked a `sales:read`-only account out of a
+          // list page it is entitled to read — the same over-restriction the sibling
+          // `supplier-invoices` route avoided by gating on `procurement:read`.
+          { path: 'customer-invoices', element: <ProtectedRouteConfig requiredPermissions={[Permissions.SALES_READ]}><CustomerInvoicesPage /></ProtectedRouteConfig> },
           { path: 'credit-notes', element: <ProtectedRouteConfig requiredPermissions={[Permissions.ACCOUNTING_READ]}><CreditNotesPage /></ProtectedRouteConfig> },
           { path: 'masters', element: <ProtectedRouteConfig requiredPermissions={[Permissions.ACCOUNTING_READ]}><FinancialMastersPage /></ProtectedRouteConfig> },
           { path: 'payments', element: <ProtectedRouteConfig requiredPermissions={[Permissions.PROCUREMENT_WRITE, Permissions.SALES_WRITE]} requireAll={false}><PaymentsPage /></ProtectedRouteConfig> },

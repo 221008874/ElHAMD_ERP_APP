@@ -8,6 +8,7 @@ import { LoadingState } from '../../../components/feedback/LoadingState';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import type { JournalSourceModule } from '../../../types/firebase/journal_entries';
 import { accountOption } from '../../../lib/selectLabels';
+import { toUserMessage } from '../../../lib/errorMessages';
 import { SelectField } from '../../../components/forms/SelectField';
 import { useGeneralLedger, useTrialBalance, useIncomeStatement, useBalanceSheet, useCashFlow, useArAging, useApAging, useArAgingDetail, useApAgingDetail, useInventoryValuation, useVatSummary, useDunning, useFxExposure, useRecordDunningNotice, useFxRevaluation } from '../hooks/useAccountingReports';
 import type { ArAgingDetailRow } from '../../../types/firebase/customer_invoices';
@@ -1017,7 +1018,7 @@ export function DunningTab({ canExport }: { canExport: boolean }) {
       setNoticeNotes('');
       setNoticeError('');
     } catch (e) {
-      setNoticeError(e instanceof Error ? e.message : 'فشل تسجيل الإشعار');
+      setNoticeError(toUserMessage(e, { fallback: 'فشل تسجيل الإشعار' }));
     }
   };
 
@@ -1171,7 +1172,7 @@ export function FxExposureTab({ canExport }: { canExport: boolean }) {
       setConfirming(false);
       setRevalueError('');
     } catch (e) {
-      setRevalueError(e instanceof Error ? e.message : 'فشل الترحيل');
+      setRevalueError(toUserMessage(e, { fallback: 'فشل الترحيل' }));
     }
   };
 

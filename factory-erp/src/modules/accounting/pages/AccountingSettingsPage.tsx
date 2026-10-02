@@ -57,10 +57,17 @@ function Field({
 }
 
 export default function AccountingSettingsPage() {
-  const { user } = useAuthStore();
+  const { user, hasPermission } = useAuthStore();
   const { data: settings, isLoading, isError, error } = useAccountingSettings();
   const { data: postingAccounts, isLoading: accountsLoading } = usePostingAccounts();
   const saveSettings = useSaveAccountingSettings();
+
+  // `AccountingService.saveSettings` requires ACCOUNTING_WRITE. The page had no
+  // permission check at all, so an `accounting:read`-only account — which the
+  // parent route guard admits — was handed a fully editable form whose save threw
+  // a typed AuthorizationError. Mirrors the gate and read-only banner already
+  // used by GeneralSettingsPage and RolesPage.
+  const canWriteSettings = hasPermission('accounting:write');
 
   const accountOptions = useMemo(
     () =>
@@ -113,6 +120,7 @@ export default function AccountingSettingsPage() {
   }, [settings, defaults, reset]);
 
   const onSubmit = async (data: AccountingSettingsFormData) => {
+    if (!canWriteSettings) return;
     try {
       const payload: Record<string, unknown> = {
         currency: data.currency,
@@ -187,7 +195,17 @@ export default function AccountingSettingsPage() {
         </div>
       )}
 
+      {!canWriteSettings && (
+        <div role="status" className="rounded-md bg-muted p-3 text-sm text-muted-foreground">
+          العرض للقراءة فقط. تحتاج صلاحية accounting:write لحفظ إعدادات المحاسبة.
+        </div>
+      )}
+
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+        {/* A disabled fieldset, not per-control guards: without it a
+            read-only account could type into fields that never save, and the
+            failure would only surface on submit. */}
+        <fieldset disabled={!canWriteSettings} className="m-0 space-y-6 border-0 p-0">
         <div className="rounded-lg border bg-card">
           <div className="p-6">
             <h2 className="text-lg font-semibold">العملة والسنة المالية</h2>
@@ -484,11 +502,13 @@ export default function AccountingSettingsPage() {
             </label>
           </div>
         </div>
+        </fieldset>
 
         <div className="flex gap-3">
           <button
             type="submit"
-            disabled={saveSettings.isPending || !isDirty || !isValid}
+            disabled={saveSettings.isPending || !isDirty || !isValid || !canWriteSettings}
+            title={canWriteSettings ? undefined : 'يتطلب صلاحية accounting:write'}
             className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground ring-offset-background transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
           >
             {saveSettings.isPending ? 'جاري الحفظ...' : 'حفظ الإعدادات'}

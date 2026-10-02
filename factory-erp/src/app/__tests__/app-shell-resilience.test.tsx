@@ -32,7 +32,7 @@ describe('ErrorBoundary (D18, D18b)', () => {
       </ErrorBoundary>,
     );
 
-    const panel = screen.getByRole('heading', { name: 'حدث خطأ ما' })
+    const panel = screen.getByRole('heading', { name: 'تعذّر عرض هذه الشاشة' })
       .closest('div.flex.min-h-screen')!;
     const cls = classesOf(panel);
     expect(cls).toContain('p-4');
@@ -40,7 +40,7 @@ describe('ErrorBoundary (D18, D18b)', () => {
     expect(cls).not.toContain('p-8');
   });
 
-  test('isolates the raw Latin error string from the RTL block', () => {
+  test('never renders the raw English error string', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     render(
       <ErrorBoundary>
@@ -48,10 +48,30 @@ describe('ErrorBoundary (D18, D18b)', () => {
       </ErrorBoundary>,
     );
 
-    const message = screen.getByText(/cannot read properties of undefined/);
-    const wrapper = message.parentElement!;
-    expect(wrapper.getAttribute('dir')).toBe('ltr');
-    expect(wrapper.style.unicodeBidi).toBe('isolate');
+    // This replaces the old "isolate the Latin string with dir=ltr +
+    // unicode-bidi:isolate" assertion. Isolating the text was the right fix for
+    // the bidi problem it was solving (audit C17), but keeping the text at all
+    // was the actual defect: the users of this app read Arabic, so a raw
+    // `TypeError: Cannot read properties of undefined` is not information, and
+    // it can carry an internal identifier. The boundary now shows Arabic and
+    // keeps the English in the console for support.
+    expect(screen.queryByText(/cannot read properties of undefined/i)).not.toBeInTheDocument();
+    expect(document.body.textContent).toMatch(/[\u0600-\u06FF]/);
+    expect(document.body.textContent).toContain('تعذّر عرض هذه الشاشة');
+  });
+
+  test('tells the user the error was recorded, and what to say to support', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(
+      <ErrorBoundary>
+        <Boom />
+      </ErrorBoundary>,
+    );
+
+    // A crash with no Arabic translation can only honestly promise "we logged
+    // it"; the user needs to know that, and needs a way to identify which
+    // screen produced it.
+    expect(screen.getByText(/سجّل الخروج ثم أعد الدخول|راجع مدير النظام|لم يتم حفظ/)).toBeTruthy();
   });
 
   test('offers a way back to the dashboard, so a crash is not a dead end', () => {
@@ -98,7 +118,7 @@ describe('RouteError (D18, C17)', () => {
         <RouteError error={new Error('boom')} />
       </MemoryRouter>,
     );
-    const panel = screen.getByRole('heading', { name: 'حدث خطأ ما' })
+    const panel = screen.getByRole('heading', { name: 'تعذّر عرض هذه الشاشة' })
       .closest('div.flex.min-h-\\[60vh\\]')!;
     const cls = classesOf(panel);
     expect(cls).toContain('p-4');
@@ -106,7 +126,7 @@ describe('RouteError (D18, C17)', () => {
     expect(cls).not.toContain('p-8');
   });
 
-  test('isolates the raw error string so bidi cannot reorder it', () => {
+  test('a failed lazy chunk explains itself instead of leaking the loader error', () => {
     // The chunk-load message makes RouteError attempt a one-shot reload; the
     // guard is pre-set so the test asserts the markup, not jsdom navigation.
     sessionStorage.setItem('route-error-reloaded', '1');
@@ -115,19 +135,34 @@ describe('RouteError (D18, C17)', () => {
         <RouteError error={new Error('Failed to fetch dynamically imported module: /src/x.js')} />
       </MemoryRouter>,
     );
-    const message = screen.getByText(/Failed to fetch dynamically imported module/);
-    const wrapper = message.parentElement!;
-    expect(wrapper.getAttribute('dir')).toBe('ltr');
-    expect(wrapper.style.unicodeBidi).toBe('isolate');
+
+    // This is the one route error with a known cause AND a known fix, so it
+    // gets specific copy ("we reloaded for you, try again") rather than the
+    // generic fallback. The loader's English is what previously made it into
+    // the screen (audit C17 isolated it for bidi; the defect was showing it).
+    expect(screen.queryByText(/Failed to fetch dynamically imported module/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/تعذّر تحميل الشاشة المطلوبة/)).toBeInTheDocument();
   });
 
-  test('falls back to Arabic copy for a non-Error value', () => {
+  test('a route error is recorded for support', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(
+      <MemoryRouter>
+        <RouteError error={new Error('boom')} />
+      </MemoryRouter>,
+    );
+    // RouteError used to display the error and log nothing, so a route crash
+    // could never reach support at all.
+    expect(spy).toHaveBeenCalledWith('[RouteError] Uncaught route render error:', expect.any(Error));
+  });
+
+  test('an already-Arabic rejection value is passed through unchanged', () => {
     render(
       <MemoryRouter>
         <RouteError error={'نص خام'} />
       </MemoryRouter>,
     );
-    expect(screen.getByText('حدث خطأ غير متوقع')).toBeInTheDocument();
+    expect(screen.getByText('نص خام')).toBeInTheDocument();
   });
 });
 

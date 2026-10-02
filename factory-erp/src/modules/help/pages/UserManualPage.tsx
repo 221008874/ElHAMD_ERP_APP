@@ -4,6 +4,7 @@ import { PageHeader } from '../../../components/layout/PageHeader';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { cn } from '../../../lib/utils';
+import { toUserMessage } from '../../../lib/errorMessages';
 import {
   LoginDiagram,
   LayoutDiagram,
@@ -113,7 +114,7 @@ export default function UserManualPage() {
         setLoading(false);
       })
       .catch((err) => {
-        setError(err.message);
+        setError(toUserMessage(err, { fallback: 'تعذّر تحميل دليل الاستخدام.' }));
         setLoading(false);
       });
   }, [lang, extractHeadings]);

@@ -193,6 +193,10 @@ describe('AnalyticsService', () => {
         expect(kpis.procurement).toEqual(mockProcurementSummary);
         expect(kpis.production).toEqual(mockProductionSummary);
 
+        // A resolved context that LACKS the permissions is a permissions
+        // verdict, and is reported as one.
+        expect(kpis.authUnavailable).toBe(false);
+
         // Skipped domains must not hit Firestore at all.
         const { inventoryService } = await import('../InventoryService');
         const { qualityService } = await import('../QualityService');
@@ -217,6 +221,76 @@ describe('AnalyticsService', () => {
 
         const { inventoryService } = await import('../InventoryService');
         expect(inventoryService.getStockSummary).not.toHaveBeenCalled();
+      } finally {
+        resolve.mockRestore();
+      }
+    });
+
+    /*
+      H5. `skippedDomains` is IDENTICAL whether the account genuinely lacks the
+      permissions or the auth context could not be resolved at all — six entries,
+      every domain null. The old code collapsed the second case into the first
+      and the dashboard said "حسابك لا يملك دوراً صالحاً" to a user whose only
+      problem was an expired token. `authUnavailable` is what separates them.
+    */
+    it('flags an unresolvable auth context as unknown rather than as a denial', async () => {
+      const { AuthorizationService } = await import('../AuthorizationService');
+      const resolve = vi.mocked(AuthorizationService.resolveAuthContext);
+      resolve.mockImplementation(async () => {
+        throw new Error('unavailable');
+      });
+      try {
+        const kpis = await analyticsService.getFactoryKpis();
+
+        expect(kpis.authUnavailable).toBe(true);
+        // Same shape as a real denial — which is exactly why the flag is needed.
+        expect(kpis.skippedDomains).toHaveLength(6);
+      } finally {
+        resolve.mockRestore();
+      }
+    });
+
+    it('does not flag authUnavailable for a resolved account that is merely restricted', async () => {
+      const { AuthorizationService } = await import('../AuthorizationService');
+      const resolve = vi.mocked(AuthorizationService.resolveAuthContext);
+      resolve.mockImplementation(async () => ({
+        userId: 'user-3',
+        userEmail: 'restricted@example.test',
+        roleId: 'restricted',
+        permissions: [],
+      }));
+      try {
+        const kpis = await analyticsService.getFactoryKpis();
+
+        expect(kpis.authUnavailable).toBe(false);
+        expect(kpis.skippedDomains).toHaveLength(6);
+      } finally {
+        resolve.mockRestore();
+      }
+    });
+
+    it('flags authUnavailable when only one domain check cannot resolve', async () => {
+      const { AuthorizationService } = await import('../AuthorizationService');
+      const resolve = vi.mocked(AuthorizationService.resolveAuthContext);
+      let calls = 0;
+      resolve.mockImplementation(async () => {
+        calls += 1;
+        if (calls === 1) throw new Error('unavailable');
+        return {
+          userId: 'user-4',
+          userEmail: 'partial@example.test',
+          roleId: 'partial',
+          permissions: ALL_DOMAIN_PERMISSIONS,
+        };
+      });
+      try {
+        const kpis = await analyticsService.getFactoryKpis();
+
+        // The permission picture is unreliable as a whole: five domains resolved
+        // and one did not. Reporting `authUnavailable: false` would let the
+        // caller assert "these domains are hidden because you lack permission"
+        // off the back of a check that failed.
+        expect(kpis.authUnavailable).toBe(true);
       } finally {
         resolve.mockRestore();
       }

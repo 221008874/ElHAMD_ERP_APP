@@ -9,6 +9,7 @@ import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { fmtCurrency, fmtDateShort } from '../../../lib/arLocale';
+import { toUserMessage } from '../../../lib/errorMessages';
 import type { DepreciationRunLine } from '../../../types/firebase/assets';
 
 function currentPeriod(): string {
@@ -51,7 +52,7 @@ export default function DepreciationSchedulePage() {
         notes: 'Auto-generated depreciation run',
       });
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'فشل إنشاء جرد الإهلاك');
+      setError(toUserMessage(e, { fallback: 'فشل إنشاء جرد الإهلاك' }));
     }
   }, [createMutation]);
 
@@ -61,7 +62,7 @@ export default function DepreciationSchedulePage() {
       await postMutation.mutateAsync(postRunId);
       setPostRunId(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'فشل ترحيل جرد الإهلاك');
+      setError(toUserMessage(e, { fallback: 'فشل ترحيل جرد الإهلاك' }));
       setPostRunId(null);
     }
   }, [postRunId, postMutation]);
@@ -72,7 +73,7 @@ export default function DepreciationSchedulePage() {
       await reverseMutation.mutateAsync(reverseRunId);
       setReverseRunId(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'فشل عكس جرد الإهلاك');
+      setError(toUserMessage(e, { fallback: 'فشل عكس جرد الإهلاك' }));
       setReverseRunId(null);
     }
   }, [reverseRunId, reverseMutation]);

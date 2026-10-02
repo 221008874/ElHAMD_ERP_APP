@@ -19,10 +19,12 @@ import { SelectField, type SelectOption } from '../../../components/forms/Select
 import { auth } from '../../../lib/firebase';
 import { AuthorizationService } from '../../../services/AuthorizationService';
 import { arDate } from '../../../lib/arLocale';
+import { toUserMessage } from '../../../lib/errorMessages';
 import type { User } from '../../../types/firebase/users';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
 import { PERMISSION_LABELS } from '../permissionLabels';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { translateError } from '../../../lib/errorMessages';
 
 export default function UsersPage() {
   const [search, setSearch] = useState('');
@@ -182,7 +184,7 @@ export default function UsersPage() {
           });
           if (!res.ok) {
             const err = await res.json().catch(() => ({ error: `فشل تحديث الدور (${res.status})` }));
-            setFormError(err.error ?? 'فشل تحديث الدور');
+            setFormError(translateError(err.error) ?? err.error ?? 'فشل تحديث الدور');
             return;
           }
         }
@@ -197,7 +199,7 @@ export default function UsersPage() {
         setEditingUid(null);
         setEditingRoleId(null);
       } catch (err) {
-        setFormError(err instanceof Error ? err.message : 'خطأ في تحديث المستخدم');
+        setFormError(toUserMessage(err, { fallback: 'خطأ في تحديث المستخدم' }));
       }
     } else {
       setFormError(null);
@@ -220,14 +222,14 @@ export default function UsersPage() {
         });
         if (!res.ok) {
           const err = await res.json().catch(() => ({ error: `فشل إنشاء المستخدم (${res.status})` }));
-          setFormError(err.error ?? 'فشل إنشاء المستخدم');
+          setFormError(translateError(err.error) ?? err.error ?? 'فشل إنشاء المستخدم');
           return;
         }
         queryClient.invalidateQueries({ queryKey: ['users'] });
         setFormOpen(false);
         setEditingId(null);
       } catch (err) {
-        setFormError(err instanceof Error ? err.message : 'خطأ في الشبكة');
+        setFormError(toUserMessage(err, { fallback: 'خطأ في الشبكة' }));
       }
     }
   }, [form, editingId, editingUid, editingRoleId, currentUser, canAssignRoles, updateMutation, queryClient]);

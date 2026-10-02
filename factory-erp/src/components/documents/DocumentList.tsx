@@ -5,6 +5,7 @@ import { DocumentPreview } from './DocumentPreview';
 import { StatusBadge } from '../data-display/StatusBadge';
 import { LoadingState } from '../feedback/LoadingState';
 import { cn } from '../../lib/utils';
+import { toUserMessage } from '../../lib/errorMessages';
 
 interface DocumentListProps {
   documents: DocumentRecord[];
@@ -62,8 +63,11 @@ export function DocumentList({
 
   if (error) {
     return (
+      // The rejection is rendered through `toUserMessage`, not interpolated:
+      // the query error was reaching the user as raw English (or a Firestore
+      // code) inside an Arabic-only list.
       <p className="text-sm text-destructive">
-        فشل في تحميل المستندات: {error.message}
+        {`فشل في تحميل المستندات: ${toUserMessage(error, { fallback: 'تعذّر تحميل المستندات.' })}`}
       </p>
     );
   }

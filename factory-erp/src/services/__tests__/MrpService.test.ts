@@ -223,6 +223,20 @@ const mockInventoryService = {
   getStockLevelsByProduct: vi.fn(),
 };
 
+// `salesService` and `forecastService` are module singletons inside
+// MrpService (they are not injected like production/inventory), so the three
+// demand reads H4 covers are reached through their real modules. `vi.hoisted`
+// because `vi.mock` is hoisted above the `const`s.
+const mockSalesService = vi.hoisted(() => ({
+  getOrdersByStatus: vi.fn(async (_status: string) => [] as unknown[]),
+}));
+const mockForecastService = vi.hoisted(() => ({
+  listActive: vi.fn(async () => [] as unknown[]),
+}));
+
+vi.mock('../SalesService', () => ({ salesService: mockSalesService }));
+vi.mock('../ForecastService', () => ({ forecastService: mockForecastService }));
+
 function makeOrder(id: string, productId: string, quantity: number) {
   return {
     id,
@@ -267,6 +281,8 @@ describe('MrpService', () => {
     mockStore.calls = [];
     mockStore.transactionQueue = Promise.resolve();
     vi.clearAllMocks();
+    mockSalesService.getOrdersByStatus.mockImplementation(async () => []);
+    mockForecastService.listActive.mockImplementation(async () => []);
     service = new MrpService();
   });
 
@@ -404,6 +420,94 @@ describe('MrpService', () => {
       // Gross = (10 + 5) * 2 = 30
       expect(run.summary.totalGrossRequirements).toBe(30);
       expect(run.summary.totalNetRequirements).toBe(30);
+    });
+
+    /*
+      H4. The two sales reads and the forecast read were `.catch(() => [])`.
+      Because a rejection became a VALUE, `Promise.all` resolved, the run
+      reported SUCCESS with `salesOrdersProcessed: 0` / `forecastsProcessed: 0`
+      — indistinguishable from a genuine zero — and the plan silently omitted
+      every customer and forecast demand. A planner releasing that plan stocks
+      out. Each of the three must now fail the run, exactly like the four
+      production-order reads beside it.
+    */
+    it('fails the run when the approved-sales read fails, rather than planning without it', async () => {
+      mockProductionService.getOrdersByStatus.mockImplementation(async (status: string) => {
+        if (status === 'pending') return [makeOrder('po-1', 'finished-1', 10)];
+        return [];
+      });
+      mockProductionService.getBomsByProduct.mockImplementation(async (pid: string) => {
+        if (pid === 'finished-1') return [makeBom('finished-1', [
+          { productId: 'raw-1', productCode: 'RM-001', productName: 'Steel', quantity: 2, unit: 'kg', unitCost: 5, wastePercentage: 0 },
+        ])];
+        return [];
+      });
+      mockInventoryService.getStockLevelsByProduct.mockImplementation(async () => [makeStockLevel('raw-1', 0)]);
+      mockSalesService.getOrdersByStatus.mockImplementation(async (status: string) => {
+        if (status === 'approved') throw new Error('unavailable');
+        return [];
+      });
+
+      await expect(service.runMrp(mockProductionService, mockInventoryService)).rejects.toThrow('unavailable');
+
+      // The run is recorded as failed, and NO planned orders were committed —
+      // an incomplete plan must never be actionable.
+      const runs = Object.values(mockStore.data[COLLECTIONS.MRP_RUNS] ?? {}) as Array<Record<string, unknown>>;
+      expect(runs.some((r) => r.status === 'failed')).toBe(true);
+      expect(Object.keys(mockStore.data[COLLECTIONS.MRP_PLANNED_ORDERS] ?? {}).length).toBe(0);
+    });
+
+    it('fails the run when the partially-delivered-sales read fails', async () => {
+      mockProductionService.getOrdersByStatus.mockImplementation(async () => []);
+      mockSalesService.getOrdersByStatus.mockImplementation(async (status: string) => {
+        if (status === 'partially_delivered') throw new Error('deadline-exceeded');
+        return [];
+      });
+
+      await expect(service.runMrp(mockProductionService, mockInventoryService)).rejects.toThrow('deadline-exceeded');
+      expect(plannedOrderNumbers()).toEqual([]);
+    });
+
+    it('fails the run when the active-forecast read fails', async () => {
+      mockProductionService.getOrdersByStatus.mockImplementation(async (status: string) => {
+        if (status === 'pending') return [makeOrder('po-1', 'finished-1', 10)];
+        return [];
+      });
+      mockProductionService.getBomsByProduct.mockImplementation(async () => [makeBom('finished-1', [
+        { productId: 'raw-1', productCode: 'RM-001', productName: 'Steel', quantity: 2, unit: 'kg', unitCost: 5, wastePercentage: 0 },
+      ])]);
+      mockInventoryService.getStockLevelsByProduct.mockImplementation(async () => [makeStockLevel('raw-1', 0)]);
+      mockForecastService.listActive.mockImplementation(async () => { throw new Error('unavailable'); });
+
+      await expect(service.runMrp(mockProductionService, mockInventoryService)).rejects.toThrow('unavailable');
+      expect(plannedOrderNumbers()).toEqual([]);
+    });
+
+    it('still completes and counts the demand sources when all seven reads succeed', async () => {
+      mockProductionService.getOrdersByStatus.mockImplementation(async (status: string) => {
+        if (status === 'pending') return [makeOrder('po-1', 'finished-1', 10)];
+        return [];
+      });
+      mockProductionService.getBomsByProduct.mockImplementation(async (pid: string) => {
+        if (pid === 'finished-1') return [makeBom('finished-1', [
+          { productId: 'raw-1', productCode: 'RM-001', productName: 'Steel', quantity: 2, unit: 'kg', unitCost: 5, wastePercentage: 0 },
+        ])];
+        return [];
+      });
+      mockInventoryService.getStockLevelsByProduct.mockImplementation(async () => [makeStockLevel('raw-1', 0)]);
+      mockSalesService.getOrdersByStatus.mockImplementation(async (status: string) => {
+        if (status === 'approved') return [{ id: 'so-1', soNumber: 'SO-1', items: [] }];
+        return [];
+      });
+      mockForecastService.listActive.mockImplementation(async () => [{ id: 'f-1' }]);
+
+      const run = await service.runMrp(mockProductionService, mockInventoryService);
+
+      // A 0 here now genuinely means 0: every read that feeds these counts is
+      // known to have returned.
+      expect(run.status).toBe('completed');
+      expect(run.salesOrdersProcessed).toBe(1);
+      expect(run.forecastsProcessed).toBe(1);
     });
   });
 

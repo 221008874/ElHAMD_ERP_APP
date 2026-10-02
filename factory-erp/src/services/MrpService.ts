@@ -129,14 +129,23 @@ export class MrpService {
       // invisible to MRP. Each order contributes only its OUTSTANDING quantity
       // (quantity − producedQuantity) — re-requesting what a previous
       // completion already consumed doubled the plan for partial orders.
+      // These seven reads are ALL load-bearing, so NONE of them may be
+      // swallowed. The three sales/forecast reads used to be
+      // `.catch(() => [])`, which let a transient failure produce a plan that
+      // silently omitted ALL customer and forecast demand, then reported
+      // `salesOrdersProcessed: 0` / `forecastsProcessed: 0` — indistinguishable
+      // from a genuine zero, and recorded as a SUCCESSFUL run. A planner
+      // releasing that plan stocks out. They now fail the run exactly like the
+      // four production-order reads, which lands in the `catch` below that
+      // marks the run `failed` and rethrows.
       const [pendingOrders, approvedOrders, processingOrders, partialOrders, approvedSales, partialSales, forecasts] = await Promise.all([
         productionService.getOrdersByStatus('pending'),
         productionService.getOrdersByStatus('approved'),
         productionService.getOrdersByStatus('processing'),
         productionService.getOrdersByStatus('partially_completed'),
-        salesService.getOrdersByStatus('approved').catch(() => []),
-        salesService.getOrdersByStatus('partially_delivered').catch(() => []),
-        forecastService.listActive().catch(() => []),
+        salesService.getOrdersByStatus('approved'),
+        salesService.getOrdersByStatus('partially_delivered'),
+        forecastService.listActive(),
       ]);
       const openOrders = [...pendingOrders, ...approvedOrders, ...processingOrders, ...partialOrders];
       const confirmedSales = [...approvedSales, ...partialSales];

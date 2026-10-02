@@ -12,6 +12,7 @@ import '@testing-library/jest-dom';
 
 const queryPageMock = vi.hoisted(() => vi.fn());
 const hasPermission = vi.hoisted(() => vi.fn(() => true));
+const toastMock = vi.hoisted(() => vi.fn());
 
 vi.mock('../../../stores/authStore', () => ({
   useAuthStore: () => ({ hasPermission }),
@@ -22,7 +23,7 @@ vi.mock('firebase/firestore', () => ({}));
 vi.mock('../../../lib/firebase', () => ({ auth: {}, db: {} }));
 
 vi.mock('../../../components/feedback/toast/Toast', () => ({
-  useToast: () => ({ toast: vi.fn() }),
+  useToast: () => ({ toast: toastMock }),
 }));
 
 vi.mock('../../../services/AuditService', () => ({
@@ -141,5 +142,91 @@ describe('AuditLogsPage', () => {
       const last = queryPageMock.mock.calls[queryPageMock.mock.calls.length - 1]?.[0] as Record<string, unknown>;
       expect(last.cursor).toEqual({ id: 'l1' });
     });
+  });
+
+  /*
+    H3. `useQuery` destructured no `error`, so on rejection `data` was undefined,
+    `logs` fell back to `[]`, and the page rendered the empty state —
+    "لا توجد سجلات تدقيق". On a compliance surface that is the worst possible
+    answer: it tells an auditor there is no activity when the truth is that the
+    log could not be loaded.
+  */
+  it('renders a distinct error state, never the empty state, when the read fails', async () => {
+    queryPageMock.mockRejectedValue(new Error('permission-denied'));
+
+    renderPage();
+
+    expect(await screen.findByText('تعذّر تحميل سجلات التدقيق')).toBeInTheDocument();
+    // The false negative must not appear anywhere.
+    expect(screen.queryByText('لا توجد سجلات تدقيق')).not.toBeInTheDocument();
+    // And the page must state plainly that the failure is not an absence.
+    expect(screen.getByText(/لم يُعرض أي سجل\. هذا يعني أن التحميل فشل، لا أنه لا توجد عمليات مسجّلة\./))
+      .toBeInTheDocument();
+    // A retry affordance, per the DataTable error branch.
+    expect(screen.getByRole('button', { name: 'حاول مرة أخرى' })).toBeInTheDocument();
+    // Paging over a dataset that never loaded is meaningless.
+    expect(screen.queryByRole('button', { name: 'التالي' })).not.toBeInTheDocument();
+  });
+
+  it('shows an Arabic reason rather than the raw service error', async () => {
+    queryPageMock.mockRejectedValue(new Error('FirebaseError: Missing or insufficient permissions.'));
+
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText('تعذّر تحميل سجلات التدقيق')).toBeInTheDocument());
+    expect(screen.queryByText(/FirebaseError/)).not.toBeInTheDocument();
+  });
+
+  it('retries the read when the error state retry is used', async () => {
+    queryPageMock.mockRejectedValueOnce(new Error('unavailable'));
+    queryPageMock.mockResolvedValueOnce(page(['l1']));
+
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'حاول مرة أخرى' }));
+
+    expect(await screen.findByText('عرض')).toBeInTheDocument();
+    expect(screen.queryByText('تعذّر تحميل سجلات التدقيق')).not.toBeInTheDocument();
+  });
+
+it('still renders the empty state when the read succeeds with no rows', async () => {
+    queryPageMock.mockResolvedValue(page([]));
+
+    renderPage();
+
+    expect(await screen.findByText('لا توجد سجلات تدقيق')).toBeInTheDocument();
+    expect(screen.queryByText('تعذّر تحميل سجلات التدقيق')).not.toBeInTheDocument();
+  });
+
+  /*
+    H3 (second half). `handleRefetch` fired an INFO toast titled "loading" and
+    then nothing — a toast that never resolves, on a compliance page whose
+    operator has no other signal about whether their refresh worked. It must
+    now report the actual outcome.
+  */
+  it('reports a successful refresh as a success, not as an endless "loading"', async () => {
+    renderPage();
+    await waitFor(() => expect(queryPageMock).toHaveBeenCalled());
+    toastMock.mockClear();
+
+    fireEvent.click(screen.getByRole('button', { name: 'تحديث' }));
+
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'success' }),
+    ));
+    expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'info' }));
+  });
+
+  it('reports a failed refresh as an error with the reason', async () => {
+    renderPage();
+    await waitFor(() => expect(queryPageMock).toHaveBeenCalled());
+    queryPageMock.mockRejectedValueOnce(new Error('Missing or insufficient permissions'));
+    toastMock.mockClear();
+
+    fireEvent.click(screen.getByRole('button', { name: 'تحديث' }));
+
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error',
+description: expect.stringContaining('لا تملك صلاحية'),
+    })));
   });
 });

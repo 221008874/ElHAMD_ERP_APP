@@ -4,6 +4,7 @@ import type { PurchaseRequisition } from '../types/firebase/purchase_requisition
 import type { PurchaseOrder } from '../types/firebase/purchase_orders';
 import type { GoodsReceipt } from '../types/firebase/goods_receipts';
 import { procurementService } from '../services/ProcurementService';
+import { toUserMessage } from '../lib/errorMessages';
 
 interface ProcurementState {
   suppliers: Supplier[];
@@ -44,7 +45,7 @@ export const useProcurementStore = create<ProcurementState>((set) => ({
       const suppliers = await procurementService.suppliers.getAll();
       set({ suppliers });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to fetch suppliers' });
+      set({ error: toUserMessage(err, { fallback: 'تعذّر جلب بيانات الموردين.' }) });
     } finally {
       set({ isLoading: false });
     }
@@ -56,7 +57,7 @@ export const useProcurementStore = create<ProcurementState>((set) => ({
       const requisitions = await procurementService.requisitions.getAll();
       set({ requisitions });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to fetch requisitions' });
+      set({ error: toUserMessage(err, { fallback: 'تعذّر جلب طلبات الشراء.' }) });
     } finally {
       set({ isLoading: false });
     }
@@ -68,7 +69,7 @@ export const useProcurementStore = create<ProcurementState>((set) => ({
       const purchaseOrders = await procurementService.purchaseOrders.getAll();
       set({ purchaseOrders });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to fetch purchase orders' });
+      set({ error: toUserMessage(err, { fallback: 'تعذّر جلب أوامر الشراء.' }) });
     } finally {
       set({ isLoading: false });
     }
@@ -80,7 +81,7 @@ export const useProcurementStore = create<ProcurementState>((set) => ({
       const goodsReceipts = await procurementService.goodsReceipts.getAll();
       set({ goodsReceipts });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to fetch goods receipts' });
+      set({ error: toUserMessage(err, { fallback: 'تعذّر جلب إيصالات الاستلام.' }) });
     } finally {
       set({ isLoading: false });
     }
@@ -93,7 +94,7 @@ export const useProcurementStore = create<ProcurementState>((set) => ({
       set((state) => ({ requisitions: [...state.requisitions, req] }));
       return req;
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to create requisition' });
+      set({ error: toUserMessage(err, { fallback: 'تعذّر إنشاء طلب شراء.' }) });
       throw err;
     } finally {
       set({ isLoading: false });
@@ -110,7 +111,7 @@ export const useProcurementStore = create<ProcurementState>((set) => ({
         ),
       }));
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to approve requisition' });
+      set({ error: toUserMessage(err, { fallback: 'تعذّر اعتماد طلب الشراء.' }) });
     }
   },
 
@@ -121,7 +122,7 @@ export const useProcurementStore = create<ProcurementState>((set) => ({
       set((state) => ({ purchaseOrders: [...state.purchaseOrders, po] }));
       return po;
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to create purchase order' });
+      set({ error: toUserMessage(err, { fallback: 'تعذّر إنشاء أمر شراء.' }) });
       throw err;
     } finally {
       set({ isLoading: false });
@@ -135,7 +136,7 @@ export const useProcurementStore = create<ProcurementState>((set) => ({
       set((state) => ({ goodsReceipts: [...state.goodsReceipts, gr] }));
       return gr;
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to create goods receipt' });
+      set({ error: toUserMessage(err, { fallback: 'تعذّر إنشاء إيصال استلام.' }) });
       throw err;
     } finally {
       set({ isLoading: false });

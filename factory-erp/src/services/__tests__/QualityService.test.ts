@@ -180,6 +180,7 @@ vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
 const { AuthorizationService } = await import('../AuthorizationService');
 const { QualityService } = await import('../QualityService');
+const { SURFACE_ERROR_EVENT } = await import('../../lib/surfaceError');
 
 function getAuditLogs(): Record<string, unknown>[] {
   const col = mockStore.data[COLLECTIONS.AUDIT_LOGS];
@@ -384,6 +385,47 @@ describe('QualityService', () => {
       const ncrs = ncrsInStore();
       expect(ncrs).toHaveLength(1);
       expect(ncrs[0]).toMatchObject({ source: 'inspection', goodsReceiptId: 'gr-1', affectedQuantity: 10 });
+    });
+
+    /*
+      H2. `linkFailedInspection` is additive and post-commit, so its failure
+      cannot fail the completion — but it MUST NOT be silent either. The
+      inspection is recorded as failed while its NCR does not exist, so the
+      nonconformance vanishes from the quality system and nobody is told. The
+      fix mirrors `ProcurementService`'s `surfaceError` pattern.
+    */
+    it('surfaces the failure to draft the NCR instead of completing silently', async () => {
+      const inspection = await makeInspection({ referenceType: 'purchase_receipt', referenceId: 'gr-1' });
+      vi.spyOn(service, 'createNcr').mockRejectedValueOnce(new Error('permission-denied'));
+      const surfaced: Array<{ title: string; description?: string }> = [];
+      const listener = (e: Event) => surfaced.push((e as CustomEvent).detail);
+      window.addEventListener(SURFACE_ERROR_EVENT, listener);
+      try {
+        // The completion itself still succeeds — only the additive linkage failed.
+        await service.completeInspection(inspection.id, 'fail', [], 0, 10, 0);
+      } finally {
+        window.removeEventListener(SURFACE_ERROR_EVENT, listener);
+      }
+
+      // The inspection is recorded as failed…
+      expect(mockStore.data[COLLECTIONS.QUALITY_INSPECTIONS]![inspection.id]).toMatchObject({ status: 'completed', result: 'fail' });
+      // …and the user is told the NCR is missing instead of believing all is well.
+      expect(surfaced).toHaveLength(1);
+      expect(surfaced[0]!.title).toBe('تعذّر إنشاء تقرير عدم المطابقة تلقائياً');
+      expect(surfaced[0]!.description).toContain('أنشئ التقرير يدوياً');
+    });
+
+    it('does not surface anything when the NCR links successfully', async () => {
+      const inspection = await makeInspection({ referenceType: 'purchase_receipt', referenceId: 'gr-1' });
+      const surfaced: Array<{ title: string }> = [];
+      const listener = (e: Event) => surfaced.push((e as CustomEvent).detail);
+      window.addEventListener(SURFACE_ERROR_EVENT, listener);
+      try {
+        await service.completeInspection(inspection.id, 'fail', [], 0, 10, 0);
+      } finally {
+        window.removeEventListener(SURFACE_ERROR_EVENT, listener);
+      }
+      expect(surfaced).toHaveLength(0);
     });
 
     it('conditional drafts a minor NCR and quarantines the lot', async () => {

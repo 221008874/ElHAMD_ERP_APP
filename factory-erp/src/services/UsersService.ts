@@ -1,5 +1,6 @@
 import { where, serverTimestamp } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
+import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { rolesService } from './RolesService';
 import { runBusinessTransaction } from './TransactionContext';
@@ -151,6 +152,115 @@ export class UsersService extends BaseEntityService<User> {
         userEmail,
       },
     });
+  }
+
+  /**
+   * Non-deleted application users, read exactly the way
+   * `RolesService.readProvisionedUsers()` reads them for the
+   * last-`roles:write`-holder floor: a single collection query, with `isActive`
+   * filtered in the BROWSER.
+   *
+   * `isActive` is deliberately not a `where()` clause. Pairing
+   * `where('isActive','==',true)` with `where('deletedAt','==',null)` needs the
+   * undeployed `users(isActive, deletedAt, displayName)` composite, which is the
+   * same trap that emptied every employee picker in `listActive`. The deployed
+   * shape is `users(deletedAt, displayName)`.
+   */
+  private async readProvisionedUsers(): Promise<User[]> {
+    const reader = new BaseService<User>(COLLECTIONS.USERS);
+    return reader.query({ constraints: [where('deletedAt', '==', null)] });
+  }
+
+  /**
+   * Offboarding floor: an `owner` is the only role that is not a strict subset
+   * of anything, so it is bootstrap-only and the last one is unrecoverable from
+   * the UI. Refuse to deactivate or soft-delete the account that would leave the
+   * system with no active owner.
+   *
+   * Both are covered, not just the `isActive` toggle: a soft-deleted account is
+   * refused at session resolution too (`assertAccountCanAccess` rejects
+   * `deletedAt != null`), so deleting the last owner is as final as switching it
+   * off.
+   *
+   * An owner means all three of `roleId === 'owner'`, `isActive === true` and
+   * `deletedAt == null`, matching how every other layer resolves an owner: the
+   * custom claim short-circuits the permission check, and
+   * `firestore.rules:isActiveUser()` gates that short-circuit on an active,
+   * undeleted account.
+   *
+   * CONCURRENCY — this is a READ-then-WRITE check, NOT an atomic one, and the
+   * same caveat that already applies to `RolesService`'s authority floor applies
+   * here verbatim: `TransactionContext` exposes no `query()`
+   * (see `TransactionContext.ts`), so the count cannot be taken inside the
+   * transaction that performs the write. Two administrators deactivating two
+   * different owners concurrently can therefore both read "2 active owners",
+   * both pass, and leave zero. Closing that race needs a transaction-scoped
+   * query, which this Firestore SDK does not provide. Documented rather than
+   * papered over; the alternative was to claim safety the code does not have.
+   */
+  private async assertAnOwnerRemains(targetId: string): Promise<void> {
+    const users = await this.readProvisionedUsers();
+    const owners = users.filter(
+      (u) => u.id !== targetId && u.roleId === 'owner' && u.isActive === true && u.deletedAt == null,
+    );
+    // Deadlock escape, mirroring `RolesService.assertRolesWriteAuthorityRemains`:
+    // if the deployment is ALREADY out of owners, refusing every future
+    // deactivation would make the state unrecoverable from the UI too. Only
+    // prevent the transition out of a healthy state.
+    if (owners.length > 0) return;
+    if (this.countActiveOwners(users) === 0) return;
+    throw new Error(
+      'This change would remove the last active owner account, which cannot be recovered from the '
+      + 'application. Promote or activate a second owner first.',
+    );
+  }
+
+  /** Active, undeleted owners across the provisioned set, including the target. */
+  private countActiveOwners(users: User[]): number {
+    return users.filter(
+      (u) => u.roleId === 'owner' && u.isActive === true && u.deletedAt == null,
+    ).length;
+  }
+
+  /**
+   * `users:write` + the offboarding floor, then the audited update.
+   *
+   * The base method performs NO permission check, so the `isActive` toggle on
+   * the admin grid was authorised only by the UI and by `firestore.rules` — a
+   * denied caller saw a raw `PERMISSION_DENIED` from the SDK instead of a
+   * typed `AuthorizationError`. This is the one authoritative client-side path
+   * that can switch an account off, so it is where the check belongs.
+   *
+   * The owner count runs ONLY when the payload actually touches `isActive`.
+   * `UsersPage` uses this same method for profile edits (`displayName`, `phone`),
+   * and a full `users` scan on every profile save would be a real cost against
+   * the 50K reads/day budget for a check those edits cannot invalidate.
+   */
+  override async updateWithAudit(
+    id: string,
+    data: Record<string, unknown>,
+    userId: string,
+    userEmail: string,
+  ): Promise<void> {
+    await AuthorizationService.requirePermission(Permissions.USERS_WRITE);
+    if ('isActive' in data) {
+      await this.assertAnOwnerRemains(id);
+    }
+    await super.updateWithAudit(id, data, userId, userEmail);
+  }
+
+  /**
+   * `users:delete` + the offboarding floor, then the audited soft delete.
+   *
+   * The floor is required here for the same reason it is required on the
+   * `isActive` toggle: `assertAccountCanAccess` refuses a session whose
+   * `deletedAt` is set, so soft-deleting the last owner removes the last
+   * recoverable owner just as surely as deactivating it.
+   */
+  override async softDeleteWithAudit(id: string, userId: string, userEmail: string): Promise<void> {
+    await AuthorizationService.requirePermission(Permissions.USERS_DELETE);
+    await this.assertAnOwnerRemains(id);
+    await super.softDeleteWithAudit(id, userId, userEmail);
   }
 
   /**

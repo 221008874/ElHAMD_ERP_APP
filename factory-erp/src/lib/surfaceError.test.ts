@@ -37,10 +37,12 @@ describe('translateError', () => {
     }
   });
 
-  it('returns null for an unrecognised error so the raw text is kept', () => {
-    // An unrecognised message is more useful to the user (and to support) than
-    // a generic "something went wrong", so unknown errors must not be swallowed
-    // by a blanket fallback.
+  it('returns null for an unrecognised error so the caller can log it', () => {
+    // `translateError` is the narrow, honest predicate: null means "I do not
+    // recognise this", and it is `toUserMessage` — not this function — that
+    // decides what the user is shown. Keeping the distinction means a new
+    // service message is visible in the console as an unmapped entry instead of
+    // being silently absorbed by a blanket fallback.
     expect(translateError('Some brand new failure nobody has seen')).toBeNull();
   });
 });
@@ -67,7 +69,7 @@ describe('surfaceError', () => {
     expect(seen[0]!.title).toBe('تعذّر إتمام العملية');
   });
 
-  it('keeps the original text for an unrecognised error', () => {
+  it('shows an actionable Arabic fallback for an unrecognised error', () => {
     const seen: SurfaceErrorDetail[] = [];
     const spy = vi.fn((e: Event) => seen.push((e as CustomEvent<SurfaceErrorDetail>).detail));
     window.addEventListener(SURFACE_ERROR_EVENT, spy);
@@ -75,7 +77,16 @@ describe('surfaceError', () => {
     surfaceError({ title: 'خطأ', description: 'an unmapped internal failure' });
     window.removeEventListener(SURFACE_ERROR_EVENT, spy);
 
-    expect(seen[0]!.description).toBe('an unmapped internal failure');
+    // The original policy kept the raw English because it was "more useful than
+    // a generic something-went-wrong". That was right for a developer and wrong
+    // for this app's user: the UI is Arabic, so an English sentence is not
+    // information, it is noise — and it can carry internal identifiers. The
+    // English is now preserved for support in the console instead, and the user
+    // gets honest Arabic that still tells them to retry.
+    expect(seen[0]!.description).toBeTruthy();
+    expect(seen[0]!.description).not.toBe('an unmapped internal failure');
+    expect(seen[0]!.description).toMatch(/[\u0600-\u06FF]/);
+    expect(seen[0]!.description).toContain('حاول مرة أخرى');
   });
 
   it('preserves the title verbatim and does not mutate the caller object', () => {

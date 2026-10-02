@@ -75,6 +75,18 @@ const ALL_KPI_DOMAINS = [
   'inventory', 'procurement', 'production', 'quality', 'sales', 'maintenance', 'mrp',
 ] as const;
 
+/**
+ * Shown when the auth context could not be RESOLVED, as distinct from being
+ * resolved and found to lack permissions.
+ *
+ * Every domain is skipped in both cases, so without this flag the page said
+ * "حسابك لا يملك دوراً صالحاً" about what was really an expired token or a
+ * dropped connection — sending the user to fix a permissions problem they may
+ * not have, and away from the retry that would actually have fixed it.
+ */
+const AUTH_UNAVAILABLE_MESSAGE =
+  'تعذّر التحقق من صلاحياتك مؤقتاً. تحقق من الاتصال ثم أعد المحاولة.';
+
 export default function DashboardPage() {
   const { user, hasPermission } = useAuthStore();
   const navigate = useNavigate();
@@ -161,6 +173,11 @@ export default function DashboardPage() {
   // the `roles` collection held a single orphaned document.
   const allDomainsSkipped = ALL_KPI_DOMAINS.every((d) => (kpis?.skippedDomains ?? []).includes(d));
 
+  // `skippedDomains` lists EVERY domain when the auth context could not be
+  // resolved at all, which is indistinguishable from "you have no permissions".
+  // In that case the permissions verdict is unknown, so it must not be asserted.
+  const authUnavailable = kpis?.authUnavailable ?? false;
+
   const visibleModules = MODULE_LINKS.filter((m) => !m.permission || hasPermission(m.permission as never));
 
   return (
@@ -206,7 +223,9 @@ export default function DashboardPage() {
               </div>
             ) : (
               <div className="rounded-lg border border-dashed p-6 text-center">
-                <p className="text-sm font-medium text-muted-foreground">{kpiErrorMessage(error)}</p>
+                <p className="text-sm font-medium text-muted-foreground">
+                  {authUnavailable ? AUTH_UNAVAILABLE_MESSAGE : kpiErrorMessage(error)}
+                </p>
                 <button
                   onClick={() => refetch()}
                   disabled={isFetching}
@@ -217,7 +236,11 @@ export default function DashboardPage() {
               </div>
             )}
 
-            {skippedDomainLabels && (
+            {/* Suppressed entirely when the auth check itself failed: every domain
+                is "skipped" in that case, so this box would print a list of all
+                seven modules against a permissions explanation that is not
+                supported by anything the server actually said. */}
+            {!authUnavailable && skippedDomainLabels && (
               <p className="rounded-lg border border-dashed p-3 text-center text-xs text-muted-foreground">
                 {allDomainsSkipped
                   ? 'تعذّر عرض أي مؤشر لأن حسابك لا يملك دوراً صالحاً. راجع مدير النظام لإعادة تعيين صلاحياتك.'

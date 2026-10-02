@@ -225,7 +225,7 @@ Thin CRUD services (`CategoriesService`, `ProductsService`, `SuppliersService`, 
 
 - **Reports** (`src/modules/reports/pages/ReportsPage.tsx`): gated by `reports:read`; **five tabs** — overview / stock / production / quality / procurement. Overview is KPI cards from `useFactoryKpis`; each data tab is a plain HTML table (capped at 50–100 on-screen rows) with a **CSV export** button using `exportToCsv` (`src/lib/exportCsv.ts`, BOM-prefixed UTF-8, RFC-4180-style quoting). No charting library.
 - **Documents** (`DocumentService` + `modules/documents`: pages, hooks, schemas, `documentStore`): upload/list/preview widgets, `documents:read` / `documents:write`.
-- **Admin/Users** (`UsersPage`, `RolesService`, `RoleService`): user and role management — the users page drives the RBAC model described in §2.
+- **Admin/Users** (`UsersPage`, `RolesService`): user and role management — the users page drives the RBAC model described in §2.
 - **Settings:** profile update and password change.
 - **Notifications** (`NotificationService`, singleton): per-user notifications, unread count, mark read/all.
 

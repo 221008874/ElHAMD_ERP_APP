@@ -19,6 +19,7 @@ import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { DocumentUploader } from '../../../components/documents/DocumentUploader';
 import { useDocumentStore } from '../stores/documentStore';
 import { productOption, customerOption, supplierOption, productionOrderOption, salesOrderOption } from '../../../lib/selectLabels';
+import { toUserMessage } from '../../../lib/errorMessages';
 import type { DocumentRecord } from '../../../types/firebase/documents';
 import { documentService } from '../../../services/DocumentService';
 import { productsService } from '../../../services/ProductsService';
@@ -311,7 +312,7 @@ export default function DocumentsPage() {
       await queryClient.invalidateQueries({ queryKey: ['documents'] });
       setDeleteId(null);
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : 'فشل حذف المستند.');
+      setDeleteError(toUserMessage(err, { fallback: 'فشل حذف المستند.' }));
     }
   }, [deleteId, user, queryClient]);
 
@@ -345,7 +346,7 @@ export default function DocumentsPage() {
       clearCurrentFile();
       setFormOpen(false);
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'فشل رفع المستند.');
+      setUploadError(toUserMessage(err, { fallback: 'فشل رفع المستند.' }));
     }
   }, [currentFile, uploadModule, uploadRefType, uploadRefId, user, uploadDocument, queryClient, clearCurrentFile, setFormOpen]);
 
@@ -370,7 +371,7 @@ export default function DocumentsPage() {
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     } catch (err) {
-      setDownloadError(err instanceof Error ? err.message : 'فشل تحميل المستند.');
+      setDownloadError(toUserMessage(err, { fallback: 'فشل تحميل المستند.' }));
     }
   }, [user]);
 
@@ -409,7 +410,7 @@ export default function DocumentsPage() {
         </div>
       ) : error ? (
         <p className="py-8 text-center text-sm text-destructive">
-          فشل في تحميل المستندات: {error.message}
+          {`فشل في تحميل المستندات: ${toUserMessage(error, { fallback: 'تعذّر تحميل المستندات.' })}`}
         </p>
       ) : !listData?.data?.length ? (
           <p className="py-8 text-center text-sm text-muted-foreground">
@@ -551,7 +552,10 @@ export default function DocumentsPage() {
                 )}
                 {pickerFailed && (
                   <p role="alert" className="text-xs text-destructive">
-                    {`تعذّر تحميل الخيارات: ${pickerFailed.message}`}
+                    {/* `${pickerFailed.message}` put the raw rejection straight
+                        into the picker hint — an English fragment under an Arabic
+                        prefix. `toUserMessage` guarantees Arabic-only here. */}
+                    {`تعذّر تحميل الخيارات: ${toUserMessage(pickerFailed, { fallback: 'تعذّر تحميل الخيارات.' })}`}
                   </p>
                 )}
                 <select

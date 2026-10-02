@@ -25,6 +25,7 @@ import { useSelectedReferences } from '../../../hooks/useReferenceOptions';
 import { costCenterService } from '../../../services/CostCenterService';
 import { customerOption, productOption, costCenterOption, warehouseOption } from '../../../lib/selectLabels';
 import { toDateSafe, fmtNum } from '../../../lib/arLocale';
+import { toUserMessage } from '../../../lib/errorMessages';
 import { useFormatCurrency, useCurrencySymbol } from '../../../hooks/useCurrencySymbol';
 import type { Quotation, QuotationItem } from '../../../types/firebase/quotations';
 import { computeQuotationTotals } from '../../../services/SalesService';
@@ -361,7 +362,7 @@ export default function QuotationsPage() {
       setCreateOpen(false);
       resetQuotationForm();
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'فشل في حفظ عرض السعر');
+      setFormError(toUserMessage(e, { fallback: 'فشل في حفظ عرض السعر' }));
     }
   };
 
@@ -399,7 +400,7 @@ export default function QuotationsPage() {
       setConvertCostCenterId('');
       navigate('/sales/orders');
     } catch (e) {
-      setConvertError(e instanceof Error ? e.message : 'فشل في تحويل العرض إلى أمر');
+      setConvertError(toUserMessage(e, { fallback: 'فشل في تحويل العرض إلى أمر' }));
     }
   };
 

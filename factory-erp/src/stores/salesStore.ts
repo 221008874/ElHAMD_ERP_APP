@@ -4,6 +4,7 @@ import type { Quotation } from '../types/firebase/quotations';
 import type { SalesOrder } from '../types/firebase/sales_orders';
 import type { Delivery } from '../types/firebase/deliveries';
 import { salesService } from '../services/SalesService';
+import { toUserMessage } from '../lib/errorMessages';
 
 interface SalesState {
   customers: Customer[];
@@ -45,7 +46,7 @@ export const useSalesStore = create<SalesState>((set) => ({
       const customers = await salesService.customers.getAll();
       set({ customers });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to fetch customers' });
+      set({ error: toUserMessage(err, { fallback: 'تعذّر جلب بيانات العملاء.' }) });
     } finally {
       set({ isLoading: false });
     }
@@ -57,7 +58,7 @@ export const useSalesStore = create<SalesState>((set) => ({
       const quotations = await salesService.quotations.getAll();
       set({ quotations });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to fetch quotations' });
+      set({ error: toUserMessage(err, { fallback: 'تعذّر جلب عروض الأسعار.' }) });
     } finally {
       set({ isLoading: false });
     }
@@ -69,7 +70,7 @@ export const useSalesStore = create<SalesState>((set) => ({
       const salesOrders = await salesService.salesOrders.getAll();
       set({ salesOrders });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to fetch sales orders' });
+      set({ error: toUserMessage(err, { fallback: 'تعذّر جلب أوامر البيع.' }) });
     } finally {
       set({ isLoading: false });
     }
@@ -81,7 +82,7 @@ export const useSalesStore = create<SalesState>((set) => ({
       const deliveries = await salesService.deliveries.getAll();
       set({ deliveries });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to fetch deliveries' });
+      set({ error: toUserMessage(err, { fallback: 'تعذّر جلب عمليات التسليم.' }) });
     } finally {
       set({ isLoading: false });
     }
@@ -94,7 +95,7 @@ export const useSalesStore = create<SalesState>((set) => ({
       set((state) => ({ quotations: [...state.quotations, quotation] }));
       return quotation;
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to create quotation' });
+      set({ error: toUserMessage(err, { fallback: 'تعذّر إنشاء عرض سعر.' }) });
       throw err;
     } finally {
       set({ isLoading: false });
@@ -108,7 +109,7 @@ export const useSalesStore = create<SalesState>((set) => ({
       set((state) => ({ salesOrders: [...state.salesOrders, order] }));
       return order;
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to convert quotation to order' });
+      set({ error: toUserMessage(err, { fallback: 'تعذّر تحويل عرض السعر إلى أمر بيع.' }) });
       throw err;
     } finally {
       set({ isLoading: false });
@@ -122,7 +123,7 @@ export const useSalesStore = create<SalesState>((set) => ({
       set((state) => ({ deliveries: [...state.deliveries, delivery] }));
       return delivery;
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to create delivery' });
+      set({ error: toUserMessage(err, { fallback: 'تعذّر إنشاء عملية تسليم.' }) });
       throw err;
     } finally {
       set({ isLoading: false });
@@ -139,7 +140,7 @@ export const useSalesStore = create<SalesState>((set) => ({
         ),
       }));
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to complete delivery' });
+      set({ error: toUserMessage(err, { fallback: 'تعذّر إكمال عملية التسليم.' }) });
     }
   },
 

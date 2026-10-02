@@ -11,6 +11,7 @@ import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { PostingGateAlert } from '../../../components/forms/PostingGateAlert';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { toUserMessage } from '../../../lib/errorMessages';
 import {
   useCompleteDelivery,
   usePackPickList,
@@ -35,6 +36,77 @@ const pickStatusLabel: Record<PickList['status'], string> = {
 
 const numberText = (value: number, maximumFractionDigits = 3) =>
   value.toLocaleString('ar-EG', { maximumFractionDigits });
+
+/**
+ * Availability is THREE states, not two, and the third one used to be silently
+ * collapsed into the second:
+ *
+ *   verified available   → a number is shown, recording is allowed
+ *   verified unavailable → a number is shown (0), recording is allowed and the
+ *                          server rejects the over-pick as it always did
+ *   UNKNOWN              → a read FAILED. No number is shown, recording is
+ *                          blocked, and the copy says the figure could not be
+ *                          VERIFIED — never that stock is unavailable.
+ *
+ * The distinction is the whole point: "تعذّر التحقق" (could not verify) and
+ * "غير متاح" (unavailable) send the operator to opposite actions. The first
+ * says retry; the second says stop picking.
+ *
+ * Blocking recording in the UNKNOWN state is a fail-closed UX/safety decision,
+ * NOT the integrity boundary. `SalesService.pickLine` re-reads every source
+ * inside its own transaction and rejects an over-pick regardless, so a pick on
+ * unknown data cannot corrupt stock either way. What the block prevents is
+ * worse than corruption: recording a pick whose lot/bin/serial the operator was
+ * never shown, which breaks lot-expiry and serial traceability downstream.
+ */
+type AvailabilityState = 'verified' | 'unknown';
+
+function availabilityOf(available: boolean): AvailabilityState {
+  return available ? 'verified' : 'unknown';
+}
+
+/** On-hand cell copy. `null` means the READ FAILED, which is not the same as 0. */
+function onHandPresentation(line: PickLineDetail): {
+  value: string;
+  note?: string;
+  title?: string;
+} {
+  if (availabilityOf(line.stockAvailable) === 'unknown') {
+    return {
+      value: '—',
+      // "غير متاح" was the original wording and it is WRONG here: it asserts the
+      // warehouse has none of this product, when in fact the number is simply
+      // missing. "غير متحقَّق منه" states the actual epistemic state.
+      note: 'غير متحقَّق منه',
+      title: STOCK_UNVERIFIED,
+    };
+  }
+  // Verified, including a verified zero.
+  return { value: numberText(line.onHand ?? 0) };
+}
+
+/**
+ * Copy for a line whose on-hand read FAILED. Previously the service coerced the
+ * failure to 0, so this cell printed "0" and the lot/bin/serial pickers were
+ * hidden as if the warehouse had nothing to pick — an operator would stop
+ * picking on the strength of a transient Firestore error. The cell now says the
+ * figure is unknown and points at the retry.
+ */
+const STOCK_UNVERIFIED = 'تعذّر التحقق من رصيد المخزون — أعد المحاولة';
+
+/**
+ * Which enrichment reads failed on at least one line. Used to render the
+ * pickers' own "unavailable" notes rather than silently omitting them: an
+ * absent lot picker reads as "this product has no lots", which is exactly the
+ * confident-wrong answer this fix exists to remove.
+ */
+function unavailableReasons(line: PickLineDetail): string[] {
+  const reasons: string[] = [];
+  if (!line.lotsAvailable) reasons.push('تعذّر التحقق من دفعات المنتج');
+  if (!line.binsAvailable) reasons.push('تعذّر التحقق من مواقع التخزين');
+  if (!line.serialsAvailable) reasons.push('تعذّر التحقق من الأرقام التسلسلية');
+  return reasons;
+}
 
 function deliveryPickListsReady(pickLists: PickList[]): boolean {
   return pickLists.every((pick) => pick.status !== 'draft' && pick.status !== 'picking');
@@ -114,6 +186,27 @@ export default function DeliveryPickListPage() {
     const remaining = Math.max(0, pickingLine.line.requiredQty - (pickingLine.line.pickedQty ?? 0));
     if (pickQuantity <= 0 || pickQuantity > remaining) {
       toast({ type: 'error', title: 'كمية غير صالحة', description: `أدخل كمية بين 1 و${numberText(remaining)}.` });
+      return;
+    }
+    // Fail-closed UX decision, NOT the integrity boundary: `pickLine`
+    // re-validates inside its own transaction and rejects an over-pick
+    // regardless of what this page believed. What the block adds is that a pick
+    // is never recorded against a lot/bin/serial the operator was not shown.
+    //
+    // Only the UNKNOWN state is blocked here. A VERIFIED zero is a real,
+    // trustworthy answer and is passed through to the server exactly as before —
+    // conflating it with "could not check" would make a genuine stock-out look
+    // like an outage and would block picking lines that are legitimately empty.
+    if (availabilityOf(pickingLine.stockAvailable) === 'unknown') {
+      toast({ type: 'error', title: 'تعذّر التحقق من رصيد المخزون', description: STOCK_UNVERIFIED });
+      return;
+    }
+    if (
+      availabilityOf(pickingLine.lotsAvailable) === 'unknown' ||
+      availabilityOf(pickingLine.serialsAvailable) === 'unknown' ||
+      availabilityOf(pickingLine.binsAvailable) === 'unknown'
+    ) {
+      toast({ type: 'error', title: 'تعذّر التحقق من بيانات الالتقاط', description: 'أعد المحاولة قبل تسجيل الالتقاط.' });
       return;
     }
     if (pickingLine.serials.length > 0 && !pickSerialId) {
@@ -286,8 +379,16 @@ export default function DeliveryPickListPage() {
             </div>
 
             {pickListQuery.error instanceof Error && (
-              <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-                {pickListQuery.error.message}
+              <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                <span>{toUserMessage(pickListQuery.error, { context: 'deliveryPickList' })}</span>
+                <button
+                  type="button"
+                  onClick={() => void pickListQuery.refetch()}
+                  disabled={pickListQuery.isFetching}
+                  className="rounded-md border bg-card px-3 py-1.5 text-xs font-medium hover:bg-accent disabled:opacity-50"
+                >
+                  {pickListQuery.isFetching ? 'جارٍ إعادة المحاولة…' : 'أعد المحاولة'}
+                </button>
               </div>
             )}
 
@@ -324,6 +425,8 @@ export default function DeliveryPickListPage() {
                       .map((id) => line.serials.find((serial) => serial.serialNumberId === id)?.serialNumber)
                       .filter((serial): serial is string => !!serial)
                       .join('، ');
+                    const unavailable = unavailableReasons(line);
+                    const onHand = onHandPresentation(line);
                     const canRecordPick = canPick
                       && (activePick?.status === 'draft' || activePick?.status === 'picking')
                       && remaining > 0;
@@ -332,6 +435,9 @@ export default function DeliveryPickListPage() {
                         <td className="px-3 py-3">
                           <p title={line.line.productName} className="max-w-[200px] truncate font-medium">{line.line.productName}</p>
                           <p className="text-xs text-muted-foreground">{line.line.productCode}</p>
+                          {unavailable.length > 0 && (
+                            <p className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400">{unavailable.join('، ')}</p>
+                          )}
                         </td>
                         <td className="whitespace-nowrap px-3 py-3 text-end font-mono"><bdi>{`${numberText(line.line.requiredQty)} ${line.line.unit}`}</bdi></td>
                         <td className="whitespace-nowrap px-3 py-3 text-end font-mono"><bdi>{`${numberText(line.line.pickedQty ?? 0)} ${line.line.unit}`}</bdi></td>
@@ -341,7 +447,20 @@ export default function DeliveryPickListPage() {
                           {lotLabel}
                           {selectedSerials && <p className="text-muted-foreground">{selectedSerials}</p>}
                         </td>
-                        <td className="whitespace-nowrap px-3 py-3 text-end font-mono"><bdi>{numberText(line.onHand)}</bdi></td>
+                        {/* The unknown figure must not render as "0", and must not
+                            read as "unavailable" either: an em dash plus
+                            "غير متحقَّق منه" names the epistemic state, matching how
+                            `InventorySummaryCards` presents
+                            `negativeStockCount === null`. */}
+                        <td
+                          className="whitespace-nowrap px-3 py-3 text-end font-mono"
+                          title={onHand.title}
+                        >
+                          <bdi>{onHand.value}</bdi>
+                          {onHand.note && (
+                            <span className="block text-xs font-medium text-amber-700 dark:text-amber-400">{onHand.note}</span>
+                          )}
+                        </td>
                         <td className="px-3 py-3">
                           <button
                             type="button"
@@ -374,6 +493,20 @@ export default function DeliveryPickListPage() {
       >
         {pickingLine && (
           <>
+            {/* The dialog states the failure before any control it governs. Without
+                this the lot/bin/serial selectors simply do not appear, which
+                reads as "this product has none of them". The wording is about
+                VERIFICATION, not about stock being absent. */}
+            {availabilityOf(pickingLine.stockAvailable) === 'unknown' && (
+              <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
+                {STOCK_UNVERIFIED}. لن يتم احتساب أي كمية مرجعية من هذا السجل.
+              </p>
+            )}
+            {unavailableReasons(pickingLine).map((reason) => (
+              <p key={reason} className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
+                {reason} — أعد المحاولة قبل تسجيل الالتقاط.
+              </p>
+            ))}
             <TextField
               label={`الكمية المختارة (${pickingLine.line.unit})`}
               type="number"
@@ -384,7 +517,7 @@ export default function DeliveryPickListPage() {
               onChange={(event) => setPickQuantity(Number(event.target.value))}
               disabled={pickingLine.serials.length > 0}
             />
-            {pickingLine.bins.length > 0 && (
+            {pickingLine.binsAvailable && pickingLine.bins.length > 0 && (
               <SelectField
                 label="موقع التخزين"
                 options={pickingLine.bins.map((bin) => ({

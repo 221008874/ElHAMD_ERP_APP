@@ -56,7 +56,13 @@ export default function DeliveriesPage() {
     && hasPermission('accounting:post');
   const completePermissionNotice = 'إتمام التوصيل يتطلب صلاحيات المبيعات والمخزون والمحاسبة والترحيل.';
   const { customerName, warehouseName } = useReferenceData();
-  const { data: userList } = useUserList({ pageSize: 500 });
+  // `users` is gated on `users:read` in firestore.rules, and this read exists only
+  // to turn a delivery's `deliveredBy` id into a name inside the CSV export
+  // payload. Un-gated it was a guaranteed-to-be-refused 500-document read for a
+  // sales-only account; the existing `'—'` fallback already handles the result
+  // being unavailable, which is preserved.
+  const canReadUsers = hasPermission('users:read');
+  const { data: userList } = useUserList({ pageSize: 500, enabled: canReadUsers });
   const delivererName = useMemo(() => {
     const m = new Map((userList?.data ?? []).map((u) => [u.id, u.displayName] as const));
     return (id: string) => m.get(id) ?? '—';

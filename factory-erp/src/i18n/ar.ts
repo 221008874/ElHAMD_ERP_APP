@@ -916,6 +916,12 @@ export const ar = {
       customRoles: 'الأدوار المخصصة',
     },
     loading: 'جاري التحميل...',
+    // Generic failure copy for `catch` blocks that receive a non-`Error` value,
+    // where there is no `err.message` to show. Without this key the resolver
+    // returns the key path itself, so the toast title read literally
+    // "settings.error" in Arabic (RolesPage: the create / update / deactivate /
+    // reactivate handlers all use it).
+    error: 'تعذّر إتمام العملية. حاول مرة أخرى.',
   },
 
   // Admin - Users

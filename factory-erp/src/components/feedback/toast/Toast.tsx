@@ -3,10 +3,35 @@
 import { useEffect, useState, useCallback, createContext, useContext, type ReactNode } from 'react';
 import { type ToastContextValue, type Toast } from './Toast.types';
 import { SURFACE_ERROR_EVENT, type SurfaceErrorDetail } from '../../../lib/surfaceError';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
 let toastId = 0;
+
+/**
+ * Error toasts are localised HERE, at the single point where a toast becomes
+ * text on screen.
+ *
+ * 111 call sites across `src/modules/**` pass `description: e.message` on
+ * purpose — the service layer's English is what the unit tests assert on, so
+ * the string has to survive to here. Translating at each of those sites would
+ * be 111 chances to forget one; translating in `addToast` is one. It also means
+ * a page added next year gets Arabic for free, which is the property that
+ * actually keeps this from regressing.
+ *
+ * Only the ERROR channel is translated: a success message like "تم حفظ الفاتورة"
+ * is already authored in Arabic, and a description that already contains Arabic
+ * passes through untouched (see `translateError`), so this cannot mangle them.
+ */
+function localizeErrorToast(props: Omit<Toast, 'id'>): Omit<Toast, 'id'> {
+  if (props.type !== 'error') return props;
+
+  const description = props.description
+    ? toUserMessage(props.description, { context: 'toast' })
+    : undefined;
+  return description ? { ...props, description } : { ...props, description: undefined };
+}
 
 function ToastItem({ toast: t, onDismiss }: { toast: Toast; onDismiss: (id: string) => void }) {
   const [removing, setRemoving] = useState(false);
@@ -99,7 +124,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const addToast = useCallback((props: Omit<Toast, 'id'>) => {
     const id = `toast-${++toastId}`;
-    setToasts((prev) => [...prev, { ...props, id }]);
+    setToasts((prev) => [...prev, { ...localizeErrorToast(props), id }]);
   }, []);
 
   useEffect(() => {

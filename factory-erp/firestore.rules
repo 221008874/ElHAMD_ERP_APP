@@ -274,13 +274,36 @@ service cloud.firestore {
         && isPostingAccountRef(data, 'defaultExchangeGainLossAccountId');
     }
 
-    function validRolePermissionIndex(data, id) {
+    // Split create from update, as `users` already does.
+    //
+    // CREATE: the projection's birth — createdAt and updatedAt are this request,
+    // and authorship is the caller.
+    function validRolePermissionIndexCreate(data, id) {
       return data.keys().hasOnly(['roleId', 'permissions', 'createdAt', 'updatedAt', 'createdBy'])
         && data.roleId == id
         && data.permissions is list
         && data.createdAt == request.time
         && data.updatedAt == request.time
         && data.createdBy == request.auth.uid;
+    }
+
+    // UPDATE: the projection is REWRITTEN on every role change, so `createdAt ==
+    // request.time` here did not protect the birth timestamp — it DEMANDED that
+    // the birth timestamp be overwritten with "now". The application writer
+    // (`RolePermissionIndexService.project`) therefore re-stamped createdAt on
+    // every role update via TransactionContext.stampMeta, and the field carried
+    // no information beyond "recently touched". Requiring immutability instead
+    // is STRICTLY TIGHTER on createdAt and createdBy; the only clause removed is
+    // the one that mandated the corruption.
+    function validRolePermissionIndexUpdate(data, id) {
+      let stored = resource.data;
+      return data.keys().hasOnly(['roleId', 'permissions', 'createdAt', 'updatedAt', 'createdBy'])
+        && data.roleId == id
+        && data.permissions is list
+        && stored.keys().hasAll(['createdAt', 'createdBy'])
+        && data.createdAt == stored.createdAt
+        && data.createdBy == stored.createdBy
+        && data.updatedAt == request.time;
     }
 
     // Tolerant variant of validUpdateMetadata(): documents written by the Admin
@@ -305,6 +328,90 @@ service cloud.firestore {
         'deletedAt', 'updatedAt', 'updatedBy'
       ]);
     }
+
+    // ── roles metadata ────────────────────────────────────────────────────────
+    // `roles` was the only audited, client-writable collection with NO metadata
+    // validation at all: a `roles:write` holder could forge `createdBy` /
+    // `createdAt` on creation and rewrite `createdAt` on any role it could edit.
+    // Every sibling collection validates this (`validInventoryCreateMetadata`,
+    // `validQualityCreateMetadata`, `validAssetCreateMetadata`, ...), and
+    // `role_permission_index` already pins `createdBy == request.auth.uid`.
+    //
+    // Both helpers DELEGATE to the shared contracts rather than restating them,
+    // so `roles` cannot drift from the rest of the ruleset:
+    //   create -> validCreateMetadata(): createdAt == request.time,
+    //            createdBy == request.auth.uid, deletedAt == null
+    //   update -> the tolerant shape below: `createdAt` / `createdBy` immutable
+    //            when present and not introducible when absent, `updatedAt` ==
+    //            request.time and actually among the affected keys. The strict
+    //            shared helper cannot be used because seeded and bootstrapped
+    //            roles carry no `createdBy` / `deletedAt`; see the comment on
+    //            validRoleUpdateMetadata().
+    //
+    // CREATE can delegate: `RolesService.createRole` -> `createWithAudit` writes
+    // exactly createdAt/updatedAt = serverTimestamp(), createdBy = ctx.userId,
+    // deletedAt = null, which is precisely validCreateMetadata().
+    //
+    // `RolesService.createRole` -> `createWithAudit` writes exactly
+    // createdAt/updatedAt = serverTimestamp(), createdBy = ctx.userId,
+    // deletedAt = null, and `updateRole`/`deactivateRole`/`reactivateRole` ->
+    // `updateWithAudit` write only `updatedAt`/`updatedBy` on top of the stored
+    // metadata, so the role editor from the UI continues to work unchanged.
+    function validRoleCreateMetadata() {
+      return validCreateMetadata();
+    }
+
+    // Update is the TOLERANT variant, deliberately not validUpdateMetadata().
+    //
+    // Roles seeded or bootstrapped outside the application carry none of the
+    // metadata keys: `firestore-seed/role-seed.json` writes only
+    // name/description/isSystem/isActive/permissions, and
+    // `scripts/bootstrap-admin.ts` adds createdAt/updatedAt but no `createdBy`
+    // and no `deletedAt`. validUpdateMetadata() begins with
+    // `hasAll(['createdAt','updatedAt','createdBy','deletedAt'])` and compares
+    // `data.createdBy == resource.data.createdBy`, so on such a document it
+    // either fails the key test or raises a fail-closed evaluation error on the
+    // absent `resource.data.createdAt`. That is the exact trap the `isSystem`
+    // comment above records ("RolesService.createRole never wrote one -- so role
+    // creation from the UI was denied outright"): the strict form would deny
+    // RolesService.reactivateRole() on every seeded system role, which is
+    // existing, tested behaviour.
+    //
+    // It is still strictly stronger than having no validation at all, and it is
+    // TIGHTER than validUserUpdateMetadata() on the one field that can be
+    // forged: an absent field may not be introduced. So
+    //   - `createdAt`: if the stored role has one, it is immutable; if it has
+    //     none, the write may not supply one (no forging a creation time);
+    //   - `createdBy`: same rule, so authorship cannot be invented after the
+    //     fact either;
+//   - `updatedAt`: must be request.time AND must actually be among the
+      //     affected keys, so it is a real part of the write.
+      //   - `deletedAt`: mirrors validUpdateMetadata()'s transition exactly. A
+      //     role that already carries one keeps it; a role without one may stay
+      //     without one OR acquire it at request.time, which is the same
+      //     soft-delete move every other collection allows. Without this clause
+      //     a roles:write holder could write ANY deletedAt -- and because
+      //     RolesService lists roles with `where('deletedAt','==',null)`, a
+      //     forged value hides a role from the admin list with no legitimate
+      //     lifecycle step. Absent-key dereference is avoided on both branches
+      //     (see the short-circuit note on the isSystem clause above).
+      function validRoleUpdateMetadata() {
+      let data = request.resource.data;
+      let stored = resource.data;
+      let affected = data.diff(stored).affectedKeys();
+      return (stored.keys().hasAny(['createdAt'])
+          ? (data.keys().hasAll(['createdAt']) && data.createdAt == stored.createdAt)
+          : !data.keys().hasAny(['createdAt']))
+        && (stored.keys().hasAny(['createdBy'])
+          ? (data.keys().hasAll(['createdBy']) && data.createdBy == stored.createdBy)
+          : !data.keys().hasAny(['createdBy']))
+&& data.keys().hasAll(['updatedAt'])
+        && data.updatedAt == request.time
+        && affected.hasAll(['updatedAt'])
+        && (stored.keys().hasAny(['deletedAt'])
+          ? (data.keys().hasAll(['deletedAt']) && data.deletedAt == stored.deletedAt)
+          : (!data.keys().hasAny(['deletedAt']) || data.deletedAt == request.time));
+      }
 
     function validCategorySchema() {
       let data = request.resource.data;
@@ -1141,6 +1248,10 @@ service cloud.firestore {
         && (!request.resource.data.keys().hasAny(['isSystem'])
           || request.resource.data.isSystem != true)
         && request.resource.data.permissions is list
+        // Metadata integrity: createdAt/createdBy may not be forged on a role
+        // document any more than on any other audited collection. See
+        // validRoleCreateMetadata().
+        && validRoleCreateMetadata()
         && (roleId() == 'owner'
           || request.resource.data.permissions.hasOnly(rolePermissions()));
       // isSystem is immutable: it marks the bootstrap roles, so flipping it
@@ -1188,6 +1299,13 @@ service cloud.firestore {
               .hasAny(['name', 'description', 'permissions', 'isSystem'])
           ))
         && immutableFields(['isSystem'])
+        // Metadata integrity: createdAt/createdBy may not be rewritten on a role
+        // update, and updatedAt must be a real part of the write. See
+        // validRoleUpdateMetadata(). Placed after the isSystem reactivation
+        // escape so that path is unaffected: a reactivation writes
+        // {isActive, updatedAt, updatedBy} over the stored metadata, which
+        // satisfies this predicate.
+        && validRoleUpdateMetadata()
         && (roleId() == 'owner'
           || !request.resource.data.keys().hasAny(['permissions'])
           || (request.resource.data.permissions is list
@@ -1216,7 +1334,8 @@ service cloud.firestore {
       // is the minimum EXISTING permission for this data. This is not a new
       // permission and it changes no production caller, because there is none.
       allow read: if hasPerm('roles:read');
-      allow create, update: if hasPerm('roles:write') && validRolePermissionIndex(request.resource.data, roleId);
+      allow create: if hasPerm('roles:write') && validRolePermissionIndexCreate(request.resource.data, roleId);
+      allow update: if hasPerm('roles:write') && validRolePermissionIndexUpdate(request.resource.data, roleId);
       // The removal path is deactivation, which deletes the projection so a
       // deactivated role can never be a notification target.
       allow delete: if hasPerm('roles:write');
@@ -3284,7 +3403,7 @@ service cloud.firestore {
       return !resource.data.keys().hasAny(['status'])
         || !(resource.data.status in ['posted', 'cleared', 'bounced', 'reversed', 'cancelled'])
         || request.resource.data.status != resource.data.status
-        || request.resource.data.diff(resource.data).affectedKeys().hasNone([
+        || !request.resource.data.diff(resource.data).affectedKeys().hasAny([
           'amount', 'baseAmount', 'exchangeRate', 'valueDate', 'paymentDate', 'accountId'
         ]);
     }

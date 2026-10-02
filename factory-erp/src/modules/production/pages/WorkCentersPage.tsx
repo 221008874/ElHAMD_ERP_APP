@@ -13,6 +13,7 @@ import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { useAuthStore } from '../../../stores/authStore';
 import { useCurrencySymbol, useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { fmtNum } from '../../../lib/arLocale';
+import { toUserMessage } from '../../../lib/errorMessages';
 import type { WorkCenter } from '../../../types/firebase';
 
 const capacityUnitOptions = [
@@ -98,7 +99,7 @@ export default function WorkCentersPage() {
       setFormOpen(false);
       resetForm();
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'فشل في إنشاء مركز العمل');
+      setFormError(toUserMessage(e, { fallback: 'فشل في إنشاء مركز العمل' }));
     }
   };
 

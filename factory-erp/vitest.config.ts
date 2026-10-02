@@ -10,8 +10,19 @@ const EMULATOR_TESTS = [
   // PERSISTED state.
   'src/services/__tests__/accountingChain.e2e.test.ts',
   'src/services/__tests__/masterDataChain.e2e.test.ts',
-  'src/services/__tests__/postedPayable.e2e.test.ts',
-];
+'src/services/__tests__/postedPayable.e2e.test.ts',
+    // The `payments` update branch shipped a call to a non-existent Firestore
+    // builtin (`hasNone`), which fails closed and denied every legitimate
+    // non-monetary edit to a settled payment.
+    'src/services/__tests__/paymentSettlement.e2e.test.ts',
+    // `roles` documents gained metadata validation (validRoleCreateMetadata /
+    // validRoleUpdateMetadata), which is enforced by firestore.rules and cannot
+    // be proven with a unit mock. The suite also pins that the pre-existing
+    // isSystem / subset / reactivation protections still hold, and that a role
+    // seeded WITHOUT metadata (the firestore-seed/role-seed.json shape) is still
+    // updatable, which is why the update predicate is the tolerant variant.
+    'src/services/__tests__/rolesMetadata.rules.test.ts',
+  ];
 const shared = {
   environment: 'jsdom' as const,
   setupFiles: ['src/tests/accessibility.setup.ts'],

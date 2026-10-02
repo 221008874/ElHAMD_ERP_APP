@@ -1,6 +1,7 @@
 import { useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
+import { useAuthStore } from '../../../stores/authStore';
 import { useFiscalPeriods, useCreateFiscalPeriod, useCloseFiscalPeriod, useLockFiscalPeriod } from '../hooks/useFiscalPeriods';
 import { useAccountingSettings, usePostingAccounts } from '../hooks/useAccounts';
 import { useIncomeStatement } from '../../reports/hooks/useAccountingReports';
@@ -54,6 +55,7 @@ function parseInputDate(value: string): Date {
 }
 
 export default function FiscalPeriodsPage() {
+  const { hasPermission } = useAuthStore();
   const [statusFilter, setStatusFilter] = useState<FiscalPeriodStatus | 'all'>('all');
   const [showCreate, setShowCreate] = useState(false);
   const [closeId, setCloseId] = useState<string | null>(null);
@@ -84,6 +86,20 @@ export default function FiscalPeriodsPage() {
   );
 
   const loading = isLoading || createMutation.isPending || closeMutation.isPending || lockMutation.isPending;
+
+  // This page had no permission logic at all: every button was unconditional, so
+  // an `accounting:read`-only account — which the parent route guard admits —
+  // could attempt every one of them and be refused by the service with a typed
+  // AuthorizationError instead of being told up front.
+  //   create -> FiscalPeriodService.createPeriod  requires accounting:write
+  //   close  -> FiscalPeriodService.closePeriod   requires accounting:post
+  //   lock   -> FiscalPeriodService.lockPeriod     requires accounting:post
+  // `reopenPeriod` additionally requires both, but the page exposes no reopen
+  // control at all, so there is nothing to gate.
+  const canCreatePeriod = hasPermission('accounting:write');
+  const canPostPeriod = hasPermission('accounting:post');
+  const periodWriteNotice = 'يتطلب صلاحية المحاسبة (accounting:post) لإغلاق أو قفل الفترة.';
+  const periodCreateNotice = 'يتطلب صلاحية المحاسبة (accounting:write) لإنشاء فترة.';
 
   // Form for creating new period. Date inputs carry yyyy-mm-dd STRINGS —
   // `FiscalPeriodCreate` needs real Dates, so handleCreateSubmit converts at
@@ -172,7 +188,9 @@ export default function FiscalPeriodsPage() {
       actions={
         <button
           onClick={() => setShowCreate(true)}
-          className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          disabled={!canCreatePeriod}
+          title={canCreatePeriod ? undefined : periodCreateNotice}
+          className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50"
         >
           إضافة فترة
         </button>
@@ -262,7 +280,8 @@ export default function FiscalPeriodsPage() {
                       {period.status === 'open' && (
                         <button
                           onClick={() => setCloseId(period.id)}
-                          disabled={loading}
+                          disabled={loading || !canPostPeriod}
+                          title={canPostPeriod ? undefined : periodWriteNotice}
                           className="inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium text-orange-600 hover:bg-orange-50 disabled:opacity-50"
                         >
                           إغلاق
@@ -271,7 +290,8 @@ export default function FiscalPeriodsPage() {
                       {period.status === 'closed' && (
                         <button
                           onClick={() => setLockId(period.id)}
-                          disabled={loading}
+                          disabled={loading || !canPostPeriod}
+                          title={canPostPeriod ? undefined : periodWriteNotice}
                           className="inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
                         >
                           قفل
@@ -388,6 +408,7 @@ export default function FiscalPeriodsPage() {
           }
         }}
         isLoading={closeMutation.isPending}
+        confirmDisabled={!canPostPeriod}
       >
         {closePeriod && (
           <div className="space-y-1 text-sm">
@@ -422,6 +443,7 @@ export default function FiscalPeriodsPage() {
           }
         }}
         isLoading={lockMutation.isPending}
+        confirmDisabled={!canPostPeriod}
       />
     </EntityPageLayout>
   );

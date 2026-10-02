@@ -5,6 +5,7 @@ import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { useTranslation } from '../../../i18n';
 import { arDateTime } from '../../../lib/arLocale';
+import { toUserMessage } from '../../../lib/errorMessages';
 import type { Notification } from '../../../types/firebase/notifications';
 
 const typeColors: Record<Notification['type'], string> = {
@@ -84,7 +85,9 @@ export default function NotificationsPage() {
         </div>
       ) : error ? (
         <p className="py-8 text-center text-sm text-destructive">
-          {t('settings.notifications.error')}: {error.message}
+          {/* `error.message` was the raw query rejection — English (or a
+              Firestore code) under an Arabic label. Localised at the render. */}
+          {`${t('settings.notifications.error')}: ${toUserMessage(error, { fallback: 'تعذّر تحميل الإشعارات.' })}`}
         </p>
       ) : notifications.length === 0 ? (
         <div className="rounded-md bg-muted/50 p-8 text-center text-sm text-muted-foreground">

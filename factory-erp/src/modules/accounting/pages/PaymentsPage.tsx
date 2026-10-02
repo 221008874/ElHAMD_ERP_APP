@@ -37,6 +37,7 @@ import { useAccountingSettings } from '../hooks/useAccounts';
 import { supplierOption, customerOption, accountOption, invoiceAllocationOption } from '../../../lib/selectLabels';
 // C15: one numeral system for the whole module — see CustomerInvoicesPage.
 import { fmtCurrency, fmtNum, toDateSafe } from '../../../lib/arLocale';
+import { toUserMessage } from '../../../lib/errorMessages';
 import type { Payment, PaymentStatus, PaymentDirection, PaymentMethod } from '../../../types/firebase';
 
 const paymentColumnHelper = createColumnHelper<Payment>();
@@ -106,7 +107,13 @@ const emptyDefaults = (direction: PaymentDirection): PaymentFormInput => ({
 
 export default function PaymentsPage() {
   const { hasPermission } = useAuthStore();
-  const canCreate = hasPermission('accounting:write') || hasPermission('sales:write') || hasPermission('procurement:write');
+  // `PaymentService.createPayment` resolves the permission from the document's
+  // direction: PROCUREMENT_WRITE for a payable, SALES_WRITE for a receivable
+  // (PaymentService.ts:73-74). `accounting:write` is NOT accepted, and the route
+  // guard already admits nobody who lacks one of the two, so including it here
+  // only produced a visible button the service would refuse. Narrowed, not
+  // broadened.
+  const canCreate = hasPermission('procurement:write') || hasPermission('sales:write');
   const canManage = hasPermission('accounting:write');
   const canPost = hasPermission('accounting:write') && hasPermission('accounting:post');
 
@@ -265,7 +272,7 @@ const [formOpen, setFormOpen] = useState(false);
       setFormOpen(false);
       setEditingId(null);
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'فشل حفظ الدفعة');
+      setFormError(toUserMessage(e, { fallback: 'فشل حفظ الدفعة' }));
     }
   }, [form, editingId, createMutation]);
 

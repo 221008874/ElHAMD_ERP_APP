@@ -23,6 +23,7 @@ import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { isCodeTakenError, nextCode } from '../../../lib/codeGenerator';
+import { toUserMessage } from '../../../lib/errorMessages';
 import { warehouseOption } from '../../../lib/selectLabels';
 import type { Location } from '../../../types/firebase/locations';
 
@@ -117,7 +118,7 @@ export default function LocationsPage() {
         await createMutation.mutateAsync({ values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
       } catch (e) {
         if (isCodeTakenError(e)) {
-          form.setError('code', { message: e instanceof Error ? e.message : 'الكود مستخدم بالفعل.' });
+          form.setError('code', { message: toUserMessage(e, { fallback: 'الكود مستخدم بالفعل.' }) });
           return;
         }
         toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ الموقع.' });

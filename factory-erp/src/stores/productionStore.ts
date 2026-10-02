@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { Bom } from '../types/firebase/boms';
 import type { ProductionOrder } from '../types/firebase/production_orders';
 import { productionService } from '../services/ProductionService';
+import { toUserMessage } from '../lib/errorMessages';
 
 interface ProductionState {
   boms: Bom[];
@@ -34,7 +35,7 @@ export const useProductionStore = create<ProductionState>((set) => ({
       const boms = await productionService.boms.getAll();
       set({ boms });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to fetch BOMs' });
+      set({ error: toUserMessage(err, { fallback: 'تعذّر جلب قوائم تجميع المواد.' }) });
     } finally {
       set({ isLoading: false });
     }
@@ -46,7 +47,7 @@ export const useProductionStore = create<ProductionState>((set) => ({
       const productionOrders = await productionService.productionOrders.getAll();
       set({ productionOrders });
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to fetch production orders' });
+      set({ error: toUserMessage(err, { fallback: 'تعذّر جلب أوامر الإنتاج.' }) });
     } finally {
       set({ isLoading: false });
     }
@@ -59,7 +60,7 @@ export const useProductionStore = create<ProductionState>((set) => ({
       set((state) => ({ boms: [...state.boms, bom] }));
       return bom;
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to create BOM' });
+      set({ error: toUserMessage(err, { fallback: 'تعذّر إنشاء قائمة تجميع المواد.' }) });
       throw err;
     } finally {
       set({ isLoading: false });
@@ -73,7 +74,7 @@ export const useProductionStore = create<ProductionState>((set) => ({
       set((state) => ({ productionOrders: [...state.productionOrders, order] }));
       return order;
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to create production order' });
+      set({ error: toUserMessage(err, { fallback: 'تعذّر إنشاء أمر إنتاج.' }) });
       throw err;
     } finally {
       set({ isLoading: false });
@@ -90,7 +91,7 @@ export const useProductionStore = create<ProductionState>((set) => ({
         ),
       }));
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to start production' });
+      set({ error: toUserMessage(err, { fallback: 'تعذّر بدء الإنتاج.' }) });
     }
   },
 
@@ -104,7 +105,7 @@ export const useProductionStore = create<ProductionState>((set) => ({
         ),
       }));
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to complete production' });
+      set({ error: toUserMessage(err, { fallback: 'تعذّر إكمال الإنتاج.' }) });
     }
   },
 

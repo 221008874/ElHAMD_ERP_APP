@@ -114,7 +114,11 @@ describe('supplier create form code handling', () => {
     fireEvent.click(saveButton(dialog));
 
     const alert = await within(dialog).findByRole('alert', {}, { timeout: 3000 });
-    expect(alert.textContent).toBe('Supplier code "SUP-001" is already in use');
+    // Arabic, actionable, and — importantly — WITHOUT the rejected identifier
+    // echoed back. The English service string used to be rendered verbatim here
+    // (`Supplier code "SUP-001" is already in use`).
+    expect(alert.textContent).toBe('الكود مستخدم بالفعل في سجلات أخرى. اختر كوداً مختلفاً.');
+    expect(alert.textContent).not.toMatch(/SUP-001/);
     // The dialog is still open, and the reason is on the field that must change.
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   }, 20000);

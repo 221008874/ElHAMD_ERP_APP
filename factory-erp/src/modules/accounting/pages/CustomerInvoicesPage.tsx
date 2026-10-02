@@ -36,6 +36,7 @@ import { customerOption, productOption, deliveryOption } from '../../../lib/sele
 // the detail drawer rendered Arabic-Indic, so the same 1,150 read two different
 // ways depending on the screen it appeared on.
 import { fmtCurrency, toDateSafe } from '../../../lib/arLocale';
+import { toUserMessage } from '../../../lib/errorMessages';
 import type { CustomerInvoiceStatus, CustomerInvoiceLine, CustomerInvoice } from '../../../types/firebase/customer_invoices';
 import { DocumentChain } from '../../../components/documents/DocumentChain';
 
@@ -292,7 +293,7 @@ export default function CustomerInvoicesPage() {
       setFormOpen(false);
       setEditingId(null);
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'فشل حفظ الفاتورة');
+      setFormError(toUserMessage(e, { fallback: 'فشل حفظ الفاتورة' }));
     }
   }, [form, editingId, createMutation]);
 

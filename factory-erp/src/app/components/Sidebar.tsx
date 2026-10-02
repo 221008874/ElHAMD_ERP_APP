@@ -132,7 +132,7 @@ const navItems: NavItem[] = [
       { labelKey: 'sidebar.supplierInvoices', to: '/accounting/supplier-invoices', permission: 'procurement:read' },
       { labelKey: 'sidebar.payments', to: '/accounting/payments', permissions: ['procurement:write', 'sales:write'], requireAll: false },
       { labelKey: 'sidebar.journalEntries', to: '/accounting/journal-entries' },
-      { labelKey: 'sidebar.customerInvoices', to: '/accounting/customer-invoices', permission: 'sales:write' },
+      { labelKey: 'sidebar.customerInvoices', to: '/accounting/customer-invoices', permission: 'sales:read' },
       { labelKey: 'sidebar.creditNotes', to: '/accounting/credit-notes' },
       { labelKey: 'sidebar.financialMasters', to: '/accounting/masters' },
       { labelKey: 'sidebar.accountingReports', to: '/accounting/reports' },

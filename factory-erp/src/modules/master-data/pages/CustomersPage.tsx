@@ -27,6 +27,7 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { paymentTermsOptions } from '../../../components/forms/unitOptions';
 import { registerNumber } from '../../../lib/formNumber';
 import { isCodeTakenError, nextCode } from '../../../lib/codeGenerator';
+import { toUserMessage } from '../../../lib/errorMessages';
 import type { Customer } from '../../../types/firebase/customers';
 
 import { useToast } from '../../../components/feedback/toast/Toast';
@@ -165,7 +166,7 @@ export default function CustomersPage() {
         await createMutation.mutateAsync({ values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
       } catch (e) {
         if (isCodeTakenError(e)) {
-          form.setError('code', { message: e instanceof Error ? e.message : 'الكود مستخدم بالفعل.' });
+          form.setError('code', { message: toUserMessage(e, { fallback: 'الكود مستخدم بالفعل.' }) });
           return;
         }
         toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ العميل.' });

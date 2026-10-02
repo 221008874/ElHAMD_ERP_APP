@@ -28,11 +28,21 @@
 | `CustomersService` | customers | Firestore rules |
 | `WarehousesService` | warehouses | Firestore rules |
 | `LocationsService` | locations | Firestore rules |
-| `RoleService` | roles | Firestore rules |
+| `RolesService` | roles | Firestore rules ⚠️ superseded — see note |
 | `AuthService` | users | Firestore rules |
 | `NotificationService` | notifications | Firestore rules |
 | `DocumentService` | documents | Firestore rules |
 | `AuditService` | audit_logs | Firestore rules |
+
+> ⚠️ **`RolesService` row corrected.** The name here was `RoleService`, which does
+> not exist. The classification is also superseded: `RolesService` **does** enforce
+> `roles:write` in service code — `assertCanWriteRoles()` calls
+> `requirePermission(Permissions.ROLES_WRITE)` (`src/services/RolesService.ts:82`),
+> and its own comment records that `RolesService` "was the one write-capable service
+> without it". So it belongs with the four services above, not here; it is left in
+> this table only to preserve the audit trail. Its own guards still do not replace
+> `firestore.rules` as the write boundary — see the subset note below. No other row
+> and no conclusion is affected.
 
 Firestore rules enforce the same permission model for all collections. The lack of TypeScript checks means permission-denied errors surface as raw Firestore SDK errors rather than clean `AuthorizationError` exceptions — a usability issue, not a security gap.
 
@@ -141,6 +151,45 @@ grants; `documents:write` / `products:write` / `users:write` are refused).
 
 These remaining two are harmless — they represent features not yet built — but create a false sense of security.
 
+### ⚠️ Known defense-in-depth gap (non-blocking): subset rule lives only in `firestore.rules`
+
+`RolesService.updateRole()` (`src/services/RolesService.ts:245`) enforces four
+guards — `assertCanWriteRoles()`, `assertSystemFlagUnchanged()`,
+`assertNotSystemRole()`, and the last-`roles:write`-holder floor
+`assertRolesWriteAuthorityRemains()` — but **not** the non-owner
+permission-subset restriction. That rule exists at the persistence boundary only:
+
+| Layer | Predicate | Owner |
+|---|---|---|
+| `firestore.rules:1218` (role **create**) | `request.resource.data.permissions.hasOnly(rolePermissions())` | exempt via `roleId() == 'owner'` |
+| `firestore.rules:1272` (role **update**) | same predicate on `request.resource.data` | exempt via `roleId() == 'owner'` |
+| `RolesService.updateRole()` | — not implemented | — |
+
+A non-owner holding `roles:write` therefore gets a clean service-level write and is
+stopped only by the rules. That is acceptable because **Firestore Rules is the
+authoritative security boundary and `RolesService` is not sufficient authorization by
+itself** — there is no `api/roles/*` endpoint, so the client SDK is the only write
+path and the rules are what actually enforce it.
+
+**Accepted as-is.** A second subset implementation in the service could duplicate —
+or subtly diverge from — the predicate in the rules, so it is deliberately not added.
+**No change unless the project explicitly requires service-layer authorization
+parity.**
+
+Owner is intentionally exempt, so it may widen a non-system role to any permission in
+the 50-key vocabulary. It is still bounded on every other axis:
+
+| Constraint | Enforced at | Applies to owner? |
+|---|---|---|
+| System roles immutable (incl. `admin-role`) | `RolesService.ts:94` + `firestore.rules:1256` | **yes** |
+| `roles/owner` unwritable | `firestore.rules:1204,1249` (outside the owner exemption) | **yes** |
+| No hard delete — deactivate only | `firestore.rules:1278` `allow delete: if false` | **yes** |
+| Last `roles:write` holder floor | `RolesService.ts:155` | counts owner as a holder |
+| Last owner floor | `UsersService.ts:201` | **yes** |
+
+> Wording rule: say the owner can edit **any non-system** role. Not "any role" —
+> the seeded system roles are frozen for owner too.
+
 ## Verdict
 
 | Assessment | Status |
@@ -152,3 +201,5 @@ These remaining two are harmless — they represent features not yet built — b
 | Document API authenticated? | ✅ **Yes** — all 5 Vercel functions (`users/create`, `users/update-role`, `documents/upload|delete|download`) verify Firebase ID tokens via `requirePermission` (`users:write`, `documents:read`, `documents:write`); `owner` bypasses via custom claims; role assignment validated against the Firestore `roles` collection (`api/lib/roles.ts`) |
 | Document API cross-permission? | ✅ **Yes** — the document endpoints also require the read permission of the record a file is attached to (`api/lib/document-access.ts`); a `documents:read` holder without `quality:read` can no longer download a `quality/` attachment, and `upload` rejects an attachment to a record that does not exist (404) |
 | Deactivated role grants nothing? | ✅ **Yes** — `isActive: false` resolves to an empty permission set in `firestore.rules` (`hasPerm`/`hasAnyPerm`/`hasAllPerms`), `api/lib/auth.ts` and the client `AuthorizationService`; a role document without the flag predates it and stays usable |
+| Role permission-subset enforcement? | ⚠️ **Rules layer only** — `firestore.rules:1218,1272`. `RolesService.updateRole()` does not re-implement it and owner is exempt. **Recorded, non-blocking:** Firestore Rules is the authoritative boundary, so no second implementation was added |
+| Owner authority over roles? | ✅ Bounded as intended — owner may edit **any non-system** role and is exempt from the subset rule; system roles, `roles/owner`, and hard deletes are refused for everyone including owner |

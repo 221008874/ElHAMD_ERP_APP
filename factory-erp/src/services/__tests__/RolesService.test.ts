@@ -319,6 +319,13 @@ describe('RolesService role permission projection', () => {
       {
         roleId: 'auto-1',
         permissions: ['inventory:read'],
+        // `project()` reads the existing projection first so it can PRESERVE
+        // createdAt; this harness answers every ctx.get with the role document, so
+        // the preservation branch falls back to the creation values. The
+        // preservation semantics themselves are asserted in
+        // RolePermissionIndexService.test.ts.
+        createdAt: { __sentinel: 'serverTimestamp' },
+        createdBy: 'actor-1',
         updatedAt: { __sentinel: 'serverTimestamp' },
       },
     );
@@ -340,6 +347,8 @@ describe('RolesService role permission projection', () => {
       {
         roleId: 'custom-role',
         permissions: ['products:read', 'roles:write'],
+        createdAt: { __sentinel: 'serverTimestamp' },
+        createdBy: 'actor-1',
         updatedAt: { __sentinel: 'serverTimestamp' },
       },
     );
@@ -386,6 +395,8 @@ describe('RolesService role permission projection', () => {
       {
         roleId: 'custom-role',
         permissions: ['products:read'],
+        createdAt: { __sentinel: 'serverTimestamp' },
+        createdBy: 'actor-1',
         updatedAt: { __sentinel: 'serverTimestamp' },
       },
     );

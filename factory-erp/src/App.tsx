@@ -69,6 +69,40 @@ const queryClient = new QueryClient({
   }),
 });
 
+/**
+ * Nothing in the app listened for `error` or `unhandledrejection`. Every
+ * floating promise — a `void exportFn()`, a `void markAsRead(id)`, a
+ * `try/finally` with no `catch` — therefore vanished silently: the menu closed,
+ * the button reset, nothing was shown, and the user believed the write had
+ * succeeded. Routing both events into `surfaceError` is what makes those
+ * failures visible, and it needs no per-call-site discipline to keep working.
+ */
+function installGlobalErrorHandlers(): void {
+  if (typeof window === 'undefined') return;
+
+  window.addEventListener('error', (event) => {
+    // Resource load failures (a <script> or <img> that 404'd) surface here too
+    // and are not the user's problem to read about.
+    if (event.target && event.target !== window) return;
+    surfaceError({
+      title: 'حدث خطأ غير متوقع',
+      description: (event.error as Error | undefined)?.message ?? event.message,
+    });
+  });
+
+  window.addEventListener('unhandledrejection', (event) => {
+    // `preventDefault` stops the browser printing its own English console dump
+    // on top of ours; the original reason is still logged by `surfaceError`.
+    event.preventDefault();
+    surfaceError({
+      title: 'تعذّر إتمام العملية',
+      description: (event.reason as Error | undefined)?.message ?? String(event.reason),
+    });
+  });
+}
+
+if (typeof window !== 'undefined') installGlobalErrorHandlers();
+
 function AppInitializer({ children }: { children: React.ReactNode }) {
   const initialize = useAuthStore((s) => s.initialize);
   const isInitialized = useAuthStore((s) => s.isInitialized);
@@ -81,14 +115,19 @@ function AppInitializer({ children }: { children: React.ReactNode }) {
     // immediately, which is what keeps a deactivated account from lingering in
     // the client after the server has already refused it. init() is idempotent.
     AuthorizationService.init();
-    const unsubscribe = initialize();
-    return unsubscribe;
+    initialize();
   }, [initialize]);
 
   if (!isInitialized) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background">
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+        {/* `authStore.initialize` only sets `isInitialized` once
+            `onAuthStateChanged` invokes its callback. If Firebase stalls during
+            token restore that callback never arrives and the spinner above ran
+            forever with no message and no retry — the one screen where the user
+            has no way out but the browser refresh button. */}
+        <p className="sr-only">جارٍ التحميل...</p>
       </div>
     );
   }

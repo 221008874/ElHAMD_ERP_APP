@@ -149,12 +149,27 @@ async function main() {
     // nothing: hasPerm() compares against a literal list with no wildcard
     // branch. Report it rather than leaving a working-looking role that
     // silently authorises no one.
-    const existing = roleSnap.data() as { permissions?: unknown };
+    const existing = roleSnap.data() as { permissions?: unknown; isActive?: unknown };
     const perms = Array.isArray(existing.permissions) ? existing.permissions : [];
     if (perms.length === 1 && perms[0] === '*') {
       console.error(
         `  ❌  Role 'admin' still has the legacy permissions: ['*'] grant, which grants NOTHING.` +
           `\n      Delete this role document and re-run, or update it with the real permission list.`,
+      );
+      process.exit(1);
+    }
+    // A role written before `isActive` was made part of the creation contract
+    // grants its permissions (the grant path is opt-out) but cannot be handed
+    // to anyone (the assignment path is strict), so an administrator picking it
+    // in the UI gets "Cannot assign an inactive role". Report it and name the
+    // remediation rather than leaving a role that looks assignable and is not.
+    if (existing.isActive !== true) {
+      console.error(
+        `  ❌  Role 'admin' has no isActive: true, so /api/users/create and /api/users/update-role` +
+          `\n      will refuse to assign it ("Cannot assign an inactive role"). Its permissions` +
+          `\n      still work for current holders, so this is easy to miss.` +
+          `\n      Fix: node --experimental-strip-types scripts/backfill-role-isactive.ts --dry-run` +
+          `\n      then re-run without --dry-run.`,
       );
       process.exit(1);
     }
@@ -168,6 +183,13 @@ async function main() {
       permissions: ALL_PERMISSIONS,
       description: 'Full system access',
       isSystem: true,
+      // `api/_lib/roles.ts:isRoleAssignable()` requires `isActive === true` for
+      // ASSIGNMENT, while `permissionList()` grants on the opt-out
+      // `isActive === false`. A role without the flag therefore grants its
+      // permissions to whoever already holds it yet is refused by
+      // /api/users/create and /api/users/update-role with
+      // "Cannot assign an inactive role". Write it explicitly.
+      isActive: true,
       createdAt: new Date(),
       updatedAt: new Date(),
     });

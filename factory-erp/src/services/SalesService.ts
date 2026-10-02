@@ -2300,37 +2300,61 @@ export class SalesService {
   /**
    * Pick detail: each line enriched with live bin balances and FEFO lot
    * candidates so the picker sees warehouse/bin/lot quantities in one read.
+   *
+   * Each of the four enrichment reads carries an `<x>Available` flag. They used
+   * to be `.catch(() => …)`-swallowed into a real value, which turned a
+   * transient Firestore failure into `onHand: 0`, `bins: []`, `fefoLots: []`
+   * and `serials: []` — the page then told the operator the product has NO
+   * stock and NO lots, and hid the lot/bin/serial pickers, on the strength of a
+   * read that never returned. A picker who believes that stops picking.
+   *
+   * `onHand` is therefore `number | null`: null means "unknown", not "zero".
+   * The same flag pattern `InventoryService.getStockSummary` uses for
+   * `negativeStockCount` / `cycleCountsAvailable`.
    */
   async getPickListDetail(pickId: string): Promise<{
     pick: PickList;
     lines: Array<{
       line: PickListLine;
-      onHand: number;
+      /** null when the stock read FAILED — not the same as zero. */
+      onHand: number | null;
+      stockAvailable: boolean;
       bins: Array<{ binId: string; quantity: number }>;
+      binsAvailable: boolean;
       fefoLots: Array<{ lotId: string; lotNumber: string; available: number; expiry: Date | null }>;
+      lotsAvailable: boolean;
       selectedLots: Array<{ lotId: string; lotNumber: string; quantity: number }>;
       serials: Array<{ serialNumberId: string; serialNumber: string; available: boolean }>;
+      serialsAvailable: boolean;
     }>;
   }> {
     const pick = await this.pickLists.getById(pickId);
     if (!pick) throw new Error('Pick list not found');
     const lines = await Promise.all(pick.lines.map(async (line) => {
-      const [levels, binBalances, lots, serials] = await Promise.all([
-        InventoryTransactionService.resolveStockLevelId(line.productId, pick.warehouseId).then(
-          async ({ id }) => this.stockLevels.getById(id).catch(() => null),
-        ).catch(() => null),
+      // `allSettled`, not `catch`: a rejection must stay a rejection so it can be
+      // reported as "unavailable", instead of dissolving into a plausible value.
+      const [stock, binBalances, lots, serials] = await Promise.allSettled([
+        InventoryTransactionService.resolveStockLevelId(line.productId, pick.warehouseId)
+          .then(({ id }) => this.stockLevels.getById(id)),
         this.binBalances.query({
           constraints: [where('productId', '==', line.productId), where('warehouseId', '==', pick.warehouseId)],
-        }).catch(() => []),
-        lotService.getLotsByProduct(line.productId, pick.warehouseId).catch(() => []),
-        serialNumberService.getSerialNumbersByProduct(line.productId, pick.warehouseId).catch(() => []),
+        }),
+        lotService.getLotsByProduct(line.productId, pick.warehouseId),
+        serialNumberService.getSerialNumbersByProduct(line.productId, pick.warehouseId),
       ]);
+
+      const stockAvailable = stock.status === 'fulfilled';
+      const binsAvailable = binBalances.status === 'fulfilled';
+      const lotsAvailable = lots.status === 'fulfilled';
+      const serialsAvailable = serials.status === 'fulfilled';
+
+      const lotRows = lots.status === 'fulfilled' ? lots.value : [];
       const selectedLots = getLineLotAllocations(line).map((allocation) => ({
         lotId: allocation.lotId,
-        lotNumber: lots.find((lot) => lot.id === allocation.lotId)?.lotNumber ?? allocation.lotId,
+        lotNumber: lotRows.find((lot) => lot.id === allocation.lotId)?.lotNumber ?? allocation.lotId,
         quantity: allocation.quantity,
       }));
-      const fefo = lots
+      const fefo = lotRows
         .filter((l) => {
           try {
             LotService.assertLotPickable(l);
@@ -2346,15 +2370,27 @@ export class SalesService {
         .sort((a, b) => (a.expiry?.getTime() ?? Number.POSITIVE_INFINITY) - (b.expiry?.getTime() ?? Number.POSITIVE_INFINITY));
       return {
         line,
-        onHand: (levels as { quantity?: number } | null)?.quantity ?? 0,
-        bins: binBalances.map((b) => ({ binId: b.binId, quantity: b.quantity })),
+        // A stock level that genuinely does not exist (fulfilled with `null`) IS a
+        // known zero — only a REJECTED read is "unknown".
+        onHand: stock.status === 'fulfilled'
+          ? (stock.value as { quantity?: number } | null)?.quantity ?? 0
+          : null,
+        stockAvailable,
+        bins: binBalances.status === 'fulfilled'
+          ? binBalances.value.map((b) => ({ binId: b.binId, quantity: b.quantity }))
+          : [],
+        binsAvailable,
         fefoLots: fefo,
+        lotsAvailable,
         selectedLots,
-        serials: serials.map((serial) => ({
-          serialNumberId: serial.id,
-          serialNumber: serial.serialNumber,
-          available: serial.status === 'in_stock' && serial.qualityStatus === 'passed',
-        })),
+        serials: serials.status === 'fulfilled'
+          ? serials.value.map((serial) => ({
+              serialNumberId: serial.id,
+              serialNumber: serial.serialNumber,
+              available: serial.status === 'in_stock' && serial.qualityStatus === 'passed',
+            }))
+          : [],
+        serialsAvailable,
       };
     }));
     return { pick, lines };

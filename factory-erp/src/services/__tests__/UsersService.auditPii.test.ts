@@ -29,6 +29,26 @@ vi.mock('../TransactionContext', () => ({
 // client must be replaced rather than merely left unused.
 vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
+// The offboarding-floor work gave `updateWithAudit` / `softDeleteWithAudit`
+// their own `users:write` / `users:delete` checks (they previously had none), so
+// these three mutations now reach AuthorizationService. This suite is about audit
+// PII, not about authorization: the gate is satisfied here so the assertions
+// below keep testing what they were written to test. The refusal behaviour of the
+// gate itself is covered in UsersService.ownerFloor.test.ts.
+const mockRequirePermission = vi.hoisted(() => vi.fn());
+vi.mock('../AuthorizationService', () => ({
+  AuthorizationService: {
+    requirePermission: (...args: unknown[]) => mockRequirePermission(...args),
+    requireAllPermissions: vi.fn(),
+    resolveAuthContext: vi.fn(),
+    invalidateCache: vi.fn(),
+    clearCache: vi.fn(),
+  },
+}));
+
+// `readProvisionedUsers()` constructs its own BaseService over `users`; the
+// owner floor must not be able to read anything on this suite's behalf.
+const mockUserQuery = vi.hoisted(() => vi.fn());
 vi.mock('../BaseService', () => ({
   BaseService: class {
     protected collectionName: string;
@@ -40,6 +60,7 @@ vi.mock('../BaseService', () => ({
     getCollectionRef = () => ({ id: this.collectionName, collectionName: this.collectionName });
     getDocRef = (id: string) => ({ id, col: this.collectionName });
     getById = (...args: unknown[]) => mockGetById(...args);
+    query = (...args: unknown[]) => mockUserQuery(...args);
   },
 }));
 
@@ -75,6 +96,15 @@ const STORED_USER = {
 describe('users audit entries carry no PII', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Satisfied gate: an active owner remains, so the offboarding floor is
+    // inert and these PII assertions are unaffected by it.
+    mockRequirePermission.mockResolvedValue({
+      userId: 'actor-1', userEmail: 'actor@example.com', roleId: 'admin-role',
+      permissions: ['users:read', 'users:write', 'users:delete'],
+    });
+    mockUserQuery.mockResolvedValue([
+      { id: 'owner-1', firebaseUid: 'owner-1', email: 'o@x.test', displayName: 'O', roleId: 'owner', isActive: true, deletedAt: null },
+    ]);
     mockRunBusinessTransaction.mockImplementation(
       async ({ operation }: { operation: (ctx: typeof mockCtx) => Promise<unknown> }) => operation(mockCtx),
     );

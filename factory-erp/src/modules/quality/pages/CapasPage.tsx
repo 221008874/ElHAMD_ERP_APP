@@ -303,7 +303,7 @@ export default function CapasPage() {
                       <StatusBadge status={capa.priority} />
                       <StatusBadge status={capa.capaType} />
                       {capa.ncrNumber && (
-                        <Link to="/quality/ncrs" className="text-xs text-primary hover:underline">NCR: <bdi dir="ltr">{capa.ncrNumber}</bdi></Link>
+                        <Link to="/quality/ncrs" className="text-xs text-primary hover:underline">رقم التقرير: <bdi dir="ltr">{capa.ncrNumber}</bdi></Link>
                       )}
                       {(capa.ncrId || capa.ncrNumber) && (() => {
                         // Display-only source-NCR join on the already-stored link; '—' fallback, never raw ids.

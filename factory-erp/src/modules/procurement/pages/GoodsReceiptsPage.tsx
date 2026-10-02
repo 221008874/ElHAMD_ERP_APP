@@ -37,6 +37,33 @@ const columnHelper = createColumnHelper<GoodsReceipt>();
 /** How many receipt lines a table cell spells out before collapsing to "+N". */
 const MAX_ITEM_LINES = 2;
 
+/**
+ * NCR enum → Arabic, for the "non-conformances linked to this receipt" drawer.
+ *
+ * The Arabic wording is deliberately identical to the `statusFilters` /
+ * `dispositionOptions` labels in `modules/quality/pages/NcrsPage.tsx` so the same
+ * NCR never appears under two different names depending on which screen the
+ * clerk opened it from. The drawer used to render the raw Latin tokens
+ * ("investigating", "return_to_supplier") next to an RTL label.
+ */
+const NCR_STATUS_AR: Record<string, string> = {
+  open: 'مفتوح',
+  investigating: 'قيد التحقيق',
+  containment: 'احتواء',
+  corrective_action: 'إجراء تصحيحي',
+  verified: 'تم التحقق',
+  closed: 'مغلق',
+  cancelled: 'ملغى',
+};
+
+const NCR_DISPOSITION_AR: Record<string, string> = {
+  use_as_is: 'استخدام كما هو',
+  rework: 'إعادة عمل',
+  scrap: 'هالك',
+  return_to_supplier: 'إرجاع للمورد',
+  concession: 'تنازل',
+};
+
 type GrItem = LineItem;
 
 function GrNcrBadge({ grId, onOpen }: { grId: string; onOpen: (id: string) => void }) {
@@ -173,6 +200,24 @@ export default function GoodsReceiptsPage() {
   const canWrite = hasPermission('procurement:write');
   const canQuality = hasPermission('quality:write');
   const canInventory = hasPermission('inventory:write');
+  // Posting a goods receipt is an ACCOUNTING act, not a procurement one:
+  // `ProcurementService.postGoodsReceipt` requires PROCUREMENT_WRITE **and**
+  // `requireAllPermissions([ACCOUNTING_WRITE, ACCOUNTING_POST])`. The "ترحيل"
+  // action used to be gated on `canWrite` alone, so a procurement-only account
+  // was offered a fully enabled action that failed with
+  // "Missing required permission: accounting:post" at submit — the failure only
+  // surfaced through the global mutation error toast.
+  const canPost = canWrite
+    && hasPermission('accounting:write')
+    && hasPermission('accounting:post');
+  // `postPurchaseReturn` additionally requires QUALITY_WRITE when the return is
+  // linked to an NCR (ProcurementService:1784). `canQuality` is already in scope;
+  // it was only used for the "open NCR" link, never for the action it guards.
+  const canPostReturn = canWrite
+    && hasPermission('accounting:write')
+    && hasPermission('accounting:post');
+  const postNotice = 'ترحيل الاستلام يتطلب صلاحيات المشتريات والمحاسبة والترحيل.';
+  const returnNotice = 'ترحيل الإرجاع يتطلب صلاحيات المشتريات والمحاسبة والترحيل.';
   const [searchParams] = useSearchParams();
   const preselectedPOId = searchParams.get('purchaseOrderId') ?? '';
 
@@ -674,19 +719,32 @@ export default function GoodsReceiptsPage() {
           items.push({
             label: 'ترحيل',
             onClick: () => openPost(row.id),
-            // Same "never a dead button" contract as the old inline button: when
-            // the posting gate is blocked the reason is stated here, on the
-            // trigger itself, instead of opening an unusable dialog.
-            disabled: postGate.blocked,
-            disabledReason: postGate.blocked ? postGate.issues.map((i) => i.message).join(' ') : undefined,
+            // Same "never a dead button" contract as the old inline button: the
+            // reason is stated on the trigger itself — here whether the reason is
+            // the posting GATE (business configuration) or the account LACKING the
+            // accounting permission.
+            disabled: !canPost || postGate.blocked,
+            disabledReason: !canPost
+              ? postNotice
+              : postGate.blocked
+                ? postGate.issues.map((i) => i.message).join(' ')
+                : undefined,
           });
           items.push({ label: 'إلغاء', onClick: () => setCancelId(row.id), variant: 'destructive' });
         }
         if (row.status === 'posted' && canWrite) {
-          items.push({ label: 'إرجاع', onClick: () => openReturn(row) });
+          items.push({
+            label: 'إرجاع',
+            onClick: () => openReturn(row),
+            // An NCR-linked return additionally needs quality:write, which the
+            // return dialog exposes as an optional field, so the action states the
+            // accounting requirement and the dialog enforces the NCR one.
+            disabled: !canPostReturn,
+            disabledReason: canPostReturn ? undefined : returnNotice,
+          });
         }
         if (row.status === 'posted' && canInventory && putAwayRemaining(row) > 0) {
-          items.push({ label: 'Put Away', onClick: () => openPutAway(row) });
+          items.push({ label: 'التخزين', onClick: () => openPutAway(row) });
         }
         if (row.status === 'posted') {
           // Was a `<Link>`; `ActionsMenu` renders menu items as buttons, so the
@@ -821,7 +879,7 @@ export default function GoodsReceiptsPage() {
           onConfirm: handlePost,
           onClose: () => setPostId(null),
           isLoading: postMutation.isPending,
-          confirmDisabled: postGate.loading || postGate.blocked,
+          confirmDisabled: !canPost || postGate.loading || postGate.blocked,
           children: (
             <div className="space-y-2">
               {postSummary && <GrConfirmSummary {...postSummary} />}
@@ -882,15 +940,20 @@ export default function GoodsReceiptsPage() {
                 label: `NCR ${n.ncrNumber}`,
                 value: (
                   <div className="space-y-1 text-sm">
-                    <div><span className="text-muted-foreground">Reason: </span>{n.title}</div>
-                    {/* `bdi` isolation (audit C13): `status` / `disposition` are raw
-                        Latin enum tokens rendered inside an RTL drawer; without an
-                        isolate they are re-ordered against the neighbouring Arabic
-                        label. The COPY is unchanged — only the bidi run is pinned. */}
-                    <div><span className="text-muted-foreground">Status: </span><bdi dir="ltr">{n.status}</bdi></div>
-                    <div><span className="text-muted-foreground">Disposition: </span><bdi dir="ltr">{n.disposition ?? '—'}</bdi></div>
+                    <div><span className="text-muted-foreground">السبب: </span>{n.title}</div>
+                    {/* `status` / `disposition` are stored as raw Latin enum tokens
+                        (audit C13). They are rendered through `NCR_STATUS_AR` /
+                        `NCR_DISPOSITION_AR` so an Arabic-speaking clerk reads them,
+                        and any token the maps do not know falls back to the raw
+                        value inside a `bdi` isolate — an unknown status must stay
+                        visible rather than silently render as "—". The `bdi`
+                        isolation is retained because the fallback path is still
+                        Latin, and without an isolate it is re-ordered against the
+                        neighbouring Arabic label. */}
+                    <div><span className="text-muted-foreground">الحالة: </span><bdi dir="ltr">{NCR_STATUS_AR[n.status] ?? n.status}</bdi></div>
+                    <div><span className="text-muted-foreground">التصرف: </span><bdi dir="ltr">{n.disposition ? (NCR_DISPOSITION_AR[n.disposition] ?? n.disposition) : '—'}</bdi></div>
                     <div className="min-w-0">
-                      <span className="text-muted-foreground">Lot/Item: </span>
+                      <span className="text-muted-foreground">التشغيلة/الصنف: </span>
                       <span className="inline-block max-w-[16rem] truncate align-bottom" title={n.lotNumber ?? n.productName ?? undefined}>
                         {n.lotNumber ?? n.productName ?? '—'}
                       </span>
@@ -900,13 +963,13 @@ export default function GoodsReceiptsPage() {
               }))),
               ...(((drawerNcrs ?? []).length === 0) ? [{ label: 'NCR', value: '—' }] : []),
               ...(canQuality ? [{
-                label: 'Open NCR',
+                label: 'فتح تقرير عدم المطابقة',
                 value: (
                   <button
                     onClick={() => { setNcrDrawerGrId(null); navigate('/quality/ncrs'); }}
                     className="text-xs text-primary hover:underline"
                   >
-                    Open NCR
+                    فتح تقرير عدم المطابقة
                   </button>
                 ),
               }] : []),
@@ -929,11 +992,11 @@ export default function GoodsReceiptsPage() {
                     document it is re-ordered and the heading read backwards. It is
                     replaced by an SVG chevron inside an `inline-flex` row, with
                     `rtl:scale-x-[-1]` so the arrow always points the way the
-                    process actually moves. The surrounding English COPY is
-                    deliberately left as-is (translating it is a content change,
-                    out of scope for this sweep). Audit C12. */}
+                    process actually moves. The chevrons also now carry the only
+                    Latin left in the heading (`aria-hidden`, so untranslated to
+                    the screen reader); the visible COPY is Arabic. Audit C12. */}
                 <h3 className="mb-1 flex flex-wrap items-center gap-1.5 text-lg font-semibold">
-                  <span>Put Away</span>
+                  <span>التخزين</span>
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
                     width="16"
@@ -950,7 +1013,7 @@ export default function GoodsReceiptsPage() {
                     <polyline points="5 12 12 19 19 12" />
                     <polyline points="12 5 12 19" />
                   </svg>
-                  <span>Received</span>
+                  <span>الاستلام</span>
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
                     width="16"
@@ -967,38 +1030,38 @@ export default function GoodsReceiptsPage() {
                     <line x1="5" y1="12" x2="19" y2="12" />
                     <polyline points="12 5 19 12 12 19" />
                   </svg>
-                  <span>Put Away</span>
+                  <span>التخزين</span>
                 </h3>
                 <p className="mb-4 text-sm text-muted-foreground">استلام {putAwayGr.grNumber}</p>
                 <div className="space-y-2 rounded border p-3 text-sm">
                   <div className="min-w-0">
-                    <span className="text-muted-foreground">Product: </span>
+                    <span className="text-muted-foreground">المنتج: </span>
                     <span className="inline-block max-w-[16rem] truncate align-bottom" title={`${putAwayItem.productName ?? ''} (${putAwayItem.productCode ?? ''})`}>
                       {putAwayItem.productName} (<bdi dir="ltr">{putAwayItem.productCode}</bdi>)
                     </span>
                   </div>
                   <div>
-                    <span className="text-muted-foreground">Received quantity: </span>
+                    <span className="text-muted-foreground">الكمية المستلمة: </span>
                     <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{putAwayItem.quantity} {putAwayItem.unit}</bdi>
                   </div>
                   <div>
-                    <span className="text-muted-foreground">Remaining: </span>
+                    <span className="text-muted-foreground">المتبقي: </span>
                     <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{putAwayRemainingForItem} {putAwayItem.unit}</bdi>
                   </div>
                 </div>
                 <div className="mt-3 rounded border bg-muted/30 p-3 text-sm">
-                  <div className="text-xs text-muted-foreground">System-suggested destination bin</div>
+                  <div className="text-xs text-muted-foreground">حاوية الوجهة المقترحة من النظام</div>
                   <div className="font-medium">{suggestedBin ? `${suggestedBin.code}${suggestedBin.name ? ` — ${suggestedBin.name}` : ''}` : '—'}</div>
                   {suggestedBin && (
                     <div className="text-xs text-muted-foreground">
-                      Available: {suggestedBin.capacity != null ? Math.max(0, suggestedBin.capacity - (suggestedBin.currentOccupancy ?? 0)) : '—'}
-                      {suggestedBin.capacity != null ? ` / ${suggestedBin.capacity}` : ' (capacity not set)'}
+                      <span>المتاح: </span><bdi dir="ltr" className="tabular-nums whitespace-nowrap">{suggestedBin.capacity != null ? Math.max(0, suggestedBin.capacity - (suggestedBin.currentOccupancy ?? 0)) : '—'}</bdi>
+                      <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{suggestedBin.capacity != null ? ` / ${suggestedBin.capacity}` : ' (السعة غير محددة)'}</bdi>
                     </div>
                   )}
                 </div>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-medium mb-1">Quantity</label>
+                    <label className="block text-xs font-medium mb-1">الكمية</label>
                     <input
                       type="number"
                       min={0}
@@ -1009,7 +1072,7 @@ export default function GoodsReceiptsPage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium mb-1">Destination Bin</label>
+                    <label className="block text-xs font-medium mb-1">حاوية الوجهة</label>
                     {/* `min-w-0` on the select and `shrink-0` on the scan button:
                         without them the select (whose longest option is
                         "CODE — متاح: N") took its full intrinsic width, squeezed
@@ -1037,22 +1100,22 @@ export default function GoodsReceiptsPage() {
                     </div>
                     {selectedBin && (
                       <p className="mt-1 text-xs text-muted-foreground">
-                        Available capacity/stock: {selectedBin.capacity != null ? Math.max(0, selectedBin.capacity - (selectedBin.currentOccupancy ?? 0)) : '—'}
+                        <span>السعة/الرصيد المتاح: </span><bdi dir="ltr" className="tabular-nums whitespace-nowrap">{selectedBin.capacity != null ? Math.max(0, selectedBin.capacity - (selectedBin.currentOccupancy ?? 0)) : '—'}</bdi>
                       </p>
                     )}
                   </div>
                 </div>
                 {/* `flex-wrap` on the row AND on the inner button group (audit B37):
-                    "Change Bin" + "إلغاء" + "Confirm Put Away" is ≈286px of
+                    "تغيير الحاوية" + "إلغاء" + "تأكيد التخزين" is ≈286px of
                     non-wrapping controls inside a 240px body at a 320px viewport,
                     so the primary confirm button was pushed outside the panel with
                     no scrollbar and no way to reach it. Wrapping lets the pair
                     stack; nothing about the actions changes. */}
                 <div className="mt-4 flex flex-wrap justify-between gap-2">
-                  <button onClick={() => setPutAwayBinId('')} className="rounded-md border px-4 py-2 text-sm">Change Bin</button>
+                  <button onClick={() => setPutAwayBinId('')} className="rounded-md border px-4 py-2 text-sm">تغيير الحاوية</button>
                   <div className="flex flex-wrap justify-end gap-2">
                     <button onClick={() => setPutAwayGrId(null)} className="rounded-md border px-4 py-2 text-sm">إلغاء</button>
-                    <button onClick={handleConfirmPutAway} disabled={putawayMutation.isPending || !(putAwayQty > 0) || !selectedBin} className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">Confirm Put Away</button>
+                    <button onClick={handleConfirmPutAway} disabled={putawayMutation.isPending || !(putAwayQty > 0) || !selectedBin} className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">تأكيد التخزين</button>
                   </div>
                 </div>
               </div>
@@ -1115,7 +1178,14 @@ export default function GoodsReceiptsPage() {
                 </div>
                 <div className="mt-4 flex flex-wrap justify-end gap-2">
                   <button onClick={() => setReturnTarget(null)} className="rounded-md border px-4 py-2 text-sm">إلغاء</button>
-                  <button onClick={handleCreateReturn} disabled={createReturnMutation.isPending || postReturnMutation.isPending || returnGate.loading || returnGate.blocked} title={returnGate.issues[0]?.message} className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">إنشاء وترحيل الإرجاع</button>
+                  <button
+                  onClick={handleCreateReturn}
+                  disabled={createReturnMutation.isPending || postReturnMutation.isPending || !canPostReturn || returnGate.loading || returnGate.blocked}
+                  title={canPostReturn ? returnGate.issues[0]?.message : returnNotice}
+                  className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50"
+                >
+                  إنشاء وترحيل الإرجاع
+                </button>
                 </div>
               </div>
             </div>

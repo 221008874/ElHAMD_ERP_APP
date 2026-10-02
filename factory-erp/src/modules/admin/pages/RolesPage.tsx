@@ -347,19 +347,37 @@ export default function RolesPage() {
                 A 1-then-2 column grid gives every permission the same width and
                 a predictable second column from `sm` up. */}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {ALL_PERMISSIONS.map((perm) => (
-                <label key={perm} className="flex min-w-0 items-center gap-2 rounded-md border px-2 py-1.5 text-xs leading-snug">
+              {ALL_PERMISSIONS.map((perm) => {
+                // `firestore.rules` refuses a role whose permissions are not a
+                // SUBSET of the caller's own (roles create + update, the same
+                // predicate `api/_lib/roles.ts` enforces), and `owner` is granted
+                // everything by short-circuit. Offering a checkbox the database
+                // will reject turned a delegated role manager's save into a raw
+                // PERMISSION_DENIED with no explanation.
+                //
+                // This is a UX hint, NOT the boundary: the rules remain
+                // authoritative, and an `owner` (who may grant anything) is not
+                // restricted here.
+                const actorMayGrant = currentUser?.roleId === 'owner' || hasPermission(perm);
+                return (
+                <label
+                  key={perm}
+                  className={`flex min-w-0 items-center gap-2 rounded-md border px-2 py-1.5 text-xs leading-snug ${actorMayGrant ? '' : 'opacity-50'}`}
+                >
                   <input
                     type="checkbox"
-                    className="h-4 w-4 shrink-0 rounded border-input text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="h-4 w-4 shrink-0 rounded border-input text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed"
                     checked={formPermissions.includes(perm)}
                     onChange={() => togglePermission(perm)}
+                    disabled={!canWrite || !actorMayGrant}
+                    title={actorMayGrant ? undefined : 'لا يمكنك منح صلاحية لا تملكها'}
                   />
                   <span className="min-w-0 truncate" title={PERMISSION_LABELS[perm] ?? perm}>
                     {PERMISSION_LABELS[perm] ?? perm}
                   </span>
                 </label>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>

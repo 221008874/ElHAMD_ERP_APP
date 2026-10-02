@@ -249,6 +249,70 @@ describe('pick/packing workflow', () => {
     expect(detail.lines[0]!.fefoLots.map((l) => l.lotNumber)).toEqual(['L-E', 'L-L']);
     expect(detail.lines[0]!.selectedLots).toEqual([]);
     expect(detail.lines[0]!.serials).toMatchObject([{ serialNumberId: 'serial-1', serialNumber: 'SN-1', available: true }]);
+    // The healthy path still reports every figure as available, so the new
+    // unavailability flags cannot silently disable the pickers.
+    expect(detail.lines[0]!.stockAvailable).toBe(true);
+    expect(detail.lines[0]!.binsAvailable).toBe(true);
+    expect(detail.lines[0]!.lotsAvailable).toBe(true);
+    expect(detail.lines[0]!.serialsAvailable).toBe(true);
+  });
+
+  /*
+    H1. Every enrichment read used to be `.catch(() => …)`-swallowed into a real
+    value. Because a rejection became a VALUE, `Promise.all` resolved, the
+    query reported SUCCESS, and `onHand` was coerced to 0 — so the pick page told
+    the operator the product has no stock because a read failed.
+  */
+  it('reports a failed stock read as unavailable, never as zero', async () => {
+    const del = await service.createDelivery({
+      salesOrderId: 'so-1', customerId: 'cust-1', items: [delLine(10)], deliveredBy: 'u', warehouseId: 'wh-1',
+    });
+    const [pick] = await service.getPickListsByDelivery(del.id);
+    vi.spyOn(service.stockLevels, 'getById').mockRejectedValueOnce(new Error('unavailable'));
+
+    const detail = await service.getPickListDetail(pick!.id);
+
+    expect(detail.lines[0]!.stockAvailable).toBe(false);
+    expect(detail.lines[0]!.onHand).toBeNull();
+    // The pick list itself still resolved: only the enrichment read failed.
+    expect(detail.pick.id).toBe(pick!.id);
+  });
+
+  it('reports failed bin/lot/serial reads without inventing empty results', async () => {
+    const del = await service.createDelivery({
+      salesOrderId: 'so-1', customerId: 'cust-1', items: [delLine(10)], deliveredBy: 'u', warehouseId: 'wh-1',
+    });
+    const [pick] = await service.getPickListsByDelivery(del.id);
+
+    vi.spyOn(service.binBalances, 'query').mockRejectedValueOnce(new Error('unavailable'));
+    const { lotService } = await import('../LotService');
+    const { serialNumberService } = await import('../SerialNumberService');
+    vi.spyOn(lotService, 'getLotsByProduct').mockRejectedValueOnce(new Error('unavailable'));
+    vi.spyOn(serialNumberService, 'getSerialNumbersByProduct').mockRejectedValueOnce(new Error('unavailable'));
+
+    const detail = await service.getPickListDetail(pick!.id);
+
+    expect(detail.lines[0]!.binsAvailable).toBe(false);
+    expect(detail.lines[0]!.lotsAvailable).toBe(false);
+    expect(detail.lines[0]!.serialsAvailable).toBe(false);
+    // The stock read succeeded, so its figure is still trustworthy.
+    expect(detail.lines[0]!.stockAvailable).toBe(true);
+    expect(detail.lines[0]!.onHand).toBe(10);
+  });
+
+  it('treats a stock level that does not exist as a known zero, not as unknown', async () => {
+    const del = await service.createDelivery({
+      salesOrderId: 'so-1', customerId: 'cust-1', items: [delLine(10)], deliveredBy: 'u', warehouseId: 'wh-1',
+    });
+    const [pick] = await service.getPickListsByDelivery(del.id);
+    vi.spyOn(service.stockLevels, 'getById').mockResolvedValueOnce(null as never);
+
+    const detail = await service.getPickListDetail(pick!.id);
+
+    // The read SUCCEEDED and returned no document — that genuinely is zero, and
+    // must stay distinguishable from a read that never came back.
+    expect(detail.lines[0]!.stockAvailable).toBe(true);
+    expect(detail.lines[0]!.onHand).toBe(0);
   });
 
   it('accumulates split lot allocations and consumes every selected lot', async () => {

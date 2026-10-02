@@ -103,6 +103,13 @@ describe('H3 — notifications page pagination', () => {
   it('surfaces a failed mailbox read instead of an empty inbox', async () => {
     service.getByUserPage.mockRejectedValue(new Error('PERMISSION_DENIED: notifications'));
     renderPage();
-    expect(await screen.findByText(/PERMISSION_DENIED: notifications/)).toBeTruthy();
+    // This assertion used to be `findByText(/PERMISSION_DENIED: notifications/)` —
+    // i.e. the test PINNED the raw rejection as the visible message, which is the
+    // defect. `PERMISSION_DENIED` (underscored) matches no rule in
+    // `errorMessages`, so `toUserMessage` degrades to the Arabic fallback and
+    // logs the English for support. The contract asserted here is the one the
+    // UI depends on: a failure is still surfaced, and it is Arabic-only.
+    expect(await screen.findByText(/تعذّر تحميل الإشعارات\./)).toBeTruthy();
+    expect(screen.queryByText(/PERMISSION_DENIED/)).toBeNull();
   });
 });

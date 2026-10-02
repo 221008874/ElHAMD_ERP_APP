@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { toUserMessage } from '../../lib/errorMessages';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -20,6 +21,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
+    // The console is the only place the original English survives, which is
+    // what makes this actionable for support; the screen below stays Arabic.
     console.error('[ErrorBoundary] Uncaught render error:', error);
     console.error('[ErrorBoundary] Component stack:', errorInfo.componentStack);
   }
@@ -30,6 +33,16 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   render(): ReactNode {
     if (this.state.hasError) {
+      // A render crash carries no domain context — no entity, no status, no
+      // guard — so there is nothing to translate beyond "what happened, what
+      // now". Naming a cause we cannot know would be a lie, and the raw
+      // `FirebaseError: …` / `TypeError: …` string is both unreadable to an
+      // Arabic-only user and a possible internal-identifier leak.
+      const explanation = toUserMessage(this.state.error, {
+        fallback: 'تعذّر عرض هذه الشاشة بسبب خطأ في النظام. لم يتم حفظ أي بيانات.',
+        context: 'ErrorBoundary',
+      });
+
       return (
         // `p-4 sm:p-8` (audit D18): a flat `p-8` left 192px of usable width at a
         // 320px viewport. The dashboard link (audit D18b) matters because this
@@ -57,18 +70,13 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             </div>
 
             <div className="space-y-2">
-              <h1 className="text-xl font-semibold">حدث خطأ ما</h1>
-              <p className="text-sm text-muted-foreground">
-                حدث خطأ غير متوقع. يرجى المحاولة مرة أخرى أو الاتصال بالدعم.
-              </p>
+              <h1 className="text-xl font-semibold">تعذّر عرض هذه الشاشة</h1>
+              <p className="text-sm text-muted-foreground">{explanation}</p>
             </div>
 
-            {/* The message is a raw Latin technical string inside a dir=rtl
-                block; `unicode-bidi: isolate` stops the bidi algorithm from
-                reordering it (audit C17). */}
-            <div className="rounded-md bg-muted p-4 text-start" dir="ltr" style={{ unicodeBidi: 'isolate' }}>
-              <p className="break-all font-mono text-xs text-muted-foreground">
-                {this.state.error?.message ?? 'خطأ غير معروف'}
+            <div className="rounded-md bg-muted p-4 text-start">
+              <p className="text-sm text-muted-foreground">
+                إذا تكرر هذا الخطأ، تواصل مع مدير النظام واذكر اسم الشاشة التي ظهرت فيها المشكلة.
               </p>
             </div>
 

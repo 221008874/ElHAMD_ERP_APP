@@ -15,6 +15,7 @@ import type { Ncr, NcrCreate } from '../types/firebase/ncr';
 import type { Capa, CapaCreate, CapaAction } from '../types/firebase/capa';
 import type { QualityDashboardSummary } from '../types/firebase/quality_metrics';
 import { OPEN_CAPA_STATUSES } from '../lib/capaOpenStatus';
+import { surfaceError } from '../lib/surfaceError';
 import { InventoryTransactionService } from './InventoryTransactionService';
 import { serialNumberService } from './SerialNumberService';
 import type { StockLevel } from '../types/firebase/stock_levels';
@@ -188,12 +189,24 @@ export class QualityService {
     // Post-commit linkage (additive, best-effort): a failed inspection
     // quarantines the inspected lot, and a failed/conditional inspection
     // drafts an NCR carrying the inspection's references. This never fails
-    // the completion itself — a linkage error is logged, not thrown.
+    // the completion itself — but a linkage error is NOT silent: the
+    // inspection is already recorded as failed while its NCR does not exist,
+    // so the nonconformance disappears from the quality system and nobody is
+    // told. Mirrors `ProcurementService.postGoodsReceipt`'s
+    // `inspectionFailures` + `surfaceError` pattern.
     if (result === 'fail' || result === 'conditional') {
       try {
         await this.linkFailedInspection(id, result, failedQuantity, holdQuantity, notes);
       } catch (e) {
         console.error('Failed to link failed inspection', id, e);
+        surfaceError({
+          title: 'تعذّر إنشاء تقرير عدم المطابقة تلقائياً',
+          description:
+            'تم إكمال الفحص وتسجيله كـ«'
+            + (result === 'fail' ? 'فاشل' : 'مشروط')
+            + '»، لكن لم يتم إنشاء تقرير عدم المطابقة تلقائياً. أنشئ التقرير يدوياً من شاشة الجودة '
+            + 'حتى لا تُفقد حالة عدم المطابقة من سجل الجودة.',
+        });
       }
     }
   }

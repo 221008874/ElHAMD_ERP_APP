@@ -4,6 +4,7 @@
       "name": "Admin",
       "description": "Full system access — all permissions granted",
       "isSystem": true,
+      "isActive": true,
       "permissions": [
         "users:read", "users:write", "users:delete",
         "roles:read", "roles:write",
@@ -32,6 +33,7 @@
       "name": "Manager",
       "description": "Read everything, write most, no delete, no approve on procurement/production",
       "isSystem": true,
+      "isActive": true,
       "permissions": [
         "users:read",
         "roles:read",
@@ -56,6 +58,7 @@
       "name": "Viewer",
       "description": "Read-only access across all modules",
       "isSystem": true,
+      "isActive": true,
       "permissions": [
         "users:read",
         "roles:read",
@@ -78,6 +81,7 @@
       "name": "Inventory Clerk",
       "description": "Full inventory management — stock levels, movements, transfers",
       "isSystem": true,
+      "isActive": true,
       "permissions": [
         "products:read",
         "warehouses:read",
@@ -91,6 +95,7 @@
       "name": "Procurement Officer",
       "description": "Full procurement lifecycle — requisitions, POs, goods receipts, approvals",
       "isSystem": true,
+      "isActive": true,
       "permissions": [
         "products:read",
         "suppliers:read", "suppliers:write",
@@ -105,6 +110,7 @@
       "name": "Production Supervisor",
       "description": "Manage BOMs and production orders including approvals",
       "isSystem": true,
+      "isActive": true,
       "permissions": [
         "products:read",
         "warehouses:read",
@@ -118,6 +124,7 @@
       "name": "Sales Rep",
       "description": "Manage quotations, sales orders, deliveries, and customer data",
       "isSystem": true,
+      "isActive": true,
       "permissions": [
         "products:read",
         "customers:read", "customers:write",

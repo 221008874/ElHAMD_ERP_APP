@@ -7,9 +7,16 @@ import type { Permission, RolePermissionIndex } from '../types/firebase/roles';
 /**
  * Reader/writer for the `role_permission_index` projection.
  *
- * Read path: any authenticated client (the rules allow it) resolves
- * roleId -> permissions for notification targeting without being able to read
- * the `roles` catalogue itself.
+ * Read path: requires `roles:read` — `firestore.rules` gates this collection
+ * with `allow read: if hasPerm('roles:read')`. An earlier revision of these
+ * rules allowed any authenticated caller, on the theory that a notification
+ * fanout needed roleId -> permissions without being able to read `roles`. That
+ * consumer does not exist: the only client reader,
+ * `RolePermissionIndexService.getPermissionIndex()`, has no production caller,
+ * and the real fanout is server-side (`api/notifications/fanout.ts` ->
+ * `api/_lib/roles.ts`) on the Admin SDK, which bypasses rules entirely. The read
+ * boundary was therefore narrowed, and the docs that still described the old
+ * policy were the remaining hazard.
  *
  * Write path: the statics below are called from INSIDE the same transaction
  * that writes the role document (`RolesService`), so a role and its projection
@@ -34,10 +41,35 @@ export class RolePermissionIndexService extends BaseService<RolePermissionIndex>
     return this.getAll();
   }
 
-  static project(ctx: TransactionContext, roleId: string, permissions: Permission[]): void {
-    ctx.set(ctx.docRef(COLLECTIONS.ROLE_PERMISSION_INDEX, roleId), {
+  /**
+   * Write the projection for a role, preserving its original `createdAt`.
+   *
+   * `ctx.set` runs through `TransactionContext.stampMeta`, which stamps
+   * `createdAt` whenever the payload omits it. Omitting it therefore did NOT
+   * leave `createdAt` alone — it re-stamped it to now on every single role
+   * update, and the rules' `createdAt == request.time` requirement meant the
+   * corruption was not merely tolerated but *demanded*, so the timestamp carried
+   * no information beyond "somebody touched this role recently".
+   *
+   * The stored value is read first and passed through, which is safe under
+   * Firestore's read-before-write rule: the projection is a different document
+   * from the role, and it is never written earlier in this transaction, so the
+   * only ordering constraint is get-then-set on this one document — which is
+   * exactly the order used here. `scripts/backfill-role-permission-index.ts`
+   * already used this `current.x ?? serverTimestamp()` idiom; this is the same
+   * contract applied in the application writer.
+   */
+  static async project(ctx: TransactionContext, roleId: string, permissions: Permission[]): Promise<void> {
+    const ref = ctx.docRef(COLLECTIONS.ROLE_PERMISSION_INDEX, roleId);
+    const existing = await ctx.get(ref);
+    const current = existing.exists() ? ((existing.data() ?? {}) as Partial<RolePermissionIndex>) : null;
+    ctx.set(ref, {
       roleId,
       permissions: [...permissions],
+      // Absent on a genuinely new projection; preserved verbatim on every
+      // subsequent write. The `??` is the creation path, not a silent reset.
+      createdAt: current?.createdAt ?? serverTimestamp(),
+      createdBy: current?.createdBy ?? ctx.userId,
       updatedAt: serverTimestamp(),
     });
   }

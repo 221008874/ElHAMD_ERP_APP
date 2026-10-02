@@ -17,6 +17,7 @@ import { useAuthStore } from '../../../stores/authStore';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { productOption, workCenterOption, warehouseOption } from '../../../lib/selectLabels';
 import { fmtCurrency as fmtCurrencyAr, fmtTimestamp } from '../../../lib/arLocale';
+import { toUserMessage } from '../../../lib/errorMessages';
 import type { ProductionRouting, ProductionRoutingListParams, RoutingStep } from '../../../types/firebase';
 
 const statusOptions = [
@@ -151,7 +152,7 @@ export default function RoutingsPage() {
       standardOverheadCostPerUnit = parseCostField('تكلفة النفقات العامة القياسية', form.standardOverheadCostPerUnit);
       estimatedCostPerUnit = parseCostField('التكلفة التقديرية للوحدة', form.estimatedCostPerUnit);
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'قيمة تكلفة غير صالحة');
+      setFormError(toUserMessage(e, { fallback: 'قيمة تكلفة غير صالحة' }));
       return;
     }
     try {
@@ -188,7 +189,7 @@ export default function RoutingsPage() {
       setSteps([]);
       setFormError('');
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'فشل في إنشاء المسار');
+      setFormError(toUserMessage(e, { fallback: 'فشل في إنشاء المسار' }));
     }
   };
 

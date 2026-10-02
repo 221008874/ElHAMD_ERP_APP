@@ -27,10 +27,13 @@ const FIRESTORE_STATUS_VALUES = new Set([
   'ABORTED', 'OUT_OF_RANGE', 'UNIMPLEMENTED', 'DEADLINE_EXCEEDED',
 ]);
 
-export function probeFirestoreEmulator(
+/**
+ * One probe attempt.
+ */
+function probeOnce(
   port: number,
   projectId: string,
-  timeoutMs = 5000,
+  timeoutMs: number,
 ): Promise<boolean> {
   return new Promise((resolve) => {
     let settled = false;
@@ -67,6 +70,30 @@ export function probeFirestoreEmulator(
     req.write('{}');
     req.end();
   });
+}
+
+/**
+ * Probe with retries.
+ *
+ * A cold Firestore emulator compiles `firestore.rules` lazily on its FIRST
+ * request, which can outlast a single timeout. Callers run this at module scope
+ * — during test collection — and a single-shot probe turned that warm-up into a
+ * hard failure (or, in the duplicated inline copy, a silent skip of an entire
+ * security suite). Neither outcome is acceptable for a gate that exists to make
+ * the run trustworthy, so the refusal is retried briefly before being believed.
+ */
+export async function probeFirestoreEmulator(
+  port: number,
+  projectId: string,
+  timeoutMs = 5000,
+  attempts = 6,
+  retryDelayMs = 2000,
+): Promise<boolean> {
+  for (let i = 0; i < attempts; i += 1) {
+    if (await probeOnce(port, projectId, timeoutMs)) return true;
+    await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+  }
+  return false;
 }
 
 /**

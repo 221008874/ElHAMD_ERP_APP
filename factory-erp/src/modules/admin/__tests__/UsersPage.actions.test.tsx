@@ -11,7 +11,7 @@
  * could be dropped. The copy is out of scope here, so the buttons stay and get
  * real geometry instead — the documented alternative.
  */
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -20,6 +20,7 @@ import type { ReactNode } from 'react';
 
 const hasPermission = vi.hoisted(() => vi.fn(() => true));
 const currentUser = vi.hoisted(() => ({ id: 'me', email: 'me@test.com' }));
+const toastSpy = vi.hoisted(() => vi.fn());
 
 vi.mock('../../../stores/authStore', () => ({
   useAuthStore: () => ({ user: currentUser, hasPermission }),
@@ -27,7 +28,7 @@ vi.mock('../../../stores/authStore', () => ({
 
 vi.mock('../../../lib/firebase', () => ({ auth: { currentUser: null } }));
 
-vi.mock('../../../components/feedback/toast/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
+vi.mock('../../../components/feedback/toast/Toast', () => ({ useToast: () => ({ toast: toastSpy }) }));
 
 const userPage = vi.hoisted(() => ({ listActive: vi.fn(), getById: vi.fn(), updateWithAudit: vi.fn(), softDeleteWithAudit: vi.fn() }));
 // isDeletedUser is imported alongside the service (PHASE 5), so the mock must
@@ -72,6 +73,9 @@ beforeEach(() => {
     lastCursor: undefined,
   });
   userPage.getById.mockResolvedValue(null);
+  userPage.updateWithAudit.mockResolvedValue(undefined);
+  userPage.softDeleteWithAudit.mockResolvedValue(undefined);
+  toastSpy.mockClear();
 });
 
 afterEach(() => cleanup());
@@ -120,6 +124,45 @@ describe('UsersPage actions cell', () => {
     // Only the toggle remains labelled 'تعطيل' — one per row, not two.
     const rows = screen.getAllByRole('row').length - 1;
     expect(screen.getAllByRole('button', { name: 'تعطيل' })).toHaveLength(rows);
+  });
+});
+
+describe('UsersPage surfaces the last-owner refusal', () => {
+  it('reports the offboarding-floor refusal instead of failing silently', async () => {
+    // UsersService refuses to remove the last active owner. The page must pass
+    // that reason to the operator: the toggle used to swallow the rejection
+    // into a closed dialog with no message, which reads as "it worked".
+    userPage.updateWithAudit.mockRejectedValue(
+      new Error(
+        'This change would remove the last active owner account, which cannot be recovered from the '
+        + 'application. Promote or activate a second owner first.',
+      ),
+    );
+
+    render(<UsersPage />, { wrapper });
+    await waitFor(() => expect(screen.getByText('مستخدم تجريبي')).toBeInTheDocument());
+
+    // Row action opens a confirm dialog; the dialog's confirm carries the same
+    // label, so it is the LAST 'تعطيل' button once the dialog is open.
+    await act(async () => {
+      screen.getAllByRole('button', { name: 'تعطيل' })[0]!.click();
+    });
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: 'تعطيل' }).length).toBeGreaterThan(1);
+    });
+    await act(async () => {
+      screen.getAllByRole('button', { name: 'تعطيل' }).at(-1)!.click();
+    });
+
+    await waitFor(() => {
+      expect(userPage.updateWithAudit).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(toastSpy).toHaveBeenCalled();
+    });
+    const arg = toastSpy.mock.calls.at(-1)?.[0] as { type?: string; description?: string };
+    expect(arg.type).toBe('error');
+    expect(arg.description).toMatch(/last active owner/i);
   });
 });
 

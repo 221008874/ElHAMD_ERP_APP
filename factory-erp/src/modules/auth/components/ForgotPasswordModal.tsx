@@ -1,6 +1,7 @@
 import { useState, useEffect, useId, useRef, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { authService } from '../../../services/AuthService';
+import { toUserMessage } from '../../../lib/errorMessages';
 import {
   pushModal,
   popModal,
@@ -86,7 +87,7 @@ export default function ForgotPasswordModal({ open, onOpenChange }: ForgotPasswo
       await authService.sendPasswordReset(email);
       setSent(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر إرسال بريد إعادة التعيين.');
+      setError(toUserMessage(err, { fallback: 'تعذر إرسال بريد إعادة التعيين.' }));
     } finally {
       setIsSending(false);
     }

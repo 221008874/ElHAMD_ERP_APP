@@ -4,6 +4,7 @@ import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { useAuthStore } from '../../../stores/authStore';
 import { fmtDateShort, fmtNum } from '../../../lib/arLocale';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 // C15 — every numeric/date render in this module goes through the shared
 // Arabic-locale formatter, so a figure can never print Latin digits here and
@@ -102,7 +103,9 @@ export default function MaintenanceDashboardPage() {
         ) : error ? (
           <div role="alert" className="flex flex-col items-center justify-center rounded-lg border bg-card py-16 text-center">
             <h3 className="text-lg font-medium">خطأ في تحميل مؤشرات الصيانة</h3>
-            <p className="mt-1 text-sm text-muted-foreground">{error.message}</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {toUserMessage(error, { fallback: 'تعذّر تحميل لوحة الصيانة.' })}
+            </p>
             <button
               onClick={() => { void refetch(); }}
               className="mt-4 inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"

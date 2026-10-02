@@ -144,13 +144,16 @@ export class RolesService extends BaseEntityService<Role> {
    * owner, which is precisely the case where the mistake would be
    * unrecoverable.
    *
-   * Concurrency: this is a READ-then-WRITE check, not an atomic one. See the
-   * residual-risk note in the phase report — two administrators mutating
-   * DIFFERENT roles concurrently can both pass the check and together remove
-   * the last two authorities. Firestore transactions cannot close this, because
-   * the client SDK supports no queries inside a transaction (so the check cannot
-   * read "every role that grants roles:write" transactionally) and the two
-   * transactions write disjoint documents, so they never conflict.
+   * Concurrency: this is a READ-then-WRITE check, not an atomic one. Two
+   * administrators mutating DIFFERENT roles concurrently can both pass the check
+   * and together remove the last two authorities. Firestore transactions cannot
+   * close this, because the client SDK supports no queries inside a transaction
+   * (so the check cannot read "every role that grants roles:write"
+   * transactionally) and the two transactions write disjoint documents, so they
+   * never conflict. Documented rather than papered over; the identical caveat is
+   * mirrored on the sibling floor in `UsersService.assertAnOwnerRemains`
+   * (`src/services/UsersService.ts`), which cites the same missing
+   * `TransactionContext.query()`.
    */
   private async assertRolesWriteAuthorityRemains(
     before: Role[],
@@ -223,7 +226,10 @@ export class RolesService extends BaseEntityService<Role> {
       RolePermissionIndexService.remove(ctx, change.id);
       return;
     }
-    RolePermissionIndexService.project(ctx, change.id, permissions);
+    // Awaited: `project()` now READS the existing projection before writing it, so
+    // its `createdAt` can be preserved. A floating call would let the transaction
+    // commit before that read resolved.
+    await RolePermissionIndexService.project(ctx, change.id, permissions);
   }
 
   async createRole(input: RoleInput, userId: string, userEmail: string): Promise<Role> {

@@ -17,6 +17,7 @@ import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useAuthStore } from '../../../stores/authStore';
 import { assetOption, productOption } from '../../../lib/selectLabels';
 import { fmtCurrency, fmtDateShort, fmtNum } from '../../../lib/arLocale';
+import { toUserMessage } from '../../../lib/errorMessages';
 import { ScanButton } from '../../../components/ux/ScanButton';
 import type { MaintenanceWorkOrder, MaintenanceStatus, MaintenanceType, MaintenancePriority, SparePart, Asset } from '../../../types/firebase';
 
@@ -235,7 +236,7 @@ export default function WorkOrdersPage() {
       setEditTarget(null);
       setEditError('');
     } catch (e) {
-      setEditError(e instanceof Error ? e.message : 'فشل في حفظ التعديلات');
+      setEditError(toUserMessage(e, { fallback: 'فشل في حفظ التعديلات' }));
     }
   };
 
@@ -286,7 +287,7 @@ export default function WorkOrdersPage() {
       setFormOpen(false);
       setForm({ title: '', description: '', maintenanceType: 'preventive', priority: 'medium', assetTag: '', assetName: '', assetId: '', scheduledDate: new Date().toISOString().slice(0, 10), estimatedDurationMinutes: '60', assignedTo: '', assignedToName: '', taskDescription: '' });
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'فشل في إنشاء أمر العمل');
+      setFormError(toUserMessage(e, { fallback: 'فشل في إنشاء أمر العمل' }));
     }
   };
 
@@ -323,7 +324,7 @@ export default function WorkOrdersPage() {
     try {
       await recordTaskMutation.mutateAsync({ id: checklistTarget.id, taskId, isCompleted });
     } catch (e) {
-      setChecklistError(e instanceof Error ? e.message : 'تعذر تحديث المهمة');
+      setChecklistError(toUserMessage(e, { fallback: 'تعذر تحديث المهمة' }));
     }
   };
 

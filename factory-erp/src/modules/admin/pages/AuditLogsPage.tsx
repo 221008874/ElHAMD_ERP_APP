@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '../../../stores/authStore';
 import { AuditService } from '../../../services/AuditService';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { toUserMessage } from '../../../lib/errorMessages';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
@@ -94,7 +95,19 @@ export default function AuditLogsPage() {
   const [detailsLog, setDetailsLog] = useState<AuditLog | null>(null);
 
   const canRead = hasPermission('audit:read');
-  const { data: userList } = useUserList({ pageSize: 200 });
+  // `firestore.rules` gates the `users` collection on `users:read`, so an
+  // `audit:read`-only account (which this route admits) used to fire a
+  // guaranteed-to-be-refused 200-document read on every load and then render an
+  // empty user picker, indistinguishable from "no users exist". Gated, and the
+  // picker states the reason — the same treatment RolesPage gives the same read.
+  const canReadUsers = hasPermission('users:read');
+  const { data: userList, isError: userListFailed } = useUserList({
+    pageSize: 200,
+    enabled: canReadUsers,
+  });
+  // Unknown, not zero: the list is only meaningful when the caller may read
+  // users AND the query actually succeeded.
+  const userListKnown = canReadUsers && !userListFailed && userList !== undefined;
 
   const userOptions = useMemo(
     () => (userList?.data ?? []).map((u) => userOption(u)),
@@ -106,7 +119,7 @@ export default function AuditLogsPage() {
     [userList, userFilter],
   );
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ['audit-logs', actionFilter, userFilter, resourceFilter, selectedUserEmail, fromDate, toDate, page],
     queryFn: async () => {
       if (!canRead) return { logs: [] as AuditLog[], totalCount: 0, hasMore: false, lastCursor: undefined };
@@ -127,16 +140,34 @@ export default function AuditLogsPage() {
   const logs = useMemo(() => data?.logs ?? [], [data]);
   const totalCount = data?.totalCount ?? 0;
 
+  // A FAILED read is not an empty result. `data` is undefined on rejection, so
+  // `logs` is `[]` and the page used to render "لا توجد سجلات تدقيق" — a false
+  // negative on a compliance surface, telling an auditor there is no activity
+  // when in fact the activity could not be loaded. The error branch below is
+  // checked FIRST for that reason.
+  const loadFailed = !!error && !isLoading;
+
   const resetPaging = useCallback(() => {
     setPage(0);
     setCursors([]);
   }, []);
 
-  const handleRefetch = useCallback(() => {
+  // Reports what the refresh ACTUALLY did. The previous toast said "loading"
+  // and then nothing: an info toast that never resolves, on a compliance page
+  // whose operator has no other signal about whether their refresh worked.
+  const handleRefetch = useCallback(async () => {
     resetPaging();
-    refetch();
-    toast({ type: 'info', title: t('settings.loading') });
-  }, [refetch, resetPaging, toast, t]);
+    const result = await refetch();
+    if (result.isError) {
+      toast({
+        type: 'error',
+        title: 'تعذّر تحديث سجلات التدقيق',
+        description: toUserMessage(result.error, { context: 'auditLogsRefetch' }),
+      });
+      return;
+    }
+    toast({ type: 'success', title: 'تم تحديث سجلات التدقيق' });
+  }, [refetch, resetPaging, toast]);
 
   // Cursors are recorded when the operator navigates, not in an effect: the
   // cursor of the page just loaded is exactly the cursor the next page needs.
@@ -204,10 +235,13 @@ export default function AuditLogsPage() {
           value={userFilter}
           onChange={(e) => { setUserFilter(e.target.value); resetPaging(); }}
           options={userOptions}
-          placeholder={t('settings.auditLogs.filterByUser')}
+          // An empty picker is indistinguishable from "no users exist", so a
+          // caller who cannot read users is told that instead.
+          placeholder={userListKnown ? t('settings.auditLogs.filterByUser') : 'يتطلب صلاحية عرض المستخدمين (users:read)'}
           ariaLabel={t('settings.auditLogs.filterByUser')}
           className="w-full sm:w-44"
           triggerClassName={filterControl}
+          disabled={!userListKnown}
         />
         <input
           type="text"
@@ -255,6 +289,25 @@ export default function AuditLogsPage() {
       {isLoading ? (
         <div className="flex items-center justify-center py-12">
           <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+        </div>
+      ) : loadFailed ? (
+        // Must precede the empty state: on rejection `logs` is `[]`, and
+        // "لا توجد سجلات تدقيق" is the one answer an auditor must never see in
+        // place of "I could not load the log".
+        <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-8 text-center text-sm">
+          <p className="font-medium text-destructive">تعذّر تحميل سجلات التدقيق</p>
+          <p className="mt-1 text-muted-foreground">{toUserMessage(error, { context: 'auditLogs' })}</p>
+          <p className="mt-1 text-muted-foreground">
+            لم يُعرض أي سجل. هذا يعني أن التحميل فشل، لا أنه لا توجد عمليات مسجّلة.
+          </p>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            disabled={isFetching}
+            className="mt-4 rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-accent disabled:opacity-50"
+          >
+            {isFetching ? 'جارٍ إعادة المحاولة…' : 'حاول مرة أخرى'}
+          </button>
         </div>
       ) : logs.length === 0 ? (
         <div className="rounded-md bg-muted/50 p-8 text-center text-sm text-muted-foreground">
@@ -330,6 +383,9 @@ export default function AuditLogsPage() {
         </div>
       )}
 
+      {/* Paging over a dataset that failed to load is meaningless — the
+          "next page" button would page through an empty result set. */}
+      {!loadFailed && (
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
         <span>
           {logs.length === 0
@@ -360,6 +416,7 @@ export default function AuditLogsPage() {
           </button>
         </div>
       </div>
+      )}
 
       <DetailsDrawer
         open={!!detailsLog}

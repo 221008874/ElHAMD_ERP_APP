@@ -22,6 +22,7 @@ import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { isCodeTakenError, nextCode } from '../../../lib/codeGenerator';
+import { toUserMessage } from '../../../lib/errorMessages';
 import type { Warehouse } from '../../../types/firebase/warehouses';
 
 import { useToast } from '../../../components/feedback/toast/Toast';
@@ -145,7 +146,7 @@ export default function WarehousesPage() {
       setEditingId(null);
     } catch (e) {
       if (!editingId && isCodeTakenError(e)) {
-        form.setError('code', { message: e instanceof Error ? e.message : 'الكود مستخدم بالفعل.' });
+        form.setError('code', { message: toUserMessage(e, { fallback: 'الكود مستخدم بالفعل.' }) });
         return;
       }
       toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ المخزن.' });

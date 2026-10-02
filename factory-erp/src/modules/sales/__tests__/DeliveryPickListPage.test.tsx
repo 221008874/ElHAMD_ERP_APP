@@ -33,10 +33,14 @@ const workflow = vi.hoisted(() => ({
         pickedQty: 2,
       },
       onHand: 12,
+      stockAvailable: true,
       bins: [{ binId: 'A-01', quantity: 12 }],
+      binsAvailable: true,
       fefoLots: [],
+      lotsAvailable: true,
       selectedLots: [{ lotId: 'lot-a', lotNumber: 'L-A', quantity: 2 }],
       serials: [],
+      serialsAvailable: true,
     }],
   },
   pickLine: vi.fn(async () => {}),
@@ -101,6 +105,13 @@ beforeEach(() => {
   workflow.pick.lines[0]!.pickedQty = 2;
   workflow.detail.lines[0]!.line.pickedQty = 2;
   workflow.detail.lines[0]!.selectedLots = [];
+  workflow.detail.lines[0]!.onHand = 12;
+  workflow.detail.lines[0]!.stockAvailable = true;
+  workflow.detail.lines[0]!.bins = [{ binId: 'A-01', quantity: 12 }];
+  workflow.detail.lines[0]!.binsAvailable = true;
+  workflow.detail.lines[0]!.lotsAvailable = true;
+  workflow.detail.lines[0]!.serials = [];
+  workflow.detail.lines[0]!.serialsAvailable = true;
   vi.clearAllMocks();
 });
 
@@ -170,5 +181,98 @@ describe('DeliveryPickListPage', () => {
     // The scroller must be the DIRECT wrapper: an intermediate element without
     // its own overflow would let the table escape and scroll the page.
     expect(scroller!.querySelector('table')).toBe(table);
+  });
+
+  /*
+    H1: a FAILED stock read used to be coerced to `onHand: 0`, so a transient
+    Firestore error printed "0" and told the operator the product has no stock.
+    The service now returns `onHand: null` + `stockAvailable: false` and the page
+    distinguishes "could not verify" from "verified zero".
+  */
+  describe('availability is three states, not two', () => {
+    // The page formats with `toLocaleString('ar-EG')`, which renders
+    // Arabic-Indic digits. Asserting the ASCII literal would pass vacuously.
+    const ar = (n: number) => n.toLocaleString('ar-EG', { maximumFractionDigits: 3 });
+
+    test('an UNVERIFIED read never reads as "unavailable", and never as a number', () => {
+      workflow.detail.lines[0]!.onHand = null;
+      workflow.detail.lines[0]!.stockAvailable = false;
+      render(page());
+
+      // The wording must be about VERIFICATION. "غير متاح" (unavailable) asserts
+      // the warehouse has none of this product, which is the opposite of what a
+      // failed read means, and it would send the operator to stop picking.
+      expect(screen.getByText('غير متحقَّق منه')).toBeInTheDocument();
+      expect(screen.queryByText('غير متاح')).not.toBeInTheDocument();
+      expect(screen.getByTitle('تعذّر التحقق من رصيد المخزون — أعد المحاولة')).toBeInTheDocument();
+      // Neither the seeded figure nor a zero may appear in the availability cell.
+      expect(screen.queryByText(ar(12))).not.toBeInTheDocument();
+      expect(screen.queryByText(ar(0))).not.toBeInTheDocument();
+    });
+
+    test('a VERIFIED zero is shown as a real number, with no warning', () => {
+      // The case that must NOT be blocked or flagged: the read succeeded and the
+      // warehouse genuinely has none. Conflating this with "could not check"
+      // would make a genuine stock-out look like an outage.
+      workflow.detail.lines[0]!.onHand = 0;
+      workflow.detail.lines[0]!.stockAvailable = true;
+      render(page());
+
+      expect(screen.getByText(ar(0))).toBeInTheDocument();
+      expect(screen.queryByText('غير متحقَّق منه')).not.toBeInTheDocument();
+      expect(screen.queryByText(/تعذّر التحقق من رصيد المخزون/)).not.toBeInTheDocument();
+    });
+
+    test('a VERIFIED non-zero figure is shown plainly', () => {
+      workflow.detail.lines[0]!.onHand = 40;
+      workflow.detail.lines[0]!.stockAvailable = true;
+      render(page());
+
+      expect(screen.getByText(ar(40))).toBeInTheDocument();
+      expect(screen.queryByText('غير متحقَّق منه')).not.toBeInTheDocument();
+    });
+
+    test('a verified zero still allows recording, so the server owns the rejection', async () => {
+      workflow.detail.lines[0]!.onHand = 0;
+      workflow.detail.lines[0]!.stockAvailable = true;
+      render(page());
+
+      fireEvent.click(screen.getByRole('button', { name: 'تسجيل الالتقاط' }));
+      fireEvent.click(screen.getByRole('button', { name: 'حفظ الالتقاط' }));
+
+      // Fail-closed applies to UNKNOWN only. A verified zero is a trustworthy
+      // answer and must reach the service, which re-validates in its own
+      // transaction — that is the integrity boundary, not this page.
+      await waitFor(() => expect(workflow.pickLine).toHaveBeenCalled());
+    });
+  });
+
+  test('states which enrichment read failed instead of hiding the pickers', () => {
+    workflow.detail.lines[0]!.lotsAvailable = false;
+    workflow.detail.lines[0]!.serialsAvailable = false;
+    workflow.detail.lines[0]!.binsAvailable = false;
+    render(page());
+
+    expect(screen.getByText('تعذّر التحقق من دفعات المنتج، تعذّر التحقق من مواقع التخزين، تعذّر التحقق من الأرقام التسلسلية'))
+      .toBeInTheDocument();
+  });
+
+  test('blocks recording a pick while the availability reads are unverified', async () => {
+    workflow.detail.lines[0]!.stockAvailable = false;
+    workflow.detail.lines[0]!.lotsAvailable = false;
+    render(page());
+
+    fireEvent.click(screen.getByRole('button', { name: 'تسجيل الالتقاط' }));
+
+    // The dialog states the failure instead of presenting an empty picker.
+    // `getAllByText` because the same reasons also appear on the table row.
+    expect(screen.getAllByText(/تعذّر التحقق من رصيد المخزون — أعد المحاولة/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/تعذّر التحقق من دفعات المنتج/).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ الالتقاط' }));
+
+    await waitFor(() => expect(workflow.pickLine).not.toHaveBeenCalled());
+    // The message must tell the operator to RETRY, not that stock ran out.
+    expect(screen.queryByText(/لا يوجد رصيد|نفدت الكمية/)).not.toBeInTheDocument();
   });
 });

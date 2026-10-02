@@ -1,5 +1,6 @@
 import { flexRender, type Table as TanStackTable } from '@tanstack/react-table';
 import { cn } from '../../lib/utils';
+import { toUserMessage } from '../../lib/errorMessages';
 import { TableSkeleton } from '../feedback/Skeleton';
 import { EmptyState } from '../feedback/EmptyState';
 import { useEffect, useState, type DOMAttributes } from 'react';
@@ -135,7 +136,16 @@ export function DataTable<TData>({
           <line x1="12" y1="16" x2="12.01" y2="16" />
         </svg>
         <h3 className="text-lg font-medium">خطأ في تحميل البيانات</h3>
-        <p className="mt-1 text-sm text-muted-foreground max-w-sm">{effectiveError.message}</p>
+        {/* This is the shared error branch of the table that 9+ pages delegate
+            to, so whatever the query rejected with used to be rendered verbatim
+            — raw English, a Firestore code ("permission-denied") or an internal
+            id inside an Arabic-only UI. `toUserMessage` maps every message it
+            recognises to Arabic and degrades to Arabic `fallback` otherwise, so
+            the branch can never leak. It passes already-Arabic text (including
+            the synthetic stall error above) through untouched. */}
+        <p className="mt-1 text-sm text-muted-foreground max-w-sm">
+          {toUserMessage(effectiveError, { fallback: 'تعذّر تحميل البيانات.' })}
+        </p>
         {onRefresh && (
           <button
             onClick={onRefresh}

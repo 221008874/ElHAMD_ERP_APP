@@ -37,7 +37,12 @@ interface AuthState {
 
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
-  initialize: () => void;
+  /**
+   * Subscribes the session to Firebase Auth and returns the combined teardown.
+   * Typed as returning its unsubscribe (it always did; `App.tsx` depends on it) —
+   * the `void` signature hid a cleanup that was never registered on unmount.
+   */
+  initialize: () => () => void;
   clearError: () => void;
 }
 
@@ -209,16 +214,65 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   initialize: () => {
     set({ isLoading: true });
 
-    const unsubscribe = auth.onAuthStateChanged(async (firebaseUser) => {
+    /**
+     * Shared session resolution. Applied `users/{uid}.roleId` -> `roles/{roleId}`
+     * and the full offboarding gate, in that order.
+     */
+    const resolve = async (firebaseUser: FirebaseUser): Promise<void> => {
+      try {
+        const { user, role, roleMissing } = await resolveUserFromFirebase(firebaseUser);
+        set({ firebaseUser, user, role, roleMissing });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'فشل التهيئة';
+        set({ user: null, role: null, firebaseUser: null, roleMissing: false, error: message });
+        // Firebase already considers the caller authenticated, so a refused
+        // account must be signed out here or the token alone would keep the
+        // session alive.
+        await signOut(auth).catch(() => undefined);
+      }
+    };
+
+    /**
+     * A token refresh must NOT re-show the full-page loader: the session is still
+     * established, and `isInitialized` is what guards the first paint. A genuine
+     * sign-out still clears everything.
+     */
+    const onTokenChanged = async (firebaseUser: FirebaseUser | null): Promise<void> => {
+      if (!firebaseUser) {
+        set({ user: null, role: null, firebaseUser: null, roleMissing: false });
+        return;
+      }
+      await resolve(firebaseUser);
+    };
+
+    // `onAuthStateChanged` fires on sign-in and sign-out; `onIdTokenChanged`
+    // additionally fires whenever the ID token is REFRESHED, which is when a role
+    // change performed by an administrator (/api/users/update-role sets the new
+    // `roleId` claim, then the document) actually lands in this browser.
+    //
+    // Without the second subscription the store's `role` was resolved once per
+    // sign-in and never again: `AuthorizationService.init()` clears its own cache
+    // on the same event, but nothing re-ran the store's resolution, so a
+    // long-lived tab kept serving the pre-change permission set to every
+    // `hasPermission` check until the user reloaded. Reload already worked; a tab
+    // left open did not.
+    //
+    // The role SOURCE is unchanged and deliberately so: still `users/{uid}.roleId`,
+    // the same document every other line of this store reads. Claim semantics are
+    // untouched and no server behaviour changes - this only re-runs the existing
+    // `resolveUserFromFirebase`, the same function sign-in uses, which still
+    // applies the full offboarding gate and signs out on rejection. A deactivated
+    // or deleted account is therefore refused on a token refresh too, not only on
+    // a reload.
+    //
+    // LIMITATION, not to be read as instant convergence: the custom claim has an
+    // hour-long TTL, so `onIdTokenChanged` cannot fire before the token refresh
+    // that carries the new claim. The stale window shrinks from "until the user
+    // reloads the page" to "until the next token refresh" - the best available
+    // without changing the token lifetime.
+    const unsubscribeAuth = auth.onAuthStateChanged(async (firebaseUser) => {
       if (firebaseUser) {
-        try {
-          const { user, role, roleMissing } = await resolveUserFromFirebase(firebaseUser);
-          set({ firebaseUser, user, role, roleMissing });
-        } catch (err) {
-          const message = err instanceof Error ? err.message : 'فشل التهيئة';
-          set({ user: null, role: null, firebaseUser: null, roleMissing: false, error: message });
-          await signOut(auth).catch(() => undefined);
-        }
+        await resolve(firebaseUser);
       } else {
         // Session signed out, expired, or revoked — clear any stale auth state
         // so permission gates and UI do not keep serving the previous user.
@@ -226,8 +280,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
       set({ isLoading: false, isInitialized: true });
     });
+    const unsubscribeToken = auth.onIdTokenChanged(onTokenChanged);
 
-    return unsubscribe;
+    return () => {
+      unsubscribeAuth();
+      unsubscribeToken();
+    };
   },
 
   clearError: () => set({ error: null }),

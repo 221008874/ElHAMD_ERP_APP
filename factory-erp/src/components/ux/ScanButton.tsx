@@ -9,17 +9,24 @@ interface ScanButtonProps {
  * Optional barcode/QR scan button. Manual entry always remains available.
  * Uses BarcodeDetector + camera when supported, otherwise falls back to a
  * manual prompt so the flow never forces scanning.
+ *
+ * Three failure modes are reported distinctly, because they need different
+ * fixes and collapsing them into one "no code detected" line left a clerk
+ * re-scanning forever:
+ *   - unsupported  → the browser has no BarcodeDetector / no camera API
+ *   - denied      → the user (or policy) blocked camera access
+ *   - no match    → scanning ran, but nothing was read before the deadline
  */
-export function ScanButton({ onScan, label = 'Scan' }: ScanButtonProps) {
+export function ScanButton({ onScan, label = 'مسح' }: ScanButtonProps) {
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleScan = async () => {
     setError(null);
-    try {
-      const BD = (window as unknown as { BarcodeDetector?: new () => { detect: (img: unknown) => Promise<Array<{ rawValue?: string }>> } }).BarcodeDetector;
-      const media = navigator.mediaDevices;
-      if (BD && media?.getUserMedia) {
+    const BD = (window as unknown as { BarcodeDetector?: new () => { detect: (img: unknown) => Promise<Array<{ rawValue?: string }>> } }).BarcodeDetector;
+    const media = navigator.mediaDevices;
+    if (BD && media?.getUserMedia) {
+      try {
         setScanning(true);
         const stream = await media.getUserMedia({ video: { facingMode: 'environment' } });
         const video = document.createElement('video');
@@ -53,13 +60,21 @@ export function ScanButton({ onScan, label = 'Scan' }: ScanButtonProps) {
           onScan(found);
           return;
         }
-        setError('No code detected — enter manually.');
+        setError('لم يتم التقاط أي رمز. أدخل القيمة يدوياً.');
         return;
+      } catch (err) {
+        setScanning(false);
+        const name = (err as { name?: string } | null)?.name;
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'PermissionDismissedError') {
+          setError('تم رفض إذن الكاميرا. اسمح بالوصول إلى الكاميرا من إعدادات المتصفح، أو أدخل القيمة يدوياً.');
+        } else {
+          setError('تعذّر تشغيل الماسح الضوئي. تأكد من سلامة الكاميرا، أو أدخل القيمة يدوياً.');
+        }
       }
-    } catch {
-      setScanning(false);
+    } else {
+      setError('المسح الضوئي غير مدعوم في هذا المتصفح. أدخل القيمة يدوياً.');
     }
-    const manual = window.prompt('Enter scanned value (manual entry remains available):', '');
+    const manual = window.prompt('أدخل القيمة الممسوحة (الإدخال اليدوي متاح دائماً):', '');
     if (manual && manual.trim()) onScan(manual.trim());
   };
 
@@ -71,7 +86,7 @@ export function ScanButton({ onScan, label = 'Scan' }: ScanButtonProps) {
         disabled={scanning}
         className="rounded-md border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
       >
-        {scanning ? 'Scanning…' : label}
+        {scanning ? 'جارٍ المسح…' : label}
       </button>
       {error && <span className="text-xs text-muted-foreground">{error}</span>}
     </span>

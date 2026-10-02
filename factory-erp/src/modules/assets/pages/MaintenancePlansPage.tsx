@@ -23,6 +23,7 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 import { useAuthStore } from '../../../stores/authStore';
 import { assetOption } from '../../../lib/selectLabels';
 import { fmtDateShort, fmtNum } from '../../../lib/arLocale';
+import { toUserMessage } from '../../../lib/errorMessages';
 import type { MaintenancePlan, MaintenanceType } from '../../../types/firebase';
 
 const planColumnHelper = createColumnHelper<MaintenancePlan>();
@@ -195,7 +196,7 @@ export default function MaintenancePlansPage() {
       setForm(emptyForm());
       setFormError('');
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'فشل في حفظ خطة الصيانة');
+      setFormError(toUserMessage(e, { fallback: 'فشل في حفظ خطة الصيانة' }));
     }
   };
 
@@ -234,7 +235,15 @@ export default function MaintenancePlansPage() {
         toast({
           type: 'error',
           title: `فشل فحص الاستحقاق: ${result.failures.length} خطة`,
-          description: result.failures.map((f) => `${f.planNumber}: ${f.message}`).join(' · '),
+          // Each failure message is a raw service message. They must be
+          // translated HERE, individually, before being joined: the ToastProvider
+          // localises the whole description, and a composite
+          // `"PLAN-001: Only draft invoices can be posted"` matches no rule — so
+          // it fell through to the generic fallback and the user lost the plan
+          // number, i.e. which plan failed was no longer identifiable.
+          description: result.failures
+            .map((f) => `${f.planNumber}: ${toUserMessage(f.message, { context: 'maintenance-plans' })}`)
+            .join(' · '),
         });
       }
       toast({

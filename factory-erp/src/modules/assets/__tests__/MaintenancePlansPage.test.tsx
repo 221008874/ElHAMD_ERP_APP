@@ -280,7 +280,18 @@ describe('MaintenancePlansPage activation and generation', () => {
 
     await waitFor(() => expect(toastSpy).toHaveBeenCalledWith(expect.objectContaining({
       type: 'error',
-      description: expect.stringContaining('MP-0001: The query requires an index'),
+      // Each per-plan message is translated individually, so the plan number
+      // that identifies WHICH plan failed survives. Joining first would have
+      // produced `"MP-0001: The query requires an index"`, which matches no
+      // translation rule and fell through to the generic fallback — losing the
+      // attribution entirely.
+      description: expect.stringContaining('MP-0001'),
     })));
+    // …and the reason is Arabic, never the raw service string.
+    const description = toastSpy.mock.calls
+      .map((c) => (c[0] as { description?: string })?.description ?? '')
+      .join(' ');
+    expect(description).not.toContain('The query requires an index');
+    expect(description).toMatch(/[\u0600-\u06FF]/);
   });
 });

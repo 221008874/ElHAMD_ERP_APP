@@ -38,16 +38,17 @@ export function isRoleUsable(role: Pick<Role, 'isActive'> | null | undefined): b
 }
 
 /**
- * `role_permission_index/{roleId}` — the projection of a role's permission set
- * that every authenticated client may read.
+ * `role_permission_index/{roleId}` — the projection of a role's permission set.
  *
- * `firestore.rules` restricts `roles` reads to `roles:read` holders (role
- * administration), which left the notification fanout unable to resolve
- * roleId -> permissions for callers without `roles:read`: their
- * permission-targeted notifications reached nobody. This projection carries the
- * one fact targeting needs and nothing of the role catalogue — no name, no
- * description, no `isSystem` — so it can be readable by any authenticated user
- * without reopening the catalogue.
+ * Read policy: `roles:read` (`firestore.rules`: `allow read: if
+ * hasPerm('roles:read')`). This doc previously claimed the projection was
+ * "readable by any authenticated user" without reopening the `roles` catalogue,
+ * on the theory that notification targeting needed roleId -> permissions for
+ * callers without `roles:read`. That consumer does not exist — the only client
+ * reader has no production caller, and the real fanout is server-side on the
+ * Admin SDK, which bypasses rules — so the rule was narrowed. The doc is
+ * corrected here to match the contract that is actually enforced; leaving it
+ * would invite a future maintainer to re-open the boundary.
  *
  * Absence IS the deactivated state: a deactivated role has no projection
  * document, so it can never be a notification target.

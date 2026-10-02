@@ -310,7 +310,11 @@ describe('WorkOrdersPage legacy and loading states', () => {
     listState.error = new Error('permission-denied');
     renderPage();
 
-    expect(screen.getByRole('alert')).toHaveTextContent('permission-denied');
+    // Shared `DataTable` error branch: the raw Firestore code used to be the
+    // visible message. It is now localised, and the code is gone from the DOM.
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('لا تملك صلاحية تنفيذ هذه العملية');
+    expect(alert).not.toHaveTextContent('permission-denied');
     expect(screen.queryByText('لم يتم العثور على أوامر عمل.')).not.toBeInTheDocument();
   });
 
@@ -464,8 +468,12 @@ describe('WorkOrdersPage scheduled work order editing (M6)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'تعديل' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'حفظ التعديلات' }));
 
+    // The service-layer message is English (it is asserted verbatim elsewhere);
+    // what the clerk sees is the Arabic rendering, which names both the block
+    // and the state that would unblock it.
     await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent('Only scheduled work orders can be edited'),
+      expect(screen.getByRole('alert')).toHaveTextContent('لا يمكن تعديل أمر العمل إلا في حالة «مجدولة».'),
     );
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Only scheduled work orders');
   });
 });

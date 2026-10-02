@@ -29,7 +29,7 @@ const KPI_DOMAIN_PERMISSIONS = {
   quality: 'quality:read',
   maintenance: 'assets:read',
   mrp: 'production:read',
-} as const satisfies Record<keyof Omit<FactoryKpis, 'generatedAt' | 'skippedDomains'>, Permission>;
+} as const satisfies Record<keyof Omit<FactoryKpis, 'generatedAt' | 'skippedDomains' | 'authUnavailable'>, Permission>;
 
 function zeroInventory(): InventorySummary {
   // `null` / `false` for the two figures that depend on a separate read, so a
@@ -108,24 +108,47 @@ export interface FactoryKpis {
   maintenance: MaintenanceMetrics | null;
   mrp: MrpDashboardSummary | null;
   generatedAt: Date;
-  /** Domains omitted because the account lacks their read permission. */
+  /**
+   * Domains omitted because the account lacks their read permission.
+   *
+   * NOT a complete account of why a domain is missing: when
+   * `authUnavailable` is true, every domain lands here regardless of the
+   * account's real permissions. Read `authUnavailable` before treating a
+   * non-empty list as a permissions verdict.
+   */
   skippedDomains: string[];
+  /**
+   * true when the auth context could NOT be resolved (expired session,
+   * network failure, unreadable role document) — as opposed to being resolved
+   * and found to lack a permission.
+   *
+   * The permission check used to be `.catch(() => null)` and a null context
+   * became `false`, so a transient token/network failure looked exactly like a
+   * permissions problem: every domain was skipped and the dashboard told the
+   * user their account has no valid role and to go fix their permissions. They
+   * had no permissions problem, and that message sends them to the wrong
+   * remedy. This flag lets the caller say "could not check" instead.
+   */
+  authUnavailable: boolean;
 }
 
 export class AnalyticsService {
-  private static async hasDomainPermission(permission: Permission): Promise<boolean> {
+  /**
+   * Tri-state on purpose: "resolved and permitted" / "resolved and denied" /
+   * "could not resolve". Collapsing the third case into the second is the bug
+   * this flag exists to prevent.
+   */
+  private static async domainPermission(permission: Permission): Promise<'granted' | 'denied' | 'unknown'> {
     const ctx = await AuthorizationService.resolveAuthContext().catch(() => null);
-    if (!ctx) return false;
-    return ctx.permissions.includes(permission);
+    if (!ctx) return 'unknown';
+    return ctx.permissions.includes(permission) ? 'granted' : 'denied';
   }
 
   async getFactoryKpis(): Promise<FactoryKpis> {
     // Resolve permissions once, up front: six resolveAuthContext calls would
-    // each hit getIdTokenResult. When the context cannot be resolved at all
-    // (e.g. the session expired mid-refresh) every domain is skipped and the
-    // error surfaces through skippedDomains rather than a rejected query.
-    const permitted = async (domain: keyof typeof KPI_DOMAIN_PERMISSIONS): Promise<boolean> =>
-      AnalyticsService.hasDomainPermission(KPI_DOMAIN_PERMISSIONS[domain]);
+    // each hit getIdTokenResult.
+    const permitted = async (domain: keyof typeof KPI_DOMAIN_PERMISSIONS) =>
+      AnalyticsService.domainPermission(KPI_DOMAIN_PERMISSIONS[domain]);
 
     const [inv, prc, prod, qual, mnt, mrpPerm] = await Promise.all([
       permitted('inventory'),
@@ -136,7 +159,19 @@ export class AnalyticsService {
       permitted('mrp'),
     ]);
 
-    const allowed = { inventory: inv, procurement: prc, production: prod, quality: qual, maintenance: mnt, mrp: mrpPerm };
+    // A single unresolvable context fails every domain at once, so `unknown` on
+    // ANY domain means the auth check itself is unreliable, not that one module
+    // is unreadable.
+    const authUnavailable = [inv, prc, prod, qual, mnt, mrpPerm].some((r) => r === 'unknown');
+
+    const allowed = {
+      inventory: inv === 'granted',
+      procurement: prc === 'granted',
+      production: prod === 'granted',
+      quality: qual === 'granted',
+      maintenance: mnt === 'granted',
+      mrp: mrpPerm === 'granted',
+    };
 
     const skippedDomains = (Object.keys(allowed) as Array<keyof typeof allowed>).filter((d) => !allowed[d]);
 
@@ -167,6 +202,7 @@ export class AnalyticsService {
       mrp,
       generatedAt: new Date(),
       skippedDomains,
+      authUnavailable,
     };
   }
 }

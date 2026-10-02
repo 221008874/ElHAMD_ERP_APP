@@ -79,7 +79,7 @@ if (isMain) {
 
 
 const ROLES = [
-  { id: 'owner', data: { name: 'Owner', description: 'Full system access', permissions: [], isSystem: true } },
+  { id: 'owner', data: { name: 'Owner', description: 'Full system access', permissions: [], isSystem: true, isActive: true } },
   { id: 'admin', data: { name: 'Admin', description: 'Full access', permissions: [
     'users:read','users:write','users:delete','roles:read','roles:write',
     'products:read','products:write','products:delete',
@@ -99,13 +99,13 @@ const ROLES = [
     'reports:read','reports:export',
     'audit:read','settings:read','settings:write',
     'documents:read','documents:write',
-  ], isSystem: true } },
+  ], isSystem: true, isActive: true } },
   { id: 'inventory-clerk', data: { name: 'Inventory Clerk', permissions: [
     'inventory:read','inventory:write','inventory:transfer','products:read','warehouses:read','locations:read',
-  ], isSystem: true } },
+  ], isSystem: true, isActive: true } },
   { id: 'procurement-officer', data: { name: 'Procurement Officer', permissions: [
     'procurement:read','procurement:write','products:read','suppliers:read',
-  ], isSystem: true } },
+  ], isSystem: true, isActive: true } },
 ];
 
 const USERS = [

@@ -95,7 +95,10 @@ describe('Toast accessibility', () => {
     // priority as an informational note.
     const status = await screen.findByRole('alert');
     expect(status).toHaveTextContent('تعذّر إرسال الإشعار');
-    expect(status).toHaveTextContent('Fanout rejected (403)');
+    // The user must never see the internal English. The original text is kept
+    // for support in the console; the toast carries Arabic only.
+    expect(status).not.toHaveTextContent('Fanout rejected');
+    expect(status).toHaveTextContent(/[\u0600-\u06FF]/);
   });
 
   test('stops listening for surfaced errors once unmounted', () => {
@@ -107,6 +110,78 @@ describe('Toast accessibility', () => {
     });
 
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * 111 call sites pass `description: e.message` because the service layer's
+ * English is what the unit tests assert on, so the string has to survive to the
+ * UI layer. Translating at each of those sites would be 111 chances to forget
+ * one; translating in the provider is one. This pins that the single choke point
+ * still does its job — it is the property that keeps raw English from creeping
+ * back into the Arabic UI.
+ */
+describe('Error localisation', () => {
+  function RawErrorTrigger({ message }: { message: string }) {
+    const { toast } = useToast();
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          try {
+            throw new Error(message);
+          } catch (e) {
+            toast({
+              type: 'error',
+              title: 'خطأ',
+              description: e instanceof Error ? e.message : 'فشل',
+            });
+          }
+        }}
+      >
+        إظهار خطأ
+      </button>
+    );
+  }
+
+  test.each([
+    ['Invoice not found', 'الفاتورة'],
+    ['Only draft invoices can be posted', 'مسودة'],
+    ['Auto-posting is disabled.', 'الترحيل التلقائي معطّل'],
+    ['Cannot approve your own production order', 'نفسك'],
+  ])('a raw service message "%s" is shown in Arabic', async (en, arFragment) => {
+    render(
+      <ToastProvider>
+        <RawErrorTrigger message={en} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'إظهار خطأ' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).not.toHaveTextContent(en);
+    expect(alert.textContent).toMatch(/[\u0600-\u06FF]/);
+    expect(alert.textContent?.replace(/[\u064B-\u0652]/g, '')).toContain(
+      arFragment.replace(/[\u064B-\u0652]/g, ''),
+    );
+  });
+
+  test('an unrecognised message still produces Arabic, never English', async () => {
+    render(
+      <ToastProvider>
+        <RawErrorTrigger message="some-unmapped-internal-thing" />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'إظهار خطأ' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).not.toHaveTextContent('some-unmapped-internal-thing');
+    expect(alert.textContent).toMatch(/[\u0600-\u06FF]/);
+  });
+
+  test('a success toast is left untouched', async () => {
+    renderWithProvider();
+    fireEvent.click(screen.getByRole('button', { name: 'إظهار تنبيه' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('تم الحفظ بنجاح');
   });
 });
 

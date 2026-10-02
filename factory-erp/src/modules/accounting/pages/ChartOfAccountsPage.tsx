@@ -31,6 +31,7 @@ import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { CheckboxField } from '../../../components/forms/CheckboxField';
 import { accountOption } from '../../../lib/selectLabels';
+import { toUserMessage } from '../../../lib/errorMessages';
 import type { Account, AccountType } from '../../../types/firebase';
 
 interface AccountTreeNode {
@@ -193,7 +194,7 @@ export default function ChartOfAccountsPage() {
       setFormOpen(false);
       setEditingId(null);
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'فشل حفظ الحساب');
+      setFormError(toUserMessage(e, { fallback: 'فشل حفظ الحساب' }));
     }
   }, [form, editingId, createMutation, updateMutation]);
 
@@ -204,7 +205,7 @@ export default function ChartOfAccountsPage() {
       setDeleteId(null);
     } catch (e) {
       // surface through the dialog
-      setFormError(e instanceof Error ? e.message : 'فشل حذف الحساب');
+      setFormError(toUserMessage(e, { fallback: 'فشل حذف الحساب' }));
       setDeleteId(null);
     }
   }, [deleteId, deleteMutation]);
@@ -213,7 +214,7 @@ export default function ChartOfAccountsPage() {
     try {
       await seedMutation.mutateAsync();
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'فشل تحميل الدليل الافتراضي');
+      setFormError(toUserMessage(e, { fallback: 'فشل تحميل الدليل الافتراضي' }));
     }
   }, [seedMutation]);
 

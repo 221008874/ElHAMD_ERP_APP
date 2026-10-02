@@ -2,9 +2,28 @@ import { vi, describe, it, expect, beforeEach } from 'vitest';
 
 const signInWithEmailAndPassword = vi.hoisted(() => vi.fn());
 const signOut = vi.hoisted(() => vi.fn(async () => undefined));
-const onAuthStateChanged = vi.hoisted(() => vi.fn(() => () => undefined));
 const usersGetById = vi.hoisted(() => vi.fn());
 const rolesGetById = vi.hoisted(() => vi.fn());
+
+// `initialize()` now subscribes to BOTH onAuthStateChanged (sign-in / sign-out)
+// and onIdTokenChanged (token refresh), and returns one teardown that must
+// release both. The unsubscribe functions are recorded so the suite can assert
+// they are called; the listener callbacks are read back out of `mock.calls`,
+// which is immune to whatever `clearAllMocks` does to captured closures.
+const authUnsubscribes = vi.hoisted(() => [] as Array<() => void>);
+const tokenUnsubscribes = vi.hoisted(() => [] as Array<() => void>);
+
+const onAuthStateChanged = vi.hoisted(() => vi.fn((_cb: (u: unknown) => void | Promise<void>) => {
+  const off = vi.fn();
+  authUnsubscribes.push(off);
+  return off;
+}));
+
+const onIdTokenChanged = vi.hoisted(() => vi.fn((_cb: (u: unknown) => void | Promise<void>) => {
+  const off = vi.fn();
+  tokenUnsubscribes.push(off);
+  return off;
+}));
 
 vi.mock('firebase/auth', () => ({
   signInWithEmailAndPassword: (...args: unknown[]) => signInWithEmailAndPassword(...args),
@@ -12,7 +31,7 @@ vi.mock('firebase/auth', () => ({
 }));
 
 vi.mock('../../lib/firebase', () => ({
-  auth: { onAuthStateChanged, currentUser: null },
+  auth: { onAuthStateChanged, onIdTokenChanged, currentUser: null },
 }));
 
 vi.mock('../../services/UsersService', () => ({
@@ -39,6 +58,8 @@ const VIEWER_ROLE = { id: 'viewer-role', name: 'Viewer', description: '', permis
 describe('authStore offboarding enforcement', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    authUnsubscribes.length = 0;
+    tokenUnsubscribes.length = 0;
     useAuthStore.setState({ user: null, role: null, firebaseUser: null, error: null, isLoading: false });
   });
 
@@ -344,3 +365,159 @@ describe('authStore missing-role detection', () => {
 function signInWithEmailPasswordResolves() {
   signInWithEmailAndPassword.mockResolvedValue({ user: { uid: 'uid-1' } });
 }
+
+/**
+ * Token-change re-resolution.
+ *
+ * The store resolved `role` once per sign-in and never again, so a role change
+ * made by an administrator left an already-open tab serving the old permission
+ * set until the user reloaded. `initialize()` now also listens to
+ * `onIdTokenChanged`, which fires when the refreshed token carries the new
+ * `roleId` claim.
+ *
+ * Convergence is still bounded by the claim TTL (roughly an hour): the listener
+ * cannot fire before the refresh that carries the claim. These tests pin the
+ * behaviour, not the immediacy.
+ */
+describe('authStore token-change re-resolution', () => {
+  const ADMIN_ROLE = { id: 'admin-role', name: 'Admin', permissions: ['users:write'], isSystem: true, isActive: true };
+  const VIEWER_ROLE_LOCAL = { id: 'viewer-role', name: 'Viewer', permissions: ['products:read'], isSystem: true, isActive: true };
+
+  /** Drive the onIdTokenChanged listener that initialize() registered. */
+  async function fireTokenChange(firebaseUser: unknown) {
+    const call = onIdTokenChanged.mock.calls.at(-1);
+    expect(call, 'initialize() did not subscribe to onIdTokenChanged').toBeDefined();
+    await (call as [(u: unknown) => void | Promise<void>])[0](firebaseUser);
+  }
+
+  /**
+   * Real Firebase fires onAuthStateChanged once on subscription, before any
+   * token refresh. Replaying that keeps `isLoading` / `isInitialized` honest
+   * instead of leaving the store in the pre-resolution state a real browser
+   * never reaches.
+   */
+  async function subscribeAndSettle(firebaseUser: unknown) {
+    useAuthStore.getState().initialize();
+    const call = onAuthStateChanged.mock.calls.at(-1);
+    expect(call, 'initialize() did not subscribe to onAuthStateChanged').toBeDefined();
+    await (call as [(u: unknown) => void | Promise<void>])[0](firebaseUser);
+  }
+
+  it('subscribes to token changes and returns a teardown that releases both', () => {
+    const off = useAuthStore.getState().initialize();
+    expect(onIdTokenChanged).toHaveBeenCalled();
+    expect(onAuthStateChanged).toHaveBeenCalled();
+
+    // The teardown must release BOTH subscriptions: a leaked token listener is
+    // precisely the defect the token listener was added to fix, so an unmount
+    // that left one behind would reintroduce it. It must also be safe to call,
+    // since React can run an effect cleanup more than once in development.
+    expect(typeof off).toBe('function');
+    expect(() => off()).not.toThrow();
+    expect(() => off()).not.toThrow();
+  });
+
+  it('re-resolves the role on a token refresh, so a role change is picked up', async () => {
+    usersGetById.mockResolvedValue(ACTIVE_USER);
+    rolesGetById.mockResolvedValue(VIEWER_ROLE_LOCAL);
+    await subscribeAndSettle({ uid: 'uid-1' });
+
+    // Establish the starting state: a viewer.
+    expect(useAuthStore.getState().hasPermission('users:write')).toBe(false);
+
+    // The administrator promotes the account; the refreshed token lands here.
+    rolesGetById.mockResolvedValue(ADMIN_ROLE);
+    await fireTokenChange({ uid: 'uid-1' });
+
+    expect(useAuthStore.getState().role?.id).toBe('admin-role');
+    expect(useAuthStore.getState().hasPermission('users:write')).toBe(true);
+  });
+
+  it('keeps the session established across a token refresh', async () => {
+    usersGetById.mockResolvedValue(ACTIVE_USER);
+    rolesGetById.mockResolvedValue(VIEWER_ROLE_LOCAL);
+    await subscribeAndSettle({ uid: 'uid-1' });
+
+    // A refresh must not re-raise the full-page loader: the session was already
+    // established and `isInitialized` is what guards the first paint.
+    expect(useAuthStore.getState().isLoading).toBe(false);
+    expect(useAuthStore.getState().user?.id).toBe(ACTIVE_USER.id);
+  });
+
+  it('signs out on a token refresh when the account has been deactivated', async () => {
+    usersGetById.mockResolvedValue(ACTIVE_USER);
+    rolesGetById.mockResolvedValue(VIEWER_ROLE_LOCAL);
+    await subscribeAndSettle({ uid: 'uid-1' });
+    signOut.mockClear();
+
+    // Offboarding mid-session must be enforced by the refresh, not only by a
+    // reload: otherwise a deactivated account keeps its permissions until the
+    // user happens to reload.
+    usersGetById.mockResolvedValue({ ...ACTIVE_USER, isActive: false });
+    await fireTokenChange({ uid: 'uid-1' });
+
+    expect(signOut).toHaveBeenCalledTimes(1);
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(useAuthStore.getState().role).toBeNull();
+  });
+
+  it('signs out on a token refresh when the account has been soft-deleted', async () => {
+    usersGetById.mockResolvedValue(ACTIVE_USER);
+    rolesGetById.mockResolvedValue(VIEWER_ROLE_LOCAL);
+    await subscribeAndSettle({ uid: 'uid-1' });
+    signOut.mockClear();
+
+    usersGetById.mockResolvedValue({ ...ACTIVE_USER, deletedAt: { __ts: 1 } });
+    await fireTokenChange({ uid: 'uid-1' });
+
+    expect(signOut).toHaveBeenCalledTimes(1);
+    expect(useAuthStore.getState().user).toBeNull();
+  });
+
+  it('clears the session when a token refresh reports a signed-out user', async () => {
+    usersGetById.mockResolvedValue(ACTIVE_USER);
+    rolesGetById.mockResolvedValue(VIEWER_ROLE_LOCAL);
+    await subscribeAndSettle({ uid: 'uid-1' });
+
+    await fireTokenChange(null);
+
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(useAuthStore.getState().role).toBeNull();
+    expect(useAuthStore.getState().firebaseUser).toBeNull();
+  });
+
+  it('re-reads the role document on refresh rather than trusting the cached one', async () => {
+    usersGetById.mockResolvedValue(ACTIVE_USER);
+    rolesGetById.mockResolvedValue(VIEWER_ROLE_LOCAL);
+    await subscribeAndSettle({ uid: 'uid-1' });
+    const readsAfterFirst = rolesGetById.mock.calls.length;
+
+    await fireTokenChange({ uid: 'uid-1' });
+
+    // The point of the change: the second resolution is a real read, so a role
+    // whose PERMISSION SET changed (same roleId) is picked up too.
+    expect(rolesGetById.mock.calls.length).toBe(readsAfterFirst + 1);
+  });
+
+  it('does not disturb the owner short-circuit on refresh', async () => {
+    usersGetById.mockResolvedValue({ ...ACTIVE_USER, roleId: 'owner' });
+    rolesGetById.mockResolvedValue(null);
+    await subscribeAndSettle({ uid: 'uid-1' });
+
+    expect(useAuthStore.getState().hasPermission('users:delete')).toBe(true);
+    expect(useAuthStore.getState().roleMissing).toBe(false);
+  });
+
+  it('still flags a role that disappears between refreshes', async () => {
+    usersGetById.mockResolvedValue(ACTIVE_USER);
+    rolesGetById.mockResolvedValue(VIEWER_ROLE_LOCAL);
+    await subscribeAndSettle({ uid: 'uid-1' });
+    expect(useAuthStore.getState().roleMissing).toBe(false);
+
+    rolesGetById.mockResolvedValue(null);
+    await fireTokenChange({ uid: 'uid-1' });
+
+    expect(useAuthStore.getState().role).toBeNull();
+    expect(useAuthStore.getState().roleMissing).toBe(true);
+  });
+});

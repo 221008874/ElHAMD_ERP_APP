@@ -41,6 +41,7 @@ import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclos
 import { supplierOption, costCenterOption, purchaseOrderOption, goodsReceiptOption, productOption } from '../../../lib/selectLabels';
 // C15: one numeral system for the whole module — see CustomerInvoicesPage.
 import { fmtCurrency, fmtNum, toDateSafe } from '../../../lib/arLocale';
+import { toUserMessage } from '../../../lib/errorMessages';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { usePostingGate } from '../../../hooks/usePostingGate';
 import { DocumentChain } from '../../../components/documents/DocumentChain';
@@ -410,7 +411,7 @@ export default function SupplierInvoicesPage() {
       setFormOpen(false);
       setEditingId(null);
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : 'فشل حفظ الفاتورة');
+      setFormError(toUserMessage(e, { fallback: 'فشل حفظ الفاتورة' }));
     }
   }, [form, editingId, createMutation]);
 

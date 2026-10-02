@@ -86,7 +86,12 @@ describe('MaintenanceDashboardPage query states', () => {
     metrics.error = new Error('firestore unavailable');
     renderPage();
 
-    expect(screen.getByRole('alert')).toHaveTextContent('firestore unavailable');
+    // The alert used to assert the RAW rejection ("firestore unavailable"), which
+    // is the defect itself: this is an Arabic-only UI. `toUserMessage` maps the
+    // transport failure to its Arabic rendering, and the English must be gone.
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('تعذّر الاتصال بخدمة البيانات');
+    expect(alert).not.toHaveTextContent('firestore unavailable');
     expect(screen.getByRole('button', { name: 'حاول مرة أخرى' })).toBeInTheDocument();
   });
 

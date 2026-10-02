@@ -22,6 +22,7 @@ import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { isCodeTakenError, nextCode } from '../../../lib/codeGenerator';
+import { toUserMessage } from '../../../lib/errorMessages';
 import { registerNumber } from '../../../lib/formNumber';
 import {
   canonicalSupplierPaymentTerms,
@@ -158,7 +159,7 @@ export default function SuppliersPage() {
         await createMutation.mutateAsync({ values: { ...payload, isActive: true }, userId, userEmail });
       } catch (e) {
         if (isCodeTakenError(e)) {
-          form.setError('code', { message: e instanceof Error ? e.message : 'الكود مستخدم بالفعل.' });
+          form.setError('code', { message: toUserMessage(e, { fallback: 'الكود مستخدم بالفعل.' }) });
           return;
         }
         toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ المورد.' });

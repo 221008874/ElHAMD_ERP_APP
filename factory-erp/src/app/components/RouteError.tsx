@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { useEffect } from 'react';
+import { toUserMessage } from '../../lib/errorMessages';
 
 function isChunkLoadError(error: unknown): boolean {
   const msg = error instanceof Error ? error.message : String(error);
@@ -10,6 +11,13 @@ export function RouteError({ error }: { error?: unknown }) {
   const navigate = useNavigate();
 
   useEffect(() => {
+    // A route render error was previously not recorded anywhere at all — it was
+    // displayed and then forgotten, so it could never reach support. The
+    // console is the record; the screen stays Arabic.
+    console.error('[RouteError] Uncaught route render error:', error);
+  }, [error]);
+
+  useEffect(() => {
     if (!isChunkLoadError(error)) return;
     const key = 'route-error-reloaded';
     if (sessionStorage.getItem(key)) return;
@@ -17,7 +25,15 @@ export function RouteError({ error }: { error?: unknown }) {
     window.location.reload();
   }, [error]);
 
-  const message = error instanceof Error ? error.message : 'حدث خطأ غير متوقع';
+  // A failed lazy chunk is the one route error with a known, specific cause and
+  // a known fix (reload to fetch the new bundle), so it gets its own copy rather
+  // than a generic fallback. Everything else gets the honest Arabic message.
+  const message = isChunkLoadError(error)
+    ? 'تعذّر تحميل الشاشة المطلوبة. تم تحديث الصفحة تلقائياً، وإن لم تظهر الشاشة أعد المحاولة.'
+    : toUserMessage(error, {
+        fallback: 'تعذّر عرض هذه الشاشة بسبب خطأ في النظام. لم يتم حفظ أي بيانات.',
+        context: 'RouteError',
+      });
 
   return (
     // `p-4 sm:p-8` (audit D18): a flat `p-8` left 192px of usable width at 320px.
@@ -43,17 +59,14 @@ export function RouteError({ error }: { error?: unknown }) {
         </div>
 
         <div className="space-y-2">
-          <h1 className="text-xl font-semibold">حدث خطأ ما</h1>
-          <p className="text-sm text-muted-foreground">
-            حدث خطأ غير متوقع أثناء عرض هذه الصفحة. يرجى المحاولة مرة أخرى أو الاتصال بالدعم.
-          </p>
+          <h1 className="text-xl font-semibold">تعذّر عرض هذه الشاشة</h1>
+          <p className="text-sm text-muted-foreground">{message}</p>
         </div>
 
-        {/* A raw Latin technical string inside a dir=rtl block: without an
-            explicit isolate the bidi algorithm can reorder the punctuation
-            (audit C17). */}
-        <div className="rounded-md bg-muted p-4 text-start" dir="ltr" style={{ unicodeBidi: 'isolate' }}>
-          <p className="break-all font-mono text-xs text-muted-foreground">{message}</p>
+        <div className="rounded-md bg-muted p-4 text-start">
+          <p className="text-sm text-muted-foreground">
+            إذا تكرر هذا الخطأ، تواصل مع مدير النظام واذكر اسم الشاشة التي ظهرت فيها المشكلة.
+          </p>
         </div>
 
         <div className="flex justify-center">

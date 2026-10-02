@@ -27,6 +27,7 @@ import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { isCodeTakenError, nextCode } from '../../../lib/codeGenerator';
 import { translateError } from '../../../lib/surfaceError';
+import { toUserMessage } from '../../../lib/errorMessages';
 import { registerNumber } from '../../../lib/formNumber';
 import type { Product } from '../../../types/firebase/products';
 
@@ -217,7 +218,7 @@ export default function ProductsPage() {
       setEditingId(null);
     } catch (e) {
       if (!editingId && isCodeTakenError(e)) {
-        form.setError('code', { message: e instanceof Error ? e.message : 'الكود مستخدم بالفعل.' });
+        form.setError('code', { message: toUserMessage(e, { fallback: 'الكود مستخدم بالفعل.' }) });
         return;
       }
       toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشلت العملية.' });
