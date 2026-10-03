@@ -1,0 +1,25 @@
+# Vercel CLI upload exclusions.
+#
+# Git-based deploys are unaffected by this file - it only governs what
+# `vercel` / `vercel --prod` uploads from the working directory.
+#
+# The point is the `audit/` dumps: they are operational recovery evidence
+# containing PRODUCTION Firestore documents from `elhamd-erp-b755a`
+# (pre-restore safety backups, recovery manifests, account dumps). They are
+# deliberately not tracked in git for that reason, but git tracking is not
+# what `vercel` reads - without this file a manual CLI deploy from this tree
+# would upload all of them to the deployment, where they would then be
+# downloadable. Keep the JSON dumps local.
+audit/*.json
+
+# Concurrent-agent coordination scratch: patch/status files, not repo content.
+parallel-agent-*
+*.patch
+
+# Throwaway probe output.
+scripts/_probe.pdf
+
+# Never upload local secrets even if an ignore rule above is later removed.
+.env
+.env.*
+!.env.example
