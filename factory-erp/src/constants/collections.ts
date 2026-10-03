@@ -76,4 +76,7 @@ export const COLLECTIONS = {
   BANK_STATEMENTS: 'bank_statements',
   BANK_TRANSACTIONS: 'bank_transactions',
   DEPRECIATION_RUNS: 'depreciation_runs',
+  EMPLOYEES: 'employees',
+  EMPLOYEE_ATTENDANCE: 'employee_attendance',
+  PAYROLL_RUNS: 'payroll_runs',
 } as const;

@@ -121,7 +121,18 @@ const navItems: NavItem[] = [
         ],
       },
   {
-    labelKey: 'nav.accounting',
+        labelKey: 'nav.hr',
+        to: '/hr/employees',
+        icon: 'users',
+        permission: 'hr:read',
+        children: [
+          { labelKey: 'sidebar.hrEmployees', to: '/hr/employees' },
+          { labelKey: 'sidebar.hrAttendance', to: '/hr/attendance' },
+          { labelKey: 'sidebar.hrPayroll', to: '/hr/payroll' },
+        ],
+      },
+      {
+        labelKey: 'nav.accounting',
     to: '/accounting/chart-of-accounts',
     icon: 'book-open',
     permission: Permissions.ACCOUNTING_READ,
@@ -186,6 +197,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       ...(location.pathname.startsWith('/sales') ? { '/sales/dashboard': true } : {}),
       ...(location.pathname.startsWith('/quality') ? { '/quality/dashboard': true } : {}),
       ...(location.pathname.startsWith('/assets') ? { '/assets/dashboard': true } : {}),
+      ...(location.pathname.startsWith('/hr') ? { '/hr/employees': true } : {}),
       ...(location.pathname.startsWith('/accounting') ? { '/accounting/chart-of-accounts': true } : {}),
       ...(location.pathname.startsWith('/settings') ? { '/settings/profile': true } : {}),
     }),

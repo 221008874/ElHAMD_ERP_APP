@@ -17,9 +17,10 @@
 9. Assets & Maintenance Module
 10. Sales Module
 11. Reports, Documents, Admin, Settings
-12. Dashboard & Analytics
-13. Cross-Cutting Business Rules Summary
-14. Known Issues & Data Quirks
+12. HR & Payroll Module
+13. Dashboard & Analytics
+14. Cross-Cutting Business Rules Summary
+15. Known Issues & Data Quirks
 
 ---
 
@@ -231,7 +232,79 @@ Thin CRUD services (`CategoriesService`, `ProductsService`, `SuppliersService`, 
 
 ---
 
-## 12. Dashboard & Analytics
+## 12. HR & Payroll Module
+
+Gated on `hr:read` / `hr:write` / `hr:approve` — a two-authority split mirroring
+`procurement:write` vs `procurement:approve`: `hr:write` prepares, `hr:approve`
+releases the money. `admin-role` and `manager-role` hold all three,
+`viewer-role` holds `hr:read` only, and the four operational roles hold none.
+
+### Employees (`/hr/employees`, `EmployeesService`)
+
+- **Every employee has a login account.** `userId` is required and validated
+  against a live, non-deleted `users` document *inside the writing transaction*,
+  and it is immutable afterwards — re-pointing it would move payroll history onto
+  a different identity.
+- **Salary components, not a single number:** `basic` + `housingAllowance` +
+  `transportAllowance` + `otherAllowances`, summed by `monthlyGross()`.
+- **Status drives payroll eligibility:** `active` and `on_leave` are payable;
+  `inactive` and `terminated` are not. `terminated` requires an `endDate`.
+- **Terminate, don't delete.** Soft delete is refused while the employee is still
+  employed; `allow delete: if false` in the rules.
+- **No statutory rates on the employee record.** Social-insurance percentages are
+  company-and-jurisdiction policy, so they live in accounting settings.
+
+### Attendance (`/hr/attendance`, `AttendanceService`)
+
+- **One document per employee-day**, id `<employeeId>_<YYYY-MM-DD>` in **local**
+  time. Re-entering a day corrects the existing record (flagged `corrected`)
+  rather than creating a second conflicting row.
+- **Statuses:** `present | absent | leave | holiday`. Leave and holiday are *not*
+  absences — whether a day costs the employee pay is payroll's decision.
+- **A day is committed in chunks of 20**, not one transaction: a commit is capped
+  at 1000 rule expressions and a full factory's day sheet exceeds that. A partial
+  failure leaves a partially-recorded day, and `written`/`corrected` report what
+  landed; re-saving is safe because every write is an upsert.
+- **Absence is read, never assumed.** An employee with no attendance record is
+  paid in full — this module records facts and does not invent them.
+
+### Payroll runs (`/hr/payroll`, `PayrollService`)
+
+- **Lifecycle:** `draft` → `approved`, terminal. A correction is a new run, not an
+  edit; once approved, `payslips`/`totals`/`payDate` are frozen in the rules so the
+  detail cannot drift from the posted entry.
+- **Payslips are embedded in the run document** (the opposite of attendance's
+  chunking) because a run is one indivisible accounting fact. `assertPayslipsFit`
+  refuses near Firestore's 1 MiB limit rather than silently truncating.
+- **Absence deduction uses the BASIC daily rate, not gross** — an allowance is not
+  earned per day worked, so a gross-based rate would over-charge absence.
+- **`netPay` floors at 0** even with hostile input (negative allowance, >100% rate,
+  negative addition), because a negative net would post as a *credit on salary
+  expense*.
+- **Rates come from settings, never hardcoded.** Unset rates mean no contribution
+  is deducted, which is honest, rather than a guessed statutory percentage.
+- **`approveRun` is one transaction**: payslips + journal entry + account balances
+  + status + audit commit together, via `resolveEntry` (never `emit` — that posts
+  in a *different* transaction). Ordering is `requireOpenPeriodInTxn` →
+  `upsertBalances` as the last read → writes, satisfying read-before-write.
+
+### The payroll journal entry
+
+```
+Dr  payroll expense        gross (net + employee contribution)
+Dr  employee benefits      employer share        [line omitted if no rate]
+    Cr  payroll payable    net + employee contribution
+```
+
+The employee contribution **credits the payable, not an expense**: withheld money
+was never company cost, it is held for the employee. Only the *employer* share is
+additional cost, so only that line is debited to an expense. Accounts are
+configured in Accounting Settings (`5300` / `2130` are the seeded fits) rather
+than hardcoded, and approval refuses — loudly — when they are unset.
+
+---
+
+## 13. Dashboard & Analytics
 
 `src/services/AnalyticsService.ts` orchestrates all module dashboards into one `FactoryKpis` payload — `{inventory, procurement, production, quality, maintenance, mrp, generatedAt}` — via parallel calls (`getFactoryKpis`, `src/services/AnalyticsService.ts:28-54`).
 
@@ -239,11 +312,11 @@ Thin CRUD services (`CategoriesService`, `ProductsService`, `SuppliersService`, 
 
 ---
 
-## 13. Cross-Cutting Business Rules Summary
+## 14. Cross-Cutting Business Rules Summary
 
-- **Workflow operations are transactional + audited** — procurement, production, quality, asset, and sales state changes run in `runBusinessTransaction`/`runBusinessBatch` with semantic audit entries; atomic, no partial state.
+- **Workflow operations are transactional + audited** — procurement, production, quality, asset, sales and payroll state changes run in `runBusinessTransaction`/`runBusinessBatch` with semantic audit entries; atomic, no partial state.
 - **Strict state machines** — every transition validates the current status (e.g. only `approved` POs can be sent; only `sent` POs can receive goods). *Exceptions:* NCR status updates and quality `startInspection` do not validate prior state.
-- **Segregation of duty** — approvers cannot approve or reject their own requisitions, POs, or production orders.
+- **Segregation of duty** — approvers cannot approve or reject their own requisitions, POs, or production orders. Payroll splits the same way: `hr:write` prepares a run, `hr:approve` releases it.
 - **Authorization enforced at the service layer** (`requirePermission`), not just the UI — defense in depth.
 - **Traceable inventory** — every quantity change is a ledger entry linked back to its source document (`referenceType` / `referenceId`).
 - **Waste-aware BOM consumption** and MRP safety-stock buffering (1.1×).
@@ -253,7 +326,7 @@ Thin CRUD services (`CategoriesService`, `ProductsService`, `SuppliersService`, 
 
 ---
 
-## 14. Known Issues & Data Quirks
+## 15. Known Issues & Data Quirks
 
 Verified against the code; included so readers aren't misled by the design intent.
 
@@ -269,3 +342,6 @@ Verified against the code; included so readers aren't misled by the design inten
 
 1. **`updateStockQuantity` is transactional but unaudited** — no `audit` option passed to `runBusinessTransaction` (`InventoryService.ts:44-67`).
 2. **NCR transitions are not strictly enforced** — `updateNcrStatus` permits arbitrary jumps across the full status set; `dispositionNcr` records a disposition without moving status.
+3. **HR: no leave management, no loans/advances, no departments master** — an employee's `department` is free text and its `costCenterId` is optional, so per-department payroll cost is only as good as that field. Leave is recorded as an *attendance status*, not a workflow with balances/accrual; there is no leave-request approval path and no loan/advance recovery from net pay. Scoped out deliberately; each would be its own aggregate, not a field on `employees`.
+4. **HR: the employee list reads a single-field index** — `EmployeesService.listActive` orderBy/ranges on `fullName` alone (no `deletedAt` equality) because the `(deletedAt, fullName)` composite is not deployed. A soft-deleted row can therefore occupy a page slot. Same trade-off `cost_centers` already makes; deploying the composite would remove it.
+5. **HR: attendance day writes are chunked, not atomic across the day** — a mid-day failure leaves the day partially recorded (see §12). The alternative is a write that fails outright at realistic headcount.

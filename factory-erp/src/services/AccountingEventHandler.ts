@@ -48,6 +48,18 @@ function zeroAmount(amount: unknown): boolean {
 }
 
 /**
+ * A payroll total that is absent, non-numeric, or non-finite reads as zero.
+ *
+ * Deliberately NOT clamped at zero: a negative total is a real input error and
+ * is caught by the balance assertion in `resolveEntry` and by
+ * `assertValidJournalLines`, whereas silently flooring it would let a bad
+ * payslip post a plausible-looking entry.
+ */
+function numberOrZero(value: unknown): number {
+  return salesNumber(value) ?? 0;
+}
+
+/**
  * The application's rounding policy, used verbatim so FX conversion does not
  * introduce a second, different notion of a cent: round to 2 decimal places.
  */
@@ -326,6 +338,8 @@ class AccountingEventHandler {
         return this.assetDisposal(d, settings, resolveAccount);
       case 'DEPRECIATION':
         return this.depreciation(d, settings, resolveAccount);
+      case 'PAYROLL_RUN':
+        return this.payrollRun(d, settings, resolveAccount);
       default:
         return null;
     }
@@ -632,6 +646,86 @@ class AccountingEventHandler {
       { accountId: wipId, accountCode: wipAcc.code, accountName: wipAcc.name, debit: amount, credit: 0, description: `Material Issue - ${d.orderNumber}` },
       { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: 0, credit: amount, description: `Material Issue - ${d.orderNumber}` },
     ];
+  }
+
+  // ── Payroll Run: Dr Salary Expense / Cr Payroll Payable (+ employer share)
+  //
+  // One entry per approved run, carrying THREE totals the caller has already
+  // computed from the payslips:
+  //
+  //   netPayable        the cash the company owes employees   -> Cr payable
+  //   employeeInsurance withheld from the employee           -> Cr payable
+  //   employerInsurance the employer's own share            -> Dr benefits
+  //
+  // The employee deduction is a CREDIT to the same payable account, not a
+  // separate expense: the money was never part of the company's cost, it is
+  // being held on the employee's behalf until it is remitted. Only the employer
+  // share is an additional cost, and only that one is debited to an expense.
+  //
+  //   Dr  Salary expense          gross (netPayable + employeeInsurance)
+  //   Dr  Employee benefits       employerInsurance
+  //   Cr  Payroll payable         netPayable + employeeInsurance
+  //
+  // This balances by construction, and `resolveEntry` validates it structurally
+  // anyway before anything is written.
+  //
+  // The employer line is OMITTED ENTIRELY (not written as zero) when no
+  // employer rate is configured, so an unconfigured deployment posts a clean
+  // two-line gross-to-net entry instead of a meaningless zero row.
+  private async payrollRun(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const expenseId = s.defaultPayrollExpenseAccountId;
+    const payableId = s.defaultPayrollPayableAccountId;
+    const benefitsId = s.defaultPayrollBenefitsExpenseAccountId;
+    if (!expenseId || !payableId) return null;
+
+    const netPayable = numberOrZero(d.netPayable);
+    const employeeInsurance = numberOrZero(d.employeeInsurance);
+    const employerInsurance = numberOrZero(d.employerInsurance);
+    const gross = netPayable + employeeInsurance;
+    if (gross <= 0) return null;
+
+    const expenseAcc = await r(expenseId);
+    const payableAcc = await r(payableId);
+    const runNumber = typeof d.runNumber === 'string' ? d.runNumber : '';
+
+    const lines: Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number; description?: string }> = [
+      {
+        accountId: expenseId,
+        accountCode: expenseAcc.code,
+        accountName: expenseAcc.name,
+        debit: gross,
+        credit: 0,
+        description: `Payroll ${runNumber} gross salaries`,
+      },
+    ];
+
+    // The employer share needs BOTH its rate and an expense account. With either
+    // missing the line is skipped rather than posted somewhere arbitrary, and
+    // `resolveAccount` would have thrown on an unconfigured id anyway.
+    if (employerInsurance > 0 && benefitsId) {
+      const benefitsAcc = await r(benefitsId);
+      lines.push({
+        accountId: benefitsId,
+        accountCode: benefitsAcc.code,
+        accountName: benefitsAcc.name,
+        debit: employerInsurance,
+        credit: 0,
+        description: `Payroll ${runNumber} employer social insurance`,
+      });
+    }
+
+    lines.push({
+      accountId: payableId,
+      accountCode: payableAcc.code,
+      accountName: payableAcc.name,
+      debit: 0,
+      credit: gross + employerInsurance,
+      description: employeeInsurance > 0
+        ? `Payroll ${runNumber} net pay and withheld contributions`
+        : `Payroll ${runNumber} net pay`,
+    });
+
+    return lines;
   }
 
   // ── Labor Absorption: Dr WIP / Cr Labor Clearing ──────────────────

@@ -26,6 +26,7 @@
         "quality:read", "quality:write",
         "assets:read", "assets:write",
         "maintenance:read", "maintenance:write",
+        "hr:read", "hr:write", "hr:approve",
         "admin:read", "admin:write"
       ]
     },
@@ -51,7 +52,8 @@
         "reports:read", "reports:export",
         "audit:read",
         "settings:read", "settings:write",
-        "documents:read", "documents:write"
+        "documents:read", "documents:write",
+        "hr:read", "hr:write", "hr:approve"
       ]
     },
     "viewer-role": {
@@ -74,7 +76,8 @@
         "sales:read",
         "reports:read",
         "audit:read",
-        "documents:read"
+        "documents:read",
+        "hr:read"
       ]
     },
     "inventory-clerk-role": {

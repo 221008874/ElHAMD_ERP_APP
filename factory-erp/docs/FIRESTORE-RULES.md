@@ -178,6 +178,66 @@ Notes: Warehouse Managers manage bin/shelf locations within warehouses.
 
 ---
 
+### HR Collections
+
+Gated on the `hr:*` permissions rather than a module role name. `admin-role` and
+`manager-role` hold all three; `viewer-role` holds `hr:read` only; the four
+operational roles hold none, so salaries are unreadable to clerks, supervisors and
+sales reps. `owner` bypasses via the custom claim.
+
+#### `employees`
+
+| Operation | Admin | Manager | Viewer | Others |
+|-----------|-------|---------|--------|--------|
+| Read | ✓ | ✓ | ✓ | — |
+| Create | ✓ | ✓ | — | — |
+| Update | ✓ | ✓ | — | — |
+| Delete | — | — | — | — |
+
+Notes: `userId` (the employee's `users` login account) and `code` are immutable —
+re-pointing the account would move payroll history onto a different identity.
+`allow delete: if false`; `EmployeesService.softDeleteWithAudit` additionally
+refuses while the employee is still employed, so the terminal state is
+`status: 'terminated'` plus an end date. `userId` is validated against a live,
+non-deleted `users` document inside the writing transaction.
+
+#### `employee_attendance`
+
+| Operation | Admin | Manager | Viewer | Others |
+|-----------|-------|---------|--------|--------|
+| Read | ✓ | ✓ | ✓ | — |
+| Create | ✓ | ✓ | — | — |
+| Update | ✓ | ✓ | — | — |
+| Delete | — | — | — | — |
+
+Notes: One document per employee-day, id `<employeeId>_<YYYY-MM-DD>` in local
+time, so re-entry corrects rather than duplicates. `employeeId` and `date` are
+immutable. `allow delete: if false` — an attendance day is a payroll fact and is
+corrected by writing the correct status. A whole day is committed in chunks of 20
+(`AttendanceService.recordDay`) rather than one transaction, because a commit is
+capped at 1000 rule expressions and a full factory's day sheet exceeds that.
+
+#### `payroll_runs`
+
+| Operation | Admin | Manager | Viewer | Others |
+|-----------|-------|---------|--------|--------|
+| Read | ✓ | ✓ | ✓ | — |
+| Create | ✓ | ✓ | — | — |
+| Update (draft) | ✓ | ✓ | — | — |
+| Update (→ approved) | ✓ | ✓ | — | — |
+| Delete | — | — | — | — |
+
+Notes: `hr:write` maintains a draft run; only `hr:approve` can drive the
+`draft → approved` transition, mirroring `procurement:write` vs
+`procurement:approve`. Approval is the write that posts the journal entry, and it
+happens inside the run's own transaction together with the account-balance
+upsert, the payslips and the audit entry. Once `status == 'approved'`,
+`payslips`, `totals`, `payDate` and `currency` are immutable
+(`validPayrollApprovedImmutable`) so the detail can never drift from the posted
+entry. `period` and `runNumber` are immutable from creation.
+
+---
+
 ### Inventory Collections
 
 #### `stock_levels`

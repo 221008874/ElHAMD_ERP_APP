@@ -98,8 +98,15 @@ export default function AccountingSettingsPage() {
       defaultLaborClearingAccountId: settings?.defaultLaborClearingAccountId ?? '',
       defaultVatReceivableAccountId: settings?.defaultVatReceivableAccountId ?? '',
       defaultVatPayableAccountId: settings?.defaultVatPayableAccountId ?? '',
-      defaultExchangeGainLossAccountId: settings?.defaultExchangeGainLossAccountId ?? '',
-      autoPostEnabled: settings?.autoPostEnabled ?? true,
+defaultExchangeGainLossAccountId: settings?.defaultExchangeGainLossAccountId ?? '',
+defaultPayrollExpenseAccountId: settings?.defaultPayrollExpenseAccountId ?? '',
+defaultPayrollBenefitsExpenseAccountId: settings?.defaultPayrollBenefitsExpenseAccountId ?? '',
+defaultPayrollPayableAccountId: settings?.defaultPayrollPayableAccountId ?? '',
+payrollSocialInsuranceEmployeeRate: settings?.payrollSocialInsuranceEmployeeRate ?? undefined,
+payrollSocialInsuranceEmployerRate: settings?.payrollSocialInsuranceEmployerRate ?? undefined,
+payrollDeductAbsence: settings?.payrollDeductAbsence ?? false,
+payrollOvertimeMultiplier: settings?.payrollOvertimeMultiplier ?? undefined,
+autoPostEnabled: settings?.autoPostEnabled ?? true,
     }),
     [settings],
   );
@@ -148,7 +155,26 @@ export default function AccountingSettingsPage() {
         // Required by FxRevaluationService and AccountingEventHandler
         // (FX_REVALUATION posts the unrealized movement against it), so it has
         // to be saveable from here or revaluation can never run.
-        defaultExchangeGainLossAccountId: data.defaultExchangeGainLossAccountId || null,
+defaultExchangeGainLossAccountId: data.defaultExchangeGainLossAccountId || null,
+        // HR / payroll mapping. Null (not undefined) clears a mapping when the
+        // select is emptied — `saveSettings` filters undefined but keeps null,
+        // so an explicit clear actually persists.
+        defaultPayrollExpenseAccountId: data.defaultPayrollExpenseAccountId || null,
+        defaultPayrollBenefitsExpenseAccountId: data.defaultPayrollBenefitsExpenseAccountId || null,
+        defaultPayrollPayableAccountId: data.defaultPayrollPayableAccountId || null,
+        // Rates: undefined means "leave whatever is stored", because the form
+        // starts empty when no rate is configured and blanking it must not
+        // silently mean 0% on a company that HAS a rate set.
+        ...(data.payrollSocialInsuranceEmployeeRate !== undefined && !Number.isNaN(data.payrollSocialInsuranceEmployeeRate)
+          ? { payrollSocialInsuranceEmployeeRate: data.payrollSocialInsuranceEmployeeRate }
+          : {}),
+        ...(data.payrollSocialInsuranceEmployerRate !== undefined && !Number.isNaN(data.payrollSocialInsuranceEmployerRate)
+          ? { payrollSocialInsuranceEmployerRate: data.payrollSocialInsuranceEmployerRate }
+          : {}),
+        payrollDeductAbsence: data.payrollDeductAbsence ?? false,
+        ...(data.payrollOvertimeMultiplier !== undefined && !Number.isNaN(data.payrollOvertimeMultiplier)
+          ? { payrollOvertimeMultiplier: data.payrollOvertimeMultiplier }
+          : {}),
       };
       if (user?.email) payload.updatedBy = user.email;
       await saveSettings.mutateAsync(payload as AccountingSettingsUpdate);
@@ -481,6 +507,112 @@ export default function AccountingSettingsPage() {
                 />
               </Field>
             </div>
+          </div>
+        </div>
+
+        {/* HR / payroll mapping. The two rates are left BLANK by default on
+            purpose: they are statutory policy that differs by country and by
+            employee nationality, so this form must not ship a guessed
+            percentage. Blank means no contribution is deducted — the payslip
+            then shows a zero contribution line rather than a fabricated one. */}
+        <div className="rounded-lg border bg-card">
+          <div className="p-6">
+            <h2 className="text-lg font-semibold">الرواتب والموارد البشرية</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              تُستخدم في قيد كشوف الرواتب المعتمدة: مصروف الرواتب (مدين)، رواتب
+              مستحقة (دائن)، ومزايا الموظفين لحصة صاحب العمل من الاشتراكات.
+              بدون حسابَي الرواتب لن يمكن ترحيل كشف رواتب.
+            </p>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <Field id="defaultPayrollExpenseAccountId" label="حساب مصروف الرواتب">
+                <SelectField
+                  id="defaultPayrollExpenseAccountId"
+                  className={inputCls}
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  {...register('defaultPayrollExpenseAccountId')}
+                />
+              </Field>
+              <Field id="defaultPayrollPayableAccountId" label="حساب رواتب مستحقة">
+                <SelectField
+                  id="defaultPayrollPayableAccountId"
+                  className={inputCls}
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  {...register('defaultPayrollPayableAccountId')}
+                />
+              </Field>
+              <Field
+                id="defaultPayrollBenefitsExpenseAccountId"
+                label="حساب مصروف مزايا الموظفين"
+              >
+                <SelectField
+                  id="defaultPayrollBenefitsExpenseAccountId"
+                  className={inputCls}
+                  options={accountOptions}
+                  placeholder="غير محدد"
+                  {...register('defaultPayrollBenefitsExpenseAccountId')}
+                />
+              </Field>
+              <Field
+                id="payrollSocialInsuranceEmployeeRate"
+                label="نسبة اشتراك الموظف %"
+                error={errors.payrollSocialInsuranceEmployeeRate?.message}
+              >
+                <input
+                  id="payrollSocialInsuranceEmployeeRate"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="100"
+                  className={inputCls}
+                  placeholder="غير محدد"
+                  {...register('payrollSocialInsuranceEmployeeRate', { valueAsNumber: true })}
+                />
+              </Field>
+              <Field
+                id="payrollSocialInsuranceEmployerRate"
+                label="نسبة اشتراك صاحب العمل %"
+                error={errors.payrollSocialInsuranceEmployerRate?.message}
+              >
+                <input
+                  id="payrollSocialInsuranceEmployerRate"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="100"
+                  className={inputCls}
+                  placeholder="غير محدد"
+                  {...register('payrollSocialInsuranceEmployerRate', { valueAsNumber: true })}
+                />
+              </Field>
+              <Field
+                id="payrollOvertimeMultiplier"
+                label="معامل العمل الإضافي (مثال 1.5)"
+                error={errors.payrollOvertimeMultiplier?.message}
+              >
+                <input
+                  id="payrollOvertimeMultiplier"
+                  type="number"
+                  step="0.25"
+                  min="0"
+                  max="100"
+                  className={inputCls}
+                  placeholder="غير محدد"
+                  {...register('payrollOvertimeMultiplier', { valueAsNumber: true })}
+                />
+              </Field>
+            </div>
+            <label className="mt-4 flex items-center gap-2">
+              <input
+                type="checkbox"
+                className="h-4 w-4 rounded border-input text-primary"
+                {...register('payrollDeductAbsence')}
+              />
+              <span className="text-sm font-medium leading-none">
+                خصم أيام الغياب من الراتب
+              </span>
+            </label>
           </div>
         </div>
 

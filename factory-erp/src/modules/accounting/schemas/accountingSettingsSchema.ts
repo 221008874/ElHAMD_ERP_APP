@@ -31,6 +31,18 @@ export const accountingSettingsSchema = z.object({
   // configured". Until it can be set here, the FX posting path has no way to
   // produce a revaluation.
   defaultExchangeGainLossAccountId: z.string().optional(),
+  // HR / payroll. Optional in the form (a company may not have configured
+  // payroll yet) but REQUIRED by the payroll posting path, which fails loud
+  // rather than guessing an account.
+  defaultPayrollExpenseAccountId: z.string().optional(),
+  defaultPayrollBenefitsExpenseAccountId: z.string().optional(),
+  defaultPayrollPayableAccountId: z.string().optional(),
+  // Percentages (9.75 means 9.75%). No default: unset means no statutory
+  // deduction, which is honest, rather than a hardcoded guess at a statutory rate.
+  payrollSocialInsuranceEmployeeRate: z.number({ message: 'أدخل نسبة اشتراك الموظف' }).min(0).max(100).optional(),
+  payrollSocialInsuranceEmployerRate: z.number({ message: 'أدخل نسبة اشتراك صاحب العمل' }).min(0).max(100).optional(),
+  payrollDeductAbsence: z.boolean().optional(),
+  payrollOvertimeMultiplier: z.number({ message: 'أدخل معامل العمل الإضافي' }).min(0).max(100).optional(),
   autoPostEnabled: z.boolean(),
 });
 

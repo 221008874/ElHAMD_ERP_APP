@@ -82,6 +82,11 @@ export const Permissions = {
   ACCOUNTING_WRITE: 'accounting:write' as const,
   ACCOUNTING_POST: 'accounting:post' as const,
 
+  // HR / Payroll
+  HR_READ: 'hr:read' as const,
+  HR_WRITE: 'hr:write' as const,
+  HR_APPROVE: 'hr:approve' as const,
+
   // Administration
   ADMIN_READ: 'admin:read' as const,
   ADMIN_WRITE: 'admin:write' as const,

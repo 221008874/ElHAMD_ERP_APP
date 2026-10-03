@@ -52,4 +52,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   'warehouses:write': 'كتابة المستودعات',
   'locations:read': 'قراءة المواقع',
   'locations:write': 'كتابة المواقع',
+  'hr:read': 'قراءة الموارد البشرية',
+  'hr:write': 'كتابة الموارد البشرية',
+  'hr:approve': 'اعتماد كشوف الرواتب',
 };

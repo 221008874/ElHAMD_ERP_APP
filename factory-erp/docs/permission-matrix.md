@@ -1,6 +1,6 @@
 # Permission Matrix
 
-Maps all 39 permissions to Firestore collections and allowed operations.
+Maps all 53 permissions to Firestore collections and allowed operations.
 
 ## Legend
 
@@ -286,6 +286,43 @@ Maps all 39 permissions to Firestore collections and allowed operations.
 
 ---
 
+## Employees (`/employees/{employeeId}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `hr:read` | ✓ | — | — | — |
+| `hr:write` | — | ✓ | ✓ | — |
+| no perm | — | — | — | — |
+
+*`userId` is required and immutable: every employee has a `users` login account, and the binding cannot be re-pointed because that would move payroll history onto another identity. `code` is immutable. `allow delete: if false` — an employed employee cannot be soft-deleted (`EmployeesService.softDeleteWithAudit` refuses while `status` is payroll-eligible); the terminal state is `status: 'terminated'` plus an end date. A system-role-independent guard: this collection is writable by `hr:write` alone, with no owner exemption.*
+
+---
+
+## Employee Attendance (`/employee_attendance/{attendanceId}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `hr:read` | ✓ | — | — | — |
+| `hr:write` | — | ✓ | ✓ | — |
+| no perm | — | — | — | — |
+
+*One document per employee-day with a deterministic id (`<employeeId>_<YYYY-MM-DD>`), so re-entering a day corrects the existing record instead of creating a second conflicting row. `employeeId` and `date` are immutable. `allow delete: if false` — an attendance day is a payroll fact; a mistake is corrected by writing the correct status.*
+
+---
+
+## Payroll Runs (`/payroll_runs/{runId}`)
+
+| Permission | Read | Create | Update | Delete |
+|------------|------|--------|--------|--------|
+| `hr:read` | ✓ | — | — | — |
+| `hr:write` | — | ✓ | ✓ (draft only) | — |
+| `hr:approve` | ✓ | — | ✓ (→ approved, then frozen) | — |
+| no perm | — | — | — | — |
+
+*Two authorities, mirroring `procurement:write` vs `procurement:approve`: `hr:write` prepares a draft run, `hr:approve` releases the money. Approval is the only write that posts a journal entry, and it happens inside the run's own transaction. Once `status == 'approved'`, `payslips`, `totals`, `payDate` and `currency` are all immutable — an approved run's journal entry is already in the ledger, so editing the detail would silently desynchronise the two. `period` and `runNumber` are immutable from the start. `allow delete: if false`.*
+
+---
+
 ## Summary: Role → Permission Mapping
 
 | Permission | Admin | Manager | Viewer | Inv Clerk | Proc Officer | Prod Supervisor | Sales Rep |
@@ -329,3 +366,8 @@ Maps all 39 permissions to Firestore collections and allowed operations.
 | `settings:write` | ✓ | ✓ | | | | | |
 | `documents:read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `documents:write` | ✓ | ✓ | | | ✓ | ✓ | ✓ |
+| `hr:read` | ✓ | ✓ | ✓ | | | | |
+| `hr:write` | ✓ | ✓ | | | | | |
+| `hr:approve` | ✓ | ✓ | | | | | |
+
+*As granted in `firestore-seed/role-seed.json`. `owner` bypasses the matrix entirely (custom claim → `ALL_PERMISSIONS`). Note the split inside HR: `admin-role` and `manager-role` get all three, `viewer-role` gets `hr:read` only, and the four operational roles get none — so a factory's clerk, supervisor and sales rep cannot read salaries at all.*

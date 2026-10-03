@@ -156,7 +156,10 @@ describe('permission classification matrix (PHASE 6)', () => {
     }
   });
 
-  it('the declared vocabulary is still exactly 50 permissions', () => {
-    expect(ALL_PERMISSIONS).toHaveLength(50);
+  // 50 base permissions + hr:read / hr:write / hr:approve (the HR and payroll
+  // tranche). The six inert ones in MATRIX stay in the vocabulary, so the count
+  // is the full declared set, not the enforced-only set.
+  it('the declared vocabulary is still exactly 53 permissions', () => {
+    expect(ALL_PERMISSIONS).toHaveLength(53);
   });
 });

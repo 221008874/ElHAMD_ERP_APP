@@ -15,6 +15,7 @@ const MODULE_LABELS: Record<JournalSourceModule, string> = {
   inventory: 'مخزون',
   production: 'إنتاج',
   assets: 'أصول',
+  hr: 'موارد بشرية',
   manual: 'يدوي',
 };
 
@@ -33,7 +34,8 @@ const DOC_TYPE_LABELS: Record<string, string> = {
   asset_acquisition: ' acquiring أصل',
   asset_disposal: 'تخلي أصل',
   depreciation: 'إهلاك',
-  period_closing: 'إغلاق فترة',
+period_closing: 'إغلاق فترة',
+payroll_run: 'كشف رواتب',
 };
 
 /**
@@ -115,6 +117,14 @@ export function resolveSourceDocument(
             route: `/assets/list`,
           };
       }
+
+    // A payroll run's journal entry links back to the run that produced it, so
+    // the GL stays traceable to the payslips behind it.
+    case 'hr':
+      return {
+        label: `كشف رواتب — ${sourceDocumentId.slice(0, 8)}`,
+        route: `/hr/payroll`,
+      };
 
     case 'manual':
       return null;

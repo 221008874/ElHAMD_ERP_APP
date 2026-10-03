@@ -224,8 +224,31 @@ service cloud.firestore {
         'defaultScrapAccountId', 'defaultProductionVarianceAccountId',
         'defaultAccumulatedDepreciationAccountId', 'defaultDepreciationExpenseAccountId',
         'defaultDisposalGainLossAccountId', 'defaultVatReceivableAccountId',
-        'defaultVatPayableAccountId', 'defaultExchangeGainLossAccountId'
+        'defaultVatPayableAccountId', 'defaultExchangeGainLossAccountId',
+        // HR / payroll mappings. The three account refs are additionally checked
+        // by validAccountingSettingsAccountRefs() below; the rates are plain
+        // numbers validated by validPayrollRate().
+        'defaultPayrollExpenseAccountId', 'defaultPayrollBenefitsExpenseAccountId',
+        'defaultPayrollPayableAccountId',
+        'payrollSocialInsuranceEmployeeRate', 'payrollSocialInsuranceEmployerRate',
+        'payrollDeductAbsence', 'payrollOvertimeMultiplier'
       ]);
+    }
+
+    // A payroll rate, when present, is a finite-looking percentage. The rules
+    // language has no isFinite(), so this rejects the two shapes that matter:
+    // a non-number, and a percentage outside 0-100. Unset stays legal (no
+    // configuration means no statutory deduction, not a guessed one).
+    function validPayrollRate(data, field) {
+      return !data.keys().hasAny([field])
+        || (data[field] is number
+          && data[field] >= 0
+          && data[field] <= 100);
+    }
+
+    function validPayrollFlags(data) {
+      return (!data.keys().hasAny(['payrollDeductAbsence']) || data.payrollDeductAbsence is bool)
+        && validPayrollRate(data, 'payrollOvertimeMultiplier');
     }
 
     // A mapping field that is PRESENT must point at a leaf account which is
@@ -271,7 +294,55 @@ service cloud.firestore {
         && isPostingAccountRef(data, 'defaultDisposalGainLossAccountId')
         && isPostingAccountRef(data, 'defaultVatReceivableAccountId')
         && isPostingAccountRef(data, 'defaultVatPayableAccountId')
-        && isPostingAccountRef(data, 'defaultExchangeGainLossAccountId');
+        && isPostingAccountRef(data, 'defaultExchangeGainLossAccountId')
+        && isPostingAccountRef(data, 'defaultPayrollExpenseAccountId')
+        && isPostingAccountRef(data, 'defaultPayrollBenefitsExpenseAccountId')
+        && isPostingAccountRef(data, 'defaultPayrollPayableAccountId')
+        && validPayrollRate(data, 'payrollSocialInsuranceEmployeeRate')
+        && validPayrollRate(data, 'payrollSocialInsuranceEmployerRate')
+        && validPayrollFlags(data);
+    }
+
+    // HR — payroll runs. A draft is freely editable by `hr:write`; the approval
+    // transition needs `hr:approve`. The structural checks are deliberately thin
+    // (types and required keys) because the payslip ARITHMETIC cannot be checked
+    // in the rules language — it is verified by PayrollService before the write,
+    // which is the same split the rest of this file uses for schema validation.
+    function validPayrollRunSchema() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['runNumber', 'period', 'payDate', 'status', 'currency', 'payslips', 'totals', 'isActive'])
+        && isNonEmptyString(data.runNumber)
+        && data.period.matches('^[0-9]{4}-[0-9]{2}$')
+        && data.payDate is timestamp
+        && data.status in ['draft', 'approved']
+        && isNonEmptyString(data.currency)
+        && data.payslips is list
+        && data.totals is map
+        && data.totals.keys().hasAll(['employeeCount', 'grossTotal', 'netTotal'])
+        && data.isActive is bool
+        && validOptionalString(data, 'notes');
+    }
+
+    // Once approved, nothing that feeds the journal entry may change: the
+    // payslips, the totals, and the payDate are all frozen. `approvedAt` /
+    // `approvedBy` / `postedEntryId` are the only fields the approval itself
+    // writes, and they cannot be back-dated into an approved run.
+    //
+    // `status` is frozen TOO, which is what makes the freeze un-bypassable.
+    // Without this, a caller holding both `hr:approve` and `hr:write` could
+    // flip an approved run back to `draft` (a write where resource.data is
+    // still 'approved' but payslips are untouched, so every other check
+    // passes), and then rewrite the payslips on the following write — because
+    // that write's resource.data.status is now 'draft' and the draft branch
+    // applies. The journal entry is already in the ledger at that point, so the
+    // detail would silently stop matching the money. Two-step: refused.
+    function validPayrollApprovedImmutable() {
+      return !(resource.data.status == 'approved'
+        && (request.resource.data.status != 'approved'
+          || resource.data.payDate != request.resource.data.payDate
+          || resource.data.payslips != request.resource.data.payslips
+          || resource.data.totals != request.resource.data.totals
+          || resource.data.currency != request.resource.data.currency));
     }
 
     // Split create from update, as `users` already does.
@@ -499,6 +570,47 @@ service cloud.firestore {
         && isNonEmptyString(data.warehouseId)
         && isNonEmptyString(data.code)
         && isNonEmptyString(data.name)
+        && data.isActive is bool
+        && validOptionalString(data, 'notes');
+    }
+
+    // HR — employees. `userId` is required by design (every employee has a
+    // login account) and `salary.basic` is required so a payroll-eligible
+    // employee can never exist without a contractual gross. There is
+    // deliberately NO statutory-rate field here: GOSI/social-insurance
+    // percentages are company policy and live in accounting_settings.
+    function validEmployeeSchema() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['code', 'userId', 'fullName', 'hireDate', 'status', 'salary', 'isActive'])
+        && isNonEmptyString(data.code)
+        && isNonEmptyString(data.userId)
+        && isNonEmptyString(data.fullName)
+        && data.hireDate is timestamp
+        && data.status is string
+        && data.status in ['active', 'on_leave', 'inactive', 'terminated']
+        && data.salary is map
+        && data.salary.keys().hasAll(['basic'])
+        && data.salary.basic is number
+        && data.salary.basic >= 0
+        && data.isActive is bool
+        && validOptionalString(data, 'email')
+        && validOptionalString(data, 'phone')
+        && validOptionalString(data, 'nationalId')
+        && validOptionalString(data, 'nationality')
+        && validOptionalString(data, 'jobTitle')
+        && validOptionalString(data, 'department')
+        && validOptionalString(data, 'notes');
+    }
+
+    // HR — daily attendance. `date` is the `YYYY-MM-DD` local-time key that the
+    // id suffix carries, mirrored so a day query never has to parse the id.
+    function validAttendanceSchema() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['employeeId', 'date', 'status', 'isActive'])
+        && isNonEmptyString(data.employeeId)
+        && isNonEmptyString(data.date)
+        && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.status in ['present', 'absent', 'leave', 'holiday']
         && data.isActive is bool
         && validOptionalString(data, 'notes');
     }
@@ -1465,6 +1577,66 @@ service cloud.firestore {
       allow read: if hasPerm('locations:read');
       allow create: if hasPerm('locations:write') && validCreateMetadata() && validLocationSchema();
       allow update: if hasPerm('locations:write') && validUpdateMetadata() && validLocationSchema() && immutableFields(['code', 'warehouseId']);
+      allow delete: if false;
+    }
+
+    // ── HR / Payroll ────────────────────────────────────────────────────────────
+    //
+    // `userId` is immutable: an employee is bound to one login account for the
+    // life of the record, and re-pointing it would let an edit move payroll
+    // history onto a different identity. Termination is `status`, not a delete —
+    // `allow delete: if false` for the same reason as every other collection.
+
+    match /employees/{employeeId} {
+      allow read: if hasPerm('hr:read');
+      allow create: if hasPerm('hr:write') && validCreateMetadata() && validEmployeeSchema();
+      allow update: if hasPerm('hr:write') && validUpdateMetadata() && validEmployeeSchema() && immutableFields(['code', 'userId']);
+      allow delete: if false;
+    }
+
+    // HR — daily attendance. One document per employee-day, with a
+    // deterministic id, so re-entering a day CORRECTS the existing record
+    // instead of creating a second conflicting row. `employeeId` and `date` are
+    // therefore immutable: changing either would orphan the record from the day
+    // it belongs to (and from the payroll period that reads it). A mistake is
+    // fixed by writing the correct status, not by moving the row.
+    //
+    // There is no delete: an attendance day is a payroll fact. Removing one
+    // would make a period's deduction figures unverifiable.
+
+    match /employee_attendance/{attendanceId} {
+      allow read: if hasPerm('hr:read');
+      allow create: if hasPerm('hr:write') && validCreateMetadata() && validAttendanceSchema();
+      allow update: if hasPerm('hr:write') && validUpdateMetadata() && validAttendanceSchema() && immutableFields(['employeeId', 'date']);
+      allow delete: if false;
+    }
+
+    // HR — payroll runs. The payslips are embedded in the run document, so this
+    // block is what protects the whole calculation.
+    //
+    // The draft -> approved transition requires `hr:approve`, NOT `hr:write`:
+    // preparing payroll and approving the money that leaves the company are
+    // separate authorities, mirroring procurement:write vs procurement:approve.
+    // An approved run is terminal — `validPayrollApprovedImmutable()` freezes
+    // every payslip and total, because an approved run's journal entry is
+    // already in the ledger and an edit would silently desynchronise the two.
+    match /payroll_runs/{runId} {
+      allow read: if hasPerm('hr:read');
+      allow create: if hasPerm('hr:write') && validCreateMetadata() && validPayrollRunSchema();
+      allow update: if (
+        hasPerm('hr:approve')
+        && validUpdateMetadata()
+        && validPayrollRunSchema()
+        && immutableFields(['period', 'runNumber'])
+        && validPayrollApprovedImmutable()
+      ) || (
+        hasPerm('hr:write')
+        && validUpdateMetadata()
+        && validPayrollRunSchema()
+        && immutableFields(['period', 'runNumber'])
+        && resource.data.status == 'draft'
+        && request.resource.data.status == 'draft'
+      );
       allow delete: if false;
     }
 

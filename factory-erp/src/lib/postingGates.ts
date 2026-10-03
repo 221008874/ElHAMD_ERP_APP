@@ -35,6 +35,9 @@ export const ACCOUNT_FIELD_LABELS: Record<string, string> = {
   defaultDepreciationExpenseAccountId: 'حساب مصروف الإهلاك',
   defaultDisposalGainLossAccountId: 'حساب ربح/خسارة التخلص',
   defaultExchangeGainLossAccountId: 'حساب فروقات أسعار الصرف',
+  defaultPayrollExpenseAccountId: 'حساب مصروف الرواتب',
+  defaultPayrollBenefitsExpenseAccountId: 'حساب مصروف مزايا الموظفين (الاشتراكات)',
+  defaultPayrollPayableAccountId: 'حساب رواتب مستحقة (صافي المدفوع والاشتراكات)',
 };
 
 /** All settings fields that hold a default account id. */
@@ -48,7 +51,8 @@ export type PostingFlowKey =
   | 'salesReturn'
   | 'payment'
   | 'creditNoteAp'
-  | 'creditNoteAr';
+  | 'creditNoteAr'
+  | 'payrollRun';
 
 export interface FlowRequirement {
   /** Settings fields that must hold an existing account id. */
@@ -90,6 +94,18 @@ export const FLOW_REQUIREMENTS: Record<PostingFlowKey, FlowRequirement> = {
   creditNoteAr: {
     fields: ['defaultReceivablesAccountId', 'defaultRevenueAccountId'],
     vatField: 'defaultVatPayableAccountId',
+  },
+  /**
+   * A payroll run needs the salary-expense account and the payroll-payable
+   * account as a hard requirement (a run cannot post gross-to-net without them).
+   *
+   * The employer-benefits account is NOT listed: it is only needed when an
+   * employer contribution rate is configured. Requiring it unconditionally
+   * would block a company with no configured contribution from posting payroll,
+   * which is the common case for an unconfigured deployment.
+   */
+  payrollRun: {
+    fields: ['defaultPayrollExpenseAccountId', 'defaultPayrollPayableAccountId'],
   },
 };
 

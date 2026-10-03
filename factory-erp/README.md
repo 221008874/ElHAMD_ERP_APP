@@ -11,6 +11,7 @@ A bilingual (Arabic / English, RTL-first) web ERP for a sheet-metal factory: pro
 - **Sales** — sales orders, deliveries, customer invoices
 - **Accounting** — chart of accounts, journals, payments, aging (AR/AP), trial balance, balance sheet, income statement, cash flow, inventory valuation, fiscal periods
 - **Documents** — file upload/download via a serverless `api/` layer stored in the repository
+- **HR & Payroll** — employee records, daily attendance, payroll runs. An approved payroll run posts one journal entry atomically (Dr salary expense / Cr payroll payable, plus the employer's social-insurance share when a rate is configured)
 - **Users & roles** — role-based access control (`*:read` / `*:write` / `*:post` style permissions), owner, admin, and operator seeding
 
 ## Tech Stack

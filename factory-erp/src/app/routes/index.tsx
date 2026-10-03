@@ -18,6 +18,9 @@ const SuppliersPage = lazy(() => import('../../modules/master-data/pages/Supplie
 const CustomersPage = lazy(() => import('../../modules/master-data/pages/CustomersPage'));
 const WarehousesPage = lazy(() => import('../../modules/master-data/pages/WarehousesPage'));
 const LocationsPage = lazy(() => import('../../modules/master-data/pages/LocationsPage'));
+const EmployeesPage = lazy(() => import('../../modules/hr/pages/EmployeesPage'));
+const AttendancePage = lazy(() => import('../../modules/hr/pages/AttendancePage'));
+const PayrollPage = lazy(() => import('../../modules/hr/pages/PayrollPage'));
 const InventoryDashboardPage = lazy(() => import('../../modules/inventory/pages/InventoryDashboardPage'));
 const StockLevelsPage = lazy(() => import('../../modules/inventory/pages/StockLevelsPage'));
 const StockMovementsPage = lazy(() => import('../../modules/inventory/pages/StockMovementsPage'));
@@ -164,6 +167,18 @@ export const router = createBrowserRouter([
           { path: 'customers', element: <ProtectedRouteConfig requiredPermissions={['customers:read']}><CustomersPage /></ProtectedRouteConfig> },
           { path: 'warehouses', element: <ProtectedRouteConfig requiredPermissions={['warehouses:read']}><WarehousesPage /></ProtectedRouteConfig> },
           { path: 'locations', element: <ProtectedRouteConfig requiredPermissions={['locations:read']}><LocationsPage /></ProtectedRouteConfig> },
+        ],
+      },
+      {
+        path: 'hr',
+        element: <ProtectedRouteConfig requiredPermissions={['hr:read']}>
+          <LazyLoad><Outlet /></LazyLoad>
+        </ProtectedRouteConfig>,
+        children: [
+          { index: true, element: <Navigate to="/hr/employees" replace /> },
+          { path: 'employees', element: <EmployeesPage /> },
+          { path: 'attendance', element: <AttendancePage /> },
+          { path: 'payroll', element: <PayrollPage /> },
         ],
       },
       {

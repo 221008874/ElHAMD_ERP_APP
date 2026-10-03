@@ -17,6 +17,7 @@ const SOURCE_MODULE_LABELS: Record<JournalSourceModule | 'all', string> = {
   inventory: 'مخزون',
   production: 'إنتاج',
   assets: 'أصول',
+  hr: 'موارد بشرية',
   manual: 'يدوي',
 };
 

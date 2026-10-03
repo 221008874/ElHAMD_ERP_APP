@@ -20,6 +20,7 @@ export type JournalSourceModule =
   | 'inventory'
   | 'production'
   | 'assets'
+  | 'hr'
   | 'manual';
 
 /**

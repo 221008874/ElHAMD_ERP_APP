@@ -25,7 +25,8 @@ export type AccountingEventType =
   | 'PRODUCTION_VARIANCE'
   | 'ASSET_ACQUISITION'
   | 'ASSET_DISPOSAL'
-  | 'DEPRECIATION';
+  | 'DEPRECIATION'
+  | 'PAYROLL_RUN';
 
 /**
  * Accounting Event — emitted by a business module.
@@ -36,7 +37,7 @@ export interface AccountingEvent {
   /** Source document ID (e.g., GR id, delivery id, asset id) */
   sourceDocumentId: string;
   /** Source module for the journal entry */
-  sourceModule: 'procurement' | 'sales' | 'inventory' | 'production' | 'assets' | 'manual';
+  sourceModule: 'procurement' | 'sales' | 'inventory' | 'production' | 'assets' | 'hr' | 'manual';
   /** Human-readable description */
   description: string;
   /** Date of the economic event */
