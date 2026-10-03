@@ -90,4 +90,28 @@ describe('seeded role documents', () => {
     const orphaned = readPermissions.filter((p) => !granted.has(p));
     expect(orphaned).toEqual([]);
   });
+
+  it('derives the emulator admin role from the catalog instead of restating it', () => {
+    // `scripts/seed-emulator.ts` used to carry a hand-copied permission array
+    // that fell behind the catalog: when the HR tranche landed it was missing
+    // hr:read / hr:write / hr:approve, so an emulator `admin` could not open the
+    // HR screens even though the same account could in production. It now spreads
+    // `ALL_PERMISSIONS`. This asserts the derivation is still there, so the drift
+    // cannot be reintroduced by pasting the list back in.
+    const source = readFileSync(resolve(__dirname, '../../../scripts/seed-emulator.ts'), 'utf8');
+    expect(source).toContain("import { ALL_PERMISSIONS } from '../src/constants/permissions'");
+    expect(source).toMatch(/id:\s*'admin'[\s\S]{0,400}permissions:\s*\[\.\.\.ALL_PERMISSIONS\]/);
+  });
+
+  it('gives the seeded admin role and the owner bypass the HR tranche', () => {
+    // The user's requirement, stated once: the owner must be able to do the new
+    // HR things, and so must a normal admin. `owner` is a claim bypass rather
+    // than a seeded grant, so it is asserted where it is actually decided -
+    // in AuthorizationService.test.ts and hrPermissions.rules.test.ts.
+    const admin = seed.roles['admin-role'];
+    for (const hr of [Permissions.HR_READ, Permissions.HR_WRITE, Permissions.HR_APPROVE]) {
+      expect(admin.permissions, `admin-role is missing ${hr}`).toContain(hr);
+      expect(ENFORCED_PERMISSIONS as string[]).toContain(hr);
+    }
+  });
 });

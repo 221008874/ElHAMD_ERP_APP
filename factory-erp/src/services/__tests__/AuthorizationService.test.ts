@@ -443,6 +443,24 @@ describe('AuthorizationService', () => {
 
       expect(mockFirestore.getDocCalls).toBe(0);
     });
+
+    it('grants EXACTLY the enforced catalog, including the HR tranche', async () => {
+      // The loose assertions above (a few spot-checks plus `length > 30`) would
+      // still pass if a permission were dropped from the owner's set, which is
+      // precisely how "the owner cannot open the new HR screens" would ship.
+      // Exact equality against the catalog is the real guarantee, and it fails
+      // the moment the catalog gains a permission the owner is not handed.
+      const { ALL_PERMISSIONS } = await import('../../constants/permissions');
+      testUser.setUser({ uid: 'owner-hr', email: 'owner@test.com', roleId: 'owner' });
+
+      const ctx = await AuthorizationService.resolveAuthContext();
+
+      expect([...ctx.permissions].sort()).toEqual([...ALL_PERMISSIONS].sort());
+      // And the HR tranche specifically, which is what this assertion is for.
+      for (const hr of ['hr:read', 'hr:write', 'hr:approve']) {
+        expect(ctx.permissions, `owner is missing ${hr}`).toContain(hr);
+      }
+    });
   });
 
   // ── Init ──────────────────────────────────────────────────

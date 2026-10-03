@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
+import { ALL_PERMISSIONS } from '../src/constants/permissions';
 
 /** The live production project. This script must NEVER be able to target it. */
 export const PRODUCTION_PROJECT_ID = 'elhamd-erp-b755a';
@@ -80,26 +81,14 @@ if (isMain) {
 
 const ROLES = [
   { id: 'owner', data: { name: 'Owner', description: 'Full system access', permissions: [], isSystem: true, isActive: true } },
-  { id: 'admin', data: { name: 'Admin', description: 'Full access', permissions: [
-    'users:read','users:write','users:delete','roles:read','roles:write',
-    'products:read','products:write','products:delete',
-    'categories:read','categories:write',
-    'suppliers:read','suppliers:write','suppliers:delete',
-    'customers:read','customers:write','customers:delete',
-    'warehouses:read','warehouses:write',
-    'locations:read','locations:write',
-    'inventory:read','inventory:write','inventory:transfer',
-    'procurement:read','procurement:write','procurement:approve',
-    'production:read','production:write','production:approve',
-    'quality:read','quality:write',
-    'assets:read','assets:write',
-    'maintenance:read','maintenance:write',
-    'sales:read','sales:write','sales:approve',
-    'accounting:read','accounting:write','accounting:post',
-    'reports:read','reports:export',
-    'audit:read','settings:read','settings:write',
-    'documents:read','documents:write',
-  ], isSystem: true, isActive: true } },
+  // `permissions: ALL_PERMISSIONS`, not a restated list. This seeder previously
+  // carried a hand-copied array that silently fell behind the catalog: when the
+  // HR tranche landed it was missing hr:read / hr:write / hr:approve, so an
+  // emulator `admin` could not open the HR screens at all while the same account
+  // in production could. Deriving it means the next permission added to the
+  // catalog is granted here automatically - the same fix bootstrap-admin.ts
+  // already uses for the production admin role.
+  { id: 'admin', data: { name: 'Admin', description: 'Full access', permissions: [...ALL_PERMISSIONS], isSystem: true, isActive: true } },
   { id: 'inventory-clerk', data: { name: 'Inventory Clerk', permissions: [
     'inventory:read','inventory:write','inventory:transfer','products:read','warehouses:read','locations:read',
   ], isSystem: true, isActive: true } },

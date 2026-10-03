@@ -22,6 +22,11 @@ const EMULATOR_TESTS = [
     // seeded WITHOUT metadata (the firestore-seed/role-seed.json shape) is still
     // updatable, which is why the update predicate is the tolerant variant.
 'src/services/__tests__/rolesMetadata.rules.test.ts',
+  // The HR tranche added hr:read / hr:write / hr:approve to the catalog. Whether
+  // those actually reach the owner, and whether they LEAKED into the operational
+  // roles that must never see salaries, is decided by firestore.rules against
+  // the roleId custom claim - not observable from a unit mock.
+  'src/services/__tests__/hrPermissions.rules.test.ts',
   // `SerialNumberService.releaseFromOrder` clears `currentOrderId` with
   // `deleteField()`. The choice between `deleteField()`, `null` and `undefined`
   // is decided by `firestore.rules` (`validOptionalString`) and by the

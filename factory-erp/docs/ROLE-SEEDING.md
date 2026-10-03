@@ -1,5 +1,24 @@
 # Role Seeding Strategy
 
+> **SUPERSEDED - do not follow this document for role creation.**
+>
+> The role ids below (`admin`, `factory_manager`, `warehouse_manager`,
+> `procurement_officer`, `production_supervisor`, `sales_manager`) **do not
+> exist** in this codebase. Copying them would create role documents no user can
+> ever be assigned, and it omits `viewer-role` entirely. It also predates the
+> HR tranche, so it grants nothing under `hr:*`.
+>
+> Authoritative sources, in order:
+> 1. `firestore-seed/role-seed.json` - the seven real seeded roles:
+>    `admin-role`, `manager-role`, `viewer-role`, `inventory-clerk-role`,
+>    `procurement-officer-role`, `production-supervisor-role`, `sales-rep-role`.
+> 2. `src/constants/permissions.ts` - the enforced vocabulary (53 permissions).
+> 3. `docs/permission-matrix.md` - permission to Firestore-operation mapping.
+>
+> Note that `owner` is deliberately **not** a seeded role: it is a bypass on the
+> `roleId` custom claim, created by `scripts/bootstrap-owner.ts`, and it can
+> never be assigned to a user.
+
 ## Roles
 
 ### 1. Admin

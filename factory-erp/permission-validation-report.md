@@ -1,5 +1,24 @@
 # Permission Validation Report
 
+> **STALE SNAPSHOT - retained for history only, do not act on the numbers here.**
+>
+> This report was written on 2026-06-23 against a 39-permission vocabulary. The
+> enforced catalog now holds **53** permissions (`src/constants/permissions.ts`),
+> and the per-role counts below are wrong: `admin-role` now has all 53 (not 39),
+> `manager-role` 37 (not 25), `viewer-role` 16 (not 15), `sales-rep-role` 10
+> (not 9). It also predates the HR tranche (`hr:read`, `hr:write`,
+> `hr:approve`), and its claim that a `['*']` wildcard is honoured at runtime is
+> false - `'*'` is not in the enforced vocabulary and grants nothing
+> (`scripts/bootstrap-admin.ts`).
+>
+> Current, enforced truth:
+> - `src/constants/permissions.ts` - the vocabulary and the derived `ALL_PERMISSIONS`.
+> - `firestore-seed/role-seed.json` - the real per-role grants.
+> - `docs/permission-matrix.md` - permission to operation mapping, and current.
+> - `src/services/__tests__/permissions.singleSource.test.ts` and
+>   `permissionMatrix.phase6.test.ts` - machine-checked, so the catalog, the
+>   labels and the seed cannot drift apart silently.
+
 **Date:** 2026-06-23
 **Project:** Factory ERP (`elhamd-erp-b755a`)
 
