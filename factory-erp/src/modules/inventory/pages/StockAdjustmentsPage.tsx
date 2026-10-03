@@ -42,6 +42,7 @@ const reasonOptions = [
 ];
 
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 export default function StockAdjustmentsPage() {
   const [search, setSearch] = useState('');
@@ -124,7 +125,7 @@ export default function StockAdjustmentsPage() {
       setFormOpen(false);
       form.reset();
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء التسوية.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إنشاء التسوية.' }) });
     }
   }, [form, user, adjustMutation, productsData, toast]);
 

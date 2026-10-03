@@ -1,4 +1,5 @@
 import { cn } from '../../lib/utils';
+import { statusLabelsAr } from './statusLabelsAr';
 
 const statusVariants: Record<string, string> = {
   active: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400',
@@ -131,152 +132,22 @@ const statusVariants: Record<string, string> = {
   terminated: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
 };
 
-const statusLabelsAr: Record<string, string> = {
-  active: 'نشط',
-  inactive: 'غير نشط',
-  deleted: 'محذوف',
-  pending: 'قيد الانتظار',
-  draft: 'مسودة',
-  picking: 'قيد الالتقاط',
-  packed: 'معبأة',
-  superseded: 'ملغاة',
-  completed: 'مكتمل',
-  cancelled: 'ملغي',
-  archived: 'مؤرشف',
-  out_of_stock: 'نفذ من المخزون',
-  low_stock: 'مخزون منخفض',
-  in_stock: 'متوفر',
-  approved: 'موافق عليه',
-  received: 'تم الاستلام',
-  rejected: 'مرفوض',
-  quarantine: 'حجر صحي',
-  in_progress: 'قيد التنفيذ',
-  open: 'مفتوح',
-  closed: 'مغلق',
-  investigating: 'قيد التحقيق',
-  containment: 'احتواء',
-  corrective_action: 'إجراء تصحيحي',
-  verified: 'تم التحقق',
-  action_planned: 'مخطط له',
-  implementing: 'قيد التنفيذ',
-  verifying: 'قيد التحقق',
-  effective: 'فعال',
-  scheduled: 'مجدول',
-  overdue: 'متأخر',
-  critical: 'حرج',
-  major: 'رئيسي',
-  minor: 'طفيف',
-  pass: 'ناجح',
-  passed: 'ناجح',
-  fail: 'راسب',
-  failed: 'راسب',
-  use_as_is: 'استخدام كما هو',
-  rework: 'إعادة عمل',
-  scrap: 'هالك',
-  return_to_supplier: 'إرجاع للمورد',
-  concession: 'تنازل',
-  maintenance: 'صيانة',
-  breakdown: 'عطل',
-  retired: 'متقاعد',
-  preventive: 'وقائي',
-  corrective: 'تصحيحي',
-  emergency: 'طوارئ',
-  predictive: 'تنبؤي',
-  low: 'منخفض',
-  medium: 'متوسط',
-  high: 'مرتفع',
-  partially_effective: 'فعال جزئياً',
-  ineffective: 'غير فعال',
-  corrective_and_preventive: 'تصحيحي ووقائي',
-  mechanical: 'ميكانيكي',
-  electrical: 'كهربائي',
-  hydraulic: 'هيدروليكي',
-  pneumatic: 'هوائي',
-  electronic: 'إلكتروني',
-  consumable: 'مستهلك',
-  incoming: 'وارد',
-  in_process: 'قيد المعالجة',
-  final: 'نهائي',
-  periodic: 'دوري',
-  customer_return: 'مرتجع عميل',
-  processing: 'قيد المعالجة',
-  production: 'إنتاج',
-  inspection: 'فحص',
-  audit: 'تدقيق',
-  customer: 'عميل',
-  supplier: 'مورد',
-  process: 'عملية',
-  material: 'مادة',
-  equipment: 'معدات',
-  human: 'بشري',
-  design: 'تصميم',
-  other: 'أخرى',
-  in: 'وارد',
-  out: 'صادر',
-  adjustment: 'تعديل',
-  transfer_in: 'تحويل وارد',
-  transfer_out: 'تحويل صادر',
-  posted: 'مرحل',
-  reversed: 'معكوس',
-  cleared: 'مصفى',
-  bounced: 'مرتجع (شيك)',
-  paid: 'مدفوع',
-  partially_paid: 'مدفوع جزئياً',
-  locked: 'مقفل',
-  sent: 'مرسل',
-  partially_received: 'استلام جزئي',
-  partial: 'جزئي',
-  submitted: 'مقدم',
-  skipped: 'متخطى',
-  conditional: 'مشروط',
-  expired: 'منتهي',
-  recalled: 'مسحوب',
-  shipped: 'تم الشحن',
-  returned: 'مرتجع',
-  scrapped: 'خردة',
-  lost: 'مفقود',
-  document: 'مستند',
-  file: 'ملف',
-  tooling: 'عدد وأدوات',
-  vehicle: 'مركبة',
-  it: 'أجهزة وتقنية',
-  facility: 'منشأة',
-  asset: 'أصل',
-  liability: 'التزام',
-  equity: 'حقوق ملكية',
-  revenue: 'إيراد',
-  expense: 'مصروف',
-  info: 'معلومة',
-  warning: 'تحذير',
-  success: 'نجاح',
-  error: 'خطأ',
-  // 3-way match progression.
-  matched: 'مطابق',
-  partially_matched: 'مطابق جزئياً',
-  unmatched: 'غير مطابق',
-  // Stocktake lifecycle.
-  counted: 'تم الجرد',
-  frozen: 'مجمّد',
-  // Inventory reservation lifecycle.
-  reserved: 'محجوز',
-  consumed: 'مستهلك',
-  released: 'محرر',
-  // Procurement / sales progression.
-  awarded: 'تم الترسية',
-  converted: 'محوَّل',
-  partially_delivered: 'تسليم جزئي',
-  partially_completed: 'إنجاز جزئي',
-  exhausted: 'مستنفد',
-  reconciled: 'تمت التسوية',
-  // HR employment status.
-  on_leave: 'في إجازة',
-  terminated: 'منتهي الخدمة',
-};
+
 
 interface StatusBadgeProps {
   status: string;
   className?: string;
 }
+
+/**
+ * The Arabic labels live in `./statusLabelsAr`, not here.
+ *
+ * PROSE that names a status in Arabic (the report footnotes) imports
+ * `statusLabelAr` from that module, so a footnote and a badge cannot drift
+ * apart. It is deliberately NOT re-exported from here: a component file that
+ * also exports a plain function breaks Fast Refresh in dev
+ * (`react-refresh/only-export-components`).
+ */
 
 export function StatusBadge({ status, className }: StatusBadgeProps) {
   const variant = statusVariants[status.toLowerCase()] ?? statusVariants.inactive;

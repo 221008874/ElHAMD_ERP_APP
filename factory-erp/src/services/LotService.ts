@@ -253,7 +253,7 @@ export class LotService extends BaseService<StockLot> {
           quantity: quantityChange,
           referenceType: 'lot_adjustment',
           referenceId: lotId,
-          notes: `Lot ${lot.lotNumber} quantity adjustment`,
+          notes: `تسوية كمية التشغيلة ${lot.lotNumber}`,
         });
         if (overridden) {
           ctx.addAuditEntry('LOT_ISSUE_OVERRIDE', COLLECTIONS.STOCK_LOTS, lotId, {

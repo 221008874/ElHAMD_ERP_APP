@@ -207,7 +207,7 @@ export class LaborCostingService {
       eventType: 'LABOR_ABSORPTION',
       sourceDocumentId: costResult.productionOrderId,
       sourceModule: 'production',
-      description: `Labor Cost for ${costResult.orderNumber} - ${costResult.routingName}`,
+      description: `تكلفة أجور العمالة لأمر ${costResult.orderNumber} - ${costResult.routingName}`,
       entryDate: new Date(),
       data: {
         orderNumber: costResult.orderNumber,

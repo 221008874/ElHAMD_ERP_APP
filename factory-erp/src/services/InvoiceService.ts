@@ -504,7 +504,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
       eventType: 'SUPPLIER_INVOICE',
       sourceDocumentId: id,
       sourceModule: 'procurement',
-      description: `Supplier Invoice ${invoice.invoiceNumber} - ${invoice.supplierName}`,
+      description: `فاتورة مورد ${invoice.invoiceNumber} - ${invoice.supplierName}`,
       entryDate: invoice.invoiceDate.toDate(),
       data: {
         invoiceNumber: invoice.invoiceNumber,
@@ -613,7 +613,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
           sourceModule: 'procurement',
           sourceDocumentId: id,
           sourceDocumentType: 'supplier_invoice',
-          description: `Supplier Invoice ${invoice.invoiceNumber} - ${invoice.supplierName}`,
+          description: `فاتورة مورد ${invoice.invoiceNumber} - ${invoice.supplierName}`,
           currency: resolved.currency,
           // FX provenance: recorded only for a converted entry, so the base
           // figures on `lines` can always be traced back to the foreign amount
@@ -898,7 +898,7 @@ export function computeThreeWayMatch(
         matchResult: 'pending' as MatchResult,
         priceVariance: 0,
         qtyVariance: 0,
-        notes: 'No purchase order line to compare against',
+        notes: 'لا يوجد بند في أمر الشراء يمكن المقارنة معه',
       };
     }
 
@@ -917,7 +917,7 @@ export function computeThreeWayMatch(
         matchResult: 'missing_gr' as MatchResult,
         priceVariance: 0,
         qtyVariance: line.quantity,
-        notes: 'No goods receipt found for this product',
+        notes: 'لم يُعثر على استلام بضائع لهذا المنتج',
       };
     }
 

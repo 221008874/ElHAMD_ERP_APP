@@ -109,7 +109,7 @@ export class ProductionVarianceService {
       eventType: 'PRODUCTION_VARIANCE',
       sourceDocumentId: result.productionOrderId,
       sourceModule: 'production',
-      description: `Production Variance for ${result.orderNumber} — ${result.direction} ${result.absVariance.toFixed(2)}`,
+      description: `انحراف إنتاج لأمر ${result.orderNumber} — ${result.direction} ${result.absVariance.toFixed(2)}`,
       entryDate: new Date(),
       data: {
         orderNumber: result.orderNumber,

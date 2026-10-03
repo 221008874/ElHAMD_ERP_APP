@@ -534,7 +534,7 @@ export class MrpService {
 
     await notifyUsers({
       permissions: [Permissions.PROCUREMENT_APPROVE],
-      title: 'خطة MRP معتمدة',
+      title: 'خطة تخطيط المواد معتمدة',
       message: `تم اعتماد أمر مخطط (${result.orderNumber ?? id}) — جاهز للتحويل إلى طلب شراء.`,
       type: 'info',
       link: '/production/mrp',
@@ -640,7 +640,7 @@ export class MrpService {
                 totalPrice: planned.quantity * planned.unitCost,
               },
             ],
-            notes: `Auto-generated from MRP run. Planned order: ${planned.orderNumber}`,
+            notes: `أُنشئ تلقائياً من تشغيل تخطيط المواد (MRP). الأمر المخطط: ${planned.orderNumber}`,
           },
           prNumber,
           requestedByLabel,

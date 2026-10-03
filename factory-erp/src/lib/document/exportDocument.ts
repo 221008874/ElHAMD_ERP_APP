@@ -27,6 +27,7 @@ import { buildCanonicalDocument, type BusinessReportData } from './model';
 import { buildFactoryDocumentIdentity, verificationFields, type FactoryDocumentIdentity } from './identity';
 import { renderPdf } from './renderPdf';
 import { renderXlsx, type XlsxResult } from './renderXlsx';
+import { toUserMessage } from '../../lib/errorMessages';
 
 export type ExportFormat = 'xlsx' | 'pdf' | 'csv' | 'print';
 
@@ -115,7 +116,7 @@ export async function prepareGovernedExport(
   } catch (err) {
     surfaceError({
       title: FAILED_TITLE,
-      description: `${err instanceof Error ? err.message : 'Unknown error'}`,
+      description: `${toUserMessage(err)}`,
     });
     return null;
   }
@@ -134,7 +135,7 @@ export async function prepareGovernedExport(
   } catch (err) {
     surfaceError({
       title: FAILED_TITLE,
-      description: `${err instanceof Error ? err.message : 'Unknown error'} — لم يتم تصدير الملف.`,
+      description: `${toUserMessage(err)} — لم يتم تصدير الملف.`,
     });
     return null;
   }
@@ -176,7 +177,7 @@ export async function exportBusinessDocument(
     // report it rather than pretending the export succeeded.
     surfaceError({
       title: FAILED_TITLE,
-      description: err instanceof Error ? err.message : 'Unknown error',
+      description: toUserMessage(err),
     });
     return { ok: false, format, identity };
   }

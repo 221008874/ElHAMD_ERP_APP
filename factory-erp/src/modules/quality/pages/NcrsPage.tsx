@@ -27,6 +27,7 @@ import { buildNcrReceiptOption } from '../lib/ncrReceiptOptions';
 import { useSalesReturnsForNcr } from '../../sales/hooks/useSales';
 import type { Ncr, NcrSeverity, NcrSource } from '../../../types/firebase';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const ncrColumnHelper = createColumnHelper<Ncr>();
 
@@ -319,7 +320,7 @@ export default function NcrsPage() {
       setInvestigateTarget(null);
       setInvestigateForm({ rootCause: '', rootCauseCategory: 'process', assignee: '', targetDate: '' });
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل تسجيل التحقيق.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل تسجيل التحقيق.' }) });
     }
   };
 
@@ -335,7 +336,7 @@ export default function NcrsPage() {
       setDispositionTarget(null);
       setDispositionForm({ disposition: 'use_as_is', dispositionNotes: '' });
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل تسجيل التصرف.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل تسجيل التصرف.' }) });
     }
   };
 

@@ -17,8 +17,8 @@ import { useAuthStore } from '../../../stores/authStore';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { productOption, workCenterOption, warehouseOption } from '../../../lib/selectLabels';
 import { fmtCurrency as fmtCurrencyAr, fmtTimestamp } from '../../../lib/arLocale';
-import { toUserMessage } from '../../../lib/errorMessages';
 import type { ProductionRouting, ProductionRoutingListParams, RoutingStep } from '../../../types/firebase';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const statusOptions = [
   { value: '', label: 'جميع الحالات' },
@@ -104,7 +104,7 @@ export default function RoutingsPage() {
       await activateMutation.mutateAsync(routing.id);
       toast({ type: 'success', title: 'تم', description: `تم تفعيل المسار «${routing.name}».` });
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل تفعيل المسار.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل تفعيل المسار.' }) });
     }
   }, [activateMutation, toast]);
 

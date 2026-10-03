@@ -3,6 +3,16 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, test, beforeEach, expect, vi } from 'vitest';
 import '@testing-library/jest-dom';
 import { BomCostSheetDialog } from './BomCostSheetDialog';
+import { fmtNum as arNum } from '../../../lib/arLocale';
+
+/**
+ * The cost sheet is a printed, signed document, so its figures are formatted
+ * through `arLocale` (ar-EG → Arabic-Indic digits). These assertions name the
+ * FORMATTER rather than a Latin literal: asserting '5,625.00' pinned the old
+ * `toLocaleString('en-US')` calls and would fail again the moment the locale is
+ * fixed.
+ */
+const arMoney = (n: number) => arNum(n, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 vi.mock('../hooks/useProduction', async (importOriginal) => {
   const mod = (await importOriginal()) as Record<string, unknown>;
@@ -64,22 +74,22 @@ describe('BomCostSheetDialog: mix-sheet parity', () => {
   test('renders line totals, shares, batch totals and per-unit cost', () => {
     renderDialog();
     // 225*25=5625, 143*105=15015; batch 368 units, cost 20640
-    expect(screen.getByText('5,625.00')).toBeInTheDocument();
-    expect(screen.getByText('15,015.00')).toBeInTheDocument();
-    expect(screen.getAllByText('20,640.00').length).toBeGreaterThanOrEqual(2); // footer + summary
-    expect(screen.getByText('56.09')).toBeInTheDocument(); // 20640/368 per kg
+    expect(screen.getByText(arMoney(5625))).toBeInTheDocument();
+    expect(screen.getByText(arMoney(15015))).toBeInTheDocument();
+    expect(screen.getAllByText(arMoney(20640)).length).toBeGreaterThanOrEqual(2); // footer + summary
+    expect(screen.getByText(arMoney(20640 / 368))).toBeInTheDocument(); // per kg
   });
 
   test('per-pack cost uses the finished product pack size', () => {
     renderDialog();
     // 20640 * 0.2 / 368 = 11.217...
-    expect(screen.getAllByText('11.22').length).toBeGreaterThanOrEqual(2); // footer + card
+    expect(screen.getAllByText(arMoney(11.22)).length).toBeGreaterThanOrEqual(2); // footer + card
   });
 
   test('stale stored price is flagged against the current product cost', () => {
     renderDialog();
     // oil stored at 105, current costPrice 110
-    expect(screen.getByText(/الحالي: 110\.00/)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`الحالي: ${arMoney(110).replace(/\./g, '\\.')}`))).toBeInTheDocument();
   });
 
   test('revision selector switches to the saved snapshot', () => {
@@ -87,7 +97,7 @@ describe('BomCostSheetDialog: mix-sheet parity', () => {
     const select = container.querySelector('select') as HTMLSelectElement;
     fireEvent.change(select, { target: { value: 'rev-1' } });
     // revision: 200kg sugar @25 = 5000 batch (footer + summary cards)
-    expect(screen.getAllByText('5,000.00').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText(arMoney(5000)).length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText(/تقليل السكر/)).toBeInTheDocument();
   });
 

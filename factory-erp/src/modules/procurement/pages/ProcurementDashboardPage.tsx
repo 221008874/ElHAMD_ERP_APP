@@ -135,10 +135,10 @@ export default function ProcurementDashboardPage() {
             <button
               type="button"
               onClick={() => navigate('/procurement/goods-receipts')}
-              title="استلامات مرحّلة عليها NCRs مفتوحة — تحتاج تصرفاً (إرجاع للمورد / معالجة). القائمة تعرض شارة NCR لكل استلام."
+              title="استلامات مرحّلة عليها تقارير عدم مطابقة مفتوحة — تحتاج تصرفاً (إرجاع للمورد / معالجة). القائمة تعرض شارة عدم مطابقة لكل استلام."
               className="rounded-lg border bg-card p-4 text-start text-card-foreground shadow-sm transition-colors hover:bg-accent"
             >
-              <p className="text-sm text-muted-foreground">استلامات محجوبة NCR</p>
+              <p className="text-sm text-muted-foreground">استلامات محجوبة بتقرير عدم مطابقة</p>
               <p className="mt-1 break-words text-xl font-bold tabular-nums sm:text-2xl text-red-600 dark:text-red-400">
                 {grLoading || ncrLoading ? '…' : alerts.blocked.length}
               </p>

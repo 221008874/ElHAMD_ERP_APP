@@ -16,6 +16,11 @@
  *   call sites can carry `id/code/name` for their own lookups.
  */
 
+// The ONE place a number is formatted in an option label. `arLocale` pins the
+// locale to ar-EG; this file previously used `toLocaleString('en-US')`, so an
+// option's `secondary` line rendered Latin digits inside an Arabic label.
+import { fmtNum as arNum } from './arLocale';
+
 export interface SelectOption {
   value: string;
   /** Primary line: human-readable business name/title. */
@@ -28,7 +33,6 @@ export interface SelectOption {
   keywords?: string[];
   [key: string]: string | string[] | undefined;
 }
-
 const SEP = ' · ';
 
 function join(parts: Array<string | number | null | undefined | false>): string {
@@ -40,7 +44,9 @@ function join(parts: Array<string | number | null | undefined | false>): string 
 
 function fmtNum(n: number | undefined | null): string {
   if (n === undefined || n === null || Number.isNaN(n)) return '';
-  return Number(n).toLocaleString('en-US');
+  // ar-EG, via arLocale. This was `toLocaleString('en-US')`, so every option
+  // label rendered Latin digits while the table beside it rendered Arabic-Indic.
+  return arNum(n);
 }
 
 function opt(value: string, label: string, secondary = '', code?: string, keywords: string[] = []): SelectOption {

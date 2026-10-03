@@ -16,6 +16,7 @@ import type { BomFormData } from '../../../schemas/bomSchema';
 import { productOption, warehouseOption } from '../../../lib/selectLabels';
 import { arDate, fmtNum, fmtTimestamp } from '../../../lib/arLocale';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const columnHelper = createColumnHelper<Bom>();
 
@@ -98,7 +99,7 @@ export default function BomsPage() {
       });
       setFormOpen(false);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء قائمة المواد.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إنشاء قائمة المواد.' }) });
     }
   };
 
@@ -108,7 +109,7 @@ export default function BomsPage() {
       await activateMutation.mutateAsync({ id: activateId, userId: user.id, userEmail: user.email });
       setActivateId(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل تفعيل قائمة المواد.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل تفعيل قائمة المواد.' }) });
     }
   };
 
@@ -118,7 +119,7 @@ export default function BomsPage() {
       await archiveMutation.mutateAsync({ id: archiveId, userId: user.id, userEmail: user.email });
       setArchiveId(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل أرشفة قائمة المواد.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل أرشفة قائمة المواد.' }) });
     }
   };
 

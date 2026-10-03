@@ -28,9 +28,9 @@ interface Choice {
 }
 
 const CHOICES: Choice[] = [
-  { format: 'xlsx', label: 'Excel (xlsx)', hint: 'جدول أعمال + ورقة معلومات التصدير', icon: '▦' },
+  { format: 'xlsx', label: 'إكسل (xlsx)', hint: 'جدول أعمال + ورقة معلومات التصدير', icon: '▦' },
   { format: 'pdf', label: 'ملف PDF', hint: 'A4 بترويسة متكررة وأرقام صفحات', icon: '▤' },
-  { format: 'csv', label: 'CSV', hint: 'للاستيراد والتحليل البرمجي', icon: '≡' },
+  { format: 'csv', label: 'ملف CSV', hint: 'للاستيراد والتحليل البرمجي', icon: '≡' },
   { format: 'print', label: 'طباعة', hint: 'معاينة ثم طباعة أو حفظ PDF', icon: '⎙' },
 ];
 

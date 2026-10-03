@@ -23,6 +23,7 @@ import type { SalesOrder } from '../../../types/firebase/sales_orders';
 import type { Delivery } from '../../../types/firebase/deliveries';
 import type { Timestamp } from 'firebase/firestore';
 import { normalizeSalesLineForQuantity } from '../../../services/SalesService';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 // C15: a locale-less `toLocaleDateString()` in an RTL cell — the numeral system
 // followed the browser, so the same date read differently screen to screen.
@@ -259,7 +260,7 @@ export default function SalesOrdersPage() {
       setDeliveryNotes('');
       setDeliveryQuantities({});
     } catch (e) {
-      const raw = e instanceof Error ? e.message : 'فشل إنشاء التوصيل.';
+      const raw = toUserMessage(e, { fallback: 'فشل إنشاء التوصيل.' });
       // G06: the service error carries numbers but no customer identity — wrap
       // it here (service message untouched, confirm/post paths unaffected).
       const description = /Credit limit exceeded/.test(raw)
@@ -279,7 +280,7 @@ export default function SalesOrdersPage() {
       setShortCloseTarget(null);
       setShortCloseReason('');
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الإغلاق المختصر.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل الإغلاق المختصر.' }) });
     }
   };
 
@@ -294,7 +295,7 @@ export default function SalesOrdersPage() {
       await confirmSalesOrder.mutateAsync(order.id);
       toast({ type: 'success', title: 'تم تأكيد الطلب', description: `تم حجز المخزون للطلب ${order.soNumber}.` });
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل تأكيد الطلب.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل تأكيد الطلب.' }) });
     }
   }, [confirmSalesOrder, toast]);
 
@@ -309,7 +310,7 @@ export default function SalesOrdersPage() {
       });
       setCancelTarget(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إلغاء الطلب.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إلغاء الطلب.' }) });
     }
   }, [cancelTarget, cancelSalesOrder, toast]);
 

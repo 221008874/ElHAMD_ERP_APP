@@ -22,6 +22,7 @@ import { productOption, lotOption, serialOption, productionOrderOption, goodsRec
 import { fmtDateShort, fmtNum, fmtPct } from '../../../lib/arLocale';
 import type { QualityInspection, InspectionResult } from '../../../types/firebase';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const inspectionTypeOptions = [
   { value: 'incoming', label: 'وارد' },
@@ -230,7 +231,7 @@ export default function InspectionsPage() {
       setCompleteTarget(null);
       setCompleteNotes('');
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إتمام الفحص.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إتمام الفحص.' }) });
     }
   };
 
@@ -582,7 +583,7 @@ export default function InspectionsPage() {
         />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <TextField
-            label="الحد الأدنى للتفاوت (toleranceLower)"
+            label="الحد الأدنى للتفاوت"
             type="number"
             step="any"
             value={form.toleranceLower}
@@ -590,7 +591,7 @@ export default function InspectionsPage() {
             placeholder="مثال: 0.5"
           />
           <TextField
-            label="الحد الأقصى للتفاوت (toleranceUpper)"
+            label="الحد الأقصى للتفاوت"
             type="number"
             step="any"
             value={form.toleranceUpper}

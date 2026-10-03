@@ -8,6 +8,7 @@ import { TextField } from '../../../components/forms/TextField';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { resolveSourceDocument, sourceModuleLabel, sourceDocumentTypeLabel } from '../../../lib/sourceDocumentResolver';
 import type { JournalLine } from '../../../types/firebase/journal_entries';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 function formatDate(ts: { toDate(): Date } | undefined): string {
   if (!ts) return '-';
@@ -43,7 +44,7 @@ export default function JournalEntryDetailPage() {
       await postMutation.mutateAsync(entry.id);
       toast({ type: 'success', title: 'تم الترحيل', description: 'تم ترحيل القيد.' });
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل ترحيل القيد' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل ترحيل القيد' }) });
     }
   };
 
@@ -54,7 +55,7 @@ export default function JournalEntryDetailPage() {
       toast({ type: 'success', title: 'تم العكس', description: 'تم إنشاء القيد العكسي.' });
       setReverseOpen(false);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل عكس القيد' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل عكس القيد' }) });
     }
   };
 
@@ -69,7 +70,7 @@ export default function JournalEntryDetailPage() {
   if (error) {
     return (
       <div className="p-8 text-center">
-        <p className="text-sm text-destructive">فشل تحميل القيد: {(error as Error)?.message}</p>
+        <p className="text-sm text-destructive">{toUserMessage(error, { fallback: 'فشل تحميل القيد.' })}</p>
         <button onClick={() => navigate('/accounting/journal-entries')} className="mt-4 text-sm text-primary hover:underline">
           العودة لقيود اليومية
         </button>

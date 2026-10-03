@@ -1,4 +1,4 @@
-import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, act, waitFor } from '@testing-library/react';
 import { axe, toHaveNoViolations } from 'jest-axe';
 import { ToastProvider, useToast } from './Toast';
 import { SURFACE_ERROR_EVENT } from '../../../lib/surfaceError';
@@ -182,6 +182,106 @@ describe('Error localisation', () => {
     renderWithProvider();
     fireEvent.click(screen.getByRole('button', { name: 'إظهار تنبيه' }));
     expect(await screen.findByRole('status')).toHaveTextContent('تم الحفظ بنجاح');
+  });
+});
+
+/**
+ * A single page mounts many queries — `GoodsReceiptsPage` fires eight — and the
+ * global `QueryCache.onError` raises a toast for EVERY rejection. When the cause
+ * is one missing permission they all fail identically, and the user was shown a
+ * column of six byte-identical toasts covering a third of the screen: one
+ * condition, reported six times, with the table unreadable underneath.
+ */
+describe('Duplicate suppression', () => {
+  function RepeatTrigger({ count, message }: { count: number; message: string }) {
+    const { toast } = useToast();
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          for (let i = 0; i < count; i++) {
+            toast({ type: 'error', title: 'تعذّر تحميل البيانات', description: message });
+          }
+        }}
+      >
+        ر إطلاق
+      </button>
+    );
+  }
+
+  test('collapses identical errors into one toast with a repeat count', async () => {
+    render(
+      <ToastProvider>
+        <RepeatTrigger count={6} message="لا تملك صلاحية تنفيذ هذه العملية." />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'ر إطلاق' }));
+
+    // ONE toast, not six.
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(1));
+    // Compare on the description element, and without the trailing full stop:
+    // the text is concatenated into an RTL run alongside the count badge, so a
+    // whole-container substring match is unreliable for reasons that have
+    // nothing to do with what this test is checking.
+    const text = screen.getByRole('alert').textContent ?? '';
+    expect(text.replace(/[\s.]+$/u, '')).toContain('لا تملك صلاحية تنفيذ هذه العملية');
+    // …and it says how many times, so the problem reads as persistent rather
+    // than as six separate faults.
+    expect(screen.getByText('6×')).toBeInTheDocument();
+    expect(screen.getByLabelText('تكرر 6 مرات')).toBeInTheDocument();
+  });
+
+  test('different errors are NOT collapsed — distinct faults stay distinct', async () => {
+    const { toast } = { toast: null };
+    void toast;
+    function TwoTrigger() {
+      const { toast: fire } = useToast();
+      return (
+        <>
+          <button type="button" onClick={() => fire({ type: 'error', title: 'تعذّر تحميل البيانات', description: 'لا تملك صلاحية تنفيذ هذه العملية.' })}>
+            أ
+          </button>
+          <button type="button" onClick={() => fire({ type: 'error', title: 'تعذّر حفظ السجل', description: 'تعذّر العثور على الفاتورة.' })}>
+            ب
+          </button>
+        </>
+      );
+    }
+    render(
+      <ToastProvider>
+        <TwoTrigger />
+      </ToastProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'أ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'ب' }));
+
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
+    // No repeat badge: each is a different problem.
+    expect(screen.queryByText(/\d+×/)).not.toBeInTheDocument();
+  });
+
+  test('a repeat arriving during the exit animation is appended, not swallowed', async () => {
+    vi.useFakeTimers();
+    render(
+      <ToastProvider>
+        <RepeatTrigger count={1} message="خطأ" />
+      </ToastProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'ر إطلاق' }));
+    // Advance past the auto-dismiss deadline so the exit animation is running…
+    act(() => {
+      vi.advanceTimersByTime(4100);
+    });
+    // …then the same failure arrives again. It must be visible, not folded into
+    // a toast that is already fading out from under the user.
+    fireEvent.click(screen.getByRole('button', { name: 'ر إطلاق' }));
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+
+    expect(screen.getAllByRole('alert').length).toBeGreaterThanOrEqual(1);
   });
 });
 

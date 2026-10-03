@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { qualityService } from '../../../services/QualityService';
 import type { InspectionResult, Ncr, Capa } from '../../../types/firebase';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 // Quality mutations are fired fire-and-forget from confirm dialogs and inline
 // buttons, so the hook surfaces failures itself. useToast no-ops outside the
@@ -9,7 +10,7 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 function useMutationErrorToast() {
   const { toast } = useToast();
   return (e: unknown) =>
-    toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'حدث خطأ غير متوقع' });
+    toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'حدث خطأ غير متوقع' }) });
 }
 
 export function useQualityDashboard() {

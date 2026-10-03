@@ -12,10 +12,10 @@ export default function QualityDashboardPage() {
 
   const cards = summary
     ? [
-        { label: 'NCRs مفتوحة', value: summary.openNcrs, color: 'text-amber-700 dark:text-amber-400', bg: 'bg-amber-50 dark:bg-amber-950', to: '/quality/ncrs' },
-        { label: 'NCRs حرجة', value: summary.criticalNcrs, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', to: '/quality/ncrs?severity=critical' },
-        { label: 'CAPAs مفتوحة', value: summary.openCapas, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950', to: '/quality/capas' },
-        { label: 'CAPAs متأخرة', value: summary.overdueCapas, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', to: '/quality/capas' },
+        { label: 'تقارير عدم مطابقة مفتوحة', value: summary.openNcrs, color: 'text-amber-700 dark:text-amber-400', bg: 'bg-amber-50 dark:bg-amber-950', to: '/quality/ncrs' },
+        { label: 'تقارير عدم مطابقة حرجة', value: summary.criticalNcrs, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', to: '/quality/ncrs?severity=critical' },
+        { label: 'إجراءات تصحيحية مفتوحة', value: summary.openCapas, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950', to: '/quality/capas' },
+        { label: 'إجراءات تصحيحية متأخرة', value: summary.overdueCapas, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', to: '/quality/capas' },
         { label: 'فحوصات معلقة', value: summary.pendingInspections, color: 'text-purple-600 dark:text-purple-400', bg: 'bg-purple-50 dark:bg-purple-950', to: '/quality/inspections?status=in_progress' },
         // Period per QualityDashboardSummary docs ("scheduled this week").
         { label: 'مجدولة هذا الأسبوع', value: summary.scheduledThisWeek, color: 'text-emerald-700 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-950', hint: 'الأسبوع الحالي', to: '/quality/inspections?status=scheduled' },
@@ -89,7 +89,7 @@ export default function QualityDashboardPage() {
         {/* NCR Trend */}
         {summary && summary.ncrTrend.length > 0 && (
           <div className="rounded-lg border bg-card p-6 text-card-foreground shadow-sm">
-            <h3 className="mb-4 text-lg font-semibold">اتجاه NCRs (آخر 6 أشهر)</h3>
+            <h3 className="mb-4 text-lg font-semibold">اتجاه تقارير عدم المطابقة (آخر 6 أشهر)</h3>
             <div className="flex items-end gap-2" style={{ height: 120 }}>
               {summary.ncrTrend.map((point) => {
                 const maxCount = Math.max(...summary.ncrTrend.map((p) => p.count), 1);

@@ -12,6 +12,7 @@ import {
   type DocumentVerification,
 } from '../../lib/documentVerification';
 import { surfaceError } from '../../lib/surfaceError';
+import { toUserMessage } from '../../lib/errorMessages';
 
 /**
  * Printable business document.
@@ -140,7 +141,7 @@ function VerificationFooter({
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        const reason = err instanceof Error ? err.message : 'Unknown error';
+        const reason = toUserMessage(err);
         console.error('[DocPrintDialog] the print audit could not be recorded', err);
         surfaceError({
           title: 'تعذّر توثيق الطباعة',

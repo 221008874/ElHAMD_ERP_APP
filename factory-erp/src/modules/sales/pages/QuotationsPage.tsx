@@ -25,10 +25,10 @@ import { useSelectedReferences } from '../../../hooks/useReferenceOptions';
 import { costCenterService } from '../../../services/CostCenterService';
 import { customerOption, productOption, costCenterOption, warehouseOption } from '../../../lib/selectLabels';
 import { toDateSafe, fmtNum } from '../../../lib/arLocale';
-import { toUserMessage } from '../../../lib/errorMessages';
 import { useFormatCurrency, useCurrencySymbol } from '../../../hooks/useCurrencySymbol';
 import type { Quotation, QuotationItem } from '../../../types/firebase/quotations';
 import { computeQuotationTotals } from '../../../services/SalesService';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const EXPIRY_WARN_DAYS = 7;
 
@@ -371,7 +371,7 @@ export default function QuotationsPage() {
       await approveQuotation.mutateAsync(quotation.id);
       toast({ type: 'success', title: 'تم اعتماد عرض السعر', description: `تم اعتماد العرض ${quotation.quoteNumber}.` });
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل اعتماد عرض السعر.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل اعتماد عرض السعر.' }) });
     }
   };
 
@@ -830,7 +830,7 @@ export default function QuotationsPage() {
           placeholder="اختر المستودع"
         />
         <SelectField
-          label="Cost Center"
+          label="مركز التكلفة"
           value={convertCostCenterId}
           onChange={(e) => setConvertCostCenterId(e.target.value)}
           options={costCenterOptions}

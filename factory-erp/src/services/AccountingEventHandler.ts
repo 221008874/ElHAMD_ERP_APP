@@ -365,7 +365,7 @@ class AccountingEventHandler {
     lines.push({
       accountId: apId, accountCode: apAcc.code, accountName: apAcc.name,
       debit: 0, credit: apTotal,
-      description: `Goods Receipt ${d.grNumber} - ${d.supplierName}`,
+      description: `استلام بضائع ${d.grNumber} - ${d.supplierName}`,
     });
     return lines;
   }
@@ -387,7 +387,7 @@ class AccountingEventHandler {
       {
         accountId: apId, accountCode: apAcc.code, accountName: apAcc.name,
         debit: total, credit: 0,
-        description: `Purchase Return ${returnNo} - ${supplierName}`,
+        description: `إرجاع مشتريات ${returnNo} - ${supplierName}`,
       },
       ...items.map((item) => ({
         accountId: invId, accountCode: invAcc.code, accountName: invAcc.name,
@@ -412,11 +412,11 @@ class AccountingEventHandler {
     const creditNo = d.creditNoteNumber as string;
     const counterpartyName = d.counterpartyName as string;
     const lines = [
-      { accountId: apId, accountCode: apAcc.code, accountName: apAcc.name, debit: amount, credit: 0, description: `Credit Note ${creditNo} - ${counterpartyName}` },
-      { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: 0, credit: amount - tax, description: `Credit Note ${creditNo} reversal` },
+      { accountId: apId, accountCode: apAcc.code, accountName: apAcc.name, debit: amount, credit: 0, description: `إشعار دائن ${creditNo} - ${counterpartyName}` },
+      { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: 0, credit: amount - tax, description: `عكس إشعار دائن ${creditNo}` },
     ];
     if (vatAcc && vatId) {
-      lines.push({ accountId: vatId, accountCode: vatAcc.code, accountName: vatAcc.name, debit: 0, credit: tax, description: `Credit Note ${creditNo} VAT reversal` });
+      lines.push({ accountId: vatId, accountCode: vatAcc.code, accountName: vatAcc.name, debit: 0, credit: tax, description: `عكس ضريبة القيمة المضافة على إشعار دائن ${creditNo}` });
     }
     return lines;
   }
@@ -436,11 +436,11 @@ class AccountingEventHandler {
     const creditNo = d.creditNoteNumber as string;
     const counterpartyName = d.counterpartyName as string;
     const lines = [
-      { accountId: revId, accountCode: revAcc.code, accountName: revAcc.name, debit: amount - tax, credit: 0, description: `Credit Note ${creditNo} - ${counterpartyName}` },
-      { accountId: arId, accountCode: arAcc.code, accountName: arAcc.name, debit: 0, credit: amount, description: `Credit Note ${creditNo} reversal` },
+      { accountId: revId, accountCode: revAcc.code, accountName: revAcc.name, debit: amount - tax, credit: 0, description: `إشعار دائن ${creditNo} - ${counterpartyName}` },
+      { accountId: arId, accountCode: arAcc.code, accountName: arAcc.name, debit: 0, credit: amount, description: `عكس إشعار دائن ${creditNo}` },
     ];
     if (vatAcc && vatId) {
-      lines.splice(1, 0, { accountId: vatId, accountCode: vatAcc.code, accountName: vatAcc.name, debit: tax, credit: 0, description: `Credit Note ${creditNo} VAT reversal` });
+      lines.splice(1, 0, { accountId: vatId, accountCode: vatAcc.code, accountName: vatAcc.name, debit: tax, credit: 0, description: `عكس ضريبة القيمة المضافة على إشعار دائن ${creditNo}` });
     }
     return lines;
   }
@@ -490,7 +490,7 @@ class AccountingEventHandler {
       invLines.push({
         accountId: vatId, accountCode: vatAcc.code, accountName: vatAcc.name,
         debit: Math.round(taxTotal * 100) / 100, credit: 0,
-        description: `Supplier Invoice ${d.invoiceNumber} - VAT input`,
+        description: `فاتورة مورد ${d.invoiceNumber} - ضريبة القيمة المضافة على المشتريات`,
       });
     }
 
@@ -498,7 +498,7 @@ class AccountingEventHandler {
     invLines.push({
       accountId: apId, accountCode: apAcc.code, accountName: apAcc.name,
       debit: 0, credit: total,
-      description: `Supplier Invoice ${d.invoiceNumber} - ${d.supplierName}`,
+      description: `فاتورة مورد ${d.invoiceNumber} - ${d.supplierName}`,
     });
     return invLines;
   }
@@ -514,8 +514,8 @@ class AccountingEventHandler {
     const amount = d.amount as number;
 
     return [
-      { accountId: counterpartyAccountId, accountCode: apAcc.code, accountName: apAcc.name, debit: amount, credit: 0, description: `Payment to ${d.counterpartyName}` },
-      { accountId, accountCode: cashAcc.code, accountName: cashAcc.name, debit: 0, credit: amount, description: `Payment to ${d.counterpartyName}` },
+      { accountId: counterpartyAccountId, accountCode: apAcc.code, accountName: apAcc.name, debit: amount, credit: 0, description: `دفعة إلى ${d.counterpartyName}` },
+      { accountId, accountCode: cashAcc.code, accountName: cashAcc.name, debit: 0, credit: amount, description: `دفعة إلى ${d.counterpartyName}` },
     ];
   }
 
@@ -530,8 +530,8 @@ class AccountingEventHandler {
     const amount = d.amount as number;
 
     return [
-      { accountId, accountCode: cashAcc.code, accountName: cashAcc.name, debit: amount, credit: 0, description: `Payment from ${d.counterpartyName}` },
-      { accountId: counterpartyAccountId, accountCode: arAcc.code, accountName: arAcc.name, debit: 0, credit: amount, description: `Payment from ${d.counterpartyName}` },
+      { accountId, accountCode: cashAcc.code, accountName: cashAcc.name, debit: amount, credit: 0, description: `دفعة من ${d.counterpartyName}` },
+      { accountId: counterpartyAccountId, accountCode: arAcc.code, accountName: arAcc.name, debit: 0, credit: amount, description: `دفعة من ${d.counterpartyName}` },
     ];
   }
 
@@ -550,14 +550,14 @@ class AccountingEventHandler {
     if (direction === 'payable') {
       // Reversing a payable payment: original was Dr AP / Cr Cash → reversal is Dr Cash / Cr AP
       return [
-        { accountId, accountCode: cashAcc.code, accountName: cashAcc.name, debit: amount, credit: 0, description: `Payment reversal to ${counterpartyName}` },
-        { accountId: counterpartyAccountId, accountCode: counterAcc.code, accountName: counterAcc.name, debit: 0, credit: amount, description: `Payment reversal to ${counterpartyName}` },
+        { accountId, accountCode: cashAcc.code, accountName: cashAcc.name, debit: amount, credit: 0, description: `عكس دفعة إلى ${counterpartyName}` },
+        { accountId: counterpartyAccountId, accountCode: counterAcc.code, accountName: counterAcc.name, debit: 0, credit: amount, description: `عكس دفعة إلى ${counterpartyName}` },
       ];
     }
     // Reversing a receivable payment: original was Dr Cash / Cr AR → reversal is Dr AR / Cr Cash
     return [
-      { accountId: counterpartyAccountId, accountCode: counterAcc.code, accountName: counterAcc.name, debit: amount, credit: 0, description: `Payment reversal from ${counterpartyName}` },
-      { accountId, accountCode: cashAcc.code, accountName: cashAcc.name, debit: 0, credit: amount, description: `Payment reversal from ${counterpartyName}` },
+      { accountId: counterpartyAccountId, accountCode: counterAcc.code, accountName: counterAcc.name, debit: amount, credit: 0, description: `عكس دفعة من ${counterpartyName}` },
+      { accountId, accountCode: cashAcc.code, accountName: cashAcc.name, debit: 0, credit: amount, description: `عكس دفعة من ${counterpartyName}` },
     ];
   }
 
@@ -583,15 +583,15 @@ class AccountingEventHandler {
     const cogsTotal = items.reduce((sum, line) => sum + (salesNumber(line.totalCost) ?? 0), 0);
 
     const lines = [
-      { accountId: arId, accountCode: arAcc.code, accountName: arAcc.name, debit: Math.round((receivablesTotal + taxTotal) * 100) / 100, credit: 0, description: `Delivery ${d.deliveryNumber} - ${d.customerName}` },
-      { accountId: revId, accountCode: revAcc.code, accountName: revAcc.name, debit: 0, credit: receivablesTotal, description: `Sales Revenue from ${d.soNumber}` },
+      { accountId: arId, accountCode: arAcc.code, accountName: arAcc.name, debit: Math.round((receivablesTotal + taxTotal) * 100) / 100, credit: 0, description: `تسليم ${d.deliveryNumber} - ${d.customerName}` },
+      { accountId: revId, accountCode: revAcc.code, accountName: revAcc.name, debit: 0, credit: receivablesTotal, description: `إيراد مبيعات من ${d.soNumber}` },
     ];
     if (vatAcc && vatId) {
-      lines.push({ accountId: vatId, accountCode: vatAcc.code, accountName: vatAcc.name, debit: 0, credit: taxTotal, description: `Delivery ${d.deliveryNumber} - VAT output` });
+      lines.push({ accountId: vatId, accountCode: vatAcc.code, accountName: vatAcc.name, debit: 0, credit: taxTotal, description: `تسليم ${d.deliveryNumber} - ضريبة القيمة المضافة على المبيعات` });
     }
     lines.push(
-      { accountId: cogsId, accountCode: cogsAcc.code, accountName: cogsAcc.name, debit: cogsTotal, credit: 0, description: `COGS for ${d.soNumber}` },
-      { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: 0, credit: cogsTotal, description: `Inventory reduction for ${d.soNumber}` },
+      { accountId: cogsId, accountCode: cogsAcc.code, accountName: cogsAcc.name, debit: cogsTotal, credit: 0, description: `تكلفة البضاعة المباعة لأمر ${d.soNumber}` },
+      { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: 0, credit: cogsTotal, description: `تخفيض المخزون لأمر ${d.soNumber}` },
     );
     return lines;
   }
@@ -618,15 +618,15 @@ class AccountingEventHandler {
     const cogsTotal = items.reduce((sum, line) => sum + (salesNumber(line.totalCost) ?? 0), 0);
     const returnNo = d.returnNumber as string;
     const lines = [
-      { accountId: revId, accountCode: revAcc.code, accountName: revAcc.name, debit: revenueTotal, credit: 0, description: `Sales Return ${returnNo} revenue reversal` },
-      { accountId: arId, accountCode: arAcc.code, accountName: arAcc.name, debit: 0, credit: grossTotal, description: `Sales Return ${returnNo} - ${d.customerName}` },
+      { accountId: revId, accountCode: revAcc.code, accountName: revAcc.name, debit: revenueTotal, credit: 0, description: `عكس إيراد إرجاع مبيعات ${returnNo}` },
+      { accountId: arId, accountCode: arAcc.code, accountName: arAcc.name, debit: 0, credit: grossTotal, description: `إرجاع مبيعات ${returnNo} - ${d.customerName}` },
     ];
     if (vatAcc && vatId) {
-      lines.splice(1, 0, { accountId: vatId, accountCode: vatAcc.code, accountName: vatAcc.name, debit: taxTotal, credit: 0, description: `Sales Return ${returnNo} VAT reversal` });
+      lines.splice(1, 0, { accountId: vatId, accountCode: vatAcc.code, accountName: vatAcc.name, debit: taxTotal, credit: 0, description: `عكس ضريبة القيمة المضافة على إرجاع مبيعات ${returnNo}` });
     }
     lines.push(
-      { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: cogsTotal, credit: 0, description: `Sales Return ${returnNo} stock put-back` },
-      { accountId: cogsId, accountCode: cogsAcc.code, accountName: cogsAcc.name, debit: 0, credit: cogsTotal, description: `Sales Return ${returnNo} COGS reversal` },
+      { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: cogsTotal, credit: 0, description: `إعادة مخزون إرجاع مبيعات ${returnNo} إلى المخزون` },
+      { accountId: cogsId, accountCode: cogsAcc.code, accountName: cogsAcc.name, debit: 0, credit: cogsTotal, description: `عكس تكلفة البضاعة المباعة لإرجاع مبيعات ${returnNo}` },
     );
     return lines;
   }
@@ -643,8 +643,8 @@ class AccountingEventHandler {
     const amount = d.amount as number;
 
     return [
-      { accountId: wipId, accountCode: wipAcc.code, accountName: wipAcc.name, debit: amount, credit: 0, description: `Material Issue - ${d.orderNumber}` },
-      { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: 0, credit: amount, description: `Material Issue - ${d.orderNumber}` },
+      { accountId: wipId, accountCode: wipAcc.code, accountName: wipAcc.name, debit: amount, credit: 0, description: `صرف مواد - ${d.orderNumber}` },
+      { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: 0, credit: amount, description: `صرف مواد - ${d.orderNumber}` },
     ];
   }
 
@@ -695,7 +695,7 @@ class AccountingEventHandler {
         accountName: expenseAcc.name,
         debit: gross,
         credit: 0,
-        description: `Payroll ${runNumber} gross salaries`,
+        description: `كشف رواتب ${runNumber} — الرواتب الإجمالية`,
       },
     ];
 
@@ -715,7 +715,7 @@ class AccountingEventHandler {
         accountName: benefitsAcc.name,
         debit: employerInsurance,
         credit: 0,
-        description: `Payroll ${runNumber} employer social insurance`,
+        description: `كشف رواتب ${runNumber} — حصة صاحب العمل من الاشتراكات`,
       });
     }
 
@@ -745,8 +745,8 @@ class AccountingEventHandler {
     const amount = d.amount as number;
 
     return [
-      { accountId: wipId, accountCode: wipAcc.code, accountName: wipAcc.name, debit: amount, credit: 0, description: `Labor Absorption - ${d.orderNumber}` },
-      { accountId: lcId, accountCode: lcAcc.code, accountName: lcAcc.name, debit: 0, credit: amount, description: `Labor Absorption - ${d.orderNumber}` },
+      { accountId: wipId, accountCode: wipAcc.code, accountName: wipAcc.name, debit: amount, credit: 0, description: `تحميل أجور العمالة - ${d.orderNumber}` },
+      { accountId: lcId, accountCode: lcAcc.code, accountName: lcAcc.name, debit: 0, credit: amount, description: `تحميل أجور العمالة - ${d.orderNumber}` },
     ];
   }
 
@@ -762,8 +762,8 @@ class AccountingEventHandler {
     const amount = d.amount as number;
 
     return [
-      { accountId: wipId, accountCode: wipAcc.code, accountName: wipAcc.name, debit: amount, credit: 0, description: `Overhead Absorption - ${d.orderNumber}` },
-      { accountId: ohId, accountCode: ohAcc.code, accountName: ohAcc.name, debit: 0, credit: amount, description: `Overhead Absorption - ${d.orderNumber}` },
+      { accountId: wipId, accountCode: wipAcc.code, accountName: wipAcc.name, debit: amount, credit: 0, description: `تحميل المصروفات الصناعية - ${d.orderNumber}` },
+      { accountId: ohId, accountCode: ohAcc.code, accountName: ohAcc.name, debit: 0, credit: amount, description: `تحميل المصروفات الصناعية - ${d.orderNumber}` },
     ];
   }
 
@@ -780,8 +780,8 @@ class AccountingEventHandler {
     const producedQuantity = d.producedQuantity as number;
 
     return [
-      { accountId: fgId, accountCode: fgAcc.code, accountName: fgAcc.name, debit: amount, credit: 0, description: `FG Receipt - ${d.orderNumber} (${producedQuantity} units)` },
-      { accountId: wipId, accountCode: wipAcc.code, accountName: wipAcc.name, debit: 0, credit: amount, description: `FG Receipt - ${d.orderNumber}` },
+      { accountId: fgId, accountCode: fgAcc.code, accountName: fgAcc.name, debit: amount, credit: 0, description: `استلام تام الصنع - ${d.orderNumber} (${producedQuantity} وحدة)` },
+      { accountId: wipId, accountCode: wipAcc.code, accountName: wipAcc.name, debit: 0, credit: amount, description: `استلام تام الصنع - ${d.orderNumber}` },
     ];
   }
 
@@ -801,13 +801,13 @@ class AccountingEventHandler {
 
     if (isUnfavorable) {
       return [
-        { accountId: varianceAccountId, accountCode: varianceAcc.code, accountName: varianceAcc.name, debit: amount, credit: 0, description: `Production Variance - ${d.orderNumber} (unfavorable)` },
-        { accountId: fgId, accountCode: fgAcc.code, accountName: fgAcc.name, debit: 0, credit: amount, description: `Production Variance - ${d.orderNumber} (unfavorable)` },
+        { accountId: varianceAccountId, accountCode: varianceAcc.code, accountName: varianceAcc.name, debit: amount, credit: 0, description: `انحراف إنتاج - ${d.orderNumber} (غير في صالح)` },
+        { accountId: fgId, accountCode: fgAcc.code, accountName: fgAcc.name, debit: 0, credit: amount, description: `انحراف إنتاج - ${d.orderNumber} (غير في صالح)` },
       ];
     }
     return [
-      { accountId: fgId, accountCode: fgAcc.code, accountName: fgAcc.name, debit: amount, credit: 0, description: `Production Variance - ${d.orderNumber} (favorable)` },
-      { accountId: varianceAccountId, accountCode: varianceAcc.code, accountName: varianceAcc.name, debit: 0, credit: amount, description: `Production Variance - ${d.orderNumber} (favorable)` },
+      { accountId: fgId, accountCode: fgAcc.code, accountName: fgAcc.name, debit: amount, credit: 0, description: `انحراف إنتاج - ${d.orderNumber} (في صالح)` },
+      { accountId: varianceAccountId, accountCode: varianceAcc.code, accountName: varianceAcc.name, debit: 0, credit: amount, description: `انحراف إنتاج - ${d.orderNumber} (في صالح)` },
     ];
   }
 
@@ -823,8 +823,8 @@ class AccountingEventHandler {
     const assetTag = d.assetTag as string;
 
     return [
-      { accountId: linkedAccountId, accountCode: fixedAcc.code, accountName: fixedAcc.name, debit: amount, credit: 0, description: `Acquisition - ${assetTag}` },
-      { accountId: counterpartyAccountId, accountCode: counterAcc.code, accountName: counterAcc.name, debit: 0, credit: amount, description: `Acquisition - ${assetTag}` },
+      { accountId: linkedAccountId, accountCode: fixedAcc.code, accountName: fixedAcc.name, debit: amount, credit: 0, description: `اقتناء أصل - ${assetTag}` },
+      { accountId: counterpartyAccountId, accountCode: counterAcc.code, accountName: counterAcc.name, debit: 0, credit: amount, description: `اقتناء أصل - ${assetTag}` },
     ];
   }
 
@@ -850,17 +850,17 @@ class AccountingEventHandler {
     const lines: Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number; description: string }> = [];
 
     if (accumDep > 0.005) {
-      lines.push({ accountId: accumDepAccountId, accountCode: accumAcc.code, accountName: accumAcc.name, debit: accumDep, credit: 0, description: `Remove accum dep. - ${assetTag}` });
+      lines.push({ accountId: accumDepAccountId, accountCode: accumAcc.code, accountName: accumAcc.name, debit: accumDep, credit: 0, description: `إزالة مجمّع الإهلاك - ${assetTag}` });
     }
     if (proceeds > 0.005) {
-      lines.push({ accountId: counterpartyAccountId, accountCode: counterAcc.code, accountName: counterAcc.name, debit: proceeds, credit: 0, description: `Disposal proceeds - ${assetTag}` });
+      lines.push({ accountId: counterpartyAccountId, accountCode: counterAcc.code, accountName: counterAcc.name, debit: proceeds, credit: 0, description: `متحصلات استبعاد الأصل - ${assetTag}` });
     }
     if (gainLoss < -0.005 && disposalAcc) {
-      lines.push({ accountId: disposalAccountId!, accountCode: disposalAcc.code, accountName: disposalAcc.name, debit: Math.abs(gainLoss), credit: 0, description: `Loss on disposal - ${assetTag}` });
+      lines.push({ accountId: disposalAccountId!, accountCode: disposalAcc.code, accountName: disposalAcc.name, debit: Math.abs(gainLoss), credit: 0, description: `خسارة استبعاد الأصل - ${assetTag}` });
     }
-    lines.push({ accountId: linkedAccountId, accountCode: fixedAcc.code, accountName: fixedAcc.name, debit: 0, credit: cost, description: `Remove asset cost - ${assetTag}` });
+    lines.push({ accountId: linkedAccountId, accountCode: fixedAcc.code, accountName: fixedAcc.name, debit: 0, credit: cost, description: `إزالة تكلفة الأصل - ${assetTag}` });
     if (gainLoss > 0.005 && disposalAcc) {
-      lines.push({ accountId: disposalAccountId!, accountCode: disposalAcc.code, accountName: disposalAcc.name, debit: 0, credit: gainLoss, description: `Gain on disposal - ${assetTag}` });
+      lines.push({ accountId: disposalAccountId!, accountCode: disposalAcc.code, accountName: disposalAcc.name, debit: 0, credit: gainLoss, description: `ربح استبعاد الأصل - ${assetTag}` });
     }
 
     return lines;
@@ -887,8 +887,8 @@ class AccountingEventHandler {
       const amount = item.depreciationAmount ?? 0;
       const assetTag = item.assetTag ?? '';
       lines.push(
-        { accountId: expenseId, accountCode: expAcc.code, accountName: expAcc.name, debit: amount, credit: 0, description: `Depreciation ${period} - ${assetTag}` },
-        { accountId: accumId, accountCode: accumAcc.code, accountName: accumAcc.name, debit: 0, credit: amount, description: `Depreciation ${period} - ${assetTag}` },
+        { accountId: expenseId, accountCode: expAcc.code, accountName: expAcc.name, debit: amount, credit: 0, description: `إهلاك ${period} - ${assetTag}` },
+        { accountId: accumId, accountCode: accumAcc.code, accountName: accumAcc.name, debit: 0, credit: amount, description: `إهلاك ${period} - ${assetTag}` },
       );
     }
     return lines;

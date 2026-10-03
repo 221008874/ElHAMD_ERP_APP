@@ -17,12 +17,12 @@ import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useAuthStore } from '../../../stores/authStore';
 import { assetOption, productOption } from '../../../lib/selectLabels';
 import { fmtCurrency, fmtDateShort, fmtNum } from '../../../lib/arLocale';
-import { toUserMessage } from '../../../lib/errorMessages';
 import { ScanButton } from '../../../components/ux/ScanButton';
 import type { MaintenanceWorkOrder, MaintenanceStatus, MaintenanceType, MaintenancePriority, SparePart, Asset } from '../../../types/firebase';
 
 const workOrderColumnHelper = createColumnHelper<MaintenanceWorkOrder>();
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 // The list is client-side searched (dashboard identity links arrive as
 // `?search=` tokens), so the fetch has to be wide enough that a deep link
@@ -315,7 +315,7 @@ export default function WorkOrdersPage() {
     });
     resetCompleteDialog();
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إتمام أمر العمل.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إتمام أمر العمل.' }) });
     }
   };
 

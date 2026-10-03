@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '../../../stores/authStore';
 import { AuditService } from '../../../services/AuditService';
 import { useToast } from '../../../components/feedback/toast/Toast';
-import { toUserMessage } from '../../../lib/errorMessages';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
@@ -18,6 +17,7 @@ import {
   remainingDetailEntries,
 } from '../../../lib/auditDiff';
 import { useUserList } from '../../../hooks/useUsers';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const PAGE_SIZE = 50;
 

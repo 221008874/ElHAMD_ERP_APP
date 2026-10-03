@@ -230,7 +230,7 @@ export class DepreciationService extends BaseEntityService<DepreciationRun> {
       eventType: 'DEPRECIATION',
       sourceDocumentId: id,
       sourceModule: 'assets',
-      description: `Depreciation ${run.period} - ${run.runNumber}`,
+      description: `إهلاك ${run.period} - ${run.runNumber}`,
       entryDate,
       data: {
         period: run.period,
@@ -310,7 +310,7 @@ export class DepreciationService extends BaseEntityService<DepreciationRun> {
           sourceModule: 'assets',
           sourceDocumentId: id,
           sourceDocumentType: 'depreciation',
-          description: `Depreciation ${freshRun.period} - ${freshRun.runNumber}`,
+          description: `إهلاك ${freshRun.period} - ${freshRun.runNumber}`,
           currency: resolved.currency,
           lines,
           totalDebit: lines.reduce((sum, line) => sum + line.debit, 0),

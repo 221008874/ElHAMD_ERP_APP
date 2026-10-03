@@ -1,9 +1,10 @@
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-library/react';
 import { axe, toHaveNoViolations } from 'jest-axe';
 import { MemoryRouter } from 'react-router-dom';
 import { NotificationBell } from './NotificationBell';
 import { notificationService } from '../../services/NotificationService';
 import { describe, test, beforeEach, afterEach, vi } from 'vitest';
+import { ToastProvider } from '../../components/feedback/toast/Toast';
 import '@testing-library/jest-dom';
 
 expect.extend(toHaveNoViolations);
@@ -65,10 +66,94 @@ afterEach(() => {
 function renderBell() {
   return render(
     <MemoryRouter initialEntries={['/']}>
-      <NotificationBell />
+      <ToastProvider>
+        <NotificationBell />
+      </ToastProvider>
     </MemoryRouter>,
   );
 }
+
+/**
+ * `load()` runs BOTH `fetchUnread` and `fetchRecent`, and the bell polls every
+ * 30s. Each failing read raised its own toast, so a persistently broken account
+ * produced two toasts per poll, forever — the stack grew past the viewport and
+ * buried the page. A permission or connectivity failure is ONE condition, so it
+ * is reported once per episode and only re-reported after a load recovers.
+ */
+describe('NotificationBell failure reporting is once per episode', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test('two failing reads on the first poll raise ONE toast, not two', async () => {
+    authState.user = { firebaseUid: 'u1', displayName: 'U' };
+    vi.mocked(notificationService.getUnreadCount).mockRejectedValue(
+      new Error('permission-denied'),
+    );
+    vi.mocked(notificationService.getByUser).mockRejectedValue(new Error('permission-denied'));
+
+    renderBell();
+
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(1));
+    expect(screen.getByRole('alert')).toHaveTextContent('تعذّر تحميل الإشعارات');
+  });
+
+  test('repeated failing polls do not keep adding toasts', async () => {
+    authState.user = { firebaseUid: 'u1', displayName: 'U' };
+    vi.mocked(notificationService.getUnreadCount).mockRejectedValue(
+      new Error('permission-denied'),
+    );
+    vi.mocked(notificationService.getByUser).mockRejectedValue(new Error('permission-denied'));
+
+    renderBell();
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(1));
+
+    // Drive three more poll cycles. `useToast` outside a provider is a no-op, so
+    // the observable count is the DOM's.
+    for (let i = 0; i < 3; i++) {
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+  });
+
+  test('a later failure is reported again after a successful load recovers', async () => {
+    // The bell polls on a 30s interval, so recovering and failing again means
+    // driving that interval — a permanent mute would hide a genuine new outage,
+    // which is the failure mode a naive "only toast the first time" fix creates.
+    authState.user = { firebaseUid: 'u1', displayName: 'U' };
+    vi.mocked(notificationService.getUnreadCount).mockRejectedValue(new Error('permission-denied'));
+    vi.mocked(notificationService.getByUser).mockRejectedValue(new Error('permission-denied'));
+
+    renderBell();
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(1));
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+
+    // Poll 2: everything succeeds → the episode is cleared.
+    vi.mocked(notificationService.getUnreadCount).mockResolvedValue(0);
+    vi.mocked(notificationService.getByUser).mockResolvedValue([]);
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+
+    // Poll 3: broken again → a NEW toast, so the operator is not left believing
+    // the earlier notification has been the only failure.
+    vi.mocked(notificationService.getUnreadCount).mockRejectedValue(new Error('permission-denied'));
+    vi.mocked(notificationService.getByUser).mockRejectedValue(new Error('permission-denied'));
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+
+    await waitFor(() =>
+      expect(screen.getAllByRole('alert').some((el) => /تعذّر تحميل الإشعارات/.test(el.textContent ?? ''))).toBe(true),
+    );
+  });
+});
 
 function openBell() {
   const bell = screen.getByRole('button', { name: 'الإشعارات' });

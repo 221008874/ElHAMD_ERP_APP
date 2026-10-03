@@ -14,6 +14,7 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 import { customerOption, productOption } from '../../../lib/selectLabels';
 import { arDate, fmtNum } from '../../../lib/arLocale';
 import { useAuthStore } from '../../../stores/authStore';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 export default function PriceListsPage() {
   const { hasPermission } = useAuthStore();
@@ -105,7 +106,7 @@ export default function PriceListsPage() {
       setFormOpen(false);
       setCustomerId(''); setProductId(''); setUnitPrice(''); setEffectiveFrom(''); setEffectiveTo('');
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الإضافة' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل الإضافة' }) });
     }
   };
 
@@ -222,7 +223,7 @@ export default function PriceListsPage() {
             await setActiveMutation.mutateAsync({ id: deactivateId, isActive: false });
             setDeactivateId(null);
           } catch (e) {
-            toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إيقاف السعر.' });
+            toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إيقاف السعر.' }) });
           }
         }}
         isLoading={setActiveMutation.isPending}

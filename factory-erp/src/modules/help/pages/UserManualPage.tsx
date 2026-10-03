@@ -4,7 +4,6 @@ import { PageHeader } from '../../../components/layout/PageHeader';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { cn } from '../../../lib/utils';
-import { toUserMessage } from '../../../lib/errorMessages';
 import {
   LoginDiagram,
   LayoutDiagram,
@@ -20,6 +19,7 @@ import {
   SalesDiagram,
   SimpleFlow,
 } from '../components/ManualDiagrams';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const nodeToString = (node: React.ReactNode): string => {
   if (node == null) return '';

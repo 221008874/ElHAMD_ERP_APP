@@ -2,7 +2,12 @@ import { vi, describe, it, expect, beforeEach } from 'vitest';
 
 const sendMock = vi.fn().mockResolvedValue({ id: 'n1' });
 const getAuthHeadersMock = vi.fn();
-const surfaceErrorMock = vi.fn();
+// The fanout runs AFTER the caller's write has committed and its success toast
+// has already been raised, so it reports a caveat on the warning channel rather
+// than an error. Asserting the channel here is the point: an error toast for a
+// committed write announces a failure to a screen reader for data that was in
+// fact saved, and the user sees a success and an error for one click.
+const surfaceWarningMock = vi.fn();
 const errorMock = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 const warnMock = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
@@ -14,7 +19,8 @@ vi.mock('../../lib/apiAuth', () => ({
 }));
 vi.mock('../../lib/surfaceError', () => ({
   SURFACE_ERROR_EVENT: 'app:surface-error',
-  surfaceError: (...a: unknown[]) => surfaceErrorMock(...(a as [])),
+  surfaceError: (...a: unknown[]) => surfaceWarningMock(...(a as [])),
+  surfaceWarning: (...a: unknown[]) => surfaceWarningMock(...(a as [])),
 }));
 
 import { notifyUsers } from '../NotificationFanout';
@@ -124,8 +130,8 @@ describe('notifyUsers', () => {
 
     await notifyUsers({ title: 't', message: 'm', type: 'info', permissions: ['inventory:write'] });
 
-    expect(surfaceErrorMock).toHaveBeenCalledTimes(1);
-    const surfaced = surfaceErrorMock.mock.calls[0]?.[0] as { title: string; description?: string };
+    expect(surfaceWarningMock).toHaveBeenCalledTimes(1);
+    const surfaced = surfaceWarningMock.mock.calls[0]?.[0] as { title: string; description?: string };
     expect(surfaced.description).toContain('403');
     expect(surfaced.description).toContain('insufficient permissions');
     expect(errorMock).toHaveBeenCalledTimes(1);
@@ -137,7 +143,7 @@ describe('notifyUsers', () => {
     await notifyUsers({ title: 't', message: 'm', type: 'info', userIds: ['u1'] });
 
     expect(sendMock).not.toHaveBeenCalled();
-    expect(surfaceErrorMock).toHaveBeenCalledTimes(1);
+    expect(surfaceWarningMock).toHaveBeenCalledTimes(1);
   });
 
   it('surfaces a rejected fanout even for a permission-targeted call with no fallback', async () => {
@@ -145,7 +151,7 @@ describe('notifyUsers', () => {
 
     await notifyUsers({ title: 't', message: 'm', type: 'info', permissions: ['sales:write'] });
 
-    expect(surfaceErrorMock).toHaveBeenCalledTimes(1);
+    expect(surfaceWarningMock).toHaveBeenCalledTimes(1);
     expect(sendMock).not.toHaveBeenCalled();
   });
 
@@ -156,7 +162,7 @@ describe('notifyUsers', () => {
 
     expect(sendMock).toHaveBeenCalledTimes(1);
     expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1', title: 't' }));
-    expect(surfaceErrorMock).not.toHaveBeenCalled();
+    expect(surfaceWarningMock).not.toHaveBeenCalled();
   });
 
   it('falls back to the direct write when the network is down', async () => {
@@ -167,7 +173,7 @@ describe('notifyUsers', () => {
     await notifyUsers({ title: 't', message: 'm', type: 'info', userIds: ['u1'] });
 
     expect(sendMock).toHaveBeenCalledTimes(1);
-    expect(surfaceErrorMock).not.toHaveBeenCalled();
+    expect(surfaceWarningMock).not.toHaveBeenCalled();
   });
 
   it('never falls back for permission targeting, because enumeration is the blocker', async () => {
@@ -178,7 +184,7 @@ describe('notifyUsers', () => {
     await notifyUsers({ title: 't', message: 'm', type: 'info', permissions: ['inventory:write'] });
 
     expect(sendMock).not.toHaveBeenCalled();
-    expect(surfaceErrorMock).toHaveBeenCalledTimes(1);
+    expect(surfaceWarningMock).toHaveBeenCalledTimes(1);
   });
 
   it('surfaces the failure when the fallback write also fails', async () => {
@@ -187,7 +193,7 @@ describe('notifyUsers', () => {
 
     await notifyUsers({ title: 't', message: 'm', type: 'info', userIds: ['u1'] });
 
-    expect(surfaceErrorMock).toHaveBeenCalledTimes(1);
+    expect(surfaceWarningMock).toHaveBeenCalledTimes(1);
   });
 
   it('surfaces a signed-out session without attempting any write', async () => {
@@ -198,8 +204,8 @@ describe('notifyUsers', () => {
 
     expect(calls).toHaveLength(0);
     expect(sendMock).not.toHaveBeenCalled();
-    expect(surfaceErrorMock).toHaveBeenCalledTimes(1);
-    expect(String(surfaceErrorMock.mock.calls[0]?.[0] && (surfaceErrorMock.mock.calls[0]?.[0] as { description?: string }).description)).toMatch(/401/);
+    expect(surfaceWarningMock).toHaveBeenCalledTimes(1);
+    expect(String(surfaceWarningMock.mock.calls[0]?.[0] && (surfaceWarningMock.mock.calls[0]?.[0] as { description?: string }).description)).toMatch(/401/);
   });
 
   it('never throws when the endpoint fails', async () => {
@@ -218,7 +224,7 @@ describe('notifyUsers', () => {
     await notifyUsers({ title: 't', message: 'm', type: 'info', permissions: ['accounting:write'] });
 
     expect(warnMock).toHaveBeenCalledTimes(1);
-    expect(surfaceErrorMock).not.toHaveBeenCalled();
+    expect(surfaceWarningMock).not.toHaveBeenCalled();
   });
 
   it('does not leak the notification title or message into the console or the toast', async () => {
@@ -231,7 +237,7 @@ describe('notifyUsers', () => {
       permissions: ['accounting:write'],
     });
 
-    const logged = JSON.stringify([errorMock.mock.calls, surfaceErrorMock.mock.calls]);
+    const logged = JSON.stringify([errorMock.mock.calls, surfaceWarningMock.mock.calls]);
     expect(logged).not.toContain('CONFIDENTIAL');
     expect(logged).not.toContain('ACME');
     expect(logged).not.toContain('250000');

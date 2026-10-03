@@ -7,6 +7,7 @@ import { useGeneralSettings, useUpdateGeneralSettings } from '../hooks/useSettin
 import { generalSettingsSchema, type GeneralSettingsFormData } from '../schemas';
 import { registerNumber } from '../../../lib/formNumber';
 import { arDate } from '../../../lib/arLocale';
+import { toUserMessage } from '../../../lib/errorMessages';
 import { SelectField } from '../../../components/forms/SelectField';
 import { warehouseOption } from '../../../lib/selectLabels';
 
@@ -121,7 +122,7 @@ export default function GeneralSettingsPage() {
   if (isError) {
     return (
       <div className="rounded-md bg-destructive/15 p-4 text-sm text-destructive">
-        {(error as Error)?.message ?? 'فشل تحميل الإعدادات.'}
+        {toUserMessage(error, { fallback: 'فشل تحميل الإعدادات.' })}
       </div>
     );
   }

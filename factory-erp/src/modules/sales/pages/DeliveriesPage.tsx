@@ -21,6 +21,7 @@ import type { Timestamp } from 'firebase/firestore';
 import { useUserList } from '../../../hooks/useUsers';
 import { usePostingGate } from '../../../hooks/usePostingGate';
 import { PostingGateAlert } from '../../../components/forms/PostingGateAlert';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 /**
  * Client-side search predicate (display only). Movement `?search=` deep-links
@@ -346,7 +347,7 @@ export default function DeliveriesPage() {
       toast({ type: 'success', title: 'تم إتمام التوصيل', description: `تم خصم المخزون للتوصيل ${completeTarget.deliveryNumber}.` });
       setCompleteTarget(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إتمام التوصيل.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إتمام التوصيل.' }) });
     }
   }, [completeTarget, completeDelivery, toast]);
 
@@ -359,7 +360,7 @@ export default function DeliveriesPage() {
       setCarrier('');
       setTrackingNumber('');
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الشحن.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل الشحن.' }) });
     }
   };
 
@@ -410,11 +411,11 @@ export default function DeliveriesPage() {
         await postReturn.mutateAsync(ret.id);
         toast({ type: 'success', title: 'تم ترحيل الإرجاع', description: 'تمت إعادة المخزون وعكس القيد المحاسبي.' });
       } catch (e) {
-        toast({ type: 'error', title: 'خطأ في الترحيل', description: e instanceof Error ? e.message : 'فشل ترحيل الإرجاع.' });
+        toast({ type: 'error', title: 'خطأ في الترحيل', description: toUserMessage(e, { fallback: 'فشل ترحيل الإرجاع.' }) });
       }
       setReturnTarget(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء الإرجاع.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إنشاء الإرجاع.' }) });
     }
   };
 
@@ -515,7 +516,7 @@ export default function DeliveriesPage() {
             </div>
             {completeNcrs && completeNcrs.length > 0 && (
               <p className="font-medium text-amber-700">
-                تحذير: يوجد {completeNcrs.length} بلاغ NCR مفتوح على أصناف هذا التوصيل — راجع الجودة قبل الإتمام.
+                تحذير: يوجد {completeNcrs.length} بلاغ عدم مطابقة مفتوح على أصناف هذا التوصيل — راجع الجودة قبل الإتمام.
               </p>
             )}
           </div>
@@ -579,7 +580,7 @@ export default function DeliveriesPage() {
             </div>
           )}
           <div>
-            <label htmlFor="return-ncr" className="block text-xs font-medium mb-1 leading-snug">NCR مرتبط (اختياري — للربط فقط)</label>
+            <label htmlFor="return-ncr" className="block text-xs font-medium mb-1 leading-snug">تقرير عدم مطابقة مرتبط (اختياري — للربط فقط)</label>
             <select
               id="return-ncr"
               value={returnNcrId}

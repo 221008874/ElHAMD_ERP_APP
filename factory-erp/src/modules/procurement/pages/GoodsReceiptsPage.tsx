@@ -31,6 +31,7 @@ import { usePostingGate } from '../../../hooks/usePostingGate';
 import { PostingGateAlert } from '../../../components/forms/PostingGateAlert';
 import { OperationDocument, type OperationDocInput } from '../../operations/components/OperationDocuments';
 import { DocumentChain } from '../../../components/documents/DocumentChain';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const columnHelper = createColumnHelper<GoodsReceipt>();
 
@@ -76,10 +77,13 @@ function GrNcrBadge({ grId, onOpen }: { grId: string; onOpen: (id: string) => vo
     <button
       onClick={() => onOpen(grId)}
       className={`rounded-full px-2 py-0.5 text-xs font-medium hover:underline ${hasCritical ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'}`}
-      title={`${count} NCR(s) open`}
-    >
-      {count} NCR
-    </button>
+        // This tooltip was `${count} NCR(s) open` — the only fully-English string
+        // left in the UI. The badge itself stays short (`N عدم مطابقة`) so it
+        // does not blow out the table row; the tooltip carries the full phrase.
+        title={`${count} تقرير عدم مطابقة مفتوح`}
+      >
+        {count} عدم مطابقة
+      </button>
   );
 }
 
@@ -190,7 +194,7 @@ function GrConfirmSummary({ gr, poNumber, supplierName, warehouseName }: { gr: G
 function PostNcrLine({ grId }: { grId: string }) {
   const { data, isLoading } = useOpenNcrsForGr(grId);
   if (isLoading) return null;
-  return <div className="text-sm"><span className="text-muted-foreground">NCRs المفتوحة على هذا الاستلام: </span>{data?.length ?? 0}</div>;
+  return <div className="text-sm"><span className="text-muted-foreground">تقارير عدم المطابقة المفتوحة على هذا الاستلام: </span>{data?.length ?? 0}</div>;
 }
 
 export default function GoodsReceiptsPage() {
@@ -451,7 +455,7 @@ export default function GoodsReceiptsPage() {
         setPutAwayGrId(null);
       }
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل التخزين.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل التخزين.' }) });
     }
   };
   const handleSearch = (value: string) => {
@@ -506,7 +510,7 @@ export default function GoodsReceiptsPage() {
       setFormOpen(false);
       toast({ type: 'success', title: 'تم إنشاء الاستلام', description: `تم إنشاء الاستلام ${gr.grNumber}.` });
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء الاستلام.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إنشاء الاستلام.' }) });
     }
   };
 
@@ -519,7 +523,7 @@ export default function GoodsReceiptsPage() {
     } catch (e) {
       // Surface rejections (e.g. the open-NCR guard) as a toast — otherwise
       // the dialog just sits open with zero user-visible signal.
-      toast({ type: 'error', title: 'خطأ', description: `فشل ترحيل الاستلام ${grNumber}: ${e instanceof Error ? e.message : 'فشل ترحيل الاستلام.'}` });
+      toast({ type: 'error', title: 'خطأ', description: `فشل ترحيل الاستلام ${grNumber}: ${toUserMessage(e, { fallback: 'فشل ترحيل الاستلام.' })}` });
     }
   };
 
@@ -546,7 +550,7 @@ export default function GoodsReceiptsPage() {
       await cancelMutation.mutateAsync({ id: cancelId, userId: user.id, userEmail: user.email });
       setCancelId(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: `فشل إلغاء الاستلام ${grNumber}: ${e instanceof Error ? e.message : 'فشل إلغاء الاستلام.'}` });
+      toast({ type: 'error', title: 'خطأ', description: `فشل إلغاء الاستلام ${grNumber}: ${toUserMessage(e, { fallback: 'فشل إلغاء الاستلام.' })}` });
     }
   };
 
@@ -588,11 +592,11 @@ export default function GoodsReceiptsPage() {
         await postReturnMutation.mutateAsync(ret.id);
         toast({ type: 'success', title: 'تم ترحيل الإرجاع', description: 'تم عكس المخزون والقيد، وتسجيل التصرف على الـ NCR المرتبط إن وجد.' });
       } catch (e) {
-        toast({ type: 'error', title: 'خطأ في الترحيل', description: e instanceof Error ? e.message : 'فشل ترحيل الإرجاع.' });
+        toast({ type: 'error', title: 'خطأ في الترحيل', description: toUserMessage(e, { fallback: 'فشل ترحيل الإرجاع.' }) });
       }
       setReturnTarget(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء الإرجاع.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إنشاء الإرجاع.' }) });
     }
   };
 
@@ -784,7 +788,7 @@ export default function GoodsReceiptsPage() {
     { label: 'تم الاستلام بواسطة', value: userMap.get(detailsData.receivedBy) ?? '—' },
     { label: 'تاريخ الاستلام', value: arDate(detailsData.createdAt) },
     { label: 'مركز التكلفة', value: (detailsData.costCenterId && costCenterMap.get(detailsData.costCenterId)) || '—' },
-    { label: 'NCRs المفتوحة', value: `${detailsNcrs?.length ?? 0}` },
+    { label: 'تقارير عدم المطابقة المفتوحة', value: `${detailsNcrs?.length ?? 0}` },
     {
       label: 'الفواتير المرتبطة',
       value: grInvoicesLoading ? '…' : (() => {
@@ -934,7 +938,7 @@ export default function GoodsReceiptsPage() {
           <DetailsDrawer
             open={!!ncrDrawerGrId}
             onOpenChange={() => setNcrDrawerGrId(null)}
-            title="NCRs المرتبطة بالاستلام"
+            title="تقارير عدم المطابقة المرتبطة بالاستلام"
             fields={[
               ...((drawerNcrs ?? []).map((n) => ({
                 label: `NCR ${n.ncrNumber}`,
@@ -1130,7 +1134,7 @@ export default function GoodsReceiptsPage() {
               />
               <div role="dialog" aria-modal="true" className="relative z-50 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg bg-background p-6">
                 <h3 className="mb-1 text-lg font-semibold">إرجاع مشتريات</h3>
-                <p className="mb-4 text-sm text-muted-foreground">إرجاع من الاستلام {returnTarget.grNumber} — حدد الكميات والسبب، واربط NCR مفتوحاً عند الحاجة (الترحيل يسجل تصرف الإرجاع للمورد تلقائياً).</p>
+                <p className="mb-4 text-sm text-muted-foreground">إرجاع من الاستلام {returnTarget.grNumber} — حدد الكميات والسبب، واربط تقرير عدم مطابقة مفتوحاً عند الحاجة (الترحيل يسجل تصرف الإرجاع للمورد تلقائياً).</p>
                 <div className="space-y-2 rounded border p-2">
                   {(returnTarget.items ?? []).map((it) => (
                     // `flex-wrap` + `min-w-0` on the name and `shrink-0` +
@@ -1158,7 +1162,7 @@ export default function GoodsReceiptsPage() {
                 </div>
                 <div className="mt-3 space-y-3">
                   <div>
-                    <label className="block text-xs font-medium mb-1">NCR مرتبط (اختياري)</label>
+                    <label className="block text-xs font-medium mb-1">تقرير عدم مطابقة مرتبط (اختياري)</label>
                     <select
                       value={returnNcrId}
                       onChange={(e) => setReturnNcrId(e.target.value)}

@@ -5,8 +5,8 @@ import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import { useTranslation } from '../../../i18n';
 import { arDateTime } from '../../../lib/arLocale';
-import { toUserMessage } from '../../../lib/errorMessages';
 import type { Notification } from '../../../types/firebase/notifications';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const typeColors: Record<Notification['type'], string> = {
   info: 'bg-blue-500',

@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { accountingSettingsService } from '../services/AccountingService';
+import { toLocaleString as arLocaleString } from '../lib/arLocale';
 
 const CURRENCY_SYMBOLS: Record<string, string> = {
   SAR: 'ر.س',
@@ -38,5 +39,8 @@ export function useCurrencySymbol(): string {
  */
 export function useFormatCurrency(): (value: number) => string {
   const symbol = useCurrencySymbol();
-  return (value: number) => `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${symbol}`;
+  // ar-EG via arLocale. `toLocaleString(undefined, …)` followed the BROWSER
+  // locale, so the same figure rendered Latin digits on one clerk's machine and
+  // Arabic-Indic on another's — inside the same Arabic table.
+  return (value: number) => `${arLocaleString(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${symbol}`;
 }

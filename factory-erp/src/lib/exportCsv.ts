@@ -6,6 +6,7 @@ import {
   type DocumentVerification,
   type ExportAuditInput,
 } from './documentVerification';
+import { toUserMessage } from '../lib/errorMessages';
 
 const EXPORT_FAILED_TITLE = 'تعذّر توثيق التصدير';
 
@@ -89,7 +90,7 @@ async function writeGovernedCsv(
   } catch (err) {
     surfaceError({
       title: EXPORT_FAILED_TITLE,
-      description: `${err instanceof Error ? err.message : 'Unknown error'} — لم يتم تصدير الملف.`,
+      description: `${toUserMessage(err)} — لم يتم تصدير الملف.`,
     });
     return;
   }
@@ -166,7 +167,7 @@ export function exportToCsv<T extends Record<string, unknown>>(
   void exportToCsvWithIdentity(data, columns, filename, meta).catch((err: unknown) => {
     surfaceError({
       title: EXPORT_FAILED_TITLE,
-      description: err instanceof Error ? err.message : 'Unknown error',
+      description: toUserMessage(err),
     });
   });
 }

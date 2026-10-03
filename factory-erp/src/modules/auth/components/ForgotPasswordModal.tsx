@@ -1,7 +1,6 @@
 import { useState, useEffect, useId, useRef, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { authService } from '../../../services/AuthService';
-import { toUserMessage } from '../../../lib/errorMessages';
 import {
   pushModal,
   popModal,
@@ -9,6 +8,7 @@ import {
   createModalId,
   type ModalId,
 } from '../../../lib/modalStack';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 interface ForgotPasswordModalProps {
   open: boolean;

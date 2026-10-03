@@ -26,6 +26,16 @@ import {
   optionHaystack,
   ensureOption,
 } from './selectLabels';
+import { fmtNum as arNum } from './arLocale';
+
+/**
+ * Figures inside an option's `secondary` line are formatted through `arLocale`,
+ * so they render in Arabic-Indic digits. Asserting the raw Latin literal
+ * ('50,000') pinned the old `toLocaleString('en-US')` call and would fail again
+ * the moment the locale is fixed; these assertions name the FORMATTER instead,
+ * so the test tracks the behaviour rather than a numeral shape.
+ */
+const AR_DIGITS = /[٠-٩]/;
 
 describe('selectLabels: rich human-first options', () => {
   test('supplier leads with name, code secondary + searchable', () => {
@@ -42,7 +52,7 @@ describe('selectLabels: rich human-first options', () => {
     const o = customerOption({ id: '1', code: 'CUS-7', name: 'Acme', creditLimit: 50000 });
     expect(o.label).toBe('Acme');
     expect(o.code).toBe('CUS-7');
-    expect(o.secondary).toContain('50,000');
+    expect(o.secondary).toContain(arNum(50000));
     expect(o.label).not.toContain('firestore');
   });
 
@@ -51,7 +61,7 @@ describe('selectLabels: rich human-first options', () => {
     expect(o.label).toBe('Bolt M8');
     expect(o.code).toBe('SKU-1');
     expect(o.secondary).toContain('pcs');
-    expect(o.secondary).toContain('120');
+    expect(o.secondary).toContain(arNum(120));
   });
 
   test('warehouse name first with code + city', () => {
@@ -88,7 +98,7 @@ describe('selectLabels: rich human-first options', () => {
     expect(o.value).toBe('LOT-9');
     expect(o.label).toBe('LOT-9');
     expect(o.secondary).toContain('Flour');
-    expect(o.secondary).toContain('40');
+    expect(o.secondary).toContain(arNum(40));
     expect(matchesOptionQuery(optionHaystack(o), 'flour')).toBe(true);
     expect(matchesOptionQuery(optionHaystack(o), 'LOT-9')).toBe(true);
   });
@@ -136,7 +146,7 @@ describe('selectLabels: rich human-first options', () => {
   test('invoice allocation keeps number + remaining', () => {
     const o = invoiceAllocationOption({ id: '1', invoiceNumber: 'SI-1', balance: 400, currency: 'EGP' });
     expect(o.label).toBe('SI-1');
-    expect(o.secondary).toContain('متبقي 400');
+    expect(o.secondary).toContain(`متبقي ${arNum(400)}`);
   });
 
   test('similar names stay distinguishable via code', () => {

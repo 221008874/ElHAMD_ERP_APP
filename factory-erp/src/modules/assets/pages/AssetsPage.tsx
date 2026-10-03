@@ -17,6 +17,7 @@ import { fmtCurrency, fmtDateShort, fmtNum } from '../../../lib/arLocale';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { useAuthStore } from '../../../stores/authStore';
 import type { Asset, AssetStatus, AssetCategory, DepreciationMethod } from '../../../types/firebase';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const assetColumnHelper = createColumnHelper<Asset>();
 
@@ -148,7 +149,7 @@ export default function AssetsPage() {
       toast({ type: 'success', title: 'تم تحديث حالة الأصل', description: `تم "${statusChange?.title ?? ''}" للأصل "${statusTarget.assetTag}".` });
       setStatusTarget(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل تحديث حالة الأصل.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل تحديث حالة الأصل.' }) });
     }
   };
 
@@ -363,7 +364,7 @@ function fmtServiceDate(value: unknown): string {
         <TextField label="الموقع" value={form.location} onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))} />
         <TextField label="تكلفة الشراء" type="number" value={form.purchaseCost} onChange={(e) => setForm((f) => ({ ...f, purchaseCost: e.target.value }))} />
         <TextField label="العمر الإنتاجي (سنوات)" type="number" value={form.usefulLifeYears} onChange={(e) => setForm((f) => ({ ...f, usefulLifeYears: e.target.value }))} />
-        <TextField label="قيمة الخردة (Salvage Value)" type="number" value={form.salvageValue} onChange={(e) => setForm((f) => ({ ...f, salvageValue: e.target.value }))} />
+        <TextField label="قيمة الخردة" type="number" value={form.salvageValue} onChange={(e) => setForm((f) => ({ ...f, salvageValue: e.target.value }))} />
         <SelectField label="طريقة الإهلاك" value={form.depreciationMethod} onChange={(e) => setForm((f) => ({ ...f, depreciationMethod: e.target.value as DepreciationMethod }))} options={[
           { value: 'straight_line', label: 'القسط الثابت' },
           { value: 'declining_balance', label: 'القسط المتناقص' },
@@ -371,7 +372,7 @@ function fmtServiceDate(value: unknown): string {
           { value: 'units_of_production', label: 'وحدات الإنتاج' },
         ]} />
         <TextField label="تاريخ بدء الإهلاك" type="date" value={form.depreciationStartDate} onChange={(e) => setForm((f) => ({ ...f, depreciationStartDate: e.target.value }))} />
-        <TextField label="الحساب المحاسبي المرتبط (Linked Account ID)" value={form.linkedAccountId} onChange={(e) => setForm((f) => ({ ...f, linkedAccountId: e.target.value }))} placeholder="مثال: 1210" />
+        <TextField label="الحساب المحاسبي المرتبط" value={form.linkedAccountId} onChange={(e) => setForm((f) => ({ ...f, linkedAccountId: e.target.value }))} placeholder="مثال: 1210" />
       </FormDialog>
 
       <ConfirmDialog

@@ -25,12 +25,14 @@ import { ActionsMenu } from '../../../components/data-table/ActionsMenu';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { fmtNum as arNum } from '../../../lib/arLocale';
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { arDate } from '../../../lib/arLocale';
 import { monthlyGross, type Employee, type EmployeeStatus } from '../../../types/firebase/employees';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 /** Employment status → Arabic label for the form select. The table cell and the
  *  details drawer pass the raw status to `StatusBadge`, which carries its own
@@ -50,7 +52,9 @@ const EMPLOYMENT_TYPE_LABEL: Record<string, string> = {
 };
 
 const money = (value: number, currency?: string) =>
-  `${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency ?? ''}`.trim();
+  // ar-EG via arLocale; this was 'en-US', so payroll figures rendered Latin digits
+  // inside Arabic tables.
+  `${arNum(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency ?? ''}`.trim();
 
 export default function EmployeesPage() {
   const [search, setSearch] = useState('');
@@ -204,7 +208,7 @@ export default function EmployeesPage() {
         toast({ type: 'success', title: 'تم الحفظ', description: `تمت إضافة الموظف "${values.fullName}" بنجاح.` });
       }
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ بيانات الموظف.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل حفظ بيانات الموظف.' }) });
       return;
     }
     setFormOpen(false);
@@ -218,7 +222,7 @@ export default function EmployeesPage() {
       toast({ type: 'success', title: 'تم الحذف', description: 'تم حذف الموظف بنجاح.' });
       setDeleteId(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حذف الموظف.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل حذف الموظف.' }) });
     }
   }, [deleteId, user, deleteMutation, toast]);
 

@@ -29,9 +29,9 @@ export const departmentOptions = [
 // Common supplier/customer payment terms.
 export const paymentTermsOptions = [
   { value: 'نقدي', label: 'نقدي' },
-  { value: 'Net 15', label: 'Net 15' },
-  { value: 'Net 30', label: 'Net 30' },
-  { value: 'Net 60', label: 'Net 60' },
-  { value: 'Net 90', label: 'Net 90' },
+  { value: 'Net 15', label: 'آجل 15 يوماً' },
+  { value: 'Net 30', label: 'آجل 30 يوماً' },
+  { value: 'Net 60', label: 'آجل 60 يوماً' },
+  { value: 'Net 90', label: 'آجل 90 يوماً' },
   { value: 'أخرى', label: 'أخرى' },
 ];

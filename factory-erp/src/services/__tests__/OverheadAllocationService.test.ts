@@ -673,9 +673,11 @@ describe('F3 — Manufacturing Overhead Allocation', () => {
       const entries = getJournalEntries();
       expect(entries.length).toBe(1);
       const je = entries[0]!;
-      expect(je.status).toBe('posted');
-      expect(je.description).toContain('Manufacturing Overhead');
-      expect(je.description).toContain('PO-0001');
+    expect(je.status).toBe('posted');
+    // Arabic narration: it is rendered in the general ledger and in every
+    // accounting PDF, so an English one is English text in an Arabic report.
+    expect(je.description).toContain('مصروفات صناعية');
+    expect(je.description).toContain('PO-0001');
 
       const lines = je.lines as any[];
       const totalDebit = lines.reduce((s: number, l: any) => s + l.debit, 0);

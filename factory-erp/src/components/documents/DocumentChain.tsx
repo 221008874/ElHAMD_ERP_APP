@@ -10,6 +10,7 @@ import {
 } from '../../services/DocumentChainService';
 import { useAuthStore } from '../../stores/authStore';
 import { StatusBadge } from '../data-display/StatusBadge';
+import { toUserMessage } from '../../lib/errorMessages';
 
 const TYPE_LABELS: Record<DocumentChainType, string> = {
   purchase_requisition: 'طلب شراء',
@@ -126,7 +127,7 @@ export function DocumentChain({ documentId, documentType, maxDepth = 6 }: Docume
   if (query.error) {
     return (
       <p className="text-sm text-destructive">
-        تعذر تحميل سلسلة المستندات: {(query.error as Error)?.message ?? 'خطأ غير معروف'}
+        تعذر تحميل سلسلة المستندات: {toUserMessage(query.error, { fallback: 'خطأ غير معروف' })}
       </p>
     );
   }
@@ -157,7 +158,7 @@ export function DocumentChain({ documentId, documentType, maxDepth = 6 }: Docume
       )}
       {unresolvedRelations.length > 0 && (
         <p role="status" className="text-xs text-muted-foreground">
-          relations غير قابلة للاشتقاق:{' '}
+          العلاقات غير قابلة للاشتقاق:{' '}
           {unresolvedRelations.map((item, idx) => (
             <span key={idx}>
               {/* `item.field` is a camelCase data field name — a Latin token in

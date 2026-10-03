@@ -4,6 +4,7 @@ import { computeCostSheet, bomItemsToCostInput } from '../../../lib/bomCostSheet
 import { useDialogDismiss } from '../../../lib/useDialogDismiss';
 import type { Bom } from '../../../types/firebase/boms';
 import type { Product } from '../../../types/firebase/products';
+import { fmtNum as arNum } from '../../../lib/arLocale';
 
 interface BomCostSheetDialogProps {
   bom: Bom | null;
@@ -11,11 +12,11 @@ interface BomCostSheetDialogProps {
   onClose: () => void;
 }
 
-const fmtQty = (n: number) =>
-  n.toLocaleString('en-US', { maximumFractionDigits: 4 });
-const fmtMoney = (n: number) =>
-  n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const fmtPct = (n: number) => `${n.toLocaleString('en-US', { maximumFractionDigits: 1 })}%`;
+// ar-EG via arLocale; these were 'en-US', so the cost sheet — a printed,
+// signed document — mixed Latin digits into an Arabic table.
+const fmtQty = (n: number) => arNum(n, { maximumFractionDigits: 4 });
+const fmtMoney = (n: number) => arNum(n, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmtPct = (n: number) => `${arNum(n, { maximumFractionDigits: 1 })}%`;
 
 /**
  * Formula cost sheet (WI: factory mix-sheet parity — الخلطة رقم ٣).

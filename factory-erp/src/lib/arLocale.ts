@@ -4,7 +4,16 @@
  * Locale: ar-EG (Arabic, Egypt) — used throughout the UI.
  */
 
-const AR_EG = 'ar-EG';
+/**
+ * The ONE locale this app formats in.
+ *
+ * Exported because a private constant is what let the ad-hoc
+ * `toLocaleDateString()` / `toLocaleString(undefined, …)` calls creep back in:
+ * with no exported handle on the locale, the next call site had nothing to reach
+ * for and fell back to the browser default (audit C15). Prefer the helpers below;
+ * use this only when you need the raw locale, e.g. `date.toLocaleDateString(AR_EG)`.
+ */
+export const AR_EG = 'ar-EG';
 
 /**
  * Options for currency formatting (2 decimal places, fixed).

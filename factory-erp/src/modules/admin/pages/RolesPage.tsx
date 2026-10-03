@@ -14,6 +14,7 @@ import type { Role } from '../../../types/firebase/roles';
 import type { Permission } from '../../../types/firebase/roles';
 import { ALL_PERMISSIONS } from '../../../types/firebase/roles';
 import { PERMISSION_LABELS } from '../permissionLabels';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 export default function RolesPage() {
   const { user: currentUser, hasPermission } = useAuthStore();
@@ -120,7 +121,7 @@ export default function RolesPage() {
       setEditingId(null);
       toast({ type: 'success', title: editingId ? t('settings.roles.updatedSuccess') : t('settings.roles.createdSuccess') });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : t('settings.error');
+      const message = toUserMessage(err);
       toast({ type: 'error', title: message });
     }
   }, [editingId, formName, formDescription, formPermissions, createMutation, updateMutation, toast, t, setFormOpen]);
@@ -132,7 +133,7 @@ export default function RolesPage() {
       setDeleteId(null);
       toast({ type: 'success', title: t('settings.roles.deletedSuccess') });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : t('settings.error');
+      const message = toUserMessage(err);
       toast({ type: 'error', title: message });
     }
   }, [deleteId, deactivateMutation, toast, t]);
@@ -144,7 +145,7 @@ export default function RolesPage() {
       setReactivateId(null);
       toast({ type: 'success', title: 'تم تفعيل الدور' });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : t('settings.error');
+      const message = toUserMessage(err);
       toast({ type: 'error', title: message });
     }
   }, [reactivateId, reactivateMutation, toast, t]);

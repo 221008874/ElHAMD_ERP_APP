@@ -37,13 +37,13 @@ import { useAccountingSettings } from '../hooks/useAccounts';
 import { supplierOption, customerOption, accountOption, invoiceAllocationOption } from '../../../lib/selectLabels';
 // C15: one numeral system for the whole module — see CustomerInvoicesPage.
 import { fmtCurrency, fmtNum, toDateSafe } from '../../../lib/arLocale';
-import { toUserMessage } from '../../../lib/errorMessages';
 import type { Payment, PaymentStatus, PaymentDirection, PaymentMethod } from '../../../types/firebase';
 
 const paymentColumnHelper = createColumnHelper<Payment>();
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { usePostingGate } from '../../../hooks/usePostingGate';
 import { DocumentChain } from '../../../components/documents/DocumentChain';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 function todayStr() {
   const d = new Date();
@@ -75,7 +75,7 @@ function PostPaymentButton({ payment }: { payment: Payment }) {
       await postMutation.mutateAsync(payment.id);
       toast({ type: 'success', title: 'تم الترحيل', description: 'تم ترحيل الدفعة وإنشاء القيد.' });
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل ترحيل الدفعة' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل ترحيل الدفعة' }) });
     }
   };
   return (
@@ -287,7 +287,7 @@ const [formOpen, setFormOpen] = useState(false);
       await cancelMutation.mutateAsync(deleteId);
       setDeleteId(null);
     } catch (e) {
-      const message = e instanceof Error ? e.message : 'فشل إلغاء الدفعة';
+      const message = toUserMessage(e, { fallback: 'فشل إلغاء الدفعة' });
       setFormError(message);
       toast({ type: 'error', title: 'خطأ', description: message });
       setDeleteId(null);
@@ -307,7 +307,7 @@ const [formOpen, setFormOpen] = useState(false);
       await reverseMutation.mutateAsync({ id: reverseId, reversalDate: new Date(reverseDate) });
       setReverseId(null);
     } catch (e) {
-      const message = e instanceof Error ? e.message : 'فشل عكس الدفعة';
+      const message = toUserMessage(e, { fallback: 'فشل عكس الدفعة' });
       setFormError(message);
       toast({ type: 'error', title: 'خطأ', description: message });
       setReverseId(null);
@@ -323,7 +323,7 @@ const [formOpen, setFormOpen] = useState(false);
       setAdvanceInvoiceId('');
       setAdvanceAmount(0);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل التطبيق' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل التطبيق' }) });
     }
   };
 
@@ -332,7 +332,7 @@ const [formOpen, setFormOpen] = useState(false);
       await markClearedMutation.mutateAsync({ id });
       toast({ type: 'success', title: 'تمت التسوية', description: 'تمت تسوية الدفعة بنكياً.' });
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل التسوية' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل التسوية' }) });
     }
   };
 
@@ -346,7 +346,7 @@ const [formOpen, setFormOpen] = useState(false);
       setBouncedId(null);
       setBouncedReason('');
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل تسجيل الارتجاع' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل تسجيل الارتجاع' }) });
     }
   };
 

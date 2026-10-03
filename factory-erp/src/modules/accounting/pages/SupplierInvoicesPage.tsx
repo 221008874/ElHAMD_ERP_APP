@@ -41,10 +41,10 @@ import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclos
 import { supplierOption, costCenterOption, purchaseOrderOption, goodsReceiptOption, productOption } from '../../../lib/selectLabels';
 // C15: one numeral system for the whole module — see CustomerInvoicesPage.
 import { fmtCurrency, fmtNum, toDateSafe } from '../../../lib/arLocale';
-import { toUserMessage } from '../../../lib/errorMessages';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { usePostingGate } from '../../../hooks/usePostingGate';
 import { DocumentChain } from '../../../components/documents/DocumentChain';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 /** Row-level post button with WI-2 pre-checks (server posts on invoiceDate). */
 function PostSupplierInvoiceButton({ inv }: { inv: SupplierInvoice }) {
@@ -59,7 +59,7 @@ function PostSupplierInvoiceButton({ inv }: { inv: SupplierInvoice }) {
       await postMutation.mutateAsync(inv.id);
       toast({ type: 'success', title: 'تم الترحيل', description: 'تم ترحيل الفاتورة وإنشاء القيد.' });
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل ترحيل الفاتورة' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل ترحيل الفاتورة' }) });
     }
   };
   const blockMessage = !gate.loading && gate.blocked ? gate.issues[0]?.message : undefined;
@@ -425,7 +425,7 @@ export default function SupplierInvoicesPage() {
       await cancelMutation.mutateAsync(deleteId);
       setDeleteId(null);
     } catch (e) {
-      const message = e instanceof Error ? e.message : 'فشل إلغاء الفاتورة';
+      const message = toUserMessage(e, { fallback: 'فشل إلغاء الفاتورة' });
       setFormError(message);
       toast({ type: 'error', title: 'خطأ', description: message });
       setDeleteId(null);
@@ -438,7 +438,7 @@ export default function SupplierInvoicesPage() {
       setMatchResult(result);
       setMatchId(id);
     } catch (e) {
-      const message = e instanceof Error ? e.message : 'فشل المطابقة';
+      const message = toUserMessage(e, { fallback: 'فشل المطابقة' });
       setFormError(message);
       toast({ type: 'error', title: 'خطأ', description: message });
     }
@@ -674,15 +674,15 @@ export default function SupplierInvoicesPage() {
           <TextField label="رقم فاتورة المورد" {...form.register('supplierInvoiceNumber')} placeholder="مثال: INV-2026-001" />
           <SelectField label="أمر الشراء" options={poOptions} value={form.watch('purchaseOrderId')} onChange={e => form.setValue('purchaseOrderId', e.target.value)} placeholder="اختر أمر الشراء (اختياري)" />
           <div>
-            <SelectField label="Cost Center" options={costCenterOptions} onSearchChange={setCostCenterSearch} value={form.watch('costCenterId') ?? ''} onChange={e => { form.setValue('costCenterId', e.target.value); setInheritedCcFrom(null); }} placeholder="اختر مركز التكلفة (اختياري)" />
+            <SelectField label="مركز التكلفة" options={costCenterOptions} onSearchChange={setCostCenterSearch} value={form.watch('costCenterId') ?? ''} onChange={e => { form.setValue('costCenterId', e.target.value); setInheritedCcFrom(null); }} placeholder="اختر مركز التكلفة (اختياري)" />
             {inheritedCcFrom && form.watch('costCenterId') ? (
-              <p className="text-xs text-muted-foreground">Inherited from {inheritedCcFrom}</p>
+              <p className="text-xs text-muted-foreground">موروث من {inheritedCcFrom}</p>
             ) : null}
           </div>
           <TextField label="تاريخ الفاتورة" type="date" {...form.register('invoiceDate')} />
           <TextField label="تاريخ الاستحقاق" type="date" {...form.register('dueDate')} />
         </div>
-        <ProgressiveDisclosure label="More details">
+        <ProgressiveDisclosure label="تفاصيل إضافية">
           <div className="grid gap-4 sm:grid-cols-2">
             <TextField label="العملة" {...form.register('currency')} placeholder="SAR" />
             <TextField label="سعر الصرف" type="number" {...form.register('exchangeRate', registerNumber)} placeholder="1" />

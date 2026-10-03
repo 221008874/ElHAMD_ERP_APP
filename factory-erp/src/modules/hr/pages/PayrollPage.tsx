@@ -19,10 +19,13 @@ import {
   useUpdatePayslip,
 } from '../../../hooks/usePayroll';
 import { payrollPeriodKey, type PayrollRun } from '../../../types/firebase/payroll_runs';
-import { arDate } from '../../../lib/arLocale';
+import { arDate, fmtNum as arNum } from '../../../lib/arLocale';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const money = (value: number, currency?: string) =>
-  `${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${currency ? ` ${currency}` : ''}`;
+  // ar-EG via arLocale; this was 'en-US', so payroll figures rendered Latin digits
+  // inside Arabic tables.
+  `${arNum(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${currency ? ` ${currency}` : ''}`;
 
 /**
  * Payroll runs.
@@ -79,7 +82,7 @@ export default function PayrollPage() {
       setSelectedId(run.id);
       toast({ type: 'success', title: 'تم الإنشاء', description: `تم إنشاء كشف الرواتب ${run.runNumber} كمسودة.` });
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء كشف الرواتب.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إنشاء كشف الرواتب.' }) });
     }
   }, [createDraft, period, payDate, user, toast]);
 
@@ -88,7 +91,7 @@ export default function PayrollPage() {
       await recompute.mutateAsync({ runId, userId: user?.id ?? '', userEmail: user?.email ?? '' });
       toast({ type: 'success', title: 'تم', description: 'تم إعادة الاحتساب من الرواتب والحضور الحالية.' });
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إعادة الاحتساب.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إعادة الاحتساب.' }) });
     }
   }, [recompute, user, toast]);
 
@@ -99,7 +102,7 @@ export default function PayrollPage() {
       toast({ type: 'success', title: 'تم الاعتماد', description: 'تم اعتماد الكشف وترحيل القيد المحاسبي.' });
       setConfirmApprove(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل اعتماد الكشف.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل اعتماد الكشف.' }) });
     }
   }, [confirmApprove, approve, user, toast]);
 
@@ -119,7 +122,7 @@ export default function PayrollPage() {
       setEditingSlip(null);
       toast({ type: 'success', title: 'تم الحفظ', description: 'تم تحديث قسيمة الراتب.' });
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل تحديث قسيمة الراتب.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل تحديث قسيمة الراتب.' }) });
     }
   }, [selected, editingSlip, deduction, addition, updateSlip, user, toast]);
 

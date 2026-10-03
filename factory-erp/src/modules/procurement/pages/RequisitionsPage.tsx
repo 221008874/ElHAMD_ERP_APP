@@ -15,6 +15,7 @@ import { productOption, supplierOption } from '../../../lib/selectLabels';
 import { SelectField } from '../../../components/forms/SelectField';
 import { useDialogDismiss } from '../../../lib/useDialogDismiss';
 import { arDate } from '../../../lib/arLocale';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const columnHelper = createColumnHelper<PurchaseRequisition>();
 
@@ -88,7 +89,7 @@ export default function RequisitionsPage() {
       await createMutation.mutateAsync({ data, userId: user.id, userEmail: user.email });
       setFormOpen(false);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء طلب الشراء.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إنشاء طلب الشراء.' }) });
     }
   };
 
@@ -98,7 +99,7 @@ export default function RequisitionsPage() {
       await submitMutation.mutateAsync({ id: submitId, userId: user.id, userEmail: user.email });
       setSubmitId(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إرسال طلب الشراء.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إرسال طلب الشراء.' }) });
     }
   };
 
@@ -108,7 +109,7 @@ export default function RequisitionsPage() {
       await approveMutation.mutateAsync({ id: approveId, userId: user.id, userEmail: user.email });
       setApproveId(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الموافقة على طلب الشراء.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل الموافقة على طلب الشراء.' }) });
     }
   };
 
@@ -122,7 +123,7 @@ export default function RequisitionsPage() {
       setRejectId(null);
       setRejectReason('');
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل رفض طلب الشراء.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل رفض طلب الشراء.' }) });
     }
   };
 
@@ -132,7 +133,7 @@ export default function RequisitionsPage() {
       await cancelMutation.mutateAsync({ id: cancelId, userId: user.id, userEmail: user.email });
       setCancelId(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إلغاء طلب الشراء.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إلغاء طلب الشراء.' }) });
     }
   };
 
@@ -173,7 +174,7 @@ export default function RequisitionsPage() {
       closeCreatePO();
       navigate('/procurement/purchase-orders');
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء أمر الشراء.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إنشاء أمر الشراء.' }) });
     }
   };
 

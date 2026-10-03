@@ -11,7 +11,6 @@ import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { PostingGateAlert } from '../../../components/forms/PostingGateAlert';
 import { useToast } from '../../../components/feedback/toast/Toast';
-import { toUserMessage } from '../../../lib/errorMessages';
 import {
   useCompleteDelivery,
   usePackPickList,
@@ -22,6 +21,7 @@ import {
 } from '../hooks/useSales';
 import type { SalesService } from '../../../services/SalesService';
 import type { PickList } from '../../../types/firebase/pick_lists';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 type PickListDetail = Awaited<ReturnType<SalesService['getPickListDetail']>>;
 type PickLineDetail = PickListDetail['lines'][number];
@@ -231,7 +231,7 @@ export default function DeliveryPickListPage() {
       toast({ type: 'success', title: 'تم تسجيل الالتقاط', description: `${pickingLine.line.productName} — ${numberText(pickQuantity)} ${pickingLine.line.unit}` });
       setPickingLine(null);
     } catch (error) {
-      toast({ type: 'error', title: 'تعذر تسجيل الالتقاط', description: error instanceof Error ? error.message : 'فشل تسجيل الالتقاط.' });
+      toast({ type: 'error', title: 'تعذر تسجيل الالتقاط', description: toUserMessage(error, { fallback: 'فشل تسجيل الالتقاط.' }) });
     }
   }, [activePickId, pickingLine, pickQuantity, pickSerialId, pickLotId, pickBinId, pickLineMutation, toast]);
 
@@ -242,7 +242,7 @@ export default function DeliveryPickListPage() {
       toast({ type: 'success', title: 'تم تأكيد التغليف', description: `قائمة الالتقاط ${activePick?.pickNumber ?? ''} أصبحت معبأة.` });
       setPackOpen(false);
     } catch (error) {
-      toast({ type: 'error', title: 'تعذر تأكيد التغليف', description: error instanceof Error ? error.message : 'فشل تأكيد التغليف.' });
+      toast({ type: 'error', title: 'تعذر تأكيد التغليف', description: toUserMessage(error, { fallback: 'فشل تأكيد التغليف.' }) });
     }
   }, [activePickId, activePick, packMutation, toast]);
 
@@ -253,7 +253,7 @@ export default function DeliveryPickListPage() {
       toast({ type: 'success', title: 'تم إتمام التوصيل', description: `تم خصم المخزون للتوصيل ${deliveryQuery.data.deliveryNumber}.` });
       navigate(`/sales/deliveries?search=${encodeURIComponent(deliveryQuery.data.deliveryNumber)}`);
     } catch (error) {
-      toast({ type: 'error', title: 'تعذر إتمام التوصيل', description: error instanceof Error ? error.message : 'فشل إتمام التوصيل.' });
+      toast({ type: 'error', title: 'تعذر إتمام التوصيل', description: toUserMessage(error, { fallback: 'فشل إتمام التوصيل.' }) });
     }
   }, [deliveryQuery.data, completeMutation, toast, navigate]);
 

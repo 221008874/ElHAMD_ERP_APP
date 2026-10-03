@@ -15,7 +15,7 @@ import type { Ncr, NcrCreate } from '../types/firebase/ncr';
 import type { Capa, CapaCreate, CapaAction } from '../types/firebase/capa';
 import type { QualityDashboardSummary } from '../types/firebase/quality_metrics';
 import { OPEN_CAPA_STATUSES } from '../lib/capaOpenStatus';
-import { surfaceError } from '../lib/surfaceError';
+import { surfaceWarning } from '../lib/surfaceError';
 import { InventoryTransactionService } from './InventoryTransactionService';
 import { serialNumberService } from './SerialNumberService';
 import type { StockLevel } from '../types/firebase/stock_levels';
@@ -193,13 +193,15 @@ export class QualityService {
     // inspection is already recorded as failed while its NCR does not exist,
     // so the nonconformance disappears from the quality system and nobody is
     // told. Mirrors `ProcurementService.postGoodsReceipt`'s
-    // `inspectionFailures` + `surfaceError` pattern.
+    // `inspectionFailures` + `surfaceWarning` pattern.
     if (result === 'fail' || result === 'conditional') {
       try {
         await this.linkFailedInspection(id, result, failedQuantity, holdQuantity, notes);
       } catch (e) {
         console.error('Failed to link failed inspection', id, e);
-        surfaceError({
+        // The inspection itself is recorded — only the derived NCR is missing —
+        // so this is a caveat on a committed write, not a failure of it.
+        surfaceWarning({
           title: 'تعذّر إنشاء تقرير عدم المطابقة تلقائياً',
           description:
             'تم إكمال الفحص وتسجيله كـ«'

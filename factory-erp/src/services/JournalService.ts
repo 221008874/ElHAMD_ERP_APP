@@ -537,7 +537,7 @@ export class JournalService extends BaseEntityService<JournalEntry> {
           id: `rev-line-${idx + 1}`,
           debit: l.credit,
           credit: l.debit,
-          description: `Reversal of ${fresh.entryNumber}: ${(l.description ?? '').trim()}`,
+          description: `عكس القيد ${fresh.entryNumber}: ${(l.description ?? '').trim()}`,
         }));
         return {
           ref,
@@ -584,7 +584,7 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         sourceModule: r.original.sourceModule,
         sourceDocumentId: r.original.sourceDocumentId,
         sourceDocumentType: r.original.sourceDocumentType,
-        description: `Reversal of ${r.original.entryNumber}: ${r.original.description}`,
+        description: `عكس القيد ${r.original.entryNumber}: ${r.original.description}`,
         ...(r.reason !== undefined ? { reversalReason: r.reason } : {}),
         currency: r.original.currency,
         lines: r.lines,

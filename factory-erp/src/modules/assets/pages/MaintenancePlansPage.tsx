@@ -23,8 +23,8 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 import { useAuthStore } from '../../../stores/authStore';
 import { assetOption } from '../../../lib/selectLabels';
 import { fmtDateShort, fmtNum } from '../../../lib/arLocale';
-import { toUserMessage } from '../../../lib/errorMessages';
 import type { MaintenancePlan, MaintenanceType } from '../../../types/firebase';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const planColumnHelper = createColumnHelper<MaintenancePlan>();
 
@@ -210,7 +210,7 @@ export default function MaintenancePlansPage() {
         description: `${toggleTarget.planNumber} — ${toggleTarget.name}`,
       });
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'تعذر تغيير حالة الخطة' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'تعذر تغيير حالة الخطة' }) });
     } finally {
       setToggleTarget(null);
     }
@@ -222,7 +222,7 @@ export default function MaintenancePlansPage() {
       const wo = await generateMutation.mutateAsync(generateTarget.id);
       toast({ type: 'success', title: 'تم إنشاء أمر عمل', description: `${wo.workOrderNumber} — ${wo.title}` });
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'تعذر إنشاء أمر العمل' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'تعذر إنشاء أمر العمل' }) });
     } finally {
       setGenerateTarget(null);
     }
@@ -252,7 +252,7 @@ export default function MaintenancePlansPage() {
         description: `أوامر عمل جديدة: ${result.created.length} · متجاوزة: ${result.skippedPlans.length} · مفحوصة: ${result.evaluatedPlans}`,
       });
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل فحص الاستحقاق' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل فحص الاستحقاق' }) });
     }
   };
 

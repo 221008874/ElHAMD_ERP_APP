@@ -160,10 +160,13 @@ describe('UsersPage surfaces the last-owner refusal', () => {
     await waitFor(() => {
       expect(toastSpy).toHaveBeenCalled();
     });
-    const arg = toastSpy.mock.calls.at(-1)?.[0] as { type?: string; description?: string };
-    expect(arg.type).toBe('error');
-    expect(arg.description).toMatch(/last active owner/i);
-  });
+      const arg = toastSpy.mock.calls.at(-1)?.[0] as { type?: string; description?: string };
+      expect(arg.type).toBe('error');
+      // The last-owner refusal is shown in Arabic. This previously asserted
+      // /last active owner/i, i.e. it pinned the raw English service message.
+      expect(arg.description).toMatch(/مالك/);
+      expect(arg.description).not.toMatch(/last active owner/i);
+    });
 });
 
 describe('UsersPage email column', () => {

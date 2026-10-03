@@ -16,6 +16,7 @@ import {
 } from '../../../hooks/useEmployees';
 import { dateFromKey, dateKey, type AttendanceStatus } from '../../../types/firebase/attendance';
 import type { Employee } from '../../../types/firebase/employees';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const STATUS_LABEL: Record<AttendanceStatus, string> = {
   present: 'حاضر',
@@ -104,7 +105,7 @@ export default function AttendancePage() {
       toast({
         type: 'error',
         title: 'خطأ',
-        description: e instanceof Error ? e.message : 'فشل حفظ الحضور.',
+        description: toUserMessage(e, { fallback: 'فشل حفظ الحضور.' }),
       });
     }
   }, [data, statusFor, recordDay, day, user, toast]);

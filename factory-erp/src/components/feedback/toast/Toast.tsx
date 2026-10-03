@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback, createContext, useContext, type ReactNode } from 'react';
+import { useEffect, useState, useCallback, useMemo, createContext, useContext, type ReactNode } from 'react';
 import { type ToastContextValue, type Toast } from './Toast.types';
 import { SURFACE_ERROR_EVENT, type SurfaceErrorDetail } from '../../../lib/surfaceError';
 import { toUserMessage } from '../../../lib/errorMessages';
@@ -33,16 +33,36 @@ function localizeErrorToast(props: Omit<Toast, 'id'>): Omit<Toast, 'id'> {
   return description ? { ...props, description } : { ...props, description: undefined };
 }
 
-function ToastItem({ toast: t, onDismiss }: { toast: Toast; onDismiss: (id: string) => void }) {
+function sameToast(a: Toast, b: Omit<Toast, 'id'>): boolean {
+  return a.type === b.type && a.title === b.title && (a.description ?? '') === (b.description ?? '');
+}
+
+function ToastItem({
+  toast: t,
+  onDismiss,
+  onExiting,
+}: {
+  toast: Toast;
+  onDismiss: (id: string) => void;
+  onExiting: (id: string) => void;
+}) {
   const [removing, setRemoving] = useState(false);
 
+  const beginExit = useCallback(() => {
+    setRemoving(true);
+    // Tell the provider this toast is on its way out, so a repeat arriving
+    // during the 300ms animation is appended instead of folded in.
+    onExiting(t.id);
+    setTimeout(() => onDismiss(t.id), 300);
+  }, [onDismiss, onExiting, t.id]);
+
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setRemoving(true);
-      setTimeout(() => onDismiss(t.id), 300);
-    }, t.duration ?? 4000);
+    const timer = setTimeout(beginExit, t.duration ?? 4000);
     return () => clearTimeout(timer);
-  }, [t.id, t.duration, onDismiss]);
+    // `count` is in the deps so a REPEAT extends the life of the toast rather
+    // than letting the original deadline dismiss it out from under the user
+    // while fresh identical failures are still arriving.
+  }, [t.id, t.duration, t.count, beginExit]);
 
   const bgMap: Record<string, string> = {
     success: 'bg-emerald-50 border-emerald-200 dark:bg-emerald-950 dark:border-emerald-800',
@@ -98,8 +118,20 @@ function ToastItem({ toast: t, onDismiss }: { toast: Toast; onDismiss: (id: stri
         <p className="text-sm font-semibold">{t.title}</p>
         {t.description && <p className="text-sm text-muted-foreground">{t.description}</p>}
       </div>
+      {(t.count ?? 1) > 1 && (
+        // The count is what turns "six identical toasts" into "one condition,
+        // six times". It also tells the user the problem is persistent rather
+        // than a one-off, which is exactly the right signal for a permission
+        // or connectivity failure.
+        <span
+          aria-label={`تكرر ${t.count} مرات`}
+          className="shrink-0 rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-destructive"
+        >
+          {t.count}×
+        </span>
+      )}
       <button
-        onClick={() => { setRemoving(true); setTimeout(() => onDismiss(t.id), 300); }}
+        onClick={beginExit}
         aria-label="إغلاق التنبيه"
         className="shrink-0 rounded-md p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
@@ -122,23 +154,59 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setToasts([]);
   }, []);
 
+  const markExiting = useCallback((id: string) => {
+    setToasts((prev) => prev.map((t) => (t.id === id ? { ...t, exiting: true } : t)));
+  }, []);
+
   const addToast = useCallback((props: Omit<Toast, 'id'>) => {
-    const id = `toast-${++toastId}`;
-    setToasts((prev) => [...prev, { ...localizeErrorToast(props), id }]);
+    const incoming = localizeErrorToast(props);
+
+    setToasts((prev) => {
+      const existing = prev.find((t) => sameToast(t, incoming));
+      if (!existing) {
+        return [...prev, { ...incoming, id: `toast-${++toastId}` }];
+      }
+      // Collapse the repeat into the toast already on screen. Appending it was
+      // what produced a column of identical toasts over the table: the global
+      // QueryCache/MutationCache handlers raise one error per failed query or
+      // mutation, and a page with eight of them produces eight identical rows
+      // when the cause is one missing permission.
+      //
+      // `removing` is checked too, otherwise a repeat landing during the 300ms
+      // exit animation would be swallowed by a toast the user can already see
+      // fading out.
+      if (existing.exiting) {
+        return [...prev, { ...incoming, id: `toast-${++toastId}` }];
+      }
+      return prev.map((t) =>
+        t.id === existing.id ? { ...t, count: (t.count ?? 1) + 1 } : t,
+      );
+    });
   }, []);
 
   useEffect(() => {
     const onSurfaceError = (event: Event) => {
       const detail = (event as CustomEvent<SurfaceErrorDetail>).detail;
       if (!detail?.title) return;
-      addToast({ type: 'error', title: detail.title, description: detail.description });
+      // `surfaceWarning` announces a caveat on an operation that SUCCEEDED, so
+      // it must not take the assertive priority an actual failure reserves.
+      addToast({
+        type: detail.type ?? 'error',
+        title: detail.title,
+        description: detail.description,
+      });
     };
     window.addEventListener(SURFACE_ERROR_EVENT, onSurfaceError);
     return () => window.removeEventListener(SURFACE_ERROR_EVENT, onSurfaceError);
   }, [addToast]);
 
+  const contextValue = useMemo<ToastContextValue>(
+    () => ({ toast: addToast, dismiss, dismissAll }),
+    [addToast, dismiss, dismissAll],
+  );
+
   return (
-    <ToastContext.Provider value={{ toast: addToast, dismiss, dismissAll }}>
+    <ToastContext.Provider value={contextValue}>
       {children}
       {/* No aria-live here: each ToastItem already announces itself via
           role="status" (or role="alert" for errors). A live region on the
@@ -174,7 +242,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         anchor is unchanged. */}
       <div className="pointer-events-none fixed bottom-4 end-4 z-[200] flex max-h-[70dvh] flex-col-reverse gap-2 overflow-y-auto max-sm:start-4 max-sm:end-auto">
         {toasts.map((t) => (
-          <ToastItem key={t.id} toast={t} onDismiss={dismiss} />
+          <ToastItem key={t.id} toast={t} onDismiss={dismiss} onExiting={markExiting} />
         ))}
       </div>
     </ToastContext.Provider>

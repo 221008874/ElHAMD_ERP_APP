@@ -27,9 +27,9 @@ import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { isCodeTakenError, nextCode } from '../../../lib/codeGenerator';
 import { translateError } from '../../../lib/surfaceError';
-import { toUserMessage } from '../../../lib/errorMessages';
 import { registerNumber } from '../../../lib/formNumber';
 import type { Product } from '../../../types/firebase/products';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 /**
  * Products needs `categories:read` on top of `products:read`.
@@ -60,7 +60,7 @@ const CATEGORY_READ_PERMISSION = 'categories:read';
  * of at the missing grant.
  */
 function categoryErrorMessage(error: unknown): string {
-  const raw = error instanceof Error ? error.message : String(error);
+  const raw = toUserMessage(error);
   const code =
     error && typeof error === 'object' && typeof (error as { code?: unknown }).code === 'string'
       ? (error as { code: string }).code
@@ -221,7 +221,7 @@ export default function ProductsPage() {
         form.setError('code', { message: toUserMessage(e, { fallback: 'الكود مستخدم بالفعل.' }) });
         return;
       }
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشلت العملية.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشلت العملية.' }) });
     }
   }, [form, editingId, user, createMutation, updateMutation, toast, setFormOpen]);
 
@@ -232,7 +232,7 @@ export default function ProductsPage() {
       toast({ type: 'success', title: 'تم الحذف', description: 'تم حذف المنتج بنجاح.' });
       setDeleteId(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حذف المنتج.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل حذف المنتج.' }) });
     }
   }, [deleteId, user, deleteMutation, toast]);
 

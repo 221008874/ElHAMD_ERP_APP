@@ -31,8 +31,8 @@ import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { CheckboxField } from '../../../components/forms/CheckboxField';
 import { accountOption } from '../../../lib/selectLabels';
-import { toUserMessage } from '../../../lib/errorMessages';
 import type { Account, AccountType } from '../../../types/firebase';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 interface AccountTreeNode {
   account: Account;
@@ -480,7 +480,7 @@ export default function ChartOfAccountsPage() {
         ) : error ? (
           <div className="flex items-center justify-between gap-3 px-4 py-8">
             <p className="text-sm text-destructive">
-              {error instanceof Error ? error.message : 'فشل تحميل دليل الحسابات'}
+              {toUserMessage(error, { fallback: 'فشل تحميل دليل الحسابات' })}
             </p>
             <button
               onClick={() => refetch()}

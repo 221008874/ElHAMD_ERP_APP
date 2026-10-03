@@ -605,7 +605,7 @@ export class InventoryService {
             quantity: item.quantity,
             referenceType: 'stock_transfers',
             referenceId: id,
-            notes: `Transfer OUT to ${transfer.destinationWarehouseId}`,
+            notes: `تحويل صادر إلى ${transfer.destinationWarehouseId}`,
           });
 
           InventoryTransactionService.createMovement(ctx, {
@@ -615,7 +615,7 @@ export class InventoryService {
             quantity: item.quantity,
             referenceType: 'stock_transfers',
             referenceId: id,
-            notes: `Transfer IN from ${transfer.sourceWarehouseId}`,
+            notes: `تحويل وارد من ${transfer.sourceWarehouseId}`,
           });
         }
 
@@ -771,7 +771,7 @@ export class InventoryService {
           quantity: delta,
           referenceType: 'stock_adjustment',
           referenceId: adjustmentRef,
-          notes: `Adjustment reason: ${reason}${notes ? `. ${notes}` : ''}`,
+          notes: `سبب التسوية: ${reason}${notes ? `. ${notes}` : ''}`,
           oldQuantity,
           newQuantity,
         });
@@ -1316,7 +1316,7 @@ export class InventoryService {
             quantity: variance,
             referenceType: 'stocktake',
             referenceId: id,
-            notes: `Stocktake ${data.takeNumber}: counted ${countedQty} vs current ${currentQty}`,
+            notes: `جرد ${data.takeNumber}: المعدود ${countedQty} مقابل الرصيد الحالي ${currentQty}`,
             oldQuantity: currentQty,
             newQuantity: countedQty,
           });
@@ -1539,7 +1539,7 @@ export class InventoryService {
     return this.createStocktake({
       warehouseId: firstWarehouse,
       productIds: firstLines.map((d) => d.productId),
-      notes: `Auto-generated cycle count (${firstLines.length} due lines)`,
+      notes: `جرد دوري مُولَّد تلقائياً (${firstLines.length} بند مستحق)`,
     });
   }
 
@@ -2214,7 +2214,7 @@ export class InventoryService {
             quantity: item.quantity,
             referenceType: 'stock_transfers',
             referenceId: id,
-            notes: `Transfer OUT to ${transfer.destinationWarehouseId}`,
+            notes: `تحويل صادر إلى ${transfer.destinationWarehouseId}`,
           });
           InventoryTransactionService.createMovement(ctx, {
             productId: item.productId,
@@ -2223,7 +2223,7 @@ export class InventoryService {
             quantity: item.quantity,
             referenceType: 'stock_transfers',
             referenceId: id,
-            notes: `Transfer IN from ${transfer.sourceWarehouseId}`,
+            notes: `تحويل وارد من ${transfer.sourceWarehouseId}`,
           });
         }
 

@@ -7,6 +7,7 @@ import type { Role, Permission } from '../types/firebase/roles';
 import { rolesService } from '../services/RolesService';
 import { usersService } from '../services/UsersService';
 import { isRoleUsable } from '../types/firebase/roles';
+import { toUserMessage } from '../lib/errorMessages';
 
 interface AuthState {
   user: User | null;
@@ -188,7 +189,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const { user, role, roleMissing } = await resolveUserFromFirebase(credential.user);
       set({ firebaseUser: credential.user, user, role, roleMissing });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'فشل تسجيل الدخول';
+      const message = toUserMessage(err, { fallback: 'فشل تسجيل الدخول' });
       set({ error: message });
       // Firebase already considers the caller authenticated, so a rejected
       // account must be signed out here or the token alone would keep the
@@ -206,7 +207,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       await signOut(auth);
       set({ user: null, role: null, firebaseUser: null, roleMissing: false });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'فشل تسجيل الخروج';
+      const message = toUserMessage(err, { fallback: 'فشل تسجيل الخروج' });
       set({ error: message });
     }
   },
@@ -223,7 +224,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         const { user, role, roleMissing } = await resolveUserFromFirebase(firebaseUser);
         set({ firebaseUser, user, role, roleMissing });
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'فشل التهيئة';
+        const message = toUserMessage(err, { fallback: 'فشل التهيئة' });
         set({ user: null, role: null, firebaseUser: null, roleMissing: false, error: message });
         // Firebase already considers the caller authenticated, so a refused
         // account must be signed out here or the token alone would keep the

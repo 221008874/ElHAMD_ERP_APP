@@ -13,6 +13,7 @@ import { useWarehousesMap } from '../../../hooks/useReferenceData';
 import { warehouseOption } from '../../../lib/selectLabels';
 import { fmtDateShort } from '../../../lib/arLocale';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 /**
  * C15 — every date in this file goes through the shared Arabic-locale
@@ -47,7 +48,7 @@ function MrpRunDialog({
     <ConfirmDialog
       open
       onOpenChange={(open) => { if (!open) onClose(); }}
-      title="تشغيل MRP"
+      title="تشغيل تخطيط المواد"
       description="حساب خطة المتطلبات من أوامر الإنتاج المفتوحة ومصادر الطلب الأخرى."
       confirmLabel="تشغيل"
       isLoading={isRunning}
@@ -166,7 +167,7 @@ export default function MrpDashboardPage() {
       setRunDialogOpen(false);
       toast({ type: 'success', title: 'اكتمل التشغيل', description: 'تم حساب خطة المتطلبات.' });
     } catch (err) {
-      toast({ type: 'error', title: 'خطأ', description: err instanceof Error ? err.message : 'فشل تشغيل MRP.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(err, { fallback: 'فشل تشغيل تخطيط المواد.' }) });
     }
   };
 
@@ -181,7 +182,7 @@ export default function MrpDashboardPage() {
             disabled={runMrpMutation.isPending}
             className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
-            {runMrpMutation.isPending ? 'جاري تشغيل MRP...' : 'تشغيل MRP'}
+            {runMrpMutation.isPending ? 'جاري تشغيل تخطيط المواد...' : 'تشغيل تخطيط المواد'}
           </button>
         )
       }
@@ -237,7 +238,7 @@ export default function MrpDashboardPage() {
 
         {/* Run History */}
         <div>
-          <h3 className="mb-3 text-lg font-semibold">سجل تشغيل MRP</h3>
+          <h3 className="mb-3 text-lg font-semibold">سجل تشغيل تخطيط المواد</h3>
           {runsLoading ? (
             <LoadingState />
           ) : runs && runs.length > 0 ? (
@@ -297,7 +298,7 @@ export default function MrpDashboardPage() {
               </table>
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">لا توجد تشغيلات MRP بعد. انقر "تشغيل MRP" للبدء.</p>
+            <p className="text-sm text-muted-foreground">لا توجد تشغيلات لتخطيط المواد بعد. انقر "تشغيل تخطيط المواد" للبدء.</p>
           )}
         </div>
 

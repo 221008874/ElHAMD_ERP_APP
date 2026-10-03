@@ -8,7 +8,6 @@ import { LoadingState } from '../../../components/feedback/LoadingState';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import type { JournalSourceModule } from '../../../types/firebase/journal_entries';
 import { accountOption } from '../../../lib/selectLabels';
-import { toUserMessage } from '../../../lib/errorMessages';
 import { SelectField } from '../../../components/forms/SelectField';
 import { useGeneralLedger, useTrialBalance, useIncomeStatement, useBalanceSheet, useCashFlow, useArAging, useApAging, useArAgingDetail, useApAgingDetail, useInventoryValuation, useVatSummary, useDunning, useFxExposure, useRecordDunningNotice, useFxRevaluation } from '../hooks/useAccountingReports';
 import type { ArAgingDetailRow } from '../../../types/firebase/customer_invoices';
@@ -25,6 +24,12 @@ import type { AccountingSubTab } from './accountingReportConstants';
 // locale is decided — this file adds no formatter of its own.
 import { fmtCurrency, fmtNum, toLocaleDateString } from '../../../lib/arLocale';
 import { accountTypeLabels } from '../../accounting/schemas/accountSchema';
+import { toUserMessage } from '../../../lib/errorMessages';
+// The footnotes below name statuses in prose. They used to spell them out in
+// English ("القيود المرحّلة (posted) فقط"), which put an English token in the
+// middle of an Arabic sentence AND let the wording drift from the StatusBadge.
+// `statusLabelAr` is the same map the badge uses, so the two cannot disagree.
+import { statusLabelAr } from '../../../components/data-display/statusLabelsAr';
 
 /** Same Arabic vocabulary the account form uses, re-keyed as a plain string map
  *  because the report rows carry `accountType` as a widened `string`. */
@@ -254,7 +259,7 @@ export function GeneralLedgerTab({ canExport }: { canExport: boolean }) {
           )} />
         </div>
       </div>
-      <BasisNote text="القيود المرحّلة (posted) فقط — تُستبعد المسودات والمعكوسة." />
+      <BasisNote text={`القيود المرحّلة (${statusLabelAr('posted')}) فقط — تُستبعد المسودات والمعكوسة.`} />
       {filtered.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">لا توجد بيانات في هذا النطاق</p>
       ) : (
@@ -352,7 +357,7 @@ export function TrialBalanceTab({ canExport }: { canExport: boolean }) {
           )} />
         </div>
       </div>
-      <BasisNote text="القيود المرحّلة (posted) فقط — تُستبعد المسودات والمعكوسة." />
+      <BasisNote text={`القيود المرحّلة (${statusLabelAr('posted')}) فقط — تُستبعد المسودات والمعكوسة.`} />
       {data && data.rows.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">لا توجد بيانات في هذا النطاق</p>
       ) : (
@@ -447,7 +452,7 @@ export function IncomeStatementTab({ canExport }: { canExport: boolean }) {
           )} />
         </div>
       </div>
-      <BasisNote text="القيود المرحّلة (posted) فقط — تُستبعد المسودات والمعكوسة." />
+      <BasisNote text={`القيود المرحّلة (${statusLabelAr('posted')}) فقط — تُستبعد المسودات والمعكوسة.`} />
       <div className="rounded-lg border bg-card p-4">
         <div className="space-y-6">
           <ReportSection title="الإيرادات" lines={data?.revenue ?? []} total={data?.totalRevenue} totalLabel="إجمالي الإيرادات" fmt={fmt} />
@@ -513,7 +518,7 @@ export function BalanceSheetTab({ canExport }: { canExport: boolean }) {
           )} />
         </div>
       </div>
-      <BasisNote text="القيود المرحّلة (posted) فقط حتى التاريخ المحدد — تُستبعد المسودات والمعكوسة." />
+      <BasisNote text={`القيود المرحّلة (${statusLabelAr('posted')}) فقط حتى التاريخ المحدد — تُستبعد المسودات والمعكوسة.`} />
       <div className="grid gap-4 md:grid-cols-2">
         <div className="rounded-lg border bg-card p-4">
           <h3 className="mb-3 font-semibold">الأصول</h3>
@@ -594,7 +599,7 @@ export function CashFlowTab({ canExport }: { canExport: boolean }) {
           )} />
         </div>
       </div>
-      <BasisNote text="القيود المرحّلة (posted) فقط — تُستبعد المسودات والمعكوسة." />
+      <BasisNote text={`القيود المرحّلة (${statusLabelAr('posted')}) فقط — تُستبعد المسودات والمعكوسة.`} />
       <div className="rounded-lg border bg-card p-4 space-y-6">
         <CashFlowSection title="التدفقات التشغيلية" inflows={data?.operatingInflows ?? []} totalInflow={data?.totalOperatingInflows ?? 0} outflows={data?.operatingOutflows ?? []} totalOutflow={data?.totalOperatingOutflows ?? 0} net={data?.netOperatingCashFlow ?? 0} fmt={fmt} />
         <CashFlowSection title="التدفقات الاستثمارية" inflows={data?.investingInflows ?? []} totalInflow={data?.totalInvestingInflows ?? 0} outflows={data?.investingOutflows ?? []} totalOutflow={data?.totalInvestingOutflows ?? 0} net={data?.netInvestingCashFlow ?? 0} fmt={fmt} />
@@ -704,7 +709,7 @@ export function ArAgingTab({ canExport }: { canExport: boolean }) {
           )} />
         </div>
       </div>
-      <BasisNote text="فواتير العملاء المرحّلة غير المسددة بالكامل (posted / partially_paid) برصيد مستحق — المجاميع لكل عميل، والتفصيل على مستوى الفاتورة أسفل كل عميل (زر التفصيل)." />
+      <BasisNote text={`فواتير العملاء المرحّلة غير المسددة بالكامل (${statusLabelAr('posted')} / ${statusLabelAr('partially_paid')}) برصيد مستحق — المجاميع لكل عميل، والتفصيل على مستوى الفاتورة أسفل كل عميل (زر التفصيل).`} />
       {data && data.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">لا توجد ذمم مدينة</p>
       ) : (
@@ -819,7 +824,7 @@ export function ApAgingTab({ canExport }: { canExport: boolean }) {
           )} />
         </div>
       </div>
-      <BasisNote text="فواتير الموردين المرحّلة غير المسددة بالكامل (posted / partially_paid) برصيد مستحق — المجاميع لكل مورد، والتفصيل على مستوى الفاتورة أسفل كل مورد (زر التفصيل)." />
+      <BasisNote text={`فواتير الموردين المرحّلة غير المسددة بالكامل (${statusLabelAr('posted')} / ${statusLabelAr('partially_paid')}) برصيد مستحق — المجاميع لكل مورد، والتفصيل على مستوى الفاتورة أسفل كل مورد (زر التفصيل).`} />
       {data && data.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">لا توجد ذمم دائنة</p>
       ) : (
@@ -910,7 +915,7 @@ export function InventoryValuationTab({ canExport }: { canExport: boolean }) {
           { reportName: 'تقييم المخزون' },
         )} />
       </div>
-      <BasisNote text="القيود المرحّلة (posted) فقط على حسابات المخزون — تُستبعد المسودات والمعكوسة." />
+      <BasisNote text={`القيود المرحّلة (${statusLabelAr('posted')}) فقط على حسابات المخزون — تُستبعد المسودات والمعكوسة.`} />
       {data && data.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">لا توجد بيانات مخزون</p>
       ) : (
@@ -1036,7 +1041,7 @@ export function DunningTab({ canExport }: { canExport: boolean }) {
           )} />
         </div>
       </div>
-      <BasisNote text="فواتير العملاء المرحّلة المتأخرة (posted / partially_paid) برصيد مستحق — المستوى 1 (1–30 يوم)، 2 (31–60)، 3 (61+)." />
+      <BasisNote text={`فواتير العملاء المرحّلة المتأخرة (${statusLabelAr('posted')} / ${statusLabelAr('partially_paid')}) برصيد مستحق — المستوى 1 (1–30 يوم)، 2 (31–60)، 3 (61+).`} />
       {data && data.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">لا توجد فواتير متأخرة — التحصيل سليم</p>
       ) : (
@@ -1198,7 +1203,7 @@ export function FxExposureTab({ canExport }: { canExport: boolean }) {
           )} />
         </div>
       </div>
-      <BasisNote text="الفواتير المفتوحة بعملة أجنبية برصيد مستحق (عملاء: posted / partially_paid / paid — موردون: matched / posted / partially_paid / paid) — تُستبعد المسودات والملغية والعملة المحلية." />
+      <BasisNote text={`الفواتير المفتوحة بعملة أجنبية برصيد مستحق (عملاء: ${statusLabelAr('posted')} / ${statusLabelAr('partially_paid')} / ${statusLabelAr('paid')} — موردون: ${statusLabelAr('matched')} / ${statusLabelAr('posted')} / ${statusLabelAr('partially_paid')} / ${statusLabelAr('paid')}) — تُستبعد المسودات والملغية والعملة المحلية.`} />
       {data && data.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">لا يوجد رصيد مفتوح بعملات أجنبية</p>
       ) : (

@@ -199,7 +199,11 @@ describe('product form category picker', () => {
     await openCreateDialog();
 
     const alert = await screen.findByRole('alert', {}, { timeout: 3000 });
-    expect(alert.textContent).toContain('FAILED_PRECONDITION');
+    // The missing-index cause is reported in Arabic. This previously asserted
+    // the raw Firestore code `FAILED_PRECONDITION` reached the screen, which is
+    // exactly the internal-identifier leak `errorMessages.ts` exists to stop.
+    expect(alert.textContent).toMatch(/فهرس/);
+    expect(alert.textContent).not.toMatch(/FAILED_PRECONDITION/);
   });
 
   /**

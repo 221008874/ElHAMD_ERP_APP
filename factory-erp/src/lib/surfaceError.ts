@@ -1,6 +1,18 @@
+import { toUserMessage } from './errorMessages';
 export interface SurfaceErrorDetail {
   title: string;
   description?: string;
+  /**
+   * Severity of the notification. Defaults to `'error'`.
+   *
+   * A write that COMMITTED but had a follow-on failure (the goods receipt
+   * posted, but one of its inspections could not be drafted) must NOT be
+   * announced as an error: the page raises its own success toast immediately
+   * after, so the user received "تم الترحيل بنجاح" and a red error toast for one
+   * action — with the error announced assertively, which is the priority a
+   * screen reader reserves for "your write did not happen".
+   */
+  type?: 'error' | 'warning';
 }
 
 export const SURFACE_ERROR_EVENT = 'app:surface-error';
@@ -26,9 +38,8 @@ export const SURFACE_ERROR_EVENT = 'app:surface-error';
  */
 export { translateError, toUserMessage } from './errorMessages';
 
-import { toUserMessage } from './errorMessages';
 
-export function surfaceError(detail: SurfaceErrorDetail): void {
+function dispatch(detail: SurfaceErrorDetail): void {
   if (typeof window === 'undefined') return;
   if (!detail?.title) return;
 
@@ -47,4 +58,21 @@ export function surfaceError(detail: SurfaceErrorDetail): void {
       detail: { ...detail, description },
     }),
   );
+}
+
+/** Announces a failure. The operation did not complete. */
+export function surfaceError(detail: SurfaceErrorDetail): void {
+  dispatch({ type: 'error', ...detail });
+}
+
+/**
+ * Announces a partial failure or a caveat on an operation that DID succeed.
+ *
+ * Use this, not `surfaceError`, whenever the write committed. The difference is
+ * not cosmetic: `surfaceError` raises `role="alert"` / `aria-live="assertive"`,
+ * so a screen reader interrupts with it — announcing a failure where the user's
+ * data was in fact saved.
+ */
+export function surfaceWarning(detail: SurfaceErrorDetail): void {
+  dispatch({ type: 'warning', ...detail });
 }

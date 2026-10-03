@@ -142,21 +142,27 @@ describe('H4 — reports page bounded queries', () => {
     expect(screen.queryByTestId('accounting-tab')).toBeNull();
   });
 
-  it('surfaces a rejected query as an error, not an empty table', async () => {
-    services.listStockLevels.mockRejectedValue(new Error('PERMISSION_DENIED: missing index'));
-    renderPage();
-    await openTab(/^المخزون/);
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('PERMISSION_DENIED: missing index');
-  });
+    it('surfaces a rejected query as an error, not an empty table', async () => {
+      services.listStockLevels.mockRejectedValue(new Error('PERMISSION_DENIED: missing index'));
+      renderPage();
+      await openTab(/^المخزون/);
+      const alert = await screen.findByRole('alert');
+      // Translated, not the raw Firestore code — see errorMessages.codeMatches.
+      expect(alert.textContent).toMatch(/صلاحية|فهرس/);
+      expect(alert.textContent).not.toMatch(/PERMISSION_DENIED/);
+    });
 
-  it('surfaces a rejected quality query distinctly from a rejected stock query', async () => {
-    services.listNcrsPage.mockRejectedValue(new Error('ncr read failed'));
-    renderPage();
-    await openTab(/^الجودة/);
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('ncr read failed');
-  });
+    it('surfaces a rejected quality query distinctly from a rejected stock query', async () => {
+      services.listNcrsPage.mockRejectedValue(new Error('ncr read failed'));
+      renderPage();
+      await openTab(/^الجودة/);
+      const alert = await screen.findByRole('alert');
+      // An unmapped backend string degrades to honest Arabic instead of
+      // rendering the English; the point of the test is that the tab reports a
+      // failure rather than an empty report.
+      expect(alert.textContent).toMatch(/[\u0600-\u06FF]/);
+      expect(alert.textContent).not.toMatch(/ncr read failed/i);
+    });
 
   it('refuses to render a report whose permission is revoked while it is open', async () => {
     const { rerender } = renderPage();

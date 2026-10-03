@@ -15,6 +15,7 @@ import { fmtNum } from '../../../lib/arLocale';
 import { TextField } from '../../../components/forms/TextField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { currentFiscalYearRange, fiscalYearLabel, periodRangeForGranularity, type FiscalGranularity } from '../../../lib/fiscalYear';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const STATUS_LABELS: Record<FiscalPeriodStatus | 'all', string> = {
   all: 'جميع الحالات',
@@ -225,7 +226,7 @@ export default function FiscalPeriodsPage() {
       {/* Error */}
       {error && (
         <div className="mb-4 rounded-md bg-destructive/15 p-4 text-sm text-destructive">
-          {(error as Error)?.message ?? 'فشل تحميل الفترات المحاسبية.'}
+          {toUserMessage(error, { fallback: 'فشل تحميل الفترات المحاسبية.' })}
         </div>
       )}
 
@@ -350,7 +351,7 @@ export default function FiscalPeriodsPage() {
           onSave={() => form.handleSubmit(handleCreateSubmit)()}
           saveLabel="إنشاء"
           isLoading={createMutation.isPending}
-          error={createMutation.error?.message ?? null}
+          error={createMutation.error ? toUserMessage(createMutation.error) : null}
           size="md"
         >
           <TextField
@@ -404,7 +405,7 @@ export default function FiscalPeriodsPage() {
             await closeMutation.mutateAsync(closeId);
             setCloseId(null);
           } catch (e) {
-            toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إغلاق الفترة.' });
+            toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إغلاق الفترة.' }) });
           }
         }}
         isLoading={closeMutation.isPending}
@@ -439,7 +440,7 @@ export default function FiscalPeriodsPage() {
             await lockMutation.mutateAsync(lockId);
             setLockId(null);
           } catch (e) {
-            toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل قفل الفترة.' });
+            toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل قفل الفترة.' }) });
           }
         }}
         isLoading={lockMutation.isPending}

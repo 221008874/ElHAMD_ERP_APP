@@ -107,7 +107,7 @@ export class FxRevaluationService extends BaseService<FxRevaluation> {
       eventType: 'FX_REVALUATION',
       sourceDocumentId: runNumber,
       sourceModule: 'manual',
-      description: `FX revaluation as of ${asOfDate.toISOString().slice(0, 10)}`,
+      description: `إعادة تقييم أسعار الصرف كما في ${asOfDate.toISOString().slice(0, 10)}`,
       entryDate: asOfDate,
       data: {
         asOf: asOfDate.toISOString().slice(0, 10),
@@ -163,7 +163,7 @@ export class FxRevaluationService extends BaseService<FxRevaluation> {
           sourceModule: 'manual',
           sourceDocumentId: runNumber,
           sourceDocumentType: 'fx_revaluation',
-          description: `FX revaluation as of ${asOfDate.toISOString().slice(0, 10)} (${valued.length} invoices)`,
+          description: `إعادة تقييم أسعار الصرف كما في ${asOfDate.toISOString().slice(0, 10)} (${valued.length} فاتورة)`,
           currency: resolved.currency,
           lines,
           totalDebit: lines.reduce((s, l) => s + l.debit, 0),

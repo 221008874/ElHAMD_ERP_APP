@@ -150,7 +150,7 @@ export class MaterialCostingService {
       eventType: 'MATERIAL_ISSUE',
       sourceDocumentId: costResult.productionOrderId,
       sourceModule: 'production',
-      description: `Material Issue for ${costResult.orderNumber} - ${costResult.bomName}`,
+      description: `صرف مواد لأمر ${costResult.orderNumber} - ${costResult.bomName}`,
       entryDate: new Date(),
       data: {
         orderNumber: costResult.orderNumber,

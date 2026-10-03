@@ -1,9 +1,9 @@
 import { flexRender, type Table as TanStackTable } from '@tanstack/react-table';
 import { cn } from '../../lib/utils';
-import { toUserMessage } from '../../lib/errorMessages';
 import { TableSkeleton } from '../feedback/Skeleton';
 import { EmptyState } from '../feedback/EmptyState';
 import { useEffect, useState, type DOMAttributes } from 'react';
+import { toUserMessage } from '../../lib/errorMessages';
 
 /**
  * How long the skeleton may animate before the table admits it cannot load.

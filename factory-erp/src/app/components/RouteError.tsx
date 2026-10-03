@@ -1,9 +1,13 @@
 import { useNavigate } from 'react-router-dom';
 import { useEffect } from 'react';
-import { toUserMessage } from '../../lib/errorMessages';
+import { rawErrorMessage, toUserMessage } from '../../lib/errorMessages';
 
 function isChunkLoadError(error: unknown): boolean {
-  const msg = error instanceof Error ? error.message : String(error);
+  // The RAW message, deliberately: this classifies the failure, it does not
+  // display it. `toUserMessage` would translate the loader text into Arabic and
+  // the patterns below would never match, so neither the specific copy nor the
+  // one-shot reload would ever fire.
+  const msg = rawErrorMessage(error) ?? '';
   return /dynamically imported module|Failed to fetch dynamically|Loading chunk/i.test(msg);
 }
 

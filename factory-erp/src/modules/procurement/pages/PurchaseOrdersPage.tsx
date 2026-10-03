@@ -21,6 +21,7 @@ import type { GoodsReceipt } from '../../../types/firebase/goods_receipts';
 import type { PurchaseOrderFormData } from '../../../schemas/purchaseOrderSchema';
 import { supplierOption, productOption, warehouseOption } from '../../../lib/selectLabels';
 import { arDate } from '../../../lib/arLocale';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const columnHelper = createColumnHelper<PurchaseOrder>();
 
@@ -260,7 +261,7 @@ export default function PurchaseOrdersPage() {
       toast({ type: 'success', title: 'تم إنشاء أمر الشراء', description: 'تم إنشاء أمر الشراء بنجاح.' });
       setFormOpen(false);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء أمر الشراء.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إنشاء أمر الشراء.' }) });
     }
   };
 
@@ -271,7 +272,7 @@ export default function PurchaseOrdersPage() {
       toast({ type: 'success', title: 'تمت الموافقة', description: 'تمت الموافقة على أمر الشراء بنجاح.' });
       setApproveId(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشلت الموافقة.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشلت الموافقة.' }) });
     }
   };
 
@@ -282,7 +283,7 @@ export default function PurchaseOrdersPage() {
       toast({ type: 'success', title: 'تم الإرسال', description: 'تم إرسال أمر الشراء للمورد بنجاح.' });
       setSendId(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الإرسال.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل الإرسال.' }) });
     }
   };
 
@@ -293,7 +294,7 @@ export default function PurchaseOrdersPage() {
       toast({ type: 'success', title: 'تم الإلغاء', description: 'تم إلغاء أمر الشراء بنجاح.' });
       setCancelId(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الإلغاء.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل الإلغاء.' }) });
     }
   };
 

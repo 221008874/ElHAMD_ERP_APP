@@ -17,6 +17,7 @@ import type { Permission } from '../../../constants/permissions';
 // `toLocaleString()` calls here rendered Latin digits while every accounting
 // report rendered Arabic-Indic.
 import { fmtCurrency, fmtNum } from '../../../lib/arLocale';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 type ReportTab = 'overview' | 'stock' | 'production' | 'quality' | 'procurement' | 'accounting';
 
@@ -42,7 +43,7 @@ function TabError({ message }: { message: string }) {
 
 function TabBody({ isLoading, error, children }: { isLoading: boolean; error: unknown; children: React.ReactNode }) {
   if (isLoading) return <LoadingState />;
-  if (error) return <TabError message={error instanceof Error ? error.message : String(error)} />;
+  if (error) return <TabError message={toUserMessage(error)} />;
   return <>{children}</>;
 }
 
@@ -185,10 +186,10 @@ function OverviewTab({ kpis }: { kpis: ReturnType<typeof useFactoryKpis>['data']
       ? [{
           title: 'الجودة',
           items: [
-            { label: 'NCRs مفتوحة', value: kpis.quality.openNcrs },
-            { label: 'NCRs حرجة', value: kpis.quality.criticalNcrs },
-            { label: 'CAPAs مفتوحة', value: kpis.quality.openCapas },
-            { label: 'CAPAs متأخرة', value: kpis.quality.overdueCapas },
+            { label: 'تقارير عدم مطابقة مفتوحة', value: kpis.quality.openNcrs },
+            { label: 'تقارير عدم مطابقة حرجة', value: kpis.quality.criticalNcrs },
+            { label: 'إجراءات تصحيحية مفتوحة', value: kpis.quality.openCapas },
+            { label: 'إجراءات تصحيحية متأخرة', value: kpis.quality.overdueCapas },
             { label: 'معدل المرور الأول', value: `${kpis.quality.currentYield}%` },
           ],
         }]
@@ -208,7 +209,7 @@ function OverviewTab({ kpis }: { kpis: ReturnType<typeof useFactoryKpis>['data']
       ? [{
           title: 'تخطيط المتطلبات',
           items: [
-            { label: 'عدد تشغيلات MRP', value: kpis.mrp.totalRuns },
+            { label: 'عدد تشغيلات تخطيط المواد', value: kpis.mrp.totalRuns },
             { label: 'أوامر مخططة معلقة', value: kpis.mrp.pendingPlannedOrders },
             { label: 'عناصر مخزون منخفضة', value: kpis.mrp.lowStockItems },
           ],
@@ -627,7 +628,7 @@ function QualityTab({ canExport }: { canExport: boolean }) {
             page={ncrsPage}
             hasMore={!!ncrsQuery.data?.hasMore}
             onPageChange={goNcrs}
-            note={`NCRs — حد ${SMALL_PAGE_SIZE} لكل صفحة`}
+            note={`تقارير عدم المطابقة — حد ${SMALL_PAGE_SIZE} لكل صفحة`}
           />
         </div>
       </div>

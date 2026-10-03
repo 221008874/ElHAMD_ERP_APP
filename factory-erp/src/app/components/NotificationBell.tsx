@@ -30,8 +30,23 @@ export function NotificationBell() {
   //   - `handleMarkAsRead` applied its state updates AFTER the await inside the
   //     try, so a failure left the row still unread with zero feedback — the
   //     user clicked, nothing happened, nothing was said.
+  // `load()` calls BOTH `fetchUnread` and `fetchRecent`, so one failed poll used
+  // to raise TWO toasts, and the 30s interval raised two more every half-minute
+  // for as long as the account stayed broken. A permission or connectivity
+  // failure is a persistent condition, not four events a minute, so this reports
+  // once per episode: on the transition INTO failure, and again only after a
+  // successful load has cleared it.
+  const failureReportedRef = useRef(false);
+
+  const reportLoadSuccess = useCallback(() => {
+    failureReportedRef.current = false;
+    setLoadFailed(false);
+  }, []);
+
   const reportLoadFailure = useCallback(() => {
     setLoadFailed(true);
+    if (failureReportedRef.current) return;
+    failureReportedRef.current = true;
     toast({
       type: 'error',
       title: 'تعذّر تحميل الإشعارات',
@@ -43,21 +58,21 @@ export function NotificationBell() {
     if (!uid) return;
     try {
       setUnreadCount(await notificationService.getUnreadCount(uid));
-      setLoadFailed(false);
+      reportLoadSuccess();
     } catch {
       reportLoadFailure();
     }
-  }, [uid, reportLoadFailure]);
+  }, [uid, reportLoadFailure, reportLoadSuccess]);
 
   const fetchRecent = useCallback(async () => {
     if (!uid) return;
     try {
       setNotifications(await notificationService.getByUser(uid, NOTIFICATION_BELL_LIMIT));
-      setLoadFailed(false);
+      reportLoadSuccess();
     } catch {
       reportLoadFailure();
     }
-  }, [uid, reportLoadFailure]);
+  }, [uid, reportLoadFailure, reportLoadSuccess]);
 
   useEffect(() => {
     const load = async () => {

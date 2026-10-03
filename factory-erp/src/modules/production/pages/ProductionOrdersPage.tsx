@@ -27,6 +27,7 @@ import { TextField } from '../../../components/forms';
 import { useReactTable, getCoreRowModel, getSortedRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import type { ProductionOrder } from '../../../types/firebase/production_orders';
 import type { ProductionOrderFormData } from '../../../schemas/productionOrderSchema';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const columnHelper = createColumnHelper<ProductionOrder>();
 
@@ -134,7 +135,7 @@ export default function ProductionOrdersPage() {
       });
       setFormOpen(false);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء أمر الإنتاج.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إنشاء أمر الإنتاج.' }) });
     }
   };
 
@@ -144,7 +145,7 @@ export default function ProductionOrdersPage() {
       await approveMutation.mutateAsync({ id: approveId, userId: user.id, userEmail: user.email });
       setApproveId(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الموافقة على أمر الإنتاج.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل الموافقة على أمر الإنتاج.' }) });
     }
   };
 
@@ -154,7 +155,7 @@ export default function ProductionOrdersPage() {
       await startMutation.mutateAsync({ id: startId, userId: user.id, userEmail: user.email });
       setStartId(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل بدء أمر الإنتاج.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل بدء أمر الإنتاج.' }) });
     }
   };
 
@@ -177,7 +178,7 @@ export default function ProductionOrdersPage() {
       setCompleteId(null);
       resetCompleteForm();
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إكمال أمر الإنتاج.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إكمال أمر الإنتاج.' }) });
     }
   };
 
@@ -188,7 +189,7 @@ export default function ProductionOrdersPage() {
       setShortCloseId(null);
       setShortCloseReason('');
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إغلاق أمر الإنتاج مبكراً.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إغلاق أمر الإنتاج مبكراً.' }) });
     }
   };
 
@@ -198,7 +199,7 @@ export default function ProductionOrdersPage() {
       await cancelMutation.mutateAsync({ id: cancelId, userId: user.id, userEmail: user.email });
       setCancelId(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إلغاء أمر الإنتاج.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إلغاء أمر الإنتاج.' }) });
     }
   };
 

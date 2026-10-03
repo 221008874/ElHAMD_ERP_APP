@@ -154,7 +154,7 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
         />
       ) : null}
       <SelectField
-        label="Cost Center"
+        label="مركز التكلفة"
         options={costCenterOptions}
         placeholder="اختر مركز التكلفة (اختياري)"
         error={errors.costCenterId?.message}
@@ -176,7 +176,7 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
         error={errors.expectedDelivery?.message}
         {...register('expectedDelivery')}
       />
-      <ProgressiveDisclosure label="More details">
+      <ProgressiveDisclosure label="تفاصيل إضافية">
         <TextAreaField
           label="ملاحظات"
           error={errors.notes?.message}

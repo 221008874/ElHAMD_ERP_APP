@@ -142,7 +142,7 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
         </div>
       )}
       <SelectField
-        label="Cost Center"
+        label="مركز التكلفة"
         options={costCenterOptions}
         placeholder="اختر مركز التكلفة (اختياري)"
         error={errors.costCenterId?.message}
@@ -151,7 +151,7 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
         onChange={(e) => setValue('costCenterId', e.target.value)}
       />
       {inheritedCostCenterFrom && defaultValues?.costCenterId ? (
-        <p className="text-xs text-muted-foreground">Inherited from {inheritedCostCenterFrom}</p>
+        <p className="text-xs text-muted-foreground">موروث من {inheritedCostCenterFrom}</p>
       ) : null}
       <SelectField
         label="المستودع"
@@ -160,7 +160,7 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
         error={errors.warehouseId?.message}
         {...register('warehouseId')}
       />
-      <ProgressiveDisclosure label="More details">
+      <ProgressiveDisclosure label="تفاصيل إضافية">
         <TextAreaField
           label="ملاحظات"
           error={errors.notes?.message}

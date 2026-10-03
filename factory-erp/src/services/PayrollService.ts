@@ -283,7 +283,7 @@ export class PayrollService extends BaseEntityService<PayrollRun> {
       eventType: 'PAYROLL_RUN',
       sourceDocumentId: runId,
       sourceModule: 'hr',
-      description: `Payroll ${run.runNumber} (${run.period}) - ${run.totals.employeeCount} employees`,
+      description: `كشف رواتب ${run.runNumber} (${run.period}) - ${run.totals.employeeCount} موظف`,
       entryDate,
       data: {
         runNumber: run.runNumber,
@@ -337,7 +337,7 @@ export class PayrollService extends BaseEntityService<PayrollRun> {
           sourceModule: 'hr',
           sourceDocumentId: runId,
           sourceDocumentType: 'payroll_run',
-          description: `Payroll ${run.runNumber} - ${run.period}`,
+          description: `كشف رواتب ${run.runNumber} - ${run.period}`,
           currency: resolved.currency,
           lines,
           totalDebit: round2(lines.reduce((sum, line) => sum + line.debit, 0)),

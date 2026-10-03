@@ -187,7 +187,10 @@ describe('DocPrintDialog verification QR', () => {
     const alert = await screen.findByRole('alert');
 
     expect(alert).toHaveTextContent('لم يتم توثيق هذه الطباعة في سجل التدقيق');
-    expect(alert).toHaveTextContent('Export audit refused (403)');
+    // The audit refusal is reported, in Arabic. This previously asserted the raw
+    // English 'Export audit refused (403)' reaching an Arabic-only screen.
+    expect(alert).toHaveTextContent(/صلاحية/);
+    expect(alert).not.toHaveTextContent(/Export audit refused/i);
     expect(screen.queryByRole('img', { name: 'رمز التحقق من المستند' })).not.toBeInTheDocument();
     expect(screen.queryByText(/hash سجل التدقيق/)).not.toBeInTheDocument();
     expect(screen.queryByText(verification.exportId)).not.toBeInTheDocument();

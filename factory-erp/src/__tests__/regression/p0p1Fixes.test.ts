@@ -212,11 +212,31 @@ describe('FIX-6 every lazy route has a Suspense boundary', () => {
 // ------------------------------------------------------------------ FIX 7 ---
 describe('FIX-7 a failed mutation can never look successful', () => {
   it('the QueryClient surfaces every mutation rejection', () => {
-    const src = read('src/App.tsx');
+    // This asserted the handler's LOCATION (inside src/App.tsx). The wiring now
+    // lives in `src/lib/queryClient.ts` so it can be exercised without mounting
+    // the router — a source-grep for "MutationCache" in App.tsx would now pass
+    // while the behaviour was broken, and fail on a harmless refactor.
+    //
+    // The behavioural guarantee is asserted directly in
+    // `src/tests/noDuplicateNotifications.test.tsx`, which drives the real
+    // factory. What remains here is that the floor itself still exists.
+    const src = read('src/lib/queryClient.ts');
     expect(src).toMatch(/MutationCache/);
     expect(src).toMatch(/mutationCache: new MutationCache/);
     expect(src).toMatch(/onError/);
     expect(src).toMatch(/surfaceError/);
+
+    // …and App.tsx still uses that factory rather than quietly building its own.
+    const app = read('src/App.tsx');
+    expect(app).toMatch(/createQueryClient/);
+    expect(app).not.toMatch(/new MutationCache/);
+  });
+
+  it('the floor stands down when a mutation reports the failure itself', () => {
+    // A mutation with its own `onError` would otherwise get two toasts saying
+    // the same thing under different titles.
+    const src = read('src/lib/queryClient.ts');
+    expect(src).toMatch(/if \(mutation\.options\?\.onError\) return;/);
   });
 
   it('the stocktake self-approval rule is pre-empted in the UI', () => {

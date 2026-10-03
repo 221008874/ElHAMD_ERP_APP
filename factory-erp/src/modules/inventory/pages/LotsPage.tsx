@@ -32,6 +32,7 @@ function toDateValue(value: Date | { toDate?: () => Date } | string | number | n
 }
 
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 export default function LotsPage() {
   const [search, setSearch] = useState('');
@@ -93,7 +94,7 @@ export default function LotsPage() {
       toast({ type: 'success', title: 'تم', description: `تم حجز الدفعة ${quarantineLot.lotNumber}.` });
       setQuarantineLot(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حجز الدفعة.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل حجز الدفعة.' }) });
     }
   }, [quarantineLot, updateLotMutation, toast]);
 

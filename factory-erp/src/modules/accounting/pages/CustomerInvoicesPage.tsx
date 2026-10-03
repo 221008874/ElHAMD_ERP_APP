@@ -36,9 +36,9 @@ import { customerOption, productOption, deliveryOption } from '../../../lib/sele
 // the detail drawer rendered Arabic-Indic, so the same 1,150 read two different
 // ways depending on the screen it appeared on.
 import { fmtCurrency, toDateSafe } from '../../../lib/arLocale';
-import { toUserMessage } from '../../../lib/errorMessages';
 import type { CustomerInvoiceStatus, CustomerInvoiceLine, CustomerInvoice } from '../../../types/firebase/customer_invoices';
 import { DocumentChain } from '../../../components/documents/DocumentChain';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const customerInvoiceColumnHelper = createColumnHelper<CustomerInvoice>();
 
@@ -62,7 +62,7 @@ function PostCustomerInvoiceButton({ inv }: { inv: CustomerInvoice }) {
       await postMutation.mutateAsync(inv.id);
       toast({ type: 'success', title: 'تم الترحيل', description: 'تم ترحيل الفاتورة.' });
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل ترحيل الفاتورة' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل ترحيل الفاتورة' }) });
     }
   };
   return (
@@ -303,7 +303,7 @@ export default function CustomerInvoicesPage() {
       await cancelMutation.mutateAsync(cancelId);
       setCancelId(null);
     } catch (e) {
-      const message = e instanceof Error ? e.message : 'فشل إلغاء الفاتورة';
+      const message = toUserMessage(e, { fallback: 'فشل إلغاء الفاتورة' });
       setFormError(message);
       toast({ type: 'error', title: 'خطأ', description: message });
       setCancelId(null);

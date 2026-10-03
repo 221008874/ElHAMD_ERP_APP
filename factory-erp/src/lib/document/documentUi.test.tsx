@@ -291,9 +291,11 @@ describe('export format picker', () => {
   it('offers Excel, PDF, CSV and print from one button', async () => {
     render(<DocumentExportMenu getData={() => data()} />);
     fireEvent.click(screen.getByRole('button', { name: /تصدير/ }));
-    expect(await screen.findByRole('menuitem', { name: /^Excel/ })).toBeTruthy();
+    // Format names are Arabic with the Latin extension kept, so the user sees
+    // `إكسل (xlsx)` / `ملف CSV` rather than a bare English menu in an Arabic UI.
+    expect(await screen.findByRole('menuitem', { name: /^إكسل \(xlsx\)/ })).toBeTruthy();
     expect(screen.getByRole('menuitem', { name: /^ملف PDF/ })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: /^CSV/ })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: /^ملف CSV/ })).toBeTruthy();
     expect(screen.getByRole('menuitem', { name: /^طباعة/ })).toBeTruthy();
   });
 
@@ -362,7 +364,7 @@ describe('export format picker', () => {
   it('does nothing when the report data is not loaded', async () => {
     render(<DocumentExportMenu getData={() => null} />);
     fireEvent.click(screen.getByRole('button', { name: /تصدير/ }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /^CSV/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^ملف CSV/ }));
     await waitFor(() => expect(auditPosts).toHaveLength(0));
   });
 });

@@ -234,7 +234,13 @@ describe('export orchestrator', () => {
     });
     expect(outcome.ok).toBe(false);
     expect(downloads).toHaveLength(0);
-    expect(surfaces.some((s) => s.description?.includes('excel blew up'))).toBe(true);
+    // A render failure is reported, in Arabic, and the underlying English is
+    // logged for support rather than shown. Previously this asserted the raw
+    // 'excel blew up' reaching the screen.
+    const surface = surfaces.at(-1);
+    expect(surface?.description).toBeTruthy();
+    expect(surface?.description).toMatch(/[\u0600-\u06FF]/);
+    expect(surface?.description).not.toMatch(/excel blew up/i);
   });
 
   it('does not include totals or metadata in the hashed payload', async () => {

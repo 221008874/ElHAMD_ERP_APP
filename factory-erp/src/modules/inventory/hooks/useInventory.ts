@@ -12,10 +12,11 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 function useMutationErrorToast() {
   const { toast } = useToast();
   return (e: unknown) =>
-    toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'حدث خطأ غير متوقع' });
+    toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'حدث خطأ غير متوقع' }) });
 }
 import type { StockLotListParams, SerialNumberListParams, WarehouseZoneListParams, WarehouseBinListParams } from '../../../types/firebase';
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 export interface ListParams {
   search?: string;
@@ -470,7 +471,7 @@ export function useCreateStocktake() {
       toast({ type: 'success', title: 'تم إنشاء الجرد', description: `أُنشئ الجرد ${take.takeNumber} كمسودة — جمّد ثم سجّل العدّ.` });
     },
     onError: (e) => {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء الجرد' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إنشاء الجرد' }) });
     },
   });
 }
@@ -485,7 +486,7 @@ export function useFreezeStocktake() {
       toast({ type: 'success', title: 'تم التجميد', description: 'تم تثبيت الكميات وقت التجميد كخط أساس للعد.' });
     },
     onError: (e) => {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل تجميد الجرد' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل تجميد الجرد' }) });
     },
   });
 }
@@ -501,7 +502,7 @@ export function useRecordStocktakeCounts() {
       toast({ type: 'success', title: 'تم تسجيل العدّ', description: 'حُسبت الفروقات مقابل الكميات المجمّدة.' });
     },
     onError: (e) => {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل تسجيل العدّ' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل تسجيل العدّ' }) });
     },
   });
 }
@@ -518,7 +519,7 @@ export function useApproveStocktake() {
       toast({ type: 'success', title: 'تم اعتماد الجرد', description: 'رُحّلت الفروقات كتسويات مخزون.' });
     },
     onError: (e) => {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل اعتماد الجرد' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل اعتماد الجرد' }) });
     },
   });
 }
@@ -533,7 +534,7 @@ export function useCancelStocktake() {
       toast({ type: 'info', title: 'تم إلغاء الجرد' });
     },
     onError: (e) => {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إلغاء الجرد' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إلغاء الجرد' }) });
     },
   });
 }

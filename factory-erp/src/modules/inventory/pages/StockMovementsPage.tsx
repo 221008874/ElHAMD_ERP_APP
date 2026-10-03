@@ -82,6 +82,7 @@ const typeOptions = [
 ];
 
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 export default function StockMovementsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -169,7 +170,7 @@ export default function StockMovementsPage() {
       setFormOpen(false);
       form.reset();
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل تسجيل الحركة.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل تسجيل الحركة.' }) });
     }
   }, [form, user, createMutation, toast]);
 

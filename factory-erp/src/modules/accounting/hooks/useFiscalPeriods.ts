@@ -3,13 +3,14 @@ import { fiscalPeriodService } from '../../../services/FiscalPeriodService';
 import { useAuthStore } from '../../../stores/authStore';
 import type { FiscalPeriodCreate } from '../../../types/firebase/fiscal_periods';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 // Period close/lock are fired fire-and-forget from a confirm dialog, so the
 // hook surfaces failures itself. useToast no-ops outside the provider.
 function useMutationErrorToast() {
   const { toast } = useToast();
   return (e: unknown) =>
-    toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'حدث خطأ غير متوقع' });
+    toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'حدث خطأ غير متوقع' }) });
 }
 
 export function useFiscalPeriods() {

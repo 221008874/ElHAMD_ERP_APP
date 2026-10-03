@@ -28,6 +28,7 @@ import { useAuthStore } from '../../../stores/authStore';
 import type { Capa, CapaType, Ncr } from '../../../types/firebase';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { isOpenCapa, isSettledCapa } from '../../../lib/capaOpenStatus';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const capaTypeOptions = [
   { value: 'corrective', label: 'تصحيحي' },
@@ -218,7 +219,7 @@ export default function CapasPage() {
       setCompleteActionTarget(null);
       setActionNotes('');
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إكمال الإجراء.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إكمال الإجراء.' }) });
     }
   };
 
@@ -232,7 +233,7 @@ export default function CapasPage() {
       });
       setVerifyTarget(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل التحقق.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل التحقق.' }) });
     }
   };
 
@@ -500,15 +501,15 @@ export default function CapasPage() {
             const isLast = total > 0 && done === total - 1;
             return (
               <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
-                <dt className="text-muted-foreground">رقم الـ CAPA</dt>
+                <dt className="text-muted-foreground">رقم الإجراء التصحيحي</dt>
                 <dd className="min-w-0 break-words"><bdi dir="ltr">{completeActionTarget.capa.capaNumber}</bdi></dd>
                 <dt className="text-muted-foreground">تقدم الإجراءات</dt>
                 <dd className="min-w-0 break-words"><bdi dir="ltr">{fmtNum(done)}</bdi> من <bdi dir="ltr">{fmtNum(total)}</bdi></dd>
                 <dt className="text-muted-foreground">النتيجة</dt>
                 <dd className="min-w-0 break-words text-muted-foreground">
                   {isLast
-                    ? 'وهو الإجراء الأخير المتبقي، وسينتقل الـ CAPA إلى قيد التحقق.'
-                    : 'سيبقى لدى الـ CAPA إجراءات أخرى مفتوحة.'}
+                    ? 'وهو الإجراء الأخير المتبقي، وسينتقل الإجراء التصحيحي إلى قيد التحقق.'
+                    : 'سيبقى لدى الإجراء التصحيحي إجراءات أخرى مفتوحة.'}
                 </dd>
               </dl>
             );
@@ -521,7 +522,7 @@ export default function CapasPage() {
       <ConfirmDialog
         open={!!closeTarget}
         onOpenChange={(open) => { if (!open) setCloseTarget(null); }}
-        title="إغلاق الـ CAPA"
+        title="إغلاق الإجراء التصحيحي"
         description={closeTarget
           ? `سيتم إغلاق ${closeTarget.capaNumber} (${closeTarget.title}).`
           : ''}

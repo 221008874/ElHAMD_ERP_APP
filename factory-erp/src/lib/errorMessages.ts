@@ -391,7 +391,7 @@ const INFRA_RULES: ReadonlyArray<{ test: (m: string) => boolean; ar: string }> =
     ar: 'تعذّر التحقق من هوية المستخدم المنفّذ. أعد تسجيل الدخول.',
   },
   {
-    test: (m) => m.includes('permission-denied') || m.includes('Missing or insufficient permissions'),
+    test: (m) => codeMatches(m, 'permission-denied') || m.includes('Missing or insufficient permissions'),
     ar: 'لا تملك صلاحية تنفيذ هذه العملية. راجع مدير النظام.',
   },
   // Role-assignment refusals from `api/_lib/roles.ts`. These reached the Users
@@ -417,14 +417,22 @@ const INFRA_RULES: ReadonlyArray<{ test: (m: string) => boolean; ar: string }> =
     ar: 'الدور المحدد غير صالح.',
   },
   {
-    test: (m) => m.includes('failed-precondition'),
-    ar: 'تعذّر تنفيذ العملية بسبب إعداد غير مكتمل في النظام. راجع مدير النظام.',
+    // Firestore words this several ways, and neither the verb form nor the
+    // article is fixed: the real payloads are "the query requires an index",
+    // "7 queries require a composite index" and "no composite index matches
+    // this query". An earlier `requires (?:a composite |a )?index` matched none
+    // of those three, which is why a genuine missing-index failure fell through
+    // to the generic failed-precondition message.
+    test: (m) =>
+      /not-indexed/i.test(m) ||
+      /\brequir\w*\s+(?:an?|the)?\s*(?:composite\s+)?index/i.test(m) ||
+      /missing (?:composite )?index/i.test(m) ||
+      /no (?:composite )?index/i.test(m),
+    ar: 'تعذّر تنفيذ الاستعلام: فهرس قاعدة البيانات المطلوب مفقود. راجع مدير النظام.',
   },
   {
-    // Firestore words this three ways; only one of them said "composite".
-    test: (m) =>
-      /not-indexed/i.test(m) || /requires (?:a composite |a )?index/i.test(m),
-    ar: 'تعذّر تنفيذ الاستعلام: فهرس قاعدة البيانات المطلوب مفقود. راجع مدير النظام.',
+    test: (m) => codeMatches(m, 'failed-precondition'),
+    ar: 'تعذّر تنفيذ العملية بسبب إعداد غير مكتمل في النظام. راجع مدير النظام.',
   },
   {
     test: (m) =>
@@ -438,7 +446,46 @@ const INFRA_RULES: ReadonlyArray<{ test: (m: string) => boolean; ar: string }> =
     test: (m) => m.includes('exceeds the maximum number of writes'),
     ar: 'تجاوزت العملية الحد المسموح به من عمليات الكتابة. قلّل عدد العناصر وأعد المحاولة.',
   },
+  // ---- Firestore / HTTP status codes -------------------------------------
+  //
+  // The rules above match the SPELLING the modular SDK uses for its error codes
+  // (`permission-denied`, `failed-precondition`). The same condition reaches the
+  // UI spelled differently depending on which layer produced it: the REST /
+  // callable surface uses SCREAMING_SNAKE (`PERMISSION_DENIED`), a proxy or test
+  // double may use PascalCase, and an HTTP failure carries the bare status
+  // number. `codeMatches` folds all of those onto one comparison, so a
+  // permission refusal is translated instead of degrading to the generic
+  // fallback — which is how a real refusal was reaching the screen as raw
+  // `FAILED_PRECONDITION` / `PERMISSION_DENIED` in the first place.
+  {
+    test: (m) => /\bforbidden\b/i.test(m) || /\(\s*40[13]\s*\)/.test(m) || /\bstatus:?\s*40[13]\b/i.test(m),
+    ar: 'رُفض الطلب: لا تملك صلاحية تنفيذ هذه العملية. راجع مدير النظام.',
+  },
 ];
+
+/**
+ * True when `message` contains `code` under any spelling a caller might use:
+ * `permission-denied`, `permission_denied`, `PERMISSION_DENIED`,
+ * `PermissionDenied`. Casing and the `-`/`_`/camelCase boundary are folded away
+ * before the comparison, so one rule covers every layer that can raise the
+ * condition.
+ */
+function codeMatches(message: string, code: string): boolean {
+  const fold = (s: string) => s.toLowerCase().replace(/[-_\s]+/g, '');
+  const hay = fold(message);
+  const needle = fold(code);
+  // Require the code to stand alone rather than merely appear inside a longer
+  // word, so `permission-denied` cannot match an unrelated `xpermissionydeniedz`.
+  let at = hay.indexOf(needle);
+  while (at !== -1) {
+    const before = hay[at - 1];
+    const after = hay[at + needle.length];
+    const boundary = (c: string | undefined) => c === undefined || !/[a-z0-9]/.test(c);
+    if (boundary(before) && boundary(after)) return true;
+    at = hay.indexOf(needle, at + 1);
+  }
+  return false;
+}
 
 function lookup(map: Readonly<Record<string, string>>, key: string): string | null {
   return map[key.trim().toLowerCase()] ?? null;
@@ -736,6 +783,23 @@ function translateCannot(raw: string): string | null {
  * "Only draft invoices can be posted" also matches a looser "cannot" rule.
  */
 const BUSINESS_RULES: ReadonlyArray<(raw: string) => string | null> = [
+  // ---- Irreversible-ownership refusals ------------------------------------
+  // These two are the only guards in the app that a mistake cannot be undone
+  // from: demote the last owner and nobody can administer users again. They
+  // reached the Users page as raw English next to Arabic copy, so the operator
+  // saw a refusal they could not act on. Named here, with the remedy.
+  (raw) =>
+    /remove the last active owner account/i.test(raw)
+      ? 'لا يمكن تنفيذ هذا التغيير: سيصبح آخر حساب مالك بلا مالك آخر. رقِّ حساباً آخر إلى مالك أولاً.'
+      : null,
+  (raw) =>
+    /remove the last active account able to manage roles/i.test(raw)
+      ? 'لا يمكن تنفيذ هذا التغيير: سيصبح آخر حساب يملك صلاحية إدارة الأدوار. أسند صلاحية "إدارة الأدوار" إلى حساب نشط آخر أولاً.'
+      : null,
+  (raw) =>
+    /restore.*role no longer exists|cannot restore: the assigned role/i.test(raw)
+      ? 'لا يمكن استعادة الحساب: الدور المرتبط به غير موجود أو معطّل. أسند دوراً صالحاً أولاً.'
+      : null,
   // Accounting: the most repeated bespoke family (11 sites).
   (raw) =>
     /^auto-posting is disabled/i.test(raw)
@@ -940,15 +1004,21 @@ const BUSINESS_RULES: ReadonlyArray<(raw: string) => string | null> = [
  */
 export function translateError(message: string | null | undefined): string | null {
   if (!message) return null;
-  // A trailing period must not defeat an anchored `$` pattern; services are
-  // inconsistent about including it.
-  const raw = message.trim().replace(/\.$/, '');
-  if (!raw) return null;
+  const trimmed = message.trim();
+  if (!trimmed) return null;
 
   // Already Arabic — including a partly-localised message such as
   // "تعذّر ترحيل الاستلام GR-000007"; the text is already readable, so leave
-  // it alone rather than mangling it.
-  if (isArabic(raw)) return raw;
+  // it alone rather than mangling it. The ORIGINAL trimmed text is returned,
+  // not the period-stripped one below: a hand-written Arabic message keeps the
+  // sentence-final punctuation its author wrote, and callers compare store
+  // error strings against the exact constant they threw with.
+  if (isArabic(trimmed)) return trimmed;
+
+  // A trailing period must not defeat an anchored `$` pattern; services are
+  // inconsistent about including it. Only English needs this normalisation.
+  const raw = trimmed.replace(/\.$/, '');
+  if (!raw) return null;
 
   // `Error (auth/invalid-credential).` → auth dictionary.
   const auth = AUTH_CODE_RE.exec(raw);
@@ -978,6 +1048,19 @@ function messageOf(error: unknown): string | null {
     if (typeof m === 'string' && m) return m;
   }
   return null;
+}
+
+/**
+ * The UNTRANSLATED message of a caught error, or `null`.
+ *
+ * Almost every caller wants `toUserMessage`. This exists for the rare caller
+ * that must CLASSIFY an error rather than display it — `RouteError` matches the
+ * raw loader text to decide whether a failed lazy chunk is worth one automatic
+ * reload, and translating first would destroy the very pattern it matches on.
+ * Never render the result of this function; render `toUserMessage(error)`.
+ */
+export function rawErrorMessage(error: unknown): string | null {
+  return messageOf(error);
 }
 
 /**

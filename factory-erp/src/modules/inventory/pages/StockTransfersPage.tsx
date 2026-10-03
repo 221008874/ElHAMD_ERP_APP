@@ -27,6 +27,7 @@ import { TransferStatusBadge } from '../components/TransferStatusBadge';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import type { StockTransfer } from '../../../types/firebase/stock_transfers';
 import type { TransferItem } from '../../../types/firebase/stock_transfers';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 function formatTransferDate(ts: { toDate(): Date } | undefined | null): string {
   if (!ts) return '—';
@@ -253,7 +254,7 @@ export default function StockTransfersPage() {
       toast({ type: 'success', title: 'تم إنشاء التحويل', description: num ? `تم إنشاء التحويل ${num} (${route}) بنجاح.` : `تم إنشاء تحويل المخزون ${route} بنجاح.` });
       setFormOpen(false);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إنشاء التحويل.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إنشاء التحويل.' }) });
     }
   }, [formProductId, formSourceWarehouse, formDestWarehouse, formQuantity, formNotes, user, createMutation, productsData, toast, warehouseName, setFormOpen]);
 
@@ -272,7 +273,7 @@ export default function StockTransfersPage() {
       setActionId(null);
       setActionType(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشلت العملية.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشلت العملية.' }) });
     }
   }, [actionId, actionType, user, approveMutation, completeMutation, cancelMutation, toast, tableRows, routeOf]);
 

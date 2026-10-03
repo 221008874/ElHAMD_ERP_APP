@@ -6,6 +6,7 @@ import { DashboardSkeleton } from '../../components/feedback/Skeleton';
 import { EmptyState } from '../../components/feedback/EmptyState';
 import { useToast } from '../../components/feedback/toast/Toast';
 import { PageTransition } from '../../components/motion/PageTransition';
+import { fmtNum } from '../../lib/arLocale';
 
 interface ModuleLink {
   label: string;
@@ -114,7 +115,7 @@ export default function DashboardPage() {
         ...(kpis.inventory
           ? [
               { label: 'إجمالي المنتجات', value: kpis.inventory.totalProducts, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950' },
-              { label: 'عناصر المخزون', value: kpis.inventory.totalItems.toLocaleString(), color: 'text-emerald-700 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-950' },
+                { label: 'عناصر المخزون', value: fmtNum(kpis.inventory.totalItems), color: 'text-emerald-700 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-950' },
               { label: 'مخزون منخفض', value: kpis.inventory.lowStockCount, color: 'text-amber-700 dark:text-amber-400', bg: 'bg-amber-50 dark:bg-amber-950', alert: kpis.inventory.lowStockCount > 0 },
               // `negativeStockCount` is `null` when the count query failed, which
               // is not the same as zero. Rendering `null` here would print "null"
@@ -143,8 +144,8 @@ export default function DashboardPage() {
           : []),
         ...(kpis.quality
           ? [
-              { label: 'NCRs مفتوحة', value: kpis.quality.openNcrs, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', alert: kpis.quality.openNcrs > 0 },
-              { label: 'CAPAs متأخرة', value: kpis.quality.overdueCapas, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', alert: kpis.quality.overdueCapas > 0 },
+              { label: 'تقارير عدم مطابقة مفتوحة', value: kpis.quality.openNcrs, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', alert: kpis.quality.openNcrs > 0 },
+              { label: 'إجراءات تصحيحية متأخرة', value: kpis.quality.overdueCapas, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950', alert: kpis.quality.overdueCapas > 0 },
             ]
           : []),
         ...(kpis.maintenance

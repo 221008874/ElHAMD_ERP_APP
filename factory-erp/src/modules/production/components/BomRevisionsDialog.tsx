@@ -11,6 +11,7 @@ import {
 import type { Bom } from '../../../types/firebase/boms';
 import { fmtCurrency, fmtNum, fmtTimestamp } from '../../../lib/arLocale';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 interface BomRevisionsDialogProps {
   bom: Bom | null;
@@ -261,7 +262,7 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
             await approveMutation.mutateAsync(approveId);
             setApproveId(null);
           } catch (e) {
-            toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل اعتماد المراجعة.' });
+            toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل اعتماد المراجعة.' }) });
           }
         }}
         onOpenChange={(next) => {
@@ -302,7 +303,7 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
             await supersedeMutation.mutateAsync(supersedeId);
             setSupersedeId(null);
           } catch (e) {
-            toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إلغاء المراجعة.' });
+            toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إلغاء المراجعة.' }) });
           }
         }}
         onOpenChange={(next) => {

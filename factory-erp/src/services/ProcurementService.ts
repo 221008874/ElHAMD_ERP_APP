@@ -8,7 +8,7 @@ import { InventoryTransactionService } from './InventoryTransactionService';
 import { lotService } from './LotService';
 import { serialNumberService } from './SerialNumberService';
 import { accountingEventHandler } from './AccountingEventHandler';
-import { surfaceError } from '../lib/surfaceError';
+import { surfaceWarning } from '../lib/surfaceError';
 import { accountingSettingsService, accountingService } from './AccountingService';
 import { accountBalanceService } from './AccountBalanceService';
 import { fiscalPeriodService } from './FiscalPeriodService';
@@ -1236,7 +1236,7 @@ export class ProcurementService {
       eventType: 'PURCHASE_RECEIPT',
       sourceDocumentId: id,
       sourceModule: 'procurement',
-      description: `Goods Receipt ${gr.grNumber} - ${supplier.name}${landedTotal > 0 ? ` (incl. landed ${landedTotal})` : ''}`,
+      description: `استلام بضائع ${gr.grNumber} - ${supplier.name}${landedTotal > 0 ? ` (شامل التكاليف الإضافية ${landedTotal})` : ''}`,
       entryDate,
       data: {
         grNumber: gr.grNumber,
@@ -1352,7 +1352,7 @@ export class ProcurementService {
           sourceModule: 'procurement',
           sourceDocumentId: id,
           sourceDocumentType: 'purchase_receipt',
-          description: `Goods Receipt ${gr.grNumber} - ${supplier.name}`,
+          description: `استلام بضائع ${gr.grNumber} - ${supplier.name}`,
           currency: resolved.currency,
           lines: supplierLines,
           totalDebit: supplierLines.reduce((s, l) => s + l.debit, 0),
@@ -1477,7 +1477,7 @@ export class ProcurementService {
             quantity: item.quantity,
             referenceType: 'goods_receipt',
             referenceId: id,
-            notes: `Goods receipt ${gr.grNumber} for PO ${po.poNumber}`,
+            notes: `استلام بضائع ${gr.grNumber} لأمر شراء ${po.poNumber}`,
           });
         }
 
@@ -1571,7 +1571,7 @@ export class ProcurementService {
           })),
           inspectedQuantity,
           qualityHoldQuantity,
-          notes: `Auto-created from GR ${gr.grNumber} via plan ${plan.planNumber}`,
+          notes: `أُنشئ تلقائياً من الاستلام ${gr.grNumber} عبر خطة ${plan.planNumber}`,
         });
       } catch (e) {
         const reason = e instanceof Error ? e.message : String(e);
@@ -1581,7 +1581,7 @@ export class ProcurementService {
     }
 
     if (inspectionFailures.length > 0) {
-      surfaceError({
+      surfaceWarning({
         title: 'تعذّر إنشاء بعض فحوصات الاستلام',
         description:
           `تم ترحيل الاستلام بنجاح، لكن تعذّر إنشاء ${inspectionFailures.length} من فحوصات `
@@ -1822,7 +1822,7 @@ export class ProcurementService {
       eventType: 'PURCHASE_RETURN',
       sourceDocumentId: id,
       sourceModule: 'procurement',
-      description: `Purchase Return ${ret.returnNumber} - ${supplier.name}`,
+      description: `إرجاع مشتريات ${ret.returnNumber} - ${supplier.name}`,
       entryDate,
       data: {
         returnNumber: ret.returnNumber,
@@ -1933,7 +1933,7 @@ export class ProcurementService {
           sourceModule: 'procurement',
           sourceDocumentId: id,
           sourceDocumentType: 'purchase_return',
-          description: `Purchase Return ${ret.returnNumber} - ${supplier.name}`,
+          description: `إرجاع مشتريات ${ret.returnNumber} - ${supplier.name}`,
           currency: resolved.currency,
           lines: returnLines,
           totalDebit: returnLines.reduce((s, l) => s + l.debit, 0),
@@ -1960,7 +1960,7 @@ export class ProcurementService {
             quantity: item.quantity,
             referenceType: 'purchase_return',
             referenceId: id,
-            notes: `Purchase return ${ret.returnNumber} against GR ${gr.grNumber}`,
+            notes: `إرجاع مشتريات ${ret.returnNumber} على استلام البضائع ${gr.grNumber}`,
           });
         }
 
@@ -2460,7 +2460,7 @@ export class ProcurementService {
           poNumber,
           status: 'draft' as const,
           orderedBy: ctx.userId,
-          notes: `Awarded from ${data.rfqNumber}`,
+          notes: `ترسية من ${data.rfqNumber}`,
           createdAt: Timestamp.now(),
           updatedAt: Timestamp.now(),
         };

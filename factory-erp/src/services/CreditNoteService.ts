@@ -114,7 +114,7 @@ export class CreditNoteService extends BaseService<CreditNote> {
       eventType,
       sourceDocumentId: id,
       sourceModule,
-      description: `Credit Note ${credit.creditNoteNumber} - ${credit.counterpartyName}`,
+      description: `إشعار دائن ${credit.creditNoteNumber} - ${credit.counterpartyName}`,
       entryDate,
       data: {
         creditNoteNumber: credit.creditNoteNumber,
@@ -177,7 +177,7 @@ export class CreditNoteService extends BaseService<CreditNote> {
           sourceModule,
           sourceDocumentId: id,
           sourceDocumentType: eventType.toLowerCase(),
-          description: `Credit Note ${fresh.creditNoteNumber} - ${fresh.counterpartyName}`,
+          description: `إشعار دائن ${fresh.creditNoteNumber} - ${fresh.counterpartyName}`,
           currency: resolved.currency,
       // FX provenance for a converted entry; absent for a base-currency note.
       ...(resolved.foreignCurrency

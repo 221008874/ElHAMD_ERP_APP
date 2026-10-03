@@ -105,11 +105,15 @@ describe('H3 — notifications page pagination', () => {
     renderPage();
     // This assertion used to be `findByText(/PERMISSION_DENIED: notifications/)` —
     // i.e. the test PINNED the raw rejection as the visible message, which is the
-    // defect. `PERMISSION_DENIED` (underscored) matches no rule in
-    // `errorMessages`, so `toUserMessage` degrades to the Arabic fallback and
-    // logs the English for support. The contract asserted here is the one the
-    // UI depends on: a failure is still surfaced, and it is Arabic-only.
-    expect(await screen.findByText(/تعذّر تحميل الإشعارات\./)).toBeTruthy();
+    // defect. `errorMessages.codeMatches` folds the underscored Firestore code
+    // onto `permission-denied`, so the refusal is translated to its own Arabic
+    // (naming the remedy) rather than degrading to a generic one. The contract
+    // asserted here is the one the UI depends on: a failure is still surfaced,
+    // and it is Arabic-only.
+    expect(await screen.findByText(/لا تملك صلاحية/)).toBeTruthy();
     expect(screen.queryByText(/PERMISSION_DENIED/)).toBeNull();
+    // The page's own generic load fallback is no longer reached, because the
+    // refusal is now recognised rather than unknown.
+    expect(screen.queryByText(/تعذّر تحميل الإشعارات/)).toBeNull();
   });
 });

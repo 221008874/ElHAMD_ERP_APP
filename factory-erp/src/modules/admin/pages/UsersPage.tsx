@@ -19,12 +19,12 @@ import { SelectField, type SelectOption } from '../../../components/forms/Select
 import { auth } from '../../../lib/firebase';
 import { AuthorizationService } from '../../../services/AuthorizationService';
 import { arDate } from '../../../lib/arLocale';
-import { toUserMessage } from '../../../lib/errorMessages';
 import type { User } from '../../../types/firebase/users';
 import type { DetailField } from '../../../components/master-data/DetailsDrawer';
 import { PERMISSION_LABELS } from '../permissionLabels';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { translateError } from '../../../lib/errorMessages';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 export default function UsersPage() {
   const [search, setSearch] = useState('');
@@ -259,7 +259,7 @@ export default function UsersPage() {
         AuthorizationService.invalidateCache(toggleId);
       }
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل تحديث حالة المستخدم.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل تحديث حالة المستخدم.' }) });
     } finally {
       setToggleId(null);
       setIsTogglingActive(false);
@@ -272,7 +272,7 @@ export default function UsersPage() {
       await deleteMutation.mutateAsync({ id: deleteId, userId: currentUser?.id ?? '', userEmail: currentUser?.email ?? '' });
       setDeleteId(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حذف المستخدم.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل حذف المستخدم.' }) });
     }
   }, [deleteId, currentUser, deleteMutation, toast]);
 
@@ -284,7 +284,7 @@ export default function UsersPage() {
     } catch (e) {
       // The service refuses a restore whose role is missing or deactivated, and
       // that refusal is the point: surface it instead of failing silently.
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل استرجاع المستخدم.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل استرجاع المستخدم.' }) });
     }
   }, [restoreId, currentUser, restoreMutation, toast]);
 

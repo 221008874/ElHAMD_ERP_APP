@@ -22,10 +22,10 @@ import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { isCodeTakenError, nextCode } from '../../../lib/codeGenerator';
-import { toUserMessage } from '../../../lib/errorMessages';
 import type { Warehouse } from '../../../types/firebase/warehouses';
 
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 export default function WarehousesPage() {
   const [search, setSearch] = useState('');
@@ -149,7 +149,7 @@ export default function WarehousesPage() {
         form.setError('code', { message: toUserMessage(e, { fallback: 'الكود مستخدم بالفعل.' }) });
         return;
       }
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ المخزن.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل حفظ المخزن.' }) });
     }
   }, [form, editingId, user, createMutation, updateMutation, toast]);
 
@@ -159,7 +159,7 @@ export default function WarehousesPage() {
       await deleteMutation.mutateAsync({ id: deleteId, userId: user?.id ?? '', userEmail: user?.email ?? '' });
       setDeleteId(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حذف المخزن.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل حذف المخزن.' }) });
     }
   }, [deleteId, user, deleteMutation, toast]);
 

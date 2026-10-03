@@ -6,6 +6,7 @@ import { StatusBadge } from '../data-display/StatusBadge';
 import { LoadingState } from '../feedback/LoadingState';
 import { cn } from '../../lib/utils';
 import { toUserMessage } from '../../lib/errorMessages';
+import { AR_EG } from '../../lib/arLocale';
 
 interface DocumentListProps {
   documents: DocumentRecord[];
@@ -53,7 +54,10 @@ export function DocumentList({
     return (timestamp: unknown): string => {
       if (!timestamp) return '-';
       if (typeof timestamp === 'object' && timestamp !== null && 'toDate' in timestamp) {
-        return (timestamp as { toDate: () => Date }).toDate().toLocaleDateString();
+        // ar-EG via arLocale (audit C15). A bare `toLocaleDateString()` follows
+        // the BROWSER locale, so the same row read Latin digits on one machine
+        // and Arabic-Indic on another.
+        return (timestamp as { toDate: () => Date }).toDate().toLocaleDateString(AR_EG);
       }
       return String(timestamp);
     };

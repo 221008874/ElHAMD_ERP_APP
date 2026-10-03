@@ -219,7 +219,7 @@ export class RoutingService extends BaseService<ProductionRouting> {
       plantId: source.plantId,
       effectiveFrom: source.effectiveFrom ? toDate(source.effectiveFrom) : undefined,
       effectiveTo: source.effectiveTo ? toDate(source.effectiveTo) : undefined,
-      notes: `Cloned from ${source.name} v${source.version}`,
+      notes: `نسخة من ${source.name} إصدار ${source.version}`,
     });
   }
 

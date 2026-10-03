@@ -9,6 +9,7 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 import { resolveSourceDocument, sourceDocumentTypeLabel } from '../../../lib/sourceDocumentResolver';
 import { PaginationControls } from '../../../components/data-table/PaginationControls';
 import type { JournalEntry, JournalLine, JournalSourceModule } from '../../../types/firebase/journal_entries';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const SOURCE_MODULE_LABELS: Record<JournalSourceModule | 'all', string> = {
   all: 'جميع المصادر',
@@ -74,7 +75,7 @@ export default function JournalEntriesPage() {
       await postMutation.mutateAsync(id);
       toast({ type: 'success', title: 'تم الترحيل', description: 'تم ترحيل القيد.' });
     } catch (e: unknown) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل ترحيل القيد' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل ترحيل القيد' }) });
     }
   };
 
@@ -85,7 +86,7 @@ export default function JournalEntriesPage() {
       toast({ type: 'success', title: 'تم العكس', description: 'تم إنشاء القيد العكسي.' });
       setReverseId(null);
     } catch (e: unknown) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل عكس القيد' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل عكس القيد' }) });
     }
   };
 
@@ -140,7 +141,7 @@ export default function JournalEntriesPage() {
 
       {error && (
         <div className="rounded-md bg-destructive/15 p-4 text-sm text-destructive">
-          {(error as Error)?.message ?? 'فشل تحميل القيود.'}
+          {toUserMessage(error, { fallback: 'فشل تحميل القيود.' })}
         </div>
       )}
 

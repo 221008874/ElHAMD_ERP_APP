@@ -71,8 +71,8 @@ export default function MaintenanceDashboardPage() {
           to: searchFor('/assets/work-orders', overdueItems.map((w) => w.workOrderNumber)),
         },
         { label: 'التوفر', value: `${metrics.availability}%`, color: 'text-emerald-700 dark:text-emerald-400', hint: `ساعات توقف مسجلة ${metrics.downtimeHours}h خلال ${metrics.costPeriod}` },
-        { label: 'MTBF', value: `${metrics.mtbf}h`, color: 'text-blue-600 dark:text-blue-400', hint: metrics.mtbfSampleSize > 0 ? `من ${metrics.mtbfSampleSize} فترة بين الأعطال` : 'لا توجد أعطال متكررة كافية' },
-        { label: 'MTTR', value: `${metrics.mttr}h`, color: 'text-amber-700 dark:text-amber-400' },
+        { label: 'متوسط الزمن بين الأعطال (MTBF)', value: `${metrics.mtbf}h`, color: 'text-blue-600 dark:text-blue-400', hint: metrics.mtbfSampleSize > 0 ? `من ${metrics.mtbfSampleSize} فترة بين الأعطال` : 'لا توجد أعطال متكررة كافية' },
+        { label: 'متوسط زمن الإصلاح (MTTR)', value: `${metrics.mttr}h`, color: 'text-amber-700 dark:text-amber-400' },
         { label: 'نسبة الوقاية', value: `${metrics.preventiveRatio}%`, color: 'text-purple-600 dark:text-purple-400' },
         // Period per MaintenanceMetrics docs ("total maintenance cost this month"); currency + period now come with the payload.
         { label: 'التكلفة الشهرية', value: `${arNumber(metrics.monthlyCost)} ${metrics.costCurrency}`, color: 'text-slate-600 dark:text-slate-400', hint: `هذا الشهر (${metrics.costPeriod})` },
@@ -147,7 +147,7 @@ export default function MaintenanceDashboardPage() {
             {metrics && (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div className="rounded-lg border bg-card p-6 text-card-foreground shadow-sm">
-                  <h4 className="text-sm font-medium text-muted-foreground">MTBF (متوسط الوقت بين الأعطال)</h4>
+                  <h4 className="text-sm font-medium text-muted-foreground">متوسط الزمن بين الأعطال (MTBF)</h4>
                   <p className="mt-2 text-3xl font-bold text-blue-600 dark:text-blue-400">{metrics.mtbf} ساعة</p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     متوسط الفارق الزمني بين الأعطال التصحيحية المتتالية لنفس الأصل
@@ -155,7 +155,7 @@ export default function MaintenanceDashboardPage() {
                   </p>
                 </div>
                 <div className="rounded-lg border bg-card p-6 text-card-foreground shadow-sm">
-                  <h4 className="text-sm font-medium text-muted-foreground">MTTR (متوسط وقت الإصلاح)</h4>
+                  <h4 className="text-sm font-medium text-muted-foreground">متوسط زمن الإصلاح (MTTR)</h4>
                   <p className="mt-2 text-3xl font-bold text-amber-700 dark:text-amber-400">{metrics.mttr} ساعة</p>
                   <p className="mt-1 text-xs text-muted-foreground">متوسط ساعات التوقف المسجلة لأوامر العمل التصحيحية خلال {metrics.costPeriod}</p>
                 </div>

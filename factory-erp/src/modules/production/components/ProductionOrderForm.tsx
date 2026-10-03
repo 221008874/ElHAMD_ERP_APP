@@ -238,7 +238,7 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
         {...register('productId')}
       />
       <SelectField
-        label="Cost Center"
+        label="مركز التكلفة"
         options={costCenterOptions}
         placeholder="اختر مركز التكلفة (اختياري)"
         error={errors.costCenterId?.message}
@@ -308,7 +308,7 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
           {...register('warehouseId')}
         />
       )}
-      <ProgressiveDisclosure label="More details">
+      <ProgressiveDisclosure label="تفاصيل إضافية">
         <TextField
           label="تاريخ البداية"
           type="date"

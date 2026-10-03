@@ -18,6 +18,7 @@ import { LoadingState } from '../../../components/feedback/LoadingState';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { TextField } from '../../../components/forms';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const fmtDateTime = (d: unknown) => {
   if (!d) return '-';
@@ -170,7 +171,7 @@ export default function ProductionOrderDetailPage() {
       await approveMutation.mutateAsync({ id: order.id, userId: user.id, userEmail: user.email });
       setApproveOpen(false);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الموافقة على أمر الإنتاج.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل الموافقة على أمر الإنتاج.' }) });
     }
   };
 
@@ -180,7 +181,7 @@ export default function ProductionOrderDetailPage() {
       await startMutation.mutateAsync({ id: order.id, userId: user.id, userEmail: user.email });
       setStartOpen(false);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل بدء أمر الإنتاج.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل بدء أمر الإنتاج.' }) });
     }
   };
 
@@ -208,7 +209,7 @@ export default function ProductionOrderDetailPage() {
       setCompleteRework('');
       setCompleteReworkNotes('');
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إكمال أمر الإنتاج.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إكمال أمر الإنتاج.' }) });
     }
   };
 
@@ -219,7 +220,7 @@ export default function ProductionOrderDetailPage() {
       setShortCloseOpen(false);
       setShortCloseReason('');
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إغلاق أمر الإنتاج مبكراً.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إغلاق أمر الإنتاج مبكراً.' }) });
     }
   };
 
@@ -229,7 +230,7 @@ export default function ProductionOrderDetailPage() {
       await cancelMutation.mutateAsync({ id: order.id, userId: user.id, userEmail: user.email });
       setCancelOpen(false);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل إلغاء أمر الإنتاج.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إلغاء أمر الإنتاج.' }) });
     }
   };
 
@@ -606,28 +607,28 @@ export default function ProductionOrderDetailPage() {
         {/* Journal Entries */}
         {hasCosts && (
           <div className="rounded-lg border bg-card p-4">
-            <h3 className="mb-3 text-sm font-semibold text-muted-foreground">entries الدفتر اليومي</h3>
+            <h3 className="mb-3 text-sm font-semibold text-muted-foreground">قيود الدفتر اليومي</h3>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="rounded-md border p-3">
                 <p className="text-xs text-muted-foreground mb-1">إدخال المواد (WIP / المخزون)</p>
-                <JournalEntryLink entryId={order.materialIssueEntryId} label="MO" />
+                <JournalEntryLink entryId={order.materialIssueEntryId} label="أمر إنتاج" />
               </div>
               <div className="rounded-md border p-3">
                 <p className="text-xs text-muted-foreground mb-1">إدخال الأجور (WIP / تصفية التصنيع)</p>
-                <JournalEntryLink entryId={order.laborEntryId} label="LA" />
+                <JournalEntryLink entryId={order.laborEntryId} label="تحميل أجور" />
               </div>
               <div className="rounded-md border p-3">
                 <p className="text-xs text-muted-foreground mb-1">إدخال النفقات العامة (WIP / التصنيع)</p>
-                <JournalEntryLink entryId={order.overheadEntryId} label="OH" />
+                <JournalEntryLink entryId={order.overheadEntryId} label="تحميل نفقات" />
               </div>
               <div className="rounded-md border p-3">
                 <p className="text-xs text-muted-foreground mb-1">إدخال التسليم (مصنع / WIP)</p>
-                <JournalEntryLink entryId={order.completionEntryId} label="FG" />
+                <JournalEntryLink entryId={order.completionEntryId} label="تام الصنع" />
               </div>
               {order.varianceEntryId && (
                 <div className="rounded-md border p-3">
                   <p className="text-xs text-muted-foreground mb-1">إدخال الانحراف (الانحرافات)</p>
-                  <JournalEntryLink entryId={order.varianceEntryId} label="VA" />
+                  <JournalEntryLink entryId={order.varianceEntryId} label="انحراف" />
                 </div>
               )}
             </div>

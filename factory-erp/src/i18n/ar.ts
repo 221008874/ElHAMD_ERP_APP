@@ -818,7 +818,7 @@ export const ar = {
       netCashChange: 'صافي التغير في النقدية',
       counterparty: 'الطرف',
       total: 'الإجمالي',
-      current: 'Current',
+      current: 'الحالي',
       days1_30: '1-30 يوم',
       days31_60: '31-60 يوم',
       days61_90: '61-90 يوم',

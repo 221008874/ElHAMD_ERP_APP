@@ -1,6 +1,6 @@
 import { notificationService } from './NotificationService';
 import { getAuthHeaders } from '../lib/apiAuth';
-import { surfaceError } from '../lib/surfaceError';
+import { surfaceWarning } from '../lib/surfaceError';
 import type { Permission } from '../constants/permissions';
 import type { NotificationCreate } from '../types/firebase/notifications';
 
@@ -109,5 +109,10 @@ export async function notifyUsers(input: FanoutInput): Promise<void> {
 
 function logAndSurface(reason: string): void {
   console.error('[notifyUsers] notification fanout failed (non-fatal):', reason);
-  surfaceError({ title: SURFACE_TITLE, description: reason });
+  // A WARNING, not an error: every caller of `notifyUsers` is a business
+  // operation that has already committed and raised its own success toast by
+  // the time this runs. Announcing it with `role="alert"` /
+  // `aria-live="assertive"` told a screen reader the write had failed when it
+  // had not — and the user saw a success and an error toast for one click.
+  surfaceWarning({ title: SURFACE_TITLE, description: reason });
 }

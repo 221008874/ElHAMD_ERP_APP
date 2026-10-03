@@ -17,6 +17,7 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 import { usePostingGate } from '../../../hooks/usePostingGate';
 // C15: one numeral system for the whole module — see CustomerInvoicesPage.
 import { fmtCurrency } from '../../../lib/arLocale';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 /** Row-level post button with WI-2 pre-checks (server posts with entryDate = now). */
 function PostCreditNoteButton({ note }: { note: { id: string; direction: 'ap' | 'ar'; taxAmount?: number } }) {
@@ -31,7 +32,7 @@ function PostCreditNoteButton({ note }: { note: { id: string; direction: 'ap' | 
       await postMutation.mutateAsync(note.id);
       toast({ type: 'success', title: 'تم الترحيل', description: 'تم ترحيل الإشعار وإنشاء القيد.' });
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الترحيل' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل الترحيل' }) });
     }
   };
   return (
@@ -104,7 +105,7 @@ export default function CreditNotesPage() {
       setFormOpen(false);
       setCounterpartyId(''); setInvoiceId(''); setAmount(0); setTaxAmount(0); setReason(''); setNotesText('');
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الإنشاء' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل الإنشاء' }) });
     }
   };
 
@@ -115,7 +116,7 @@ export default function CreditNotesPage() {
       setCancelId(null);
       toast({ type: 'success', title: 'تم الإلغاء', description: 'تم إلغاء الإشعار.' });
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الإلغاء' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل الإلغاء' }) });
     }
   };
 

@@ -588,9 +588,11 @@ describe('F1 — Material Costing Service', () => {
       const entries = getJournalEntries();
       expect(entries.length).toBe(1);
       const je = entries[0]!;
-      expect(je.status).toBe('posted');
-      expect(je.description).toContain('Material Issue');
-      expect(je.description).toContain('PO-0001');
+    expect(je.status).toBe('posted');
+    // Arabic narration: it is rendered in the general ledger and in every
+    // accounting PDF, so an English one is English text in an Arabic report.
+    expect(je.description).toContain('صرف مواد');
+    expect(je.description).toContain('PO-0001');
 
       // Verify balanced entry
       const lines = je.lines as any[];

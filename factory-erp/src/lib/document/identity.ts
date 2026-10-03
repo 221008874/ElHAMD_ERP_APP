@@ -66,7 +66,7 @@ export interface IdentityField {
 export function factoryHeaderFields(company?: DocumentCompany): IdentityField[] {
   if (!company) return [];
   const fields: IdentityField[] = [{ label: 'اسم المصنع', value: company.name }];
-  if (company.nameEn) fields.push({ label: 'Factory', value: company.nameEn });
+  if (company.nameEn) fields.push({ label: 'اسم المصنع (بالإنجليزية)', value: company.nameEn });
   if (company.taxId) fields.push({ label: 'السجل الضريبي', value: company.taxId });
   if (company.address) fields.push({ label: 'العنوان', value: company.address });
   const contact = [company.phone, company.email].filter(Boolean).join(' · ');

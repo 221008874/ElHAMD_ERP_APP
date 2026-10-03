@@ -4,6 +4,7 @@ import { productionService } from '../../../services/ProductionService';
 import { inventoryService } from '../../../services/InventoryService';
 import { procurementService } from '../../../services/ProcurementService';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 // These mutations are fired fire-and-forget from confirm dialogs (mutate +
 // close), so the hook itself must surface failures — the dialog is already
@@ -12,7 +13,7 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 function useMutationErrorToast() {
   const { toast } = useToast();
   return (e: unknown) =>
-    toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'حدث خطأ غير متوقع' });
+    toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'حدث خطأ غير متوقع' }) });
 }
 
 export function useMrpDashboard() {

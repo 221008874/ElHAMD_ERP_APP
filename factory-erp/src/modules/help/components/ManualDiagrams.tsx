@@ -249,17 +249,22 @@ export function MaintenanceDiagram() {
 export function SalesDiagram() {
   return (
     <div className="my-6 flex flex-col items-center gap-2 p-4 rounded-xl border bg-card">
-      <div className="flex flex-wrap items-center justify-center gap-2">
-        <Step title="عرض سعر<br/>مسودة" />
-        <span className="text-primary">→</span>
-        <div className="px-2 py-1 rounded bg-primary text-white text-xs">تحويل</div>
-        <span className="text-primary">→</span>
-        <Step title="أمر بيع<br/>معلق" />
-        <span className="text-primary">→</span>
-        <Step title="موافق عليه<br/>حجز" tone="warning" />
-        <span className="text-primary">→</span>
-        <Step title="مكتمل" tone="success" />
-      </div>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {/* These were `title="عرض سعر<br/>مسودة"`. An attribute is not parsed
+              as HTML, so the browser tooltip rendered the literal text
+              `<br/>` between the two words. `Step` already has a `subtitle`
+              line for the second row, which is what the markup was reaching
+              for. */}
+          <Step title="عرض سعر" subtitle="مسودة" />
+          <span className="text-primary">→</span>
+          <div className="px-2 py-1 rounded bg-primary text-white text-xs">تحويل</div>
+          <span className="text-primary">→</span>
+          <Step title="أمر بيع" subtitle="معلق" />
+          <span className="text-primary">→</span>
+          <Step title="موافق عليه" subtitle="حجز" tone="warning" />
+          <span className="text-primary">→</span>
+          <Step title="مكتمل" tone="success" />
+        </div>
     </div>
   );
 }

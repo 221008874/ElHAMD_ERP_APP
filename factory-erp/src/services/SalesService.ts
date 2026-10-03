@@ -1451,7 +1451,7 @@ export class SalesService {
       eventType: 'SALES_DELIVERY',
       sourceDocumentId: id,
       sourceModule: 'sales',
-      description: `Delivery ${delivery.deliveryNumber} - ${customer.name}`,
+      description: `تسليم ${delivery.deliveryNumber} - ${customer.name}`,
       entryDate,
       data: {
         deliveryNumber: delivery.deliveryNumber,
@@ -1753,7 +1753,7 @@ export class SalesService {
           sourceModule: 'sales',
           sourceDocumentId: id,
           sourceDocumentType: 'sales_delivery',
-          description: `Delivery ${delivery.deliveryNumber} - ${customer.name}`,
+          description: `تسليم ${delivery.deliveryNumber} - ${customer.name}`,
           currency: resolved.currency,
           lines: salesLines,
           totalDebit: salesLines.reduce((s, l) => s + l.debit, 0),
@@ -1816,7 +1816,7 @@ export class SalesService {
             quantity: item.quantity,
             referenceType: 'delivery',
             referenceId: id,
-            notes: `Delivery ${delivery.deliveryNumber} for sales order ${delivery.salesOrderId}`,
+            notes: `تسليم ${delivery.deliveryNumber} لأمر بيع ${delivery.salesOrderId}`,
           });
         }
 
@@ -2708,7 +2708,7 @@ export class SalesService {
         checks: [],
         inspectedQuantity: item.quantity,
         qualityHoldQuantity: item.quantity,
-        notes: `Customer return ${createdReturn.returnNumber} awaiting quality acceptance`,
+        notes: `مرتجع عميل ${createdReturn.returnNumber} بانتظار القبول من الجودة`,
       });
     }
     return createdReturn;
@@ -2790,7 +2790,7 @@ export class SalesService {
       eventType: 'SALES_RETURN',
       sourceDocumentId: id,
       sourceModule: 'sales',
-      description: `Sales Return ${ret.returnNumber} - ${customer.name}`,
+      description: `إرجاع مبيعات ${ret.returnNumber} - ${customer.name}`,
       entryDate,
       data: {
         returnNumber: ret.returnNumber,
@@ -2926,7 +2926,7 @@ export class SalesService {
           sourceModule: 'sales',
           sourceDocumentId: id,
           sourceDocumentType: 'sales_return',
-          description: `Sales Return ${freshReturn.returnNumber} - ${customer.name}`,
+          description: `إرجاع مبيعات ${freshReturn.returnNumber} - ${customer.name}`,
           currency: resolved.currency,
           lines: returnLines,
           totalDebit: returnLines.reduce((s, l) => s + l.debit, 0),
@@ -3022,7 +3022,7 @@ export class SalesService {
             quantity: item.quantity,
             referenceType: 'sales_return',
             referenceId: id,
-            notes: `Sales return ${freshReturn.returnNumber} against delivery ${deliveryData.deliveryNumber}`,
+            notes: `إرجاع مبيعات ${freshReturn.returnNumber} على التسليم ${deliveryData.deliveryNumber}`,
           });
         }
 

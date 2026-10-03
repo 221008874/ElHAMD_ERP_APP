@@ -28,12 +28,27 @@ export function isPermanentKpiError(error: unknown): boolean {
   return PERMANENT_ERROR_CODES.some((c) => code.includes(c));
 }
 
+const KPI_REFETCH_MS = 5 * 60 * 1000;
+
 export function useFactoryKpis() {
   return useQuery<FactoryKpis>({
     queryKey: [QUERY_KEY, 'factory-kpis'],
     queryFn: () => analyticsService.getFactoryKpis(),
     staleTime: 2 * 60 * 1000,
-    refetchInterval: 5 * 60 * 1000,
+    // `refetchInterval` as a fixed number is NOT gated on the error state — the
+    // timer keeps firing whatever the outcome. So a `permission-denied` on the
+    // KPI read re-raised the global `QueryCache.onError` toast every 5 minutes
+    // for as long as the tab stayed focused: a laptop left open on the dashboard
+    // all day toasts all day, and the duplicate-suppression window (4s) could
+    // never help because each poll landed long after the previous toast expired.
+    // This is the same shape as the NotificationBell bug — a persistent
+    // condition with no backoff.
+    //
+    // Returning `false` stops the interval once the query is in error. The page
+    // already renders the reason inline with its own retry button, so the user
+    // keeps a way forward; they just stop being re-notified about a condition
+    // they have already been told about. A successful fetch resumes polling.
+    refetchInterval: (query) => (query.state.status === 'error' ? false : KPI_REFETCH_MS),
     retry: (failureCount, error) => !isPermanentKpiError(error) && failureCount < 2,
   });
 }

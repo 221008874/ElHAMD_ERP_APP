@@ -22,7 +22,6 @@ import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { isCodeTakenError, nextCode } from '../../../lib/codeGenerator';
-import { toUserMessage } from '../../../lib/errorMessages';
 import { registerNumber } from '../../../lib/formNumber';
 import {
   canonicalSupplierPaymentTerms,
@@ -32,6 +31,7 @@ import {
 } from '../../../types/firebase/suppliers';
 
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const supplierPaymentTermTypeOptions = [
   { value: 'cash', label: 'نقدي' },
@@ -151,7 +151,7 @@ export default function SuppliersPage() {
       try {
         await updateMutation.mutateAsync({ id: editingId, values: payload, userId, userEmail });
       } catch (e) {
-        toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ المورد.' });
+        toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل حفظ المورد.' }) });
         return;
       }
     } else {
@@ -162,7 +162,7 @@ export default function SuppliersPage() {
           form.setError('code', { message: toUserMessage(e, { fallback: 'الكود مستخدم بالفعل.' }) });
           return;
         }
-        toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ المورد.' });
+        toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل حفظ المورد.' }) });
         return;
       }
     }
@@ -176,7 +176,7 @@ export default function SuppliersPage() {
       await deleteMutation.mutateAsync({ id: deleteId, userId: user?.id ?? '', userEmail: user?.email ?? '' });
       setDeleteId(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حذف المورد.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل حذف المورد.' }) });
     }
   }, [deleteId, user, deleteMutation, toast]);
 

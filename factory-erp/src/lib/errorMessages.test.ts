@@ -297,3 +297,84 @@ describe('toUserMessage', () => {
     expect(toUserMessage(undefined)).toMatch(/[\u0600-\u06FF]/);
   });
 });
+
+/**
+ * The refusal codes below reach the UI spelled four different ways depending on
+ * which layer raised them, and each of them used to fall through to the generic
+ * Arabic fallback — which is how `PERMISSION_DENIED` and `FAILED_PRECONDITION`
+ * were reaching an Arabic-only screen as raw Firestore identifiers.
+ */
+describe('translateError — refusal codes, independent of spelling', () => {
+  test.each([
+    'permission-denied',
+    'permission_denied',
+    'PERMISSION_DENIED',
+    'PermissionDenied',
+    'FirebaseError: [code=permission-denied]',
+    'Missing or insufficient permissions',
+  ])('%s → the permission refusal', (en) => {
+    expectArabic(en, 'لا تملك صلاحية');
+  });
+
+  test('does not match the code inside a longer unrelated word', () => {
+    // A boundary check, not a substring search: `xpermissionydeniedz` is not a
+    // permission failure and must not be reported as one.
+    expect(translateError('the term xpermissionydeniedz was rejected')).toBeNull();
+  });
+
+  test.each([
+    'FAILED_PRECONDITION: the query requires an index',
+    'FAILED_PRECONDITION: 7 queries require a composite index',
+    'The query requires an index',
+    'This query requires the composite index you are missing',
+    'missing composite index',
+    'no index matches this query',
+    'not-indexed',
+  ])('%s → names the missing index', (en) => {
+    expectArabic(en, 'فهرس');
+  });
+
+  /**
+   * The index rule is ordered BEFORE the bare failed-precondition rule on
+   * purpose: a missing composite index is both the most common
+   * FAILED_PRECONDITION here and the most actionable, so the message must name
+   * the index rather than the generic "incomplete configuration".
+   */
+  test('an index failure names the index, not the generic precondition', () => {
+    const out = ar(translateError('FAILED_PRECONDITION: the query requires an index'));
+    expect(out).toContain(ar('فهرس'));
+    expect(out).not.toContain(ar('إعداد غير مكتمل'));
+  });
+
+  test.each([
+    'Export audit refused (403)',
+    'Forbidden',
+    'request failed with status 401',
+  ])('%s → the refusal, with the remedy', (en) => {
+    expectArabic(en, 'رُفض الطلب');
+  });
+
+  test.each([
+    'This change would remove the last active owner account, which cannot be recovered from the application.',
+    'This change would remove the last active account able to manage roles.',
+  ])('%s → the irreversible-ownership refusal', (en) => {
+    expectArabic(en, 'لا يمكن تنفيذ هذا التغيير');
+  });
+});
+
+describe('translateError — already-Arabic passthrough is verbatim', () => {
+  /**
+   * The Arabic branch used to return the PERIOD-STRIPPED text, so a
+   * hand-written Arabic message silently lost its sentence-final punctuation —
+   * and callers that compare a store's `error` against the exact constant they
+   * threw (`INACTIVE_ACCOUNT_ERROR`) stopped matching.
+   */
+  test('keeps the trailing period of an Arabic message', () => {
+    const msg = 'الحساب غير نشط. أعد تسجيل الدخول.';
+    expect(translateError(msg)).toBe(msg);
+  });
+
+  test('still trims surrounding whitespace', () => {
+    expect(translateError('  الحساب غير نشط.  ')).toBe('الحساب غير نشط.');
+  });
+});

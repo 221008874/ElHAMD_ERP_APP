@@ -206,7 +206,7 @@ export class OverheadAllocationService {
       eventType: 'OVERHEAD_ABSORPTION',
       sourceDocumentId: costResult.productionOrderId,
       sourceModule: 'production',
-      description: `Manufacturing Overhead for ${costResult.orderNumber} - ${costResult.routingName}`,
+      description: `مصروفات صناعية لأمر ${costResult.orderNumber} - ${costResult.routingName}`,
       entryDate: new Date(),
       data: {
         orderNumber: costResult.orderNumber,

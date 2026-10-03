@@ -19,7 +19,6 @@ import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { DocumentUploader } from '../../../components/documents/DocumentUploader';
 import { useDocumentStore } from '../stores/documentStore';
 import { productOption, customerOption, supplierOption, productionOrderOption, salesOrderOption } from '../../../lib/selectLabels';
-import { toUserMessage } from '../../../lib/errorMessages';
 import type { DocumentRecord } from '../../../types/firebase/documents';
 import { documentService } from '../../../services/DocumentService';
 import { productsService } from '../../../services/ProductsService';
@@ -27,6 +26,7 @@ import { customersService } from '../../../services/CustomersService';
 import { suppliersService } from '../../../services/SuppliersService';
 import { productionService } from '../../../services/ProductionService';
 import { salesService } from '../../../services/SalesService';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 const PICKER_PAGE_SIZE = 25;
 

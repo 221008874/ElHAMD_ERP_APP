@@ -169,11 +169,15 @@ describe('exportToCsv', () => {
     exportToCsv([{ code: 'A', qty: 1 }], [{ key: 'code', label: 'الكود' }], 'rows', { reportName: 'تقرير' });
     await vi.waitFor(() => expect(surfaces).toHaveLength(1));
 
-    expect(downloads).toHaveLength(0);
-    expect(surfaces[0]?.title).toBe('تعذّر توثيق التصدير');
-    expect(surfaces[0]?.description).toMatch(/Forbidden/);
-    expect(surfaces[0]?.description).toMatch(/لم يتم تصدير الملف/);
-  });
+      expect(downloads).toHaveLength(0);
+      expect(surfaces[0]?.title).toBe('تعذّر توثيق التصدير');
+      // The refusal is still SHOWN — translated, not hidden and not degraded to a
+      // generic failure. Previously this asserted `/Forbidden/`, i.e. it pinned
+      // the raw API response reaching an Arabic-only UI.
+      expect(surfaces[0]?.description).toMatch(/صلاحية/);
+      expect(surfaces[0]?.description).not.toMatch(/Forbidden/i);
+      expect(surfaces[0]?.description).toMatch(/لم يتم تصدير الملف/);
+    });
 
   it('writes NO file when the audit write fails on a network error', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('Network request failed'); }));

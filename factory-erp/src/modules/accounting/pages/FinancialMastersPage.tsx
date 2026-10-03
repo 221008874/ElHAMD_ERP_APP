@@ -15,6 +15,7 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 import { useAuthStore } from '../../../stores/authStore';
 // C15: one numeral system for the whole module — see CustomerInvoicesPage.
 import { fmtNum, fmtPct, toLocaleDateString } from '../../../lib/arLocale';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 type Section = 'tax' | 'cost' | 'fx';
 
@@ -54,12 +55,12 @@ export default function FinancialMastersPage() {
       } as Parameters<typeof taxCodeService.create>[0]);
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['taxCodes'] }); setFormOpen(false); setF({}); },
-    onError: (e) => toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الإنشاء' }),
+    onError: (e) => toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل الإنشاء' }) }),
   });
   const toggleTax = useMutation({
     mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) => taxCodeService.update(id, { isActive } as Parameters<typeof taxCodeService.update>[1]),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['taxCodes'] }),
-    onError: (e) => toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل التغيير' }),
+    onError: (e) => toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل التغيير' }) }),
   });
   const createCc = useMutation({
     mutationFn: () => {
@@ -67,12 +68,12 @@ export default function FinancialMastersPage() {
       return costCenterService.create({ code: f.code.trim(), name: f.name.trim(), description: f.notes || undefined } as Parameters<typeof costCenterService.create>[0]);
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['costCenters'] }); setFormOpen(false); setF({}); },
-    onError: (e) => toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الإنشاء' }),
+    onError: (e) => toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل الإنشاء' }) }),
   });
   const toggleCc = useMutation({
     mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) => costCenterService.update(id, { isActive } as Parameters<typeof costCenterService.update>[1]),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['costCenters'] }),
-    onError: (e) => toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل التغيير' }),
+    onError: (e) => toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل التغيير' }) }),
   });
   const createFx = useMutation({
     mutationFn: () => {
@@ -83,7 +84,7 @@ export default function FinancialMastersPage() {
       } as Parameters<typeof fxRateService.create>[0]);
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['fxRates'] }); setFormOpen(false); setF({}); },
-    onError: (e) => toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل الإنشاء' }),
+    onError: (e) => toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل الإنشاء' }) }),
   });
 
   const isLoading = taxQuery.isLoading || ccQuery.isLoading || fxQuery.isLoading;
@@ -214,7 +215,7 @@ export default function FinancialMastersPage() {
           <div className="grid gap-4 sm:grid-cols-2">
             <TextField label="الكود *" value={f.code ?? ''} onChange={(e) => set('code', e.target.value)} placeholder="VAT15" />
             <TextField label="الاسم *" value={f.name ?? ''} onChange={(e) => set('name', e.target.value)} placeholder="ضريبة القيمة المضافة 15%" />
-            <SelectField label="النوع" options={[{ value: 'vat', label: 'VAT' }, { value: 'gst', label: 'GST' }, { value: 'sales_tax', label: 'Sales Tax' }, { value: 'withholding', label: 'Withholding' }, { value: 'other', label: 'Other' }]} value={f.type ?? 'vat'} onChange={(e) => set('type', e.target.value)} />
+            <SelectField label="النوع" options={[{ value: 'vat', label: 'ضريبة القيمة المضافة' }, { value: 'gst', label: 'ضريبة السلع والخدمات' }, { value: 'sales_tax', label: 'ضريبة المبيعات' }, { value: 'withholding', label: 'ضريبة الخصم' }, { value: 'other', label: 'أخرى' }]} value={f.type ?? 'vat'} onChange={(e) => set('type', e.target.value)} />
             <TextField label="النسبة (عشرية) *" type="number" value={f.rate ?? ''} onChange={(e) => set('rate', e.target.value)} placeholder="0.15" />
             {taxRateNum !== null && (
               <div className="sm:col-span-2 rounded-md bg-muted/50 px-3 py-2 text-sm">

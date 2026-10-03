@@ -9,8 +9,8 @@ import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { fmtCurrency, fmtDateShort } from '../../../lib/arLocale';
-import { toUserMessage } from '../../../lib/errorMessages';
 import type { DepreciationRunLine } from '../../../types/firebase/assets';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 function currentPeriod(): string {
   const now = new Date();
@@ -49,7 +49,7 @@ export default function DepreciationSchedulePage() {
       await createMutation.mutateAsync({
         period: currentPeriod(),
         runDate: new Date(),
-        notes: 'Auto-generated depreciation run',
+        notes: 'جلسة إهلاك مُولَّدة تلقائياً',
       });
     } catch (e) {
       setError(toUserMessage(e, { fallback: 'فشل إنشاء جرد الإهلاك' }));

@@ -618,7 +618,7 @@ async completeProduction(
         eventType,
         sourceDocumentId: id,
         sourceModule: 'production',
-        description: `Production ${name} for ${order.orderNumber}`,
+        description: `إنتاج ${name} لأمر ${order.orderNumber}`,
         entryDate: completionDate,
         data,
       } as AccountingEvent);
@@ -753,7 +753,7 @@ async completeProduction(
             quantity: item.requiredQty,
             referenceType: 'production_order',
             referenceId: id,
-            notes: `Consumed for production order ${order.orderNumber}`,
+            notes: `استهلاك لأمر الإنتاج ${order.orderNumber}`,
           });
         }
 
@@ -793,7 +793,7 @@ async completeProduction(
           quantity: producedQuantity,
           referenceType: 'production_order',
           referenceId: id,
-          notes: `Produced from order ${order.orderNumber}`,
+          notes: `إنتاج من الأمر ${order.orderNumber}`,
         });
 
         // 2. Upsert all account balances for F1-F5 (single read-then-write phase)

@@ -27,10 +27,10 @@ import { SelectField } from '../../../components/forms/SelectField';
 import { paymentTermsOptions } from '../../../components/forms/unitOptions';
 import { registerNumber } from '../../../lib/formNumber';
 import { isCodeTakenError, nextCode } from '../../../lib/codeGenerator';
-import { toUserMessage } from '../../../lib/errorMessages';
 import type { Customer } from '../../../types/firebase/customers';
 
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 export default function CustomersPage() {
   const [search, setSearch] = useState('');
@@ -158,7 +158,7 @@ export default function CustomersPage() {
       try {
         await updateMutation.mutateAsync({ id: editingId, values: values as unknown as Record<string, unknown>, userId, userEmail });
       } catch (e) {
-        toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ العميل.' });
+        toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل حفظ العميل.' }) });
         return;
       }
     } else {
@@ -169,7 +169,7 @@ export default function CustomersPage() {
           form.setError('code', { message: toUserMessage(e, { fallback: 'الكود مستخدم بالفعل.' }) });
           return;
         }
-        toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ العميل.' });
+        toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل حفظ العميل.' }) });
         return;
       }
     }
@@ -183,7 +183,7 @@ export default function CustomersPage() {
       await deleteMutation.mutateAsync({ id: deleteId, userId: user?.id ?? '', userEmail: user?.email ?? '' });
       setDeleteId(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حذف العميل.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل حذف العميل.' }) });
     }
   }, [deleteId, user, deleteMutation, toast]);
 

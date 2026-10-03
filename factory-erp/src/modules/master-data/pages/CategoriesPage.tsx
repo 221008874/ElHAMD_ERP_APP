@@ -24,6 +24,7 @@ import { arDate } from '../../../lib/arLocale';
 import type { Category } from '../../../types/firebase/categories';
 
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 export default function CategoriesPage() {
   const [search, setSearch] = useState('');
@@ -104,7 +105,7 @@ export default function CategoriesPage() {
         await updateMutation.mutateAsync({ id: editingId, values: values as unknown as Record<string, unknown>, userId, userEmail });
         toast({ type: 'success', title: 'تم الحفظ', description: `تم تحديث الفئة "${values.name}" بنجاح.` });
       } catch (e) {
-        toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ الفئة.' });
+        toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل حفظ الفئة.' }) });
         return;
       }
     } else {
@@ -112,7 +113,7 @@ export default function CategoriesPage() {
         await createMutation.mutateAsync({ values: { ...values, isActive: true } as unknown as Record<string, unknown>, userId, userEmail });
         toast({ type: 'success', title: 'تم الحفظ', description: `تمت إضافة الفئة "${values.name}" بنجاح.` });
       } catch (e) {
-        toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حفظ الفئة.' });
+        toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل حفظ الفئة.' }) });
         return;
       }
     }
@@ -128,7 +129,7 @@ export default function CategoriesPage() {
       toast({ type: 'success', title: 'تم الحذف', description: name ? `تم حذف الفئة "${name}" بنجاح.` : 'تم حذف الفئة بنجاح.' });
       setDeleteId(null);
     } catch (e) {
-      toast({ type: 'error', title: 'خطأ', description: e instanceof Error ? e.message : 'فشل حذف الفئة.' });
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل حذف الفئة.' }) });
     }
   }, [deleteId, user, deleteMutation, toast, listData]);
 
