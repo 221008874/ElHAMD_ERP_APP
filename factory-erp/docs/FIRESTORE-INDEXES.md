@@ -2,8 +2,10 @@
 
 ## `firestore.indexes.json` is a wish list, not the ground truth
 
-**`firestore.indexes.json` declares 182 composite indexes. The live project
-`elhamd-erp-b755a` has 151 deployed.** The gap is not academic: an index that
+**`firestore.indexes.json` declares 184 composite indexes. The live project
+`elhamd-erp-b755a` has 185 deployed** (the extra one is a retired
+`documents` composite the CLI only prunes under `--force`). The gap is not
+academic: an index that
 exists only in the file is invisible to Firestore, and a query that needs it
 fails at runtime with `FAILED_PRECONDITION` — which for a reference dropdown
 means an **empty list and no visible error**, because a failed read is an empty
@@ -332,25 +334,25 @@ node audit/static/fix-index-doc.mjs --check     # doc vs file, exits 1 on drift
 
 | Property | Value |
 |---|---|
-| Declared composite indexes | **182** |
+| Declared composite indexes | **184** |
 | Collection groups | **58** |
-| Field-count distribution | 2 fields: 131 · 3 fields: 47 · 4 fields: 4 |
+| Field-count distribution | 2 fields: 133 · 3 fields: 47 · 4 fields: 4 |
 | Three-or-more-field composites | 51 |
 | Duplicate shapes within the file | 0 |
 | `fieldOverrides` entries | 0 (the recorded "no TTL policy" decision) |
-| `queryScope` | omitted (defaults to COLLECTION): 181 · COLLECTION: 1 |
+| `queryScope` | omitted (defaults to COLLECTION): 183 · COLLECTION: 1 |
 
-> `queryScope` is omitted on 181 of 182 entries, which Firestore treats as
-> `COLLECTION`. It is normalised on exactly one entry. This is cosmetic, not a
+> `queryScope` is omitted on 183 of 184 entries, which Firestore treats as
+> `COLLECTION`. It is normalised on exactly 1 entry. This is cosmetic, not a
 > defect, but it is recorded here so the inconsistency is not mistaken for a
 > hand-authored difference.
 
 | Collection group | Declared | Composite shapes |
 |---|---:|---|
 | `maintenance_work_orders` | 14 | `(assetId ASC + scheduledDate DESC)`<br>`(assignedTo ASC + scheduledDate DESC)`<br>`(maintenancePlanId ASC + status ASC)`<br>`(maintenanceType ASC + scheduledDate DESC)`<br>`(priority ASC + scheduledDate DESC)`<br>`(status ASC + completedDate DESC)`<br>`(status ASC + scheduledDate ASC)`<br>`(status ASC + scheduledDate DESC)`<br>`(status ASC + startedDate ASC)`<br>`(status ASC + assetId ASC + scheduledDate DESC)`<br>`(status ASC + assignedTo ASC + scheduledDate DESC)`<br>`(status ASC + maintenanceType ASC + completedDate ASC)`<br>`(status ASC + maintenanceType ASC + scheduledDate DESC)`<br>`(status ASC + priority ASC + scheduledDate DESC)` |
-| `supplier_invoices` | 9 | `(goodsReceiptIds ASC + invoiceDate DESC)`<br>`(invoiceNumber ASC + invoiceDate DESC)`<br>`(purchaseOrderId ASC + invoiceDate DESC)`<br>`(status ASC + dueDate ASC)`<br>`(status ASC + invoiceDate DESC)`<br>`(supplierId ASC + invoiceDate DESC)`<br>`(supplierId ASC + status ASC)`<br>`(status ASC + invoiceNumber ASC + invoiceDate DESC)`<br>`(supplierId ASC + status ASC + invoiceDate DESC)` |
+| `supplier_invoices` | 10 | `(goodsReceiptIds ASC + invoiceDate DESC)`<br>`(invoiceNumber ASC + invoiceDate DESC)`<br>`(purchaseOrderId ASC + invoiceDate DESC)`<br>`(status ASC + dueDate ASC)`<br>`(status ASC + invoiceDate ASC)`<br>`(status ASC + invoiceDate DESC)`<br>`(supplierId ASC + invoiceDate DESC)`<br>`(supplierId ASC + status ASC)`<br>`(status ASC + invoiceNumber ASC + invoiceDate DESC)`<br>`(supplierId ASC + status ASC + invoiceDate DESC)` |
+| `customer_invoices` | 9 | `(customerId ASC + invoiceDate DESC)`<br>`(customerId ASC + status ASC)`<br>`(deliveryId ASC + invoiceDate DESC)`<br>`(invoiceNumber ASC + invoiceDate DESC)`<br>`(status ASC + dueDate ASC)`<br>`(status ASC + invoiceDate ASC)`<br>`(status ASC + invoiceDate DESC)`<br>`(customerId ASC + status ASC + invoiceDate DESC)`<br>`(status ASC + invoiceNumber ASC + invoiceDate DESC)` |
 | `audit_logs` | 8 | `(action ASC + timestamp DESC)`<br>`(resource ASC + timestamp DESC)`<br>`(userId ASC + timestamp DESC)`<br>`(action ASC + resource ASC + timestamp DESC)`<br>`(action ASC + userId ASC + timestamp DESC)`<br>`(resource ASC + resourceId ASC + timestamp DESC)`<br>`(userId ASC + resource ASC + timestamp DESC)`<br>`(action ASC + userId ASC + resource ASC + timestamp DESC)` |
-| `customer_invoices` | 8 | `(customerId ASC + invoiceDate DESC)`<br>`(customerId ASC + status ASC)`<br>`(deliveryId ASC + invoiceDate DESC)`<br>`(invoiceNumber ASC + invoiceDate DESC)`<br>`(status ASC + dueDate ASC)`<br>`(status ASC + invoiceDate DESC)`<br>`(customerId ASC + status ASC + invoiceDate DESC)`<br>`(status ASC + invoiceNumber ASC + invoiceDate DESC)` |
 | `payments` | 8 | `(counterpartyId ASC + paymentDate DESC)`<br>`(direction ASC + paymentDate DESC)`<br>`(paymentNumber ASC + paymentDate DESC)`<br>`(status ASC + paymentDate DESC)`<br>`(direction ASC + paymentNumber ASC + paymentDate DESC)`<br>`(direction ASC + status ASC + paymentDate DESC)`<br>`(status ASC + paymentNumber ASC + paymentDate DESC)`<br>`(direction ASC + status ASC + paymentNumber ASC + paymentDate DESC)` |
 | `stock_movements` | 7 | `(movementType ASC + createdAt DESC)`<br>`(movementType ASC + referenceId ASC)`<br>`(productId ASC + createdAt DESC)`<br>`(referenceId ASC + createdAt DESC)`<br>`(referenceType ASC + referenceId ASC)`<br>`(warehouseId ASC + createdAt DESC)`<br>`(productId ASC + warehouseId ASC + createdAt DESC)` |
 | `quality_inspections` | 6 | `(inspectionType ASC + scheduledDate DESC)`<br>`(productId ASC + scheduledDate DESC)`<br>`(status ASC + performedDate DESC)`<br>`(status ASC + scheduledDate DESC)`<br>`(productId ASC + status ASC + scheduledDate DESC)`<br>`(status ASC + inspectionType ASC + scheduledDate DESC)` |
@@ -405,16 +407,16 @@ node audit/static/fix-index-doc.mjs --check     # doc vs file, exits 1 on drift
 | `stock_levels` | 1 | `(productId ASC + warehouseId ASC)` |
 | `stocktakes` | 1 | `(status ASC + createdAt DESC)` |
 | `work_centers` | 1 | `(status ASC + code ASC)` |
-| **Total** | **182** | **58 collection groups** |
+| **Total** | **184** | **58 collection groups** |
 
 <!-- END GENERATED -->
 ---
 
 ## Index Summary
 
-`firestore.indexes.json` declares **182** composite indexes across 58 collection
+`firestore.indexes.json` declares **184** composite indexes across 58 collection
 groups. That is the **wish list**. The live project `elhamd-erp-b755a` has
-**151** deployed — see
+**185** deployed (one extra, retired `documents` composite) — see
 [`scripts/deployed-indexes.snapshot.json`](../scripts/deployed-indexes.snapshot.json)
 for the authoritative captured list.
 
@@ -438,19 +440,64 @@ numbering is the historical numbering of the original index batch, not the size
 of the file — read it as "which shape, and why", never as "how many indexes
 exist". For full coverage of the declared set, use the generated
 [Declared index inventory](#declared-index inventory-derived-from-firestoreindexesjson)
-above, which lists all **182** entries across all **58** collection groups and is
+above, which lists all **184** entries across all **58** collection groups and is
 regenerated from `firestore.indexes.json` alone.
 
-### Known gap: one shape still needs a deploy
+### No known deploy debt
 
-`stocktakes (status ASC, createdAt DESC)` is declared and correct, but
-`stocktakes` has **no deployed composite at all**, so
-`InventoryService.listStocktakes` fails at runtime. It cannot be reshaped
-deploy-free (a status filter on top of a `createdAt`-ordered page would silently
-drop rows), so it is tracked in the `NEEDS_DEPLOY` map in
-`scripts/check-indexes.mjs`: the guard prints it as a loud warning on every run
-and still exits 0, so the debt stays visible without being able to hide. Deploy
-it with the command above, then refresh the snapshot and delete the entry.
+`stocktakes (status ASC, createdAt DESC)` used to be the last shape that was
+declared and correct but not deployed, which broke
+`InventoryService.listStocktakes` at runtime. It is deployed now (verified in
+the 2026-10-03 capture), and the `NEEDS_DEPLOY` map in
+`scripts/check-indexes.mjs` is empty. The map stays, because it is the only
+channel that surfaces a legitimate future deploy debt loudly — on stderr, with
+the deploy command — while still exiting 0. Add an entry there only for a shape
+that is CORRECT and genuinely cannot be reshaped deploy-free; never to silence a
+gap.
+
+### 2026-10-03 incident: the VAT report read a composite that was never deployed
+
+`AccountingReportService.getVatSummary` (the VAT summary report) reads
+
+```ts
+customerInvoiceService.query({
+  constraints: [
+    where('status', 'in', ['posted', 'partially_paid', 'paid']),
+    where('invoiceDate', '>=', Timestamp.fromDate(from)),
+  ],
+});
+```
+
+and the same shape against `supplier_invoices`. In production that threw
+
+```
+[failed-precondition] The query requires an index. You can create it here: …
+```
+
+so the page surfaced `تعذّر تحميل البيانات` while every dropdown, list and CI job
+stayed green. Two independent defects stacked:
+
+1. **The index was missing from both sets.** Only
+   `(status ASC, invoiceDate DESC)` was declared and deployed; this query has no
+   `orderBy`, so its implied ordering is `(invoiceDate ASC, __name__ ASC)` and
+   Firestore will not serve it from the `DESC` composite — it asked for
+   `(status ASC, invoiceDate ASC)` by name. Both `ASC` composites are now
+   declared and deployed.
+2. **The guard could not see the query at all.** `getVatSummary` reaches
+   `customer_invoices` through an *imported* service singleton
+   (`import { customerInvoiceService } from './CustomerInvoiceService'`), and the
+   enumerator could only attribute a collection to a receiver declared in the
+   same file (`private x = new BaseEntityService(COLLECTIONS.Y)`) or to the
+   file's own `super(COLLECTIONS.X)`. With no attribution the method was skipped
+   silently — `if (!m.collection) continue`. The guard now resolves an imported
+   singleton through that module's `export const … = …getInstance()` and its
+   class's `super(COLLECTIONS.X)`, resolves sub-service receivers
+   (`procurementService.purchaseOrders`) the same way, and scans `src/modules`
+   (feature hooks) in addition to `src/services` + `src/hooks`.
+
+A range filter's direction is never a wildcard in the matcher, even with no
+explicit `orderBy` — that permissiveness is what let this shape pass a
+plausibility review against a `DESC` index that Firestore does not use.
 
 | Category | Original batch | Numbering |
 |----------|----------------|-----------|

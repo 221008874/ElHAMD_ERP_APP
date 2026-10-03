@@ -3010,15 +3010,19 @@ service cloud.firestore {
         && validCreateMetadata();
       // The resulting document must still satisfy the same schema, so an update
       // cannot introduce a shape a create could not. validUpdateMetadata pins
-      // createdAt/createdBy immutable, updatedAt == request.time, and the
-      // deletedAt null -> request.time soft-delete transition; the explicit
-      // immutableFields call additionally refuses un-deleting a soft-deleted
-      // account, which validUpdateMetadata alone does not cover.
+      // createdAt/createdBy immutable, updatedAt == request.time, and — the part
+      // that matters here — allows `deletedAt` to move ONLY from null to
+      // request.time, which is exactly the soft delete `deleteAccount` performs
+      // through BaseEntityService.softDeleteWithAudit. `deletedAt` is therefore
+      // deliberately NOT in the immutableFields list: listing it made every
+      // account soft-delete impossible (permission-denied after the service had
+      // already passed its four refusal guards), and the comment here used to
+      // claim the opposite.
       allow update: if hasPerm('accounting:write')
         && validAccountKeys()
         && validAccountSchema()
         && validUpdateMetadata()
-        && immutableFields(['createdAt', 'createdBy', 'deletedAt']);
+        && immutableFields(['createdAt', 'createdBy']);
       // No hard delete. Posted journal entries reference account ids, and
       // AccountingReportService.getReportAccounts() synthesises a placeholder
       // with an empty accountType for any account id missing from the chart;
@@ -3703,7 +3707,6 @@ service cloud.firestore {
         && isNonEmptyString(data.referenceType)
         && isNonEmptyString(data.referenceId)
         && isNonEmptyString(data.uploadedBy)
-        && data.uploadedBy == request.auth.uid
         && data.version is int
         && data.version >= 1
         && data.retentionClass in ['transient', 'operational', 'statutory', 'permanent']
@@ -3750,7 +3753,20 @@ service cloud.firestore {
 
     match /documents/{docId} {
       allow read: if hasPerm('documents:read');
-      allow create: if hasPerm('documents:write') && validCreateMetadata() && validDocumentSchema();
+      // "You cannot file a document in somebody else's name" is a CREATE
+      // statement, so it is asserted here rather than inside
+      // validDocumentSchema(). It used to live in the shared validator, which the
+      // update branch also calls — and that made every lifecycle write
+      // (signature, approval, retention change, soft delete) impossible for
+      // anyone who was not the original uploader. `deleteDocument` removes the
+      // blob from the document store BEFORE writing the soft delete, so a second
+      // admin/manager got a real orphaned file plus an "orphaned document"
+      // error. Takeover is still impossible: validDocumentUpdate keeps
+      // `uploadedBy` in its immutableFields list.
+      allow create: if hasPerm('documents:write')
+        && validCreateMetadata()
+        && validDocumentSchema()
+        && request.resource.data.uploadedBy == request.auth.uid;
       allow update: if hasPerm('documents:write') && validUpdateMetadata() && validDocumentUpdate();
       // The bytes are already in the document store's git history: removing the
       // metadata row would hide the attachment while leaving the file
@@ -3783,7 +3799,25 @@ service cloud.firestore {
     // ── General Settings (singleton: settings/general) ───────────────────────────
 
     match /settings/{settingId} {
-      allow read: if hasPerm('settings:read') || hasPerm('settings:write');
+      // `settings/general` is read on operational hot paths, not only by the
+      // settings screen: `InventoryTransactionService.resolveNegativeStockAllowed`
+      // reads `allowNegativeStock` before every stock movement, transfer, FEFO
+      // pick, goods receipt and production completion. Gating that read on
+      // `settings:read` alone meant an `inventory:write` user WITHOUT
+      // `settings:read` (the seeded `inventory-clerk-role`) died with
+      // permission-denied inside the transaction — the transfer/lot-movement/FEFO
+      // operations were unusable for the role that exists to perform them.
+      //
+      // Read stays narrow: only this singleton (the collection holds no other
+      // document — `SettingsService` is its only writer), and only for the
+      // operational write authorities that legitimately need the policy.
+      // `viewer-role` still has none of them, so a read-only role is still denied.
+      allow read: if hasPerm('settings:read')
+        || hasPerm('settings:write')
+        || hasPerm('inventory:write')
+        || hasPerm('procurement:write')
+        || hasPerm('production:write')
+        || hasPerm('sales:write');
       allow create, update: if hasPerm('settings:write');
       allow delete: if false;
     }

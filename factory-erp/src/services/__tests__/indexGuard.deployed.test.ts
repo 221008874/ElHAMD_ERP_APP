@@ -307,6 +307,60 @@ describe('index guard', () => {
       expect(wishlistRun.out).toMatch(/cost_centers \| department,name/);
     }, GUARD_TIMEOUT_MS);
 
+    it('flags a cross-service query the live project does not serve', () => {
+      // 2026-10-03 production incident. `AccountingReportService.getVatSummary`
+      // reads `customer_invoices` through an IMPORTED service singleton
+      // (`customerInvoiceService.query({...})`). The enumerator could not
+      // attribute a collection to that receiver, so it skipped the method with
+      // `if (!m.collection) continue` — the shape shipped, the VAT report threw
+      // FAILED_PRECONDITION in production, and the guard was green.
+      const p = join(sandbox, 'src/services/AccountingReportService.ts');
+      const original = readFileSync(p, 'utf8');
+      const anchor = "where('status', 'in', ['posted', 'partially_paid', 'paid']),";
+      expect(original).toContain(anchor);
+      writeFileSync(
+        p,
+        original.replace(
+          anchor,
+          `${anchor}\n          where('${UNDEPLOYED_PROBE_FIELD}', '==', 'x'),`,
+        ),
+      );
+      const r = runGuardAt(sandbox);
+      expect(r.code).toBe(1);
+      expect(r.out).toContain(UNDEPLOYED_PROBE_FIELD);
+      expect(r.out).toMatch(/customer_invoices \| [^\n]* <= src\/services\/AccountingReportService\.ts#getVatSummary/);
+    }, GUARD_TIMEOUT_MS);
+
+    it('does not accept a DESC index for a range filter that has no explicit orderBy', () => {
+      // `customer_invoices` deploys (customerId ASC, invoiceDate DESC) and, since
+      // 2026-10-03, (status ASC, invoiceDate ASC).
+      //   - `customerId ==` + `orderBy('invoiceDate','desc')` IS served (DESC index).
+      //   - `customerId ==` + `invoiceDate >=` with NO orderBy is NOT: its implied
+      //     ordering is (invoiceDate ASC, __name__ ASC) and Firestore asked for the
+      //     ASC index by name in production. A wildcard for a range field's
+      //     direction would let that shape back through.
+      const p = join(sandbox, 'src/services/CustomerInvoiceService.ts');
+      const original = readFileSync(p, 'utf8');
+      const shape = /constraints: \[where\('customerId', '==', customerId\)\],\s*\r?\n\s*orderByField: 'invoiceDate',\s*\r?\n\s*orderDirection: 'desc',/;
+      expect(shape.test(original)).toBe(true);
+
+      // Positive control: the same two fields with an explicit DESC orderBy.
+      writeFileSync(p, original);
+      expect(runGuardAt(sandbox).code).toBe(0);
+
+      // Now the range form, which no deployed composite serves.
+      writeFileSync(
+        p,
+        original.replace(
+          shape,
+          "constraints: [where('customerId', '==', customerId), where('invoiceDate', '>=', Timestamp.fromDate(new Date()))],",
+        ),
+      );
+      const r = runGuardAt(sandbox);
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/customer_invoices \| customerId,invoiceDate <= src\/services\/CustomerInvoiceService\.ts#getInvoicesByCustomer/);
+    }, GUARD_TIMEOUT_MS);
+
     it('warns instead of failing for a known shape that still needs a deploy', () => {
       // The live set caught up with the wish list, so there is no real deploy
       // debt left to observe. Register the probe shape in the sandbox's

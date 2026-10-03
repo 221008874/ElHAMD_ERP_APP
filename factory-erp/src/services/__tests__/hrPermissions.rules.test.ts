@@ -425,3 +425,44 @@ describe('SEEDED ROLES - HR grants match the canonical seed', () => {
     }
   });
 });
+
+/**
+ * The approval write is a SERVICE bug an emulator test cannot see, so it is
+ * pinned at the source instead.
+ *
+ * `payroll_runs`' update guard calls `validUpdateMetadata()`, which requires
+ * `updatedAt == request.time` — the server commit time. `PayrollService.approveRun`
+ * wrote `updatedAt: Timestamp.now()` (the browser clock), which can never equal
+ * it: EVERY payroll approval was denied with permission-denied, and because the
+ * approval is a single transaction the journal entry, the account balances and
+ * the audit row all rolled back with it. The suites above passed because their
+ * `approveRunUpdate` fixture was written with `serverTimestamp()` — i.e. the
+ * fixture matched the RULE, not the service.
+ *
+ * This asserts the rule and the service agree, and that the service keeps
+ * stamping server-side metadata for writes the rules validate.
+ */
+describe('PayrollService writes metadata the payroll_runs rules accept', () => {
+  const SRC = path.resolve(__dirname, '..', 'PayrollService.ts');
+
+  it('never stamps createdAt/updatedAt from the client clock', () => {
+    const source = fs.readFileSync(SRC, 'utf8');
+    // Server-side metadata everywhere, matching every other posting path: the
+    // payroll_runs update guard pins `updatedAt == request.time`, and a client
+    // clock is by definition a different instant. Journal entries are not
+    // metadata-validated (`validPostedJournalEntryFields` pins only periodId,
+    // postedBy and postedAt), but stamping them server-side too keeps one
+    // invariant instead of two.
+    expect(source).not.toMatch(/(?:createdAt|updatedAt):\s*Timestamp\.now\(\)/);
+  });
+
+  it('imports serverTimestamp so the approval path can use it', () => {
+    expect(fs.readFileSync(SRC, 'utf8')).toMatch(/import \{[^}]*serverTimestamp[^}]*\} from 'firebase\/firestore'/);
+  });
+
+  it('the approval update stamps updatedAt server-side', () => {
+    const source = fs.readFileSync(SRC, 'utf8');
+    const approval = source.slice(source.indexOf('status: \'approved\''));
+    expect(approval).toMatch(/updatedAt:\s*serverTimestamp\(\)/);
+  });
+});

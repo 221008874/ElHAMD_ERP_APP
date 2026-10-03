@@ -462,6 +462,10 @@ const TEST_ACTORS: ReadonlyArray<readonly [string, string]> = [
   ['sales-only', 'sales-writer-role'],
   ['sales-rep', 'sales-rep-role'],
   ['sales-user', 'sales-rep-role'],
+  // A SECOND admin, not the uploader: the 2026-10-03 document-lifecycle
+  // regression (a non-uploader could not sign/soft-delete, and deleteDocument
+  // removes the blob first, so the file was orphaned).
+  ['second-admin', 'admin-role'],
   ['self-user', 'admin-role'],
   ['settings-reader', 'settings-reader-role'],
   ['supervisor-prod', 'production-supervisor-role'],
@@ -3319,6 +3323,24 @@ function roleUpdateMeta(uid: string) {
     const viewerDb = testEnv.authenticatedContext('viewer-user', { roleId: 'viewer-role' }).firestore();
     await assertFails(getDoc(doc(viewerDb, 'settings', 'general')));
   });
+
+  // Regression, 2026-10-03 audit. `resolveNegativeStockAllowed` reads
+  // `settings/general` on EVERY stock movement, transfer, FEFO pick, goods
+  // receipt and production completion. With the read gated on `settings:read`
+  // alone, `inventory-clerk-role` (inventory:write, no settings:read) died with
+  // permission-denied inside the transaction, so the transfer / lot-movement /
+  // FEFO operations were unusable for the role that exists to perform them.
+  it('lets an inventory clerk read the negative-stock policy it must obey', async () => {
+    const clerkDb = testEnv.authenticatedContext('boundary-clerk', { roleId: 'inventory-clerk-role' }).firestore();
+    const snap = await getDoc(doc(clerkDb, 'settings', 'general'));
+    expect(snap.exists()).toBe(true);
+  });
+
+  it('still refuses that role any WRITE on settings', async () => {
+    const clerkDb = testEnv.authenticatedContext('boundary-clerk', { roleId: 'inventory-clerk-role' }).firestore();
+    await assertFails(setDoc(doc(clerkDb, 'settings', 'other'), { companyName: 'X' }));
+    await assertFails(updateDoc(doc(clerkDb, 'settings', 'general'), { currency: 'USD' }));
+  });
 });
 
 // ── Document governance (lifecycle, retention, signature, no hard delete) ─────
@@ -3496,6 +3518,34 @@ function roleUpdateMeta(uid: string) {
         updatedBy: 'settings-reader',
       }),
     );
+  });
+
+  // Regression, 2026-10-03 audit. `validDocumentSchema` asserted
+  // `uploadedBy == request.auth.uid`, and the update branch calls it for any
+  // document carrying the lifecycle fields — so a second admin/manager could not
+  // sign, approve, re-classify or soft-delete anybody else's document.
+  // `deleteDocument` removes the blob from the document store BEFORE the metadata
+  // write, so that was a real orphaned file, not just a denied button.
+  it('lets a different documents:write user soft-delete a document they did not upload', async () => {
+    await assertSucceeds(setDoc(doc(adminDb(), 'documents', 'doc-2'), docData({ uploadedBy: 'admin-user' })));
+    const secondDb = () => testEnv.authenticatedContext('second-admin', { roleId: 'admin-role' }).firestore();
+    await assertSucceeds(updateDoc(doc(secondDb(), 'documents', 'doc-2'), {
+      deletedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      updatedBy: 'second-admin',
+    }));
+    const snap = await getDoc(doc(secondDb(), 'documents', 'doc-2'));
+    expect(snap.data()?.deletedAt).not.toBeNull();
+  });
+
+  it('still refuses to let that user take the document over', async () => {
+    const secondDb = () => testEnv.authenticatedContext('second-admin', { roleId: 'admin-role' }).firestore();
+    // uploadedBy stays in validDocumentUpdate's immutableFields list.
+    await assertFails(updateDoc(doc(secondDb(), 'documents', 'doc-2'), {
+      uploadedBy: 'second-admin',
+      updatedAt: serverTimestamp(),
+      updatedBy: 'second-admin',
+    }));
   });
 });
 
@@ -5039,7 +5089,7 @@ async function seedStage(id: string, data: Record<string, unknown>) {
 });
 
 // ???????????????????????????????????????????????????????????????????????????
-// Phase 1 � Firestore integrity hardening
+// Phase 1 — Firestore integrity hardening
 // ???????????????????????????????????????????????????????????????????????????
 //
 // `accounts`, `account_balances` and `audit_logs` used to be writable by a
@@ -5055,7 +5105,7 @@ async function seedStage(id: string, data: Record<string, unknown>) {
 // below asserts the payload gate DIRECTLY, so a future regression back to a
 // bare permission check fails here rather than silently reopening the hole.
 
-maybeDescribe('Phase 1 integrity � accounts payload', () => {
+maybeDescribe('Phase 1 integrity — accounts payload', () => {
   const adminCtx = () => testEnv.authenticatedContext('p1-acc-admin', { roleId: 'admin-role' });
   const adminDb = () => adminCtx().firestore();
   const readerCtx = () => testEnv.authenticatedContext('p1-acc-reader', { roleId: 'viewer-role' });
@@ -5249,9 +5299,47 @@ maybeDescribe('Phase 1 integrity � accounts payload', () => {
     ));
     await assertFails(deleteDoc(doc(adminDb(), 'accounts', 'p1-acc-del')));
   });
+
+  // Regression, 2026-10-03 audit. The update guard listed `deletedAt` in
+  // immutableFields, which vetoed the soft delete itself — so `deleteAccount`
+  // passed all four of its service guards (no children, no auto-post wiring, no
+  // journal references, no non-zero balance) and was then denied by the rules,
+  // leaving the account in the chart with a permission-denied error.
+  it('accepts the soft delete that deleteAccount performs', async () => {
+    await assertSucceeds(setDoc(
+      doc(adminDb(), 'accounts', 'p1-acc-softdel'),
+      accountCreateData('p1-acc-admin', { code: '9016' }),
+    ));
+    await assertSucceeds(updateDoc(doc(adminDb(), 'accounts', 'p1-acc-softdel'), {
+      deletedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      updatedBy: 'p1-acc-admin',
+    }));
+    const snap = await getDoc(doc(adminDb(), 'accounts', 'p1-acc-softdel'));
+    expect(snap.data()?.deletedAt).not.toBeNull();
+  });
+
+  it('still refuses to bring a soft-deleted account back (un-delete)', async () => {
+    await assertSucceeds(setDoc(
+      doc(adminDb(), 'accounts', 'p1-acc-undel'),
+      accountCreateData('p1-acc-admin', { code: '9017' }),
+    ));
+    await assertSucceeds(updateDoc(doc(adminDb(), 'accounts', 'p1-acc-undel'), {
+      deletedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      updatedBy: 'p1-acc-admin',
+    }));
+    // validUpdateMetadata only allows deletedAt to move null -> request.time, so
+    // putting it back to null is refused even without the immutableFields entry.
+    await assertFails(updateDoc(doc(adminDb(), 'accounts', 'p1-acc-undel'), {
+      deletedAt: null,
+      updatedAt: serverTimestamp(),
+      updatedBy: 'p1-acc-admin',
+    }));
+  });
 });
 
-maybeDescribe('Phase 1 integrity � account_balances payload', () => {
+maybeDescribe('Phase 1 integrity — account_balances payload', () => {
   const adminCtx = () => testEnv.authenticatedContext('p1-bal-admin', { roleId: 'admin-role' });
   const adminDb = () => adminCtx().firestore();
   const readerCtx = () => testEnv.authenticatedContext('p1-bal-reader', { roleId: 'viewer-role' });
@@ -5299,7 +5387,7 @@ maybeDescribe('Phase 1 integrity � account_balances payload', () => {
       accountBalanceCreateData('p1-bal-admin', 'acc-4_fp-1', {
         accountId: 'acc-4', closingDebit: 5000, closingCredit: 0, netBalance: 5000,
         // periodDebit/periodCredit absent from arithmetic but present; closing
-        // must still be internally consistent � this document is, so the
+        // must still be internally consistent — this document is, so the
         // rejection below is asserted via a type violation instead.
         periodDebit: 'lots',
       }),
@@ -5428,7 +5516,7 @@ maybeDescribe('Phase 1 integrity � account_balances payload', () => {
   });
 });
 
-maybeDescribe('Phase 1 integrity � audit_logs forgery and backdating', () => {
+maybeDescribe('Phase 1 integrity — audit_logs forgery and backdating', () => {
   const adminCtx = () => testEnv.authenticatedContext('p1-aud-admin', { roleId: 'admin-role' });
   const adminDb = () => adminCtx().firestore();
   // A signed-in account with an EMPTY role: no permissions at all. Under the
@@ -5606,7 +5694,7 @@ maybeDescribe('Phase 1 integrity � audit_logs forgery and backdating', () => {
 });
 
 // ???????????????????????????????????????????????????????????????????????????
-// Phase 2 � identity activation hardening
+// Phase 2 — identity activation hardening
 // ???????????????????????????????????????????????????????????????????????????
 //
 // Before Phase 2, `users/{uid}.isActive` was never consulted for authorization
@@ -5618,14 +5706,14 @@ maybeDescribe('Phase 1 integrity � audit_logs forgery and backdating', () => {
 //
 // changed nothing about the subject's Firestore authority. A deactivated
 // account kept every permission its role granted, for as long as its ID token
-// stayed valid � and the rules never revoke a token, so that was indefinite.
+// stayed valid — and the rules never revoke a token, so that was indefinite.
 // api/_lib/auth.ts already rejected such a caller, which is exactly the
 // disagreement this closes: the API said "inactive", the database said "yes".
 //
 // The check is centralised in isActiveUser(), called from hasPerm / hasAnyPerm
 // / hasAllPerms, so it covers every permission-gated rule in the file.
 
-maybeDescribe('Phase 2 � activation state is part of authorization', () => {
+maybeDescribe('Phase 2 — activation state is part of authorization', () => {
   // masterCreateData stamps createdBy, and the products update rule requires
   // validUpdateMetadata() (updatedAt == request.time, updatedBy == the caller),
   // so both fixtures below take the acting uid explicitly.
@@ -5800,7 +5888,7 @@ maybeDescribe('Phase 2 � activation state is part of authorization', () => {
 });
 
 // ???????????????????????????????????????????????????????????????????????????
-// Phase 3 � roles authorization at the client-write boundary
+// Phase 3 — roles authorization at the client-write boundary
 // ???????????????????????????????????????????????????????????????????????????
 //
 // The Firestore rules remain the final client-write boundary for roles; the
@@ -5808,7 +5896,7 @@ maybeDescribe('Phase 2 � activation state is part of authorization', () => {
 // regression. These assert the rules side was not weakened and that the two
 // layers agree.
 
-maybeDescribe('Phase 3 � role writes at the rules boundary', () => {
+maybeDescribe('Phase 3 — role writes at the rules boundary', () => {
   const adminDb = () => testEnv.authenticatedContext('p3-admin', { roleId: 'admin-role' }).firestore();
   const nonWriterDb = () => testEnv.authenticatedContext('p3-nowriter', { roleId: 'viewer-role' }).firestore();
   const inactiveAdminDb = () => testEnv.authenticatedContext('p3-inactive-admin', { roleId: 'admin-role' }).firestore();

@@ -1,4 +1,4 @@
-import { doc, Timestamp } from 'firebase/firestore';
+import { doc, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { AuthorizationService } from './AuthorizationService';
 import { COLLECTIONS } from '../constants/collections';
@@ -167,6 +167,17 @@ export class PayrollService extends BaseEntityService<PayrollRun> {
       employerInsuranceRate,
       absenceDeductionEnabled,
       overtimeMultiplier,
+      // Required by BOTH the `PayrollRun` type and `validPayrollRunSchema()`
+      // (firestore.rules:313,322). It was missing here, so every payroll run
+      // creation was rejected by the database with `permission-denied` - the
+      // schema check runs even for an owner, because the owner bypass lives
+      // inside `hasPerm`, not inside the validators.
+      //
+      // It went unnoticed because the `as unknown as Record<string, unknown>`
+      // cast below laundered the object literal past the compiler, which would
+      // otherwise have flagged the missing required field. Pinned by
+      // `payrollRunSchema.rules.test.ts`.
+      isActive: true,
       ...(notes ? { notes } : {}),
     };
 
@@ -342,8 +353,8 @@ export class PayrollService extends BaseEntityService<PayrollRun> {
           lines,
           totalDebit: round2(lines.reduce((sum, line) => sum + line.debit, 0)),
           totalCredit: round2(lines.reduce((sum, line) => sum + line.credit, 0)),
-          createdAt: Timestamp.now(),
-          updatedAt: Timestamp.now(),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
           deletedAt: undefined,
         });
 
@@ -353,7 +364,14 @@ export class PayrollService extends BaseEntityService<PayrollRun> {
           approvedBy: ctx.userId,
           postedEntryId: entryRef.id,
           entryNumber,
-          updatedAt: Timestamp.now(),
+          // MUST be serverTimestamp(), not Timestamp.now(): the payroll_runs
+          // update guard requires `updatedAt == request.time` (the server commit
+          // time), which a browser clock can never equal. Writing the client
+          // clock here denied EVERY payroll approval with permission-denied and
+          // rolled the whole transaction back — journal entry, balances and audit
+          // row included. The emulator fixtures used serverTimestamp(), which is
+          // why the rules suite never saw it.
+          updatedAt: serverTimestamp(),
           updatedBy: ctx.userId,
         });
 

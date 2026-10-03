@@ -66,6 +66,10 @@ const rows = sorted
   })
   .join('\n');
 
+const omittedScope = indexes.filter((i) => i.queryScope === undefined).length;
+const explicitScope = indexes.length - omittedScope;
+const plural = (n) => (n === 1 ? 'entry' : 'entries');
+
 const block = [
   BEGIN,
   '',
@@ -95,8 +99,8 @@ const block = [
   `| \`fieldOverrides\` entries | ${overrides.length}${overrides.length === 0 ? ' (the recorded "no TTL policy" decision)' : ''} |`,
   `| \`queryScope\` | ${Object.entries(scopeDist).map(([k, v]) => `${k}: ${v}`).join(' · ')} |`,
   '',
-  '> `queryScope` is omitted on 181 of 182 entries, which Firestore treats as',
-  '> `COLLECTION`. It is normalised on exactly one entry. This is cosmetic, not a',
+  `> \`queryScope\` is omitted on ${omittedScope} of ${indexes.length} ${plural(indexes.length)}, which Firestore treats as`,
+  `> \`COLLECTION\`. It is normalised on exactly ${explicitScope} ${plural(explicitScope)}. This is cosmetic, not a`,
   '> defect, but it is recorded here so the inconsistency is not mistaken for a',
   '> hand-authored difference.',
   '',

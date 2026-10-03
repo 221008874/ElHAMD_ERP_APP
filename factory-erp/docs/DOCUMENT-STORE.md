@@ -197,7 +197,7 @@ calls fail).
 4. `GET /api/users/...` without `FIREBASE_SERVICE_ACCOUNT` → `500 Server
    configuration error` — set the server-only env (never `VITE_`-prefixed).
 5. Firebase console → Firestore → Indexes: every composite index declared in
-   `firestore.indexes.json` (182 today) READY — see `docs/FIRESTORE-INDEXES.md`
+   `firestore.indexes.json` (184 today) READY — see `docs/FIRESTORE-INDEXES.md`
    for what each shape serves — before relying on invoice/payment/
    inspection/work-order filter combos.
 6. CI green: `tsc -b`, `tsc -p api/tsconfig.json`, `check-indexes.mjs`,

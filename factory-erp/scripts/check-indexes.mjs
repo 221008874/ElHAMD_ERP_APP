@@ -37,8 +37,8 @@
  * `rootDir` defaults to the repository this script lives in; the guard's own
  * test suite passes a sandbox root so it can prove the rules actually bite.
  */
-import { readdirSync, readFileSync } from 'fs';
-import { join, relative, dirname } from 'path';
+import { readdirSync, readFileSync, existsSync } from 'fs';
+import { join, relative, dirname, resolve } from 'path';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -164,11 +164,13 @@ const ALLOWLIST = {
  * A shape must never be added here to silence a picker: an empty dropdown is a
  * production incident, and the deploy-free fix (reshape onto a deployed shape)
  * is always preferred.
+ *
+ * Empty since 2026-10-03: the last entry,
+ * `InventoryService.listStocktakes` (`stocktakes(status, createdAt DESC)`), is
+ * deployed. Keep the map — the warning channel is the only way a legitimate
+ * future deploy debt stays visible without failing the build.
  */
-const NEEDS_DEPLOY = {
-  'src/services/InventoryService.ts#listStocktakes':
-    'stocktakes(status,createdAt) is declared in firestore.indexes.json but NOT deployed and the collection has no deployed composite at all. The status filter + createdAt-desc ordering cannot be reshaped deploy-free (filtering after a createdAt page would silently drop rows), so this one genuinely needs a deploy.',
-};
+const NEEDS_DEPLOY = {};
 
 /**
  * Shapes that serve a master-data reference DROPDOWN, declared by hand.
@@ -203,6 +205,104 @@ const GOVERNED_PICKER_SHAPES = [
 const RANGE = new Set(['<', '<=', '>', '>=', '!=', 'not-in']);
 const normDir = (d) => String(d || 'ASC').toUpperCase().startsWith('DESC') ? 'DESC' : 'ASC';
 
+const classDeclRe = /^\s*(?:export\s+)?(?:default\s+)?class\s+([A-Za-z_$][\w$]*)/gm;
+const exportSingletonRe = /export\s+const\s+([A-Za-z_$][\w$]*)\s*=\s*([A-Za-z_$][\w$]*)\.getInstance\(\s*\)/g;
+const importNamedRe = /import\s*\{([^}]+)\}\s*from\s*['"](\.[^'"]+)['"]/g;
+const inlinePropRe = /(?:this\.)?([A-Za-z_$][\w$]*)\s*=\s*new\s+(?:BaseService<[^;]*?>|BaseEntityService<[^;()]*>|[A-Za-z_$][\w$]*)\s*\(\s*COLLECTIONS\.(\w+)/g;
+
+/**
+ * `className -> collection` across every scanned source file, from each class's
+ * own `super(COLLECTIONS.X)`.
+ */
+function classCollections(files) {
+  const map = new Map();
+  for (const file of files) {
+    const src = readFileSync(file, 'utf8');
+    let supm = superRe.exec(src);
+    if (!supm) continue;
+    for (const cm of src.matchAll(classDeclRe)) {
+      // The class that owns the FIRST super() call is the only one that can
+      // declare a collection for this file; subclasses call super differently and
+      // are handled per-file below.
+      map.set(cm[1], COLL[supm[1]] || supm[2] || null);
+      break;
+    }
+  }
+  return map;
+}
+
+/**
+ * Per file: the collection a receiver name reads.
+ *
+ * Two sources, and the second is the one that was missing:
+ *
+ * 1. `private x = new BaseEntityService<..>(COLLECTIONS.Y)` in this file.
+ * 2. an imported singleton — `import { customerInvoiceService } from
+ *    './CustomerInvoiceService'` — resolved through that module's own
+ *    `export const customerInvoiceService = CustomerInvoiceService.getInstance()`
+ *    and `class CustomerInvoiceService extends .. super(COLLECTIONS.X)`. Its
+ *    sub-services (`procurementService.purchaseOrders`) resolve the same way,
+ *    from the `this.purchaseOrders = new BaseEntityService(COLLECTIONS.Z)`
+ *    assignments in that module.
+ *
+ * Without (2) every cross-service query — `AccountingReportService.getVatSummary`
+ * reading `customer_invoices` through the imported `customerInvoiceService` — was
+ * attributed to NO collection and skipped, so the guard passed green while the
+ * VAT report threw FAILED_PRECONDITION in production for want of a
+ * `(status, invoiceDate ASC)` composite.
+ */
+function receiverCollections(file, allFiles, classColl) {
+  const src = readFileSync(file, 'utf8');
+  const map = new Map();
+  let pm;
+  inlinePropRe.lastIndex = 0;
+  while ((pm = inlinePropRe.exec(src))) map.set(pm[1], COLL[pm[2]] || null);
+
+  const moduleExports = (relPath) => {
+    const abs = resolveModule(file, relPath);
+    if (!abs) return null;
+    const body = readFileSync(abs, 'utf8');
+    const out = new Map();
+    let em;
+    exportSingletonRe.lastIndex = 0;
+    while ((em = exportSingletonRe.exec(body))) out.set(em[1], em[2]); // export -> class
+    // Sub-service properties of the exported classes, so `svc.prop.query()`
+    // resolves to the sub-service's collection.
+    const props = new Map();
+    let im;
+    inlinePropRe.lastIndex = 0;
+    while ((im = inlinePropRe.exec(body))) props.set(im[1], COLL[im[2]] || null);
+    return { out, props, src: body };
+  };
+
+  let im2;
+  importNamedRe.lastIndex = 0;
+  while ((im2 = importNamedRe.exec(src))) {
+    const info = moduleExports(im2[2]);
+    if (!info) continue;
+    for (const spec of im2[1].split(',')) {
+      const parts = spec.trim().split(/\s+as\s+/);
+      const local = parts[0].trim();
+      const exported = (parts[1] || parts[0]).trim();
+      if (!/^[A-Za-z_$][\w$]*$/.test(local) || !/^[A-Za-z_$][\w$]*$/.test(exported)) continue;
+      const cls = info.out.get(exported);
+      if (!cls) continue;
+      const coll = classColl.get(cls) || null;
+      if (coll) map.set(local, coll);
+      for (const [prop, propColl] of info.props) if (propColl) map.set(`${local}.${prop}`, propColl);
+    }
+  }
+  return map;
+}
+
+function resolveModule(fromFile, relPath) {
+  const base = resolve(dirname(fromFile), relPath);
+  for (const cand of [`${base}.ts`, `${base}.tsx`, join(base, 'index.ts')]) {
+    if (existsSync(cand)) return cand;
+  }
+  return null;
+}
+
 function walk(dir, out = []) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
@@ -218,17 +318,17 @@ const whereRe = /where\(\s*['"]([\w.]+)['"]\s*,\s*'([<>=!]+|in|not-in|array-cont
 const orderByFieldRe = /orderByField\s*:\s*(?:['"]([\w.]+)['"]|([A-Za-z_$][\w$.?]*))/g;
 const superRe = /super\(\s*(?:COLLECTIONS\.(\w+)|['"]([^'"]+)['"])\s*\)/;
 const propSvcRe = /([A-Za-z_$][\w$]*)\s*=\s*new\s+(?:BaseService<[^;]*?>|BaseEntityService<[^;()]*>|[A-Za-z_$][\w$]*)\s*\(\s*COLLECTIONS\.(\w+)/g;
-const recvRe = /(?:this\.)?([A-Za-z_$][\w$]*)\.query(?:Paginated)?\(/g;
+const recvRe = /((?:this\.)?(?:[A-Za-z_$][\w$]*\.)?)([A-Za-z_$][\w$]*)\.query(?:Paginated)?\(/g;
 
-function enumerate(file) {
+function enumerate(file, crossMap = new Map()) {
   const src = readFileSync(file, 'utf8');
   const lines = src.split('\n');
   const supm = src.match(superRe);
   const fileColl = supm ? COLL[supm[1]] || supm[2] || null : null;
-  const propMap = {};
+  const propMap = new Map(crossMap);
   let pm;
   propSvcRe.lastIndex = 0;
-  while ((pm = propSvcRe.exec(src))) propMap[pm[1]] = COLL[pm[2]] || null;
+  while ((pm = propSvcRe.exec(src))) propMap.set(pm[1], COLL[pm[2]] || null);
   const methods = [];
   let depth = 0, current = null;
   const classes = [];
@@ -269,7 +369,9 @@ function enumerate(file) {
       recvRe.lastIndex = 0;
       let rv;
       while ((rv = recvRe.exec(line))) {
-        if (!current.receivers.includes(rv[1])) current.receivers.push(rv[1]);
+        const owner = rv[1].replace(/^this\./, '').replace(/\.$/, '');
+        const key = `${owner}.${rv[2]}`;
+        if (!current.receivers.includes(key)) current.receivers.push(key);
       }
     }
     depth += opens - closes;
@@ -277,7 +379,11 @@ function enumerate(file) {
       if (current.wheres.length || current.orderBys.length) {
         let coll = fileColl;
         for (const r of current.receivers) {
-          if (propMap[r]) { coll = propMap[r]; break; }
+          // `owner.name`, then the bare `name` (a sub-service property of an
+          // imported singleton), then the bare `owner` (the singleton itself).
+          const [owner, name] = r.split('.');
+          const hit = propMap.get(r) || propMap.get(name) || (name ? null : propMap.get(owner));
+          if (hit) { coll = hit; break; }
         }
         if (coll === fileColl) {
           const enclosing = [...classes].reverse().find((c) => c.startDepth === current.startDepth);
@@ -332,17 +438,25 @@ function requiredSig(m) {
 }
 
 function matchIndex(indexes, group, sig) {
-  // Strict except: (a) equality-prefix order is flexible, (b) a range field
-  // that is NOT an orderBy field matches any direction, (c) with no range
-  // filter at all, reverse scan serves any direction. Unknown orderBy
-  // direction never auto-matches.
+  // Strict except: (a) equality-prefix order is flexible, (b) with no range
+  // filter at all, reverse scan serves any direction. A RANGE field's
+  // direction is never a wildcard, even when the query has no explicit
+  // orderBy: the implied ordering of `where(x >= v)` is (x ASC, __name__ ASC),
+  // and Firestore will not serve it from a DESC index — verified in production,
+  // where `customer_invoices (status ASC, invoiceDate DESC)` was deployed and
+  // `AccountingReportService.getVatSummary`
+  // (`status in [...] + invoiceDate >=`) still failed with FAILED_PRECONDITION
+  // asking for `(status ASC, invoiceDate ASC)`. Unknown orderBy direction never
+  // auto-matches.
   const orderFieldSet = new Set(Object.keys(sig.orderDirs));
   if ([...orderFieldSet].some((f) => !sig.orderDirs[f])) return 'DIR-UNKNOWN';
   const cands = indexes.filter((e) => e.group === group);
   const eqSet = (arr) => [...arr].sort().join('|');
   const hasRange = Object.keys(sig.rangeFields).length > 0;
   const suffix = sig.seq.slice(sig.eqF.length).map((f) => {
-    if (!orderFieldSet.has(f)) return f; // range-only field: direction wildcard
+    // No explicit orderBy on a field the query also ranges over: the implied
+    // order is ascending.
+    if (!orderFieldSet.has(f)) return hasRange ? `${f}:ASC` : f;
     return hasRange ? `${f}:${normDir(sig.orderDirs[f])}` : f;
   });
   for (const c of cands) {
@@ -459,7 +573,32 @@ function checkRulesCoverage() {
 
 function main() {
   const { source, indexes } = loadIndexSet();
-  const files = [...walk(join(ROOT, 'src', 'services')), ...walk(join(ROOT, 'src', 'hooks'))];
+  // src/services + src/hooks hold every query in the services layer; src/modules
+  // holds the feature hooks that query through those services (and, occasionally,
+  // through a sub-service such as `procurementService.purchaseOrders`). Both were
+  // unscanned-or-unattributed until the cross-file receiver map below.
+  const files = [
+    ...walk(join(ROOT, 'src', 'services')),
+    ...walk(join(ROOT, 'src', 'hooks')),
+    ...(existsSync(join(ROOT, 'src', 'modules')) ? walk(join(ROOT, 'src', 'modules')) : []),
+  ];
+  const classColl = classCollections(files);
+  // Bare sub-service property names (`purchaseOrders`, `workOrders`) are only
+  // accepted when every declaration in the codebase agrees on one collection;
+  // an ambiguous name is left unattributed rather than guessed at.
+  const propCandidates = new Map();
+  for (const file of files) {
+    const src = readFileSync(file, 'utf8');
+    let pm;
+    propSvcRe.lastIndex = 0;
+    while ((pm = propSvcRe.exec(src))) {
+      const coll = COLL[pm[2]] || null;
+      if (!coll) continue;
+      propCandidates.set(pm[1], (propCandidates.get(pm[1]) || new Set()).add(coll));
+    }
+  }
+  const crossMap = new Map();
+  for (const [name, set] of propCandidates) if (set.size === 1) crossMap.set(name, [...set][0]);
   const gaps = [];
   const pendingDeploy = [];
   for (const entry of governedPickerGaps(indexes)) {
@@ -471,7 +610,9 @@ function main() {
     });
   }
   for (const file of files) {
-    for (const m of enumerate(file)) {
+    const cross = new Map(crossMap);
+    for (const [k, v] of receiverCollections(file, files, classColl)) cross.set(k, v);
+    for (const m of enumerate(file, cross)) {
       const key = `${m.file}#${m.method}`;
       const sig = requiredSig(m);
       if (sig.skip || sig.dynamic) continue;
