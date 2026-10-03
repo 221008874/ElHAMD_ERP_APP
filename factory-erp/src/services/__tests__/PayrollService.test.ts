@@ -293,6 +293,69 @@ describe('PayrollService.approveRun', () => {
     await expect(PayrollService.getInstance().approveRun('run-1', 'u', 'u@e.com')).rejects.toThrow('حساب مصروف الرواتب');
   });
 
+  // The employer share is a THIRD account. The fixture run carries
+  // `employerInsuranceTotal: 90`, so with the benefits account missing the entry
+  // would credit 90 more than it debits — an unbalanced journal entry written
+  // inside the approval transaction.
+  it('refuses cleanly when the run has an employer share but no benefits account', async () => {
+    getSettings.mockResolvedValueOnce({
+      currency: 'SAR',
+      autoPostEnabled: true,
+      defaultPayrollExpenseAccountId: 'acc-salary-expense',
+      defaultPayrollPayableAccountId: 'acc-payroll-payable',
+      // defaultPayrollBenefitsExpenseAccountId deliberately absent
+    });
+    await expect(PayrollService.getInstance().approveRun('run-1', 'u', 'u@e.com'))
+      .rejects.toThrow('حساب مصروف مزايا الموظفين');
+  });
+
+  it('writes nothing at all when that refusal happens', async () => {
+    getSettings.mockResolvedValueOnce({
+      currency: 'SAR',
+      autoPostEnabled: true,
+      defaultPayrollExpenseAccountId: 'acc-salary-expense',
+      defaultPayrollPayableAccountId: 'acc-payroll-payable',
+    });
+    await expect(PayrollService.getInstance().approveRun('run-1', 'u', 'u@e.com')).rejects.toThrow();
+
+    // No journal resolved, no balances touched, run left as a draft.
+    expect(resolveEntryCalls).toHaveLength(0);
+    expect(upsertCalls).toHaveLength(0);
+    expect(committed.status).toBe('draft');
+    expect(committed.postedEntryId).toBeUndefined();
+  });
+
+  it('still approves a benefits-less configuration when no employer share was computed', async () => {
+    // Guards against over-blocking: the third account is only required when a
+    // share actually exists. A company with no employer rate configured must be
+    // able to run payroll with just the expense and payable accounts.
+    committed.totals = {
+      ...committed.totals,
+      employerInsuranceTotal: 0,
+    };
+    getSettings.mockResolvedValueOnce({
+      currency: 'SAR',
+      autoPostEnabled: true,
+      defaultPayrollExpenseAccountId: 'acc-salary-expense',
+      defaultPayrollPayableAccountId: 'acc-payroll-payable',
+    });
+    await PayrollService.getInstance().approveRun('run-1', 'u', 'u@e.com');
+    expect(resolveEntryCalls).toHaveLength(1);
+    expect(upsertCalls).toHaveLength(1);
+    expect(committed.status).toBe('approved');
+  });
+
+  it('approves normally when the benefits account IS configured', async () => {
+    // The default `getSettings` fixture includes all three accounts, and the run
+    // carries an employer share, so the three-line entry is the balanced case.
+    // (The entry id itself is a stub artefact: the mocked `doc` returns a string,
+    // so `entryRef.id` is undefined here — the approval state is the signal.)
+    await PayrollService.getInstance().approveRun('run-1', 'u', 'u@e.com');
+    expect(resolveEntryCalls).toHaveLength(1);
+    expect(committed.status).toBe('approved');
+    expect(committed.approvedBy).toBe('approver-1');
+  });
+
   // resolveEntry returning null means the journal could not be built. Aborting
   // BEFORE the transaction is the point: a committed payroll run with no journal
   // entry is the exact state this module must never produce.

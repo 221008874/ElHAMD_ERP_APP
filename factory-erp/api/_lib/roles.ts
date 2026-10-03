@@ -110,17 +110,29 @@ export async function evaluateRoleAssignment(
       return { ok: false, status: 400, error: 'Cannot assign an inactive role' };
     }
 
-    if (caller.roleId === OWNER_ROLE_ID) return { ok: true };
-    if (!caller.roleId) return { ...INSUFFICIENT };
-
-    if (!(await roleGrants(caller.roleId, ROLE_WRITE_PERMISSION))) return { ...INSUFFICIENT };
-
     // Self-assignment would let a role manager hand themselves anything the
     // subset check would otherwise allow (e.g. editing their own role doc to
     // widen it first, or assigning a peer role that widens their reach).
+    //
+    // Placed BEFORE the owner short-circuit below, because that bypass returns
+    // unconditionally and would otherwise make this guard unreachable for the
+    // one caller for whom it matters most. An owner who re-roled themselves
+    // would lose `owner` permanently: `roleId === 'owner'` is refused for every
+    // caller (`:90-92`) and `roleId` is not client-writable (firestore.rules),
+    // so there is no path back.
+    //
+    // The `!caller.roleId` / `roles:write` checks stay ahead of it so a non-owner
+    // still sees `insufficient permissions` — exactly as before this guard was
+    // hoisted — and only an authorised caller learns the target is themselves.
+    if (!caller.roleId) return { ...INSUFFICIENT };
+    const isOwner = caller.roleId === OWNER_ROLE_ID;
+    if (!isOwner && !(await roleGrants(caller.roleId, ROLE_WRITE_PERMISSION))) return { ...INSUFFICIENT };
+
     if (targetUid && targetUid === caller.uid) {
       return { ok: false, status: 403, error: 'You cannot assign a role to your own account' };
     }
+
+    if (isOwner) return { ok: true };
 
     // Subset check: every permission the target role grants must already be
     // granted to the caller. An empty target role is always a subset.

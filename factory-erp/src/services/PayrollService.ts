@@ -260,6 +260,17 @@ export class PayrollService extends BaseEntityService<PayrollRun> {
         + 'عرّفهما من إعدادات المحاسبة قبل اعتماد كشف الرواتب.',
       );
     }
+    // The employer's social-insurance share is a THIRD account, needed only when
+    // a share was actually computed. Approving without it would build an entry
+    // whose credits exceed its debits by that share, so refuse here — before the
+    // transaction opens — rather than letting the balance validator report an
+    // unexplained "entry must balance" error.
+    if (run.totals.employerInsuranceTotal > 0 && !settings.defaultPayrollBenefitsExpenseAccountId) {
+      throw new Error(
+        'كشف الرواتب يتضمن حصة صاحب العمل من الاشتراكات لكن حساب مصروف مزايا الموظفين غير مُعرَّف. '
+        + 'عرّفه من إعدادات المحاسبة قبل الاعتماد، أو أزل نسبة اشتراك صاحب العمل.',
+      );
+    }
 
     const entryDate = run.payDate;
     const period = await fiscalPeriodService.requireOpenPeriod(entryDate);

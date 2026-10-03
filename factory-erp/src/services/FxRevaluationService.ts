@@ -123,11 +123,35 @@ export class FxRevaluationService extends BaseService<FxRevaluation> {
 
     return runBusinessTransaction({
       operation: async (ctx) => {
+        // ── READ phase ──────────────────────────────────────────────────────
+        // Every read this transaction performs must precede every write: the
+        // real Firestore SDK throws on a `Transaction.get()` issued after a
+        // write has been staged. The invoice reads therefore happen here,
+        // alongside the period re-validation, and `upsertBalances` — which owns
+        // its own read-then-write phase — comes last among the reads.
+        //
         // Period race: re-validate inside the transaction before any write.
         await fiscalPeriodService.requireOpenPeriodInTxn(ctx, period, asOfDate);
 
+        const invoiceReads = await Promise.all(
+          // `nextCarryingBase` rides along with the ref/snapshot rather than
+          // being looked up in a Map keyed by `invoiceId`: an AR invoice and an
+          // AP invoice are different documents in different collections, so
+          // keying only by id would silently drop one of them if the two ids ever
+          // collided. Carrying the value per-entry makes that impossible.
+          revaluationByInvoice.map(async ({ kind, invoiceId, nextCarryingBase }) => {
+            const ref = ctx.docRef(
+              kind === 'AR' ? COLLECTIONS.CUSTOMER_INVOICES : COLLECTIONS.SUPPLIER_INVOICES,
+              invoiceId,
+            );
+            return { kind, invoiceId, ref, snapshot: await ctx.get(ref), nextCarryingBase };
+          }),
+        );
+
         await accountBalanceService.upsertBalances(period.id, lines, accounts, ctx);
 
+        // ── WRITE phase ─────────────────────────────────────────────────────
+        // No ctx.get beyond this point.
         const jeRef = doc(ctx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));
         ctx.set(jeRef, {
           entryNumber,
@@ -159,14 +183,14 @@ export class FxRevaluationService extends BaseService<FxRevaluation> {
         // transaction's own base amount), because that is the quantity
         // `getFxExposure` adds back to `balance x exchangeRate` to reconstruct
         // the carrying value on the next run.
-        for (const { kind, invoiceId, nextCarryingBase } of revaluationByInvoice) {
-          const collection = kind === 'AR' ? COLLECTIONS.CUSTOMER_INVOICES : COLLECTIONS.SUPPLIER_INVOICES;
-          const invoiceRef = ctx.docRef(collection, invoiceId);
-          const snap = await ctx.get(invoiceRef);
-          if (!snap.exists()) continue;
-          const invoice = snap.data() as { balance: number; exchangeRate?: number };
+        for (const { ref, snapshot, nextCarryingBase } of invoiceReads) {
+          // `nextCarryingBase` came from this very entry, so it cannot be
+          // `undefined`; guarded so the arithmetic below is never `NaN` if the
+          // shape of `revaluationByInvoice` ever changes.
+          if (!snapshot.exists() || nextCarryingBase === undefined) continue;
+          const invoice = snapshot.data() as { balance: number; exchangeRate?: number };
           const bookedBase = round(invoice.balance * (invoice.exchangeRate ?? 1));
-          ctx.update(invoiceRef, {
+          ctx.update(ref, {
             revaluedBaseAmount: round(nextCarryingBase - bookedBase),
             updatedAt: Timestamp.now(),
           });

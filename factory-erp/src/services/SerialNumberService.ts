@@ -1,4 +1,4 @@
-import { doc, where, type QueryConstraint } from 'firebase/firestore';
+import { doc, where, deleteField, type QueryConstraint } from 'firebase/firestore';
 import { BaseService, type PaginatedResult } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
 import { InventoryTransactionService } from './InventoryTransactionService';
@@ -196,7 +196,14 @@ export class SerialNumberService extends BaseService<SerialNumber> {
         }
         ctx.update(serialRef, {
           ...updateData,
-          ...(movement.movementType === 'return' ? { currentShipmentId: null } : {}),
+          // On a return the serial leaves the shipment it was bound to, so
+          // `currentShipmentId` must be released. `deleteField()`, NOT `null`:
+          // firestore.rules validates this field with `validOptionalString`
+          // (:1013 -> :134), which is `!hasAny(field) || field is string`, so a
+          // present `null` is rejected and the whole transaction fails. Same
+          // sibling idiom as `releaseFromOrder` above; pinned by
+          // serialRelease.e2e.test.ts against a real emulator.
+          ...(movement.movementType === 'return' ? { currentShipmentId: deleteField() } : {}),
         } as Partial<SerialNumber> & Record<string, unknown>);
       },
     });
@@ -228,11 +235,26 @@ export class SerialNumberService extends BaseService<SerialNumber> {
   ): Promise<void> {
     const serial = await this.getById(serialNumberId);
     if (!serial) throw new Error('Serial number not found');
+    // `deleteField()`, NOT `null` and NOT `undefined`:
+    //   - `undefined` is silently DROPPED by the shared client, which sets
+    //     `ignoreUndefinedProperties: true` (src/lib/firebase.ts:23), so the
+    //     release silently did nothing and the serial stayed bound to the order;
+    //   - `null` is rejected outright, because firestore.rules validates this
+    //     field with `validOptionalString` (:1726 -> :135), and `null` is not a
+    //     string while the key is present.
+    // `deleteField()` removes the key entirely, which is the only clearing
+    // idiom the rules accept. Pinned by serialRelease.e2e.test.ts against a real
+    // emulator, and by SerialNumberService.release.test.ts on the payload.
+    //
+    // Typed `Record<string, unknown>` rather than `Partial<SerialNumber>` because
+    // the persisted field is `string` but the clearing value is a `FieldValue`
+    // sentinel. Same pattern as `MaintenanceService` on `nextScheduledDate`.
+    const releaseData: Record<string, unknown> = {
+      currentOrderId: deleteField(),
+    };
     await this.updateWithAudit(
       serialNumberId,
-      {
-        currentOrderId: undefined,
-      },
+      releaseData,
       userId,
       userEmail,
     );

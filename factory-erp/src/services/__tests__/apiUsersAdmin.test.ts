@@ -289,6 +289,64 @@ describe('api/_lib/roles privilege-based role assignment', () => {
     expect((await evaluateRoleAssignment('superuser', { uid: 'a', roleId: 'hr-role' })).status).toBe(403);
   });
 
+  // The owner bypass in `evaluateRoleAssignment` returns unconditionally, so
+  // when the self-target guard sat BELOW it the guard was dead code for owner —
+  // and `api/users/update-role` passes a caller-controlled `uid` as the target.
+  // An owner could therefore re-role their own account and lose `owner`
+  // permanently, because `roleId === 'owner'` is refused for every caller and
+  // `roleId` is not client-writable.
+  it('refuses to let the owner re-role their own account', async () => {
+    expect(
+      await evaluateRoleAssignment('admin-role', { uid: 'owner-uid', roleId: 'owner' }, 'owner-uid'),
+    ).toEqual({
+      ok: false,
+      status: 403,
+      error: 'You cannot assign a role to your own account',
+    });
+  });
+
+  it('still lets the owner re-role OTHER accounts', async () => {
+    // Guards the fix against over-blocking: the owner keeps full authority over
+    // everyone except themselves.
+    expect(
+      await evaluateRoleAssignment('hr-role', { uid: 'owner-uid', roleId: 'owner' }, 'someone-else'),
+    ).toEqual({ ok: true });
+  });
+
+  it('refuses an authorised non-owner role manager re-roling themselves too', async () => {
+    // This caller genuinely holds `roles:write`, so authorisation passes and the
+    // self-guard is what stops them — the same wall the owner now hits.
+    writeDoc('roles', 'hr-writer', {
+      id: 'hr-writer', name: 'HR Writer',
+      permissions: ['roles:write', 'users:write'],
+      isActive: true,
+    });
+    expect(
+      await evaluateRoleAssignment('hr-writer', { uid: 'manager-uid', roleId: 'hr-writer' }, 'manager-uid'),
+    ).toEqual({
+      ok: false,
+      status: 403,
+      error: 'You cannot assign a role to your own account',
+    });
+  });
+
+  it('still answers `insufficient permissions` to a non-owner WITHOUT roles:write', async () => {
+    // Ordering regression guard. `manager-role` has no `roles:write`, so the
+    // authorisation check must stay ahead of the self-guard: such a caller has
+    // never been able to change any role, including their own, and must keep
+    // receiving the same error rather than learning the target is themselves.
+    writeDoc('roles', 'hr-writer', {
+      id: 'hr-writer', name: 'HR Writer', permissions: ['roles:write'], isActive: true,
+    });
+    expect(
+      await evaluateRoleAssignment('hr-writer', { uid: 'manager-uid', roleId: 'manager-role' }, 'manager-uid'),
+    ).toEqual({
+      ok: false,
+      status: 403,
+      error: 'Insufficient permissions to assign this role',
+    });
+  });
+
   it('refuses a caller whose role has been deactivated, however privileged it is', async () => {
     writeDoc('roles', 'retired-admin', {
       id: 'retired-admin', name: 'Retired Admin',

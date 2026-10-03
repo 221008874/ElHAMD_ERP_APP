@@ -60,13 +60,43 @@ vi.mock('firebase/firestore', () => {
     orderBy: vi.fn(() => ({})), limit: vi.fn(() => ({})), startAfter: vi.fn(() => ({})),
     serverTimestamp: vi.fn(() => mockTimestamp),
     Timestamp: { now: vi.fn(() => mockTimestamp), fromDate: vi.fn((d: Date) => ({ toDate: () => d, valueOf: () => d.getTime() })) },
+// Read-before-write enforced. The real Firestore SDK REJECTS a
+    // `Transaction.get()` issued after a write has been staged, so this mock now
+    // does the same. It previously applied reads and writes straight through
+    // with no ordering check, which is why a read-after-write ordering in
+    // `FxRevaluationService.run` (it read each invoice after `upsertBalances`
+    // and `ctx.set` had already written) passed this suite green while failing
+    // against a real database.
     runTransaction: vi.fn(async (_db: unknown, cb: (txn: any) => Promise<unknown>) => {
+      let wroteSomething = false;
       const txn = {
-        get: async (ref: { col: string; id: string }) => { const d = mockStore.data[ref.col]?.[ref.id]; if (!d) return { id: ref.id, exists: () => false, data: () => undefined }; return { id: ref.id, exists: () => true, data: () => ({ ...d }) }; },
-        set: (ref: { col: string; id: string }, data: Record<string, unknown>) => { if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {}; mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp }; },
-        update: (ref: { col: string; id: string }, data: Record<string, unknown>) => { if (mockStore.data[ref.col]?.[ref.id]) { mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp }; } },
-        delete: (ref: { col: string; id: string }) => { delete mockStore.data[ref.col]?.[ref.id]; },
-      }; return cb(txn);
+        get: async (ref: { col: string; id: string }) => {
+          if (wroteSomething) {
+            throw new Error(
+              'Firestore read-after-write: Transaction.get() was called after a write was staged.',
+            );
+          }
+          const d = mockStore.data[ref.col]?.[ref.id];
+          if (!d) return { id: ref.id, exists: () => false, data: () => undefined };
+          return { id: ref.id, exists: () => true, data: () => ({ ...d }) };
+        },
+        set: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          wroteSomething = true;
+          if (!mockStore.data[ref.col]) mockStore.data[ref.col] = {};
+          mockStore.data[ref.col]![ref.id] = { ...data, createdAt: mockTimestamp, updatedAt: mockTimestamp };
+        },
+        update: (ref: { col: string; id: string }, data: Record<string, unknown>) => {
+          wroteSomething = true;
+          if (mockStore.data[ref.col]?.[ref.id]) {
+            mockStore.data[ref.col]![ref.id] = { ...mockStore.data[ref.col]![ref.id], ...data, updatedAt: mockTimestamp };
+          }
+        },
+        delete: (ref: { col: string; id: string }) => {
+          wroteSomething = true;
+          delete mockStore.data[ref.col]?.[ref.id];
+        },
+      };
+      return cb(txn);
     }),
     writeBatch: vi.fn(() => {
       const ops: (() => void)[] = []; return {
@@ -155,6 +185,49 @@ describe('FxRevaluationService', () => {
 
     // Invoices themselves are untouched (unrealized)
     expect((mockStore.data[COLLECTIONS.CUSTOMER_INVOICES]!['c1'] as Record<string, unknown>).balance).toBe(1000);
+  });
+
+  // The regression this whole change exists for.
+  //
+  // `run()` used to read each invoice AFTER `upsertBalances` and `ctx.set` had
+  // already staged writes, which the real Firestore SDK rejects outright. The
+  // suite could not see it because the mocked `runTransaction` applied reads and
+  // writes straight through with no ordering check.
+  //
+  // Now that the mock enforces the rule, the success of the normal path IS the
+  // regression proof: reaching the assertions below means `run()` completed
+  // under real transaction semantics, because any read-after-write would have
+  // thrown from `ctx.get` and aborted the run. This deliberately does not
+  // reconstruct the old ordering to watch it fail — a test that asserts a
+  // deliberately broken implementation throws would only prove the mock can
+  // throw, not that the fixed code is safe.
+  it('completes under read-before-write semantics and persists the per-invoice uplift', async () => {
+    mockStore.data[COLLECTIONS.CUSTOMER_INVOICES] = {
+      'c1': { id: 'c1', invoiceNumber: 'CIN-1', customerId: 'c', customerName: 'C', status: 'posted', balance: 1000, total: 1000, paidAmount: 0, currency: 'USD', exchangeRate: 3.75, invoiceDate: D(2026, 3, 10), dueDate: D(2026, 4, 10), createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    };
+    mockStore.data[COLLECTIONS.SUPPLIER_INVOICES] = {
+      's1': { id: 's1', invoiceNumber: 'SI-1', supplierId: 's', supplierName: 'S', status: 'posted', balance: 500, total: 500, paidAmount: 0, currency: 'USD', exchangeRate: 3.75, invoiceDate: D(2026, 3, 10), dueDate: D(2026, 4, 10), createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    };
+
+    // Reaching this line at all is the read-before-write proof: the hardened
+    // mock throws from `ctx.get` on any read issued after a staged write.
+    const run = await service.run(new Date(Date.UTC(2026, 6, 1)));
+    expect(run.revaluedInvoices).toBe(2);
+
+    // The per-invoice uplift the hoisted reads now feed is actually persisted,
+    // so the reordering did not silently drop the write that used to follow it.
+    // Signs derived from `getFxExposure`: booked at 3.75, current rate 0.27 USD
+    // -> 3.7037 SAR, so BOTH sides lose value against their booked amount. The
+    // AR/AP "loss vs gain" split in the run summary is a different axis (which
+    // side owes the money); the persisted uplift is negative for both.
+    const ar = mockStore.data[COLLECTIONS.CUSTOMER_INVOICES]!['c1'] as Record<string, unknown>;
+    const ap = mockStore.data[COLLECTIONS.SUPPLIER_INVOICES]!['s1'] as Record<string, unknown>;
+    expect(ar.revaluedBaseAmount as number).toBeCloseTo(-46.3, 1);
+    expect(ap.revaluedBaseAmount as number).toBeCloseTo(-23.15, 1);
+
+    // And the run record is written in the same transaction as the entry.
+    expect(run.postedEntryId).toBeDefined();
+    expect(Object.keys(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {})).toHaveLength(1);
   });
 
   it('fails loudly without an FX account or without rates', async () => {

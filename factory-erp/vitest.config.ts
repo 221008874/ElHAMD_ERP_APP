@@ -21,8 +21,15 @@ const EMULATOR_TESTS = [
     // isSystem / subset / reactivation protections still hold, and that a role
     // seeded WITHOUT metadata (the firestore-seed/role-seed.json shape) is still
     // updatable, which is why the update predicate is the tolerant variant.
-    'src/services/__tests__/rolesMetadata.rules.test.ts',
-  ];
+'src/services/__tests__/rolesMetadata.rules.test.ts',
+  // `SerialNumberService.releaseFromOrder` clears `currentOrderId` with
+  // `deleteField()`. The choice between `deleteField()`, `null` and `undefined`
+  // is decided by `firestore.rules` (`validOptionalString`) and by the
+  // `ignoreUndefinedProperties` flag on the shared client, neither of which a
+  // unit mock can exercise - both failure modes are silent, so they need a real
+  // database to be visible at all.
+  'src/services/__tests__/serialRelease.e2e.test.ts',
+];
 const shared = {
   environment: 'jsdom' as const,
   setupFiles: ['src/tests/accessibility.setup.ts'],

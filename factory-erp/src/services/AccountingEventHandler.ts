@@ -699,11 +699,16 @@ class AccountingEventHandler {
       },
     ];
 
-    // The employer share needs BOTH its rate and an expense account. With either
-    // missing the line is skipped rather than posted somewhere arbitrary, and
-    // `resolveAccount` would have thrown on an unconfigured id anyway.
+    // The employer share needs BOTH its rate AND an expense account to debit.
+    // When the rate is non-zero but the account is unset, crediting it anyway
+    // would build an entry whose credits exceed its debits by the employer
+    // share — unbalanced. `PayrollService.approveRun` refuses that configuration
+    // up front, so this is belt to those braces: credit only what was actually
+    // debited, so the lines balance by construction on every reachable path.
+    let employerShareOnEntry = 0;
     if (employerInsurance > 0 && benefitsId) {
       const benefitsAcc = await r(benefitsId);
+      employerShareOnEntry = employerInsurance;
       lines.push({
         accountId: benefitsId,
         accountCode: benefitsAcc.code,
@@ -719,7 +724,7 @@ class AccountingEventHandler {
       accountCode: payableAcc.code,
       accountName: payableAcc.name,
       debit: 0,
-      credit: gross + employerInsurance,
+      credit: gross + employerShareOnEntry,
       description: employeeInsurance > 0
         ? `Payroll ${runNumber} net pay and withheld contributions`
         : `Payroll ${runNumber} net pay`,

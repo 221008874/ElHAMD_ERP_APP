@@ -288,6 +288,10 @@ function seedChart() {
   seedAccount('acc-group', '1000', 'الأصول', { isGroup: true, allowPosting: false });
   // Inactive account
   seedAccount('acc-inactive', '5200', 'مصروفات التشغيل', { isActive: false });
+  // HR / payroll (PAYROLL_RUN)
+  seedAccount('acc-payroll-exp', '5300', 'الرواتب والأجور', { accountType: 'expense', category: 'operating_expense' });
+  seedAccount('acc-payroll-benefits', '5200', 'مصروفات التشغيل', { accountType: 'expense', category: 'operating_expense' });
+  seedAccount('acc-payroll-payable', '2120', 'الاستحقاقات', { accountType: 'liability', category: 'current_liability' });
 }
 
 function getAuditLogs(): Record<string, unknown>[] {
@@ -1373,6 +1377,79 @@ describe('Phase E — Financial-Flow Verification', () => {
   // ───────────────────────────────────────────────────────────
   // DUPLICATE POSTING
   // ───────────────────────────────────────────────────────────
+
+  // -- HR / Payroll: PAYROLL_RUN -------------------------------------------
+  //
+  // The employer-share line is the regression this suite now pins. The builder
+  // used to debit it only when the benefits account was configured while ALWAYS
+  // crediting it, so an employer share with no benefits account produced an entry
+  // whose credits exceeded its debits by exactly that share.
+
+  describe('HR payroll (PAYROLL_RUN)', () => {
+    const payrollSettings = {
+      defaultPayrollExpenseAccountId: 'acc-payroll-exp',
+      defaultPayrollPayableAccountId: 'acc-payroll-payable',
+      defaultPayrollBenefitsExpenseAccountId: 'acc-payroll-benefits',
+    };
+
+    const payrollEvent = (overrides: Record<string, unknown> = {}) => ({
+      eventType: 'PAYROLL_RUN' as const,
+      sourceDocumentId: 'run-001',
+      sourceModule: 'hr' as const,
+      description: 'Payroll PR-000001',
+      entryDate: new Date('2026-06-30'),
+      data: { runNumber: 'PR-000001', netPayable: 9000, employeeInsurance: 1000, employerInsurance: 900, ...overrides },
+    });
+
+    it('all three accounts configured -> balanced three-line entry', async () => {
+      seedSettings(payrollSettings);
+      await handler.emit(payrollEvent());
+
+      const entries = getJournalEntries();
+      expect(entries.length).toBe(1);
+      const lines = entries[0].lines as any[];
+      const totalDebit = lines.reduce((s: number, l: any) => s + l.debit, 0);
+      const totalCredit = lines.reduce((s: number, l: any) => s + l.credit, 0);
+
+      // Dr 5300 gross 10000 / Dr 5200 employer 900 / Cr 2120 10900
+      expect(totalDebit).toBeCloseTo(10900);
+      expect(totalCredit).toBeCloseTo(totalDebit);
+      expect(lines.find((l: any) => l.accountId === 'acc-payroll-exp').debit).toBe(10000);
+      expect(lines.find((l: any) => l.accountId === 'acc-payroll-benefits').debit).toBe(900);
+      expect(lines.find((l: any) => l.accountId === 'acc-payroll-payable').credit).toBe(10900);
+    });
+
+    it('benefits account missing -> still balanced, because only the debited share is credited', async () => {
+      seedSettings({
+        defaultPayrollExpenseAccountId: 'acc-payroll-exp',
+        defaultPayrollPayableAccountId: 'acc-payroll-payable',
+      });
+      await handler.emit(payrollEvent());
+
+      const lines = getJournalEntries()[0].lines as any[];
+      const totalDebit = lines.reduce((s: number, l: any) => s + l.debit, 0);
+      const totalCredit = lines.reduce((s: number, l: any) => s + l.credit, 0);
+
+      // The exact shape that used to fail the balance validator: credit was
+      // gross + employerInsurance while no employer debit existed.
+      expect(lines.some((l: any) => l.accountId === 'acc-payroll-benefits')).toBe(false);
+      expect(totalDebit).toBeCloseTo(totalCredit);
+      expect(totalCredit).toBeCloseTo(10000);
+    });
+
+    it('no employer share -> two-line entry regardless of the benefits account', async () => {
+      seedSettings({
+        defaultPayrollExpenseAccountId: 'acc-payroll-exp',
+        defaultPayrollPayableAccountId: 'acc-payroll-payable',
+      });
+      await handler.emit(payrollEvent({ employerInsurance: 0 }));
+
+      const lines = getJournalEntries()[0].lines as any[];
+      expect(lines.length).toBe(2);
+      expect(lines.reduce((s: number, l: any) => s + l.debit, 0))
+        .toBeCloseTo(lines.reduce((s: number, l: any) => s + l.credit, 0));
+    });
+  });
 
   describe('Duplicate posting prevention', () => {
     it('posting an already-posted entry rejects', async () => {
