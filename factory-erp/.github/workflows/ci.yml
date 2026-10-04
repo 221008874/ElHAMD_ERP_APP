@@ -36,6 +36,15 @@ jobs:
         run: node scripts/check-indexes.mjs
       - name: Read-budget guard (no unbounded read on a user-facing path)
         run: node scripts/check-read-budget.mjs
+      - name: Read-scope guard (registry proved; no NEW unbounded reads)
+        # Phase 1 read-budget work. The ratchet in scripts/read-budget-baseline.json
+        # fails if the number of unbounded reads carrying no registered scope goes
+        # UP, so the backlog can shrink but a new unbounded read cannot land. The
+        # registry itself is checked for a structural proof per entry, and can
+        # never name a transactional collection (NEVER_EXEMPT).
+        run: node scripts/check-read-scopes.mjs
+      - name: Read-budget census is published (docs/READ-BUDGET.md)
+        run: node audit/static/generate-read-budget-doc.mjs --check
       - name: Offline Firestore-I/O guard (static; no network)
         run: npm run audit:offline
       - name: Unit tests (Firestore-free project only)

@@ -5,6 +5,48 @@ import { InventoryTransactionService } from './InventoryTransactionService';
 import { runBusinessTransaction } from './TransactionContext';
 import type { StockLot, StockLotCreate, StockLotUpdate, StockLotListParams } from '../types/firebase';
 
+/**
+ * Earliest-expiry-first, with lots that have NO expiry last.
+ *
+ * `expiryDate` is optional, so this cannot be a Firestore `orderBy`: ordering on
+ * an absent field filters those documents out entirely (see
+ * `LotService.getLotsByProduct`). Sorting here is what makes "no expiry sorts
+ * last" true rather than aspirational.
+ */
+export function sortLotsByExpiry(lots: StockLot[]): StockLot[] {
+  const time = (lot: StockLot): number => {
+    // `expiryDate` is typed `Date` but a document read from Firestore carries a
+    // Timestamp, and a legacy row could carry either, a string, or nothing. All
+    // three are handled explicitly rather than cast: an unsound guard here sorts
+    // stock by NaN, which is the same class of silent wrong answer the optional
+    // field caused in the first place.
+    const raw: unknown = lot.expiryDate;
+    if (raw === null || raw === undefined) return Number.POSITIVE_INFINITY;
+    if (raw instanceof Date) return Number.isFinite(raw.getTime()) ? raw.getTime() : Number.POSITIVE_INFINITY;
+    if (typeof raw === 'object') {
+      const toDate = (raw as { toDate?: unknown }).toDate;
+      if (typeof toDate === 'function') {
+        const d = (toDate as () => Date).call(raw);
+        const t = d instanceof Date ? d.getTime() : Number.NaN;
+        return Number.isFinite(t) ? t : Number.POSITIVE_INFINITY;
+      }
+    }
+    if (typeof raw === 'string' || typeof raw === 'number') {
+      const t = new Date(raw).getTime();
+      return Number.isFinite(t) ? t : Number.POSITIVE_INFINITY;
+    }
+    return Number.POSITIVE_INFINITY;
+  };
+  return [...lots].sort((a, b) => {
+    const delta = time(a) - time(b);
+    // The server no longer orders this read, so the tie-break is what makes the
+    // result deterministic — and stable across calls, which matters when a caller
+    // compares two reads or splits a batch across them.
+    if (delta !== 0) return delta;
+    return String(a.lotNumber ?? '').localeCompare(String(b.lotNumber ?? ''));
+  });
+}
+
 export class LotService extends BaseService<StockLot> {
   constructor() {
     super(COLLECTIONS.STOCK_LOTS);
@@ -95,11 +137,30 @@ export class LotService extends BaseService<StockLot> {
   async getLotsByProduct(productId: string, warehouseId?: string): Promise<StockLot[]> {
     const constraints: QueryConstraint[] = [where('productId', '==', productId)];
     if (warehouseId) constraints.push(where('warehouseId', '==', warehouseId));
-    return this.query({
+    // Ordered by `lotNumber`, never by `expiryDate`.
+    //
+    // `expiryDate` is OPTIONAL (types/firebase/stock_lots.ts, and the rules'
+    // validStockLotSchema does not require it), and a Firestore `orderBy` also
+    // filters for the field's existence: every lot created without an expiry was
+    // silently EXCLUDED from this read. The visible symptom was a product stocked
+    // only in non-expiring lots appearing to have no lots at all, which then
+    // failed as "Lot not found" on goods-receipt allocation, as "Insufficient
+    // pickable (FEFO) stock" on delivery and pick, and rendered an EMPTY FEFO
+    // panel while the UI claimed lots were available.
+    //
+    // `lotNumber` is the lot's identity, required by the schema and always
+    // present, and `(productId, warehouseId, lotNumber)` is a deployed composite —
+    // so this keeps the read on an index that exists and loses nothing.
+    //
+    // The expiry order is then applied in memory, because an `orderBy` cannot
+    // express "lots without expiry sort last", which is what this method has
+    // always claimed to do.
+    const lots = await this.query({
       constraints,
-      orderByField: 'expiryDate',
+      orderByField: 'lotNumber',
       orderDirection: 'asc',
     });
+    return sortLotsByExpiry(lots);
   }
 
   async getExpiringLots(daysAhead: number = 30): Promise<StockLot[]> {

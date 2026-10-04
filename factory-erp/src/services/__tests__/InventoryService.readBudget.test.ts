@@ -13,6 +13,7 @@ const stats = vi.hoisted(() => ({
   getByIdCalls: 0,
   queryCalls: [] as unknown[][],
   countCalls: [] as unknown[][],
+  queryPaginatedCalls: [] as unknown[][],
 }));
 
 const levels = vi.hoisted(() => ({ data: [] as unknown[] }));
@@ -64,7 +65,21 @@ vi.mock('../BaseService', () => ({
       })).length;
     };
 
-    queryPaginated = async () => ({ data: [], hasMore: false });
+    // Paged, because the stock-level scan is the one place the app must read a
+    // whole table (Firestore cannot express `quantity <= minimumStockLevel`, a
+    // distinct productId count, or a cross-row sum) — and an unbounded read on a
+    // dashboard is exactly what the read-budget work removed. The cursor is the
+    // index of the next unread row, mirroring `startAfter`.
+    queryPaginated = async (options?: { limitCount?: number; cursor?: number }) => {
+      stats.queryPaginatedCalls.push([this.collectionName, options]);
+      if (this.collectionName !== 'stock_levels') return { data: [], hasMore: false, lastCursor: undefined };
+      const all = levels.data as Array<{ id: string }>;
+      const start = typeof options?.cursor === 'number' ? options.cursor : 0;
+      const size = options?.limitCount ?? 20;
+      const data = all.slice(start, start + size);
+      const hasMore = start + size < all.length;
+      return { data, hasMore, lastCursor: hasMore ? start + size : undefined };
+    };
   },
 }));
 
@@ -84,6 +99,7 @@ beforeEach(() => {
   stats.getByIdCalls = 0;
   stats.queryCalls = [];
   stats.countCalls = [];
+  stats.queryPaginatedCalls = [];
   levels.data = [];
   products.data = [];
   generalSettings.value = { cycleCountDays: { A: 30, B: 90, C: 180 } };
@@ -114,10 +130,41 @@ describe('H6 — getStockSummary read shape', () => {
     expect(s.cycleOverdueCount).toBe(0);
   });
 
-  it('reads stock levels exactly once (the old path scanned twice)', async () => {
+  it('reads stock levels through ONE paged scan, never getAll', async () => {
     levels.data = [level('l1', 'p1', 1, 0), level('l2', 'p2', 2, 0)];
-    await service.getStockSummary();
-    expect(stats.getAllCalls).toBe(1);
+    const s = await service.getStockSummary();
+
+    // The old path scanned twice via getAll; the interim path scanned once but
+    // unboundedly. Now: one scan, paged, with the row count reported.
+    expect(stats.getAllCalls).toBe(0);
+    expect(stats.queryPaginatedCalls.filter(([coll]) => coll === 'stock_levels')).toHaveLength(1);
+    expect(s.levelsScanned).toBe(2);
+    expect(s.levelsTruncated).toBe(false);
+  });
+
+  it('pages the scan rather than pulling the table in one request', async () => {
+    levels.data = Array.from({ length: 1200 }, (_, i) => level(`l${i}`, `p${i}`, 1, 0));
+    const s = await service.getStockSummary();
+
+    const pages = stats.queryPaginatedCalls.filter(([coll]) => coll === 'stock_levels');
+    expect(pages.length).toBeGreaterThan(1);
+    for (const [, opts] of pages) {
+      expect((opts as { limitCount?: number }).limitCount).toBeGreaterThan(0);
+    }
+    expect(s.levelsScanned).toBe(1200);
+    expect(s.levelsTruncated).toBe(false);
+  });
+
+  it('says so when the scan hits its cap instead of passing a partial count off as whole-company', async () => {
+    // More rows than STOCK_SCAN_MAX. The KPI must be flagged, not quietly
+    // computed over the prefix — the same "I could not check everything"
+    // honesty rule the negative-stock null already follows.
+    levels.data = Array.from({ length: 2100 }, (_, i) => level(`l${i}`, `p${i}`, 1, 0));
+    const s = await service.getStockSummary();
+
+    expect(s.levelsTruncated).toBe(true);
+    expect(s.levelsScanned).toBe(2000); // STOCK_SCAN_MAX
+    expect(s.totalProducts).toBe(2000); // describes the rows read, and is flagged as such
   });
 
   it('issues no per-product getById (no N+1) and one bounded products query', async () => {

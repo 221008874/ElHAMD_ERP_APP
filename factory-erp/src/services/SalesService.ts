@@ -301,6 +301,19 @@ function quotationDraftFingerprint(quotation: Quotation): string {
   });
 }
 
+/**
+ * A bounded page plus the total row count.
+ *
+ * `total` is `number | null` on purpose: `null` means the count query FAILED
+ * (permission denied, offline, missing index), which is not the same as 0. The
+ * list pages render page controls from this number, and a control that claims
+ * "1 page, 0 rows" when it simply could not count is worse than one that says it
+ * does not know.
+ */
+export interface PaginatedSalesList<T> extends PaginatedResult<T> {
+  total: number | null;
+}
+
 export class SalesService {
   readonly customers: BaseService<Customer>;
   readonly quotations: BaseService<Quotation>;
@@ -536,6 +549,82 @@ export class SalesService {
     return this.quotations.query({
       constraints: [where('status', '==', status)],
     });
+  }
+
+  /**
+   * Bounded, cursor-paginated quotations, with the TOTAL the list pages need to
+   * render `PaginationControls`.
+   *
+   * Why this exists: `useSalesQuotations` reads the whole collection and the
+   * page then paginates it in the browser, so a quotation list costs one read
+   * per quotation ever created. This is the server-side replacement — the
+   * filters go INSIDE the query (never after it), so no row can be skipped by
+   * filtering a page.
+   *
+   * `total` comes from a count aggregation, which is one read regardless of how
+   * many rows match. It is deliberately separate from `hasMore`: the control
+   * needs a page count, the cursor walk needs to know whether to stop.
+   */
+  async listQuotations(params: {
+    pageSize?: number;
+    cursor?: unknown;
+    status?: string;
+  } = {}): Promise<PaginatedSalesList<Quotation>> {
+    return this.paginatedList(this.quotations, 'createdAt', params);
+  }
+
+  /** Bounded, cursor-paginated deliveries. See `listQuotations`. */
+  async listDeliveries(params: {
+    pageSize?: number;
+    cursor?: unknown;
+    status?: string;
+    salesOrderId?: string;
+  } = {}): Promise<PaginatedSalesList<Delivery>> {
+    return this.paginatedList(this.deliveries, 'createdAt', params);
+  }
+
+  /** Bounded, cursor-paginated sales returns. See `listQuotations`. */
+  async listSalesReturns(params: {
+    pageSize?: number;
+    cursor?: unknown;
+    status?: string;
+    deliveryId?: string;
+  } = {}): Promise<PaginatedSalesList<SalesReturn>> {
+    return this.paginatedList(this.salesReturns, 'createdAt', params);
+  }
+
+  /**
+   * The shared shape behind the three list methods: one filtered page plus the
+   * total, with no way for a caller to forget the limit.
+   */
+  private async paginatedList<T extends { id: string }>(
+    service: BaseService<T>,
+    orderByField: string,
+    params: { pageSize?: number; cursor?: unknown; status?: string; [k: string]: unknown },
+  ): Promise<PaginatedSalesList<T>> {
+    const constraints: QueryConstraint[] = [];
+    if (params.status) constraints.push(where('status', '==', params.status));
+    if (params.salesOrderId) constraints.push(where('salesOrderId', '==', params.salesOrderId));
+    if (params.deliveryId) constraints.push(where('deliveryId', '==', params.deliveryId));
+    const [page, total] = await Promise.all([
+      service.queryPaginated({
+        constraints,
+        orderByField,
+        orderDirection: 'desc',
+        limitCount: params.pageSize ?? 20,
+        cursor: params.cursor,
+      }),
+      service.count(constraints).catch(() => null),
+    ]);
+    return {
+      data: page.data,
+      hasMore: page.hasMore,
+      lastCursor: page.lastCursor,
+      // `null` means "could not be counted", which the UI must be able to tell
+      // apart from 0 — the same distinction the inventory negative-stock KPI
+      // makes. A page that cannot say how many rows exist must not say "1".
+      total,
+    };
   }
 
   async getOrdersByStatus(status: string): Promise<SalesOrder[]> {

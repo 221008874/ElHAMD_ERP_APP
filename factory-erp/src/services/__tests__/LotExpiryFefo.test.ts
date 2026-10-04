@@ -45,8 +45,15 @@ vi.mock('firebase/firestore', () => {
     getDocs: vi.fn(async (q: unknown) => {
       const qObj = q as Record<string, unknown>; const colName = (qObj.col as string) || (qObj.collectionName as string);
       const cs = (qObj.constraints as { field: string; op: string; value: unknown }[]) ?? [];
+      const orderField = (qObj.orderByField as string | undefined)
+        ?? ((qObj as { __orderBy?: string }).__orderBy);
       const colData = mockStore.data[colName]; if (!colData) return { docs: [], size: 0, forEach: () => {} };
-      let entries = Object.entries(colData); if (cs.length) entries = entries.filter(([, d]) => matches(d as Record<string, unknown>, cs));
+      let entries = Object.entries(colData);
+      if (cs.length) entries = entries.filter(([, d]) => matches(d as Record<string, unknown>, cs));
+      // Real Firestore: an orderBy on a field a document does not have removes
+      // that document from the result. Mocking this is what let the optional
+      // `expiryDate` ordering pass CI.
+      if (orderField) entries = entries.filter(([, d]) => (d as Record<string, unknown>)[orderField] !== undefined && (d as Record<string, unknown>)[orderField] !== null);
       const docs = entries.map(([id, d]) => ({ id, data: () => { const { id: _id, ...rest } = d; return rest; } }));
       return { docs, size: docs.length, forEach: (fn: (d: unknown) => void) => docs.forEach(fn) };
     }),
@@ -67,7 +74,14 @@ vi.mock('firebase/firestore', () => {
       return { col: colRef.id, collectionName: colRef.id, constraints: parsed };
     }),
     where: vi.fn((f: string, o: string, v: unknown) => ({ field: f, op: o, value: v })),
-    orderBy: vi.fn(() => ({})), limit: vi.fn(() => ({})), startAfter: vi.fn(() => ({})),
+    // HONEST orderBy. Firestore's `orderBy` does not only sort — it also FILTERS
+    // for the field's existence, so documents missing it drop out of the result
+    // entirely. The mock used to return `{}` and ignore the field, which is
+    // precisely how `getLotsByProduct` shipped an `orderBy('expiryDate')` on an
+    // OPTIONAL field: every non-expiring lot was silently excluded in production
+    // while this suite passed. The field is recorded here and applied in
+    // getDocs below.
+    orderBy: vi.fn((field: string) => ({ __orderBy: field })), limit: vi.fn(() => ({})), startAfter: vi.fn(() => ({})),
     serverTimestamp: vi.fn(() => mockTimestamp),
     Timestamp: { now: vi.fn(() => mockTimestamp), fromDate: vi.fn((d: Date) => ({ toDate: () => d, valueOf: () => d.getTime() })) },
     runTransaction: vi.fn(async (_db: unknown, cb: (txn: any) => Promise<unknown>) => {
@@ -170,6 +184,49 @@ describe('lot expiry enforcement + FEFO', () => {
     seedLot('only', { quantity: 3, availableQuantity: 3, expiryDate: ts(NOW + DAY) });
     seedLot('dead', { quantity: 100, availableQuantity: 100, expiryDate: ts(NOW - DAY) });
     await expect(lotService.pickFefoLots('prod-1', 'wh-1', 10)).rejects.toThrow(/Insufficient pickable/);
+  });
+
+  // Regression, 2026-10-04 audit (B7). `getLotsByProduct` ordered by the OPTIONAL
+  // `expiryDate`, and a Firestore orderBy also filters for the field's existence,
+  // so every lot created without an expiry was EXCLUDED: the product appeared to
+  // have no lots, `getStockLot` returned null ("Lot not found" on goods-receipt
+  // allocation), FEFO threw "Insufficient pickable stock", and the pick-detail
+  // panel rendered empty while claiming lots were available. The mock above now
+  // honours orderBy-existence, which is what let this ship through CI.
+  it('returns lots that have NO expiry date, and sorts them last', async () => {
+    seedLot('a-early', { expiryDate: ts(NOW + 5 * DAY) });
+    seedLot('z-noexp', {});
+    seedLot('m-late', { expiryDate: ts(NOW + 90 * DAY) });
+
+    const lots = await lotService.getLotsByProduct('prod-1', 'wh-1');
+
+    expect(lots.map((l) => l.id).sort()).toEqual(['a-early', 'm-late', 'z-noexp']);
+    // Earliest expiry first; the non-expiring lot LAST (the behaviour the
+    // service comment always claimed and an orderBy cannot express).
+    expect(lots.map((l) => l.id)).toEqual(['a-early', 'm-late', 'z-noexp']);
+  });
+
+  it('a product stocked ONLY in non-expiring lots still resolves its lots', async () => {
+    seedLot('n1', { quantity: 7, availableQuantity: 7 });
+    seedLot('n2', { quantity: 3, availableQuantity: 3 });
+
+    expect(await lotService.getStockLot('LOT-n1', 'prod-1', 'wh-1')).not.toBeNull();
+    expect(await lotService.getStockLot('LOT-n2', 'prod-1', 'wh-1')).not.toBeNull();
+    // And FEFO can still allocate from them, because "no expiry" must not mean
+    // "not pickable".
+    const picks = await lotService.pickFefoLots('prod-1', 'wh-1', 10);
+    expect(picks.map((p) => p.lotId).sort()).toEqual(['n1', 'n2']);
+  });
+
+  it('sortLotsByExpiry is deterministic when expiries tie', async () => {
+    const { sortLotsByExpiry } = await import('../LotService');
+    const tie = ts(NOW + DAY);
+    const rows = [
+      { id: 'b', lotNumber: 'LOT-b', expiryDate: tie },
+      { id: 'a', lotNumber: 'LOT-a', expiryDate: tie },
+      { id: 'z', lotNumber: 'LOT-z' },
+    ] as never as Parameters<typeof sortLotsByExpiry>[0];
+    expect(sortLotsByExpiry(rows).map((l) => l.id)).toEqual(['a', 'b', 'z']);
   });
 
   it('explicit override with reason works and is audit-trailed', async () => {

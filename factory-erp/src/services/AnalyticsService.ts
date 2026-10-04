@@ -43,6 +43,10 @@ function zeroInventory(): InventorySummary {
     cycleDueCount: 0,
     cycleOverdueCount: 0,
     cycleCountsAvailable: false,
+    // No scan ran, so nothing was read and nothing was cut short: the figures
+    // above are unknown, not partial.
+    levelsScanned: 0,
+    levelsTruncated: false,
   };
 }
 

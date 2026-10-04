@@ -58,7 +58,9 @@ export class RolesService extends BaseEntityService<Role> {
   }
 
   async getAllRoles(): Promise<Role[]> {
-    return this.getAll();
+    // Whole-table by design (role picker + permission editor); the bound is
+    // structural — see READ_SCOPE_REGISTRY['role-administration-table'].
+    return this.getAll({ readScope: 'role-administration-table' });
   }
 
   /** Roles a user may still be assigned: the flag is opt-out, not opt-in. */
@@ -260,7 +262,9 @@ export class RolesService extends BaseEntityService<Role> {
 
     // The floor runs against the role set as it WILL be, so widening a role is
     // unrestricted while narrowing the last roles:write authority is refused.
-    const all = await this.getAll();
+    // This read MUST be complete: a truncated set would let the last authority be
+    // narrowed away without the check seeing it (scope: role-administration-table).
+    const all = await this.getAll({ readScope: 'role-administration-table' });
     const projected = all.map((r) => (r.id === id
       ? { ...r, permissions: input.permissions, isActive: r.isActive }
       : r));
@@ -290,7 +294,7 @@ export class RolesService extends BaseEntityService<Role> {
     await this.assertCanWriteRoles();
     await this.assertNotSystemRole(id, 'deactivate');
 
-    const all = await this.getAll();
+    const all = await this.getAll({ readScope: 'role-administration-table' });
     const projected = all.map((r) => (r.id === id ? { ...r, isActive: false } : r));
     await this.assertRolesWriteAuthorityRemains(all, projected);
 

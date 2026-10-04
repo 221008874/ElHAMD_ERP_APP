@@ -26,6 +26,8 @@ const GUARDS = [
   { name: 'index-doc-inventory-block', argv: ['audit/static/generate-index-inventory-section.mjs', '--check'], what: 'the generated inventory block is not stale' },
   { name: 'indexes-guard', argv: ['scripts/check-indexes.mjs'], what: 'every enumerated query shape has a deployed index' },
   { name: 'read-budget-guard', argv: ['scripts/check-read-budget.mjs'], what: 'HIGH-tranche paths stay bounded; pickers stay on a deployed shape' },
+  { name: 'read-scope-guard', argv: ['scripts/check-read-scopes.mjs'], what: 'every unbounded read is classified; the registry is proved and cannot name a transactional collection' },
+  { name: 'read-budget-doc-drift', argv: ['audit/static/generate-read-budget-doc.mjs', '--check'], what: 'docs/READ-BUDGET.md census matches the guard' },
   { name: 'text-encoding-guard', argv: ['audit/static/text-encoding-guard.mjs'], what: 'no U+FFFD or stray CJK in user-facing source text' },
   { name: 'font-hosting-guard', argv: ['audit/static/font-hosting-guard.mjs'], what: 'the Arabic typeface is self-hosted, not fetched from Google' },
 ];

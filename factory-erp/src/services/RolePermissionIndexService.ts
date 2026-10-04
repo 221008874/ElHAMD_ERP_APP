@@ -38,7 +38,8 @@ export class RolePermissionIndexService extends BaseService<RolePermissionIndex>
   }
 
   async getPermissionIndex(): Promise<RolePermissionIndex[]> {
-    return this.getAll();
+    // One row per role, keyed by roleId — see READ_SCOPE_REGISTRY.
+    return this.getAll({ readScope: 'permission-index-keyed-by-role' });
   }
 
   /**

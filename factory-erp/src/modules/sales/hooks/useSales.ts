@@ -28,6 +28,69 @@ export function useSalesCustomers(isActive = true) {
   });
 }
 
+// ── Bounded list reads (Phase 1 read-budget work) ────────────────────────────
+//
+// The hooks below page on the SERVER. The `useSales*` hooks above them download
+// the whole collection and let the browser paginate it, which costs one read per
+// row ever created — a quotation list that scales with the company's history
+// rather than with the page.
+//
+// These are the replacements. They are additive on purpose: switching a page is
+// a separate, reviewable step (the tables need `manualPagination` plus a cursor
+// stack to drive `PaginationControls`), and the census in docs/READ-BUDGET.md
+// tracks which pages have moved.
+
+export interface SalesListParams {
+  pageSize?: number;
+  cursor?: unknown;
+  status?: string;
+  enabled?: boolean;
+}
+
+export function useSalesQuotationList(params: SalesListParams = {}) {
+  return useQuery({
+    queryKey: [...QK.quotations(), 'list', params],
+    queryFn: () => salesService.listQuotations(params),
+    enabled: params.enabled ?? true,
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useSalesDeliveryList(params: SalesListParams = {}) {
+  return useQuery({
+    queryKey: [...QK.deliveries(), 'list', params],
+    queryFn: () => salesService.listDeliveries(params),
+    enabled: params.enabled ?? true,
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useSalesReturnList(params: SalesListParams = {}) {
+  return useQuery({
+    queryKey: [...QK.returns(), 'list', params],
+    queryFn: () => salesService.listSalesReturns(params),
+    enabled: params.enabled ?? true,
+    placeholderData: (prev) => prev,
+  });
+}
+
+/**
+ * WHOLE-COLLECTION hooks, and the reason each one still exists.
+ *
+ * `useSalesQuotations` / `useSalesOrders` / `useSalesDeliveries` /
+ * `useSalesReturns` are the pre-Phase-1 reads. They are kept because their
+ * consumers have not been migrated yet, and removing one before its consumer
+ * moves would just move the empty list somewhere else:
+ *
+ *   - QuotationsPage / DeliveriesPage / SalesOrdersPage — list pages; the fix is
+ *     server pagination (the `*List` hooks above) wired to `PaginationControls`.
+ *   - SalesDashboardPage — counts only; the fix is a `count()` aggregation per
+ *     status, not a download.
+ *   - CustomerInvoicesPage — a delivery PICKER; the fix is a delivery read
+ *     scoped to the invoice's customer.
+ *
+ * Do not add a consumer here. See docs/READ-BUDGET.md for the census.
+ */
 export function useSalesQuotations(status?: string) {
   return useQuery({
     queryKey: status ? QK.quotationsByStatus(status) : QK.quotations(),

@@ -153,11 +153,15 @@ export class AccountingService extends BaseEntityService<Account> {
     return this.query({
       constraints: [where('deletedAt', '==', null)],
       orderByField: 'code',
+      // See READ_SCOPE_REGISTRY['chart-of-accounts-structure']: the chart is
+      // ledger STRUCTURE, and both its readers (the financial statements and
+      // posting validation) need it complete.
+      readScope: 'chart-of-accounts-structure',
     });
   }
 
   async getReportAccounts(): Promise<Account[]> {
-    const accounts = await this.getAll();
+    const accounts = await this.getAll({ readScope: 'chart-of-accounts-structure' });
     return accounts.sort((a, b) => a.code.localeCompare(b.code));
   }
 

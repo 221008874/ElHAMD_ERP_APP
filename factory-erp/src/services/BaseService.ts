@@ -20,6 +20,7 @@ import {
 import { db } from '../lib/firebase';
 import { AuditService } from './AuditService';
 import { AuthorizationService } from './AuthorizationService';
+import type { ReadScopeKey } from './readScopes';
 import { runBusinessTransaction } from './TransactionContext';
 import { assertHardDeleteForbidden } from '../types/firebase/business_document';
 import { redactAuditMetadata } from './auditRedaction';
@@ -30,6 +31,20 @@ export interface QueryOptions {
   orderDirection?: OrderByDirection;
   limitCount?: number;
   cursor?: unknown;
+  /**
+   * A NAMED exemption from the read budget, from `READ_SCOPE_REGISTRY`.
+   *
+   * Never a boolean. A scope only exists if the registry proves the collection's
+   * document count is structurally bounded, and `scripts/check-read-scopes.mjs`
+   * fails when the name is unregistered, unused, or points at a transactional
+   * collection that should have been paginated instead. See readScopes.ts for why
+   * the mechanism is a reviewed registry rather than `unbounded: true`.
+   *
+   * NOT YET ENFORCED at runtime: the default limit is a later, separate step.
+   * Until then this field is a declaration the guard verifies and the census
+   * counts, so the flip is a mechanical change with a green build behind it.
+   */
+  readScope?: ReadScopeKey;
 }
 
 export interface PaginatedResult<T> {
@@ -61,7 +76,18 @@ export class BaseService<T extends { id: string }> {
     return { id: docSnap.id, ...docSnap.data() } as T;
   }
 
-  async getAll(): Promise<T[]> {
+  /**
+   * Whole-collection read. The most expensive primitive in the codebase, and the
+   * one with no filter to save it, so it is the first thing the read-budget work
+   * had to confront.
+   *
+   * `options.readScope` is a registered, reviewed name — never a boolean. The
+   * default limit does not exist yet (flipping it is a separate step); declaring
+   * the scope now means the census can count exemptions instead of guessing, and
+   * the flip will not need a second pass over every call site.
+   */
+  async getAll(options: { readScope?: ReadScopeKey } = {}): Promise<T[]> {
+    void options.readScope; // consumed by scripts/check-read-scopes.mjs
     const snapshot = await getDocs(this.getCollectionRef());
     return snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as T);
   }

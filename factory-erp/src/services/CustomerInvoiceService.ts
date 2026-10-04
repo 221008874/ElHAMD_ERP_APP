@@ -18,14 +18,20 @@ import type {
   CustomerCreditReservation,
   CustomerCreditReservationEntry,
 } from '../types/firebase/customer_invoices';
-import type { DunningNotice, DunningNoticeCreate, DunningChannel } from '../types/firebase/dunning_notices';
-import type { Customer } from '../types/firebase/customers';
+import type { DunningNotice, DunningNoticeCreate, DunningChannel } from '../types/firebase/dunning_notices';import type { Customer } from '../types/firebase/customers';
 import type { SalesOrder } from '../types/firebase/sales_orders';
 import type { Delivery } from '../types/firebase/deliveries';
 import { db } from '../lib/firebase';
 import { Permissions } from '../constants/permissions';
 
 const CREDIT_RESERVATION_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * How many invoice ids go into one `in` clause when pulling their dunning
+ * notices. 30 matches the chunk size the commitment and scorecard services
+ * already use for the same reason.
+ */
+const DUNNING_IN_CHUNK = 30;
 
 type CustomerExposure = {
   limit: number | null;
@@ -669,14 +675,20 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
     noticesSent: number;
     lastNoticeAt?: Date;
   }>> {
-    const [allInvoices, allNotices] = await Promise.all([
-      this.query({
-        constraints: [where('status', 'in', ['posted', 'partially_paid'])],
-        orderByField: 'dueDate',
-        orderDirection: 'asc',
-      }),
-      new BaseEntityService<DunningNotice>(COLLECTIONS.DUNNING_NOTICES).query({ constraints: [] }),
-    ]);
+    // Sequential, not Promise.all: the notices read is scoped to the invoice ids
+    // the first read returns, so it cannot start until that read has finished.
+    const allInvoices = await this.query({
+      constraints: [where('status', 'in', ['posted', 'partially_paid'])],
+      orderByField: 'dueDate',
+      orderDirection: 'asc',
+    });
+    // Deliberately NOT `query({ constraints: [] })` on dunning_notices. The
+    // notices only matter for the invoices this report is about, and the
+    // collection grows by up to three rows per notice per overdue invoice,
+    // forever — so reading it whole made an AR escalation report scale with the
+    // company's history. It is now scoped to the candidate invoices and chunked,
+    // reading 30 invoices' worth at a time.
+    const allNotices = await this.readDunningNoticesFor(allInvoices.map((i) => i.id));
     const noticesByInvoice = new Map<string, DunningNotice[]>();
     for (const n of allNotices) {
       const list = noticesByInvoice.get(n.invoiceId) ?? [];
@@ -770,6 +782,26 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
       orderByField: 'sentAt',
       orderDirection: 'desc',
     });
+  }
+
+  /**
+   * Dunning notices for a SET of invoices, chunked.
+   *
+   * `in` is capped at 30 values by the query planner's own practical limit, and
+   * a chunk that throws is surfaced rather than swallowed: a partial dunning
+   * history would under-report escalation levels, which is the one thing a
+   * collections call must never do quietly.
+   */
+  private async readDunningNoticesFor(invoiceIds: string[]): Promise<DunningNotice[]> {
+    if (invoiceIds.length === 0) return [];
+    const notices = new BaseEntityService<DunningNotice>(COLLECTIONS.DUNNING_NOTICES);
+    const out: DunningNotice[] = [];
+    for (let i = 0; i < invoiceIds.length; i += DUNNING_IN_CHUNK) {
+      const chunk = invoiceIds.slice(i, i + DUNNING_IN_CHUNK);
+      const rows = await notices.query({ constraints: [where('invoiceId', 'in', chunk)] });
+      out.push(...rows);
+    }
+    return out;
   }
 
   /**
