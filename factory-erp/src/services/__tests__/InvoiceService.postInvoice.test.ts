@@ -288,7 +288,17 @@ function seedGRAccrual(reversed = false, reversedByEntryId?: string) {
     id: 'accrued-1', status: 'posted', sourceDocumentType: 'purchase_receipt',
     sourceDocumentId: 'gr-1', reversedByEntryId: reversedByEntryId ?? (reversed ? 'REV-1' : undefined),
     entryNumber: 'JE-9000',
-    lines: [{ accountId: 'acc-inv', debit: 100, credit: 0 }],
+    // A REAL purchase_receipt accrual: balanced `Dr Inventory / Cr AP`, with the
+    // denormalised account code/name the deployed journal rules require. The
+    // previous fixture was `Dr 100 / Cr 0` with no codes, which no accrual has
+    // ever looked like; a proportional reversal now validates the lines it is
+    // handed, and that correctly refused the malformed shape.
+    totalDebit: 100,
+    totalCredit: 100,
+    lines: [
+      { id: 'line-1', accountId: 'acc-inv', accountCode: '1141', accountName: 'Inventory', debit: 100, credit: 0 },
+      { id: 'line-2', accountId: 'acc-ap', accountCode: '2110', accountName: 'Accounts Payable', debit: 0, credit: 100 },
+    ],
     createdAt: mockTimestamp, updatedAt: mockTimestamp,
   };
 }

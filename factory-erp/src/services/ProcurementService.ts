@@ -735,6 +735,32 @@ export class ProcurementService {
     return snap.docs.map((d) => d.id);
   }
 
+  /**
+   * Posted purchase returns taken against one goods receipt, with the journal
+   * entry each one posted.
+   *
+   * Exposed because a purchase return's journal is keyed by the RETURN id, not
+   * the receipt id, so a caller that needs the monetary credit a receipt has
+   * already released cannot find it by receipt id alone. `getReturnedByProduct`
+   * answers the same question in QUANTITY; this one answers it in VALUE, via
+   * the entry the return actually posted.
+   */
+  async getPostedReturnsForGr(
+    goodsReceiptId: string,
+  ): Promise<Array<{ id: string; postedEntryId?: string }>> {
+    const snap = await getDocs(
+      query(
+        collection(db, COLLECTIONS.PURCHASE_RETURNS),
+        where('goodsReceiptId', '==', goodsReceiptId),
+        where('status', '==', 'posted'),
+      ),
+    );
+    return snap.docs.map((d) => {
+      const data = d.data() as PurchaseReturn;
+      return { id: d.id, postedEntryId: data.postedEntryId };
+    });
+  }
+
   /** Posted return lines for one GR, in that GR's line units. */
   private async getPostedReturnLinesForGr(
     goodsReceiptId: string,

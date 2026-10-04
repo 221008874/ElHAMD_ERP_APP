@@ -342,15 +342,23 @@ function seedSupplierInvoice(
   id: string,
   grId: string,
   poId: string,
-  opts: { total: number; balance?: number; paidAmount?: number; status?: string } = { total: 50 },
+  opts: { total: number; balance?: number; paidAmount?: number; status?: string; quantity?: number } = { total: 50 },
 ) {
   mockStore.data[COLLECTIONS.SUPPLIER_INVOICES] ??= {};
   const balance = opts.balance ?? opts.total;
+  const quantity = opts.quantity ?? 10;
+  const ts = (d: Date) => ({ toDate: () => d, valueOf: () => d.getTime() });
   mockStore.data[COLLECTIONS.SUPPLIER_INVOICES][id] = {
     id,
     invoiceNumber: id.toUpperCase(),
     supplierId: 'supplier-1',
     supplierName: 'Test Supplier',
+    // `postInvoice` reads these through `.toDate()` for the journal date and the
+    // fiscal-period check, so they must be Timestamp-shaped, not raw Dates.
+    invoiceDate: ts(new Date('2026-06-21')),
+    dueDate: ts(new Date('2026-07-21')),
+    currency: 'SAR',
+    exchangeRate: 1,
     purchaseOrderId: poId,
     goodsReceiptIds: [grId],
     total: opts.total,
@@ -358,7 +366,8 @@ function seedSupplierInvoice(
     balance,
     status: opts.status ?? 'posted',
     matchStatus: 'fully_matched',
-    lines: [{ id: 'line-1', productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', unit: 'pcs', quantity: 10, unitPrice: 5, totalPrice: opts.total, taxAmount: 0 }],
+    matchTolerance: { priceTolerancePct: 2, qtyTolerancePct: 5 },
+    lines: [{ id: 'line-1', productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', unit: 'pcs', quantity, unitPrice: 5, totalPrice: opts.total, taxAmount: 0 }],
     createdAt: mockTimestamp,
     updatedAt: mockTimestamp,
   };
@@ -571,5 +580,301 @@ const invoiceable = await service.getReturnedByProductForPo(
     const { invoiceService } = await import('../InvoiceService');
     const lines = await invoiceService.getInvoiceablePurchaseOrderLines(po.id);
     expect(lines.lines[0]!.quantity).toBe(8);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// NEW-1 + NEW-2 — the two defects P4's completion surfaced.
+//
+//   NEW-1  the three-way match compared against GROSS received, so a correct
+//          net invoice after a return was reported as a quantity variance and
+//          could never be posted.
+//   NEW-2  posting reversed the WHOLE gross accrual even when posted purchase
+//          returns had already released part of it, so AP control was released
+//          twice and ended short by exactly the returned amount.
+//
+// The umbrella assertion in every test is the one that matters:
+//     AP control (posted entries)  ==  supplier-invoice subledger
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** AP control balance (credit-positive) from posted journal entries only. */
+function apControl(): number {
+  const jes = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {}) as Record<string, any>[];
+  let ap = 0;
+  for (const je of jes) {
+    // `reversed` entries ARE part of the ledger: their offset lives in a
+    // separate reversing entry, so the pair nets to zero and BOTH must be
+    // counted. Only `draft` never reached the ledger.
+    if (je.status === 'draft') continue;
+    for (const line of je.lines ?? []) {
+      if (line.accountId === 'acc-ap') ap += (line.credit ?? 0) - (line.debit ?? 0);
+    }
+  }
+  return Math.round(ap * 100) / 100;
+}
+
+/** Sum of outstanding supplier-invoice balances — what getApAging reports. */
+function subledgerOutstanding(): number {
+  const invoices = Object.values(mockStore.data[COLLECTIONS.SUPPLIER_INVOICES] ?? {}) as Record<string, any>[];
+  let total = 0;
+  for (const inv of invoices) {
+    if (inv.status === 'cancelled' || inv.status === 'draft' || inv.status === 'matched') continue;
+    if ((inv.balance ?? 0) > 0.005) total += inv.balance;
+  }
+  return Math.round(total * 100) / 100;
+}
+
+const expectReconciled = () => {
+  expect(apControl()).toBe(subledgerOutstanding());
+};
+
+describe('NEW-1 — the match judges a net invoice against NET received', () => {
+  let service: ProcurementService;
+  beforeEach(() => {
+    mockStore.data = {};
+    mockStore.docCounter = 0;
+    vi.clearAllMocks();
+    seedBase();
+    service = new ProcurementService();
+  });
+
+  it('a net invoice after a return is fully matched, not a 60% quantity variance', async () => {
+    const { po, gr } = await setupPostedGR(service, 10);
+    const ret = await service.createPurchaseReturn({
+      purchaseOrderId: po.id, goodsReceiptId: gr.id, warehouseId: 'wh-1',
+      items: [retLine(6)], reason: '6 defective',
+    });
+    await service.postPurchaseReturn(ret.id);
+
+const { invoiceService } = await import('../InvoiceService');
+    // Seed a draft invoice for the RETAINED 4 units, linked to the same GR.
+seedSupplierInvoice('inv-1', gr.id, po.id, { total: 20, quantity: 4, status: 'draft', matchStatus: 'pending' });
+    const created = { id: 'inv-1' };
+
+    const result = await invoiceService.matchInvoice(created.id, 'user-1', 'user@test.com');
+
+    // NEW-1 fixed: 4 against net received 4 → matched, and postable.
+    expect(result.overallStatus).toBe('fully_matched');
+    expect(result.lineResults[0]!.matchResult).toBe('matched');
+    expect(result.lineResults[0]!.qtyVariance).toBe(0);
+    expect((await invoiceService.getById(created.id))!.status).toBe('matched');
+  });
+
+  it('a quantity BEYOND the net amount is still reported as a variance, not suppressed', async () => {
+    const { po, gr } = await setupPostedGR(service, 10);
+    const ret = await service.createPurchaseReturn({
+      purchaseOrderId: po.id, goodsReceiptId: gr.id, warehouseId: 'wh-1',
+      items: [retLine(6)], reason: '6 defective',
+    });
+    await service.postPurchaseReturn(ret.id);
+
+const { invoiceService } = await import('../InvoiceService');
+    seedSupplierInvoice('inv-1', gr.id, po.id, { total: 45, quantity: 9, status: 'draft', matchStatus: 'pending' });
+    const created = { id: 'inv-1' };
+
+    const result = await invoiceService.matchInvoice(created.id, 'user-1', 'user@test.com');
+
+    // NEW-1 widened what counts as MATCHED; it must not have silenced genuine
+    // over-quantity diagnostics. 9 invoiced vs 4 net received.
+    expect(result.overallStatus).toBe('mismatch');
+    expect(result.lineResults[0]!.matchResult).toBe('mismatch');
+    expect(result.lineResults[0]!.qtyVariance).toBe(5);
+    expect((await invoiceService.getById(created.id))!.status).toBe('draft');
+  });
+});
+
+describe('NEW-2 — the accrual reversal is net of posted returns', () => {
+  let service: ProcurementService;
+  beforeEach(() => {
+    mockStore.data = {};
+    mockStore.docCounter = 0;
+    vi.clearAllMocks();
+    seedBase();
+    service = new ProcurementService();
+  });
+
+  it('A) GR 10 -> invoice 10: full reversal, AP control == subledger', async () => {
+    const { po, gr } = await setupPostedGR(service, 10);
+    seedSupplierInvoice('inv-1', gr.id, po.id, { total: 50, status: 'matched', matchStatus: 'fully_matched' });
+
+    const { invoiceService } = await import('../InvoiceService');
+    await invoiceService.postInvoice('inv-1', 'user-1', 'user@test.com');
+
+    expect(getInvoice('inv-1').status).toBe('posted');
+    expect(apControl()).toBe(50);
+    expectReconciled();
+  });
+
+  it('B) GR 10 -> return 6 -> invoice 4: reversal is 20, NOT the gross 50', async () => {
+    const { po, gr } = await setupPostedGR(service, 10);
+    // Invoice exists but is NOT yet posted, so the return cannot net it.
+    seedSupplierInvoice('inv-1', gr.id, po.id, { total: 20, quantity: 4, status: 'matched', matchStatus: 'fully_matched' });
+
+    const ret = await service.createPurchaseReturn({
+      purchaseOrderId: po.id, goodsReceiptId: gr.id, warehouseId: 'wh-1',
+      items: [retLine(6)], reason: '6 defective',
+    });
+    await service.postPurchaseReturn(ret.id);
+
+    const { invoiceService } = await import('../InvoiceService');
+    await invoiceService.postInvoice('inv-1', 'user-1', 'user@test.com');
+
+    // The reversal entry must offset only the outstanding 20.
+    const jes = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {}) as Record<string, any>[];
+    const reversal = jes.find((j) => j.reversesEntryId);
+    expect(reversal).toBeDefined();
+    expect(reversal.totalDebit).toBe(20);
+    expect(reversal.totalCredit).toBe(20);
+
+    // AP control: accrual 50, return -30, reversal -20, invoice +20 = 20.
+    expect(apControl()).toBe(20);
+    expect(getInvoice('inv-1').balance).toBe(20);
+    expectReconciled();
+  });
+
+  it('C) GR 10 -> invoice 10 -> return 6: return after the invoice still reconciles', async () => {
+    const { po, gr } = await setupPostedGR(service, 10);
+    seedSupplierInvoice('inv-1', gr.id, po.id, { total: 50, status: 'matched', matchStatus: 'fully_matched' });
+
+    const { invoiceService } = await import('../InvoiceService');
+    await invoiceService.postInvoice('inv-1', 'user-1', 'user@test.com');
+    expect(apControl()).toBe(50);
+
+    const ret = await service.createPurchaseReturn({
+      purchaseOrderId: po.id, goodsReceiptId: gr.id, warehouseId: 'wh-1',
+      items: [retLine(6)], reason: '6 defective',
+    });
+    await service.postPurchaseReturn(ret.id);
+
+    // Return's own Dr AP 30, and T1b nets the invoice balance by the same 30.
+    expect(apControl()).toBe(20);
+    expect(getInvoice('inv-1').balance).toBe(20);
+    expectReconciled();
+  });
+
+  it('D) two returns then the invoice: reversal nets BOTH', async () => {
+    const { po, gr } = await setupPostedGR(service, 10);
+    seedSupplierInvoice('inv-1', gr.id, po.id, { total: 25, quantity: 5, status: 'matched', matchStatus: 'fully_matched' });
+
+    const r1 = await service.createPurchaseReturn({
+      purchaseOrderId: po.id, goodsReceiptId: gr.id, warehouseId: 'wh-1',
+      items: [retLine(2)], reason: 'first batch',
+    });
+    await service.postPurchaseReturn(r1.id);
+    const r2 = await service.createPurchaseReturn({
+      purchaseOrderId: po.id, goodsReceiptId: gr.id, warehouseId: 'wh-1',
+      items: [retLine(3)], reason: 'second batch',
+    });
+    await service.postPurchaseReturn(r2.id);
+
+    const { invoiceService } = await import('../InvoiceService');
+    await invoiceService.postInvoice('inv-1', 'user-1', 'user@test.com');
+
+    // Returns released 10+15=25 of the 50 accrual; only 25 remains.
+    const jes = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {}) as Record<string, any>[];
+    const reversal = jes.find((j) => j.reversesEntryId);
+    expect(reversal.totalDebit).toBe(25);
+    expectReconciled();
+  });
+
+it('E) fully returned receipt: nothing is invoiceable and no reversal is attempted', async () => {
+    const { po, gr } = await setupPostedGR(service, 10);
+    const ret = await service.createPurchaseReturn({
+      purchaseOrderId: po.id, goodsReceiptId: gr.id, warehouseId: 'wh-1',
+      items: [retLine(10)], reason: 'all defective',
+    });
+    await service.postPurchaseReturn(ret.id);
+
+    // AP control is now 0: the return's own Dr AP released the whole accrual.
+    expect(apControl()).toBe(0);
+
+    // Nothing remains to invoice, so the picker offers no lines and an attempt
+    // to claim the original quantity is refused by the boundary. That is what
+    // makes a zero-value proportional reversal unreachable rather than merely
+    // skipped — `buildProportionalReversalLines` refuses a non-positive target,
+    // so the guard is defence in depth behind an already-impossible state.
+    const { invoiceService } = await import('../InvoiceService');
+    const invoiceable = await invoiceService.getInvoiceablePurchaseOrderLines(po.id);
+    expect(invoiceable.lines).toHaveLength(0);
+
+    // An invoice claiming the ORIGINAL quantity is refused by the boundary,
+    // because net received is 0. (`createInvoice` itself cannot be exercised in
+    // this harness — its two-argument `doc()` mock drops the id — so the seeded
+    // draft is posted through instead, which reaches the same boundary.)
+    seedSupplierInvoice('inv-1', gr.id, po.id, { total: 50, quantity: 10, status: 'matched', matchStatus: 'fully_matched' });
+    await expect(invoiceService.postInvoice('inv-1', 'user-1', 'user@test.com'))
+      .rejects.toThrow(/exceeds the quantity available to invoice/);
+
+    // No reversal entry was created.
+    const reversal = (Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {}) as Record<string, any>[])
+      .find((j) => j.reversesEntryId);
+    expect(reversal).toBeUndefined();
+  });
+
+  it('F) replay: a second postInvoice does not reverse the accrual twice', async () => {
+    const { po, gr } = await setupPostedGR(service, 10);
+    seedSupplierInvoice('inv-1', gr.id, po.id, { total: 50, status: 'matched', matchStatus: 'fully_matched' });
+    const { invoiceService } = await import('../InvoiceService');
+    await invoiceService.postInvoice('inv-1', 'user-1', 'user@test.com');
+
+    const jesAfterFirst = (Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {}) as Record<string, any>[])
+      .filter((j) => j.reversesEntryId).length;
+
+    await expect(invoiceService.postInvoice('inv-1', 'user-1', 'user@test.com'))
+      .rejects.toThrow(/already been posted/);
+
+    const jesAfterReplay = (Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {}) as Record<string, any>[])
+      .filter((j) => j.reversesEntryId).length;
+    expect(jesAfterReplay).toBe(jesAfterFirst);
+    expectReconciled();
+  });
+
+it('G) two goods receipts: each accrual is netted by its OWN returns', async () => {
+    // A PO for 10 received in TWO batches, so the order stays
+    // `partially_received` between them and both receipts can exist.
+    const po = await service.createPurchaseOrder({
+      supplierId: 'supplier-1',
+      items: [retLine(10)], subtotal: 50, tax: 0, total: 50,
+    });
+    const approver = { ...mockAuthCtx, userId: 'user-2', userEmail: 'u2@t.com' };
+    vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approver);
+    vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(approver);
+    await service.approvePurchaseOrder(po.id);
+    await service.sendPurchaseOrder(po.id);
+
+    const gr1 = await service.createGoodsReceipt({
+      purchaseOrderId: po.id, warehouseId: 'wh-1', receivedBy: 'user-1', items: [retLine(5)],
+    });
+    await service.postGoodsReceipt(gr1.id);
+    const gr2 = await service.createGoodsReceipt({
+      purchaseOrderId: po.id, warehouseId: 'wh-1', receivedBy: 'user-1', items: [retLine(5)],
+    });
+    await service.postGoodsReceipt(gr2.id);
+    expect(apControl()).toBe(50);
+
+    // Return 3 against the FIRST receipt only.
+    const ret = await service.createPurchaseReturn({
+      purchaseOrderId: po.id, goodsReceiptId: gr1.id, warehouseId: 'wh-1',
+      items: [retLine(3)], reason: '3 defective',
+    });
+    await service.postPurchaseReturn(ret.id);
+    expect(apControl()).toBe(35);
+
+    // Invoices for both receipts. Each reverses only its own net slice.
+    seedSupplierInvoice('inv-1', gr1.id, po.id, { total: 10, quantity: 2, status: 'matched', matchStatus: 'fully_matched' });
+    seedSupplierInvoice('inv-2', gr2.id, po.id, { total: 25, quantity: 5, status: 'matched', matchStatus: 'fully_matched' });
+    const { invoiceService } = await import('../InvoiceService');
+    await invoiceService.postInvoice('inv-1', 'user-1', 'user@test.com');
+    await invoiceService.postInvoice('inv-2', 'user-1', 'user@test.com');
+
+    // gr1's accrual 25 nets to 10; gr2's 25 is untouched.
+    const jes = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {}) as Record<string, any>[];
+    const reversals = jes.filter((j) => j.reversesEntryId);
+    const reversedForGr1 = reversals
+      .filter((j) => j.sourceDocumentId === gr1.id)
+      .reduce((s, j) => s + j.totalDebit, 0);
+    expect(reversedForGr1).toBe(10);
+    expect(apControl()).toBe(35);
+    expectReconciled();
   });
 });

@@ -42,6 +42,74 @@ function journalStatusFilter(
   return Array.isArray(status) ? [...status] : [status];
 }
 
+/**
+ * One requested reversal.
+ *
+ * `reversalLines` is an ADDITIVE escape hatch for a reversal that is not the
+ * mirror image of its original. The default (absent) path is unchanged: every
+ * line is swapped debit<->credit at full value, and `totalDebit`/`totalCredit`
+ * come from the original's totals.
+ *
+ * It exists for exactly one caller today: a supplier invoice settling a goods
+ * receipt whose accrual was PARTLY released by posted purchase returns. Those
+ * returns post their own `Dr AP / Cr Inventory`, so the invoice must reverse
+ * only the accrual slice still outstanding, or AP control ends up short by the
+ * returned amount. Supplying the lines keeps the reversal balanced by
+ * construction and leaves every other reversal path untouched.
+ */
+export interface ReversalRequest {
+  id: string;
+  reversalDate: Date;
+  reversalNumber: string;
+  reason?: string;
+  /** When present, used verbatim instead of the derived swapped lines. */
+  reversalLines?: JournalLine[];
+}
+
+/**
+ * Build reversal lines that offset `targetValue` of an original entry by scaling
+ * every one of its lines by the same ratio.
+ *
+ * A UNIFORM scale is the only shape that preserves double-entry balance without
+ * restructuring the entry: the goods-receipt accrual is N per-item Inventory
+ * debits plus ONE aggregated AP credit, so a per-product ratio would have to
+ * split that AP line. Scaling the whole entry keeps `sum(debit) === sum(credit)`
+ * and preserves the original's line shape.
+ *
+ * 2dp rounding dust is swept onto the LAST line so the reversal's debit total is
+ * exactly `targetValue`.
+ */
+export function buildProportionalReversalLines(
+  originalLines: JournalLine[],
+  originalTotal: number,
+  targetValue: number,
+): JournalLine[] {
+  if (!(originalTotal > 0)) {
+    throw new Error('Cannot build a proportional reversal for a zero-value journal entry');
+  }
+  if (!(targetValue > 0)) {
+    throw new Error('Proportional reversal value must be positive');
+  }
+  if (targetValue > originalTotal + 0.005) {
+    throw new Error(
+      `Proportional reversal value ${targetValue} exceeds the original entry total ${originalTotal}`,
+    );
+  }
+  const ratio = targetValue / originalTotal;
+  const scaled = originalLines.map((l, idx) => ({
+    ...l,
+    id: `rev-line-${idx + 1}`,
+    debit: Math.round(l.credit * ratio * 100) / 100,
+    credit: Math.round(l.debit * ratio * 100) / 100,
+  }));
+  const dust = Math.round((targetValue - scaled.reduce((s, l) => s + l.debit, 0)) * 100) / 100;
+  if (dust !== 0 && scaled.length > 0) {
+    const last = scaled[scaled.length - 1]!;
+    last.debit = Math.round((last.debit + dust) * 100) / 100;
+  }
+  return scaled;
+}
+
 export class JournalService extends BaseEntityService<JournalEntry> {
   private static instance: JournalService;
 
@@ -477,7 +545,7 @@ export class JournalService extends BaseEntityService<JournalEntry> {
    * @returns the created reversing journal entries
    */
   async reverseEntries(
-    items: Array<{ id: string; reversalDate: Date; reversalNumber: string; reason?: string }>,
+    items: ReversalRequest[],
     ctx: TransactionContext,
     extraBalanceGroups: Array<{ periodId: string; lines: JournalLine[] }> = [],
   ): Promise<JournalEntry[]> {
@@ -499,7 +567,7 @@ export class JournalService extends BaseEntityService<JournalEntry> {
    * groups are updated in a single upsertBalancesBatch call.
    */
   private async doReverseEntries(
-    items: Array<{ id: string; reversalDate: Date; reversalNumber: string; reason?: string }>,
+    items: ReversalRequest[],
     ctx: TransactionContext,
     extraBalanceGroups: Array<{ periodId: string; lines: JournalLine[] }> = [],
   ): Promise<JournalEntry[]> {
@@ -532,13 +600,22 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         if (fresh.reversedByEntryId) throw new Error('Entry already reversed');
         const period = periods[i];
         if (!period) throw new Error('No open fiscal period for reversal');
-        const lines: JournalLine[] = fresh.lines.map((l, idx) => ({
+        // Caller-supplied lines (proportional/partial reversal) win; otherwise
+        // the historical full mirror of the original.
+        const lines: JournalLine[] = item.reversalLines ?? fresh.lines.map((l, idx) => ({
           ...l,
           id: `rev-line-${idx + 1}`,
           debit: l.credit,
           credit: l.debit,
           description: `عكس القيد ${fresh.entryNumber}: ${(l.description ?? '').trim()}`,
         }));
+        // A caller-supplied set must still be a balanced, positive-amount entry.
+        // `assertValidJournalLines` is the same validator every manual path uses,
+        // so an automatic posting cannot produce a malformed reversal.
+        assertValidJournalLines(
+          lines as unknown as Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number }>,
+          `reverseEntries:${item.id}`,
+        );
         return {
           ref,
           // snap.data() carries no doc id — reattach it so the reversal JE
@@ -588,8 +665,8 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         ...(r.reason !== undefined ? { reversalReason: r.reason } : {}),
         currency: r.original.currency,
         lines: r.lines,
-        totalDebit: r.original.totalCredit,
-        totalCredit: r.original.totalDebit,
+        totalDebit: r.lines.reduce((s, l) => s + l.debit, 0),
+        totalCredit: r.lines.reduce((s, l) => s + l.credit, 0),
         reversesEntryId: r.original.id,
         createdAt: Timestamp.now(),
         updatedAt: Timestamp.now(),
