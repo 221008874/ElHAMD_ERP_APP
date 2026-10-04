@@ -107,6 +107,9 @@ vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
 const { InventoryService } = await import('../InventoryService');
 const { lotService } = await import('../LotService');
+const { InventoryTransactionService } = await import('../InventoryTransactionService');
+const stockLevelId = (productId: string, warehouseId: string): string =>
+  InventoryTransactionService.stockLevelId(productId, warehouseId);
 
 const DAY = 86_400_000;
 // Real clock: isLotExpired defaults asOf to new Date(), so anchor fixtures to it.
@@ -253,5 +256,130 @@ describe('lot expiry enforcement + FEFO', () => {
     expect((mockStore.data[COLLECTIONS.STOCK_LEVELS]!['prod-1_wh-1'] as Record<string, unknown>).quantity).toBe(8);
     const movements = Object.values(mockStore.data[COLLECTIONS.STOCK_MOVEMENTS] ?? {});
     expect(movements.filter((m) => (m as Record<string, unknown>).referenceId === 'ref-9')).toHaveLength(2);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// I2 — a lot verdict and its quantity hold must move together.
+//
+// Before this, `quarantineLot` / `updateLot({status})` / `markAsExpired` wrote
+// only the lot document, so `stock_levels.availableQuantity` was untouched and the
+// goods stayed fully issuable through the ten consumers that read the LEVEL.
+// ─────────────────────────────────────────────────────────────────────────────
+describe('I2 — lot quarantine holds quantity as well as status', () => {
+  beforeEach(() => {
+    mockStore.data = {};
+    vi.clearAllMocks();
+
+    mockStore.data[COLLECTIONS.STOCK_LOTS] = {
+      'lot-1': {
+        id: 'lot-1', lotNumber: 'LOT-1', productId: 'prod-1', warehouseId: 'wh-1',
+        quantity: 100, reservedQuantity: 0, quarantinedQuantity: 0, availableQuantity: 100,
+        status: 'active', qualityStatus: 'passed',
+      },
+    };
+    mockStore.data[COLLECTIONS.STOCK_LEVELS] = {
+      [stockLevelId('prod-1', 'wh-1')]: {
+        id: stockLevelId('prod-1', 'wh-1'), productId: 'prod-1', warehouseId: 'wh-1',
+        quantity: 100, reservedQuantity: 0, quarantinedQuantity: 0, blockedQuantity: 0,
+        availableQuantity: 100,
+      },
+    };
+  });
+
+  const lot = () => mockStore.data[COLLECTIONS.STOCK_LOTS]!['lot-1'] as Record<string, any>;
+  const level = () => mockStore.data[COLLECTIONS.STOCK_LEVELS]![stockLevelId('prod-1', 'wh-1')] as Record<string, any>;
+
+  it('quarantineLot holds the unheld remainder on BOTH the lot and the stock level', async () => {
+    await lotService.quarantineLot('lot-1', 'failed inspection Q-1', 'u', 'u@e');
+
+    // Qualitative verdict preserved.
+    expect(lot().status).toBe('quarantine');
+    expect(lot().qualityStatus).toBe('failed');
+    expect(lot().qualityNotes).toBe('failed inspection Q-1');
+
+    // Quantitative hold applied, and `quantity` untouched — the goods are on hand.
+    expect(lot().quantity).toBe(100);
+    expect(lot().quarantinedQuantity).toBe(100);
+    expect(lot().availableQuantity).toBe(0);
+
+    expect(level().quantity).toBe(100);
+    expect(level().quarantinedQuantity).toBe(100);
+    // THIS is the fix: the aggregate level no longer offers the goods.
+    expect(level().availableQuantity).toBe(0);
+  });
+
+  it('does not double-count a hold the lot already carried', async () => {
+    // An incoming-inspection hold from goods receipt already holds 40.
+    lot().quarantinedQuantity = 40;
+    lot().availableQuantity = 60;
+    level().quarantinedQuantity = 40;
+    level().availableQuantity = 60;
+
+    await lotService.quarantineLot('lot-1', 'failed', 'u', 'u@e');
+
+    // 100 held, not 140: only the 60-unit delta was added to the level.
+    expect(lot().quarantinedQuantity).toBe(100);
+    expect(level().quarantinedQuantity).toBe(100);
+    expect(level().availableQuantity).toBe(0);
+  });
+
+  it('expiry and recall hold quantity too', async () => {
+    await lotService.markAsExpired('lot-1', 'u', 'u@e');
+    expect(lot().status).toBe('expired');
+    expect(level().availableQuantity).toBe(0);
+    expect(level().quantity).toBe(100);
+
+    await lotService.releaseLotHold('lot-1', 'u', 'u@e');
+    await lotService.recallLot('lot-1', 'recall R-1', 'u', 'u@e');
+    expect(lot().status).toBe('recalled');
+    expect(level().availableQuantity).toBe(0);
+  });
+
+  it('only an explicit release returns the units to availability', async () => {
+    await lotService.quarantineLot('lot-1', 'failed', 'u', 'u@e');
+    expect(level().availableQuantity).toBe(0);
+
+    await lotService.releaseLotHold('lot-1', 'u', 'u@e');
+
+    expect(lot().status).toBe('active');
+    expect(lot().quarantinedQuantity).toBe(0);
+    expect(level().quarantinedQuantity).toBe(0);
+    expect(level().availableQuantity).toBe(100);
+    expect(level().quantity).toBe(100);
+  });
+
+  it('a reserved portion stays reserved and is not counted into the hold', async () => {
+    lot().reservedQuantity = 30;
+    lot().availableQuantity = 70;
+    level().reservedQuantity = 30;
+    level().availableQuantity = 70;
+
+    await lotService.quarantineLot('lot-1', 'failed', 'u', 'u@e');
+
+    // 70 unheld become held; the 30 reserved are untouched.
+    expect(lot().quarantinedQuantity).toBe(70);
+    expect(lot().reservedQuantity).toBe(30);
+    expect(level().quarantinedQuantity).toBe(70);
+    expect(level().availableQuantity).toBe(0);
+  });
+
+  it('updateLot cannot set a hold status while skipping the quantity', async () => {
+    // The Lots page drives quarantine through updateLot; it must now take the
+    // transactional path instead of writing status alone.
+    await lotService.updateLot('lot-1', { status: 'quarantine', qualityStatus: 'failed' });
+
+    expect(lot().status).toBe('quarantine');
+    expect(level().availableQuantity).toBe(0);
+    expect(level().quantity).toBe(100);
+  });
+
+  it('a quarantined lot is no longer pickable and FEFO skips it', async () => {
+    await lotService.quarantineLot('lot-1', 'failed', 'u', 'u@e');
+
+    await expect(lotService.reserveLotQuantity('lot-1', 1, 'u', 'u@e'))
+      .rejects.toThrow(/not pickable/);
+    await expect(lotService.pickFefoLots('prod-1', 'wh-1', 10))
+      .rejects.toThrow(/Insufficient pickable/);
   });
 });
