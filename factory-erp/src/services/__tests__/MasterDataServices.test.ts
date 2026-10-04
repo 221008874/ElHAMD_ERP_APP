@@ -146,6 +146,7 @@ const { suppliersService } = await import('../SuppliersService');
 const { customersService } = await import('../CustomersService');
 const { warehousesService } = await import('../WarehousesService');
 const { locationsService } = await import('../LocationsService');
+const { employeesService } = await import('../EmployeesService');
 
 function seed(collection: string, id: string, data: Record<string, unknown>): void {
   mockStore.data[collection] ??= {};
@@ -162,6 +163,70 @@ beforeEach(() => {
 });
 
 describe('master data validation', () => {
+  // ───────────────────────────────────────────────────────────────────────────
+  // `isActive` is required by firestore.rules for six of the seven master-data
+  // collections, but nothing in the service layer supplied it - each page injected
+  // it into its own payload. That is the same shape as the payroll defect (a
+  // required key no service guarantees), and it fails as `permission-denied`
+  // because the schema validators run outside the owner bypass in `hasPerm`.
+  //
+  // These cases deliberately OMIT `isActive` from the payload. The mocked store
+  // writes exactly what the service hands it (see the `transaction.set` mock
+  // above - no injection there), so this asserts the service's own contribution
+  // rather than a fixture's.
+  // ───────────────────────────────────────────────────────────────────────────
+
+  it.each([
+    ['category', COLLECTIONS.CATEGORIES, categoriesService, { code: 'CAT-NEW', name: 'New category' }],
+    ['product', COLLECTIONS.PRODUCTS, productsService, {
+      code: 'PRD-NEW', name: 'New product', categoryId: 'CAT-1', unitPrice: 1, costPrice: 1, unit: 'pcs',
+    }],
+    ['supplier', COLLECTIONS.SUPPLIERS, suppliersService, {
+      code: 'SUP-NEW', name: 'New supplier', contactPerson: 'Contact', email: 'a@b.co', phone: '1', address: 'Addr',
+    }],
+    ['customer', COLLECTIONS.CUSTOMERS, customersService, {
+      code: 'CUS-NEW', name: 'New customer', contactPerson: 'Contact', email: 'a@b.co', phone: '1', address: 'Addr',
+    }],
+    ['warehouse', COLLECTIONS.WAREHOUSES, warehousesService, {
+      code: 'WH-NEW', name: 'New warehouse', address: 'Addr',
+    }],
+    ['location', COLLECTIONS.LOCATIONS, locationsService, {
+      code: 'LOC-NEW', name: 'New location', warehouseId: 'WH-1',
+    }],
+    ['employee', COLLECTIONS.EMPLOYEES, employeesService, {
+      code: 'EMP-NEW', userId: 'user-1', fullName: 'New Employee',
+      hireDate: new Date('2026-01-01'), status: 'active', salary: { basic: 100 },
+    }],
+  ])('defaults isActive when the caller omits it (%s)', async (_name, collection, service, data) => {
+    seed(COLLECTIONS.CATEGORIES, 'CAT-1', activeReferenceData('CAT-1'));
+    seed(COLLECTIONS.WAREHOUSES, 'WH-1', activeReferenceData('WH-1'));
+    // An employee must be bound to a live, non-deleted user account - the one
+    // reference check EmployeesService makes that the others do not.
+    seed(COLLECTIONS.USERS, 'user-1', {
+      firebaseUid: 'user-1', email: 'u1@test.com', displayName: 'Linked User',
+      roleId: 'viewer-role', isActive: true, deletedAt: null,
+    });
+    // No pre-seed of the record under test: seeding the same `code` would trip
+    // the duplicate-code guard and fail for the wrong reason.
+
+    const created = await service.createWithAudit(
+      data as Record<string, unknown>, 'u1', 'u1@test.com',
+    ) as { id?: string };
+
+    const stored = mockStore.data[collection]?.[String(created?.id)];
+    expect(stored, `${collection}/${String(created?.id)} was not written`).toBeDefined();
+    expect(stored?.isActive, `${collection}/${String(created?.id)} was written without isActive`).toBe(true);
+  });
+
+  it('respects an explicit isActive: false rather than defaulting it to true', async () => {
+    seed(COLLECTIONS.CATEGORIES, 'CAT-1', activeReferenceData('CAT-1'));
+    await warehousesService.createWithAudit({
+      code: 'WH-OFF', name: 'Retired warehouse', address: 'Addr', isActive: false,
+    }, 'u1', 'u1@test.com');
+
+    expect(mockStore.data[COLLECTIONS.WAREHOUSES]?.['WH-OFF']?.isActive).toBe(false);
+  });
+
   it('normalizes codes, uses deterministic IDs, and looks up by code', async () => {
     seed(COLLECTIONS.CATEGORIES, 'CAT-1', activeReferenceData('CAT-1'));
     const product = await productsService.createWithAudit({

@@ -9,12 +9,14 @@ import { cn } from '../../../lib/utils';
 
 export default function InventoryDashboardPage() {
   const { data: summary, isLoading: summaryLoading } = useStockSummary();
-  const { data: lowStock } = useLowStock();
-  const { data: negativeStock } = useNegativeStock();
+  const { data: lowStock, error: lowStockError } = useLowStock();
+  const { data: negativeStock, error: negativeStockError } = useNegativeStock();
   // Near-expiry window comes from General Settings (expiryAlertDays), so the
   // dashboard warning honors the configured grace period instead of a constant.
   const expiryAlertDays = useExpiryAlertDays();
-  const { data: expiringLots } = useExpiringLots(expiryAlertDays);
+  const { data: expiringLots, error: expiringLotsError } = useExpiringLots(expiryAlertDays);
+  // A failed read must never claim the warehouse is healthy: each panel below
+  // branches on its own query error instead of rendering the empty-state copy.
   const { productsMap, warehousesMap } = useReferenceData();
 
   return (
@@ -28,7 +30,9 @@ export default function InventoryDashboardPage() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
             <h3 className="mb-3 text-sm font-medium">منتجات منخفضة المخزون</h3>
-            {!lowStock || lowStock.length === 0 ? (
+            {lowStockError ? (
+              <p role="alert" className="text-sm text-destructive">تعذّر تحميل المنتجات منخفضة المخزون.</p>
+            ) : !lowStock || lowStock.length === 0 ? (
               <p className="text-sm text-muted-foreground">لا توجد منتجات منخفضة المخزون</p>
             ) : (
               <div className="space-y-2">
@@ -68,7 +72,9 @@ export default function InventoryDashboardPage() {
 
           <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
             <h3 className="mb-3 text-sm font-medium">مخزون سالب</h3>
-            {!negativeStock || negativeStock.length === 0 ? (
+            {negativeStockError ? (
+              <p role="alert" className="text-sm text-destructive">تعذّر تحميل الأصناف سالبة المخزون.</p>
+            ) : !negativeStock || negativeStock.length === 0 ? (
               <p className="text-sm text-muted-foreground">لا يوجد مخزون سالب</p>
             ) : (
               <div className="space-y-2">
@@ -103,7 +109,9 @@ export default function InventoryDashboardPage() {
           <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
             <h3 className="mb-3 text-sm font-medium">دفعات قاربت على الانتهاء</h3>
             <p className="mb-2 text-xs text-muted-foreground">خلال {expiryAlertDays} يوماً حسب الإعدادات العامة</p>
-            {!expiringLots || expiringLots.length === 0 ? (
+            {expiringLotsError ? (
+              <p role="alert" className="text-sm text-destructive">تعذّر تحميل الدفعات قاربت على الانتهاء.</p>
+            ) : !expiringLots || expiringLots.length === 0 ? (
               <p className="text-sm text-muted-foreground">لا توجد دفعات قاربت على الانتهاء</p>
             ) : (
               <div className="space-y-2">

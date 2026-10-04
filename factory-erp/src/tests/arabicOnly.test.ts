@@ -17,6 +17,10 @@
  *     all. The app renders Arabic-Indic digits everywhere else, so one Latin
  *     number in an Arabic table reads as a different document — and with no
  *     locale the digits depend on the CLERK'S browser, not on the app.
+ *  4. Arabic that was decoded LOSSILY on its way into the file, so each non-ASCII
+ *     character collapsed to U+FFFD and the label renders as "????". The ASCII
+ *     around it stays valid, which is why this passes the type check, the build
+ *     and every other test here while the screen shows replacement characters.
  *
  * The checks below are structural, not phrase lists, so they cover code written
  * tomorrow and not only what is translated today.
@@ -305,6 +309,50 @@ describe('4. no mis-decoded Arabic anywhere in src/', () => {
       offenders,
       `these lines contain mis-decoded Arabic (a shell pipeline re-decoded UTF-8 with a `
         + `Latin codepage):\n  ${offenders.join('\n  ')}`,
+    ).toEqual([]);
+  });
+
+  /**
+   * The second, quieter corruption mode: a LOSSY decode. Here the non-ASCII
+   * codepoints are not re-encoded into Presentation Forms, they are destroyed and
+   * each one collapses to a single U+FFFD REPLACEMENT CHARACTER. Because the
+   * surrounding ASCII stays valid, the file still parses and still type-checks —
+   * only the rendered string is gone. That is how five Arabic labels in
+   * ChartOfAccountsPage shipped as `label="????? ????? ????? ???????????"` while
+   * every other check stayed green.
+   *
+   * U+FFFD is never legitimate in source, so this is an unconditional ban rather
+   * than a heuristic. It covers test files too (the `files` list excludes them):
+   * a lossy decode inside an assertion or an Arabic fixture silently changes what
+   * the suite verifies, which is worse than a visible failure.
+   */
+  test('no replacement characters (U+FFFD) from a lossy decode', () => {
+    const REPLACEMENT = '\uFFFD';
+    const offenders: string[] = [];
+
+    (function walk(dir: string) {
+      for (const entry of readdirSync(dir)) {
+        if (['node_modules', 'dist', '.git'].includes(entry)) continue;
+        const full = join(dir, entry);
+        if (statSync(full).isDirectory()) { walk(full); continue; }
+        if (!/\.(ts|tsx|css|json|md|html)$/.test(entry)) continue;
+
+        readFileSync(full, 'utf8')
+          .split(/\r?\n/)
+          .forEach((l, i) => {
+            const n = l.split(REPLACEMENT).length - 1;
+            if (n > 0) offenders.push(`${rel(full)}:${i + 1}  (${n})`);
+          });
+      }
+    })(SRC);
+
+    expect(
+      offenders,
+      `these lines contain U+FFFD, meaning the file was decoded lossily and the `
+        + `original text is unrecoverable from it. Every non-ASCII character in the `
+        + `line was replaced, so the string renders as "???". Rewrite the literal `
+        + `in a UTF-8-aware editor (or a Node script using fs.writeFileSync) rather `
+        + `than round-tripping it through a shell:\n  ${offenders.join('\n  ')}`,
     ).toEqual([]);
   });
 });

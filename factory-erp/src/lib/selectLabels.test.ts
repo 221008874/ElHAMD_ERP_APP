@@ -124,7 +124,7 @@ describe('selectLabels: rich human-first options', () => {
     expect(bomOption({ id: '1', name: 'Chair BOM', version: '3' }, 'Chair')).toMatchObject({
       label: 'Chair BOM v3', secondary: 'Chair',
     });
-    expect(routingOption({ id: '1', name: 'Chair Route', version: '2', stepsCount: 5 }, 'Chair').secondary).toContain('5 خطوات');
+    expect(routingOption({ id: '1', name: 'Chair Route', version: '2', stepsCount: 5 }, 'Chair').secondary).toContain(`${arNum(5)} خطوات`);
     expect(productionOrderOption({ id: '1', orderNumber: 'PO-5', quantity: 100, status: 'approved' }, 'Chair').secondary).toContain('Chair');
   });
 

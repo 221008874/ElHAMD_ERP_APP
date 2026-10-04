@@ -1,13 +1,21 @@
 import { forwardRef, useId } from 'react';
 import { cn } from '../../lib/utils';
+import { arDate } from '../../lib/arLocale';
 
 interface TextFieldProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: string;
   error?: string;
 }
 
+/** `yyyy-mm-dd`, the only shape a native date input accepts. */
+function parseDateValue(value: unknown): Date | null {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(value)) return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(
-  ({ label, error, className, id, ...props }, ref) => {
+  ({ label, error, className, id, type, value, ...props }, ref) => {
     const autoId = useId();
     /*
       The id used to be derived from the LABEL TEXT
@@ -20,6 +28,25 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(
       still wins, which keeps every call site that passes one working.
     */
     const inputId = id ?? `textfield-${autoId}`;
+
+    /*
+      A native `<input type="date">` renders its day/month/year SEGMENTS in the
+      BROWSER's UI locale — `2026 / 11 / 02` with Latin digits on an
+      Arabic-configured Windows machine. Nothing in CSS, `lang`, or `dir` can
+      change that: the segments belong to the OS control, not to our DOM. That
+      left one Latin-numeral field sitting in an otherwise Arabic-Indic form,
+      which is the same class of inconsistency as the `toLocaleString('en-US')`
+      calls this codebase already fixed.
+
+      Replacing the control would cost the native calendar, the numeric
+      keyboard, and the accessibility semantics that make a date entry usable
+      at all. So the control stays and the SELECTED date is echoed underneath
+      in Arabic — `arDate` already pins ar-EG, so the user reads
+      `٠٢/١١/٢٠٢٦` and the digits match every other figure in the app, while
+      typing, the picker and the submitted `yyyy-mm-dd` value are unchanged.
+    */
+    const parsed = type === 'date' ? parseDateValue(value) : null;
+
     return (
       <div className="space-y-1">
         {/* `leading-snug`, not `leading-none`: line-height 1 clips Arabic
@@ -32,6 +59,8 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(
         <input
           ref={ref}
           id={inputId}
+          type={type}
+          value={value}
           className={cn(
             // `h-10` (40px), not `h-9` (36px): canonical touch-target minimum
             // for form controls, matching the `h-10` footer buttons of the same
@@ -46,6 +75,11 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(
           )}
           {...props}
         />
+        {parsed && (
+          <p className="text-xs text-muted-foreground" dir="ltr">
+            {arDate(parsed)}
+          </p>
+        )}
         {error && (
           <p role="alert" className="text-sm text-destructive">{error}</p>
         )}

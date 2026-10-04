@@ -1,4 +1,5 @@
 import { forwardRef, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { BidiText } from '../ux/BidiText';
 import { createPortal } from 'react-dom';
 import { cn } from '../../lib/utils';
 import { matchesOptionQuery, optionHaystack, type SelectOption } from '../../lib/selectLabels';
@@ -25,6 +26,30 @@ interface SelectFieldProps extends Omit<React.SelectHTMLAttributes<HTMLSelectEle
    * mistaken for a complete one. `false`/omitted means the list is complete.
    */
   hasMore?: boolean;
+  /**
+   * The option list is still being fetched.
+   *
+   * The listbox used to decide its empty row from `options.length` alone, so a
+   * dropdown opened while its query was in flight — or after that query FAILED —
+   * said "لا توجد عناصر لعرضها" ("no items to display"). That is the worst
+   * possible answer in both cases: it reports "this collection is empty" for
+   * "I have not looked yet", and a missing index or a denied permission became
+   * indistinguishable from a genuinely empty collection. Pass the query's
+   * `isLoading` / `isPending` here and the three states render separately.
+   */
+  loading?: boolean;
+  /**
+   * The option list failed to load. Shown instead of the empty row, because the
+   * honest message is the reason, not "nothing to show".
+   */
+  loadError?: string;
+  /**
+   * Why the list is legitimately empty. Defaults to the generic
+   * "لا توجد عناصر لعرضها"; override it where emptiness is itself informative —
+   * e.g. a purchase-order picker fed only `sent` / `partially_received` orders
+   * should say so, or the clerk assumes the orders do not exist.
+   */
+  emptyMessage?: string;
   /**
    * Extra classes for the TRIGGER BUTTON (padding/size/alignment tweaks).
    *
@@ -82,6 +107,9 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
       required,
       ariaLabel,
       hasMore = false,
+      loading = false,
+      loadError,
+      emptyMessage,
       triggerClassName,
       ...rest
     },
@@ -97,7 +125,12 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
       instance and stable across renders; an explicit `id` prop still wins,
       which keeps every call site that passes one working.
     */
-    const selectId = id ?? `select-${autoId}`;
+const selectId = id ?? `select-${autoId}`;
+    // The trigger keeps the `${id}-button` suffix because THIS component renders
+    // its own `<label htmlFor={buttonId}>` against it (asserted by
+    // SelectField.test.tsx, "should have proper label association"). A wrapper
+    // that renders `<label htmlFor={id}>` therefore does NOT match the trigger —
+    // such wrappers must pass `ariaLabel`, as AccountingSettingsPage now does.
     const buttonId = `${selectId}-button`;
     const listboxId = `${selectId}-listbox`;
     const searchLabelId = `${selectId}-search-label`;
@@ -466,16 +499,43 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
               role="listbox"
               id={listboxId}
               aria-labelledby={searchLabelId}
+              aria-busy={loading || undefined}
               aria-activedescendant={
                 activeValue !== null ? `${listboxId}-${activeValue || 'empty'}` : undefined
               }
               className="min-h-0 flex-1 overflow-auto p-1"
             >
-              {filtered.length === 0 && (
-                <li aria-disabled="true" className="px-3 py-4 text-center text-sm text-muted-foreground">
-                  {query ? 'لا توجد نتائج مطابقة' : 'لا توجد عناصر لعرضها'}
+              {/*
+                Three DISTINCT states, because collapsing them into one is what
+                made a still-loading (or failed) dropdown claim the collection was
+                empty. Order matters: a search over a loaded list is the only case
+                where "no matching results" is the true answer, so it wins over a
+                caller-supplied emptyMessage.
+              */}
+              {loading ? (
+                <li
+                  aria-disabled="true"
+                  className="px-3 py-4 text-center text-sm text-muted-foreground"
+                >
+                  جاري تحميل العناصر…
                 </li>
-              )}
+              ) : loadError ? (
+                <li
+                  aria-disabled="true"
+                  className="px-3 py-4 text-center text-sm text-destructive"
+                >
+                  تعذّر تحميل العناصر: {loadError}
+                </li>
+              ) : filtered.length === 0 ? (
+                <li
+                  aria-disabled="true"
+                  className="px-3 py-4 text-center text-sm text-muted-foreground"
+                >
+                  {query
+                    ? 'لا توجد نتائج مطابقة'
+                    : (emptyMessage ?? 'لا توجد عناصر لعرضها')}
+                </li>
+              ) : null}
               {/*
                 `referencePicker` caps a page at 25 and reports `hasMore`, and
                 its own docblock states it is "never silently truncated" — but
@@ -507,17 +567,17 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(
                   >
                     <span className="flex min-w-0 items-center gap-2">
                       <span className={cn('min-w-0 flex-1 truncate font-medium', o.value === '' && 'font-normal text-muted-foreground')}>
-                        {o.label}
+                        <BidiText text={o.label} />
                       </span>
                       {o.code && (
-                        <span className="shrink-0 font-mono text-xs text-muted-foreground">{o.code}</span>
+                        <span className="shrink-0 font-mono text-xs text-muted-foreground"><BidiText text={o.code} /></span>
                       )}
                       {isSelected && (
                         <span aria-hidden="true" className="shrink-0 text-primary">✓</span>
                       )}
                     </span>
                     {o.secondary && (
-                      <span className="truncate text-xs text-muted-foreground">{o.secondary}</span>
+                      <span className="truncate text-xs text-muted-foreground"><BidiText text={o.secondary} /></span>
                     )}
                   </li>
                 );

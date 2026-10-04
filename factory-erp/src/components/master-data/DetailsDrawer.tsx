@@ -19,6 +19,8 @@ export function DetailsDrawer({ open, onOpenChange, title, fields }: DetailsDraw
   const uid = useId();
   const titleId = `drawer-title-${uid}`;
   const closeRef = useRef<HTMLButtonElement>(null);
+  // Focus-trap anchor: the panel element the Tab cycle is computed from.
+  const panelRef = useRef<HTMLDivElement>(null);
   // `onOpenChange` is a new arrow function on nearly every render (pages pass
   // inline handlers), so it is mirrored into a ref and the keydown effect
   // depends on `[open]` only. Otherwise the listener was torn down and
@@ -53,6 +55,30 @@ export function DetailsDrawer({ open, onOpenChange, title, fields }: DetailsDraw
       if (!isTopModal(id)) return;
       if (e.key === 'Escape') {
         closeHandlerRef.current(false);
+        return;
+      }
+      // Tab cycle. The drawer declared `aria-modal="true"`, which hides the page
+      // behind it from assistive tech, yet nothing kept Tab inside the panel, so
+      // focus walked out into the very page the drawer had just hidden. Mirrors
+      // the trap in FormDialog.tsx (which handles Escape above and returns).
+      if (e.key !== 'Tab') return;
+      const node = panelRef.current;
+      if (!node) return;
+      const items = Array.from(
+        node.querySelectorAll<HTMLElement>(
+          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((el) => !el.hasAttribute('disabled'));
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (!first || !last) return;
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
       }
     };
     document.addEventListener('keydown', handleKeyDown);
@@ -80,6 +106,7 @@ export function DetailsDrawer({ open, onOpenChange, title, fields }: DetailsDraw
     <div className="fixed inset-0 z-50 flex justify-end">
       <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={() => onOpenChange(false)} aria-hidden="true" />
       <div
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

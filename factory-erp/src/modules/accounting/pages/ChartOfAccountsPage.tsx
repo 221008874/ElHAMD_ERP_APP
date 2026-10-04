@@ -560,21 +560,21 @@ export default function ChartOfAccountsPage() {
             from the code or the name: an unset value stays unset, and the
             reports' documented fallbacks apply. */}
         <SelectField
-          label="����� ����� ����� ����������"
+          label="تصنيف الحساب في القوائم المالية"
           options={accountCategoryOptions}
           value={form.watch('category') ?? ''}
           onChange={(e) => form.setValue('category', (e.target.value || undefined) as AccountFormData['category'])}
-          placeholder="��� ����"
+          placeholder="غير محدد"
         />
         <SelectField
-          label="����� ������ ������"
+          label="تصنيف قائمة التدفق النقدي"
           options={cashFlowCategoryOptions}
           value={form.watch('cashFlowCategory') ?? ''}
           onChange={(e) => form.setValue('cashFlowCategory', (e.target.value || undefined) as AccountFormData['cashFlowCategory'])}
-          placeholder="������ �� ����� �������� �������"
+          placeholder="مستبعد من قائمة التدفق النقدي"
         />
         <CheckboxField
-          label="���� ����� (������ �������)"
+          label="حساب المخزون (لتقييم المخزون)"
           checked={form.watch('isInventory') === true}
           onChange={(e) => form.setValue('isInventory', e.target.checked)}
         />

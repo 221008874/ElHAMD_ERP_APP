@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as fs from 'node:fs';
+import { resolve } from 'node:path';
 
 const { requirePermission, requireAllPermissions, getSettings } = vi.hoisted(() => ({
   requirePermission: vi.fn(async () => undefined),
@@ -387,8 +389,67 @@ describe('PayrollService.approveRun', () => {
 
   it('marks the run approved with the journal entry id', async () => {
     const entryId = await PayrollService.getInstance().approveRun('run-1', 'u', 'u@e.com');
-    expect(committed.status).toBe('approved');
-    expect(committed.postedEntryId).toBe(entryId);
-    expect(committed.approvedBy).toBe('approver-1');
+expect(committed.status).toBe('approved');
+      expect(committed.postedEntryId).toBe(entryId);
+      expect(committed.approvedBy).toBe('approver-1');
+    });
   });
-});
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Schema parity: the document createDraft writes vs what the rules require.
+  //
+  // Payroll run creation was broken in production: `createDraft` omitted
+  // `isActive`, which `validPayrollRunSchema()` requires, so the write was
+  // rejected with `permission-denied` even though the caller was the OWNER. The
+  // error message pointed at permissions because that is what Firestore reports
+  // for any rule failure; the schema check had already failed.
+  //
+  // It survived because (a) the `as unknown as Record<string, unknown>` cast
+  // laundered the literal past the compiler, (b) the unit suite mocks Firestore
+  // and so cannot observe a rules rejection, and (c) `createDraft` had no test
+  // at all - the existing payroll tests cover the pure arithmetic only.
+  //
+  // The required keys are PARSED OUT OF firestore.rules rather than restated, so
+  // this assertion cannot drift away from the rule it protects.
+  // ─────────────────────────────────────────────────────────────────────────
+
+  describe('createDraft - the document satisfies validPayrollRunSchema', () => {
+    function requiredSchemaKeys(): string[] {
+      const rules = fs.readFileSync(resolve(__dirname, '../../../firestore.rules'), 'utf8');
+      const fn = rules.slice(rules.indexOf('function validPayrollRunSchema'));
+      const m = /hasAll\(\[([\s\S]*?)\]\)/.exec(fn);
+      expect(m, 'could not parse validPayrollRunSchema out of firestore.rules').toBeTruthy();
+      return [...m![1]!.matchAll(/'([^']+)'/g)].map((x) => x[1]!);
+    }
+
+    beforeEach(() => {
+      for (const key of Object.keys(committed)) delete committed[key];
+    });
+
+    it('writes every key the schema requires', async () => {
+      await PayrollService.getInstance().createDraft(
+        '2026-10', new Date(2026, 9, 3), 'u1', 'u1@example.com',
+      );
+
+      const required = requiredSchemaKeys();
+      expect(required.length).toBeGreaterThan(0);
+      const missing = required.filter((key) => !(key in committed));
+      expect(missing, 'createDraft omitted keys that firestore.rules requires').toEqual([]);
+    });
+
+    it('sets isActive explicitly', async () => {
+      await PayrollService.getInstance().createDraft(
+        '2026-10', new Date(2026, 9, 3), 'u1', 'u1@example.com',
+      );
+      expect(committed.isActive).toBe(true);
+    });
+
+    it('omits notes entirely when none was given, rather than writing a null', async () => {
+      // A present `null` would fail `validOptionalString`, the same class of bug
+      // as `isActive`.
+      await PayrollService.getInstance().createDraft(
+        '2026-10', new Date(2026, 9, 3), 'u1', 'u1@example.com',
+      );
+      expect('notes' in committed).toBe(false);
+    });
+  });

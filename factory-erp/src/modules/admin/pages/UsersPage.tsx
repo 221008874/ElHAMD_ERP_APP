@@ -415,7 +415,7 @@ export default function UsersPage() {
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
-    pageCount: listData?.hasMore ? -1 : 1,
+    pageCount: listData?.hasMore ? page + 2 : page + 1,
     manualPagination: true,
   });
 

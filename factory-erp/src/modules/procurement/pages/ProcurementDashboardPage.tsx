@@ -19,15 +19,19 @@ export default function ProcurementDashboardPage() {
   const { hasPermission } = useAuthStore();
   const navigate = useNavigate();
   const fmtCurrency = useFormatCurrency();
-  const { data: summary, isLoading } = useProcurementDashboard();
+  const { data: summary, isLoading, error: summaryError, refetch: refetchSummary } = useProcurementDashboard();
   // DISPLAY ONLY: read-only sums over loaded POs (no service/logic change).
-  const { data: poData, isLoading: poLoading } = usePurchaseOrderList({ pageSize: 200 });
+  const { data: poData, isLoading: poLoading, error: poError } = usePurchaseOrderList({ pageSize: 200 });
   // DISPLAY ONLY: alert reads (list queries only — no mutation/service change).
   // GRs back both the NCR-blocked and the put-away cards (one shared read);
   // NCRs/inspections come from the existing quality list reads.
-  const { data: grData, isLoading: grLoading } = useGoodsReceiptList({ pageSize: 200 });
-  const { data: ncrData, isLoading: ncrLoading } = useNcrList({ limit: 200 });
-  const { data: inspectionData, isLoading: inspectionLoading } = useInspectionList({ limit: 200 });
+  const { data: grData, isLoading: grLoading, error: grError } = useGoodsReceiptList({ pageSize: 200 });
+  const { data: ncrData, isLoading: ncrLoading, error: ncrError } = useNcrList({ limit: 200 });
+  const { data: inspectionData, isLoading: inspectionLoading, error: inspectionError } = useInspectionList({ limit: 200 });
+  // A failed read must never render as a measured zero: a manager would read
+  // "nothing is overdue" / "no blocked receipts" when the data was never retrieved.
+  const loadError = summaryError ?? poError ?? grError ?? ncrError ?? inspectionError ?? null;
+
   const canWrite = hasPermission('procurement:write');
   const canApprove = hasPermission('procurement:approve');
 
@@ -81,6 +85,21 @@ export default function ProcurementDashboardPage() {
       }
     >
       <div className="space-y-6">
+        {loadError && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm">
+            <span>
+              تعذّر تحميل بيانات لوحة المشتريات. الأرقام أدناه غير محدّثة ولا تعبّر عن
+              حالة أوامر الشراء الفعلية.
+            </span>
+            <button
+              type="button"
+              onClick={() => void refetchSummary()}
+              className="rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-accent"
+            >
+              إعادة المحاولة
+            </button>
+          </div>
+        )}
         <ProcurementSummaryCards summary={summary} isLoading={isLoading} />
         {/*
           `grid-cols-1 sm:grid-cols-3` for THREE cards (audit B34/B35/B59).
@@ -102,7 +121,7 @@ export default function ProcurementDashboardPage() {
           >
             <p className="text-sm text-muted-foreground">قيمة الأوامر المفتوحة</p>
             <p className="mt-1 break-words text-xl font-bold tabular-nums sm:text-2xl text-emerald-700 dark:text-emerald-400">
-              {poLoading ? '…' : fmtCurrency(amounts.openValue)}
+              {poLoading || loadError ? '…' : fmtCurrency(amounts.openValue)}
             </p>
           </button>
           <button
@@ -113,7 +132,7 @@ export default function ProcurementDashboardPage() {
           >
             <p className="text-sm text-muted-foreground">أوامر متأخرة التسليم</p>
             <p className="mt-1 break-words text-xl font-bold tabular-nums sm:text-2xl text-red-600 dark:text-red-400">
-              {poLoading ? '…' : amounts.overdueCount}
+              {poLoading || loadError ? '…' : amounts.overdueCount}
             </p>
           </button>
           <button
@@ -124,7 +143,7 @@ export default function ProcurementDashboardPage() {
           >
             <p className="text-sm text-muted-foreground">قيمة المتأخرات</p>
             <p className="mt-1 break-words text-xl font-bold tabular-nums sm:text-2xl text-amber-700 dark:text-amber-400">
-              {poLoading ? '…' : fmtCurrency(amounts.overdueValue)}
+              {poLoading || loadError ? '…' : fmtCurrency(amounts.overdueValue)}
             </p>
           </button>
         </div>

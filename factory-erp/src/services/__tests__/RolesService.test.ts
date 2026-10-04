@@ -436,10 +436,10 @@ describe('RolesService role permission projection', () => {
 });
 
 // ???????????????????????????????????????????????????????????????????????????
-// Phase 3 � roles authorization hardening
+// Phase 3 — roles authorization hardening
 // ???????????????????????????????????????????????????????????????????????????
 
-describe('RolesService � roles:write authorization', () => {
+describe('RolesService — roles:write authorization', () => {
   const withCaller = (permissions: string[]) =>
     mockRequirePermission.mockResolvedValue({
       userId: 'actor-1', userEmail: 'actor@example.com', roleId: 'admin-role', permissions,
@@ -509,7 +509,7 @@ describe('RolesService � roles:write authorization', () => {
   });
 });
 
-describe('RolesService � system roles', () => {
+describe('RolesService — system roles', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockRunBusinessTransaction.mockImplementation(
@@ -571,7 +571,7 @@ describe('RolesService � system roles', () => {
   });
 });
 
-describe('RolesService � last effective roles:write holder floor', () => {
+describe('RolesService — last effective roles:write holder floor', () => {
   const role = (id: string, permissions: string[], isActive = true) => ({
     id, name: id, description: '', permissions, isSystem: false, isActive,
   });
@@ -744,7 +744,7 @@ describe('RolesService � last effective roles:write holder floor', () => {
   });
 });
 
-describe('RolesService � role-mutation cache invalidation', () => {
+describe('RolesService — role-mutation cache invalidation', () => {
   const role = (id: string, permissions: string[]) => ({
     id, name: id, description: '', permissions, isSystem: false, isActive: true,
   });

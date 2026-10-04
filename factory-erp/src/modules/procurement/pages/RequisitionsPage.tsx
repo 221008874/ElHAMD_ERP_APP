@@ -298,11 +298,11 @@ export default function RequisitionsPage() {
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
-    pageCount: listData?.hasMore ? -1 : 1,
+    pageCount: listData?.hasMore ? page + 2 : page + 1,
     manualPagination: true,
   });
 
-  const pageCount = listData?.hasMore ? -1 : 1;
+  const pageCount = listData?.hasMore ? page + 2 : page + 1;
 
   return (
     <PageTemplate<PurchaseRequisition>

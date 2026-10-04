@@ -443,7 +443,7 @@ const [formOpen, setFormOpen] = useState(false);
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     manualPagination: true,
-    pageCount: listData?.hasMore ? -1 : 1,
+    pageCount: listData?.hasMore ? page + 2 : page + 1,
   });
 
   const detailsPayment = detailsId ? payments?.find(p => p.id === detailsId) : undefined;
@@ -579,7 +579,7 @@ const [formOpen, setFormOpen] = useState(false);
       />
       <PaginationControls
         pageIndex={page}
-        pageCount={listData?.hasMore ? -1 : 1}
+        pageCount={listData?.hasMore ? page + 2 : page + 1}
         totalItems={-1}
         pageSize={pageSize}
         onPageChange={setPage}

@@ -27,6 +27,11 @@ const EMULATOR_TESTS = [
   // roles that must never see salaries, is decided by firestore.rules against
   // the roleId custom claim - not observable from a unit mock.
   'src/services/__tests__/hrPermissions.rules.test.ts',
+  // Payroll run creation was rejected by the database in production while the
+  // caller was the OWNER - the schema check runs independently of the owner
+  // bypass inside hasPerm, so `permission-denied` was really "you omitted a
+  // required key". A unit suite mocks Firestore and cannot see that.
+  'src/services/__tests__/payrollRunSchema.rules.test.ts',
   // `SerialNumberService.releaseFromOrder` clears `currentOrderId` with
   // `deleteField()`. The choice between `deleteField()`, `null` and `undefined`
   // is decided by `firestore.rules` (`validOptionalString`) and by the

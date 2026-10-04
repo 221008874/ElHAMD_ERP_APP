@@ -180,7 +180,7 @@ export function purchaseOrderOption(
 ): SelectOption {
   const secondary = join([
     supplierName ?? '',
-    po.itemsCount != null ? `${po.itemsCount} أصناف` : '',
+    po.itemsCount != null ? `${fmtNum(po.itemsCount)} أصناف` : '',
     po.total != null ? fmtNum(po.total) : '',
     po.orderDate ?? '',
   ]);
@@ -193,7 +193,7 @@ export function salesOrderOption(
 ): SelectOption {
   const secondary = join([
     customerName ?? '',
-    so.itemsCount != null ? `${so.itemsCount} أصناف` : '',
+    so.itemsCount != null ? `${fmtNum(so.itemsCount)} أصناف` : '',
     so.total != null ? fmtNum(so.total) : '',
   ]);
   return opt(so.id, so.soNumber, secondary, undefined, [so.soNumber, customerName ?? '']);
@@ -205,7 +205,7 @@ export function goodsReceiptOption(
 ): SelectOption {
   const secondary = join([
     poNumber ?? '',
-    gr.itemsCount != null ? `${gr.itemsCount} أصناف` : '',
+    gr.itemsCount != null ? `${fmtNum(gr.itemsCount)} أصناف` : '',
     gr.receivedDate ?? '',
   ]);
   return opt(gr.id, gr.grNumber, secondary, undefined, [gr.grNumber, poNumber ?? '']);
@@ -308,7 +308,7 @@ export function routingOption(
 ): SelectOption {
   const secondary = join([
     productName ?? '',
-    r.stepsCount != null ? `${r.stepsCount} خطوات` : '',
+    r.stepsCount != null ? `${fmtNum(r.stepsCount)} خطوات` : '',
   ]);
   return opt(r.id, `${r.name} v${r.version}`, secondary, undefined, [r.name, r.version, productName ?? '']);
 }

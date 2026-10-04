@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useReactTable, getCoreRowModel, getSortedRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import { useForm } from 'react-hook-form';
@@ -12,7 +12,8 @@ import {
   usePostInvoice,
   useCancelInvoice,
   useSuppliers,
-  usePurchaseOrders,
+  useInvoiceablePurchaseOrders,
+  useInvoiceablePurchaseOrderLines,
   useGoodsReceipts,
 } from '../hooks/useInvoices';
 import {
@@ -45,6 +46,8 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 import { usePostingGate } from '../../../hooks/usePostingGate';
 import { DocumentChain } from '../../../components/documents/DocumentChain';
 import { toUserMessage } from '../../../lib/errorMessages';
+import { BidiText } from '../../../components/ux/BidiText';
+import { bidiIsolated } from '../../../components/ux/bidiRuns';
 
 /** Row-level post button with WI-2 pre-checks (server posts on invoiceDate). */
 function PostSupplierInvoiceButton({ inv }: { inv: SupplierInvoice }) {
@@ -252,9 +255,16 @@ export default function SupplierInvoicesPage() {
       setPageCursors((prev) => ({ ...prev, [page]: listData.nextCursor }));
     }
   }, [listData?.nextCursor, page, isLoading]);
-  const { data: suppliers } = useSuppliers();
-  const { data: purchaseOrders } = usePurchaseOrders();
-  const { data: goodsReceipts } = useGoodsReceipts();
+  const supplierQuery = useSuppliers();
+  // The PO selector reads only ELIGIBLE purchase orders, server-side and
+  // bounded. It is disabled until the create dialog is open so the read costs
+  // nothing on page load.
+  const purchaseOrderQuery = useInvoiceablePurchaseOrders({ enabled: formOpen });
+  const goodsReceiptQuery = useGoodsReceipts();
+  const { data: suppliers } = supplierQuery;
+  const { data: purchaseOrderPage } = purchaseOrderQuery;
+  const purchaseOrders = purchaseOrderPage?.data;
+  const { data: goodsReceipts } = goodsReceiptQuery;
   const { data: allProducts } = useProductList();
   const [inheritedCcFrom, setInheritedCcFrom] = useState<string | null>(null);
   const [costCenterSearch, setCostCenterSearch] = useState('');
@@ -297,6 +307,55 @@ export default function SupplierInvoicesPage() {
   const watchedPO = form.watch('purchaseOrderId');
   const watchedGRs = form.watch('goodsReceiptIds');
   const watchedCC = form.watch('costCenterId');
+
+  /**
+   * Selecting a purchase order loads the lines it can still be invoiced for.
+   *
+   * Previously choosing a PO only recorded `purchaseOrderId`, so the user had
+   * to re-add and re-type every PO line by hand — the other half of the
+   * reported bug. Quantities are the service's arithmetic (posted goods received
+   * minus what this PO's surviving invoices already claim, capped at the PO
+   * line quantity), so a fully-consumed line is simply absent rather than
+   * fabricated at zero.
+   */
+  const poLinesQuery = useInvoiceablePurchaseOrderLines(watchedPO, { enabled: formOpen && !editingId });
+  const poLinesLoadedFor = useRef<string | null>(null);
+  useEffect(() => {
+    const data = poLinesQuery.data;
+    if (!watchedPO || !data || poLinesLoadedFor.current === watchedPO) return;
+    poLinesLoadedFor.current = watchedPO;
+    // The PO names the supplier; adopt it so the user is not asked to re-pick it.
+    if (!form.getValues('supplierId') && data.supplierId) {
+      form.setValue('supplierId', data.supplierId);
+    }
+    // Replace rather than append: re-picking a PO must not stack two copies of
+    // the same lines. A create-from-blank form is the only thing written here —
+    // the edit path keeps whatever the user already had.
+    form.setValue(
+      'lines',
+      data.lines.map((l) => ({
+        productId: l.productId,
+        productCode: l.productCode,
+        productName: l.productName,
+        quantity: l.quantity,
+        unit: l.unit,
+        unitPrice: l.unitPrice,
+        purchaseOrderId: l.purchaseOrderId,
+      })),
+    );
+  }, [watchedPO, poLinesQuery.data, form]);
+
+  useEffect(() => {
+    // Clearing the PO must allow the next selection to repopulate.
+    if (!watchedPO && poLinesLoadedFor.current) poLinesLoadedFor.current = null;
+  }, [watchedPO]);
+
+  useEffect(() => {
+    // Opening the dialog for a NEW invoice starts from a blank slate, so a PO
+    // chosen in a previous session cannot leak its lines into this one.
+    if (formOpen && !editingId) poLinesLoadedFor.current = null;
+  }, [formOpen, editingId]);
+
   useEffect(() => {
     if (watchedCC) {
       if (!inheritedCcFrom) return;
@@ -319,7 +378,20 @@ export default function SupplierInvoicesPage() {
     setInheritedCcFrom(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watchedPO, watchedGRs, watchedCC, purchaseOrders, goodsReceipts]);
-  const poOptions = useMemo(() => purchaseOrders?.filter(p => p.status === 'sent' || p.status === 'partially_received').map(p => purchaseOrderOption({ id: p.id, poNumber: p.poNumber, total: p.total, itemsCount: p.items?.length }, supplierNameById.get(p.supplierId))) ?? [], [purchaseOrders, supplierNameById]);
+  // The eligible-status filter now runs server-side, so it is NOT repeated
+  // here. Keeping a client copy would be a second definition of eligibility that
+  // could drift from the query; the only thing left to do is shape the options.
+  const poOptions = useMemo(
+    () =>
+      purchaseOrders?.map((p) =>
+        purchaseOrderOption(
+          { id: p.id, poNumber: p.poNumber, total: p.total, itemsCount: p.items?.length },
+          supplierNameById.get(p.supplierId),
+        ),
+      ) ?? [],
+    [purchaseOrders, supplierNameById],
+  );
+  const poOptionsTruncated = purchaseOrderPage?.hasMore ?? false;
   const grOptions = useMemo(() => goodsReceipts?.filter(g => g.status === 'posted').map(g => goodsReceiptOption({ id: g.id, grNumber: g.grNumber, itemsCount: g.items?.length }, poNumberById.get(g.purchaseOrderId))) ?? [], [goodsReceipts, poNumberById]);
   const productOptions = useMemo(() => {
     const fromPO = purchaseOrders?.flatMap(p => p.items.map(i => ({ value: i.productId, id: i.productId, code: i.productCode, name: i.productName, unit: i.unit }))) ?? [];
@@ -558,7 +630,7 @@ export default function SupplierInvoicesPage() {
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     manualPagination: true,
-    pageCount: listData?.hasMore ? -1 : 1,
+    pageCount: listData?.hasMore ? page + 2 : page + 1,
   });
 
   const detailsInvoice = detailsId ? invoices?.find(i => i.id === detailsId) : undefined;
@@ -661,7 +733,7 @@ export default function SupplierInvoicesPage() {
       />
       <PaginationControls
         pageIndex={page}
-        pageCount={listData?.hasMore ? -1 : 1}
+        pageCount={listData?.hasMore ? page + 2 : page + 1}
         totalItems={-1}
         pageSize={pageSize}
         onPageChange={setPage}
@@ -670,9 +742,29 @@ export default function SupplierInvoicesPage() {
 
       <FormDialog open={formOpen} onOpenChange={open => { setFormOpen(open); if (!open) { setEditingId(null); setFormError(null); } }} title={editingId ? 'تعديل فاتورة' : 'إضافة فاتورة'} description="أدخل بيانات الفاتورة وأضف البنود. اختر أمر شراء لاستلام البضائع المرتبطين." onSave={handleSave} isLoading={createMutation.isPending} error={formError} size="lg">
         <div className="grid gap-4 sm:grid-cols-2">
-          <SelectField label="المورد" options={supplierOptions} value={form.watch('supplierId')} onChange={e => form.setValue('supplierId', e.target.value)} placeholder="اختر المورد" />
+          <SelectField label="المورد" options={supplierOptions} value={form.watch('supplierId')} onChange={e => form.setValue('supplierId', e.target.value)} placeholder="اختر المورد" loading={supplierQuery.isPending} loadError={supplierQuery.error ? toUserMessage(supplierQuery.error, { context: 'supplierOptions' }) : undefined} emptyMessage="لا يوجد موردون مسجلون. أضف مورداً من صفحة الموردين." />
           <TextField label="رقم فاتورة المورد" {...form.register('supplierInvoiceNumber')} placeholder="مثال: INV-2026-001" />
-          <SelectField label="أمر الشراء" options={poOptions} value={form.watch('purchaseOrderId')} onChange={e => form.setValue('purchaseOrderId', e.target.value)} placeholder="اختر أمر الشراء (اختياري)" />
+          <SelectField label="أمر الشراء" options={poOptions} value={form.watch('purchaseOrderId')} onChange={e => form.setValue('purchaseOrderId', e.target.value)} placeholder="اختر أمر الشراء (اختياري)" loading={purchaseOrderQuery.isPending} loadError={purchaseOrderQuery.isError ? toUserMessage(purchaseOrderQuery.error, { context: 'purchaseOrderOptions' }) : undefined} hasMore={poOptionsTruncated} emptyMessage="لا يوجد أمر شراء مُرسل أو مُستلم جزئياً. افتح طلبية من صفحة أوامر الشراء ثم أرسلها لتتمكن من المطابقة معها." />
+          {/* Say what selecting the PO did. A silent auto-fill reads as a glitch,
+              and an EMPTY result must not look like the form forgot to load. */}
+          {watchedPO && poLinesQuery.isPending ? (
+            <p className="text-xs text-muted-foreground">جارٍ تحميل بنود أمر الشراء…</p>
+          ) : null}
+          {watchedPO && poLinesQuery.isError ? (
+            <p role="alert" className="text-xs text-destructive">
+              تعذّر تحميل بنود أمر الشراء: {toUserMessage(poLinesQuery.error, { context: 'poLines' })}
+            </p>
+          ) : null}
+          {watchedPO && poLinesQuery.data && poLinesQuery.data.lines.length === 0 ? (
+            <p role="alert" className="text-xs text-amber-700 dark:text-amber-400">
+              كل بنود هذا الأمر الشراء تم استلامها وفوترتها بالفعل. اختر أمر شراء آخر.
+            </p>
+          ) : null}
+          {watchedPO && poLinesQuery.data && poLinesQuery.data.lines.length > 0 ? (
+            <p className="text-xs text-muted-foreground">
+              تم تحميل {poLinesQuery.data.lines.length} بند من أمر الشراء تلقائياً — راجع الكميات وعدّلها عند الحاجة.
+            </p>
+          ) : null}
           <div>
             <SelectField label="مركز التكلفة" options={costCenterOptions} onSearchChange={setCostCenterSearch} value={form.watch('costCenterId') ?? ''} onChange={e => { form.setValue('costCenterId', e.target.value); setInheritedCcFrom(null); }} placeholder="اختر مركز التكلفة (اختياري)" />
             {inheritedCcFrom && form.watch('costCenterId') ? (
@@ -688,19 +780,33 @@ export default function SupplierInvoicesPage() {
             <TextField label="سعر الصرف" type="number" {...form.register('exchangeRate', registerNumber)} placeholder="1" />
             <TextField label="شروط الدفع" {...form.register('paymentTerms')} placeholder="مثال: Net 30" />
           </div>
-        </ProgressiveDisclosure>
-        <div className="space-y-2">
-          <label className="text-sm font-medium">استلام البضائع المرتبطة</label>
-          <div className="flex flex-wrap gap-2">
-            {grOptions.map(g => (
-              <label key={g.value} className="inline-flex items-center gap-1.5 rounded border px-2 py-1 text-xs hover:bg-accent cursor-pointer" title={[g.label, g.secondary ?? ''].filter(Boolean).join(' · ')}>
-                <input type="checkbox" value={g.value} {...form.register('goodsReceiptIds')} />
-                <span className="font-medium">{g.label}</span>
-                {g.secondary && <span className="text-muted-foreground">{g.secondary}</span>}
-              </label>
-            ))}
+          </ProgressiveDisclosure>
+          <div className="space-y-2">
+            <label className="text-sm font-medium">استلام البضائع المرتبطة</label>
+            {goodsReceiptQuery.isPending ? (
+              <p className="rounded border border-dashed p-3 text-center text-xs text-muted-foreground">
+                جاري تحميل استلامات البضائع…
+              </p>
+            ) : goodsReceiptQuery.isError ? (
+              <p className="rounded border border-destructive/40 bg-destructive/5 p-3 text-center text-xs text-destructive">
+                تعذّر تحميل استلامات البضائع: {toUserMessage(goodsReceiptQuery.error, { context: 'goodsReceiptOptions' })}
+              </p>
+            ) : grOptions.length === 0 ? (
+              <p className="rounded border border-dashed p-3 text-center text-xs text-muted-foreground">
+                لا توجد استلامات بضائع مُرحّلة للربط. سجّل الاستلام من صفحة استلامات البضائع ثم رحّله.
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {grOptions.map(g => (
+                  <label key={g.value} className="inline-flex items-center gap-1.5 rounded border px-2 py-1 text-xs hover:bg-accent cursor-pointer" title={bidiIsolated([g.label, g.secondary ?? ''].filter(Boolean).join(' · '))}>
+                    <input type="checkbox" value={g.value} {...form.register('goodsReceiptIds')} />
+                    <span className="font-medium"><BidiText text={g.label} /></span>
+                    {g.secondary && <span className="text-muted-foreground"><BidiText text={g.secondary} /></span>}
+                  </label>
+                ))}
+              </div>
+            )}
           </div>
-        </div>
         <div className="border-t pt-4">
           <div className="flex items-center justify-between mb-2">
             <h3 className="font-medium">البنود</h3>

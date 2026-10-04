@@ -231,7 +231,7 @@ export default function LotsPage() {
     onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
-    pageCount: listData?.hasMore ? -1 : 1,
+    pageCount: listData?.hasMore ? page + 2 : page + 1,
     manualPagination: true,
   });
 

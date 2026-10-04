@@ -25,8 +25,16 @@ import type {
 import { accountingSettingsService } from './AccountingService';
 import { accountingEventHandler } from './AccountingEventHandler';
 import { fiscalPeriodService } from './FiscalPeriodService';
+import { procurementService } from './ProcurementService';
 import { AccountingPostingError } from '../types/errors';
 import type { JournalLine, JournalEntryStatus } from '../types/firebase/journal_entries';
+
+/**
+ * Quantity tolerance, matching the balance tolerance the rest of the service
+ * uses. Guards float noise in UOM-normalised received quantities so a line
+ * that is fully invoiced is not resurrected by a 1e-15 remainder.
+ */
+const QTY_EPSILON = 0.005;
 
 const DEFAULT_PRICE_TOLERANCE_PCT = 2; // 2%
 const DEFAULT_QTY_TOLERANCE_PCT = 5; // 5%
@@ -105,6 +113,124 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
       InvoiceService.instance = new InvoiceService();
     }
     return InvoiceService.instance;
+  }
+
+  /**
+   * Purchase-order statuses that may still be invoiced. This is the SAME rule
+   * the create form's selector applies and the same guard `ProcurementService`
+   * enforces before receiving against a PO, so the picker and the domain cannot
+   * drift apart.
+   */
+  static readonly INVOICEABLE_PO_STATUSES = ['sent', 'partially_received'] as const;
+
+  /**
+   * Membership test for the eligible set.
+   *
+   * `po.status` is a wider union than the eligible list, so a bare
+   * `.includes(po.status)` will not type-check without widening the array to
+   * the whole union — which would defeat the point of naming the eligible set.
+   * Narrowing to `readonly string[]` here keeps the list narrow and the cast in
+   * one documented place.
+   */
+  private static isInvoiceableStatus(status: string): boolean {
+    return (InvoiceService.INVOICEABLE_PO_STATUSES as readonly string[]).includes(status);
+  }
+
+  /**
+   * The lines a PO can still be invoiced for, so the user does not retype the
+   * whole purchase order by hand.
+   *
+   * Quantity is the existing three-way-match arithmetic, not a new rule:
+   * received (posted goods receipts, UOM-normalised into PO line units by
+   * `getReceivedByProductInPoUnits`) MINUS what the PO's own non-cancelled
+   * supplier invoices already claim. A line at zero remaining is omitted, which
+   * is what keeps a fully-consumed PO from producing phantom lines.
+   *
+   * Remaining is also capped at the PO line quantity, because `poQty` is what
+   * `computeThreeWayMatch` compares the invoice against — a line above it would
+   * be rejected by the match the user is explicitly trying to pass.
+   *
+   * A DRAFT invoice counts as claimed. It has not yet reduced any accrual, but
+   * it is an outstanding claim on the same received goods, and letting a second
+   * invoice be raised against it is the over-billing this arithmetic prevents.
+   */
+  async getInvoiceablePurchaseOrderLines(purchaseOrderId: string): Promise<{
+    purchaseOrder: PurchaseOrder;
+    supplierId: string;
+    poNumber: string;
+    costCenterId?: string;
+    lines: Array<{
+      productId: string;
+      productCode: string;
+      productName: string;
+      unit: string;
+      quantity: number;
+      unitPrice: number;
+      purchaseOrderId: string;
+    }>;
+  }> {
+    // The PO and goods-receipt reads are governed by `procurement:read` in
+    // firestore.rules, so the check is declared rather than left to fail as an
+    // opaque permission error.
+    await AuthorizationService.requirePermission(Permissions.PROCUREMENT_READ);
+
+    const po = await this._fetchPO(purchaseOrderId);
+    if (!po) throw new Error('Purchase order not found');
+    if (!InvoiceService.isInvoiceableStatus(po.status)) {
+      throw new Error(
+        `Purchase order ${po.poNumber} is ${po.status} and cannot be invoiced. Only a sent or partially received purchase order can be invoiced.`,
+      );
+    }
+
+    const [receivedByProduct, claimedByProduct] = await Promise.all([
+      procurementService.getReceivedByProductInPoUnits(po),
+      this._invoicedQuantitiesByProductForPO(po),
+    ]);
+
+    const lines = [];
+    for (const item of po.items ?? []) {
+      const received = receivedByProduct.get(item.productId) ?? 0;
+      const claimed = claimedByProduct.get(item.productId) ?? 0;
+      const remaining = Math.min(received - claimed, item.quantity);
+      if (remaining <= QTY_EPSILON) continue;
+      lines.push({
+        productId: item.productId,
+        productCode: item.productCode,
+        productName: item.productName,
+        unit: item.unit,
+        quantity: Math.round(remaining * 1000) / 1000,
+        unitPrice: item.unitPrice,
+        purchaseOrderId: po.id,
+      });
+    }
+
+    return {
+      purchaseOrder: po,
+      supplierId: po.supplierId,
+      poNumber: po.poNumber,
+      costCenterId: po.costCenterId,
+      lines,
+    };
+  }
+
+  /**
+   * What this PO's surviving invoices already claim, per product.
+   *
+   * `getInvoicesByPO` filters server-side on `purchaseOrderId` (a single
+   * equality, so no composite is needed) rather than downloading every supplier
+   * invoice to group in the browser.
+   */
+  private async _invoicedQuantitiesByProductForPO(po: PurchaseOrder): Promise<Map<string, number>> {
+    const invoices = await this.getInvoicesByPO(po.id);
+    const claimed = new Map<string, number>();
+    for (const invoice of invoices) {
+      // A cancelled invoice claims nothing and releases its quantity.
+      if (invoice.status === 'cancelled') continue;
+      for (const line of invoice.lines ?? []) {
+        claimed.set(line.productId, (claimed.get(line.productId) ?? 0) + (line.quantity ?? 0));
+      }
+    }
+    return claimed;
   }
 
   /** List invoices with pagination and filters. */

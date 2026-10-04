@@ -82,7 +82,10 @@ vi.mock('../hooks/useInvoices', () => {
     usePostInvoice: mutation,
     useCancelInvoice: mutation,
     useSuppliers: () => [],
-    usePurchaseOrders: () => [{ id: 'po1', poNumber: 'PO-001', status: 'sent', items: [] }],
+    // The form's PO read is `useInvoiceablePurchaseOrders`, which returns a
+    // `{data, hasMore}` page rather than a bare array.
+    useInvoiceablePurchaseOrders: () => ({ data: { data: [{ id: 'po1', poNumber: 'PO-001', status: 'sent', items: [] }], hasMore: false, nextCursor: undefined }, isPending: false, isError: false, error: null }),
+    useInvoiceablePurchaseOrderLines: () => ({ data: undefined, isPending: false, isError: false, error: null }),
     useGoodsReceipts: () => [{ id: 'gr1', grNumber: 'GR-001', status: 'posted', items: [] }],
   };
 });

@@ -109,9 +109,9 @@ Produced by `node scripts/check-read-scopes.mjs --json`. Regenerate with
 
 | Metric | Value |
 |---|---:|
-| Read call sites classified | 131 unbounded (+ 6 carrying a registered scope) |
-| Unscoped, unbounded (the remediation backlog) | **125** = 59 that grow with the business + 66 bounded by construction |
-| Ratchet baseline (REMEDIATE only — must never rise) | **59** @ 2026-10-04 |
+| Read call sites classified | 130 unbounded (+ 6 carrying a registered scope) |
+| Unscoped, unbounded (the remediation backlog) | **124** = 58 that grow with the business + 66 bounded by construction |
+| Ratchet baseline (REMEDIATE only — must never rise) | **58** @ 2026-10-04 |
 | Registered scopes | 3 |
 | Measured cardinality evidence | `audit/.collection-cardinality.json` (2026-10-04) |
 
@@ -120,7 +120,7 @@ Produced by `node scripts/check-read-scopes.mjs --json`. Regenerate with
 | Bucket | Unscoped | Scoped | Verdict | Rule |
 |---|---:|---:|---|---|
 | `FULL_COLLECTION` | 24 | 5 | **REMEDIATE** | A whole-table read is only acceptable through a registered scope with a structural proof. Master-data management tables get PAGINATION; transactional tables get PAGINATION or a real aggregate. Never a silent ceiling. |
-| `NO_FILTER` | 13 | 0 | **REMEDIATE** | Order-by-only over a growing collection is a correctness problem, not a budget one: a list page silently shows the first N forever. Paginate, or window it by date. |
+| `NO_FILTER` | 12 | 0 | **REMEDIATE** | Order-by-only over a growing collection is a correctness problem, not a budget one: a list page silently shows the first N forever. Paginate, or window it by date. |
 | `MULTI` | 16 | 0 | **REMEDIATE** | Two or more filters with no limit: paginate with the filters preserved, so no row can be skipped by filtering after the fact. |
 | `RANGE` | 6 | 0 | **REVIEW** | A date/status window is naturally bounded by the window, but the window grows with the reporting range. Confirm the range is user-bounded, then either paginate or register the scope. |
 | `IN_LIST` | 10 | 0 | **ACCEPT-SMALL** | Bounded by the length of the `in` list, which callers already chunk (30 at a time). Confirm every caller chunks; no scope needed. |
@@ -167,7 +167,7 @@ make a bucket look better.
 | `price_lists` | 1 |
 | `customers` | 1 |
 | `tax_codes` | 1 |
-| _(collection not statically resolvable)_ | 45 |
+| _(collection not statically resolvable)_ | 44 |
 
 ### Every unscoped unbounded read
 
@@ -176,9 +176,8 @@ make a bucket look better.
 | `src/modules/accounting/hooks/useCreditNotes.ts:7` | `useCreditNotes` | getAll | ? | no filter | `FULL_COLLECTION` |
 | `src/modules/accounting/hooks/useCustomerInvoices.ts:66` | `useCustomers` | query | ? | no filter, orderBy name | `NO_FILTER` |
 | `src/modules/accounting/hooks/useFiscalPeriods.ts:19` | `useFiscalPeriods` | getAll | ? | no filter | `FULL_COLLECTION` |
-| `src/modules/accounting/hooks/useInvoices.ts:75` | `useSuppliers` | query | ? | no filter, orderBy name | `NO_FILTER` |
-| `src/modules/accounting/hooks/useInvoices.ts:82` | `usePurchaseOrders` | query | ? | no filter, orderBy createdAt | `NO_FILTER` |
-| `src/modules/accounting/hooks/useInvoices.ts:89` | `useGoodsReceipts` | query | ? | no filter, orderBy createdAt | `NO_FILTER` |
+| `src/modules/accounting/hooks/useInvoices.ts:76` | `useSuppliers` | query | ? | no filter, orderBy name | `NO_FILTER` |
+| `src/modules/accounting/hooks/useInvoices.ts:83` | `useGoodsReceipts` | query | ? | no filter, orderBy createdAt | `NO_FILTER` |
 | `src/modules/accounting/hooks/usePayments.ts:111` | `useSuppliers` | query | ? | no filter, orderBy name | `NO_FILTER` |
 | `src/modules/accounting/hooks/usePayments.ts:118` | `useCustomers` | query | ? | no filter, orderBy name | `NO_FILTER` |
 | `src/modules/accounting/pages/FinancialMastersPage.tsx:30` | `taxQuery` | getAll | ? | no filter | `FULL_COLLECTION` |
@@ -222,11 +221,11 @@ make a bucket look better.
 | `src/services/InventoryService.ts:230` | `getStockLevelsByWarehouse` | query | stock_levels | warehouseId == | `PARENT_SCOPED` |
 | `src/services/InventoryService.ts:285` | `getNegativeStock` | query | stock_levels | quantity < | `RANGE` |
 | `src/services/InventoryService.ts:943` | `getBinBalances` | query | ? | no filter, orderBy binId | `NO_FILTER` |
-| `src/services/InvoiceService.ts:151` | `getInvoicesBySupplier` | query | supplier_invoices | supplierId ==, orderBy invoiceDate | `PARENT_SCOPED` |
-| `src/services/InvoiceService.ts:160` | `getInvoicesByPO` | query | supplier_invoices | purchaseOrderId ==, orderBy invoiceDate | `PARENT_SCOPED` |
-| `src/services/InvoiceService.ts:173` | `getInvoicesByGoodsReceipt` | query | supplier_invoices | goodsReceiptIds array-contains, orderBy invoiceDate | `MULTI` |
-| `src/services/InvoiceService.ts:747` | `allInvoices` | query | supplier_invoices | status in, orderBy dueDate | `IN_LIST` |
-| `src/services/InvoiceService.ts:803` | `allInvoices` | query | supplier_invoices | status in, orderBy dueDate | `IN_LIST` |
+| `src/services/InvoiceService.ts:277` | `getInvoicesBySupplier` | query | supplier_invoices | supplierId ==, orderBy invoiceDate | `PARENT_SCOPED` |
+| `src/services/InvoiceService.ts:286` | `getInvoicesByPO` | query | supplier_invoices | purchaseOrderId ==, orderBy invoiceDate | `PARENT_SCOPED` |
+| `src/services/InvoiceService.ts:299` | `getInvoicesByGoodsReceipt` | query | supplier_invoices | goodsReceiptIds array-contains, orderBy invoiceDate | `MULTI` |
+| `src/services/InvoiceService.ts:873` | `allInvoices` | query | supplier_invoices | status in, orderBy dueDate | `IN_LIST` |
+| `src/services/InvoiceService.ts:929` | `allInvoices` | query | supplier_invoices | status in, orderBy dueDate | `IN_LIST` |
 | `src/services/JournalService.ts:128` | `getDraftEntries` | query | journal_entries | status ==, orderBy entryDate | `SINGLE_EQ` |
 | `src/services/JournalService.ts:151` | `getEntriesByStatus` | query | journal_entries | status in, orderBy entryDate | `IN_LIST` |
 | `src/services/JournalService.ts:160` | `getEntriesBySource` | query | journal_entries | sourceDocumentId ==, orderBy entryDate | `SINGLE_EQ` |
@@ -236,7 +235,7 @@ make a bucket look better.
 | `src/services/LotService.ts:169` | `getExpiringLots` | query | stock_lots | status == + expiryDate <= + expiryDate !=, orderBy expiryDate | `RANGE` |
 | `src/services/LotService.ts:181` | `getLotsByWarehouse` | query | stock_lots | warehouseId ==, orderBy lotNumber | `PARENT_SCOPED` |
 | `src/services/MaintenanceService.ts:450` | `planWorkOrders` | query | ? | maintenancePlanId == | `PARENT_SCOPED` |
-| `src/services/MasterDataService.ts:246` | `records` | getAll | ? | no filter | `FULL_COLLECTION` |
+| `src/services/MasterDataService.ts:282` | `records` | getAll | ? | no filter | `FULL_COLLECTION` |
 | `src/services/MrpService.ts:473` | `getResultsByRun` | query | ? | mrpRunId ==, orderBy shortageCost | `SINGLE_EQ` |
 | `src/services/MrpService.ts:481` | `getPlannedOrdersByRun` | query | ? | mrpRunId ==, orderBy totalCost | `SINGLE_EQ` |
 | `src/services/MrpService.ts:489` | `getPendingPlannedOrders` | query | ? | status ==, orderBy requiredByDate | `SINGLE_EQ` |

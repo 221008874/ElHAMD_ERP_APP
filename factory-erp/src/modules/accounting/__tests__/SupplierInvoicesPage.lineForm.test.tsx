@@ -66,7 +66,11 @@ vi.mock('../hooks/useInvoices', () => ({
   usePostInvoice: () => mutation(),
   useCancelInvoice: () => mutation(),
   useSuppliers: () => ({ data: [{ id: 's1', code: 'S-1', name: 'مورد الاختبار', isActive: true }] }),
-  usePurchaseOrders: () => ({ data: purchaseOrders }),
+  // The form reads eligible POs through `useInvoiceablePurchaseOrders`, which
+  // returns a `{data, hasMore}` page. This suite is about line editing, so no PO
+  // is preselected and the line loader stays idle.
+  useInvoiceablePurchaseOrders: () => ({ data: { data: purchaseOrders, hasMore: false, nextCursor: undefined }, isPending: false, isError: false, error: null }),
+  useInvoiceablePurchaseOrderLines: () => ({ data: undefined, isPending: false, isError: false, error: null }),
   useGoodsReceipts: () => ({ data: goodsReceipts }),
 }));
 

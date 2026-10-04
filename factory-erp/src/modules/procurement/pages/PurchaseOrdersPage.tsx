@@ -517,10 +517,10 @@ export default function PurchaseOrdersPage() {
     getSortedRowModel: getSortedRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
     manualPagination: true,
-    pageCount: listData?.hasMore ? -1 : 1,
+    pageCount: listData?.hasMore ? page + 2 : page + 1,
   });
 
-  const pageCount = listData?.hasMore ? -1 : 1;
+  const pageCount = listData?.hasMore ? page + 2 : page + 1;
 
   return (
     <PageTemplate<PurchaseOrder>

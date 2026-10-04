@@ -9,7 +9,8 @@ import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 export default function SalesDashboardPage() {
   const { hasPermission } = useAuthStore();
   const navigate = useNavigate();
-  const { data: summary, isLoading } = useSalesDashboard();
+  const { data: summary, isLoading, error: summaryError, refetch: refetchSummary } = useSalesDashboard();
+  const loadError = summaryError ?? null;
   const { data: quotations } = useSalesQuotations();
   const { data: orders } = useSalesOrders();
   const canWrite = hasPermission('sales:write');
@@ -67,6 +68,14 @@ export default function SalesDashboardPage() {
       }
     >
       <div className="space-y-6">
+      {loadError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm">
+          <span>تعذّر تحميل بيانات لوحة المبيعات. الأرقام أدناه غير محدّثة.</span>
+          <button type="button" onClick={() => void refetchSummary()} className="rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-accent">
+            إعادة المحاولة
+          </button>
+        </div>
+      )}
         {isLoading ? (
           <LoadingState />
         ) : (

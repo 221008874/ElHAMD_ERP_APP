@@ -215,9 +215,11 @@ export default function GeneralSettingsPage() {
                 native-input classes must move to `triggerClassName` — passing
                 them as `className` styled the wrapper as if it were a control
                 while the trigger kept its own border, doubling both.
-                F5: the outer `<Field>` label points at the hidden native
-                `<select>` (ids are `<id>-native` / `<id>-button`), so the
-                trigger had NO accessible name of its own; `ariaLabel` names it.
+                F5: the outer `<Field>` label does not reach the trigger (the
+                trigger is a `<button>` whose id carries the `-button` suffix), so
+                the trigger had NO accessible name of its own; `ariaLabel` names
+                it. The `-button` suffix is deliberate — `SelectField` renders its
+                own `<label>` against it — so it must not be "simplified" away.
               */}
               <SelectField
                 id="defaultWarehouseId"

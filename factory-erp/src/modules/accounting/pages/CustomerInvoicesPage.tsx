@@ -414,7 +414,7 @@ export default function CustomerInvoicesPage() {
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     manualPagination: true,
-    pageCount: listData?.hasMore ? -1 : 1,
+    pageCount: listData?.hasMore ? page + 2 : page + 1,
   });
 
   const detailsInv = detailsId ? invoices?.find(i => i.id === detailsId) : undefined;
@@ -513,7 +513,7 @@ export default function CustomerInvoicesPage() {
       />
       <PaginationControls
         pageIndex={page}
-        pageCount={listData?.hasMore ? -1 : 1}
+        pageCount={listData?.hasMore ? page + 2 : page + 1}
         totalItems={-1}
         pageSize={pageSize}
         onPageChange={setPage}

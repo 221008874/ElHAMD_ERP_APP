@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import { resolveGrSupplierName, buildNcrReceiptOption } from './ncrReceiptOptions';
+import { fmtNum as arNum } from '../../../lib/arLocale';
 
 const poNumbers = new Map([['po-1', 'PO-000012']]);
 const poSupplier = new Map([['po-1', 'sup-1']]);
@@ -36,7 +37,7 @@ describe('G09 buildNcrReceiptOption (receipt option label mapping)', () => {
     expect(o.label).toBe('GR-0007');
     expect(o.secondary).toContain('المورد: النور للتوريدات');
     expect(o.secondary).toContain('PO-000012');
-    expect(o.secondary).toContain('3 أصناف');
+    expect(o.secondary).toContain(`${arNum(3)} أصناف`);
     expect(o.secondary).toContain('2026-09-01');
   });
 

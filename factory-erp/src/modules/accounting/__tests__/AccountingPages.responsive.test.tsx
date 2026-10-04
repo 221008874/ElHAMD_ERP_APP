@@ -78,7 +78,10 @@ vi.mock('../hooks/useInvoices', () => ({
   usePostInvoice: mutation,
   useCancelInvoice: mutation,
   useSuppliers: () => [],
-  usePurchaseOrders: () => [],
+  // The form's PO read is `useInvoiceablePurchaseOrders` (bounded, filtered
+  // server-side); it returns a `{data, hasMore}` page, not a bare array.
+  useInvoiceablePurchaseOrders: () => ({ data: { data: [], hasMore: false, nextCursor: undefined }, isPending: false, isError: false, error: null }),
+  useInvoiceablePurchaseOrderLines: () => ({ data: undefined, isPending: false, isError: false, error: null }),
   useGoodsReceipts: () => [],
 }));
 

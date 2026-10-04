@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { invoiceService } from '../../../services/InvoiceService';
+import { where } from 'firebase/firestore';
+import { InvoiceService, invoiceService } from '../../../services/InvoiceService';
 import { procurementService } from '../../../services/ProcurementService';
 import { useAuthStore } from '../../../stores/authStore';
 import type { SupplierInvoiceListParams } from '../../../types/firebase/supplier_invoices';
@@ -76,16 +77,67 @@ export function useSuppliers() {
   });
 }
 
-export function usePurchaseOrders() {
-  return useQuery({
-    queryKey: ['purchaseOrders', 'forInvoice'],
-    queryFn: () => procurementService.purchaseOrders.query({ constraints: [], orderByField: 'createdAt', orderDirection: 'desc' }),
-  });
-}
-
 export function useGoodsReceipts() {
   return useQuery({
     queryKey: ['goodsReceipts', 'posted'],
     queryFn: () => procurementService.goodsReceipts.query({ constraints: [], orderByField: 'createdAt', orderDirection: 'desc' }),
+  });
+}
+
+/** Page size for the invoiceable-PO picker. Bounded, with `hasMore` reported. */
+export const INVOICEABLE_PO_PAGE_SIZE = 25;
+
+/**
+ * Purchase orders that can still be invoiced, for the supplier-invoice form's
+ * `أمر الشراء` selector.
+ *
+ * This replaces an UNBOUNDED read. The old `usePurchaseOrders` asked for
+ * `constraints: []` — every purchase order in the collection, ordered by
+ * `createdAt` — and the page then filtered to `sent` / `partially_received` in
+ * the browser. On the Spark plan (50K reads/day) that is a whole-collection
+ * download behind a dropdown, and its failure mode is precisely the reported
+ * symptom: an unbounded read that does not come back leaves the selector empty
+ * with nothing to distinguish "no eligible PO" from "the read failed".
+ *
+ * The eligibility filter now runs SERVER-side, so the wire result is already
+ * the eligible set, and the read is bounded and paginated. The composite this
+ * needs — `purchase_orders(status ASC, createdAt DESC, __name__ DESC)` — is
+ * present in `scripts/deployed-indexes.snapshot.json`, so no undelivered index
+ * is introduced (the failure mode documented in `docs/FIRESTORE-INDEXES.md`).
+ *
+ * `enabled` is honoured so the read only runs while the create dialog is open.
+ */
+export function useInvoiceablePurchaseOrders(
+  params: { enabled?: boolean; pageSize?: number; cursor?: unknown } = {},
+) {
+  return useQuery({
+    queryKey: ['purchaseOrders', 'invoiceable', params.pageSize ?? INVOICEABLE_PO_PAGE_SIZE, params.cursor ?? null],
+    enabled: params.enabled !== false,
+    queryFn: () =>
+      procurementService.purchaseOrders.queryPaginated({
+        constraints: [where('status', 'in', [...InvoiceService.INVOICEABLE_PO_STATUSES])],
+        orderByField: 'createdAt',
+        orderDirection: 'desc',
+        limitCount: params.pageSize ?? INVOICEABLE_PO_PAGE_SIZE,
+        cursor: params.cursor,
+      }),
+  });
+}
+
+/**
+ * The invoice lines a PO can still be invoiced for.
+ *
+ * Disabled until a PO is chosen, so opening the dialog costs nothing. The page
+ * writes the result straight into the form, which is what removes the need to
+ * retype every purchase-order line by hand.
+ */
+export function useInvoiceablePurchaseOrderLines(
+  purchaseOrderId: string | undefined,
+  params: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: ['purchaseOrders', 'invoiceableLines', purchaseOrderId ?? null],
+    enabled: Boolean(purchaseOrderId) && params.enabled !== false,
+    queryFn: () => invoiceService.getInvoiceablePurchaseOrderLines(purchaseOrderId as string),
   });
 }

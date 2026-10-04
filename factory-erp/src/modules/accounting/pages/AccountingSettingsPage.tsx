@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { cloneElement, isValidElement, useEffect, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuthStore } from '../../../stores/authStore';
@@ -46,12 +46,16 @@ function Field({
   error?: string;
   children: React.ReactNode;
 }) {
+  const child =
+    isValidElement(children) && children.type === SelectField
+      ? cloneElement(children as React.ReactElement<{ ariaLabel?: string }>, { ariaLabel: label })
+      : children;
   return (
     <div className="space-y-2">
       <label htmlFor={id} className="text-sm font-medium leading-none">
         {label}
       </label>
-      {children}
+      {child}
       {error && <p className="text-sm text-destructive">{error}</p>}
     </div>
   );

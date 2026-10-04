@@ -149,7 +149,7 @@ export default function WarehouseLayoutPage() {
     data: zonesData?.data ?? [],
     columns: zoneColumns,
     getCoreRowModel: getCoreRowModel(),
-    pageCount: zonesData?.hasMore ? -1 : 1,
+    pageCount: zonesData?.hasMore ? page + 2 : page + 1,
     manualPagination: true,
   });
 
@@ -157,7 +157,7 @@ export default function WarehouseLayoutPage() {
     data: binsData?.data ?? [],
     columns: binColumns,
     getCoreRowModel: getCoreRowModel(),
-    pageCount: binsData?.hasMore ? -1 : 1,
+    pageCount: binsData?.hasMore ? page + 2 : page + 1,
     manualPagination: true,
   });
 

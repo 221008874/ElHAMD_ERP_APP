@@ -44,6 +44,42 @@ function editableMasterData<T>(before: T, data: Record<string, unknown>): Record
   return editableData;
 }
 
+/**
+ * Defaults for the keys `firestore.rules` REQUIRES on a master-data document but
+ * which are not part of the business payload.
+ *
+ * `isActive` is required by the schema validators of six of the seven master-data
+ * collections - customers, employees, locations, products, suppliers and
+ * warehouses (`validCustomerSchema`, `validEmployeeSchema`, ... each list it in
+ * `hasAll([...])` and assert `data.isActive is bool`). Nothing in the service used
+ * to supply it: each of the six pages injected `isActive: true` into its own
+ * payload instead.
+ *
+ * That is the same defect that stopped payroll runs being created at all, in the
+ * same shape: a required key that no service guarantees. Because
+ * `validCreateMetadata`/`validUpdateMetadata` and the schema validators are
+ * evaluated independently of the owner bypass inside `hasPerm`, a missing key
+ * surfaces to the user as `permission-denied`, which points at authorisation and
+ * sends you hunting in the wrong place.
+ *
+ * It works today only because six pages each remembered. Any writer that is not
+ * one of those pages - a seed script, an import, a bulk action, a test - produces
+ * a document the database silently refuses.
+ *
+ * So the invariant lives here, once, in the layer that owns the write. Applied
+ * only when the caller omitted the key, so a page that still sends `isActive`
+ * explicitly is unaffected, and collections whose rules do not require it
+ * (categories) simply gain a harmless field.
+ *
+ * Deliberately NOT done: relaxing the rules. The requirement is correct - a
+ * master-data record must say whether it is live - and weakening the database to
+ * accommodate a missing app field would trade a loud failure for a silent one.
+ */
+function withRequiredDefaults(data: Record<string, unknown>): Record<string, unknown> {
+  if (typeof data.isActive === 'boolean') return data;
+  return { ...data, isActive: true };
+}
+
 export abstract class MasterDataService<T extends { id: string }> extends BaseEntityService<T> {
   protected abstract readonly entityLabel: string;
 
@@ -176,7 +212,7 @@ export abstract class MasterDataService<T extends { id: string }> extends BaseEn
       operation: async (ctx) => {
         await this.validateCreateData(data, ctx);
         ctx.set(ref, {
-          ...data,
+          ...withRequiredDefaults(data),
           deletedAt: null,
         });
         return ref.id;
@@ -277,7 +313,7 @@ export abstract class CodedMasterDataService<T extends { id: string; code: strin
         }
         await this.validateCreateData(data, ctx);
         ctx.set(ref, {
-          ...data,
+          ...withRequiredDefaults(data),
           code,
           deletedAt: null,
         });

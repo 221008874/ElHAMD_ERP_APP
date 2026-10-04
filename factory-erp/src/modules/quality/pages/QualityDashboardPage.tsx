@@ -7,7 +7,8 @@ import { useAuthStore } from '../../../stores/authStore';
 export default function QualityDashboardPage() {
   const { hasPermission } = useAuthStore();
   const navigate = useNavigate();
-  const { data: summary, isLoading } = useQualityDashboard();
+  const { data: summary, isLoading, error: summaryError, refetch: refetchSummary } = useQualityDashboard();
+  const loadError = summaryError ?? null;
   const canWrite = hasPermission('quality:write');
 
   const cards = summary
@@ -56,6 +57,14 @@ export default function QualityDashboardPage() {
       }
     >
       <div className="space-y-6">
+      {loadError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm">
+          <span>تعذّر تحميل بيانات لوحة الجودة. الأرقام أدناه غير محدّثة.</span>
+          <button type="button" onClick={() => void refetchSummary()} className="rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-accent">
+            إعادة المحاولة
+          </button>
+        </div>
+      )}
         {/* Summary Cards */}
         {isLoading ? (
           <LoadingState />

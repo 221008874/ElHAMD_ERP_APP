@@ -333,5 +333,11 @@ export function useSalesDashboard() {
   return {
     data,
     isLoading: quotations.isLoading || orders.isLoading || deliveries.isLoading,
+    // The dashboard shows a retry banner, so it needs the first failure of the
+    // three composed queries and a way to re-run all of them.
+    error: quotations.error ?? orders.error ?? deliveries.error ?? null,
+    refetch: async () => {
+      await Promise.all([quotations.refetch(), orders.refetch(), deliveries.refetch()]);
+    },
   };
 }

@@ -10,9 +10,12 @@ import type { ProductionOrder } from '../../../types/firebase/production_orders'
 export default function ProductionDashboardPage() {
   const { hasPermission } = useAuthStore();
   const navigate = useNavigate();
-  const { data: summary, isLoading } = useProductionDashboard();
-  const { data: recentOrders, isLoading: ordersLoading } = useOrdersByStatus('processing');
-  const { data: costSummary, isLoading: costLoading } = useProductionCostSummary();
+  const { data: summary, isLoading, error: summaryError, refetch: refetchSummary } = useProductionDashboard();
+  const { data: recentOrders, isLoading: ordersLoading, error: ordersError } = useOrdersByStatus('processing');
+  const { data: costSummary, isLoading: costLoading, error: costError } = useProductionCostSummary();
+  // A failed read must not render as a factory with zero activity: the cost block
+  // otherwise tells the user to go and complete a production order.
+  const loadError = summaryError ?? ordersError ?? costError ?? null;
   const { data: productsData } = useProductList({ pageSize: 500 });
   const canWrite = hasPermission('production:write');
 
@@ -83,12 +86,24 @@ export default function ProductionDashboardPage() {
       }
     >
       <div className="space-y-6">
+        {loadError && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm">
+            <span>تعذّر تحميل بيانات لوحة الإنتاج. الأرقام أدناه غير محدّثة.</span>
+            <button
+              type="button"
+              onClick={() => void refetchSummary()}
+              className="rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-accent"
+            >
+              إعادة المحاولة
+            </button>
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           {cards.map((card) => (
             <div key={card.label} className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
               <p className="text-sm text-muted-foreground">{card.label}</p>
               <p className={`mt-1 text-2xl font-bold tabular-nums break-words ${card.color}`}>
-                {isLoading ? '-' : card.value}
+                {isLoading || loadError ? '-' : card.value}
               </p>
             </div>
           ))}
@@ -96,7 +111,11 @@ export default function ProductionDashboardPage() {
 
         <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
           <h3 className="mb-3 text-sm font-semibold text-muted-foreground">ملخص تكاليف الإنتاج</h3>
-          {costLoading ? (
+          {costError ? (
+            <p role="alert" className="text-sm text-destructive">
+              تعذّر تحميل بيانات تكاليف الإنتاج.
+            </p>
+          ) : costLoading ? (
             <LoadingState />
           ) : costSummary && costSummary.orderCount > 0 ? (
             /* B34: `grid-cols-3` with no responsive variant gave 69px columns at
