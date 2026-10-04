@@ -202,16 +202,30 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
       );
     }
 
+    // P4: the `returned` term. `receivedByProduct` is the NET figure — posted
+    // receipts MINUS posted purchase returns — so this helper and the T1a
+    // integrity boundary read the SAME base. Subtracting returns here only would
+    // make the picker stricter than the boundary, which is the drift the boundary
+    // comment explicitly forbids: a line the picker offers and the boundary
+    // refuses looks like a bug, and a line the boundary permits but the picker
+    // hides is an over-billing path around the UI.
     const [receivedByProduct, claimedByProduct] = await Promise.all([
       procurementService.getReceivedByProductInPoUnits(po),
       this._invoicedQuantitiesByProductForPO(po),
     ]);
+    const returnedByProduct = await procurementService.getReturnedByProductForPo(po);
 
     const lines = [];
     for (const item of po.items ?? []) {
       const received = receivedByProduct.get(item.productId) ?? 0;
+      const returned = returnedByProduct.get(item.productId) ?? 0;
       const claimed = claimedByProduct.get(item.productId) ?? 0;
-      const remaining = Math.min(received - claimed, item.quantity);
+      // Returns come first: goods that went back to the supplier were never
+      // invoiceable, so they must not be re-offered after being claimed.
+      // Clamped at 0 so a malformed return set can never yield a negative
+      // remaining, which would silently drop the line instead of erroring.
+      const netReceived = Math.max(0, received - returned);
+      const remaining = Math.min(netReceived - claimed, item.quantity);
       if (remaining <= QTY_EPSILON) continue;
       lines.push({
         productId: item.productId,
@@ -312,7 +326,13 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
     goodsReceiptIds: string[];
     /** Sibling invoice documents to re-read inside the transaction. */
     siblingInvoiceIds: string[];
-    /** Posted receipts across the PO, in PO line units. */
+    /**
+     * NET posted receipts across the PO, in PO line units: posted received
+     * MINUS posted returned. P4 — kept net here so the boundary's allowance and
+     * `getInvoiceablePurchaseOrderLines` read the same base. This is a
+     * quantity-INPUT change only; the claim arithmetic and every invariant
+     * semantic are unchanged.
+     */
     receivedByProduct: Map<string, number>;
   }> {
     const purchaseOrderId = input.purchaseOrderId || undefined;
@@ -323,7 +343,17 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
     if (purchaseOrderId) {
       const po = await this._fetchPO(purchaseOrderId);
       if (po) {
-        receivedByProduct = await procurementService.getReceivedByProductInPoUnits(po);
+        const [received, returned] = await Promise.all([
+          procurementService.getReceivedByProductInPoUnits(po),
+          procurementService.getReturnedByProductForPo(po),
+        ]);
+        // Net, floored at zero per product so an inconsistent return set can
+        // never produce a negative allowance.
+        receivedByProduct = new Map<string, number>();
+        for (const [productId, quantity] of received) {
+          const net = quantity - (returned.get(productId) ?? 0);
+          if (net > 0) receivedByProduct.set(productId, net);
+        }
       }
       const siblings = await this.getInvoicesByPO(purchaseOrderId);
       for (const sibling of siblings) {

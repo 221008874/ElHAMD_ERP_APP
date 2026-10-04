@@ -12,6 +12,10 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 
 const getReceivedByProductInPoUnits = vi.hoisted(() => vi.fn());
+// P4: the `returned` term of `invoiceable = received − returned − claimed`.
+// Defaults to empty so the pre-P4 fixtures keep asserting the same arithmetic;
+// the return cases set it explicitly.
+const getReturnedByProductForPo = vi.hoisted(() => vi.fn(async () => new Map<string, number>()));
 const requirePermission = vi.hoisted(() => vi.fn(async () => undefined));
 const requireAllPermissions = vi.hoisted(() => vi.fn(async () => undefined));
 
@@ -20,7 +24,7 @@ vi.mock('../AuthorizationService', () => ({
 }));
 
 vi.mock('../ProcurementService', () => ({
-  procurementService: { getReceivedByProductInPoUnits },
+  procurementService: { getReceivedByProductInPoUnits, getReturnedByProductForPo },
 }));
 
 vi.mock('../FiscalPeriodService', () => ({
@@ -76,8 +80,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   setPO(null);
   setClaimed([]);
-  getReceivedByProductInPoUnits.mockReset();
+getReceivedByProductInPoUnits.mockReset();
   getReceivedByProductInPoUnits.mockResolvedValue(asMap({}));
+  getReturnedByProductForPo.mockReset();
+  getReturnedByProductForPo.mockResolvedValue(asMap({}));
 });
 
 describe('eligibility', () => {

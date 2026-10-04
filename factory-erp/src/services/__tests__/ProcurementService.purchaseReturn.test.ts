@@ -34,6 +34,11 @@ vi.mock('firebase/firestore', () => {
         if (docVal[c.field] !== c.value) return false;
       } else if (c.op === 'in') {
         if (!(c.value as unknown[]).includes(docVal[c.field])) return false;
+      } else if (c.op === 'array-contains') {
+        // P4: `getInvoicesByGoodsReceipt` links an invoice to a GR through the
+        // `goodsReceiptIds` ARRAY, so the linkage lookup needs this operator.
+        const arr = docVal[c.field];
+        if (!Array.isArray(arr) || !arr.includes(c.value)) return false;
       }
     }
     return true;
@@ -319,5 +324,252 @@ describe('purchase returns (supplier debit memo)', () => {
     for (const required of ['periodId', 'postedBy', 'postedAt']) {
       expect(Object.keys(retJe)).toContain(required);
     }
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// P4 — purchase return → AP subledger netting, and the `returned` term of
+// `invoiceable = received − returned − already invoiced`.
+//
+// Acceptance criterion under test: the total purchase-return credit applied to
+// invoices is <= the actual posted return credit, and invoice balances reconcile
+// with AP control. The multi-invoice case is the one that can silently multiply
+// the credit, so it is asserted explicitly rather than assumed.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** A posted supplier invoice linked to `grId`, as an invoice would be created. */
+function seedSupplierInvoice(
+  id: string,
+  grId: string,
+  poId: string,
+  opts: { total: number; balance?: number; paidAmount?: number; status?: string } = { total: 50 },
+) {
+  mockStore.data[COLLECTIONS.SUPPLIER_INVOICES] ??= {};
+  const balance = opts.balance ?? opts.total;
+  mockStore.data[COLLECTIONS.SUPPLIER_INVOICES][id] = {
+    id,
+    invoiceNumber: id.toUpperCase(),
+    supplierId: 'supplier-1',
+    supplierName: 'Test Supplier',
+    purchaseOrderId: poId,
+    goodsReceiptIds: [grId],
+    total: opts.total,
+    paidAmount: opts.paidAmount ?? 0,
+    balance,
+    status: opts.status ?? 'posted',
+    matchStatus: 'fully_matched',
+    lines: [{ id: 'line-1', productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', unit: 'pcs', quantity: 10, unitPrice: 5, totalPrice: opts.total, taxAmount: 0 }],
+    createdAt: mockTimestamp,
+    updatedAt: mockTimestamp,
+  };
+}
+
+const getInvoice = (id: string) => mockStore.data[COLLECTIONS.SUPPLIER_INVOICES]![id] as Record<string, any>;
+/** Sum of Dr AP legs across every posted purchase_return entry — the AP credit. */
+function apDebitedByReturns(): number {
+  const jes = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {}) as Record<string, any>[];
+  let total = 0;
+  for (const je of jes) {
+    if (je.sourceDocumentType !== 'purchase_return') continue;
+    for (const line of je.lines ?? []) {
+      if (line.accountId === 'acc-ap') total += line.debit ?? 0;
+    }
+  }
+  return Math.round(total * 100) / 100;
+}
+
+describe('P4 — purchase return reduces the supplier-invoice subledger', () => {
+  let service: ProcurementService;
+  beforeEach(() => {
+    mockStore.data = {};
+    mockStore.docCounter = 0;
+    vi.clearAllMocks();
+    seedBase();
+    service = new ProcurementService();
+  });
+
+  // (1) Invoice first: GR 10 → invoice 10 posted → return 6.
+  it('invoice-first: the posted return reduces the outstanding invoice balance', async () => {
+    const { po, gr } = await setupPostedGR(service, 10);
+    seedSupplierInvoice('inv-1', gr.id, po.id, { total: 50 });
+
+    const ret = await service.createPurchaseReturn({
+      purchaseOrderId: po.id, goodsReceiptId: gr.id, warehouseId: 'wh-1',
+      items: [retLine(6)], reason: '6 units defective',
+    });
+    await service.postPurchaseReturn(ret.id);
+
+    // 10 units @ 5 = 50 invoiced; 6 returned = 30 credited → 20 left.
+    expect(getInvoice('inv-1').balance).toBe(20);
+    expect(getInvoice('inv-1').paidAmount).toBe(0);
+    expect(getInvoice('inv-1').status).toBe('posted');
+
+    // Reconciliation: invoice balance == AP control net of the return.
+    expect(getInvoice('inv-1').balance).toBe(50 - apDebitedByReturns());
+  });
+
+  // (2) Return first: the later invoice must only be able to claim the net.
+  it('return-first: invoiceability drops by the returned quantity', async () => {
+    const { po, gr } = await setupPostedGR(service, 10);
+    const ret = await service.createPurchaseReturn({
+      purchaseOrderId: po.id, goodsReceiptId: gr.id, warehouseId: 'wh-1',
+      items: [retLine(6)], reason: '6 units defective',
+    });
+    await service.postPurchaseReturn(ret.id);
+
+const invoiceable = await service.getReturnedByProductForPo(
+      (await service.purchaseOrders.getById(po.id))!,
+    );
+    expect(invoiceable.get('prod-1')).toBe(6);
+
+    // Net received is 4, so the T1a boundary's allowance is 4, not 10.
+    const { invoiceService } = await import('../InvoiceService');
+    const lines = await invoiceService.getInvoiceablePurchaseOrderLines(po.id);
+    expect(lines.lines[0]!.quantity).toBe(4);
+  });
+
+  // (3) Partial invoice + later return: only the outstanding returned value counts.
+  it('partial invoice: only the still-outstanding returned value is credited', async () => {
+    const { po, gr } = await setupPostedGR(service, 10);
+    // Invoice for 6 units = 30, of which 20 already paid → 10 outstanding.
+    seedSupplierInvoice('inv-1', gr.id, po.id, { total: 30, paidAmount: 20, balance: 10, status: 'partially_paid' });
+
+    const ret = await service.createPurchaseReturn({
+      purchaseOrderId: po.id, goodsReceiptId: gr.id, warehouseId: 'wh-1',
+      items: [retLine(4)], reason: '4 units defective',
+    });
+    await service.postPurchaseReturn(ret.id);
+
+    // The return credits 20, but only 10 is outstanding → capped at the balance.
+    expect(getInvoice('inv-1').balance).toBe(0);
+    expect(getInvoice('inv-1').paidAmount).toBe(20);
+    expect(getInvoice('inv-1').status).toBe('paid');
+    // The credit NOT absorbed by the invoice is simply unallocated — never
+    // invented as a negative balance.
+    expect(apDebitedByReturns()).toBe(20);
+  });
+
+  // (4) Multiple linked invoices: THE multiplication case.
+  it('multiple invoices: total credit applied never exceeds the posted return credit', async () => {
+    const { po, gr } = await setupPostedGR(service, 10);
+    seedSupplierInvoice('inv-1', gr.id, po.id, { total: 30 });
+    seedSupplierInvoice('inv-2', gr.id, po.id, { total: 20 });
+
+    const ret = await service.createPurchaseReturn({
+      purchaseOrderId: po.id, goodsReceiptId: gr.id, warehouseId: 'wh-1',
+      items: [retLine(2)], reason: '2 units defective',
+    });
+    await service.postPurchaseReturn(ret.id);
+
+    const credit = apDebitedByReturns();          // 2 units @ 5 = 10
+    const applied = (30 - getInvoice('inv-1').balance) + (20 - getInvoice('inv-2').balance);
+
+    expect(credit).toBe(10);
+    // The acceptance criterion, asserted directly.
+    expect(applied).toBeLessThanOrEqual(credit + 0.005);
+    expect(applied).toBe(10);
+    // Deterministic order: the first invoice absorbs it, the second is untouched.
+    expect(getInvoice('inv-1').balance).toBe(20);
+    expect(getInvoice('inv-2').balance).toBe(20);
+  });
+
+  it('multiple invoices: a return larger than the FIRST invoice spills into the second, still bounded', async () => {
+    const { po, gr } = await setupPostedGR(service, 10);
+    seedSupplierInvoice('inv-1', gr.id, po.id, { total: 20 });
+    seedSupplierInvoice('inv-2', gr.id, po.id, { total: 30 });
+
+    const ret = await service.createPurchaseReturn({
+      purchaseOrderId: po.id, goodsReceiptId: gr.id, warehouseId: 'wh-1',
+      items: [retLine(6)], reason: '6 units defective',
+    });
+    await service.postPurchaseReturn(ret.id);
+
+    const credit = apDebitedByReturns();          // 30
+    const applied = (20 - getInvoice('inv-1').balance) + (30 - getInvoice('inv-2').balance);
+    expect(credit).toBe(30);
+    expect(applied).toBeLessThanOrEqual(credit + 0.005);
+    expect(applied).toBe(30);
+    expect(getInvoice('inv-1').balance).toBe(0);
+    expect(getInvoice('inv-2').balance).toBe(20);
+  });
+
+  // (5) No invoice exists: the return still posts; nothing to net.
+  it('no linked invoice: the return posts and credits nothing', async () => {
+    const { po, gr } = await setupPostedGR(service, 10);
+    const ret = await service.createPurchaseReturn({
+      purchaseOrderId: po.id, goodsReceiptId: gr.id, warehouseId: 'wh-1',
+      items: [retLine(6)], reason: '6 units defective',
+    });
+
+    await expect(service.postPurchaseReturn(ret.id)).resolves.toBeUndefined();
+
+    expect((await service.purchaseReturns.getById(ret.id))!.status).toBe('posted');
+    expect(apDebitedByReturns()).toBe(30);
+    expect(Object.keys(mockStore.data[COLLECTIONS.SUPPLIER_INVOICES] ?? {})).toHaveLength(0);
+    // Inventory still moved.
+    const levels = Object.values(mockStore.data[COLLECTIONS.STOCK_LEVELS] ?? {}) as Record<string, any>[];
+    expect(levels[0].quantity).toBe(4);
+  });
+
+  // (6) Replay: a posted return must not credit invoices a second time.
+  it('replaying a posted return is refused and applies no second reduction', async () => {
+    const { po, gr } = await setupPostedGR(service, 10);
+    seedSupplierInvoice('inv-1', gr.id, po.id, { total: 50 });
+    const ret = await service.createPurchaseReturn({
+      purchaseOrderId: po.id, goodsReceiptId: gr.id, warehouseId: 'wh-1',
+      items: [retLine(6)], reason: '6 units defective',
+    });
+    await service.postPurchaseReturn(ret.id);
+    expect(getInvoice('inv-1').balance).toBe(20);
+
+    await expect(service.postPurchaseReturn(ret.id)).rejects.toThrow(/Only draft purchase returns/);
+    expect(getInvoice('inv-1').balance).toBe(20);
+  });
+
+  it('a draft return posts no credit until it is actually posted', async () => {
+    const { po, gr } = await setupPostedGR(service, 10);
+    seedSupplierInvoice('inv-1', gr.id, po.id, { total: 50 });
+    const ret = await service.createPurchaseReturn({
+      purchaseOrderId: po.id, goodsReceiptId: gr.id, warehouseId: 'wh-1',
+      items: [retLine(6)], reason: '6 units defective',
+    });
+
+    expect(getInvoice('inv-1').balance).toBe(50);
+    expect(ret.status).toBe('draft');
+  });
+
+  it('only ledger-recognised invoices are credited (draft/matched/cancelled are skipped)', async () => {
+    const { po, gr } = await setupPostedGR(service, 10);
+    seedSupplierInvoice('inv-draft', gr.id, po.id, { total: 50, status: 'draft' });
+    seedSupplierInvoice('inv-matched', gr.id, po.id, { total: 50, status: 'matched' });
+    seedSupplierInvoice('inv-cancelled', gr.id, po.id, { total: 50, status: 'cancelled' });
+    seedSupplierInvoice('inv-posted', gr.id, po.id, { total: 50, status: 'posted' });
+
+    const ret = await service.createPurchaseReturn({
+      purchaseOrderId: po.id, goodsReceiptId: gr.id, warehouseId: 'wh-1',
+      items: [retLine(2)], reason: '2 units defective',
+    });
+    await service.postPurchaseReturn(ret.id);
+
+    expect(getInvoice('inv-draft').balance).toBe(50);
+    expect(getInvoice('inv-matched').balance).toBe(50);
+    expect(getInvoice('inv-cancelled').balance).toBe(50);
+    expect(getInvoice('inv-posted').balance).toBe(40);
+  });
+
+  it('a cancelled invoice releases its claim so the returned quantity stays invoiceable-eligible elsewhere', async () => {
+    const { po, gr } = await setupPostedGR(service, 10);
+    seedSupplierInvoice('inv-cancelled', gr.id, po.id, { total: 50, status: 'cancelled' });
+
+    const ret = await service.createPurchaseReturn({
+      purchaseOrderId: po.id, goodsReceiptId: gr.id, warehouseId: 'wh-1',
+      items: [retLine(2)], reason: '2 units defective',
+    });
+    await service.postPurchaseReturn(ret.id);
+
+    expect(getInvoice('inv-cancelled').balance).toBe(50);
+    const { invoiceService } = await import('../InvoiceService');
+    const lines = await invoiceService.getInvoiceablePurchaseOrderLines(po.id);
+    expect(lines.lines[0]!.quantity).toBe(8);
   });
 });

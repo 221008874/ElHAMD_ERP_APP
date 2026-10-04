@@ -723,6 +723,72 @@ export class ProcurementService {
     return received;
   }
 
+  /** Posted goods-receipt ids for a PO (the `received` and `returned` bases). */
+  private async getPostedGoodsReceiptIdsForPo(purchaseOrderId: string): Promise<string[]> {
+    const snap = await getDocs(
+      query(
+        collection(db, COLLECTIONS.GOODS_RECEIPTS),
+        where('purchaseOrderId', '==', purchaseOrderId),
+        where('status', '==', 'posted'),
+      ),
+    );
+    return snap.docs.map((d) => d.id);
+  }
+
+  /** Posted return lines for one GR, in that GR's line units. */
+  private async getPostedReturnLinesForGr(
+    goodsReceiptId: string,
+  ): Promise<Array<{ productId: string; productName: string; quantity: number; unit: string }>> {
+    const returnsSnap = await getDocs(
+      query(
+        collection(db, COLLECTIONS.PURCHASE_RETURNS),
+        where('goodsReceiptId', '==', goodsReceiptId),
+        where('status', '==', 'posted'),
+      ),
+    );
+    const lines: Array<{ productId: string; productName: string; quantity: number; unit: string }> = [];
+    for (const snap of returnsSnap.docs) {
+      for (const item of (snap.data() as PurchaseReturn).items ?? []) {
+        lines.push({
+          productId: item.productId,
+          productName: item.productName,
+          quantity: item.quantity,
+          unit: item.unit,
+        });
+      }
+    }
+    return lines;
+  }
+
+  /**
+   * Posted-returned totals across the whole PO, in PO line units — the
+   * `returned` term of `invoiceable = received − returned − already invoiced`.
+   *
+   * Returns are stored against a single GR and in that GR's line units
+   * (`convertItemsToGrUnits`), so they are summed per GR and then normalised with
+   * the SAME `convertItemsToPoUnits` the received side uses. Skipping that
+   * normalisation would subtract box-quantities from each-quantities.
+   *
+   * PO-wide rather than per-GR because an invoice is raised against the PO, not
+   * against one receipt: goods received on GR-1 and returned against GR-2 are
+   * still a net claim on the same purchase order. Per-GR subtraction would let
+   * a PO return up to the full received amount on EACH receipt.
+   */
+  async getReturnedByProductForPo(po: PurchaseOrder): Promise<Map<string, number>> {
+    const grIds = await this.getPostedGoodsReceiptIdsForPo(po.id);
+    const raw: Array<{ productId: string; productName: string; quantity: number; unit: string }> = [];
+    for (const grId of grIds) {
+      for (const line of await this.getPostedReturnLinesForGr(grId)) raw.push(line);
+    }
+    if (raw.length === 0) return new Map();
+    const normalized = await this.convertItemsToPoUnits(po, raw);
+    const returned = new Map<string, number>();
+    for (const item of normalized) {
+      returned.set(item.productId, (returned.get(item.productId) ?? 0) + item.quantity);
+    }
+    return returned;
+  }
+
   /** Backorder snapshot: ordered vs posted-received vs remaining per PO line. */
   async getPurchaseOrderBackorder(purchaseOrderId: string): Promise<BackorderLine[]> {
     const po = await this.purchaseOrders.getById(purchaseOrderId);
@@ -1853,6 +1919,32 @@ export class ProcurementService {
       );
     }
     const returnLines: JournalLine[] = resolved.lines.map((l, idx) => ({ ...l, id: `line-${idx + 1}` }));
+
+    // P4 — the AP subledger side. The credit this return represents is the SAME
+    // `Σ totalCost` that becomes the `Dr AP` leg below, taken from the one
+    // `items` computation that feeds `resolveEntry`, so the amount credited to
+    // invoices and the amount debited to AP control cannot diverge.
+    //
+    // Candidate invoices are discovered OUTSIDE the transaction because
+    // `getInvoicesByGoodsReceipt` is an `array-contains` QUERY and the Firestore
+    // client SDK cannot run a query inside one. Their documents are re-read inside
+    // the transaction below, so the statuses and balances that decide the
+    // allocation are always fresh.
+    //
+    // Lazy import: `InvoiceService` already imports `procurementService`, so a
+    // static import back would create a service cycle. The service graph in this
+    // codebase is deliberately acyclic (see `AccountBalanceService.reconcile`,
+    // which takes its journal entries as a parameter for the same reason), so the
+    // lookup is resolved at call time instead. Same idiom as
+    // `InvoiceService._fetchPO`.
+    const { invoiceService } = await import('./InvoiceService');
+    const linkedInvoices = await invoiceService.getInvoicesByGoodsReceipt(ret.goodsReceiptId);
+    const returnCreditAmount = Math.round(
+      ret.items.reduce((s, item) => {
+        const loadedUnit = ProcurementService.landedUnitCost(gr, item.productId, item.unitPrice);
+        return s + Math.round(loadedUnit * item.quantity * 100) / 100;
+      }, 0) * 100,
+    ) / 100;
     const accountIds = [...new Set(returnLines.map((l) => l.accountId))];
     const accounts = await Promise.all(accountIds.map((aId) => accountingService.getById(aId)));
     const allowNegativeStock = await InventoryTransactionService.resolveNegativeStockAllowed(ret.warehouseId);
@@ -1919,6 +2011,14 @@ export class ProcurementService {
         // read-after-write; the disposition write happens below).
         const ncrSnap = ret.ncrId ? await ctx.get(ctx.docRef(COLLECTIONS.NCRS, ret.ncrId)) : null;
         const ncrData = ncrSnap?.data() as { status?: string; disposition?: string } | undefined;
+
+        // P4 — READ phase: every candidate invoice document, before any write.
+        const invoiceReads = await Promise.all(
+          linkedInvoices.map(async (invoice) => {
+            const ref = ctx.docRef(COLLECTIONS.SUPPLIER_INVOICES, invoice.id);
+            return { id: invoice.id, ref, snap: await ctx.get(ref) };
+          }),
+        );
 
         await accountBalanceService.upsertBalances(period.id, returnLines, accounts, ctx);
 
@@ -1991,11 +2091,73 @@ export class ProcurementService {
         }
 
         ctx.update(retRef, { status: 'posted', postedAt: Timestamp.now(), postedEntryId: jeRef.id, updatedAt: serverTimestamp() });
+
+        // ── P4: allocate the return credit across the linked invoices ──
+        //
+        // RUNNING REMAINING CREDIT. `remaining` is decremented by every
+        // allocation, so the total credited can never exceed
+        // `returnCreditAmount`:
+        //
+        //     Σ applied  ==  returnCreditAmount − remaining  ≤  returnCreditAmount
+        //
+        // The sales-side sibling does NOT do this — `SalesService.ts:2970`
+        // computes `Math.min(outstanding, returnCreditAmount)` independently per
+        // invoice with no running total, so N invoices apply the credit N times.
+        // That is not copied here. See `InvoiceService`/test coverage for the
+        // multi-invoice case.
+        //
+        // `paidAmount` is deliberately NOT touched: a return credit settles an
+        // obligation, it is not cash received. Reducing only `balance` keeps
+        // `PaymentService.invoiceAvailableBalance` correct, so a later payment
+        // cannot over-allocate against an already-returned amount. This mirrors
+        // the established sales-return semantics.
+        //
+        // Eligibility mirrors the supplier-invoice lifecycle: only `posted` and
+        // `partially_paid` are on the ledger (and therefore in AP aging).
+        // `matched` has no journal entry yet, and `draft`/`cancelled` are not
+        // obligations at all.
+        let remainingCredit = returnCreditAmount;
+        const invoiceUpdates: Array<{ ref: ReturnType<typeof ctx.docRef>; balance: number; status: string; applied: number }> = [];
+        for (const { ref, snap } of invoiceReads) {
+          if (remainingCredit <= 0.005) break;
+          const inv = snap.data() as {
+            balance?: number; paidAmount?: number; status?: string;
+          } | undefined;
+          if (!inv) continue;
+          if (inv.status !== 'posted' && inv.status !== 'partially_paid') continue;
+          const outstanding = Math.max(0, inv.balance ?? 0);
+          if (outstanding <= 0.005) continue;
+          const applied = Math.min(outstanding, remainingCredit);
+          if (applied <= 0.005) continue;
+          remainingCredit = Math.round((remainingCredit - applied) * 100) / 100;
+          const balance = Math.round(Math.max(0, outstanding - applied) * 100) / 100;
+          // Same derivation as `PaymentService.postPayment`, so a return and a
+          // payment can never disagree about the resulting status.
+          const status = balance <= 0.005
+            ? 'paid'
+            : (inv.paidAmount ?? 0) > 0.005
+              ? 'partially_paid'
+              : 'posted';
+          invoiceUpdates.push({ ref, balance, status, applied });
+        }
+
+        for (const { ref, balance, status } of invoiceUpdates) {
+          ctx.update(ref, { balance, status, updatedAt: serverTimestamp() });
+        }
+
         ctx.addAuditEntry('PURCHASE_RETURN_POSTED', COLLECTIONS.PURCHASE_RETURNS, id, {
           returnNumber: ret.returnNumber,
           goodsReceiptId: ret.goodsReceiptId,
           items: ret.items,
           ncrId: ret.ncrId,
+          // P4: the subledger effect, so the credit allocation is auditable
+          // without recomputing it from the ledger.
+          apSubledger: {
+            returnCredit: returnCreditAmount,
+            creditAppliedToInvoices: Math.round((returnCreditAmount - remainingCredit) * 100) / 100,
+            creditUnallocated: remainingCredit,
+            invoices: invoiceUpdates.map((u) => ({ invoiceId: String(u.ref.id), applied: u.applied, balance: u.balance })),
+          },
         });
       },
       audit: {
