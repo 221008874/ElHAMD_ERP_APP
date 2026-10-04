@@ -64,6 +64,74 @@ export interface ReversalRequest {
   reason?: string;
   /** When present, used verbatim instead of the derived swapped lines. */
   reversalLines?: JournalLine[];
+  /**
+   * CUMULATIVE slice release (purchase-receipt accruals only).
+   *
+   * The default path is the historical one: one reversal, the full mirror, and
+   * the original is closed out (`reversedByEntryId` + `status: 'reversed'`).
+   *
+   * `partial: true` instead releases ONE slice of a still-open accrual. The
+   * original stays `posted`, `reversedAmount` accumulates, and the entry is
+   * closed only once the cumulative reaches its total. That is what lets
+   * several supplier invoices each settle their own share of ONE goods receipt
+   * without double-crediting AP.
+   */
+  partial?: boolean;
+}
+
+/**
+ * Value already offset against an entry.
+ *
+ * `reversedAmount` is the slice-reversal counter. When it is ABSENT the entry
+ * predates slice reversal (or was never reversed): a set `reversedByEntryId`
+ * then means FULLY reversed, and anything else means fully unreleased. Reading
+ * a missing counter as 0 for an already-reversed entry would hand out a second
+ * release of value that was already released.
+ */
+export function journalReversedAmount(entry: {
+  totalDebit?: number;
+  totalCredit?: number;
+  lines?: JournalLine[];
+  reversedAmount?: number;
+  reversedByEntryId?: string;
+}): number {
+  if (typeof entry.reversedAmount === 'number') return entry.reversedAmount;
+  if (!entry.reversedByEntryId) return 0;
+  return journalEntryTotal(entry);
+}
+
+/** Value still releasable from an entry. Never negative. */
+export function journalRemainingAmount(entry: {
+  totalDebit?: number;
+  totalCredit?: number;
+  lines?: JournalLine[];
+  reversedAmount?: number;
+  reversedByEntryId?: string;
+}): number {
+  return Math.max(0, Math.round((journalEntryTotal(entry) - journalReversedAmount(entry)) * 100) / 100);
+}
+
+/**
+ * An entry's monetary total, tolerating legacy rows with no denormalised
+ * header.
+ *
+ * `Math.max(undefined, undefined)` is NaN, and every comparison against NaN is
+ * false — so a naive `Math.max(header)` reads as "zero", silently skips a
+ * required release, and leaves an accrual posted forever. Deriving from the
+ * lines when the header is unusable removes that failure mode entirely.
+ */
+export function journalEntryTotal(entry: {
+  totalDebit?: number;
+  totalCredit?: number;
+  lines?: JournalLine[];
+}): number {
+  const header = Math.max(entry.totalDebit ?? 0, entry.totalCredit ?? 0);
+  if (header > 0) return header;
+  const lines = entry.lines ?? [];
+  return Math.max(
+    lines.reduce((s, l) => s + (l.debit ?? 0), 0),
+    lines.reduce((s, l) => s + (l.credit ?? 0), 0),
+  );
 }
 
 /**
@@ -597,9 +665,17 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         const fresh = snap.data() as JournalEntry | undefined;
         if (!fresh) throw new Error('Journal entry not found');
         if (fresh.status !== 'posted') throw new Error('Only posted entries can be reversed');
-        if (fresh.reversedByEntryId) throw new Error('Entry already reversed');
+        if (fresh.reversedByEntryId && !item.partial) throw new Error('Entry already reversed');
         const period = periods[i];
         if (!period) throw new Error('No open fiscal period for reversal');
+        // Cumulative release state, read INSIDE the transaction. Two invoices
+        // racing for the same accrual both read THIS document, so Firestore
+        // forces one to retry against the other's committed `reversedAmount` —
+        // the cap cannot be exceeded by a stale pre-transaction read.
+        const reversedSoFar = item.partial ? journalReversedAmount(fresh) : 0;
+        const remainingNow = item.partial
+          ? journalRemainingAmount(fresh)
+          : 0;
         // Caller-supplied lines (proportional/partial reversal) win; otherwise
         // the historical full mirror of the original.
         const lines: JournalLine[] = item.reversalLines ?? fresh.lines.map((l, idx) => ({
@@ -626,6 +702,9 @@ export class JournalService extends BaseEntityService<JournalEntry> {
           reversalDate: item.reversalDate,
           reversalNumber: item.reversalNumber,
           reason: item.reason,
+          partial: item.partial === true,
+          reversedSoFar,
+          remainingNow,
         };
       }),
     );
@@ -674,17 +753,43 @@ export class JournalService extends BaseEntityService<JournalEntry> {
       };
       ctx.set(ref, docData);
 
-      // Mark original as reversed
-      ctx.update(r.ref, {
-        reversedByEntryId: ref.id,
-        reversedById: ref.id,
-        reversedBy: ctx.userId,
-        reversedAt: Timestamp.now(),
-        ...(r.reason !== undefined ? { reversalReason: r.reason } : {}),
-        status: 'reversed',
-        updatedBy: ctx.userId,
-        updatedAt: Timestamp.now(),
-      });
+      if (r.partial) {
+        // Slice release: accumulate, and close the original ONLY once the
+        // cumulative reaches its total. `reversedByEntryId` therefore keeps its
+        // original meaning for every other caller (set exactly when an entry is
+        // FULLY reversed), while a partially released accrual stays `posted`
+        // and remains discoverable as still holding a releasable slice.
+        const sliceValue = docData.totalDebit;
+        const cumulative = Math.round((r.reversedSoFar + sliceValue) * 100) / 100;
+        const fullyReversed = cumulative >= journalEntryTotal(r.original) - 0.005;
+        ctx.update(r.ref, {
+          reversedAmount: cumulative,
+          ...(fullyReversed
+            ? {
+                reversedByEntryId: ref.id,
+                reversedById: ref.id,
+                reversedBy: ctx.userId,
+                reversedAt: Timestamp.now(),
+                status: 'reversed' as JournalEntryStatus,
+              }
+            : {}),
+          ...(r.reason !== undefined ? { reversalReason: r.reason } : {}),
+          updatedBy: ctx.userId,
+          updatedAt: Timestamp.now(),
+        });
+      } else {
+        // Mark original as reversed
+        ctx.update(r.ref, {
+          reversedByEntryId: ref.id,
+          reversedById: ref.id,
+          reversedBy: ctx.userId,
+          reversedAt: Timestamp.now(),
+          ...(r.reason !== undefined ? { reversalReason: r.reason } : {}),
+          status: 'reversed',
+          updatedBy: ctx.userId,
+          updatedAt: Timestamp.now(),
+        });
+      }
 
       ctx.addAuditEntry('JOURNAL_ENTRY_REVERSED', COLLECTIONS.JOURNAL_ENTRIES, ref.id, {
         originalEntryNumber: r.original.entryNumber,

@@ -94,6 +94,22 @@ export interface JournalEntry extends Timestamps, BusinessDocumentAudit {
   periodId?: string;
   /** ID of the reversing entry (if this entry was reversed). */
   reversedByEntryId?: string;
+  /**
+   * CUMULATIVE value already offset against this entry by `partial` slice
+   * reversals (purchase-receipt accruals only).
+   *
+   * A goods receipt accrues once but can be settled by SEVERAL supplier
+   * invoices, so a single `reversedByEntryId` cannot express "half released".
+   * This counter is the release ledger for that flow, and it is read AND
+   * written inside the caller's transaction, so two invoices racing for the
+   * same accrual contend on this one document instead of each computing a
+   * release from a stale pre-transaction read.
+   *
+   * ABSENT means "not a slice-reversed entry": a legacy accrual reversed the
+   * old way is fully released, and anything else is fully unreleased. Never
+   * default it to 0 for an already-reversed entry — see `journalReversedAmount`.
+   */
+  reversedAmount?: number;
   /** ID of the entry this entry reverses (if this is a reversal). */
   reversesEntryId?: string;
 }

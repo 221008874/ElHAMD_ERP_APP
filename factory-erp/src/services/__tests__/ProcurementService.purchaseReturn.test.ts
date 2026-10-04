@@ -941,4 +941,143 @@ it('G) two goods receipts: each accrual is netted by its OWN returns', async () 
     // an assertion this harness cannot make.
     expect(apDebitedByReturns()).toBe(30);
   });
+
+  // ── D3 cumulative release: ONE accrual, SEVERAL invoices ────────────
+  //
+  // Before this tranche `doReverseEntries` closed the original out on the first
+  // reversal (`reversedByEntryId` + `status: 'reversed'`), so a second invoice
+  // against the same receipt found nothing to reverse and booked Dr Inventory /
+  // Cr AP with NO offsetting accrual reversal — AP credited twice for goods
+  // invoiced once. `reversedAmount` makes the release cumulative.
+  describe('D3 — cumulative accrual release across several invoices', () => {
+    let service: ProcurementService;
+    beforeEach(() => {
+      mockStore.data = {};
+      mockStore.docCounter = 0;
+      vi.clearAllMocks();
+      seedBase();
+      service = new ProcurementService();
+    });
+
+    /** Cumulative value reversed against the GR's accrual entry. */
+    const accrualReleased = (): number => {
+      const accrual = (Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {}) as Record<string, any>[])
+        .find((j) => j.sourceDocumentType === 'purchase_receipt');
+      return accrual?.reversedAmount ?? 0;
+    };
+    const accrualEntry = (): Record<string, any> | undefined =>
+      (Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {}) as Record<string, any>[])
+        .find((j) => j.sourceDocumentType === 'purchase_receipt');
+    const sliceReversals = (): Record<string, any>[] =>
+      (Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {}) as Record<string, any>[])
+        .filter((j) => j.reversesEntryId);
+
+    it('one GR -> two invoices: 20 then the remaining 30, total 50', async () => {
+      const { po, gr } = await setupPostedGR(service, 10); // 50 accrued (@5/unit)
+      seedSupplierInvoice('inv-1', gr.id, po.id, { total: 20, quantity: 4, status: 'matched', matchStatus: 'fully_matched' });
+      seedSupplierInvoice('inv-2', gr.id, po.id, { total: 30, quantity: 6, status: 'matched', matchStatus: 'fully_matched' });
+
+      const { invoiceService } = await import('../InvoiceService');
+      await invoiceService.postInvoice('inv-1', 'user-1', 'user@test.com');
+      expect(accrualReleased()).toBe(20);
+      // Partially released: the accrual must still be `posted` and still have a
+      // releasable slice — otherwise invoice 2 would find nothing to reverse.
+      expect(accrualEntry()!.status).toBe('posted');
+      expect(accrualEntry()!.reversedByEntryId).toBeUndefined();
+
+      await invoiceService.postInvoice('inv-2', 'user-1', 'user@test.com');
+      expect(accrualReleased()).toBe(50);
+      // Fully released now: the entry closes out exactly as a legacy reversal did.
+      expect(accrualEntry()!.status).toBe('reversed');
+      expect(accrualEntry()!.reversedByEntryId).toBeDefined();
+
+      // Two distinct slice entries, each offsetting its own share.
+      expect(sliceReversals().length).toBe(2);
+      expect(sliceReversals().map((r) => r.totalDebit)).toEqual([20, 30]);
+
+      // AP: accrual 50 − 50 released + 50 invoiced = 50 control, equal to the two
+      // invoices' 50 outstanding. Nothing double-credited.
+      expect(apControl()).toBe(50);
+      expect(subledgerOutstanding()).toBe(50);
+      expectReconciled();
+    });
+
+    it('one GR -> three invoices summing exactly to received: 20 + 20 + 10', async () => {
+      const { po, gr } = await setupPostedGR(service, 10);
+      seedSupplierInvoice('inv-1', gr.id, po.id, { total: 20, quantity: 4, status: 'matched', matchStatus: 'fully_matched' });
+      seedSupplierInvoice('inv-2', gr.id, po.id, { total: 20, quantity: 4, status: 'matched', matchStatus: 'fully_matched' });
+      seedSupplierInvoice('inv-3', gr.id, po.id, { total: 10, quantity: 2, status: 'matched', matchStatus: 'fully_matched' });
+
+      const { invoiceService } = await import('../InvoiceService');
+      for (const id of ['inv-1', 'inv-2', 'inv-3']) {
+        await invoiceService.postInvoice(id, 'user-1', 'user@test.com');
+      }
+
+      expect(accrualReleased()).toBe(50);
+      expect(sliceReversals().map((r) => r.totalDebit)).toEqual([20, 20, 10]);
+      expect(apControl()).toBe(50);
+      expectReconciled();
+    });
+
+    it('a legacy accrual already reversed the old way is never released again', async () => {
+      const { po, gr } = await setupPostedGR(service, 10);
+      seedSupplierInvoice('inv-1', gr.id, po.id, { total: 20, quantity: 4, status: 'matched', matchStatus: 'fully_matched' });
+      const { invoiceService } = await import('../InvoiceService');
+      await invoiceService.postInvoice('inv-1', 'user-1', 'user@test.com');
+
+      // Simulate pre-tranche history: a closed-out accrual with NO
+      // `reversedAmount`. Reading that missing counter as 0 would hand out a
+      // second release of the same value.
+      const accrual = accrualEntry()!;
+      accrual.status = 'reversed';
+      accrual.reversedByEntryId = 'legacy-reversal';
+      delete accrual.reversedAmount;
+
+      seedSupplierInvoice('inv-2', gr.id, po.id, { total: 20, quantity: 4, status: 'matched', matchStatus: 'fully_matched' });
+      await invoiceService.postInvoice('inv-2', 'user-1', 'user@test.com');
+
+      // No NEW slice reversal is fabricated for the exhausted legacy accrual.
+      expect(sliceReversals().length).toBe(1);
+      // inv-2 still posts its own Dr/Cr AP — the goods were really delivered —
+      // and the AP subledger carries both invoices.
+      expect(getInvoice('inv-2').status).toBe('posted');
+    });
+
+    it('replaying a posted invoice releases nothing further', async () => {
+      const { po, gr } = await setupPostedGR(service, 10);
+      seedSupplierInvoice('inv-1', gr.id, po.id, { total: 20, quantity: 4, status: 'matched', matchStatus: 'fully_matched' });
+      const { invoiceService } = await import('../InvoiceService');
+      await invoiceService.postInvoice('inv-1', 'user-1', 'user@test.com');
+      const after = accrualReleased();
+      const slices = sliceReversals().length;
+
+      await expect(invoiceService.postInvoice('inv-1', 'user-1', 'user@test.com'))
+        .rejects.toThrow(/already been posted/);
+      expect(accrualReleased()).toBe(after);
+      expect(sliceReversals().length).toBe(slices);
+    });
+
+    it('invoice 4 units then return 6: the return takes the rest, total released 50', async () => {
+      const { po, gr } = await setupPostedGR(service, 10);
+      seedSupplierInvoice('inv-1', gr.id, po.id, { total: 20, quantity: 4, status: 'matched', matchStatus: 'fully_matched' });
+      const { invoiceService } = await import('../InvoiceService');
+      await invoiceService.postInvoice('inv-1', 'user-1', 'user@test.com');
+      expect(accrualReleased()).toBe(20);
+
+      const ret = await service.createPurchaseReturn({
+        purchaseOrderId: po.id, goodsReceiptId: gr.id, warehouseId: 'wh-1',
+        items: [retLine(6)], reason: '6 defective',
+      });
+      await service.postPurchaseReturn(ret.id);
+
+      // The return's own Dr AP 30 IS the release of the remaining slice (it
+      // needs no separate accrual reversal), so the invoice slice plus the
+      // return credit account for the whole accrual exactly once.
+      expect(apDebitedByReturns()).toBe(30);
+      expect(accrualReleased()).toBe(20);
+      expect(apControl()).toBe(20);
+      expect(getInvoice('inv-1').balance).toBe(0);
+      expect(sliceReversals().length).toBe(1);
+    });
+  });
 });

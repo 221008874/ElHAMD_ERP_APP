@@ -5,7 +5,7 @@ import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction } from './TransactionContext';
 import type { TransactionContext } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
-import { journalService, buildProportionalReversalLines, type ReversalRequest } from './JournalService';
+import { journalService, buildProportionalReversalLines, journalRemainingAmount, type ReversalRequest } from './JournalService';
 import { COLLECTIONS } from '../constants/collections';
 import type { PurchaseOrder } from '../types/firebase/purchase_orders';
 import type { GoodsReceipt } from '../types/firebase/goods_receipts';
@@ -1124,9 +1124,16 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
   }
 
   private async accrualReversalValueForGr(
-    accrual: { totalDebit?: number; totalCredit?: number; lines?: JournalLine[] },
+    accrual: {
+      totalDebit?: number;
+      totalCredit?: number;
+      lines?: JournalLine[];
+      reversedAmount?: number;
+      reversedByEntryId?: string;
+    },
     grId: string,
     invoiceReleaseValue?: number,
+    remaining?: number,
   ): Promise<number> {
     const accrualTotal = InvoiceService.journalEntryTotal(accrual);
     // Value the released slice from the purchase returns' own journal entries,
@@ -1155,7 +1162,10 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
     // drove AP control negative. The release is the smaller of the two: what
     // remains outstanding, and what this invoice actually settles.
     if (invoiceReleaseValue === undefined) return net;
-    return Math.min(net, Math.max(0, invoiceReleaseValue));
+    // Three bounds, smallest wins: what posted returns have NOT released, what
+    // is still open on this entry, and what this invoice actually settles.
+    const byRemaining = remaining === undefined ? net : Math.min(net, Math.max(0, remaining));
+    return Math.min(byRemaining, Math.max(0, invoiceReleaseValue));
   }
 
   /** Post a matched invoice: creates journal entry Dr Inventory/Expense / Cr AP atomically with linked GR accrual reversals. */
@@ -1251,25 +1261,40 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
       const grDoc = await procurementService.goodsReceipts.getById(grId);
       const releaseValue = InvoiceService.invoiceReleaseValueForGr(invoice, grDoc?.items ?? []);
       for (const entry of entries) {
-        if (entry.status === 'posted' && entry.sourceDocumentType === 'purchase_receipt' && !entry.reversedByEntryId) {
-          // NEW-2: reverse only the slice this invoice settles — bounded by
-          // what remains outstanding after this receipt's posted purchase
-          // returns released part of the accrual, AND by what is being invoiced.
-          const reversalValue = await this.accrualReversalValueForGr(entry, grId, releaseValue);
-          // Nothing outstanding (fully returned) — the returns' own journals
-          // already released it, so there is nothing to reverse here.
-          if (reversalValue <= 0.005) continue;
-          accrualItems.push({
-            id: entry.id,
-            reversalDate: invoice.invoiceDate.toDate(),
-            reversalNumber: await documentNumberService.next('JE'),
-            reversalLines: buildProportionalReversalLines(
-              entry.lines ?? [],
-              InvoiceService.journalEntryTotal(entry),
-              reversalValue,
-            ),
-          });
-        }
+        // ONLY the accrual itself. A reversal entry copies its original's
+        // `sourceDocumentId`/`sourceDocumentType`, so `getEntriesBySource`
+        // returns earlier SLICE reversals alongside the accrual. Selecting on
+        // status + type alone would make each new invoice reverse the previous
+        // invoice's reversal, compounding in the wrong direction.
+        if (entry.reversesEntryId) continue;
+        if (entry.status !== 'posted' || entry.sourceDocumentType !== 'purchase_receipt') continue;
+        // An accrual can be settled by SEVERAL invoices, so "not closed out"
+        // is no longer the eligibility test — "still holds a releasable slice"
+        // is. A legacy accrual reversed the old way carries no `reversedAmount`
+        // and reads as fully released, so it is never released a second time.
+        const remaining = journalRemainingAmount(entry);
+        if (remaining <= 0.005) continue;
+        // NEW-2: reverse only the slice this invoice settles — bounded by what
+        // posted returns have not released, by what is still open on the entry,
+        // and by what is being invoiced for THIS receipt.
+        const reversalValue = await this.accrualReversalValueForGr(entry, grId, releaseValue, remaining);
+        // Nothing releasable (fully returned, or a sibling invoice already took
+        // this slice) — the returns' own journals and that sibling already
+        // released it.
+        if (reversalValue <= 0.005) continue;
+        accrualItems.push({
+          id: entry.id,
+          reversalDate: invoice.invoiceDate.toDate(),
+          reversalNumber: await documentNumberService.next('JE'),
+          // CUMULATIVE, not one-shot: the original stays open until its slices
+          // sum to its total.
+          partial: true,
+          reversalLines: buildProportionalReversalLines(
+            entry.lines ?? [],
+            InvoiceService.journalEntryTotal(entry),
+            reversalValue,
+          ),
+        });
       }
     }
 
