@@ -110,6 +110,27 @@ export interface JournalEntry extends Timestamps, BusinessDocumentAudit {
    * default it to 0 for an already-reversed entry — see `journalReversedAmount`.
    */
   reversedAmount?: number;
+  /**
+   * Per-product release state for a PURCHASE-RECEIPT accrual, keyed by
+   * `productId`. The quantity dimension of the same release that
+   * `reversedAmount` measures in value.
+   *
+   * Quantity decides WHICH slice is released; this accrual's own per-product
+   * value decides what that slice is WORTH. Deriving value from the journal
+   * rather than from the invoice's price is what keeps a mixed-cost receipt
+   * exact: with P at 10/unit and Q at 30/unit, releasing 4 of P and 6 of Q is
+   * 40 + 180, not a proportional share of the invoice total.
+   *
+   * It lives on the accrual rather than in a separate collection so it is read
+   * and written in the SAME transaction as the reversal it authorises —
+   * competing invoices contend on this one document, and the release cannot be
+   * recorded after the fact.
+   *
+   * ABSENT means the entry predates quantity-precise release; derive the
+   * initial released state from `reversedAmount`/`reversedByEntryId` rather
+   * than assuming zero.
+   */
+  productRelease?: Record<string, { receivedQty: number; releasedQty: number; accrualValue: number }>;
   /** ID of the entry this entry reverses (if this is a reversal). */
   reversesEntryId?: string;
 }

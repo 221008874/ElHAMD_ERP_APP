@@ -77,6 +77,12 @@ export interface ReversalRequest {
    * without double-crediting AP.
    */
   partial?: boolean;
+  /**
+   * New per-product release state to persist on the ORIGINAL entry, for a
+   * purchase-receipt accrual. Written in the same transaction as the reversal,
+   * so quantity and value can never disagree.
+   */
+  productRelease?: Record<string, { receivedQty: number; releasedQty: number; accrualValue: number }>;
 }
 
 /**
@@ -705,6 +711,7 @@ export class JournalService extends BaseEntityService<JournalEntry> {
           partial: item.partial === true,
           reversedSoFar,
           remainingNow,
+          productRelease: item.productRelease,
         };
       }),
     );
@@ -764,6 +771,7 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         const fullyReversed = cumulative >= journalEntryTotal(r.original) - 0.005;
         ctx.update(r.ref, {
           reversedAmount: cumulative,
+          ...(r.productRelease ? { productRelease: r.productRelease } : {}),
           ...(fullyReversed
             ? {
                 reversedByEntryId: ref.id,

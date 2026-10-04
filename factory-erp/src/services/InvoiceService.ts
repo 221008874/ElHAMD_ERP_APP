@@ -5,7 +5,7 @@ import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction } from './TransactionContext';
 import type { TransactionContext } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
-import { journalService, buildProportionalReversalLines, journalRemainingAmount, type ReversalRequest } from './JournalService';
+import { journalService, buildProportionalReversalLines, journalRemainingAmount, journalEntryTotal, journalReversedAmount, type ReversalRequest } from './JournalService';
 import { COLLECTIONS } from '../constants/collections';
 import type { PurchaseOrder } from '../types/firebase/purchase_orders';
 import type { GoodsReceipt } from '../types/firebase/goods_receipts';
@@ -1103,24 +1103,100 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
   }
 
   /**
-   * The slice of THIS INVOICE's value attributable to one goods receipt.
+   * Per-product release state for a goods receipt's accrual, recovered from the
+   * JOURNAL plus the receipt's items — never from the invoice's price.
    *
-   * A receipt can be covered by one invoice, several, or one invoice spanning
-   * several receipts. The accrual reversal may only ever release what the
-   * invoice actually pays for, so the cap has to be value-based and scoped to
-   * the products this receipt delivered.
+   * `postGoodsReceipt` builds the accrual's inventory lines one-per-GR-item in
+   * item order (`AccountingEventHandler.purchaseReceipt`), so line `j` is the
+   * accrued value of `grItems[j]`. That is the actual booked cost, including
+   * landed allocation and rounding dust, which an invoice price is not.
+   *
+   * `releasedQty` is derived, never assumed zero:
+   *   - entry already closed out with no `reversedAmount` → FULLY released, so
+   *     a legacy reversed accrual cannot hand out the same quantity twice;
+   *   - a cumulative `reversedAmount` → released in proportion to value, which
+   *     over-approximates what was released and therefore never over-grants.
    */
-  private static invoiceReleaseValueForGr(
-    invoice: { lines?: Array<{ productId: string; quantity?: number; unitPrice?: number; totalPrice?: number }> },
-    grItems: Array<{ productId: string }>,
-  ): number {
-    const products = new Set(grItems.map((i) => i.productId));
-    let value = 0;
-    for (const line of invoice.lines ?? []) {
-      if (!products.has(line.productId)) continue;
-      value += line.totalPrice ?? (line.quantity ?? 0) * (line.unitPrice ?? 0);
+  private static productReleaseState(
+    accrual: {
+      lines?: JournalLine[];
+      totalDebit?: number;
+      totalCredit?: number;
+      productRelease?: Record<string, { receivedQty: number; releasedQty: number; accrualValue: number }>;
+      reversedAmount?: number;
+      reversedByEntryId?: string;
+    },
+    grItems: Array<{ productId: string; quantity?: number }>,
+  ): Record<string, { receivedQty: number; releasedQty: number; accrualValue: number }> {
+    if (accrual.productRelease) return accrual.productRelease;
+
+    const receivedByProduct = new Map<string, number>();
+    for (const item of grItems) {
+      receivedByProduct.set(item.productId, (receivedByProduct.get(item.productId) ?? 0) + (item.quantity ?? 0));
     }
-    return Math.round(value * 100) / 100;
+    // The trailing AP credit line carries no product; the leading debits are
+    // the per-item accruals, in `grItems` order.
+    const valueByProduct = new Map<string, number>();
+    let idx = 0;
+    for (const item of grItems) {
+      const line = accrual.lines?.[idx];
+      if (!line) break;
+      valueByProduct.set(item.productId, (valueByProduct.get(item.productId) ?? 0) + (line.debit ?? 0));
+      idx += 1;
+    }
+
+    const totalValue = journalEntryTotal(accrual);
+    const releasedValue = journalReversedAmount(accrual);
+    const fraction = totalValue > 0 ? Math.min(1, releasedValue / totalValue) : 0;
+
+    const state: Record<string, { receivedQty: number; releasedQty: number; accrualValue: number }> = {};
+    for (const [productId, receivedQty] of receivedByProduct) {
+      const accrualValue = Math.round((valueByProduct.get(productId) ?? 0) * 100) / 100;
+      state[productId] = {
+        receivedQty,
+        // Rounded UP so a partially released legacy entry can never be
+        // re-granted quantity that was already released.
+        releasedQty: Math.round(receivedQty * fraction * 1000) / 1000,
+        accrualValue,
+      };
+    }
+    return state;
+  }
+
+  /**
+   * Allocate one invoice's quantities across the (GR, product) slices it is
+   * settling, deterministically and in the order the receipts were linked.
+   *
+   * Each slice releases `min(remaining invoice qty, received − released)`, and
+   * its VALUE comes from that product's own accrual (`q/received × value`).
+   * Products with materially different unit costs therefore reverse their own
+   * amounts rather than a share of the invoice total.
+   */
+  private static allocateProductSlices(
+    invoiceLines: Array<{ productId: string; quantity?: number }>,
+    perGr: Array<{ grId: string; state: Record<string, { receivedQty: number; releasedQty: number; accrualValue: number }> }>,
+  ): Array<{ grId: string; productId: string; releaseQty: number; releaseValue: number }> {
+    const remainingByProduct = new Map<string, number>();
+    for (const line of invoiceLines ?? []) {
+      remainingByProduct.set(line.productId, (remainingByProduct.get(line.productId) ?? 0) + (line.quantity ?? 0));
+    }
+
+    const slices: Array<{ grId: string; productId: string; releaseQty: number; releaseValue: number }> = [];
+    for (const gr of perGr) {
+      for (const [productId, entry] of Object.entries(gr.state)) {
+        const wanted = remainingByProduct.get(productId) ?? 0;
+        if (wanted <= QTY_EPSILON) continue;
+        const releasable = entry.receivedQty - entry.releasedQty;
+        if (releasable <= QTY_EPSILON) continue;
+        const releaseQty = Math.min(wanted, releasable);
+        const unitValue = entry.receivedQty > 0 ? entry.accrualValue / entry.receivedQty : 0;
+        const releaseValue = Math.round(releaseQty * unitValue * 100) / 100;
+        if (releaseValue <= 0.005) continue;
+        remainingByProduct.set(productId, wanted - releaseQty);
+        slices.push({ grId: gr.grId, productId, releaseQty, releaseValue });
+      }
+    }
+    return slices;
   }
 
   private async accrualReversalValueForGr(
@@ -1254,34 +1330,64 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
     // numbers up front (numbers must be pre-fetched outside the txn).
     const grIds = [...new Set((invoice.goodsReceiptIds ?? []).filter(Boolean))];
     const accrualItems: ReversalRequest[] = [];
+    // Read every linked receipt's accrual + per-product release state first, so
+    // one invoice spanning several receipts allocates across all of them
+    // deterministically instead of being charged to whichever came first.
+    const perGr: Array<{
+      grId: string;
+      state: Record<string, { receivedQty: number; releasedQty: number; accrualValue: number }>;
+    }> = [];
     for (const grId of grIds) {
       const entries = await journalService.getEntriesBySource(grId);
-      // What this invoice actually pays for out of THIS receipt. Read once per
-      // receipt so the reversal cannot release a slice the invoice never covers.
+      const accrual = entries.find(
+        (e) =>
+          !e.reversesEntryId &&
+          e.sourceDocumentType === 'purchase_receipt' &&
+          (e.status === 'posted' || e.status === 'reversed'),
+      );
+      if (!accrual) continue;
+      if (journalRemainingAmount(accrual) <= 0.005) continue;
       const grDoc = await procurementService.goodsReceipts.getById(grId);
-      const releaseValue = InvoiceService.invoiceReleaseValueForGr(invoice, grDoc?.items ?? []);
+      perGr.push({
+        grId,
+        state: InvoiceService.productReleaseState(accrual, grDoc?.items ?? []),
+      });
+    }
+
+    const slices = InvoiceService.allocateProductSlices(invoice.lines, perGr);
+    // One reversal per receipt, valued at the sum of the product slices that
+    // receipt is releasing in this posting.
+    for (const gr of perGr) {
+      const grSlices = slices.filter((s) => s.grId === gr.grId);
+      if (grSlices.length === 0) continue;
+      const releaseValue = Math.round(grSlices.reduce((s, x) => s + x.releaseValue, 0) * 100) / 100;
+      const entries = await journalService.getEntriesBySource(gr.grId);
       for (const entry of entries) {
-        // ONLY the accrual itself. A reversal entry copies its original's
-        // `sourceDocumentId`/`sourceDocumentType`, so `getEntriesBySource`
-        // returns earlier SLICE reversals alongside the accrual. Selecting on
-        // status + type alone would make each new invoice reverse the previous
-        // invoice's reversal, compounding in the wrong direction.
         if (entry.reversesEntryId) continue;
         if (entry.status !== 'posted' || entry.sourceDocumentType !== 'purchase_receipt') continue;
-        // An accrual can be settled by SEVERAL invoices, so "not closed out"
-        // is no longer the eligibility test — "still holds a releasable slice"
-        // is. A legacy accrual reversed the old way carries no `reversedAmount`
-        // and reads as fully released, so it is never released a second time.
         const remaining = journalRemainingAmount(entry);
         if (remaining <= 0.005) continue;
-        // NEW-2: reverse only the slice this invoice settles — bounded by what
-        // posted returns have not released, by what is still open on the entry,
-        // and by what is being invoiced for THIS receipt.
-        const reversalValue = await this.accrualReversalValueForGr(entry, grId, releaseValue, remaining);
-        // Nothing releasable (fully returned, or a sibling invoice already took
-        // this slice) — the returns' own journals and that sibling already
-        // released it.
+        // NEW-2 bounds: what returns have not released, what is still open here,
+        // and what this invoice actually settles.
+        const reversalValue = await this.accrualReversalValueForGr(
+          entry,
+          gr.grId,
+          releaseValue,
+          remaining,
+        );
         if (reversalValue <= 0.005) continue;
+        const nextState: Record<string, { receivedQty: number; releasedQty: number; accrualValue: number }> = {};
+        for (const [productId, st] of Object.entries(gr.state)) {
+          const released = grSlices
+            .filter((s) => s.productId === productId)
+            .reduce((s, x) => s + x.releaseQty, 0);
+          nextState[productId] = {
+            receivedQty: st.receivedQty,
+            // Clamped so releasedQty can never exceed receivedQty.
+            releasedQty: Math.min(st.receivedQty, Math.round((st.releasedQty + released) * 1000) / 1000),
+            accrualValue: st.accrualValue,
+          };
+        }
         accrualItems.push({
           id: entry.id,
           reversalDate: invoice.invoiceDate.toDate(),
@@ -1289,6 +1395,7 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
           // CUMULATIVE, not one-shot: the original stays open until its slices
           // sum to its total.
           partial: true,
+          productRelease: nextState,
           reversalLines: buildProportionalReversalLines(
             entry.lines ?? [],
             InvoiceService.journalEntryTotal(entry),

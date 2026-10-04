@@ -152,6 +152,9 @@ function seedBase() {
   };
   mockStore.data[COLLECTIONS.PRODUCTS] = {
     'prod-1': { id: 'prod-1', code: 'PC-1', name: 'Widget', unit: 'pcs', baseUnit: 'pcs', unitPrice: 5, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    // Materially different unit costs, so a proportional split is visibly wrong.
+    'prod-P': { id: 'prod-P', code: 'PC-P', name: 'Cheap', unit: 'pcs', baseUnit: 'pcs', unitPrice: 10, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'prod-Q': { id: 'prod-Q', code: 'PC-Q', name: 'Dear', unit: 'pcs', baseUnit: 'pcs', unitPrice: 30, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
   mockStore.data[COLLECTIONS.ACCOUNTS] = {
     'acc-inv': { id: 'acc-inv', code: '1141', name: 'Inv', accountType: 'asset', createdAt: mockTimestamp, updatedAt: mockTimestamp },
@@ -189,6 +192,88 @@ const retLine = (qty: number) => ({
   productId: 'prod-1', productCode: 'PC-1', productName: 'Widget',
   quantity: qty, unit: 'pcs', unitPrice: 5, totalPrice: qty * 5,
 });
+
+/**
+ * A posted receipt whose products carry MATERIALLY DIFFERENT unit costs, so a
+ * proportional split across the whole receipt is visibly wrong.
+ */
+async function setupMultiProductGR(service: ProcurementService) {
+  const P = { productId: 'prod-P', productCode: 'PC-P', productName: 'Cheap', unit: 'pcs', unitPrice: 10, totalPrice: 100 };
+  const Q = { productId: 'prod-Q', productCode: 'PC-Q', productName: 'Dear', unit: 'pcs', unitPrice: 30, totalPrice: 300 };
+  const po = await service.createPurchaseOrder({
+    supplierId: 'supplier-1',
+    items: [{ ...P, quantity: 10 }, { ...Q, quantity: 10 }],
+    subtotal: 400, tax: 0, total: 400,
+  });
+  const approver = { ...mockAuthCtx, userId: 'user-2', userEmail: 'u2@t.com' };
+  vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approver);
+  vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(approver);
+  await service.approvePurchaseOrder(po.id);
+  await service.sendPurchaseOrder(po.id);
+  const gr = await service.createGoodsReceipt({
+    purchaseOrderId: po.id, warehouseId: 'wh-1', receivedBy: 'user-1',
+    items: [{ ...P, quantity: 10 }, { ...Q, quantity: 10 }],
+  });
+  await service.postGoodsReceipt(gr.id);
+  return { po, gr };
+}
+
+/**
+ * Two receipts of the SAME product, delivered in separate batches.
+ *
+ * Priced identically on purpose: `assertReceiptPricesMatchPo` rejects a receipt
+ * whose unit price differs from the purchase order, so one product cannot
+ * legitimately arrive at two costs. Mixed-cost precision is covered by the
+ * multi-PRODUCT case instead, where one receipt carries two products at
+ * different accrued unit costs.
+ */
+async function setupTwoReceipts(service: ProcurementService) {
+  const po = await service.createPurchaseOrder({
+    supplierId: 'supplier-1',
+    items: [{ productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', unit: 'pcs', unitPrice: 5, quantity: 20, totalPrice: 100 }],
+    subtotal: 100, tax: 0, total: 100,
+  });
+  const approver = { ...mockAuthCtx, userId: 'user-2', userEmail: 'u2@t.com' };
+  vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approver);
+  vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(approver);
+  await service.approvePurchaseOrder(po.id);
+  await service.sendPurchaseOrder(po.id);
+  const line = { productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', unit: 'pcs', unitPrice: 5 };
+  const grA = await service.createGoodsReceipt({ purchaseOrderId: po.id, warehouseId: 'wh-1', receivedBy: 'user-1', items: [{ ...line, quantity: 10, totalPrice: 50 }] });
+  await service.postGoodsReceipt(grA.id);
+  const grB = await service.createGoodsReceipt({ purchaseOrderId: po.id, warehouseId: 'wh-1', receivedBy: 'user-1', items: [{ ...line, quantity: 10, totalPrice: 50 }] });
+  await service.postGoodsReceipt(grB.id);
+  return { po, grA, grB };
+}
+
+/** Multi-line seeded invoice (the default seed is single-product). */
+function seedMultiLineInvoice(
+  id: string, grIds: string[], poId: string,
+  lines: Array<{ productId: string; quantity: number; unitPrice: number }>,
+) {
+  mockStore.data[COLLECTIONS.SUPPLIER_INVOICES] ??= {};
+  const total = lines.reduce((s, l) => s + l.quantity * l.unitPrice, 0);
+  const ts = (d: Date) => ({ toDate: () => d, valueOf: () => d.getTime() });
+  mockStore.data[COLLECTIONS.SUPPLIER_INVOICES][id] = {
+    id,
+    invoiceNumber: id.toUpperCase(),
+    supplierId: 'supplier-1',
+    supplierName: 'Test Supplier',
+    invoiceDate: ts(new Date('2026-06-21')),
+    dueDate: ts(new Date('2026-07-21')),
+    currency: 'SAR', exchangeRate: 1,
+    purchaseOrderId: poId,
+    goodsReceiptIds: grIds,
+    total, paidAmount: 0, balance: total,
+    status: 'matched', matchStatus: 'fully_matched',
+    matchTolerance: { priceTolerancePct: 2, qtyTolerancePct: 5 },
+    lines: lines.map((l, i) => ({
+      id: `line-${i + 1}`, productId: l.productId, productCode: 'PC', productName: l.productId,
+      unit: 'pcs', quantity: l.quantity, unitPrice: l.unitPrice, totalPrice: l.quantity * l.unitPrice, taxAmount: 0,
+    })),
+    createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
+}
 
 describe('purchase returns (supplier debit memo)', () => {
   let service: ProcurementService;
@@ -1078,6 +1163,91 @@ it('G) two goods receipts: each accrual is netted by its OWN returns', async () 
       expect(apControl()).toBe(20);
       expect(getInvoice('inv-1').balance).toBe(0);
       expect(sliceReversals().length).toBe(1);
+    });
+
+    // ── quantity-precise allocation ───────────────────────────────────
+    describe('quantity-precise release across products and receipts', () => {
+      /** Accrual entries by their source GR, with the per-product ledger. */
+      const accrualsByGr = (): Record<string, Record<string, any>> => {
+        const out: Record<string, Record<string, any>> = {};
+        for (const je of Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {}) as Record<string, any>[]) {
+          if (je.sourceDocumentType !== 'purchase_receipt' || je.reversesEntryId) continue;
+          out[je.sourceDocumentId] = je;
+        }
+        return out;
+      };
+      const ledger = (grId: string, productId: string) =>
+        accrualsByGr()[grId]?.productRelease?.[productId];
+
+      it('one GR, P=10@10 and Q=10@30: invoice P=4 Q=6 reverses 40 + 180 = 220', async () => {
+        const { po, gr } = await setupMultiProductGR(service);
+        seedMultiLineInvoice('inv-1', [gr.id], po.id, [
+          { productId: 'prod-P', quantity: 4, unitPrice: 10 },
+          { productId: 'prod-Q', quantity: 6, unitPrice: 30 },
+        ]);
+
+        const { invoiceService } = await import('../InvoiceService');
+        await invoiceService.postInvoice('inv-1', 'user-1', 'user@test.com');
+
+        // Each product reverses at ITS OWN accrued unit cost, not a share of the
+        // 220 invoice total spread by product weight. A proportional-by-value
+        // split would give P and Q the same 10/unit and produce 40 + 60.
+        expect(ledger(gr.id, 'prod-P')!.releasedQty).toBe(4);
+        expect(ledger(gr.id, 'prod-P')!.accrualValue).toBe(100);
+        expect(ledger(gr.id, 'prod-Q')!.releasedQty).toBe(6);
+        expect(ledger(gr.id, 'prod-Q')!.accrualValue).toBe(300);
+
+        const reversal = sliceReversals()[0]!;
+        expect(reversal.totalDebit).toBe(220);
+        expect(reversal.totalCredit).toBe(220);
+
+        // The untouched remainder of each product is still releasable.
+        expect(ledger(gr.id, 'prod-P')!.receivedQty).toBe(10);
+        expect(ledger(gr.id, 'prod-Q')!.receivedQty).toBe(10);
+      });
+
+      it('two receipts of the SAME product: an invoice of 15 drains the first 10, then 5 from the second', async () => {
+        const { po, grA, grB } = await setupTwoReceipts(service);
+        seedMultiLineInvoice('inv-1', [grA.id, grB.id], po.id, [
+          { productId: 'prod-1', quantity: 15, unitPrice: 5 },
+        ]);
+
+        const { invoiceService } = await import('../InvoiceService');
+        await invoiceService.postInvoice('inv-1', 'user-1', 'user@test.com');
+
+        // Deterministic order = the order the receipts are LINKED on the invoice,
+        // and the slice is capped per receipt: 10 off grA (fully releasable) and
+        // only 5 off grB. Neither receipt is charged more than it received.
+        expect(ledger(grA.id, 'prod-1')!.releasedQty).toBe(10);
+        expect(ledger(grB.id, 'prod-1')!.releasedQty).toBe(5);
+        const total = sliceReversals().reduce((s, r) => s + r.totalDebit, 0);
+        expect(total).toBe(75);
+        expect(accrualsByGr()[grA.id]!.reversedAmount).toBe(50);
+        expect(accrualsByGr()[grB.id]!.reversedAmount).toBe(25);
+      });
+
+      it('the same two receipts across THREE invoices never exceed either receipt', async () => {
+        const { po, grA, grB } = await setupTwoReceipts(service);
+        for (const [id, qty] of [['inv-1', 4], ['inv-2', 3], ['inv-3', 3]] as Array<[string, number]>) {
+          seedMultiLineInvoice(id, [grA.id, grB.id], po.id, [
+            { productId: 'prod-1', quantity: qty, unitPrice: 5 },
+          ]);
+        }
+        const { invoiceService } = await import('../InvoiceService');
+        for (const id of ['inv-1', 'inv-2', 'inv-3']) {
+          await invoiceService.postInvoice(id, 'user-1', 'user@test.com');
+        }
+
+        // 10 released in total: grA (linked first) is drained, grB is never
+        // touched and so carries no release ledger at all.
+        const a = ledger(grA.id, 'prod-1')!;
+        expect(a.releasedQty).toBe(10);
+        expect(a.releasedQty).toBeLessThanOrEqual(a.receivedQty);
+        expect(ledger(grB.id, 'prod-1')).toBeUndefined();
+        // 10 units at 5 = the cheap receipt's whole 50 accrual, released once.
+        expect(accrualsByGr()[grA.id]!.reversedAmount).toBe(50);
+        expect(accrualsByGr()[grB.id]!.reversedAmount).toBeUndefined();
+      });
     });
   });
 });
