@@ -1,9 +1,12 @@
-import { doc, where, type QueryConstraint } from 'firebase/firestore';
+import { doc, where, serverTimestamp, type QueryConstraint } from 'firebase/firestore';
 import { BaseService, type PaginatedResult } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
 import { InventoryTransactionService } from './InventoryTransactionService';
 import { runBusinessTransaction } from './TransactionContext';
 import type { StockLot, StockLotCreate, StockLotUpdate, StockLotListParams } from '../types/firebase';
+
+/** Quantities are fractional; keep hold arithmetic exact to 6dp like the rest of the inventory module. */
+const round6 = (n: number): number => Math.round(n * 1e6) / 1e6;
 
 /**
  * Earliest-expiry-first, with lots that have NO expiry last.
@@ -90,6 +93,17 @@ export class LotService extends BaseService<StockLot> {
   async updateLot(id: string, data: StockLotUpdate): Promise<void> {
     if ('quantity' in data || 'reservedQuantity' in data || 'quarantinedQuantity' in data || 'availableQuantity' in data) {
       throw new Error('Lot quantities cannot be edited directly; use inventory receive, consume, or transfer operations');
+    }
+    // I2: `LotsPage` drives quarantine from here, and a status-only write would
+    // skip the quantity hold entirely — exactly the split this finding is about.
+    // Route every hold/release status through the transactional path instead.
+    if (data.status === 'quarantine' || data.status === 'recalled' || data.status === 'expired') {
+      await this.applyLotHold(id, true, { status: data.status, ...(data.qualityStatus ? { qualityStatus: data.qualityStatus } : {}), ...(data.qualityNotes ? { qualityNotes: data.qualityNotes } : {}) });
+      return;
+    }
+    if (data.status === 'active') {
+      await this.applyLotHold(id, false, { status: 'active', ...(data.qualityStatus ? { qualityStatus: data.qualityStatus } : {}) });
+      return;
     }
     const lot = await this.getById(id);
     if (!lot) throw new Error('Lot not found');
@@ -446,25 +460,142 @@ export class LotService extends BaseService<StockLot> {
     });
   }
 
-  async quarantineLot(
+  /**
+   * I2 — the quantity half of a lot status change.
+   *
+   * A lot's `status`/`qualityStatus` was previously written on its own, so
+   * quarantining or expiring a lot left `stock_levels.availableQuantity`
+   * untouched and the goods stayed fully issuable through the ten stock-level
+   * consumers that read the LEVEL (not the lot). The qualitative verdict and the
+   * quantitative hold now move together, in one transaction, so
+   *
+   *     available = quantity - reserved - quarantined
+   *
+   * holds on the lot AND on its stock level.
+   *
+   * `hold = true`  moves the whole unheld remainder into `quarantinedQuantity`.
+   * `hold = false` releases back to `quantity - reservedQuantity`.
+   *
+   * The stock level takes only the DELTA, so a lot that already carries an
+   * incoming-inspection hold (written by `postGoodsReceipt`) is not counted
+   * twice — that is the "do not double-count an existing hold" rule.
+   */
+private async applyLotHold(
+    lotId: string,
+    hold: boolean,
+    lotPatch: Partial<StockLot>,
+  ): Promise<void> {
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const lotRef = ctx.docRef(COLLECTIONS.STOCK_LOTS, lotId);
+        const lotSnap = await ctx.get(lotRef);
+        const lot = lotSnap.data() as StockLot | undefined;
+        if (!lot) throw new Error('Lot not found');
+
+        const quantity = InventoryTransactionService.num(lot.quantity);
+        const reserved = InventoryTransactionService.num(lot.reservedQuantity);
+        const alreadyHeld = InventoryTransactionService.num(lot.quarantinedQuantity);
+        // Holding puts the whole unheld remainder under hold; releasing removes
+        // the hold entirely. Expressed as an absolute target rather than as
+        // `quantity - reserved` for both cases, because that value is identical
+        // whether a lot is held or not and would make a release compute a zero
+        // delta and silently do nothing.
+        const newHeld = hold ? Math.max(0, quantity - reserved) : 0;
+        const delta = round6(newHeld - alreadyHeld);
+
+        const levelRef = ctx.docRef(
+          COLLECTIONS.STOCK_LEVELS,
+          InventoryTransactionService.stockLevelId(lot.productId, lot.warehouseId),
+        );
+        const levelSnap = await ctx.get(levelRef);
+        const level = levelSnap.data() as Record<string, unknown> | undefined;
+
+        if (delta !== 0 && level) {
+          const levelQuantity = InventoryTransactionService.num(level.quantity);
+          const levelReserved = InventoryTransactionService.num(level.reservedQuantity);
+          const levelBlocked = InventoryTransactionService.num(level.blockedQuantity);
+          const levelHeldBefore = InventoryTransactionService.num(level.quarantinedQuantity);
+          const levelHeld = round6(levelHeldBefore + delta);
+          const unheldNow = round6(levelQuantity - levelReserved - levelHeldBefore);
+          if (delta > 0 && levelHeld > levelQuantity - levelReserved + 1e-9) {
+            throw new Error(
+              `Cannot hold ${delta} units of ${lot.productName ?? lot.productId}: the stock level only has ${unheldNow} unheld`,
+            );
+          }
+          if (delta < 0 && levelHeld < 0) {
+            throw new Error(
+              `Cannot release ${Math.abs(delta)} units of ${lot.productName ?? lot.productId}: the stock level holds only ${levelHeldBefore}`,
+            );
+          }
+          // `quantity` is deliberately NOT touched — the goods are still on hand,
+          // they are simply no longer available.
+          ctx.update(levelRef, {
+            quarantinedQuantity: levelHeld,
+            availableQuantity: round6(levelQuantity - levelReserved - levelHeld - levelBlocked),
+            ...(hold ? { holdReason: `Lot ${lot.lotNumber}` } : {}),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        ctx.update(lotRef, {
+          ...lotPatch,
+          quarantinedQuantity: newHeld,
+          availableQuantity: round6(Math.max(0, quantity - reserved - newHeld)),
+          updatedAt: serverTimestamp(),
+        });
+      },
+      audit: {
+        action: hold ? 'LOT_QUARANTINED' : 'LOT_RELEASED',
+        resource: COLLECTIONS.STOCK_LOTS,
+        resourceId: lotId,
+        metadata: { hold, status: lotPatch.status },
+      },
+    });
+  }
+
+async quarantineLot(
     lotId: string,
     reason: string,
     userId: string,
     userEmail: string,
     qualityStatus: StockLot['qualityStatus'] = 'failed',
   ): Promise<void> {
-    const lot = await this.getById(lotId);
-    if (!lot) throw new Error('Lot not found');
-    await this.updateWithAudit(
-      lotId,
-      {
-         status: 'quarantine',
-         qualityStatus,
-        qualityNotes: reason,
-      },
-      userId,
-      userEmail,
-    );
+    void userId;
+    void userEmail;
+    // I2: the verdict AND the quantity hold move together, so the goods stop
+    // being issuable through the stock-level consumers that never read the lot.
+    await this.applyLotHold(lotId, true, {
+      status: 'quarantine',
+      qualityStatus,
+      qualityNotes: reason,
+    });
+  }
+
+  /**
+   * Release a quarantine hold and return the units to availability. Only an
+   * explicit QA action calls this — nothing releases automatically, so a
+   * quarantined lot cannot quietly re-enter stock.
+   */
+  async releaseLotHold(
+    lotId: string,
+    userId: string,
+    userEmail: string,
+  ): Promise<void> {
+    void userId;
+    void userEmail;
+    await this.applyLotHold(lotId, false, { status: 'active' });
+  }
+
+  /** I2 — a recall is a hold for the same reason a quarantine is. */
+  async recallLot(
+    lotId: string,
+    reason: string,
+    userId: string,
+    userEmail: string,
+  ): Promise<void> {
+    void userId;
+    void userEmail;
+    await this.applyLotHold(lotId, true, { status: 'recalled', qualityNotes: reason });
   }
 
   async markAsExpired(
@@ -472,16 +603,10 @@ export class LotService extends BaseService<StockLot> {
     userId: string,
     userEmail: string,
   ): Promise<void> {
-    const lot = await this.getById(lotId);
-    if (!lot) throw new Error('Lot not found');
-    await this.updateWithAudit(
-      lotId,
-      {
-        status: 'expired',
-      },
-      userId,
-      userEmail,
-    );
+    void userId;
+    void userEmail;
+    // I2: expiry removes availability too. An expired lot is still on hand.
+    await this.applyLotHold(lotId, true, { status: 'expired' });
   }
 }
 
