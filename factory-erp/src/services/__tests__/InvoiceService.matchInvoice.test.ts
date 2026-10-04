@@ -31,7 +31,22 @@ const mockAuthCtx = vi.hoisted(() => ({
   permissions: ['accounting:write', 'procurement:write'] as any,
 }));
 
-vi.mock('firebase/firestore', () => ({
+vi.mock('firebase/firestore', () => {
+  // `getDocs` previously returned an empty result for EVERY query, which was
+  // harmless while matching read documents only. The supplier-invoice integrity
+  // boundary reads two query-shaped inputs before the transaction (posted
+  // receipts across the PO, and the sibling invoices already claiming them), so
+  // the mock now honours `==` constraints the same way the richer mock in
+  // `InvoiceService.postInvoice.test.ts` already did.
+  let activeConstraints: { field: string; op: string; value: unknown }[] = [];
+
+  function matchesConstraints(docVal: Record<string, unknown>): boolean {
+    return activeConstraints.every(
+      (c) => c.op !== '==' || docVal[c.field] === c.value,
+    );
+  }
+
+  return {
   collection: (_db: unknown, name: string) => {
     if (!mockStore.data[name]) mockStore.data[name] = {};
     return { id: name, col: name, collectionName: name };
@@ -49,16 +64,44 @@ vi.mock('firebase/firestore', () => ({
     if (!docData) return { id: ref.id, exists: () => false, data: () => undefined };
     return { id: ref.id, exists: () => true, data: () => ({ ...docData }) };
   }),
-  getDocs: vi.fn(async () => ({ docs: [], size: 0 })),
+  getDocs: vi.fn(async (q: unknown) => {
+    activeConstraints = [];
+    const qObj = q as Record<string, unknown>;
+    const colName = (qObj.col as string) || (qObj.collectionName as string);
+    if (qObj.constraints && Array.isArray(qObj.constraints)) {
+      activeConstraints = qObj.constraints as { field: string; op: string; value: unknown }[];
+    }
+    const colData = mockStore.data[colName];
+    if (!colData) return { docs: [], size: 0 };
+    let entries = Object.entries(colData);
+    if (activeConstraints.length > 0) {
+      entries = entries.filter(([, d]) => matchesConstraints(d as Record<string, unknown>));
+    }
+    return {
+      docs: entries.map(([id, d]) => ({
+        id,
+        data: () => { const { id: _id, ...rest } = d; return rest; },
+      })),
+      size: entries.length,
+    };
+  }),
   addDoc: vi.fn(async () => ({ id: genId() })),
   updateDoc: vi.fn(async () => {}),
   deleteDoc: vi.fn(async () => {}),
   setDoc: vi.fn(async () => {}),
-  query: vi.fn(),
-  where: vi.fn(),
-  orderBy: vi.fn(),
-  limit: vi.fn(),
-  startAfter: vi.fn(),
+  query: vi.fn((colRef: { id: string }, ...constraints: unknown[]) => {
+    const parsed: { field: string; op: string; value: unknown }[] = [];
+    for (const c of constraints) {
+      if (c && typeof c === 'object' && 'field' in (c as any) && 'op' in (c as any)) {
+        parsed.push(c as { field: string; op: string; value: unknown });
+      }
+    }
+    return { col: colRef.id, collectionName: colRef.id, constraints: parsed };
+  }),
+  where: vi.fn((field: string, op: string, value: unknown) => ({ field, op, value })),
+  orderBy: vi.fn(() => ({})),
+  limit: vi.fn(() => ({})),
+  startAfter: vi.fn(() => ({})),
   serverTimestamp: vi.fn(() => mockTimestamp),
   Timestamp: {
     now: vi.fn(() => mockTimestamp),
@@ -93,7 +136,8 @@ vi.mock('firebase/firestore', () => ({
     txOps.forEach((op) => op());
     return result;
   }),
-}));
+  };
+});
 
 function genId() {
   mockStore.docCounter++;
@@ -217,8 +261,13 @@ describe('InvoiceService.matchInvoice — three-way matching', () => {
     expect(inv.matchStatus).toBe('mismatch');
   });
 
-  it('quantity mismatch over tolerance → stays draft (mismatch)', async () => {
-    // Invoice qty 20 vs GR 10 → 100% over the 5% tolerance.
+  it('quantity beyond what was received → mismatch + qtyVariance, and cannot post', async () => {
+    // Invoice qty 20 against 10 received / 10 ordered.
+    //
+    // The match engine's job is to EXPLAIN what is wrong, so the variance is
+    // reported rather than thrown. This is the diagnostic that
+    // `computeThreeWayMatch` exists to produce; the authoritative refusal lives
+    // at `postInvoice` and is asserted in `InvoiceService.integrity.test.ts`.
     seedInvoice({
       lines: [
         { id: 'line-1', productId: 'prod-1', productCode: 'P1', productName: 'Widget', unit: 'pc', quantity: 20, unitPrice: 10, totalPrice: 200, taxAmount: 0 },
@@ -231,7 +280,9 @@ describe('InvoiceService.matchInvoice — three-way matching', () => {
     expect(result.overallStatus).toBe('mismatch');
     expect(result.lineResults[0].matchResult).toBe('mismatch');
     expect(result.lineResults[0].qtyVariance).toBe(10);
+    expect(result.totalQtyVariance).toBe(10);
 
+    // A mismatch keeps the invoice un-postable.
     const inv = getInvoice();
     expect(inv.status).toBe('draft');
     expect(inv.matchStatus).toBe('mismatch');
@@ -256,47 +307,86 @@ describe('InvoiceService.matchInvoice — three-way matching', () => {
     expect(inv.matchStatus).toBe('partial_match');
   });
 
-  it('missing goods receipt for a product → mismatch (missing_gr)', async () => {
-    // GR has a different product, so prod-1 has no received quantity.
-    if (mockStore.data[COLLECTIONS.GOODS_RECEIPTS]) {
-      mockStore.data[COLLECTIONS.GOODS_RECEIPTS]['gr-1'] = {
-        id: 'gr-1', grNumber: 'GR-001', purchaseOrderId: 'po-1', warehouseId: 'wh-1', receivedBy: 'u1', status: 'posted',
-        items: [
-          { productId: 'prod-999', productCode: 'P9', productName: 'Other', quantity: 5, unit: 'pc', unitPrice: 1, totalPrice: 5 },
-        ],
-        createdAt: mockTimestamp, updatedAt: mockTimestamp,
-      };
-    }
+  it('a product absent from every linked receipt → missing_gr', async () => {
+    // GR carries a different product, so prod-1 has no received quantity at all.
+    // The match engine reports this as a variance; the boundary does not need to
+    // throw, because a `mismatch` result already makes the invoice un-postable.
+    mockStore.data[COLLECTIONS.GOODS_RECEIPTS]['gr-1'] = {
+      id: 'gr-1', grNumber: 'GR-001', purchaseOrderId: 'po-1', warehouseId: 'wh-1', receivedBy: 'u1', status: 'posted',
+      items: [
+        { productId: 'prod-999', productCode: 'P9', productName: 'Other', quantity: 5, unit: 'pc', unitPrice: 1, totalPrice: 5 },
+      ],
+      createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    };
 
     const result = await service.matchInvoice('inv-1', 'user-1', 'user@test.com');
 
     expect(result.lineResults[0].matchResult).toBe('missing_gr');
     expect(result.overallStatus).toBe('mismatch');
-
-    const inv = getInvoice();
-    expect(inv.status).toBe('draft');
+    expect(getInvoice().status).toBe('draft');
   });
 
-  it('invalid/missing documents → referenced PO not found', async () => {
-    // Invoice references a PO that does not exist in the store.
+  it('a referenced purchase order that does not exist → pending (nothing grounded)', async () => {
     seedInvoice({ purchaseOrderId: 'po-missing' });
 
+    // A missing PO leaves nothing to compare against. The match reports `pending`
+    // and the invoice stays `draft`, which `postInvoice` refuses — the existing
+    // fail-closed behaviour, with the match's own diagnostic preserved.
     const result = await service.matchInvoice('inv-1', 'user-1', 'user@test.com');
 
-    // No PO to compare → pending (nothing grounded), invoice stays draft.
     expect(result.overallStatus).toBe('pending');
     expect(result.lineResults[0].matchResult).toBe('pending');
     expect(getInvoice().status).toBe('draft');
   });
 
-  it('missing goods-receipt document does not throw (treated as no received qty)', async () => {
+  it('missing goods-receipt document is refused by the integrity boundary', async () => {
     // Invoice references a GR id with no stored document.
+    //
+    // This used to assert the opposite ("does not throw (treated as no received
+    // qty)"). That was fail-closed for POSTING — the match came back
+    // `missing_gr`, the invoice stayed `draft` — but it still let a match run to
+    // completion against a receipt that does not exist, and the write path had
+    // no equivalent guard at all. The boundary now refuses it outright.
     seedInvoice({ goodsReceiptIds: ['gr-missing'] });
+
+    await expect(service.matchInvoice('inv-1', 'user-1', 'user@test.com')).rejects.toThrow(
+      /Goods receipt gr-missing not found/,
+    );
+  });
+
+  it('a goods receipt from another purchase order is refused (P2)', async () => {
+    // GR-1 was received under PO-2, but the invoice is raised on PO-1.
+    mockStore.data[COLLECTIONS.GOODS_RECEIPTS]['gr-1'].purchaseOrderId = 'po-2';
+
+    await expect(service.matchInvoice('inv-1', 'user-1', 'user@test.com')).rejects.toThrow(
+      /does not belong to purchase order PO-001/,
+    );
+  });
+
+  it('a draft (unposted) goods receipt is refused (P1)', async () => {
+    mockStore.data[COLLECTIONS.GOODS_RECEIPTS]['gr-1'].status = 'draft';
+
+    await expect(service.matchInvoice('inv-1', 'user-1', 'user@test.com')).rejects.toThrow(
+      /is draft; only a posted goods receipt can be invoiced/,
+    );
+  });
+
+  it('a competing sibling claim does NOT block matching — the diagnostic still runs', async () => {
+    // A surviving sibling already claims the full received quantity. Matching is
+    // the EXPLAIN step, so it must still produce its result; the authoritative
+    // refusal belongs to `postInvoice` (see InvoiceService.integrity.test.ts).
+    // If this ever throws, the quantity invariant has leaked back into the match
+    // path and the variance diagnostic is gone.
+    mockStore.data[COLLECTIONS.SUPPLIER_INVOICES]['inv-2'] = {
+      ...mockStore.data[COLLECTIONS.SUPPLIER_INVOICES]['inv-1'],
+      id: 'inv-2', invoiceNumber: 'SI-002', status: 'posted',
+      paidAmount: 100, balance: 0,
+    };
 
     const result = await service.matchInvoice('inv-1', 'user-1', 'user@test.com');
 
-    expect(result.lineResults[0].matchResult).toBe('missing_gr');
-    expect(result.overallStatus).toBe('mismatch');
+    expect(result.overallStatus).toBe('fully_matched');
+    expect(getInvoice().status).toBe('matched');
   });
 
   it('invoice not found → throws invoice-not-found', async () => {

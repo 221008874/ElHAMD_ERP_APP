@@ -3,6 +3,7 @@ import { where, Timestamp, doc, serverTimestamp } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction } from './TransactionContext';
+import type { TransactionContext } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { journalService } from './JournalService';
 import { COLLECTIONS } from '../constants/collections';
@@ -45,14 +46,14 @@ const DEFAULT_QTY_TOLERANCE_PCT = 5; // 5%
  * Approved contract: `taxRate -> taxAmount -> taxTotal -> total`.
  *
  * Mirrors the sales-side rule in `SalesService.getSalesLineAmounts`
- * (`SalesService.ts:74-85`) — percent rate, clamped to 0-100, rounded to 2dp —
+ * (`SalesService.ts:74-85`) â€” percent rate, clamped to 0-100, rounded to 2dp â€”
  * with one deliberate difference in precedence. Sales lets an explicit
  * `taxAmount` win; here the **rate** wins when present, because the AP line form
  * (`SupplierInvoicesPage.tsx:131-134`) exposes `taxRate` as its only tax control
  * and seeds `taxAmount: 0` (`:652`). With sales precedence the seed `0` would
  * always win and the rate the user typed would stay inert, which is the defect
  * this replaces. An explicit `taxAmount` is therefore honoured only when no
- * positive rate is supplied — which is exactly the shape used by programmatic
+ * positive rate is supplied â€” which is exactly the shape used by programmatic
  * callers, imports and `VatPosting.test.ts` (which set `taxAmount` with no
  * `taxRate`, and are unaffected).
  *
@@ -124,7 +125,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
    * invoiceable. `postGoodsReceipt` (`ProcurementService`) assigns `completed`
    * the moment cumulative posted receipts reach the ordered quantity, so a fully
    * received PO left this list at exactly the point the supplier's invoice
-   * becomes due — the picker reported "no eligible order" for the one document
+   * becomes due â€” the picker reported "no eligible order" for the one document
    * the user was invoicing. Nothing else in the invoice flow cared about the
    * status: `createInvoice` only requires the PO to exist and
    * `computeThreeWayMatch` compares PO lines against posted receipt quantities,
@@ -147,7 +148,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
    *
    * `po.status` is a wider union than the eligible list, so a bare
    * `.includes(po.status)` will not type-check without widening the array to
-   * the whole union — which would defeat the point of naming the eligible set.
+   * the whole union â€” which would defeat the point of naming the eligible set.
    * Narrowing to `readonly string[]` here keeps the list narrow and the cast in
    * one documented place.
    */
@@ -166,7 +167,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
    * is what keeps a fully-consumed PO from producing phantom lines.
    *
    * Remaining is also capped at the PO line quantity, because `poQty` is what
-   * `computeThreeWayMatch` compares the invoice against — a line above it would
+   * `computeThreeWayMatch` compares the invoice against â€” a line above it would
    * be rejected by the match the user is explicitly trying to pass.
    *
    * A DRAFT invoice counts as claimed. It has not yet reduced any accrual, but
@@ -252,6 +253,325 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
     return claimed;
   }
 
+  // â”€â”€ Supplier-invoice integrity boundary â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  //
+  // ONE boundary, THREE call sites: `createInvoice`, `matchInvoice`,
+  // `postInvoice`.
+  //
+  // Until now the only thing standing between a supplier invoice and a double
+  // billing was `getInvoiceablePurchaseOrderLines` â€” a READ helper called from
+  // two React hooks. The service itself enforced nothing on the write path:
+  //
+  //   * `createInvoice` checked that each linked goods receipt *existed* and
+  //     nothing else, so a DRAFT receipt was accepted.
+  //   * `matchInvoice` folded every linked receipt into the "received" pool
+  //     regardless of status, so a DRAFT receipt satisfied the three-way match.
+  //   * Nothing anywhere checked that the receipt belonged to the invoice's
+  //     purchase order, so a receipt received under PO-2 satisfied a match on
+  //     PO-1 and `postInvoice` then reversed PO-2's accrual.
+  //   * `computeThreeWayMatch` compares against the GROSS received quantity, so
+  //     a second invoice for the same goods also matched.
+  //
+  // That reaches the ledger, not just the subledger: `postInvoice` reverses a
+  // receipt's `purchase_receipt` accrual by `goodsReceiptIds`, and a receipt
+  // already reversed by an earlier invoice silently yields no reversal while
+  // the invoice still posts `Dr Inventory / Cr AP`.
+  //
+  // The invariants, in the order they are checked:
+  //
+  //   1. every linked goods receipt exists and is `posted`
+  //   2. every linked goods receipt belongs to the invoice's purchase order
+  //   3. the purchase order's supplier is the invoice's supplier
+  //   4. claimed quantity <= received quantity, net of surviving sibling invoices
+  //
+  // `getInvoiceablePurchaseOrderLines` keeps its own copy of the
+  // remaining-quantity arithmetic for the picker. Invariant 4 deliberately uses
+  // the SAME figures â€” posted receipts across the whole purchase order, in PO
+  // line units, capped at the ordered quantity â€” so the helper can only ever be
+  // MORE permissive than the boundary, never stricter. A picker offering a line
+  // the boundary then refuses is a stale-read race; a picker offering less is a
+  // bug.
+
+  /**
+   * Inputs the boundary needs that CANNOT be read inside a transaction.
+   *
+   * Two of the three reads are queries â€” posted receipts across the purchase
+   * order, and the sibling invoices claiming them â€” and the Firestore client
+   * SDK cannot run a query inside a transaction (`TransactionContext` documents
+   * this; `Transaction.get` strictly validates a `DocumentReference`). So the
+   * query-shaped half is gathered here, before the transaction opens, and only
+   * the DOCUMENT reads are re-verified inside it.
+   */
+  private async prepareInvoiceIntegrity(input: {
+    purchaseOrderId?: string;
+    goodsReceiptIds?: string[];
+    /** The invoice being validated never counts as its own sibling claimant. */
+    excludeInvoiceId?: string;
+  }): Promise<{
+    purchaseOrderId?: string;
+    goodsReceiptIds: string[];
+    /** Sibling invoice documents to re-read inside the transaction. */
+    siblingInvoiceIds: string[];
+    /** Posted receipts across the PO, in PO line units. */
+    receivedByProduct: Map<string, number>;
+  }> {
+    const purchaseOrderId = input.purchaseOrderId || undefined;
+    const goodsReceiptIds = [...new Set((input.goodsReceiptIds ?? []).filter(Boolean))];
+    const siblingInvoiceIds: string[] = [];
+    let receivedByProduct = new Map<string, number>();
+
+    if (purchaseOrderId) {
+      const po = await this._fetchPO(purchaseOrderId);
+      if (po) {
+        receivedByProduct = await procurementService.getReceivedByProductInPoUnits(po);
+      }
+      const siblings = await this.getInvoicesByPO(purchaseOrderId);
+      for (const sibling of siblings) {
+        if (sibling.id === input.excludeInvoiceId) continue;
+        siblingInvoiceIds.push(sibling.id);
+      }
+    }
+
+    return { purchaseOrderId, goodsReceiptIds, siblingInvoiceIds, receivedByProduct };
+  }
+
+/**
+   * INVARIANTS 1-3 — document integrity. GR exists, GR is posted, GR belongs to
+   * the PO, PO supplier is the invoice supplier.
+   *
+   * Pure document reads, so it is safe in any transaction and needs no prepared
+   * refs. Returns the PO's ordered quantities, which the claim checks reuse so
+   * the PO is read once per call.
+   *
+   * These three are enforced at create, match AND post. At `matchInvoice` they
+   * are hard failures rather than diagnostics because each of them makes
+   * `computeThreeWayMatch` produce a SEMANTICALLY FALSE result — a foreign
+   * receipt or a receipt that was never posted would otherwise be reported as a
+   * clean `fully_matched`. There is no honest variance to surface.
+   */
+  private async assertDocumentIntegrity(
+    ctx: TransactionContext,
+    refs: { purchaseOrderId?: string; goodsReceiptIds: string[] },
+    invoice: { supplierId: string },
+  ): Promise<Map<string, number>> {
+    // ── 1. every linked goods receipt exists and is posted ──
+    const grs: GoodsReceipt[] = [];
+    for (const grId of refs.goodsReceiptIds) {
+      const snap = await ctx.get(ctx.docRef(COLLECTIONS.GOODS_RECEIPTS, grId));
+      if (!snap.exists()) {
+        throw new Error(`Goods receipt ${grId} not found`);
+      }
+      const gr = snap.data() as GoodsReceipt;
+      if (gr.status !== 'posted') {
+        throw new Error(
+          `Goods receipt ${gr.grNumber ?? grId} is ${gr.status ?? 'unknown'}; only a posted goods receipt can be invoiced. Post it first.`,
+        );
+      }
+      // `id` after the spread: the document KEY is authoritative, and a stored
+      // `id` field must not shadow it (TS2783 — `tsc -b` rejects the other order).
+      grs.push({ ...gr, id: grId });
+    }
+
+    // ── 2 + 3. purchase-order linkage and supplier identity ──
+    const orderedByProduct = new Map<string, number>();
+    if (refs.purchaseOrderId) {
+      const poSnap = await ctx.get(ctx.docRef(COLLECTIONS.PURCHASE_ORDERS, refs.purchaseOrderId));
+      if (poSnap.exists()) {
+        const po = { id: refs.purchaseOrderId, ...poSnap.data() } as PurchaseOrder;
+        const poRef = po.poNumber ?? po.id;
+        for (const gr of grs) {
+          if (gr.purchaseOrderId && gr.purchaseOrderId !== po.id) {
+            throw new Error(
+              `Goods receipt ${gr.grNumber ?? gr.id} does not belong to purchase order ${poRef}`,
+            );
+          }
+        }
+        if (po.supplierId && po.supplierId !== invoice.supplierId) {
+          throw new Error(
+            `Invoice supplier ${invoice.supplierId} does not match purchase order ${poRef} supplier ${po.supplierId}`,
+          );
+        }
+        for (const line of po.items ?? []) {
+          orderedByProduct.set(
+            line.productId,
+            (orderedByProduct.get(line.productId) ?? 0) + line.quantity,
+          );
+        }
+      }
+      // A purchase order that cannot be resolved is NOT a document-integrity
+      // failure — it is the "nothing grounded to compare against" condition the
+      // match engine already reports as `pending`, and that report is worth
+      // keeping. It stays fail-closed anyway: `computeThreeWayMatch` returns
+      // `pending` for every line, so the invoice never becomes `matched`, and an
+      // empty `orderedByProduct` makes the post-time allowance 0 so no line can
+      // be posted either. `createInvoice` keeps its own explicit refusal for a
+      // purchase order named at creation time.
+    }
+
+    return orderedByProduct;
+  }
+
+  /**
+   * Per-product claim arithmetic shared by the create-time admission check and
+   * the authoritative post-time check. One row per product on this invoice.
+   */
+  private async computeClaimRows(
+    ctx: TransactionContext,
+    refs: { purchaseOrderId?: string; siblingInvoiceIds: string[]; receivedByProduct: Map<string, number> },
+    invoice: { lines: SupplierInvoiceLine[]; matchTolerance?: { qtyTolerancePct?: number } },
+    orderedByProduct: Map<string, number>,
+  ): Promise<Array<{ productId: string; received: number; ordered: number; claimed: number; own: number; allowed: number }>> {
+    // No PO means nothing to net against. That case is already fail-closed
+    // downstream: `computeThreeWayMatch` returns `pending` for every line
+    // without a PO, which keeps the invoice `draft`, and `postInvoice` refuses
+    // anything that is not `matched`.
+    if (!refs.purchaseOrderId) return [];
+
+    // Re-read each sibling DOCUMENT inside the transaction. The ID list came
+    // from a pre-transaction query (a query cannot run inside one), but the
+    // statuses and quantities that decide the claim are read fresh, so a sibling
+    // that was cancelled or grew in the meantime is seen correctly.
+    const claimedByProduct = new Map<string, number>();
+    for (const siblingId of refs.siblingInvoiceIds) {
+      const snap = await ctx.get(ctx.docRef(COLLECTIONS.SUPPLIER_INVOICES, siblingId));
+      if (!snap.exists()) continue;
+      const sibling = snap.data() as SupplierInvoice;
+      // A cancelled invoice claims nothing and releases its quantity — the same
+      // rule `getInvoiceablePurchaseOrderLines` applies.
+      //
+      // !! EVERY OTHER STATUS — INCLUDING `draft` — COUNTS AS A CLAIM.        !!
+      // !! This is LOAD-BEARING for P3 and is not an incidental detail.       !!
+      // Because a draft occupies the claim space, competing claims are        !!
+      // serialised at CREATE time: two invoices can only both exist if their   !!
+      // CREATES race, and Firestore commits are durable and immediately       !!
+      // visible, so whichever `postInvoice` runs second always observes the    !!
+      // first's claim and is refused. At most one competing claim can post.    !!
+      // Removing `draft` from this condition silently reopens the            !!
+      // double-invoice hole — see `InvoiceService.integrity.test.ts`.         !!
+      if (sibling.status === 'cancelled') continue;
+      for (const line of sibling.lines ?? []) {
+        claimedByProduct.set(
+          line.productId,
+          (claimedByProduct.get(line.productId) ?? 0) + (line.quantity ?? 0),
+        );
+      }
+    }
+
+    const ownByProduct = new Map<string, number>();
+    for (const line of invoice.lines ?? []) {
+      ownByProduct.set(
+        line.productId,
+        (ownByProduct.get(line.productId) ?? 0) + (line.quantity ?? 0),
+      );
+    }
+
+    // The allowance carries the SAME quantity tolerance the three-way match
+    // already grants. Without it this would be stricter than the domain it
+    // protects: a 10.5 line against 10 received is `qty_variance` /
+    // `partial_match` and legitimately postable. The job here is to stop DOUBLE
+    // billing, not to re-litigate a tolerance the match has already granted.
+    const qtyTolerancePct = invoice.matchTolerance?.qtyTolerancePct ?? DEFAULT_QTY_TOLERANCE_PCT;
+
+    return [...ownByProduct.entries()].map(([productId, own]) => {
+      const received = refs.receivedByProduct.get(productId) ?? 0;
+      const ordered = orderedByProduct.get(productId) ?? 0;
+      return {
+        productId,
+        received,
+        ordered,
+        claimed: claimedByProduct.get(productId) ?? 0,
+        own,
+        // Same base as the picker: posted receipts bounded by the ordered
+        // quantity, so a tolerance over-receipt cannot be invoiced beyond what
+        // was ordered.
+        allowed: Math.min(received, ordered) * (1 + qtyTolerancePct / 100),
+      };
+    });
+  }
+
+  private claimOvershootMessage(
+    row: { productId: string; received: number; ordered: number; claimed: number; own: number; allowed: number },
+    qtyTolerancePct: number,
+  ): string {
+    return (
+      `Invoice exceeds the quantity available to invoice for product ${row.productId}: `
+      + `received ${row.received}, ordered ${row.ordered}, already invoiced ${row.claimed}, `
+      + `this invoice ${row.own} (tolerance ${qtyTolerancePct}%)`
+    );
+  }
+
+  /**
+   * INVARIANT 4 at CREATE — claim ADMISSION.
+   *
+   * Refuses a new invoice only when an EXISTING claim already consumes the
+   * available quantity. A lone first claim is admitted even when its own
+   * quantity exceeds what was received, because that draft is precisely what
+   * `matchInvoice` needs in order to report a real `mismatch` / `qtyVariance`
+   * for the user to chase. Admitting it costs nothing financially — `postInvoice`
+   * is the authoritative gate — and refusing it would destroy the diagnostic.
+   *
+   *   received 10 · invoice A draft 20 -> admitted (first diagnostic claim)
+   *   received 10 · invoice B draft  1 -> refused, A already claims the allowance
+   */
+  private async assertClaimAdmission(
+    ctx: TransactionContext,
+    refs: { purchaseOrderId?: string; siblingInvoiceIds: string[]; receivedByProduct: Map<string, number> },
+    invoice: { lines: SupplierInvoiceLine[]; matchTolerance?: { qtyTolerancePct?: number } },
+    orderedByProduct: Map<string, number>,
+  ): Promise<void> {
+    const qtyTolerancePct = invoice.matchTolerance?.qtyTolerancePct ?? DEFAULT_QTY_TOLERANCE_PCT;
+    const rows = await this.computeClaimRows(ctx, refs, invoice, orderedByProduct);
+    const contested = rows.filter(
+      (r) => r.claimed > 0 && r.claimed + r.own - r.allowed > QTY_EPSILON,
+    );
+    if (contested.length > 0) {
+      throw new Error(this.claimOvershootMessage(contested[0]!, qtyTolerancePct));
+    }
+  }
+
+  /**
+   * INVARIANT 4 at POST — the authoritative check.
+   *
+   * Strict: ANY over-claim refuses, including a lone first claim. This runs
+   * after the fresh invoice read and before any accrual reversal or journal
+   * write, so nothing financial is committed against state the match no longer
+   * describes.
+   *
+   * The `received` figure is a PRE-TRANSACTION snapshot (it comes from a query)
+   * because the Firestore client SDK cannot run a query inside a transaction.
+   * That is acceptable and is NOT what serialises competing claims — the
+   * contested quantity is the CLAIM SET, and that is handled by draft-counts-as-
+   * claim admission at create plus this authoritative re-check. See the P3 note
+   * on `computeClaimRows`.
+   *
+   * KNOWN LIMIT, stated rather than papered over: the sibling ID LIST is that
+   * same pre-transaction query snapshot. A claim that first APPEARS inside the
+   * window between prepare and this check is therefore not observed. It is not
+   * reachable through the service API — `createInvoice` runs claim admission, so
+   * a competitor cannot commit inside the window without first being refused for
+   * competing with this invoice — but `updateInvoice` is NOT gated by this
+   * boundary, and it is the only remaining theoretical route. Gating
+   * `updateInvoice` is deliberately out of T1a's scope and is recorded as a
+   * follow-up rather than silently assumed safe.
+   */
+  private async assertClaimIntegrity(
+    ctx: TransactionContext,
+    refs: { purchaseOrderId?: string; siblingInvoiceIds: string[]; receivedByProduct: Map<string, number> },
+    invoice: { lines: SupplierInvoiceLine[]; matchTolerance?: { qtyTolerancePct?: number } },
+    orderedByProduct: Map<string, number>,
+  ): Promise<void> {
+    const qtyTolerancePct = invoice.matchTolerance?.qtyTolerancePct ?? DEFAULT_QTY_TOLERANCE_PCT;
+    const rows = await this.computeClaimRows(ctx, refs, invoice, orderedByProduct);
+    for (const row of rows) {
+      if (!(row.own > 0)) {
+        throw new Error(`Invoice line quantity for product ${row.productId} must be positive`);
+      }
+      if (row.claimed + row.own - row.allowed > QTY_EPSILON) {
+        throw new Error(this.claimOvershootMessage(row, qtyTolerancePct));
+      }
+    }
+  }
+
   /** List invoices with pagination and filters. */
   async listInvoices(params: SupplierInvoiceListParams = {}): Promise<{
     data: SupplierInvoice[];
@@ -300,19 +620,28 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
     });
   }
 
-  /** Get invoices by purchase order. */
-  async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
+  /**
+ * Get invoices by purchase order.
+ *
+ * Deliberately UNORDERED. Both callers use this as an order-independent claim
+ * aggregation (`_invoicedQuantitiesByProductForPO` for the picker,
+ * `prepareInvoiceIntegrity` for the boundary), and an `orderBy` is a FILTER in
+ * Firestore, not a sort-after: any claiming document lacking that field is
+ * excluded from the result set entirely. Ordering by `invoiceDate` therefore made
+ * a claiming invoice INVISIBLE to the double-billing check — the same defect
+ * class as an ordered list silently dropping documents written without the
+ * orderBy field. A single equality needs no composite index either way.
+ */
+async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
     return this.query({
       constraints: [where('purchaseOrderId', '==', purchaseOrderId)],
-      orderByField: 'invoiceDate',
-      orderDirection: 'desc',
     });
   }
 
   /**
    * Get invoices linked to a goods receipt (read-only reverse finder for the
    * GR details drawer). Matches invoices whose `goodsReceiptIds` array
-   * contains the GR id — the inverse of the invoice → GR reference.
+   * contains the GR id â€” the inverse of the invoice â†’ GR reference.
    */
   async getInvoicesByGoodsReceipt(goodsReceiptId: string): Promise<SupplierInvoice[]> {
     return this.query({
@@ -333,6 +662,15 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
     await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
 
     const invoiceNumber = await documentNumberService.next('SI');
+
+    // Integrity inputs that need a QUERY (posted receipts across the PO, and the
+    // sibling invoices already claiming them) are gathered before the
+    // transaction opens; `assertInvoiceIntegrity` re-verifies the document half
+    // inside it.
+    const integrityRefs = await this.prepareInvoiceIntegrity({
+      purchaseOrderId: data.purchaseOrderId,
+      goodsReceiptIds: data.goodsReceiptIds,
+    });
 
     return runBusinessTransaction({
       operation: async (ctx) => {
@@ -371,6 +709,17 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
         const supplierSnap = await ctx.get(doc(ctx.collectionRef(COLLECTIONS.SUPPLIERS), data.supplierId));
         const supplier = supplierSnap.data();
         if (!supplier) throw new Error('Supplier not found');
+
+        // Document integrity (invariants 1-3), then claim ADMISSION
+        // (invariant 4). Runs after every read in this transaction and before the
+        // single `ctx.set`, so a refused invoice commits nothing. Admission does
+        // not reject a lone first over-quantity claim — that draft is what lets
+        // `matchInvoice` report a real variance — but it does refuse a new claim
+        // competing with an existing one.
+        const orderedByProduct = await this.assertDocumentIntegrity(ctx, integrityRefs, {
+          supplierId: data.supplierId,
+        });
+        await this.assertClaimAdmission(ctx, integrityRefs, { lines: linesWithId }, orderedByProduct);
 
     const docData = {
       invoiceNumber,
@@ -477,7 +826,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
   }
 
   /**
-   * Perform three-way match: Invoice ↔ PO ↔ GR.
+   * Perform three-way match: Invoice â†” PO â†” GR.
    *
    * The matching model is defined entirely by the existing domain types
    * (no new business rules invented here):
@@ -490,22 +839,22 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
    *   - Price is compared against the PO (ordered) unit price using
    *     `matchTolerance.priceTolerancePct` (default 2%).
    *   - Per-line `matchResult` (from the `MatchResult` union):
-   *       matched        → qty and price agree within tolerance
-   *       qty_variance   → qty differs but within tolerance (acceptable)
-   *       price_variance → price differs but within tolerance (acceptable)
-   *       mismatch       → qty or price exceeds tolerance (blocks posting)
-   *       missing_gr     → no GR line for this product (blocks posting)
-   *       pending        → not evaluated (no PO / no GR reference)
+   *       matched        â†’ qty and price agree within tolerance
+   *       qty_variance   â†’ qty differs but within tolerance (acceptable)
+   *       price_variance â†’ price differs but within tolerance (acceptable)
+   *       mismatch       â†’ qty or price exceeds tolerance (blocks posting)
+   *       missing_gr     â†’ no GR line for this product (blocks posting)
+   *       pending        â†’ not evaluated (no PO / no GR reference)
    *   - Overall `matchStatus`:
-   *       fully_matched → every line `matched`
-   *       partial_match → all lines acceptable, some within-tolerance variance
-   *       mismatch      → at least one line `mismatch` or `missing_gr`
-   *       pending       → nothing to compare (no PO or no GR)
+   *       fully_matched â†’ every line `matched`
+   *       partial_match â†’ all lines acceptable, some within-tolerance variance
+   *       mismatch      â†’ at least one line `mismatch` or `missing_gr`
+   *       pending       â†’ nothing to compare (no PO or no GR)
    *
    * On success (fully_matched or partial_match) the invoice status becomes
    * `matched`, making it eligible for `postInvoice`. On `mismatch` the
    * invoice stays `draft` so it cannot be posted until corrected and re-matched.
-   * Matching is idempotent — re-matching an already-matched invoice recomputes
+   * Matching is idempotent â€” re-matching an already-matched invoice recomputes
    * the same result. A posted/paid/cancelled invoice cannot be matched.
    */
   async matchInvoice(id: string, _userId: string, userEmail: string): Promise<ThreeWayMatchResult> {
@@ -530,6 +879,17 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
       await Promise.all((invoice.goodsReceiptIds ?? []).map((grId) => this._fetchGR(grId)))
     ).filter((gr): gr is GoodsReceipt => gr !== null);
 
+    // Integrity inputs needing a QUERY, gathered before the transaction. This
+    // invoice is excluded from its own sibling claimants so a re-match does not
+    // count its own quantity. Only the receipt/posted/linkage invariants use
+    // these; the quantity invariant is deliberately NOT applied here so that
+    // `computeThreeWayMatch` keeps producing its diagnostic result.
+    const integrityRefs = await this.prepareInvoiceIntegrity({
+      purchaseOrderId: invoice.purchaseOrderId,
+      goodsReceiptIds: invoice.goodsReceiptIds,
+      excludeInvoiceId: id,
+    });
+
     // Run the match computation atomically: both the returned result and the
     // persisted line/status update are written inside one transaction.
     return runBusinessTransaction({
@@ -544,6 +904,20 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
         if (fresh.status === 'cancelled') {
           throw new Error('This invoice has been cancelled; it cannot be matched');
         }
+
+        // DOCUMENT integrity only (invariants 1-3): the receipt must exist, be
+        // posted, and belong to this purchase order, and the PO supplier must be
+        // the invoice supplier. Each of those would make the match result
+        // SEMANTICALLY FALSE rather than merely incomplete, so they stay hard
+        // failures here.
+        //
+        // The QUANTITY invariant (4) is intentionally NOT enforced at match. An
+        // over-quantity line is a legitimate thing to match and report: it yields
+        // `mismatch` with a real `qtyVariance` for the user to chase, and
+        // `postInvoice` is the authoritative gate that refuses to post it.
+        // Refusing here would delete the diagnostic to buy a guarantee the
+        // boundary already provides downstream.
+        await this.assertDocumentIntegrity(ctx, integrityRefs, { supplierId: fresh.supplierId });
 
         const tolerance = fresh.matchTolerance ?? {
           priceTolerancePct: DEFAULT_PRICE_TOLERANCE_PCT,
@@ -636,7 +1010,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
     // Pre-fetch the entry number, resolve the invoice period, and resolve the
     // posting OUTSIDE the transaction: documentNumberService runs its own
     // transaction and the handler reads accounts/settings non-transactionally
-    // — neither can run inside the pending business transaction.
+    // â€” neither can run inside the pending business transaction.
     const entryNumber = await documentNumberService.next('JE');
     const invoicePeriod = await fiscalPeriodService.requireOpenPeriod(invoice.invoiceDate.toDate());
     // Resolve cost-center from invoice or fallback to PO
@@ -649,7 +1023,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
       eventType: 'SUPPLIER_INVOICE',
       sourceDocumentId: id,
       sourceModule: 'procurement',
-      description: `فاتورة مورد ${invoice.invoiceNumber} - ${invoice.supplierName}`,
+      description: `ظپط§طھظˆط±ط© ظ…ظˆط±ط¯ ${invoice.invoiceNumber} - ${invoice.supplierName}`,
       entryDate: invoice.invoiceDate.toDate(),
       data: {
         invoiceNumber: invoice.invoiceNumber,
@@ -708,11 +1082,20 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
       }
     }
 
+    // Integrity inputs needing a QUERY, gathered before the transaction and
+    // re-verified by `assertInvoiceIntegrity` inside it. `excludeInvoiceId` is
+    // what stops this invoice from counting its own quantity as a sibling
+    // claim â€” without it a faithful re-post would always exceed the allowance.
+    const integrityRefs = await this.prepareInvoiceIntegrity({
+      purchaseOrderId: invoice.purchaseOrderId,
+      goodsReceiptIds: invoice.goodsReceiptIds,
+      excludeInvoiceId: id,
+    });
+
     const result = await runBusinessTransaction({
       operation: async (ctx) => {
         // Re-read the invoice inside the transaction so a concurrently-posted
-        // invoice is caught within the same atomic unit. This is the only read
-        // needed here — reverseEntries performs its own reads before its writes.
+        // invoice is caught within the same atomic unit.
         const ref = ctx.docRef(COLLECTIONS.SUPPLIER_INVOICES, id);
         const snap = await ctx.get(ref);
         const fresh = snap.data() as SupplierInvoice | undefined;
@@ -729,14 +1112,32 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
         }
         const postedAt = Timestamp.now();
 
-        // Period race: re-validate inside the transaction before any write —
+// Document integrity, then the AUTHORITATIVE claim check, LAST-READ /
+        // FIRST-WRITE. Placed after the fresh invoice read and before
+        // `reverseEntries` and any journal write, so nothing financial is
+        // committed against state the match no longer describes. This is the
+        // gate that makes P3 safe: a receipt that was cancelled, a purchase
+        // order that changed supplier, or a competing claim that appeared since
+        // the match all abort the post here rather than after the accrual has
+        // been reversed.
+        const orderedByProduct = await this.assertDocumentIntegrity(ctx, integrityRefs, {
+          supplierId: fresh.supplierId,
+        });
+        await this.assertClaimIntegrity(
+          ctx,
+          integrityRefs,
+          { lines: fresh.lines, matchTolerance: fresh.matchTolerance },
+          orderedByProduct,
+        );
+
+        // Period race: re-validate inside the transaction before any write â€”
         // covers the accrual reversals and the invoice JE as one unit.
         await fiscalPeriodService.requireOpenPeriodInTxn(ctx, invoicePeriod, invoice.invoiceDate.toDate());
 
         // Reverse the linked GR accruals AND upsert the supplier-invoice
         // balances inside the same transaction, in one read-then-write phase.
         // If any piece fails the whole operation (accrual reversals included)
-        // rolls back — there is no committed "accruals reversed, invoice not
+        // rolls back â€” there is no committed "accruals reversed, invoice not
         // posted" state.
         const reversals = await journalService.reverseEntries(
           accrualItems,
@@ -744,7 +1145,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
           [{ periodId: invoicePeriod.id, lines: supplierLines }],
         );
 
-        // Post the supplier-invoice journal (Dr Inventory / Cr AP) inline —
+        // Post the supplier-invoice journal (Dr Inventory / Cr AP) inline â€”
         // its lines came from the AccountingEventHandler's resolveEntry, the
         // single source of truth for posting logic.
         const jeRef = doc(ctx.collectionRef(COLLECTIONS.JOURNAL_ENTRIES));
@@ -758,7 +1159,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
           sourceModule: 'procurement',
           sourceDocumentId: id,
           sourceDocumentType: 'supplier_invoice',
-          description: `فاتورة مورد ${invoice.invoiceNumber} - ${invoice.supplierName}`,
+          description: `ظپط§طھظˆط±ط© ظ…ظˆط±ط¯ ${invoice.invoiceNumber} - ${invoice.supplierName}`,
           currency: resolved.currency,
           // FX provenance: recorded only for a converted entry, so the base
           // figures on `lines` can always be traced back to the foreign amount
@@ -784,7 +1185,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
         });
 
         // G10: before = status read in-transaction above; after = values
-        // written (additive only — existing keys untouched).
+        // written (additive only â€” existing keys untouched).
         const prevStatus = (fresh as { status: SupplierInvoiceStatus }).status;
         ctx.addAuditEntry('INVOICE_POSTED', COLLECTIONS.SUPPLIER_INVOICES, id, {
           invoiceNumber: invoice.invoiceNumber,
@@ -939,7 +1340,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
    * AP Aging invoice-level detail (G05): every posted/partially_paid
    * supplier invoice with an outstanding balance, ordered by due date,
    * each tagged with the exact bucket `getApAging` aggregates it into
-   * (same status filter, same balance skip, same due-date banding) — so
+   * (same status filter, same balance skip, same due-date banding) â€” so
    * per-supplier and grand-total sums reconcile to the bucket totals by
    * construction. Read-only mirror of `getArAgingDetail`; aggregation
    * logic untouched.
@@ -982,7 +1383,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
 
 export const invoiceService = InvoiceService.getInstance();
 
-// ── Three-way match computation (pure, unit-testable) ─────────
+// â”€â”€ Three-way match computation (pure, unit-testable) â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export interface MatchTolerances {
   priceTolerancePct: number;
@@ -990,9 +1391,9 @@ export interface MatchTolerances {
 }
 
 /**
- * Pure three-way match computation: Invoice ↔ PO ↔ GR.
+ * Pure three-way match computation: Invoice â†” PO â†” GR.
  *
- * Uses only the fields defined by the domain types — no invented rules.
+ * Uses only the fields defined by the domain types â€” no invented rules.
  * See `matchInvoice` for the full description of the model.
  *
  * Per invoice line (matched by `productId`):
@@ -1027,7 +1428,7 @@ export function computeThreeWayMatch(
     const poPrice = poItem?.unitPrice ?? line.unitPrice;
     const poQty = poItem?.quantity ?? 0;
 
-    // No purchase order (or no PO line) for this product → cannot compare
+    // No purchase order (or no PO line) for this product â†’ cannot compare
     // price; nothing grounded to match against.
     if (!poItem || !po || !invoice.purchaseOrderId) {
       return {
@@ -1043,11 +1444,11 @@ export function computeThreeWayMatch(
         matchResult: 'pending' as MatchResult,
         priceVariance: 0,
         qtyVariance: 0,
-        notes: 'لا يوجد بند في أمر الشراء يمكن المقارنة معه',
+        notes: 'ظ„ط§ ظٹظˆط¬ط¯ ط¨ظ†ط¯ ظپظٹ ط£ظ…ط± ط§ظ„ط´ط±ط§ط، ظٹظ…ظƒظ† ط§ظ„ظ…ظ‚ط§ط±ظ†ط© ظ…ط¹ظ‡',
       };
     }
 
-    // No goods receipt for this product → not matched.
+    // No goods receipt for this product â†’ not matched.
     if (grQty === undefined) {
       return {
         lineId: line.id,
@@ -1062,7 +1463,7 @@ export function computeThreeWayMatch(
         matchResult: 'missing_gr' as MatchResult,
         priceVariance: 0,
         qtyVariance: line.quantity,
-        notes: 'لم يُعثر على استلام بضائع لهذا المنتج',
+        notes: 'ظ„ظ… ظٹظڈط¹ط«ط± ط¹ظ„ظ‰ ط§ط³طھظ„ط§ظ… ط¨ط¶ط§ط¦ط¹ ظ„ظ‡ط°ط§ ط§ظ„ظ…ظ†طھط¬',
       };
     }
 

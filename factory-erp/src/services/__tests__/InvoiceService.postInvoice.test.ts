@@ -241,11 +241,41 @@ function postedEntries() {
   );
 }
 
+function seedPO() {
+  if (!mockStore.data[COLLECTIONS.PURCHASE_ORDERS]) mockStore.data[COLLECTIONS.PURCHASE_ORDERS] = {};
+  mockStore.data[COLLECTIONS.PURCHASE_ORDERS]['po-1'] = {
+    id: 'po-1', poNumber: 'PO-001', supplierId: 'sup-1', status: 'completed',
+    items: [
+      { productId: 'prod-1', productCode: 'P1', productName: 'Widget', quantity: 10, unit: 'pc', unitPrice: 10, totalPrice: 100 },
+    ],
+    subtotal: 100, tax: 0, total: 100,
+    createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
+}
+/**
+ * The posted goods receipt `inv-1` bills against. Previously this suite seeded
+ * only the accrual JOURNAL ENTRY keyed `gr-1` and never the receipt document
+ * itself, which was invisible while posting read documents only. The
+ * supplier-invoice integrity boundary requires the receipt to exist and to be
+ * `posted`, so the fixture now carries the document the entry was describing.
+ */
+function seedGR() {
+  if (!mockStore.data[COLLECTIONS.GOODS_RECEIPTS]) mockStore.data[COLLECTIONS.GOODS_RECEIPTS] = {};
+  mockStore.data[COLLECTIONS.GOODS_RECEIPTS]['gr-1'] = {
+    id: 'gr-1', grNumber: 'GR-001', purchaseOrderId: 'po-1', warehouseId: 'wh-1',
+    receivedBy: 'user-1', status: 'posted',
+    items: [
+      { productId: 'prod-1', productCode: 'P1', productName: 'Widget', quantity: 10, unit: 'pc', unitPrice: 10, totalPrice: 100 },
+    ],
+    createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
+}
 function seedInvoice(status = 'matched', matchStatus?: 'fully_matched' | 'partial_match' | 'mismatch' | 'pending') {
   if (!mockStore.data[COLLECTIONS.SUPPLIER_INVOICES]) mockStore.data[COLLECTIONS.SUPPLIER_INVOICES] = {};
   mockStore.data[COLLECTIONS.SUPPLIER_INVOICES]['inv-1'] = {
     id: 'inv-1', invoiceNumber: 'SI-001', status, matchStatus,
     supplierId: 'sup-1', supplierName: 'Test Supplier',
+    purchaseOrderId: 'po-1', purchaseOrderNumber: 'PO-001',
     total: 100, goodsReceiptIds: ['gr-1'],
     invoiceDate: { toDate: () => new Date('2026-06-21'), valueOf: () => new Date('2026-06-21').getTime() },
     lines: [{ productId: 'prod-1', productName: 'Widget', quantity: 10, unitPrice: 10, totalPrice: 100, taxAmount: 0 }],
@@ -281,6 +311,8 @@ describe('InvoiceService.postInvoice — atomic supplier-invoice posting', () =>
     seedChart();
     seedSettings();
     seedFiscalPeriod();
+    seedPO();
+    seedGR();
     seedInvoice('matched');
     seedGRAccrual(false);
     service = new InvoiceService();
