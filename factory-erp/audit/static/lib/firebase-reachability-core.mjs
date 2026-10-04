@@ -127,7 +127,20 @@ function walk(dir, acc = []) {
   return acc;
 }
 
-/** Read EMULATOR_TESTS out of vitest.config.ts. Returns null if unparseable. */
+/**
+ * Read EMULATOR_TESTS out of vitest.config.ts. Returns null if unparseable.
+ *
+ * Only line comments are stripped before the entries are read. The previous
+ * extraction matched every `'...'` pair in the array body, so an APOSTROPHE in a
+ * comment ("the seeder's guard") was captured as if it were a test path. That
+ * silently corrupted the list: the real entry was paired with the comment's
+ * fragment, the registered emulator suite stopped being recognised as one, and
+ * the Firestore I/O gate then failed a run it should have allowed.
+ *
+ * Stripping comments keeps an explanatory comment in the config from silently
+ * changing which tests are treated as emulator tests. Block comments are
+ * removed too; a quote inside one is not a test path either.
+ */
 export function readEmulatorTests(root) {
   let cfg;
   try {
@@ -137,7 +150,10 @@ export function readEmulatorTests(root) {
   }
   const m = cfg.match(/const EMULATOR_TESTS\s*=\s*\[([\s\S]*?)\]/);
   if (!m) return null;
-  return [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1].replace(/\\/g, '/').replace(/^\.\//, ''));
+  const body = m[1]
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/[^\n]*/g, '');
+  return [...body.matchAll(/'([^']+)'/g)].map((x) => x[1].replace(/\\/g, '/').replace(/^\.\//, ''));
 }
 
 /**

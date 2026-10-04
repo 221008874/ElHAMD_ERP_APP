@@ -7,6 +7,7 @@ import { COLLECTIONS } from '../constants/collections';
 import type { Product } from '../types/firebase/products';
 import { BaseService } from './BaseService';
 import { ProductionService } from './ProductionService';
+import { OPEN_PO_STATUSES, OPEN_SALES_ORDER_STATUSES } from './openOrderStatuses';
 import type { StockLevel } from '../types/firebase/stock_levels';
 import type { Bom } from '../types/firebase/boms';
 import type { SerialNumber } from '../types/firebase/serial_numbers';
@@ -141,9 +142,13 @@ export class ProductsService extends CodedMasterDataService<Product> {
 
     // Open transactional references — versioning/effective dates matter, so
     // changing master data must not strand open documents.
+    //
+    // Each list is owned by the service that WRITES those statuses. The sales
+    // and purchase guards used to hand-spell their own copies, which is the
+    // drift the production-order guard below documents having suffered twice.
     const salesOrders = new BaseService<SalesOrder>(COLLECTIONS.SALES_ORDERS);
     const openSales = await salesOrders.query({
-      constraints: [where('status', 'in', ['pending', 'approved', 'partially_delivered'])],
+      constraints: [where('status', 'in', [...OPEN_SALES_ORDER_STATUSES])],
     });
     if (openSales.some((o) => o.items?.some((i) => i.productId === id))) {
       throw new Error(`لا يمكن حذف المنتج "${product.code} - ${product.name}" لأنه مرتبط بطلبات مبيعات مفتوحة`);
@@ -151,7 +156,7 @@ export class ProductsService extends CodedMasterDataService<Product> {
 
     const purchaseOrders = new BaseService<PurchaseOrder>(COLLECTIONS.PURCHASE_ORDERS);
     const openPos = await purchaseOrders.query({
-      constraints: [where('status', 'in', ['draft', 'approved', 'sent', 'partially_received'])],
+      constraints: [where('status', 'in', [...OPEN_PO_STATUSES])],
     });
     if (openPos.some((o) => o.items?.some((i) => i.productId === id))) {
       throw new Error(`لا يمكن حذف المنتج "${product.code} - ${product.name}" لأنه مرتبط بأوامر شراء مفتوحة`);

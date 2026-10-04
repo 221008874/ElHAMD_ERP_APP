@@ -86,6 +86,58 @@ describe('useInvoiceablePurchaseOrders', () => {
     expect(Number.isFinite(params.limitCount)).toBe(true);
   });
 
+  test('a search term narrows SERVER-side, so a PO past the page cap is reachable', async () => {
+    // The picker filters the LOADED page itself, so without a server-side term
+    // the search box advertised something it could not do: it re-filtered the
+    // same 25 rows and a qualifying PO on page 2 was unreachable.
+    renderHook(() => useInvoiceablePurchaseOrders({ search: 'PO-0000' }), { wrapper });
+    await waitFor(() => expect(queryPaginated).toHaveBeenCalled());
+
+    const params = queryPaginated.mock.calls[0]?.[0] as {
+      constraints: unknown[];
+      orderByField: string;
+      orderDirection: string;
+    };
+    const filters = params.constraints
+      .map((c) => readFieldFilter(c))
+      .filter((f): f is { field: string; op: string; values: unknown[] } => !!f);
+    const status = filters.find((f) => f.field === 'status');
+    expect(status?.op).toBe('in');
+    const number = filters.find((f) => f.field === 'poNumber');
+    expect(number).toBeDefined();
+    // Range on the same field it orders by, so Firestore serves it from the
+    // implicit single-field index: searching adds NO composite requirement.
+    expect(params.orderByField).toBe('poNumber');
+    expect(params.orderDirection).toBe('asc');
+  });
+
+  test('no search term keeps the createdAt-desc read unchanged', async () => {
+    renderHook(() => useInvoiceablePurchaseOrders(), { wrapper });
+    await waitFor(() => expect(queryPaginated).toHaveBeenCalledTimes(1));
+    const params = queryPaginated.mock.calls[0]?.[0] as {
+      constraints: unknown[];
+      orderByField: string;
+      orderDirection: string;
+    };
+    expect(params.constraints).toHaveLength(1);
+    expect(params.orderByField).toBe('createdAt');
+    expect(params.orderDirection).toBe('desc');
+  });
+
+  test('the search term is part of the query key, so results are not served stale', async () => {
+    const { rerender } = renderHook(
+      ({ search }: { search: string }) => useInvoiceablePurchaseOrders({ search }),
+      { wrapper, initialProps: { search: '' } },
+    );
+    await waitFor(() => expect(queryPaginated).toHaveBeenCalled());
+    const before = queryPaginated.mock.calls.length;
+
+    rerender({ search: 'PO-0000' });
+    // The term is debounced, so assert the KEY differs rather than the timing of
+    // a second fetch: a shared key would show the unfiltered page as a result.
+    await waitFor(() => expect(queryPaginated).toHaveBeenCalledTimes(before + 1));
+  });
+
   test('filters eligible statuses SERVER-side, so the wire result is already eligible', async () => {
     renderHook(() => useInvoiceablePurchaseOrders(), { wrapper });
     await waitFor(() => expect(queryPaginated).toHaveBeenCalledTimes(1));
