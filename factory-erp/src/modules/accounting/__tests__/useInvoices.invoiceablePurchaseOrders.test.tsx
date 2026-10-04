@@ -13,7 +13,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const queryPaginated = vi.hoisted(() => vi.fn(async () => ({ data: [], hasMore: false, nextCursor: undefined })));
 const getLines = vi.hoisted(() => vi.fn(async (_id: string) => ({ poNumber: 'PO-1', supplierId: 's1', lines: [] })));
-const INVOICEABLE_STATUSES = vi.hoisted(() => ['sent', 'partially_received'] as const);
+const INVOICEABLE_STATUSES = vi.hoisted(() => ['sent', 'partially_received', 'completed'] as const);
 
 vi.mock('../../../stores/authStore', () => ({
   useAuthStore: () => ({ user: { id: 'u1' }, hasPermission: () => true }),
@@ -95,20 +95,42 @@ describe('useInvoiceablePurchaseOrders', () => {
     expect(readFieldFilter(params.constraints[0])).toEqual({
       field: 'status',
       op: 'in',
-      values: ['sent', 'partially_received'],
+      values: ['sent', 'partially_received', 'completed'],
     });
+  });
+
+  test('includes completed, the status a fully received PO carries', async () => {
+    // `postGoodsReceipt` assigns `completed` when cumulative posted receipts
+    // reach the ordered quantity, so a PO missing from this list is a PO whose
+    // invoice is due RIGHT NOW and cannot be raised. The picker read is the
+    // layer that decides that, so the status is asserted here rather than left to
+    // the service constant.
+    renderHook(() => useInvoiceablePurchaseOrders(), { wrapper });
+    await waitFor(() => expect(queryPaginated).toHaveBeenCalledTimes(1));
+
+    const params = queryPaginated.mock.calls[0]?.[0] as { constraints: unknown[] };
+    const values = readFieldFilter(params.constraints[0])?.values ?? [];
+    expect(values).toContain('completed');
   });
 
   test('orders by createdAt descending, matching the deployed composite index', async () => {
     renderHook(() => useInvoiceablePurchaseOrders(), { wrapper });
     await waitFor(() => expect(queryPaginated).toHaveBeenCalledTimes(1));
 
-    const params = queryPaginated.mock.calls[0]?.[0] as { orderByField: string; orderDirection: string };
+    const params = queryPaginated.mock.calls[0]?.[0] as { orderByField: string; orderDirection: string; constraints: unknown[] };
     // scripts/deployed-indexes.snapshot.json ships
     // purchase_orders(status ASC, createdAt DESC, __name__ DESC) — this ordering
     // is what makes the query servable rather than index-less.
     expect(params.orderByField).toBe('createdAt');
     expect(params.orderDirection).toBe('desc');
+
+    // Widening the eligible set must not widen the INDEX requirement: `status`
+    // is still the only filtered field, so adding `completed` to the `in` list
+    // needs no new composite. A second filter field here would silently
+    // reintroduce the FAILED_PRECONDITION class documented in
+    // docs/FIRESTORE-INDEXES.md.
+    expect(params.constraints).toHaveLength(1);
+    expect(readFieldFilter(params.constraints[0])?.field).toBe('status');
   });
 
   test('does not run while the dialog is closed', async () => {

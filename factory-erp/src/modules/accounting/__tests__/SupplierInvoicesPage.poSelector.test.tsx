@@ -9,11 +9,16 @@
  *    does not come back, indistinguishable from "there are none". Eligibility is
  *    now filtered server-side and the read is bounded.
  *
- * 2. Choosing a PO only recorded `purchaseOrderId`, so the user retyped every
+*  2. Choosing a PO only recorded `purchaseOrderId`, so the user retyped every
  *    purchase-order line by hand. The lines are now derived from the PO.
  *
- * Both are driven through the real page; the previous suite MOCKED
- * `usePurchaseOrders`, which is exactly why it could not see either bug.
+ *  3. The eligible set omitted `completed` — the status `postGoodsReceipt` gives a
+ *    PO once every ordered quantity is received — so a FULLY RECEIVED PO, whose
+ *    invoice is exactly what is now due, was filtered out of the picker and the
+ *    empty-state copy claimed no eligible order existed.
+ *
+ *  Both are driven through the real page; the previous suite MOCKED
+ *  `usePurchaseOrders`, which is exactly why it could not see either bug.
  */
 import { render, screen, cleanup, within, act, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -33,8 +38,11 @@ const products = vi.hoisted(() => [
 ]);
 
 /**
- * Two eligible POs. `po-1` has one line already fully invoiced (`p2`), which is
- * what proves the fully-consumed case: it must NOT come back as a line.
+ * Three eligible POs. `po-1` has one line already fully invoiced (`p2`), which is
+ * what proves the fully-consumed case: it must NOT come back as a line. `po-3` is
+ * `completed` — the status `postGoodsReceipt` gives a PO once cumulative posted
+ * receipts reach the ordered quantity — so it stands for the fully received
+ * order whose invoice is due and which must still be selectable.
  */
 const invoiceablePOs = vi.hoisted(() => [
   {
@@ -57,6 +65,16 @@ const invoiceablePOs = vi.hoisted(() => [
     total: 90,
     items: [
       { productId: 'p1', productCode: 'P-001', productName: 'ورق فولاذي', unit: 'قطعة', quantity: 3, unitPrice: 30, totalPrice: 90 },
+    ],
+  },
+  {
+    id: 'po-3',
+    poNumber: 'PO-000023',
+    supplierId: 's1',
+    status: 'completed',
+    total: 40,
+    items: [
+      { productId: 'p2', productCode: 'P-002', productName: 'صفيحة', unit: 'قطعة', quantity: 2, unitPrice: 20, totalPrice: 40 },
     ],
   },
 ]);
@@ -114,6 +132,15 @@ const invoiceableLines = vi.hoisted(() => ({
     poNumber: 'PO-000022',
     lines: [
       { productId: 'p1', productCode: 'P-001', productName: 'ورق فولاذي', unit: 'قطعة', quantity: 3, unitPrice: 30, purchaseOrderId: 'po-2' },
+    ],
+  },
+  // Fully received: p2 arrived in full (2) and nothing is claimed yet.
+  'po-3': {
+    purchaseOrder: { id: 'po-3', poNumber: 'PO-000023' },
+    supplierId: 's1',
+    poNumber: 'PO-000023',
+    lines: [
+      { productId: 'p2', productCode: 'P-002', productName: 'صفيحة', unit: 'قطعة', quantity: 2, unitPrice: 20, purchaseOrderId: 'po-3' },
     ],
   },
 }));
@@ -285,6 +312,21 @@ describe('the purchase-order selector is populated', () => {
     expect(screen.getByRole('option', { name: /PO-000022/ })).toBeInTheDocument();
   });
 
+  test('a COMPLETED (fully received) purchase order is offered', async () => {
+    // `postGoodsReceipt` assigns `completed` once cumulative posted receipts reach
+    // the ordered quantity. While the eligible set omitted that status, this PO
+    // was invisible here at exactly the moment its invoice became due, and the
+    // selector's empty-state copy claimed no eligible order existed.
+    const dialog = openDialog();
+    await act(async () => {
+      fireEvent.click(poPicker(dialog));
+    });
+
+    expect(await screen.findByRole('option', { name: /PO-000023/ })).toBeInTheDocument();
+    // The empty-state message must NOT be what the picker shows now.
+    expect(screen.queryByText(/لا يوجد أمر شراء/)).not.toBeInTheDocument();
+  });
+
   test('the selector read stays disabled until the dialog is open', () => {
     renderPage();
     // Closed: the PO read must not have fired at all. Boundedness and the
@@ -325,6 +367,18 @@ describe('selecting a purchase order populates the invoice lines', () => {
     // p2 was received 5 and already invoiced 5 → nothing remains, so it must be
     // absent rather than present-and-zero (the schema would reject 0 anyway).
     expect(lineCodes(dialog)).toEqual(['P-001']);
+  });
+
+  test('choosing a COMPLETED (fully received) PO populates its lines', async () => {
+    // The end-to-end shape of the bug: a fully received PO is selectable AND its
+    // outstanding quantities land on the form, so the invoice can be raised for
+    // the goods that actually arrived.
+    const dialog = openDialog();
+    await choosePo(dialog, 'PO-000023');
+
+    expect(poLinesCalls).toContain('po-3');
+    expect(lineCodes(dialog)).toEqual(['P-002']);
+    expect(quantityForLine(dialog, 'P-002')).toBe('2');
   });
 
   test('switching purchase orders replaces the lines instead of stacking them', async () => {
@@ -388,9 +442,19 @@ describe('the related-goods-receipt selector is untouched', () => {
 /** The fixtures above are the contract the service method implements. */
 describe('fixture integrity', () => {
   test('the PO list contains only statuses the service declares invoiceable', () => {
+    // `completed` is the status `postGoodsReceipt` assigns once every ordered
+    // quantity is received — the fully received order. It MUST be invoiceable;
+    // dropping it here is exactly how it disappeared from the picker.
     for (const po of invoiceablePOs) {
-      expect(['sent', 'partially_received']).toContain(po.status);
+      expect(['sent', 'partially_received', 'completed']).toContain(po.status);
     }
+  });
+
+  test('the list covers all three invoiceable statuses, none of them absent', () => {
+    // A fixture that quietly stopped covering `completed` would let the picker
+    // regression return while this file stayed green.
+    const covered = new Set(invoiceablePOs.map((po) => po.status));
+    expect([...covered].sort()).toEqual(['completed', 'partially_received', 'sent']);
   });
 
   test('the claimed lines make exactly one PO line fully consumed', () => {

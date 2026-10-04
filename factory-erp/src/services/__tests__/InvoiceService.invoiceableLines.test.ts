@@ -92,7 +92,25 @@ describe('eligibility', () => {
     await expect(invoiceService.getInvoiceablePurchaseOrderLines('po-1')).resolves.toBeTruthy();
   });
 
-  test.each(['draft', 'approved', 'completed', 'cancelled'])(
+  /**
+   * The regression this file exists for.
+   *
+   * `postGoodsReceipt` sets a PO to `completed` the instant cumulative posted
+   * receipts reach the ordered quantity, so the fully received order is the one
+   * whose invoice is now due. With `completed` outside the eligible list that PO
+   * vanished from the invoice picker exactly when it became invoiceable, and the
+   * selector reported that no eligible purchase order existed.
+   */
+  test('accepts a COMPLETED purchase order — the status a fully received PO is given', async () => {
+    setPO(po({ status: 'completed' }));
+    getReceivedByProductInPoUnits.mockResolvedValue(asMap({ p1: 10 }));
+    const r = await invoiceService.getInvoiceablePurchaseOrderLines('po-1');
+    expect(r.poNumber).toBe('PO-000021');
+    expect(r.lines).toHaveLength(1);
+    expect(r.lines[0]?.quantity).toBe(10);
+  });
+
+  test.each(['draft', 'approved', 'cancelled'])(
     'refuses a %s purchase order',
     async (status) => {
       setPO(po({ status }));
@@ -100,11 +118,24 @@ describe('eligibility', () => {
     },
   );
 
-  test('the eligible statuses are exactly sent and partially_received', () => {
-    // The picker, this guard, and ProcurementService's receive guard share this
-    // list; a fourth status added here without the others agreeing is the drift
-    // this assertion exists to catch.
-    expect([...InvoiceService.INVOICEABLE_PO_STATUSES].sort()).toEqual(['partially_received', 'sent']);
+  test('the rejection names every invoiceable status, including completed', async () => {
+    // The thrown text is what a clerk reads; it must not contradict the predicate
+    // it is enforcing.
+    setPO(po({ status: 'draft' }));
+    await expect(invoiceService.getInvoiceablePurchaseOrderLines('po-1')).rejects.toThrow(
+      /only a sent, partially received or completed purchase order can be invoiced/i,
+    );
+  });
+
+  test('the eligible statuses are exactly sent, partially_received and completed', () => {
+    // The picker and this guard share this list; a status added here without the
+    // picker agreeing is the drift this assertion exists to catch. `completed`
+    // must stay, or fully received POs disappear from the picker again.
+    expect([...InvoiceService.INVOICEABLE_PO_STATUSES].sort()).toEqual([
+      'completed',
+      'partially_received',
+      'sent',
+    ]);
   });
 
   test('declares the procurement read permission the PO and GR reads need', async () => {
@@ -116,6 +147,42 @@ describe('eligibility', () => {
   test('reports a missing purchase order plainly', async () => {
     setPO(null);
     await expect(invoiceService.getInvoiceablePurchaseOrderLines('nope')).rejects.toThrow(/not found/i);
+  });
+});
+
+/**
+ * A short-closed PO is also `completed` (`shortClosePurchaseOrder` sets both).
+ * The behaviour here is not a new rule: remaining quantity is derived from POSTED
+ * goods receipts, so a short-closed order can only ever offer the goods that
+ * actually arrived and never the cancelled backorder. These tests pin that, so a
+ * future `shortClosed` filter is a deliberate change rather than an accident.
+ */
+describe('short-closed purchase orders', () => {
+  test('a short-closed PO offers only the goods that actually arrived', async () => {
+    // Ordered 10, only 4 received, the rest cancelled by the short close.
+    setPO(po({ status: 'completed', shortClosed: true, shortCloseReason: 'باقي الكمية ملغاة' }));
+    getReceivedByProductInPoUnits.mockResolvedValue(asMap({ p1: 4 }));
+    const r = await invoiceService.getInvoiceablePurchaseOrderLines('po-1');
+    expect(r.poNumber).toBe('PO-000021');
+    expect(r.lines).toHaveLength(1);
+    expect(r.lines[0]?.quantity).toBe(4);
+  });
+
+  test('a short-closed PO with nothing received offers nothing, without erroring', async () => {
+    setPO(po({ status: 'completed', shortClosed: true }));
+    getReceivedByProductInPoUnits.mockResolvedValue(asMap({}));
+    const r = await invoiceService.getInvoiceablePurchaseOrderLines('po-1');
+    expect(r.lines).toEqual([]);
+  });
+
+  test('a short-closed PO is not blocked by the shortClosed flag itself', async () => {
+    // Explicit: `shortClosed` is NOT consulted by the eligibility predicate. The
+    // posted-receipt arithmetic is the whole control, and a new rule here would
+    // be an invented one.
+    setPO(po({ status: 'completed', shortClosed: true }));
+    getReceivedByProductInPoUnits.mockResolvedValue(asMap({ p1: 7 }));
+    const r = await invoiceService.getInvoiceablePurchaseOrderLines('po-1');
+    expect(r.lines[0]?.quantity).toBe(7);
   });
 });
 
@@ -138,13 +205,29 @@ describe('remaining-quantity arithmetic', () => {
     expect(r.lines[0]?.quantity).toBe(6);
   });
 
-  test('omits a fully consumed line instead of offering it at zero', async () => {
+test('omits a fully consumed line instead of offering it at zero', async () => {
     setPO(po());
     getReceivedByProductInPoUnits.mockResolvedValue(asMap({ p1: 10 }));
     setClaimed([
       { status: 'posted', lines: [{ productId: 'p1', quantity: 10 }] },
     ]);
     const r = await invoiceService.getInvoiceablePurchaseOrderLines('po-1');
+    expect(r.lines).toEqual([]);
+  });
+
+  test('a completed PO already fully claimed is still eligible, with no lines left', async () => {
+    // The state a purchase order reaches at the END of its life: fully received
+    // (`completed`) and fully invoiced. Eligible, because eligibility is about
+    // the PO's status; empty, because nothing is left to claim. Both halves must
+    // hold — refusing it would break re-invoicing, offering phantom lines would
+    // break the match.
+    setPO(po({ status: 'completed' }));
+    getReceivedByProductInPoUnits.mockResolvedValue(asMap({ p1: 10 }));
+    setClaimed([
+      { status: 'posted', lines: [{ productId: 'p1', quantity: 10 }] },
+    ]);
+    const r = await invoiceService.getInvoiceablePurchaseOrderLines('po-1');
+    expect(r.poNumber).toBe('PO-000021');
     expect(r.lines).toEqual([]);
   });
 

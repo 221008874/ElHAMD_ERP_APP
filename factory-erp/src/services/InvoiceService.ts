@@ -117,11 +117,30 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
 
   /**
    * Purchase-order statuses that may still be invoiced. This is the SAME rule
-   * the create form's selector applies and the same guard `ProcurementService`
-   * enforces before receiving against a PO, so the picker and the domain cannot
-   * drift apart.
+   * the create form's selector applies and the same guard this service enforces
+   * before loading a PO's lines, so the picker and the domain cannot drift apart.
+   *
+   * `completed` is included, and it is the status that makes a PO MOST
+   * invoiceable. `postGoodsReceipt` (`ProcurementService`) assigns `completed`
+   * the moment cumulative posted receipts reach the ordered quantity, so a fully
+   * received PO left this list at exactly the point the supplier's invoice
+   * becomes due — the picker reported "no eligible order" for the one document
+   * the user was invoicing. Nothing else in the invoice flow cared about the
+   * status: `createInvoice` only requires the PO to exist and
+   * `computeThreeWayMatch` compares PO lines against posted receipt quantities,
+   * both of which are at their best for a fully received order.
+   *
+   * This is deliberately NOT the receiving rule. `ProcurementService` accepts
+   * only `sent` / `partially_received` for receiving and short-closing, and that
+   * is a different question ("may more goods still arrive?"). The two lists are
+   * allowed to differ; they used to be described as one rule and were not.
+   *
+   * A short-closed PO is also `completed`, and needs no separate rule here: the
+   * remaining-quantity arithmetic below is derived from POSTED goods receipts,
+   * so a short-closed order can only ever offer the goods that actually arrived,
+   * never the cancelled backorder.
    */
-  static readonly INVOICEABLE_PO_STATUSES = ['sent', 'partially_received'] as const;
+  static readonly INVOICEABLE_PO_STATUSES = ['sent', 'partially_received', 'completed'] as const;
 
   /**
    * Membership test for the eligible set.
@@ -178,7 +197,7 @@ export class InvoiceService extends BaseEntityService<SupplierInvoice> {
     if (!po) throw new Error('Purchase order not found');
     if (!InvoiceService.isInvoiceableStatus(po.status)) {
       throw new Error(
-        `Purchase order ${po.poNumber} is ${po.status} and cannot be invoiced. Only a sent or partially received purchase order can be invoiced.`,
+        `Purchase order ${po.poNumber} is ${po.status} and cannot be invoiced. Only a sent, partially received or completed purchase order can be invoiced.`,
       );
     }
 
