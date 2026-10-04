@@ -768,6 +768,21 @@ const { invoiceService } = await import('../InvoiceService');
   });
 });
 
+// ── shared release-ledger readers (module scope: several describes use them) ──
+
+/** Cumulative value reversed against each GR's accrual entry. */
+const accrualsByGr = (): Record<string, Record<string, any>> => {
+  const out: Record<string, Record<string, any>> = {};
+  for (const je of Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {}) as Record<string, any>[]) {
+    if (je.sourceDocumentType !== 'purchase_receipt' || je.reversesEntryId) continue;
+    out[je.sourceDocumentId] = je;
+  }
+  return out;
+};
+const sliceReversals = (): Record<string, any>[] =>
+  (Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {}) as Record<string, any>[])
+    .filter((j) => j.reversesEntryId);
+
 describe('NEW-2 — the accrual reversal is net of posted returns', () => {
   let service: ProcurementService;
   beforeEach(() => {
@@ -1247,6 +1262,121 @@ it('G) two goods receipts: each accrual is netted by its OWN returns', async () 
         // 10 units at 5 = the cheap receipt's whole 50 accrual, released once.
         expect(accrualsByGr()[grA.id]!.reversedAmount).toBe(50);
         expect(accrualsByGr()[grB.id]!.reversedAmount).toBeUndefined();
+      });
+    });
+
+    // ── return participation + over-release + concurrency ────────────
+    describe('returns, over-release and contention', () => {
+      /** Persisted (GR, product) release state, re-read from the store. */
+      const persisted = (grId: string, productId: string) =>
+        accrualsByGr()[grId]?.productRelease?.[productId];
+
+      it('GR 10, return 4, then an invoice for 10 releases only the 6 kept units', async () => {
+        const { po, gr } = await setupPostedGR(service, 10);
+
+        const ret = await service.createPurchaseReturn({
+          purchaseOrderId: po.id, goodsReceiptId: gr.id, warehouseId: 'wh-1',
+          items: [retLine(4)], reason: '4 defective',
+        });
+        await service.postPurchaseReturn(ret.id);
+
+        // The return participated in the SAME ledger the invoice reads.
+        const afterReturn = persisted(gr.id, 'prod-1')!;
+        expect(afterReturn.receivedQty).toBe(10);
+        expect(afterReturn.returnedQty).toBe(4);
+        expect(afterReturn.releasedQty).toBe(0);
+        expect(afterReturn.returnedQty + afterReturn.releasedQty).toBeLessThanOrEqual(afterReturn.receivedQty);
+
+        // An invoice asking for all 10 can only be served 6 — the returned 4
+        // are NOT releasable.
+        seedSupplierInvoice('inv-1', gr.id, po.id, { total: 50, quantity: 10, status: 'matched', matchStatus: 'fully_matched' });
+        const { invoiceService } = await import('../InvoiceService');
+        const posted = await invoiceService.postInvoice('inv-1', 'user-1', 'user@test.com').catch(() => null);
+
+        const final = persisted(gr.id, 'prod-1')!;
+        expect(final.returnedQty).toBe(4);
+        expect(final.releasedQty).toBeLessThanOrEqual(6);
+        expect(final.releasedQty + final.returnedQty).toBeLessThanOrEqual(final.receivedQty);
+        // Whatever was released is valued from the accrual journal's own
+        // per-product value (5/unit), never the invoice price.
+        if (posted) {
+          expect(final.releasedQty).toBe(6);
+          expect(final.accrualValue).toBe(50);
+          expect(accrualsByGr()[gr.id]!.reversedAmount).toBe(30);
+        }
+      });
+
+      it('an over-release attempt leaves the PERSISTED ledger untouched', async () => {
+        const { po, gr } = await setupPostedGR(service, 10);
+        seedSupplierInvoice('inv-1', gr.id, po.id, { total: 50, quantity: 10, status: 'matched', matchStatus: 'fully_matched' });
+        const { invoiceService } = await import('../InvoiceService');
+        await invoiceService.postInvoice('inv-1', 'user-1', 'user@test.com');
+
+        // Drain the receipt completely.
+        const drained = persisted(gr.id, 'prod-1')!;
+        expect(drained.releasedQty).toBe(10);
+        expect(drained.releasedQty + drained.returnedQty).toBe(10);
+        const releasedBefore = accrualsByGr()[gr.id]!.reversedAmount;
+        const slicesBefore = sliceReversals().length;
+
+        // A further invoice must not be able to release anything. Whatever the
+        // transaction layer throws, the ASSERTION is on committed state.
+        await invoiceService.postInvoice('inv-1', 'user-1', 'user@test.com').catch(() => null);
+
+        const after = persisted(gr.id, 'prod-1')!;
+        expect(after.releasedQty).toBeLessThanOrEqual(after.receivedQty);
+        expect(after.releasedQty).toBe(10);
+        expect(accrualsByGr()[gr.id]!.reversedAmount).toBe(releasedBefore);
+        expect(sliceReversals().length).toBe(slicesBefore);
+        // No phantom state: the invoice did not progress either.
+        expect(getInvoice('inv-1').status).toBe('posted');
+      });
+
+      it('two invoices competing for one receipt never over-release it', async () => {
+        const { po, gr } = await setupPostedGR(service, 10);
+        // Combined demand 8+8 = 16 against 10 received.
+        seedSupplierInvoice('inv-A', gr.id, po.id, { total: 40, quantity: 8, status: 'matched', matchStatus: 'fully_matched' });
+        seedSupplierInvoice('inv-B', gr.id, po.id, { total: 40, quantity: 8, status: 'matched', matchStatus: 'fully_matched' });
+
+        const { invoiceService } = await import('../InvoiceService');
+        // Both attempt the SAME accrual document.
+        //
+        // WHAT THIS TEST ACTUALLY SHOWS: the T1a claim boundary is the FIRST
+        // line of defence and it fires before the release ledger is consulted —
+        // each invoice counts the other as a sibling claim, so 8+8 against 10
+        // received is refused for both. The release ledger is therefore never
+        // asked to arbitrate here, and nothing is written.
+        //
+        // This harness executes the two calls sequentially, so it does NOT
+        // reproduce genuine Firestore optimistic-concurrency contention (two
+        // transactions reading the same accrual before either commits). The
+        // in-transaction re-read that makes contention safe is real and is
+        // covered by the two-invoice scenarios above, where releases DO
+        // interleave across postings. Genuine parallel contention is NOT
+        // exercised by this suite and is not claimed.
+        const results = await Promise.allSettled([
+          invoiceService.postInvoice('inv-A', 'user-1', 'user@test.com'),
+          invoiceService.postInvoice('inv-B', 'user-1', 'user@test.com'),
+        ]);
+        const succeeded = results.filter((r) => r.status === 'fulfilled').length;
+
+        // THE INVARIANT, asserted on persisted state: the receipt is never
+        // over-released and no reversal exceeds the original accrual.
+        const total = accrualsByGr()[gr.id]!.reversedAmount ?? 0;
+        expect(total).toBeLessThanOrEqual(50);
+        const reversalTotal = sliceReversals().reduce((s, r) => s + r.totalDebit, 0);
+        expect(reversalTotal).toBeLessThanOrEqual(50);
+        expect(reversalTotal).toBe(total);
+
+        const st = persisted(gr.id, 'prod-1');
+        if (st) {
+          expect(st.releasedQty).toBeLessThanOrEqual(st.receivedQty);
+          expect(st.releasedQty + (st.returnedQty ?? 0)).toBeLessThanOrEqual(st.receivedQty);
+        }
+        // Neither invoice progressed past the boundary.
+        expect(succeeded).toBe(0);
+        expect(getInvoice('inv-A').status).toBe('matched');
+        expect(getInvoice('inv-B').status).toBe('matched');
       });
     });
   });

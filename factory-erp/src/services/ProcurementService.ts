@@ -12,6 +12,7 @@ import { surfaceWarning } from '../lib/surfaceError';
 import { accountingSettingsService, accountingService } from './AccountingService';
 import { accountBalanceService } from './AccountBalanceService';
 import { fiscalPeriodService } from './FiscalPeriodService';
+import { journalService, accrualProductRelease } from './JournalService';
 import { qualityService } from './QualityService';
 import { inspectionPlanService, InspectionPlanService } from './InspectionPlanService';
 import { AccountingPostingError } from '../types/errors';
@@ -26,6 +27,7 @@ import type { LineItem } from '../types/firebase/common';
 import type { PurchaseRequisition, PurchaseRequisitionCreate } from '../types/firebase/purchase_requisitions';
 import type { BackorderLine, PurchaseOrder, PurchaseOrderCreate } from '../types/firebase/purchase_orders';
 import type { GoodsReceipt, GoodsReceiptCreate } from '../types/firebase/goods_receipts';
+import type { JournalEntry } from '../types/firebase/journal_entries';
 import type { PurchaseReturn, PurchaseReturnCreate } from '../types/firebase/purchase_returns';
 import type { BlanketOrder, BlanketOrderCreate } from '../types/firebase/blanket_orders';
 import type { Rfq, RfqCreate, RfqQuoteInput, RfqQuote } from '../types/firebase/rfqs';
@@ -1985,6 +1987,61 @@ export class ProcurementService {
         const grSnap = await ctx.get(grRef);
         if (grSnap.data()?.status !== 'posted') {
           throw new Error('Purchase returns can only be posted against a posted goods receipt');
+        }
+
+        // ── P4: participate in the per-(GR, product) release ledger ──
+        //
+        // A returned unit went back to the supplier, so it is NOT invoiceable.
+        // Without this, a later invoice still sees `received - released` and can
+        // claim the returned quantity. The returned units are recorded on the
+        // SAME accrual entry that holds the release ledger, read and written in
+        // this transaction, so an invoice and a return contending for the same
+        // receipt serialise on one document instead of each computing
+        // availability from a stale read.
+        //
+        // The accrual's own journal is the value source (the return's `Dr AP`
+        // already released that value); only the QUANTITY is recorded here.
+        const accrualEntries = await journalService.getEntriesBySource(ret.goodsReceiptId);
+        const accrual = accrualEntries.find(
+          (e: { reversesEntryId?: string; sourceDocumentType?: string }) =>
+            !e.reversesEntryId && e.sourceDocumentType === 'purchase_receipt',
+        );
+        if (accrual) {
+          const accrualRef = ctx.docRef(COLLECTIONS.JOURNAL_ENTRIES, accrual.id);
+          const accrualSnap = await ctx.get(accrualRef);
+          const live = accrualSnap.data() as JournalEntry | undefined;
+          const stored = live?.productRelease;
+          const grItems = (grSnap.data() as GoodsReceipt | undefined)?.items ?? [];
+          const state = accrualProductRelease(live ?? accrual, grItems);
+          const returnedByProduct = new Map<string, number>();
+          for (const item of ret.items ?? []) {
+            returnedByProduct.set(
+              item.productId,
+              (returnedByProduct.get(item.productId) ?? 0) + (item.quantity ?? 0),
+            );
+          }
+          let changed = false;
+          const next: Record<string, { receivedQty: number; releasedQty: number; returnedQty: number; accrualValue: number }> = {};
+          for (const [productId, st] of Object.entries(state)) {
+            const add = returnedByProduct.get(productId) ?? 0;
+            const currentReturned = stored?.[productId]?.returnedQty ?? 0;
+            // Never let returns plus releases exceed what was received.
+            const headroom = Math.max(0, st.receivedQty - st.releasedQty);
+            const nextReturned = Math.round(Math.min(currentReturned + add, headroom) * 1000) / 1000;
+            if (nextReturned !== currentReturned) changed = true;
+            next[productId] = {
+              receivedQty: st.receivedQty,
+              releasedQty: st.releasedQty,
+              returnedQty: nextReturned,
+              accrualValue: st.accrualValue,
+            };
+          }
+          if (changed) {
+            ctx.update(accrualRef, {
+              productRelease: next,
+              updatedAt: serverTimestamp(),
+            });
+          }
         }
 
         // Period race: re-validate inside the transaction before any write.

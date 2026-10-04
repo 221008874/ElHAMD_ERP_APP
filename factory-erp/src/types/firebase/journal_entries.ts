@@ -129,8 +129,22 @@ export interface JournalEntry extends Timestamps, BusinessDocumentAudit {
    * ABSENT means the entry predates quantity-precise release; derive the
    * initial released state from `reversedAmount`/`reversedByEntryId` rather
    * than assuming zero.
+   *
+   * Releasable quantity is `receivedQty - returnedQty - releasedQty`. A unit
+   * that went back to the supplier is not available to invoice, and a unit
+   * already invoiced is not available again, so both are subtracted from the
+   * same pool. `returnedQty` is absent on entries written before returns
+   * participated, and then reads as 0 — the accrual VALUE cap in
+   * `accrualReversalValueForGr` still prevents releasing value a return already
+   * released, so an un-recorded legacy return cannot cause a financial
+   * over-release.
    */
-  productRelease?: Record<string, { receivedQty: number; releasedQty: number; accrualValue: number }>;
+  productRelease?: Record<string, {
+    receivedQty: number;
+    releasedQty: number;
+    returnedQty?: number;
+    accrualValue: number;
+  }>;
   /** ID of the entry this entry reverses (if this is a reversal). */
   reversesEntryId?: string;
 }

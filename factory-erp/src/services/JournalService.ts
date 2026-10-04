@@ -82,7 +82,12 @@ export interface ReversalRequest {
    * purchase-receipt accrual. Written in the same transaction as the reversal,
    * so quantity and value can never disagree.
    */
-  productRelease?: Record<string, { receivedQty: number; releasedQty: number; accrualValue: number }>;
+  productRelease?: Record<string, {
+    receivedQty: number;
+    releasedQty: number;
+    returnedQty?: number;
+    accrualValue: number;
+  }>;
 }
 
 /**
@@ -182,6 +187,69 @@ export function buildProportionalReversalLines(
     last.debit = Math.round((last.debit + dust) * 100) / 100;
   }
   return scaled;
+}
+
+/**
+ * Per-product release state for a goods receipt's accrual, recovered from the
+ * JOURNAL plus the receipt's items — never from an invoice's price.
+ *
+ * `postGoodsReceipt` builds the accrual's inventory lines one-per-receipt-item
+ * in item order, so line j is the accrued value of `grItems[j]`: the actual
+ * booked cost including landed allocation and rounding dust.
+ *
+ * `releasedQty` is derived, never assumed zero: a closed-out entry with no
+ * `reversedAmount` reads as fully released, and a cumulative one releases in
+ * proportion to value rounded UP, so a partially released legacy entry is never
+ * re-granted quantity it already released. `returnedQty` is absent before
+ * returns participated and then reads as 0.
+ *
+ * Lives here, beside the reversal primitives, so BOTH the invoice allocator and
+ * the purchase-return path can reach it without importing each other.
+ */
+export function accrualProductRelease(
+  accrual: {
+    lines?: JournalLine[];
+    totalDebit?: number;
+    totalCredit?: number;
+    productRelease?: Record<string, { receivedQty: number; releasedQty: number; returnedQty?: number; accrualValue: number }>;
+    reversedAmount?: number;
+    reversedByEntryId?: string;
+  },
+  grItems: Array<{ productId: string; quantity?: number }>,
+): Record<string, { receivedQty: number; releasedQty: number; returnedQty?: number; accrualValue: number }> {
+  // A stored ledger is authoritative. `returnedQty` may be absent on entries
+  // written before returns participated; readers treat that as 0.
+  if (accrual.productRelease) return accrual.productRelease;
+
+  const receivedByProduct = new Map<string, number>();
+  for (const item of grItems) {
+    receivedByProduct.set(item.productId, (receivedByProduct.get(item.productId) ?? 0) + (item.quantity ?? 0));
+  }
+  // The trailing AP credit line carries no product; the leading debits are the
+  // per-item accruals, in `grItems` order.
+  const valueByProduct = new Map<string, number>();
+  let idx = 0;
+  for (const item of grItems) {
+    const line = accrual.lines?.[idx];
+    if (!line) break;
+    valueByProduct.set(item.productId, (valueByProduct.get(item.productId) ?? 0) + (line.debit ?? 0));
+    idx += 1;
+  }
+
+  const totalValue = journalEntryTotal(accrual);
+  const releasedValue = journalReversedAmount(accrual);
+  const fraction = totalValue > 0 ? Math.min(1, releasedValue / totalValue) : 0;
+
+  const state: Record<string, { receivedQty: number; releasedQty: number; returnedQty: number; accrualValue: number }> = {};
+  for (const [productId, receivedQty] of receivedByProduct) {
+    state[productId] = {
+      receivedQty,
+      releasedQty: Math.round(receivedQty * fraction * 1000) / 1000,
+      returnedQty: 0,
+      accrualValue: Math.round((valueByProduct.get(productId) ?? 0) * 100) / 100,
+    };
+  }
+  return state;
 }
 
 export class JournalService extends BaseEntityService<JournalEntry> {
