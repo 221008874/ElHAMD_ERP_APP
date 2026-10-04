@@ -1102,9 +1102,31 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
     );
   }
 
+  /**
+   * The slice of THIS INVOICE's value attributable to one goods receipt.
+   *
+   * A receipt can be covered by one invoice, several, or one invoice spanning
+   * several receipts. The accrual reversal may only ever release what the
+   * invoice actually pays for, so the cap has to be value-based and scoped to
+   * the products this receipt delivered.
+   */
+  private static invoiceReleaseValueForGr(
+    invoice: { lines?: Array<{ productId: string; quantity?: number; unitPrice?: number; totalPrice?: number }> },
+    grItems: Array<{ productId: string }>,
+  ): number {
+    const products = new Set(grItems.map((i) => i.productId));
+    let value = 0;
+    for (const line of invoice.lines ?? []) {
+      if (!products.has(line.productId)) continue;
+      value += line.totalPrice ?? (line.quantity ?? 0) * (line.unitPrice ?? 0);
+    }
+    return Math.round(value * 100) / 100;
+  }
+
   private async accrualReversalValueForGr(
     accrual: { totalDebit?: number; totalCredit?: number; lines?: JournalLine[] },
     grId: string,
+    invoiceReleaseValue?: number,
   ): Promise<number> {
     const accrualTotal = InvoiceService.journalEntryTotal(accrual);
     // Value the released slice from the purchase returns' own journal entries,
@@ -1125,7 +1147,15 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
       }
     }
     const net = Math.round((accrualTotal - returnCredit) * 100) / 100;
-    return net > 0 ? net : 0;
+    if (net <= 0) return 0;
+    // NEW-2, partial-invoice case: `net` is an UPPER bound, not the answer. It
+    // answers "how much of this accrual is still outstanding", which for a
+    // PARTIAL invoice is more than the invoice pays for. Reversing the whole
+    // `net` released goods the invoice never covered, and a later return then
+    // drove AP control negative. The release is the smaller of the two: what
+    // remains outstanding, and what this invoice actually settles.
+    if (invoiceReleaseValue === undefined) return net;
+    return Math.min(net, Math.max(0, invoiceReleaseValue));
   }
 
   /** Post a matched invoice: creates journal entry Dr Inventory/Expense / Cr AP atomically with linked GR accrual reversals. */
@@ -1216,11 +1246,16 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
     const accrualItems: ReversalRequest[] = [];
     for (const grId of grIds) {
       const entries = await journalService.getEntriesBySource(grId);
+      // What this invoice actually pays for out of THIS receipt. Read once per
+      // receipt so the reversal cannot release a slice the invoice never covers.
+      const grDoc = await procurementService.goodsReceipts.getById(grId);
+      const releaseValue = InvoiceService.invoiceReleaseValueForGr(invoice, grDoc?.items ?? []);
       for (const entry of entries) {
         if (entry.status === 'posted' && entry.sourceDocumentType === 'purchase_receipt' && !entry.reversedByEntryId) {
-          // NEW-2: reverse only the slice still outstanding after this
-          // receipt's posted purchase returns released part of the accrual.
-          const reversalValue = await this.accrualReversalValueForGr(entry, grId);
+          // NEW-2: reverse only the slice this invoice settles — bounded by
+          // what remains outstanding after this receipt's posted purchase
+          // returns released part of the accrual, AND by what is being invoiced.
+          const reversalValue = await this.accrualReversalValueForGr(entry, grId, releaseValue);
           // Nothing outstanding (fully returned) — the returns' own journals
           // already released it, so there is nothing to reverse here.
           if (reversalValue <= 0.005) continue;

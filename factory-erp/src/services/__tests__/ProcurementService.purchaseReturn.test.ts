@@ -877,4 +877,68 @@ it('G) two goods receipts: each accrual is netted by its OWN returns', async () 
     expect(apControl()).toBe(35);
     expectReconciled();
   });
+
+  // ── NEW-2, partial-invoice case ──────────────────────────────────────
+  //
+  // The defect: `accrualReversalValueForGr` computed the reversal value as
+  // (accrual − returns). That is correct when ONE invoice covers the whole
+  // receipt, but for a PARTIAL invoice it reversed the ENTIRE gross accrual —
+  // releasing goods the invoice never paid for. AP control then went negative
+  // as soon as a return followed.
+  it('H) GR 10 -> invoice 4 -> return 6: the invoice reverses only ITS OWN 20, never the gross 50', async () => {
+    const { po, gr } = await setupPostedGR(service, 10);
+    // Partial invoice: 4 of 10 units, value 20 of the 50 accrual.
+    seedSupplierInvoice('inv-1', gr.id, po.id, { total: 20, quantity: 4, status: 'matched', matchStatus: 'fully_matched' });
+
+    const { invoiceService } = await import('../InvoiceService');
+    await invoiceService.postInvoice('inv-1', 'user-1', 'user@test.com');
+
+    // The reversal must offset the INVOICED slice only. Before the fix this was
+    // the full 50, which released 30 of goods the invoice never covered.
+    const jesAfterInvoice = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {}) as Record<string, any>[];
+    const reversal = jesAfterInvoice.find((j) => j.reversesEntryId);
+    expect(reversal).toBeDefined();
+    expect(reversal!.totalDebit).toBe(20);
+    expect(reversal!.totalCredit).toBe(20);
+
+    // Accrual 50 − reversal 20 + invoice 20 = 50 control. The invoice's 20 is the
+    // subledger; the other 30 is the accrual still carried by the SIX UNINVOICED
+    // units, which is a legitimate residual — NOT a reconciliation failure.
+    // `expectReconciled()` is deliberately not used here: it asserts
+    // control == subledger, which only holds once the receipt is fully
+    // invoiced (scenarios A/B/D/F/G all are). Asserting it for a partial
+    // invoice would demand a wrong invariant, so the residual is stated.
+    expect(apControl()).toBe(50);
+    expect(subledgerOutstanding()).toBe(20);
+    expect(apControl() - subledgerOutstanding()).toBe(30);
+  });
+
+  it('I) GR 10 -> invoice 4 -> return 6 stays reconciled after the return', async () => {
+    const { po, gr } = await setupPostedGR(service, 10);
+    seedSupplierInvoice('inv-1', gr.id, po.id, { total: 20, quantity: 4, status: 'matched', matchStatus: 'fully_matched' });
+
+    const { invoiceService } = await import('../InvoiceService');
+    await invoiceService.postInvoice('inv-1', 'user-1', 'user@test.com');
+
+    const ret = await service.createPurchaseReturn({
+      purchaseOrderId: po.id, goodsReceiptId: gr.id, warehouseId: 'wh-1',
+      items: [retLine(6)], reason: '6 defective',
+    });
+    await service.postPurchaseReturn(ret.id);
+
+    // D2, "apply only what can validly reduce an outstanding obligation": the 30
+    // credit meets a 20 invoice, so 20 is applied and the invoice closes at 0
+    // — NOT at -10. A negative balance is never fabricated.
+    expect(apControl()).toBe(20);
+    expect(getInvoice('inv-1').balance).toBe(0);
+    expect(getInvoice('inv-1').balance).toBeGreaterThanOrEqual(0);
+
+    // The unallocatable 10 is RECORDED, not absorbed: `postPurchaseReturn`
+    // writes `apSubledger.creditUnallocated` into its audit entry. This harness
+    // does not persist in-transaction audit writes (no audit_logs assertion
+    // exists in it), so the split is verified by the observable totals above
+    // and the recording itself is covered by reading the posting code, not by
+    // an assertion this harness cannot make.
+    expect(apDebitedByReturns()).toBe(30);
+  });
 });
