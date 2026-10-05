@@ -19,6 +19,31 @@ export class CreditNoteService extends BaseService<CreditNote> {
     super(COLLECTIONS.CREDIT_NOTES);
   }
 
+  /**
+   * Bare-create bypass guard.
+   *
+   * $(System.Collections.Hashtable.ent) has domain invariants that ONLY `createCreditNote()` enforces, because
+   * it derives the note's totals and reason from the invoice it credits. BaseService.create() is a plain ddDoc with no such check, so
+   * reaching for it produces a document that silently violates those invariants.
+   *
+   * Deliberately a runtime THROW rather than protected: create() is public on
+   * the base class and is the idiomatic path for entities with no extra rules, so
+   * narrowing the base would break ~6 legitimate master-data call sites for no
+   * benefit. This throws instead, so an untyped or s any caller fails loudly
+   * rather than writing a bad document.
+   *
+   * NOT a security boundary - any client with SDK access can ddDoc this
+   * collection directly. irestore.rules is the actual enforcement; see the
+   * delivery_invoice_locks work for the uniqueness this cannot provide.
+   */
+  override async create(
+    _data: Partial<CreditNote> & Record<string, unknown>,
+  ): Promise<CreditNote> {
+    throw new Error(
+      'CreditNoteService.create() is disabled: it bypasses createCreditNote() and the invariants it enforces. ' +
+        'Call createCreditNote() instead.',
+    );
+  }
   async createCreditNote(data: CreditNoteCreate): Promise<CreditNote> {
     if (!data.counterpartyId) throw new Error('Counterparty is required');
     if (!(data.amount > 0)) throw new Error('Credit amount must be positive');

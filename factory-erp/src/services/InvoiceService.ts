@@ -683,6 +683,31 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
   }
 
   /** Create a draft supplier invoice. */
+  /**
+   * Bare-create bypass guard.
+   *
+   * $(System.Collections.Hashtable.ent) has domain invariants that ONLY `createInvoice()` enforces, because
+   * it validates the goods-receipt link and invoiceability before any accrual is touched. BaseService.create() is a plain ddDoc with no such check, so
+   * reaching for it produces a document that silently violates those invariants.
+   *
+   * Deliberately a runtime THROW rather than protected: create() is public on
+   * the base class and is the idiomatic path for entities with no extra rules, so
+   * narrowing the base would break ~6 legitimate master-data call sites for no
+   * benefit. This throws instead, so an untyped or s any caller fails loudly
+   * rather than writing a bad document.
+   *
+   * NOT a security boundary - any client with SDK access can ddDoc this
+   * collection directly. irestore.rules is the actual enforcement; see the
+   * delivery_invoice_locks work for the uniqueness this cannot provide.
+   */
+  override async create(
+    _data: Partial<SupplierInvoice> & Record<string, unknown>,
+  ): Promise<SupplierInvoice> {
+    throw new Error(
+      'InvoiceService.create() is disabled: it bypasses createInvoice() and the invariants it enforces. ' +
+        'Call createInvoice() instead.',
+    );
+  }
   async createInvoice(
     data: SupplierInvoiceCreate,
     _userId: string,
