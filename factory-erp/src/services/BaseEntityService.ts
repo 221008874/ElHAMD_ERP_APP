@@ -108,6 +108,17 @@ export class BaseEntityService<T extends { id: string }> extends BaseService<T> 
    * permission set (or at nobody).
    *
    * Default: no companion writes. Throwing aborts the whole transaction.
+   *
+   * ORDERING CONTRACT: `createWithAudit` / `updateWithAudit` invoke this BEFORE
+   * the entity's own write, so a companion that reads (to merge, e.g.
+   * `RolesService` -> `RolePermissionIndexService.project`, which reads the
+   * existing projection to preserve its `createdAt`) still does so in the
+   * transaction's READ phase. Firestore requires every read in a transaction to
+   * precede every write — `failed-precondition: Firestore transactions require
+   * all reads to be executed before all writes` — and the constraint is
+   * transaction-wide, not per document. Calling this after the entity write made
+   * every role create and role update fail at runtime for exactly that reason.
+   * A companion must therefore never read the entity document it accompanies.
    */
   protected async writeCompanionDocuments(
     _ctx: TransactionContext,
@@ -124,6 +135,10 @@ export class BaseEntityService<T extends { id: string }> extends BaseService<T> 
     const ref = doc(this.getCollectionRef());
     await runBusinessTransaction({
       operation: async (ctx) => {
+        // Companion first (see the ordering contract above), then the entity
+        // write. Both commit together, so the relative order is invisible to
+        // the result while keeping every read ahead of every write.
+        await this.writeCompanionDocuments(ctx, { mode: 'create', id: ref.id, data });
         ctx.set(ref, {
           ...data,
           deletedAt: null,
@@ -131,7 +146,6 @@ export class BaseEntityService<T extends { id: string }> extends BaseService<T> 
           updatedAt: serverTimestamp(),
           createdBy: ctx.userId,
         });
-        await this.writeCompanionDocuments(ctx, { mode: 'create', id: ref.id, data });
         return ref.id;
       },
       audit: {
@@ -162,8 +176,10 @@ export class BaseEntityService<T extends { id: string }> extends BaseService<T> 
           ? ({ id: snapshot.id, ...snapshot.data() } as T)
           : null;
         const after = { ...data, updatedBy: userId };
-        ctx.update(ref, { ...after, updatedAt: serverTimestamp() });
+        // Companion first (see the ordering contract above): its own reads must
+        // land before this write, which is the entity's last write of the pair.
         await this.writeCompanionDocuments(ctx, { mode: 'update', id, data, before });
+        ctx.update(ref, { ...after, updatedAt: serverTimestamp() });
         return { before, after };
       },
       audit: {

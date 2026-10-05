@@ -331,6 +331,46 @@ describe('RolesService role permission projection', () => {
     );
   });
 
+  it('reads the projection before ANY write, so the transaction satisfies read-before-write', async () => {
+    const svc = new RolesService();
+
+    await svc.createRole(
+      { name: 'Warehouse', description: 'Warehouse staff', permissions: ['inventory:read'] },
+      'actor-1',
+      'actor@example.com',
+    );
+
+    // Firestore's rule is transaction-wide, not per document: the projection
+    // read is legal only while no write has been issued yet. Writing the role
+    // first aborted every role create with `failed-precondition: Firestore
+    // transactions require all reads to be executed before all writes`.
+    const firstWrite = Math.min(
+      ...mockCtx.set.mock.invocationCallOrder,
+      ...mockCtx.update.mock.invocationCallOrder,
+    );
+    const lastRead = Math.max(...mockCtx.get.mock.invocationCallOrder);
+    expect(mockCtx.get).toHaveBeenCalledWith({ id: 'auto-1', col: 'role_permission_index' });
+    expect(lastRead).toBeLessThan(firstWrite);
+  });
+
+  it('reads the projection before ANY write on update too', async () => {
+    const svc = new RolesService();
+
+    await svc.updateRole(
+      'custom-role',
+      { name: 'Custom', description: 'Custom role', permissions: ['products:read', 'roles:write'] },
+      'actor-1',
+      'actor@example.com',
+    );
+
+    const firstWrite = Math.min(
+      ...mockCtx.set.mock.invocationCallOrder,
+      ...mockCtx.update.mock.invocationCallOrder,
+    );
+    const lastRead = Math.max(...mockCtx.get.mock.invocationCallOrder);
+    expect(lastRead).toBeLessThan(firstWrite);
+  });
+
   it('re-projects the permission set on update, in the same transaction', async () => {
     const svc = new RolesService();
 
