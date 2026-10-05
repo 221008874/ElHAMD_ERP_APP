@@ -7,6 +7,8 @@ import { maintenanceService } from './MaintenanceService';
 import type { MaintenanceMetrics } from '../types/firebase/maintenance';
 import { mrpService } from './MrpService';
 import { AuthorizationService } from './AuthorizationService';
+import { accountingSettingsService } from './AccountingService';
+import { resolveConfiguredBaseCurrency } from '../lib/currency';
 import type { Permission } from '../types/firebase/roles';
 
 export interface MrpDashboardSummary {
@@ -54,6 +56,22 @@ function zeroProcurement(): ProcurementDashboardSummary {
   return { openRequisitions: 0, pendingApprovals: 0, openPurchaseOrders: 0, pendingReceipts: 0 };
 }
 
+/**
+ * Base currency for the zero maintenance snapshot.
+ *
+ * Deliberately swallowable: it labels a figure on a dashboard, so a failed
+ * settings read must not take the whole KPI payload down. `''` renders as
+ * unknown, which is the honest outcome — the alternative was a hardcoded code
+ * that reported a currency nobody configured.
+ */
+async function readBaseCurrencyForDisplay(): Promise<string> {
+  try {
+    return resolveConfiguredBaseCurrency(await accountingSettingsService.getSettings()) ?? '';
+  } catch {
+    return '';
+  }
+}
+
 function zeroProduction(): ProductionDashboardSummary {
   return { activeBoms: 0, pendingOrders: 0, processingOrders: 0, completedToday: 0 };
 }
@@ -73,7 +91,19 @@ function zeroQuality(): QualityDashboardSummary {
   };
 }
 
-function zeroMaintenance(): MaintenanceMetrics {
+/**
+ * Zero snapshot for a dashboard domain the caller may not read.
+ *
+ * `costCurrency` is passed in rather than hardcoded. It used to be the literal
+ * `'SAR'`, so a caller WITHOUT maintenance permission was shown maintenance
+ * costs denominated in Saudi Riyals regardless of what the company currency
+ * actually was — the one place in the app that reported a currency nobody
+ * configured, and it did so on the path where the real figures were hidden.
+ *
+ * An empty string means "not configured", which the UI renders as unknown. It is
+ * deliberately not a guess.
+ */
+function zeroMaintenance(costCurrency: string): MaintenanceMetrics {
   return {
     totalAssets: 0,
     activeAssets: 0,
@@ -94,7 +124,7 @@ function zeroMaintenance(): MaintenanceMetrics {
     openWorkOrdersTruncated: false,
     overdueWorkOrderItems: [],
     overdueWorkOrdersTruncated: false,
-    costCurrency: 'SAR',
+    costCurrency,
     costPeriod: '',
   };
 }
@@ -179,12 +209,16 @@ export class AnalyticsService {
 
     const skippedDomains = (Object.keys(allowed) as Array<keyof typeof allowed>).filter((d) => !allowed[d]);
 
+    // Only needed for the zero snapshot below; `maintenanceService.getMetrics()`
+    // resolves its own.
+    const baseCurrency = await readBaseCurrencyForDisplay();
+
     const [inventory, procurement, production, quality, maintenance, mrpRaw] = await Promise.all([
       allowed.inventory ? inventoryService.getStockSummary() : Promise.resolve(zeroInventory()),
       allowed.procurement ? procurementService.getDashboardSummary() : Promise.resolve(zeroProcurement()),
       allowed.production ? productionService.getDashboardSummary() : Promise.resolve(zeroProduction()),
       allowed.quality ? qualityService.getDashboardSummary() : Promise.resolve(zeroQuality()),
-      allowed.maintenance ? maintenanceService.getMetrics() : Promise.resolve(zeroMaintenance()),
+      allowed.maintenance ? maintenanceService.getMetrics() : Promise.resolve(zeroMaintenance(baseCurrency)),
       allowed.mrp ? mrpService.getDashboardSummary() : Promise.resolve(zeroMrp()),
     ]);
 

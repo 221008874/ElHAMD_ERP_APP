@@ -8,6 +8,7 @@ import { where, Timestamp } from 'firebase/firestore';
 import type { Account, AccountCategory } from '../types/firebase/accounts';
 import type { JournalEntry } from '../types/firebase/journal_entries';
 import type { ArAgingDetailRow } from '../types/firebase/customer_invoices';
+import { resolveConfiguredBaseCurrency } from '../lib/currency';
 import type { ApAgingDetailRow } from '../types/firebase/supplier_invoices';
 import type {
   GeneralLedgerRow,
@@ -528,7 +529,7 @@ class AccountingReportService {
 
   // ────────── FX Exposure (report-only; no revaluation postings) ──────────
   async getFxExposure(asOfDate: Date = new Date()): Promise<FxExposureRow[]> {
-    const base = (await accountingSettingsService.getSettings())?.currency ?? 'SAR';
+    const base = resolveConfiguredBaseCurrency(await accountingSettingsService.getSettings()) ?? '';
     // WI-5 (Spark): read open-ish statuses only instead of full tables.
     const [customerInvoices, supplierInvoices] = await Promise.all([
       customerInvoiceService.query({

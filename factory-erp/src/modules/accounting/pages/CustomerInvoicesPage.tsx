@@ -16,6 +16,7 @@ import {
   useCustomers,
 } from '../hooks/useCustomerInvoices';
 import { useProductList } from '../../../hooks/useProducts';
+import { useBaseCurrency } from '../../../hooks/useBaseCurrency';
 import { useSalesDeliveries } from '../../../modules/sales/hooks/useSales';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { FormDialog } from '../../../components/feedback/FormDialog';
@@ -111,18 +112,27 @@ const invoiceFormSchema = z.object({
 type InvoiceFormData = z.output<typeof invoiceFormSchema>;
 type InvoiceFormInput = z.input<typeof invoiceFormSchema>;
 
-const emptyDefaults: InvoiceFormInput = {
+/**
+ * Fresh-create defaults.
+ *
+ * `baseCurrency` is the CONFIGURED ledger currency. It was the literal `'SAR'`,
+ * which labelled every customer invoice raised through this form as a FOREIGN
+ * document against an EGP ledger — and since `'SAR' !== 'EGP'`, posting one
+ * would take the exchange-rate branch on an amount that was always base
+ * currency.
+ */
+const emptyDefaults = (baseCurrency: string): InvoiceFormInput => ({
   customerId: '',
   invoiceDate: toInputDate(new Date()),
   dueDate: toInputDate(new Date(Date.now() + 30 * 86400000)),
-  currency: 'SAR',
+  currency: baseCurrency,
   exchangeRate: 1,
   paymentTerms: 'Net 30',
   deliveryId: '',
   salesOrderId: '',
   lines: [{ productId: '', productCode: '', productName: '', unit: 'unit', quantity: 1, unitPrice: 0, totalPrice: 0 }],
   notes: '',
-};
+});
 
 function formatDate(ts: { toDate(): Date } | undefined): string {
   if (!ts) return '-';
@@ -170,9 +180,14 @@ export default function CustomerInvoicesPage() {
   const postMutation = usePostCustomerInvoice();
   const cancelMutation = useCancelCustomerInvoice();
 
+  // The configured ledger currency. `null` until the settings query resolves, and
+  // it stays `null` when Accounting Settings has no currency — in which case
+  // creating is refused rather than labelled with a guess.
+  const baseCurrency = useBaseCurrency();
+
   const form = useForm<InvoiceFormInput, unknown, InvoiceFormData>({
     resolver: zodResolver(invoiceFormSchema),
-    defaultValues: emptyDefaults,
+    defaultValues: emptyDefaults(baseCurrency ?? ''),
   });
 
   const customerOptions = useMemo(() =>
@@ -232,9 +247,17 @@ export default function CustomerInvoicesPage() {
   const openCreate = useCallback(() => {
     setEditingId(null);
     setFormError(null);
-    form.reset(emptyDefaults);
+    if (!baseCurrency) {
+      form.reset(emptyDefaults(''));
+      setFormOpen(true);
+      setFormError(
+        'لم يتم إعداد عملة الشركة. اضبط العملة من إعدادات المحاسبة قبل إنشاء فاتورة.',
+      );
+      return;
+    }
+    form.reset(emptyDefaults(baseCurrency));
     setFormOpen(true);
-  }, [form]);
+  }, [form, baseCurrency]);
 
   const openEdit = useCallback((inv: CustomerInvoice) => {
     setEditingId(inv.id);
@@ -527,7 +550,11 @@ export default function CustomerInvoicesPage() {
           <TextField label="شروط الدفع" {...form.register('paymentTerms')} placeholder="Net 30" />
           <TextField label="تاريخ الفاتورة" type="date" {...form.register('invoiceDate')} />
           <TextField label="تاريخ الاستحقاق" type="date" {...form.register('dueDate')} />
-          <TextField label="العملة" {...form.register('currency')} placeholder="SAR" />
+          <TextField
+            label="العملة"
+            {...form.register('currency')}
+            placeholder={baseCurrency ?? 'غير محددة'}
+          />
           <TextField label="سعر الصرف" type="number" {...form.register('exchangeRate', registerNumber)} />
         </div>
         <div className="space-y-2">

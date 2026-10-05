@@ -14,6 +14,7 @@ import { useToast } from '../../../components/feedback/toast/Toast';
 import { customerOption, productOption } from '../../../lib/selectLabels';
 import { arDate, fmtNum } from '../../../lib/arLocale';
 import { useAuthStore } from '../../../stores/authStore';
+import { useBaseCurrency } from '../../../hooks/useBaseCurrency';
 import { toUserMessage } from '../../../lib/errorMessages';
 
 export default function PriceListsPage() {
@@ -31,7 +32,11 @@ export default function PriceListsPage() {
   const [customerId, setCustomerId] = useState('');
   const [productId, setProductId] = useState('');
   const [unitPrice, setUnitPrice] = useState('');
-  const [currency, setCurrency] = useState('SAR');
+  // Seeded from the CONFIGURED company currency, not the literal `'SAR'` that
+  // used to sit here. A price entry denominated in a currency the company does
+  // not trade in silently misprices every quote built from it.
+  const baseCurrency = useBaseCurrency();
+  const [currency, setCurrency] = useState('');
   const [effectiveFrom, setEffectiveFrom] = useState('');
   const [effectiveTo, setEffectiveTo] = useState('');
   const [deactivateId, setDeactivateId] = useState<string | null>(null);
@@ -115,7 +120,7 @@ export default function PriceListsPage() {
       title="أسعار العملاء"
       description="أسعار خاصة لكل عميل ومنتج مع نوافذ سريان — تُستخدم عند التسعير"
       actions={canWrite ? (
-        <button onClick={() => setFormOpen(true)} className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <button onClick={() => { setCurrency(baseCurrency ?? ''); setFormOpen(true); }} className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           إضافة سعر
         </button>
       ) : undefined}
@@ -191,7 +196,13 @@ export default function PriceListsPage() {
           <SelectField label="العميل" options={customerOptions} value={customerId} onChange={(e) => setCustomerId(e.target.value)} placeholder="اختر..." />
           <SelectField label="المنتج" options={productOptions} value={productId} onChange={(e) => setProductId(e.target.value)} placeholder="اختر..." />
           <TextField label="سعر الوحدة" type="number" value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} placeholder="0" />
-          <TextField label="العملة" value={currency} onChange={(e) => setCurrency(e.target.value)} placeholder="SAR" />
+          <TextField
+            label="العملة"
+            value={currency}
+            onChange={(e) => setCurrency(e.target.value)}
+            placeholder={baseCurrency ?? 'غير محددة'}
+            hint={baseCurrency ? `عملة الشركة: ${baseCurrency}` : 'لم يتم إعداد عملة الشركة بعد.'}
+          />
           <TextField label="ساري من" type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} />
           <TextField label="ساري حتى" type="date" value={effectiveTo} onChange={(e) => setEffectiveTo(e.target.value)} />
         </div>

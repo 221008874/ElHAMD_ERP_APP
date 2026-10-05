@@ -6,6 +6,7 @@ import { accountingSettingsService } from './AccountingService';
 import { COLLECTIONS } from '../constants/collections';
 import { codeTakenMessage, nextCode } from '../lib/codeGenerator';
 import { normalizeMasterCode } from './MasterDataService';
+import { resolveConfiguredBaseCurrency } from '../lib/currency';
 import type { WorkCenter, WorkCenterCreate, WorkCenterUpdate, WorkCenterListParams, WorkCenterStatus } from '../types/firebase';
 
 const WORK_CENTER_CODE_PREFIX = 'WC';
@@ -109,14 +110,18 @@ export class WorkCenterService extends BaseService<WorkCenter> {
 
   /**
    * The accounting settings own the reporting currency for the whole system, so
-   * a work center inherits it instead of defaulting to a hardcoded USD.
+   * a work center inherits it instead of defaulting to a hardcoded code.
+   *
+   * `''` means "not configured" — it is not replaced with a guess. A hardcoded
+   * fallback here is how a work centre ended up costing in a currency the
+   * company never configured, and the wrong cost then flows into every costing
+   * and variance report that reads it.
    */
   private async defaultCostCurrency(): Promise<string> {
     try {
-      const settings = await accountingSettingsService.getSettings();
-      return settings?.currency || 'SAR';
+      return resolveConfiguredBaseCurrency(await accountingSettingsService.getSettings()) ?? '';
     } catch {
-      return 'SAR';
+      return '';
     }
   }
 

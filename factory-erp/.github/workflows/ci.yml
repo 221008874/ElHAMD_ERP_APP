@@ -43,6 +43,13 @@ jobs:
         # registry itself is checked for a structural proof per entry, and can
         # never name a transactional collection (NEVER_EXEMPT).
         run: node scripts/check-read-scopes.mjs
+      - name: Currency-default guard (no hardcoded currency anywhere in src/)
+        # The company currency is configuration. It was hardcoded as 'SAR' in the
+        # invoice/payment/price-list form defaults and in nine service fallbacks,
+        # so an EGP deployment created documents labelled SAR — and because
+        # 'SAR' !== 'EGP', those documents took the foreign-currency conversion
+        # branch when posted, translating base-currency amounts.
+        run: node scripts/check-currency-defaults.mjs
       - name: Read-budget census is published (docs/READ-BUDGET.md)
         run: node audit/static/generate-read-budget-doc.mjs --check
       - name: Offline Firestore-I/O guard (static; no network)

@@ -50,6 +50,15 @@ vi.mock('../../../hooks/useProducts', () => ({
   useProductList: () => ({ data: { data: products, hasMore: false } }),
 }));
 
+// The create form seeds its currency field from the CONFIGURED company currency.
+// Left unmocked it resolves to null against this suite's firestore stub, the
+// schema then rejects the empty value, and the form cannot be saved at all —
+// which is the correct production behaviour for an unconfigured company but not
+// what these line-editor tests are about.
+vi.mock('../../../hooks/useBaseCurrency', () => ({
+  useBaseCurrency: () => 'EGP',
+}));
+
 const mutation = (fn?: unknown) => ({
   mutateAsync: fn ?? (async () => ({})),
   isPending: false,

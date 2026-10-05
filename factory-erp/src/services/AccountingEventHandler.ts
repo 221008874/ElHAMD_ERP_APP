@@ -3,6 +3,7 @@ import { journalService } from './JournalService';
 // replace JournalService wholesale would otherwise leave this undefined here.
 import { assertValidJournalLines } from './journalValidation';
 import { accountingService, accountingSettingsService } from './AccountingService';
+import { resolveConfiguredBaseCurrency, resolveCurrencyConversion } from '../lib/currency';
 import type { AccountingEvent } from '../types/firebase/accounting_events';
 import type { AccountingSettings } from '../types/firebase';
 import type { Account } from '../types/firebase/accounts';
@@ -74,45 +75,12 @@ function round2(value: number): number {
  * `CustomerInvoice.exchangeRate` are already defined and how
  * `AccountingReportService.getFxExposure` reads them ("FxRate stores
  * target-per-base; invoices book base-per-foreign").
- */
-export interface CurrencyConversion {
-  /** Currency the event's amounts are denominated in, or null when unstated. */
-  foreignCurrency: string | null;
-  /** Base-currency amount per one unit of `foreignCurrency`. 1 when unstated. */
-  rate: number;
-}
-
-/**
- * Resolve the conversion an event requires, and REFUSE to guess.
  *
- * A missing or nonsensical `exchangeRate` on a genuinely foreign event is a
- * posting error, not something to paper over: posting face value into a
- * base-currency ledger silently restates every downstream report, and
- * revaluation then layers a second translation on top of the first. So the
- * rate is mandatory whenever the declared currency is not the base currency.
- *
- * An event that does not declare a currency, or declares the base currency, is
- * taken at face value (rate 1) — that is the whole of the base-currency
- * majority of the app, and it must stay byte-identical to its previous
- * behaviour.
+ * The rule itself now lives in `../lib/currency`, so document CREATION can
+ * enforce the same invariant with `assertDocumentCurrency` instead of the two
+ * disagreeing.
  */
-function resolveCurrencyConversion(
-  data: Record<string, unknown>,
-  baseCurrency: string,
-): CurrencyConversion {
-  const declared = typeof data.currency === 'string' ? data.currency.trim().toUpperCase() : '';
-  if (!declared || declared === baseCurrency) {
-    return { foreignCurrency: null, rate: 1 };
-  }
-  const rate = data.exchangeRate;
-  if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0) {
-    throw new Error(
-      `Cannot post a ${declared} document to a ${baseCurrency} ledger without a valid exchangeRate `
-      + `(base per ${declared}). Received: ${String(rate)}.`,
-    );
-  }
-  return { foreignCurrency: declared, rate };
-}
+export type { CurrencyConversion } from '../lib/currency';
 
 /**
  * Convert resolved lines from their transaction currency into the base
@@ -264,7 +232,12 @@ class AccountingEventHandler {
     // once, at its transaction-time rate, before anything is written. Doing it
     // at this single choke point (rather than inside each of the ~20 line
     // builders) is what makes it impossible for a new event type to forget.
-    const baseCurrency = (settings.currency ?? 'SAR').trim().toUpperCase();
+    // Resolved through the shared accessor rather than `settings.currency ?? 'SAR'`:
+    // the fallback stamped every journal entry in an unconfigured ledger with the
+    // Saudi Riyal. An empty base here is not papered over — `resolveCurrencyConversion`
+    // then treats any DECLARED currency as foreign and demands a rate, which is the
+    // safe direction to fail in.
+    const baseCurrency = resolveConfiguredBaseCurrency(settings) ?? '';
     const conversion = resolveCurrencyConversion(event.data, baseCurrency);
     const lines = convertLinesToBase(costCentred, conversion.rate);
 

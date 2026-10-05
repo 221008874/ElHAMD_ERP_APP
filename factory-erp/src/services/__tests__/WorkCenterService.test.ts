@@ -156,16 +156,20 @@ describe('WorkCenterService guards', () => {
     expect(wc.costCurrency).not.toBe('USD');
   });
 
-  it('falls back to SAR when the accounting settings are missing', async () => {
+  it('leaves costCurrency unknown when the accounting settings are missing', async () => {
+    // It used to fall back to the literal 'SAR'. A work centre costing in a
+    // currency the company never configured feeds every costing and variance
+    // report that reads it, so an absent configuration now stays ABSENT (empty)
+    // and renders as unknown rather than being invented.
     getSettingsMock.mockResolvedValue(null);
     const wc = await workCenterService.createWorkCenter({ ...base });
-    expect(wc.costCurrency).toBe('SAR');
+    expect(wc.costCurrency).toBe('');
   });
 
-  it('falls back to SAR when reading the accounting settings fails', async () => {
+  it('leaves costCurrency unknown when reading the accounting settings fails', async () => {
     getSettingsMock.mockRejectedValue(new Error('offline'));
     const wc = await workCenterService.createWorkCenter({ ...base });
-    expect(wc.costCurrency).toBe('SAR');
+    expect(wc.costCurrency).toBe('');
   });
 
   it('keeps an explicitly provided costCurrency', async () => {

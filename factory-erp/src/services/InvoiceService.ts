@@ -24,6 +24,7 @@ import type {
   MatchResult,
 } from '../types/firebase/supplier_invoices';
 import { accountingSettingsService } from './AccountingService';
+import { assertDocumentCurrency, resolveConfiguredBaseCurrency } from '../lib/currency';
 import { accountingEventHandler } from './AccountingEventHandler';
 import { fiscalPeriodService } from './FiscalPeriodService';
 import { procurementService } from './ProcurementService';
@@ -691,6 +692,16 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
     void _userEmail;
     await AuthorizationService.requirePermission(Permissions.PROCUREMENT_WRITE);
 
+    // The base currency is read BEFORE the transaction opens because the settings
+    // document is a single-document read the transaction does not otherwise need.
+    //
+    // It is read LENIENTLY here on purpose. A missing configuration must not mask
+    // the invoice's own validation errors — "this goods receipt is still draft" is
+    // the actionable message, and it used to be replaced by a complaint about
+    // currency. The hard refusal lives in `assertDocumentCurrency`, which runs
+    // after every other check and still aborts before the single write.
+    const baseCurrency = resolveConfiguredBaseCurrency(await accountingSettingsService.getSettings()) ?? '';
+
     const invoiceNumber = await documentNumberService.next('SI');
 
     // Integrity inputs that need a QUERY (posted receipts across the PO, and the
@@ -751,6 +762,27 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
         });
         await this.assertClaimAdmission(ctx, integrityRefs, { lines: linesWithId }, orderedByProduct);
 
+        // Currency is judged LAST, immediately before the only write, so a
+        // configuration problem never pre-empts a specific validation error: an
+        // unconfigured company must not turn "this goods receipt is still draft"
+        // into a complaint about currency.
+        //
+        // Precedence is unchanged from the original expression — caller, then the
+        // supplier's own default, then the ledger base — except the last step is
+        // now the CONFIGURED base currency instead of the literal 'SAR'.
+        //
+        // The create form used to declare the literal 'SAR', so every invoice
+        // raised through the UI was labelled FOREIGN against an EGP ledger. The
+        // amounts were EGP; only the label was wrong, and the label is what
+        // selects the conversion branch at posting time. This also now refuses a
+        // foreign currency carrying no usable rate, which the old code accepted
+        // silently and only discovered when posting.
+        const { currency, exchangeRate } = assertDocumentCurrency(
+          data.currency?.trim() || (supplier.currency as string | undefined)?.trim() || baseCurrency,
+          data.exchangeRate,
+          baseCurrency,
+        );
+
     const docData = {
       invoiceNumber,
       supplierInvoiceNumber: data.supplierInvoiceNumber,
@@ -759,8 +791,8 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
       supplierTaxId: supplier.taxId,
       invoiceDate: Timestamp.fromDate(data.invoiceDate),
       dueDate: Timestamp.fromDate(data.dueDate),
-      currency: data.currency ?? supplier.currency ?? 'SAR',
-      exchangeRate: data.exchangeRate ?? 1,
+      currency,
+      exchangeRate,
       paymentTerms: data.paymentTerms,
       purchaseOrderId: data.purchaseOrderId,
       purchaseOrderNumber: poNumber,
@@ -844,8 +876,21 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
     if (data.supplierInvoiceNumber) payload.supplierInvoiceNumber = data.supplierInvoiceNumber;
     if (data.invoiceDate) payload.invoiceDate = Timestamp.fromDate(data.invoiceDate);
     if (data.dueDate) payload.dueDate = Timestamp.fromDate(data.dueDate);
-    if (data.currency) payload.currency = data.currency;
-    if (data.exchangeRate) payload.exchangeRate = data.exchangeRate;
+    if (data.currency !== undefined || data.exchangeRate !== undefined) {
+      // Currency and rate are validated as a PAIR, never one at a time. Setting
+      // them independently is what let an edit retag an EGP invoice as SAR while
+      // keeping the old rate, or move to a foreign currency with no rate at all.
+      // An edit that touches neither leaves the stored pair exactly as it was, so
+      // this cannot silently migrate a document.
+      const baseCurrency = resolveConfiguredBaseCurrency(await accountingSettingsService.getSettings()) ?? '';
+      const { currency, exchangeRate } = assertDocumentCurrency(
+        data.currency?.trim() || (existing.currency as string | undefined),
+        data.exchangeRate ?? (existing.exchangeRate as number | undefined),
+        baseCurrency,
+      );
+      payload.currency = currency;
+      payload.exchangeRate = exchangeRate;
+    }
     if (data.paymentTerms) payload.paymentTerms = data.paymentTerms;
     if (data.purchaseOrderId) payload.purchaseOrderId = data.purchaseOrderId;
     if (data.goodsReceiptIds) payload.goodsReceiptIds = data.goodsReceiptIds;

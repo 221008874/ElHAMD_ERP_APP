@@ -7,6 +7,7 @@ import { documentNumberService } from './DocumentNumberService';
 import { accountingSettingsService } from './AccountingService';
 import { aggregatePartsUsed } from './sparePartConsumption';
 import { COLLECTIONS } from '../constants/collections';
+import { resolveConfiguredBaseCurrency } from '../lib/currency';
 import type {
   MaintenancePlan,
   MaintenancePlanCreate,
@@ -1143,13 +1144,18 @@ export class MaintenanceService {
 
   /**
    * Currency for monthlyCost — read-only lookup of accounting settings.
-   * Never throws: falls back to 'SAR' so metrics stay available.
+   *
+   * Never throws: metrics stay available even when the settings read fails. It
+   * resolves to `''` ("not configured") rather than a hardcoded code, because a
+   * guessed currency here labels every maintenance cost with a currency the
+   * company never chose. An empty string renders as unknown, which is honest;
+   * `'SAR'` on an EGP deployment was not.
    */
   private async resolveCostCurrency(): Promise<string> {
     try {
-      return (await accountingSettingsService.getSettings())?.currency ?? 'SAR';
+      return resolveConfiguredBaseCurrency(await accountingSettingsService.getSettings()) ?? '';
     } catch {
-      return 'SAR';
+      return '';
     }
   }
 

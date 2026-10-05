@@ -82,7 +82,10 @@ export default function AccountingSettingsPage() {
 
   const defaults = useMemo<AccountingSettingsFormData>(
     () => ({
-      currency: settings?.currency ?? 'SAR',
+      // Empty until the administrator picks one. It was `'SAR'`, which meant the
+      // very control that SETS the company currency pre-filled it with a guess —
+      // and that guess then propagated into every document the app created.
+      currency: settings?.currency ?? '',
       fiscalYearStartMonth: settings?.fiscalYearStartMonth ?? 1,
       defaultCashAccountId: settings?.defaultCashAccountId ?? '',
       defaultBankAccountId: settings?.defaultBankAccountId ?? '',

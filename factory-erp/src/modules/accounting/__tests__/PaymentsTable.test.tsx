@@ -80,6 +80,13 @@ vi.mock('../hooks/useAccounts', () => ({
   useAccountingSettings: () => ({ data: null }),
 }));
 
+// PaymentsPage seeds its currency field from the CONFIGURED company currency
+// rather than a hardcoded code, so it needs this hook. Returning `null` is the
+// "not configured" state: the page then refuses to create rather than guessing.
+vi.mock('../../../hooks/useBaseCurrency', () => ({
+  useBaseCurrency: () => 'EGP',
+}));
+
 vi.mock('../../../hooks/usePostingGate', () => ({
   usePostingGate: () => ({ loading: false, blocked: false, issues: [] }),
 }));

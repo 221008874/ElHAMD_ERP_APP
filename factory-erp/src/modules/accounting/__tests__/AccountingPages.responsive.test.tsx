@@ -48,6 +48,9 @@ vi.mock('../../../services/CustomerInvoiceService', () => ({
   customerInvoiceService: { assertWithinCreditLimit: async () => {} },
 }));
 vi.mock('../../../components/documents/DocumentChain', () => ({ DocumentChain: () => null }));
+// Deterministic company currency for the invoice forms this suite renders; the
+// real hook would query firestore, which is stubbed to `{}` here.
+vi.mock('../../../hooks/useBaseCurrency', () => ({ useBaseCurrency: () => 'EGP' }));
 vi.mock('../../../hooks/usePostingGate', () => ({
   usePostingGate: () => ({ loading: false, blocked: false, issues: [] }),
 }));

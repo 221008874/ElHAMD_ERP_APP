@@ -8,6 +8,7 @@ import { accountingService, accountingSettingsService } from './AccountingServic
 import { accountBalanceService } from './AccountBalanceService';
 import { fiscalPeriodService } from './FiscalPeriodService';
 import { AccountingPostingError } from '../types/errors';
+import { assertDocumentCurrency, resolveConfiguredBaseCurrency } from '../lib/currency';
 import { COLLECTIONS } from '../constants/collections';
 import { Permissions } from '../constants/permissions';
 import type { CreditNote, CreditNoteCreate } from '../types/firebase/credit_notes';
@@ -52,11 +53,18 @@ export class CreditNoteService extends BaseService<CreditNote> {
 
     const creditNoteNumber = await documentNumberService.next('CN');
     const total = data.amount + (data.taxAmount ?? 0);
-    const currency = data.currency ?? 'SAR';
+    // Read LENIENTLY, assert just before the write: a missing configuration must
+    // not mask the more specific counterparty / invoice-link errors above.
+    const baseCurrency = resolveConfiguredBaseCurrency(await accountingSettingsService.getSettings()) ?? '';
 
     return runBusinessBatch({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.CREDIT_NOTES));
+        // A credit note reverses part of an invoice, so its currency is judged
+        // against the ledger base the same way the invoice's is — otherwise an
+        // undeclared credit note on an EGP invoice would be labelled foreign and
+        // demand a rate. Asserted here, immediately before the only write.
+        const { currency } = assertDocumentCurrency(data.currency, data.exchangeRate, baseCurrency);
         const docData = {
           creditNoteNumber,
           direction: data.direction,

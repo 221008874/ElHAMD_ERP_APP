@@ -12,6 +12,7 @@ import { assertValidJournalLines, assertHeaderTotalsMatchLines } from './journal
 // though the validator itself lives in its own module.
 export { assertValidJournalLines, assertHeaderTotalsMatchLines };
 import { COLLECTIONS } from '../constants/collections';
+import { resolveConfiguredBaseCurrency } from '../lib/currency';
 import type {
   JournalEntry,
   JournalEntryCreate,
@@ -441,8 +442,7 @@ export class JournalService extends BaseEntityService<JournalEntry> {
           'createDraft',
         );
 
-        const settings = await accountingSettingsService.getSettings();
-        const currency = settings?.currency ?? 'SAR';
+        const currency = resolveConfiguredBaseCurrency(await accountingSettingsService.getSettings()) ?? '';
 
         const docData = {
           entryNumber,

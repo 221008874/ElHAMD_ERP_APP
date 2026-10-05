@@ -33,7 +33,7 @@ import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
 import { registerNumber, toInputDate } from '../../../lib/formNumber';
-import { useAccountingSettings } from '../hooks/useAccounts';
+import { useBaseCurrency } from '../../../hooks/useBaseCurrency';
 import { supplierOption, customerOption, accountOption, invoiceAllocationOption } from '../../../lib/selectLabels';
 // C15: one numeral system for the whole module — see CustomerInvoicesPage.
 import { fmtCurrency, fmtNum, toDateSafe } from '../../../lib/arLocale';
@@ -90,14 +90,22 @@ function PostPaymentButton({ payment }: { payment: Payment }) {
   );
 }
 
-const emptyDefaults = (direction: PaymentDirection): PaymentFormInput => ({
+/**
+ * Fresh-create defaults.
+ *
+ * `baseCurrency` is the CONFIGURED ledger currency. It was the literal `'SAR'`,
+ * so every payment raised through this form declared a foreign currency against
+ * an EGP ledger — which made `PaymentService` resolve a conversion it never
+ * needed and misreport the base amount.
+ */
+const emptyDefaults = (direction: PaymentDirection, baseCurrency: string): PaymentFormInput => ({
   direction,
   counterpartyId: '',
   paymentDate: todayStr(),
   valueDate: todayStr(),
   method: 'bank_transfer',
   accountId: '',
-  currency: 'SAR',
+  currency: baseCurrency,
   exchangeRate: 1,
   amount: 0,
   reference: '',
@@ -155,8 +163,10 @@ const [formOpen, setFormOpen] = useState(false);
   const { data: suppliers } = useSuppliers();
   const { data: customers } = useCustomers();
   const { data: postingAccounts } = usePostingAccounts();
-  const { data: settings } = useAccountingSettings();
-  const baseCurrency = settings?.currency ?? 'SAR';
+  // The configured ledger currency, or `null` when Accounting Settings has none.
+  // `baseCurrencyLabel` is for display only; it is never written to a document.
+  const baseCurrency = useBaseCurrency();
+  const baseCurrencyLabel = baseCurrency ?? '—';
   const createMutation = useCreatePayment();
   const postMutation = usePostPayment();
   const cancelMutation = useCancelPayment();
@@ -168,7 +178,7 @@ const [formOpen, setFormOpen] = useState(false);
 
   const form = useForm<PaymentFormInput, unknown, PaymentFormData>({
     resolver: zodResolver(paymentFormSchema),
-    defaultValues: emptyDefaults((directionFilter || 'payable') as PaymentDirection),
+    defaultValues: emptyDefaults((directionFilter || 'payable') as PaymentDirection, baseCurrency ?? ''),
   });
 
   const counterpartyOptions = useMemo(() => {
@@ -228,9 +238,19 @@ const [formOpen, setFormOpen] = useState(false);
   const openCreate = useCallback(() => {
     setEditingId(null);
     setFormError(null);
-    form.reset(emptyDefaults((directionFilter || 'payable') as PaymentDirection));
+    if (!baseCurrency) {
+      // Refused, not guessed: writing a literal here is what made every payment
+      // declare a foreign currency.
+      form.reset(emptyDefaults((directionFilter || 'payable') as PaymentDirection, ''));
+      setFormOpen(true);
+      setFormError(
+        'لم يتم إعداد عملة الشركة. اضبط العملة من إعدادات المحاسبة قبل إنشاء دفعة.',
+      );
+      return;
+    }
+    form.reset(emptyDefaults((directionFilter || 'payable') as PaymentDirection, baseCurrency));
     setFormOpen(true);
-  }, [form, directionFilter]);
+  }, [form, directionFilter, baseCurrency]);
 
   const openEdit = useCallback((payment: Payment) => {
     setEditingId(payment.id);
@@ -486,7 +506,7 @@ const [formOpen, setFormOpen] = useState(false);
     { label: 'العملة', value: detailsPayment.currency },
     { label: 'سعر الصرف', value: String(detailsPayment.exchangeRate ?? 1) },
     { label: 'المبلغ', value: `${fmtCurrency(detailsPayment.amount)} ${detailsPayment.currency}` },
-    { label: 'المبلغ الأساسي', value: `${fmtCurrency(detailsPayment.baseAmount)} ${baseCurrency}` },
+    { label: 'المبلغ الأساسي', value: `${fmtCurrency(detailsPayment.baseAmount)} ${baseCurrencyLabel}` },
     { label: 'المرجع', value: detailsPayment.reference ?? '-' },
     { label: 'الحالة', value: <StatusBadge status={detailsPayment.status} /> },
     ...(detailsPayment.postedEntryId ? [{ label: 'قيد اليومية', value: <Link to={`/accounting/journal-entries/${detailsPayment.postedEntryId}`} className="inline-flex items-center gap-1 text-primary hover:underline">عرض القيد<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="inline-block rtl:scale-x-[-1]"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg></Link> }] : []),
@@ -553,7 +573,7 @@ const [formOpen, setFormOpen] = useState(false);
     >
       <div className="flex flex-wrap items-center gap-3">
         <input value={search} onChange={e => { setSearch(e.target.value); resetPaging(); }} placeholder="بحث برقم الدفعة أو الطرف المقابل..." className="h-9 w-full sm:w-64 rounded-md border bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
-        <select value={directionFilter} onChange={e => { setDirectionFilter(e.target.value as PaymentDirection); form.reset(emptyDefaults(e.target.value as PaymentDirection)); resetPaging(); }} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
+        <select value={directionFilter} onChange={e => { const dir = e.target.value as PaymentDirection; setDirectionFilter(dir); form.reset(emptyDefaults(dir, baseCurrency ?? '')); resetPaging(); }} className="h-9 rounded-md border bg-background px-3 py-2 text-sm">
           <option value="payable">دفع للموردين</option>
           <option value="receivable">قبض من العملاء</option>
         </select>
@@ -591,7 +611,11 @@ const [formOpen, setFormOpen] = useState(false);
           <SelectField label="الطرف المقابل" options={counterpartyOptions} value={form.watch('counterpartyId')} onChange={e => form.setValue('counterpartyId', e.target.value)} placeholder="اختر المورد/العميل" />
           <SelectField label="طريقة الدفع" options={paymentMethods} value={form.watch('method')} onChange={e => form.setValue('method', e.target.value as PaymentMethod)} />
           <SelectField label="الحساب" options={accountOptions} value={form.watch('accountId')} onChange={e => form.setValue('accountId', e.target.value)} placeholder="اختر الحساب (نقد/بنك)" />
-          <TextField label="العملة" {...form.register('currency')} placeholder="SAR" />
+          <TextField
+            label="العملة"
+            {...form.register('currency')}
+            placeholder={baseCurrency ?? 'غير محددة'}
+          />
           <TextField label="سعر الصرف" type="number" {...form.register('exchangeRate', registerNumber)} placeholder="1" />
           <TextField label="تاريخ الدفعة" type="date" {...form.register('paymentDate')} />
           <TextField label="تاريخ القيمة" type="date" {...form.register('valueDate')} />

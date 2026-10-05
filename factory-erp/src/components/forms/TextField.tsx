@@ -5,6 +5,13 @@ import { arDate } from '../../lib/arLocale';
 interface TextFieldProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: string;
   error?: string;
+  /**
+   * Quiet guidance shown under the control. Deliberately NOT an error: it
+   * describes the expected shape of a value (e.g. "no rate is needed when the
+   * currency matches the company's") and must never be styled or announced as a
+   * validation failure.
+   */
+  hint?: string;
 }
 
 /** `yyyy-mm-dd`, the only shape a native date input accepts. */
@@ -15,7 +22,7 @@ function parseDateValue(value: unknown): Date | null {
 }
 
 export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(
-  ({ label, error, className, id, type, value, ...props }, ref) => {
+  ({ label, error, hint, className, id, type, value, ...props }, ref) => {
     const autoId = useId();
     /*
       The id used to be derived from the LABEL TEXT
@@ -79,6 +86,9 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(
           <p className="text-xs text-muted-foreground" dir="ltr">
             {arDate(parsed)}
           </p>
+        )}
+        {hint && !error && (
+          <p className="text-xs text-muted-foreground">{hint}</p>
         )}
         {error && (
           <p role="alert" className="text-sm text-destructive">{error}</p>

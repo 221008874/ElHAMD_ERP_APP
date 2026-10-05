@@ -12,6 +12,7 @@ import { fiscalPeriodService } from './FiscalPeriodService';
 import { documentNumberService } from './DocumentNumberService';
 import { accountingEventHandler } from './AccountingEventHandler';
 import { AccountingPostingError } from '../types/errors';
+import { resolveConfiguredBaseCurrency } from '../lib/currency';
 import { isEmployeePayrollEligible, monthlyGross, type Employee } from '../types/firebase/employees';
 import {
   assertPayslipsFit,
@@ -115,7 +116,7 @@ export class PayrollService extends BaseEntityService<PayrollRun> {
     const employerInsuranceRate = settings.payrollSocialInsuranceEmployerRate ?? 0;
     const absenceDeductionEnabled = settings.payrollDeductAbsence === true;
     const overtimeMultiplier = settings.payrollOvertimeMultiplier ?? 0;
-    const currency = (settings.currency ?? 'SAR').toUpperCase();
+    const currency = resolveConfiguredBaseCurrency(await accountingSettingsService.getSettings()) ?? '';
 
     // One range read for the whole period, not one per employee: a per-employee
     // query would be N reads for a page the user never sees individually.
@@ -406,7 +407,9 @@ export class PayrollService extends BaseEntityService<PayrollRun> {
     if (run.status !== 'draft') throw new Error('لا يمكن إعادة حساب كشف رواتب معتمد');
 
     const settings = await accountingSettingsService.getSettings();
-    const currency = (settings?.currency ?? run.currency ?? 'SAR').toUpperCase();
+    // Falls back to the run's OWN currency, not to a hardcoded code: a recompute
+    // must not silently re-denominate a draft that was raised in another currency.
+    const currency = resolveConfiguredBaseCurrency(settings) ?? run.currency;
     const workingDays = workingDaysInPeriod(run.period);
     const { from, to } = payrollPeriodBounds(run.period);
     const attendance = await attendanceService.listForRange(from, to);

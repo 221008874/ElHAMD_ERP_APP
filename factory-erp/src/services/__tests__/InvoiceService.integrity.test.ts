@@ -325,6 +325,12 @@ describe('supplier-invoice integrity boundary — createInvoice', () => {
     seedSupplier();
     seedPO();
     seedGR();
+    // A company currency is required before an invoice can be created at all:
+    // without one the service has no correct currency to stamp on the document,
+    // so it refuses rather than inventing one. The integrity assertions below
+    // are about PO/GR/supplier admission, so the fixture has to be configured
+    // for them to be reached.
+    seedAccounting();
     service = new InvoiceService();
   });
 

@@ -23,6 +23,8 @@ import type { SalesOrder } from '../types/firebase/sales_orders';
 import type { Delivery } from '../types/firebase/deliveries';
 import { db } from '../lib/firebase';
 import { Permissions } from '../constants/permissions';
+import { accountingSettingsService } from './AccountingService';
+import { assertDocumentCurrency, resolveConfiguredBaseCurrency } from '../lib/currency';
 
 const CREDIT_RESERVATION_TTL_MS = 5 * 60 * 1000;
 
@@ -271,6 +273,16 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
     void _userEmail;
     await AuthorizationService.requirePermission(Permissions.SALES_WRITE);
 
+    // Read LENIENTLY, assert later. An unconfigured company currency must not
+    // mask this invoice's own validation errors ("delivery not found" is the
+    // actionable one); `assertDocumentCurrency` performs the hard refusal just
+    // before the single write.
+    //
+    // The previous `data.currency ?? 'SAR'` invented a currency for the whole AR
+    // side, and the create form declared the literal 'SAR' — so every customer
+    // invoice raised through the UI was labelled FOREIGN against an EGP ledger.
+    const baseCurrency = resolveConfiguredBaseCurrency(await accountingSettingsService.getSettings()) ?? '';
+
     const invoiceNumber = await documentNumberService.next('CIN');
 
     let deliveryData: Delivery | undefined;
@@ -347,6 +359,14 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
         const taxTotal = linesWithId.reduce((sum, l) => sum + (l.taxAmount ?? 0), 0);
         const total = subtotal - discountTotal + taxTotal;
 
+        // Currency is judged here, immediately before the single write, so the
+        // refusal costs nothing and cannot pre-empt a more specific validation.
+        const { currency, exchangeRate } = assertDocumentCurrency(
+          data.currency,
+          data.exchangeRate,
+          baseCurrency,
+        );
+
         const docData = {
           invoiceNumber,
           customerId: data.customerId,
@@ -354,8 +374,8 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
           customerTaxId: customer.taxId,
           invoiceDate: Timestamp.fromDate(data.invoiceDate),
           dueDate: Timestamp.fromDate(data.dueDate),
-          currency: data.currency ?? 'SAR',
-          exchangeRate: data.exchangeRate ?? 1,
+          currency,
+          exchangeRate,
           paymentTerms: data.paymentTerms,
           deliveryId: data.deliveryId,
           deliveryNumber,

@@ -11,6 +11,7 @@ import { COLLECTIONS } from '../constants/collections';
 import type { TransactionContext } from './TransactionContext';
 import { notifyUsers } from './NotificationFanout';
 import type { Account } from '../types/firebase/accounts';
+import { resolveConfiguredBaseCurrency } from '../lib/currency';
 import type {
   FiscalPeriod,
   FiscalPeriodCreate,
@@ -254,7 +255,7 @@ export class FiscalPeriodService extends BaseEntityService<FiscalPeriod> {
 
     const settings = await accountingSettingsService.getSettings();
     const retainedEarningsAccountId = settings?.defaultRetainedEarningsAccountId?.trim() ?? '';
-    const currency = settings?.currency ?? 'SAR';
+    const currency = resolveConfiguredBaseCurrency(await accountingSettingsService.getSettings()) ?? '';
 
     if (!retainedEarningsAccountId) {
       throw new Error('لم يتم تحديد حساب الأرباح المحتجزة في إعدادات المحاسبة');

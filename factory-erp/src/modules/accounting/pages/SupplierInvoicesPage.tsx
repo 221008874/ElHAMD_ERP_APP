@@ -5,6 +5,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuthStore } from '../../../stores/authStore';
 import { useProductList } from '../../../hooks/useProducts';
+import { useBaseCurrency } from '../../../hooks/useBaseCurrency';
 import {
   useInvoices,
   useCreateInvoice,
@@ -182,12 +183,22 @@ function InvoiceLineRow({ line, index, onRemove, onUpdate, products }: InvoiceLi
   );
 }
 
-const emptyDefaults = (): SupplierInvoiceFormInput => ({
+/**
+ * Fresh-create defaults.
+ *
+ * `baseCurrency` is the CONFIGURED ledger currency. It used to be the literal
+ * `'SAR'`, which stamped every invoice raised through this form as a FOREIGN
+ * document against an EGP ledger — and because `'SAR' !== 'EGP'`, posting one
+ * took the exchange-rate branch and translated an EGP amount. The amounts were
+ * always base currency; only the label was wrong, and the label chose the
+ * conversion path.
+ */
+const emptyDefaults = (baseCurrency: string): SupplierInvoiceFormInput => ({
   supplierId: '',
   supplierInvoiceNumber: '',
   invoiceDate: toInputDate(new Date()),
   dueDate: toInputDate(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)),
-  currency: 'SAR',
+  currency: baseCurrency,
   exchangeRate: 1,
   paymentTerms: '',
   purchaseOrderId: '',
@@ -276,9 +287,14 @@ export default function SupplierInvoicesPage() {
   const matchMutation = useMatchInvoice();
   const cancelMutation = useCancelInvoice();
 
+  // The configured ledger currency. `null` until the settings query resolves —
+  // and it stays `null` if Accounting Settings has no currency, in which case
+  // creating an invoice is refused rather than labelled with a guess.
+  const baseCurrency = useBaseCurrency();
+
   const form = useForm<SupplierInvoiceFormInput, unknown, SupplierInvoiceFormData>({
     resolver: zodResolver(supplierInvoiceFormSchema),
-    defaultValues: emptyDefaults(),
+    defaultValues: emptyDefaults(baseCurrency ?? ''),
   });
 
   const supplierOptions = useMemo(() => suppliers?.map((s) => supplierOption(s)) ?? [], [suppliers]);
@@ -408,9 +424,19 @@ export default function SupplierInvoicesPage() {
     setEditingId(null);
     setFormError(null);
     setInheritedCcFrom(null);
-    form.reset(emptyDefaults());
+    if (!baseCurrency) {
+      // Refused, not guessed. Falling back to a literal here is what stamped
+      // every invoice with the wrong currency.
+      setFormOpen(true);
+      form.reset(emptyDefaults(''));
+      setFormError(
+        'لم يتم إعداد عملة الشركة. اضبط العملة من إعدادات المحاسبة قبل إنشاء فاتورة.',
+      );
+      return;
+    }
+    form.reset(emptyDefaults(baseCurrency));
     setFormOpen(true);
-  }, [form]);
+  }, [form, baseCurrency]);
 
   const openEdit = useCallback((invoice: SupplierInvoice) => {
     setEditingId(invoice.id);
@@ -779,8 +805,20 @@ export default function SupplierInvoicesPage() {
         </div>
         <ProgressiveDisclosure label="تفاصيل إضافية">
           <div className="grid gap-4 sm:grid-cols-2">
-            <TextField label="العملة" {...form.register('currency')} placeholder="SAR" />
-            <TextField label="سعر الصرف" type="number" {...form.register('exchangeRate', registerNumber)} placeholder="1" />
+            <TextField
+              label="العملة"
+              {...form.register('currency')}
+              placeholder={baseCurrency ?? 'غير محددة'}
+            />
+            <TextField
+              label="سعر الصرف"
+              type="number"
+              {...form.register('exchangeRate', registerNumber)}
+              placeholder="1"
+              hint={baseCurrency && form.watch('currency')?.trim().toUpperCase() === baseCurrency
+                ? `العملة مساوية لعملة الشركة — لا حاجة لسعر صرف.`
+                : 'وحدة من عملة الشركة مقابل وحدة من عملة الفاتورة.'}
+            />
             <TextField label="شروط الدفع" {...form.register('paymentTerms')} placeholder="مثال: Net 30" />
           </div>
           </ProgressiveDisclosure>

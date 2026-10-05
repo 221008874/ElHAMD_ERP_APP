@@ -160,7 +160,10 @@ function seedBase() {
   };
   mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS] = {
     default: {
-      id: 'default', autoPostEnabled: true,
+      // A company currency is required: a credit note created against an
+      // unconfigured ledger has no correct currency to stamp, so the service
+      // refuses rather than inventing one.
+      id: 'default', currency: 'SAR', autoPostEnabled: true,
       defaultReceivablesAccountId: 'acc-ar', defaultRevenueAccountId: 'acc-rev',
       defaultCostOfGoodsSoldAccountId: 'acc-cogs', defaultInventoryAccountId: 'acc-inv',
       createdAt: mockTimestamp, updatedAt: mockTimestamp,

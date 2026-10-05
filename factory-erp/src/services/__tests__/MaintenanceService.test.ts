@@ -967,12 +967,16 @@ describe('MaintenanceService', () => {
       expect(metrics.openWorkOrderItems.some((w) => w.workOrderNumber === 'WO-DONE-1')).toBe(false);
     });
 
-    it('should default costCurrency to SAR with a YYYY-MM costPeriod when no settings exist', async () => {
+    it('should report an UNKNOWN costCurrency when no settings exist, never a guessed code', async () => {
+      // It used to default to the literal 'SAR'. The whole point of this fix is
+      // that the company currency is configuration: on an EGP deployment a
+      // hardcoded SAR labelled every maintenance cost with the wrong currency
+      // while the settings page said EGP. Absent now means absent.
       seedAsset('asset-1', { status: 'active' });
 
       const metrics = await service.getMetrics();
 
-      expect(metrics.costCurrency).toBe('SAR');
+      expect(metrics.costCurrency).toBe('');
       expect(metrics.costPeriod).toMatch(/^\d{4}-\d{2}$/);
       const now = new Date();
       expect(metrics.costPeriod).toBe(
@@ -989,13 +993,13 @@ describe('MaintenanceService', () => {
       expect(metrics.costCurrency).toBe('EGP');
     });
 
-    it('should fall back to SAR when accounting settings carry no currency', async () => {
+    it('should leave costCurrency unknown when accounting settings carry no currency', async () => {
       seedAsset('asset-1', { status: 'active' });
       seedAccountingSettings({ autoPostEnabled: true });
 
       const metrics = await service.getMetrics();
 
-      expect(metrics.costCurrency).toBe('SAR');
+      expect(metrics.costCurrency).toBe('');
     });
 
     it('should scope completedThisMonth, monthlyCost and preventiveRatio to the current month', async () => {

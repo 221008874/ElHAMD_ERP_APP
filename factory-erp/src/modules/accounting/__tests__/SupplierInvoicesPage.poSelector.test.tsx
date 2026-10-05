@@ -225,6 +225,11 @@ vi.mock('../../../hooks/usePostingGate', () => ({
 vi.mock('../../../components/feedback/toast/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('../../../components/documents/DocumentChain', () => ({ DocumentChain: () => null }));
 
+// The create form seeds its currency from the CONFIGURED company currency; unmocked
+// it resolves to null against this suite's firestore stub and the schema then rejects
+// the empty value, so the form cannot be saved at all.
+vi.mock('../../../hooks/useBaseCurrency', () => ({ useBaseCurrency: () => 'EGP' }));
+
 const { default: SupplierInvoicesPage } = await import('../pages/SupplierInvoicesPage');
 
 function renderPage() {

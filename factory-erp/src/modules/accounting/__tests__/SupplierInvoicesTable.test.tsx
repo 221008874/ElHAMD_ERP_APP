@@ -90,6 +90,10 @@ vi.mock('../hooks/useInvoices', () => {
   };
 });
 
+// Deterministic company currency for the invoice form; the real hook queries firestore,
+// which is stubbed here.
+vi.mock('../../../hooks/useBaseCurrency', () => ({ useBaseCurrency: () => 'EGP' }));
+
 vi.mock('../../../hooks/useProducts', () => ({
   useProductList: () => ({ data: { data: [] } }),
 }));
