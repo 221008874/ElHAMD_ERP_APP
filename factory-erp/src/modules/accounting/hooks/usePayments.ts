@@ -46,11 +46,75 @@ export function useUpdatePayment() {
   });
 }
 
+/**
+ * Posting a payment is a Firestore transaction with no server-side deadline the
+ * client can influence, and `postPayment` takes neither an AbortSignal nor a
+ * timeout — Firestore does not accept one, so `AbortSignal.timeout` around the
+ * call would be inert. The only way to bound the wait is to stop AWAITING it.
+ *
+ * WHY THAT IS NOT SIMPLY "THROW A TIMEOUT ERROR": the transaction may still
+ * commit after the UI stops waiting. The payment, its journal entry, the invoice
+ * allocations and the balance cache can all land with nobody watching. So the
+ * outcome is genuinely UNKNOWN, not failed, and the caller must not offer a
+ * plain retry: a blind retry can double-allocate the same invoice and post a
+ * second journal entry for one payment.
+ *
+ * The underlying promise is intentionally NOT aborted and its rejection is
+ * swallowed, because an unhandled rejection from a detached promise would
+ * surface as an unhandledrejection and, in dev, could be mistaken for a real
+ * failure. `discardLateOutcome` is a no-op sink used for that.
+ */
+export const PAYMENT_POST_TIMEOUT_MS = 20_000;
+
+export class PaymentOutcomeUnknownError extends Error {
+  /** Distinguishes "we stopped waiting" from "the operation failed". */
+  readonly outcomeUnknown = true;
+  constructor(ms: number) {
+    super(
+      `Payment posting did not respond within ${Math.round(ms / 1000)}s. ` +
+        'It may still complete. Check payment history before retrying.',
+    );
+    this.name = 'PaymentOutcomeUnknownError';
+  }
+}
+
+/** Swallow a detached promise's late settle so it cannot become unhandled. */
+function discardLateOutcome(p: Promise<unknown>): void {
+  p.then(undefined, () => undefined);
+}
+
+/**
+ * Await `work`, but give up waiting after `ms`.
+ *
+ * Rejects with {@link PaymentOutcomeUnknownError} on timeout; the work itself is
+ * left running and its result discarded.
+ */
+export async function withUnknownOutcomeTimeout<T>(
+  work: Promise<T>,
+  ms: number = PAYMENT_POST_TIMEOUT_MS,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new PaymentOutcomeUnknownError(ms)), ms);
+  });
+  try {
+    return await Promise.race([work, timeout]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    // Only meaningful on the timeout branch; on the happy path the caller already
+    // owns `work`. Detaching here keeps a late rejection from surfacing.
+    discardLateOutcome(work);
+  }
+}
+
 export function usePostPayment() {
   const qc = useQueryClient();
   const actor = useActor();
   return useMutation({
-    mutationFn: (id: string) => paymentService.postPayment(id, actor.userId, actor.userEmail),
+    mutationFn: (id: string) =>
+      withUnknownOutcomeTimeout(
+        paymentService.postPayment(id, actor.userId, actor.userEmail),
+      ),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['payments'] }),
   });
 }
