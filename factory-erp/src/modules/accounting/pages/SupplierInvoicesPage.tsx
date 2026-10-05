@@ -258,8 +258,11 @@ export default function SupplierInvoicesPage() {
   const supplierQuery = useSuppliers();
   // The PO selector reads only ELIGIBLE purchase orders, server-side and
   // bounded. It is disabled until the create dialog is open so the read costs
-  // nothing on page load.
-  const purchaseOrderQuery = useInvoiceablePurchaseOrders({ enabled: formOpen });
+  // nothing on page load. `search` is the server-side half of the picker's search
+  // box: the picker filters the LOADED page itself, so without this a PO past the
+  // page cap was unreachable while the box advertised search.
+  const [poSearch, setPoSearch] = useState('');
+  const purchaseOrderQuery = useInvoiceablePurchaseOrders({ enabled: formOpen, search: poSearch });
   const goodsReceiptQuery = useGoodsReceipts();
   const { data: suppliers } = supplierQuery;
   const { data: purchaseOrderPage } = purchaseOrderQuery;
@@ -744,7 +747,7 @@ export default function SupplierInvoicesPage() {
         <div className="grid gap-4 sm:grid-cols-2">
           <SelectField label="المورد" options={supplierOptions} value={form.watch('supplierId')} onChange={e => form.setValue('supplierId', e.target.value)} placeholder="اختر المورد" loading={supplierQuery.isPending} loadError={supplierQuery.error ? toUserMessage(supplierQuery.error, { context: 'supplierOptions' }) : undefined} emptyMessage="لا يوجد موردون مسجلون. أضف مورداً من صفحة الموردين." />
           <TextField label="رقم فاتورة المورد" {...form.register('supplierInvoiceNumber')} placeholder="مثال: INV-2026-001" />
-          <SelectField label="أمر الشراء" options={poOptions} value={form.watch('purchaseOrderId')} onChange={e => form.setValue('purchaseOrderId', e.target.value)} placeholder="اختر أمر الشراء (اختياري)" loading={purchaseOrderQuery.isPending} loadError={purchaseOrderQuery.isError ? toUserMessage(purchaseOrderQuery.error, { context: 'purchaseOrderOptions' }) : undefined} hasMore={poOptionsTruncated} emptyMessage="لا يوجد أمر شراء مُرسل أو مُستلم جزئياً. افتح طلبية من صفحة أوامر الشراء ثم أرسلها لتتمكن من المطابقة معها." />
+          <SelectField label="أمر الشراء" options={poOptions} value={form.watch('purchaseOrderId')} onChange={e => form.setValue('purchaseOrderId', e.target.value)} placeholder="اختر أمر الشراء (اختياري)" loading={purchaseOrderQuery.isPending} loadError={purchaseOrderQuery.isError ? toUserMessage(purchaseOrderQuery.error, { context: 'purchaseOrderOptions' }) : undefined} hasMore={poOptionsTruncated} onSearchChange={setPoSearch} emptyMessage="لا يوجد أمر شراء مُرسل أو مُستلم جزئياً. افتح طلبية من صفحة أوامر الشراء ثم أرسلها لتتمكن من المطابقة معها." />
           {/* Say what selecting the PO did. A silent auto-fill reads as a glitch,
               and an EMPTY result must not look like the form forgot to load. */}
           {watchedPO && poLinesQuery.isPending ? (

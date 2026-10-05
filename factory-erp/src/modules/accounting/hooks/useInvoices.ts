@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { where } from 'firebase/firestore';
+import { where, type QueryConstraint } from 'firebase/firestore';
 import { InvoiceService, invoiceService } from '../../../services/InvoiceService';
 import { procurementService } from '../../../services/ProcurementService';
 import { useAuthStore } from '../../../stores/authStore';
+import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
 import type { SupplierInvoiceListParams } from '../../../types/firebase/supplier_invoices';
 
 export function useInvoices(params: SupplierInvoiceListParams = {}) {
@@ -108,19 +109,40 @@ export const INVOICEABLE_PO_PAGE_SIZE = 25;
  * `enabled` is honoured so the read only runs while the create dialog is open.
  */
 export function useInvoiceablePurchaseOrders(
-  params: { enabled?: boolean; pageSize?: number; cursor?: unknown } = {},
+  params: { enabled?: boolean; pageSize?: number; cursor?: unknown; search?: string } = {},
 ) {
+  // Debounced so typing does not fire a query per keystroke. The picker's
+  // search box filters the LOADED page client-side by itself, so without a
+  // server-side term a purchase order beyond the page cap could never be found
+  // — the box would say "use search" while searching the same 25 rows.
+  const search = useDebouncedValue((params.search ?? '').trim(), 300);
   return useQuery({
-    queryKey: ['purchaseOrders', 'invoiceable', params.pageSize ?? INVOICEABLE_PO_PAGE_SIZE, params.cursor ?? null],
+    queryKey: [
+      'purchaseOrders',
+      'invoiceable',
+      params.pageSize ?? INVOICEABLE_PO_PAGE_SIZE,
+      params.cursor ?? null,
+      search,
+    ],
     enabled: params.enabled !== false,
-    queryFn: () =>
-      procurementService.purchaseOrders.queryPaginated({
-        constraints: [where('status', 'in', [...InvoiceService.INVOICEABLE_PO_STATUSES])],
-        orderByField: 'createdAt',
-        orderDirection: 'desc',
+    queryFn: () => {
+      // A PO number prefix range, ordered on the SAME field. Firestore can serve
+      // a range plus an order on one field from the implicit single-field index,
+      // so searching introduces NO composite-index requirement.
+      const searchConstraints: QueryConstraint[] = search
+        ? [where('poNumber', '>=', search), where('poNumber', '<=', `${search}\uf8ff`)]
+        : [];
+      return procurementService.purchaseOrders.queryPaginated({
+        constraints: [
+          where('status', 'in', [...InvoiceService.INVOICEABLE_PO_STATUSES]),
+          ...searchConstraints,
+        ],
+        orderByField: search ? 'poNumber' : 'createdAt',
+        orderDirection: search ? 'asc' : 'desc',
         limitCount: params.pageSize ?? INVOICEABLE_PO_PAGE_SIZE,
         cursor: params.cursor,
-      }),
+      });
+    },
   });
 }
 

@@ -52,13 +52,20 @@ export class RolePermissionIndexService extends BaseService<RolePermissionIndex>
    * corruption was not merely tolerated but *demanded*, so the timestamp carried
    * no information beyond "somebody touched this role recently".
    *
-   * The stored value is read first and passed through, which is safe under
-   * Firestore's read-before-write rule: the projection is a different document
-   * from the role, and it is never written earlier in this transaction, so the
-   * only ordering constraint is get-then-set on this one document — which is
-   * exactly the order used here. `scripts/backfill-role-permission-index.ts`
-   * already used this `current.x ?? serverTimestamp()` idiom; this is the same
-   * contract applied in the application writer.
+   * The stored value is read first and passed through. That read is only legal
+   * while it happens in the transaction's READ phase: Firestore's rule is
+   * transaction-wide ("all reads before all writes"), not per document, so the
+   * correct order is `ctx.get(projection)` → `ctx.set(projection)` with NO other
+   * write issued earlier in the transaction. This method was previously called
+   * after the role document had been written, which satisfied the get-then-set
+   * order for its own document yet still aborted with `failed-precondition:
+   * Firestore transactions require all reads to be executed before all writes`.
+   * `BaseEntityService.createWithAudit` / `updateWithAudit` now invoke
+   * `writeCompanionDocuments` before the entity write for that reason, and this
+   * ordering is pinned by `BaseEntityService.companionOrdering.test.ts` and
+   * `RolesService.test.ts`. `scripts/backfill-role-permission-index.ts` already
+   * used this `current.x ?? serverTimestamp()` idiom; this is the same contract
+   * applied in the application writer.
    */
   static async project(ctx: TransactionContext, roleId: string, permissions: Permission[]): Promise<void> {
     const ref = ctx.docRef(COLLECTIONS.ROLE_PERMISSION_INDEX, roleId);
