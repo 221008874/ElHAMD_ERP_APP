@@ -39,6 +39,10 @@ const EMULATOR_TESTS = [
   // unit mock can exercise - both failure modes are silent, so they need a real
   // database to be visible at all.
   'src/services/__tests__/serialRelease.e2e.test.ts',
+  // #3: one delivery, two customer invoices. The invoice form's delivery
+  // picker offers every completed delivery, so the double-billing guard has to
+  // be proved against the real rules rather than read off the source.
+  'src/services/__tests__/customerInvoiceDoubleBilling.e2e.test.ts',
 ];
 const shared = {
   environment: 'jsdom' as const,
