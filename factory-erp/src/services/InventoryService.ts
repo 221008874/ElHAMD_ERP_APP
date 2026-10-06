@@ -73,7 +73,7 @@ export interface InventorySummary {
    * `totalProducts`, `totalItems` and `lowStockCount` are computed from these
    * documents because Firestore cannot express a cross-field comparison or a
    * distinct count. The scan is paged and capped (see `readStockLevels`), so
-   * these three numbers describe `levelsScanned` rows â€” not necessarily every
+   * these three numbers describe `levelsScanned` rows — not necessarily every
    * level in the company.
    */
   levelsScanned: number;
@@ -82,7 +82,7 @@ export interface InventorySummary {
    *
    * A consumer MUST NOT present the three counts above as whole-company figures
    * when this is true. This flag exists so "based on the first 2000 levels" can
-   * be said out loud instead of being indistinguishable from the truth â€” the
+   * be said out loud instead of being indistinguishable from the truth — the
    * same reasoning as `negativeStockCount: null` versus `0`.
    */
   levelsTruncated: boolean;
@@ -107,7 +107,7 @@ const STOCK_SCAN_PAGE = 500;
  * Reached only by a company with more productأ—warehouse combinations than the
  * scan is allowed to read in one request. At that point the correct fix is the
  * denormalised `belowMinimum` flag (making low-stock a server query) plus a
- * maintained totals aggregate â€” both of which delete this scan â€” not a bigger
+ * maintained totals aggregate — both of which delete this scan — not a bigger
  * number here.
  */
 export const STOCK_SCAN_MAX = 2000;
@@ -236,12 +236,12 @@ export class InventoryService {
    * The ONE audited way to scan stock levels in bulk.
    *
    * Why it exists: three of the inventory's own questions cannot be expressed as
-   * a Firestore query at all â€”
+   * a Firestore query at all —
    *   - `quantity <= minimumStockLevel` is a comparison across two fields;
    *   - "distinct productId" has no server-side equivalent;
    *   - `sum(quantity)` across levels has no client-SDK aggregation.
    * So the level documents are genuinely needed, and the old code reached for
-   * `getAll()` â€” an unbounded read whose result silently became the dashboard's
+   * `getAll()` — an unbounded read whose result silently became the dashboard's
    * numbers. That is the worst of both worlds: an unbounded read on a hot page,
    * and a KPI that cannot be distinguished from a complete one.
    *
@@ -253,7 +253,7 @@ export class InventoryService {
    * `STOCK_SCAN_MAX` is a safety stop, not a design ceiling. The real fix for a
    * company big enough to reach it is a denormalised `belowMinimum` flag (making
    * low-stock a server query) plus a maintained `inventory_totals` aggregate
-   * document updated in the same transaction as the stock movement â€” both of
+   * document updated in the same transaction as the stock movement — both of
    * which remove the scan entirely. Until then the number is bounded AND honest.
    */
   async readStockLevels(options: { max?: number } = {}): Promise<StockLevelsScan> {
@@ -489,7 +489,7 @@ export class InventoryService {
     }
 
     if (filters.search?.trim()) {
-      // WI-4 (Spark): prefix search on referenceId â€” no full-collection read.
+      // WI-4 (Spark): prefix search on referenceId — no full-collection read.
       // Other text matches (notes/product) are intentionally out of scope:
       // substring search cannot be served by an index.
       const term = filters.search.trim();
@@ -522,7 +522,7 @@ export class InventoryService {
     await AuthorizationService.requirePermission(Permissions.INVENTORY_TRANSFER);
     validateTransferData(data);
 
-    // Issued OUTSIDE the batch â€” same pattern as GR `grNumber` / PO `poNumber`:
+    // Issued OUTSIDE the batch — same pattern as GR `grNumber` / PO `poNumber`:
     // the counter runs in its own transaction (gaps on retry are acceptable,
     // uniqueness is guaranteed). `ST` is taken by stocktakes, so transfers use `TRF`.
     const transferNumber = await documentNumberService.next('TRF');
@@ -619,7 +619,7 @@ export class InventoryService {
           throw new Error('Transfer changed after validation; refresh and retry');
         }
 
-        // READ phase â€” every transactional read happens before the first
+        // READ phase — every transactional read happens before the first
         // write (the real client SDK rejects read-after-write inside a
         // transaction). ensureAndUpdateStock reads the dst level internally,
         // so dst snapshots are pre-read here instead of letting it read
@@ -639,7 +639,7 @@ export class InventoryService {
           })
         );
 
-        // WRITE phase â€” no ctx.get beyond this point.
+        // WRITE phase — no ctx.get beyond this point.
         for (const { item, srcData, dstData } of reads) {
           if (!srcData) throw new Error(`Source stock level not found for product ${item.productId}`);
 
@@ -709,7 +709,7 @@ export class InventoryService {
             quantity: item.quantity,
             referenceType: 'stock_transfers',
             referenceId: id,
-            notes: `طھط­ظˆظٹظ„ طµط§ط¯ط± ط¥ظ„ظ‰ ${transfer.destinationWarehouseId}`,
+            notes: `تحويل صادر إلى ${transfer.destinationWarehouseId}`,
           });
 
           InventoryTransactionService.createMovement(ctx, {
@@ -719,7 +719,7 @@ export class InventoryService {
             quantity: item.quantity,
             referenceType: 'stock_transfers',
             referenceId: id,
-            notes: `طھط­ظˆظٹظ„ ظˆط§ط±ط¯ ظ…ظ† ${transfer.sourceWarehouseId}`,
+            notes: `تحويل وارد من ${transfer.sourceWarehouseId}`,
           });
         }
 
@@ -781,7 +781,7 @@ export class InventoryService {
     }
 
     if (options?.search?.trim()) {
-      // WI-4 (Spark): prefix search on notes â€” no full-collection read.
+      // WI-4 (Spark): prefix search on notes — no full-collection read.
       const term = options.search.trim();
       const searchConstraints: QueryConstraint[] = [
         where('notes', '>=', term),
@@ -875,7 +875,7 @@ export class InventoryService {
           quantity: delta,
           referenceType: 'stock_adjustment',
           referenceId: adjustmentRef,
-          notes: `ط³ط¨ط¨ ط§ظ„طھط³ظˆظٹط©: ${reason}${notes ? `. ${notes}` : ''}`,
+          notes: `سبب التسوية: ${reason}${notes ? `. ${notes}` : ''}`,
           oldQuantity,
           newQuantity,
         });
@@ -1015,7 +1015,7 @@ export class InventoryService {
    * transaction as the bin write.
    *
    * Server-side progress (`putAway` on the GR) is shared across
-   * users/devices and survives refresh â€” unlike client-only tracking.
+   * users/devices and survives refresh — unlike client-only tracking.
    * The in-transaction re-read of the GR makes concurrent confirms
    * serialize: the second transaction sees the first one's progress, so
    * the total can never exceed the received quantity and the same stock
@@ -1176,7 +1176,7 @@ export class InventoryService {
     });
   }
 
-  // â”€â”€ Stocktakes (cycle count / full count) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Stocktakes (cycle count / full count) ──────────────────────────
 
   /** Create a draft stocktake scoped to explicit products or all stocked products. */
   async createStocktake(data: StocktakeCreate): Promise<Stocktake> {
@@ -1270,7 +1270,7 @@ export class InventoryService {
     });
   }
 
-  /** Record blind counts; each line gets variance = counted âˆ’ frozen. */
+  /** Record blind counts; each line gets variance = counted − frozen. */
   async recordStocktakeCounts(id: string, counts: StocktakeCount[]): Promise<void> {
     const take = await this.stocktakes.getById(id);
     if (!take) throw new Error('Stocktake not found');
@@ -1318,7 +1318,7 @@ export class InventoryService {
     });
   }
 
-  /** Approve: post every non-zero variance as an adjustment (qty â†’ counted). */
+  /** Approve: post every non-zero variance as an adjustment (qty → counted). */
   async approveStocktake(id: string): Promise<void> {
     const take = await this.stocktakes.getById(id);
     if (!take) throw new Error('Stocktake not found');
@@ -1420,7 +1420,7 @@ export class InventoryService {
             quantity: variance,
             referenceType: 'stocktake',
             referenceId: id,
-            notes: `ط¬ط±ط¯ ${data.takeNumber}: ط§ظ„ظ…ط¹ط¯ظˆط¯ ${countedQty} ظ…ظ‚ط§ط¨ظ„ ط§ظ„ط±طµظٹط¯ ط§ظ„ط­ط§ظ„ظٹ ${currentQty}`,
+            notes: `جرد ${data.takeNumber}: المعدود ${countedQty} مقابل الرصيد الحالي ${currentQty}`,
             oldQuantity: currentQty,
             newQuantity: countedQty,
           });
@@ -1440,21 +1440,21 @@ export class InventoryService {
     //
     // TWO audiences, so TWO calls. The fanout contract is explicitly either/or
     // (`docs/FIRESTORE-RULES.md:381`), so passing both in one request delivered to
-    // the counter ONLY and silently dropped the accounting audience â€” the
+    // the counter ONLY and silently dropped the accounting audience — the
     // accounting team that owns the stock adjustments was never told.
     if (take.createdBy) {
       await notifyUsers({
         userIds: [take.createdBy],
-        title: 'طھظ… ط§ط¹طھظ…ط§ط¯ ط¬ط±ط¯',
-        message: `طھظ… ط§ط¹طھظ…ط§ط¯ ط§ظ„ط¬ط±ط¯ ${take.takeNumber} ظˆطھط±ط­ظٹظ„ ظپط±ظˆظ‚ط§طھ ط§ظ„ظ…ط®ط²ظˆظ†.`,
+        title: 'تم اعتماد جرد',
+        message: `تم اعتماد الجرد ${take.takeNumber} وترحيل فروقات المخزون.`,
         type: 'success',
         link: '/inventory/stocktakes',
       });
     }
     await notifyUsers({
       permissions: [Permissions.ACCOUNTING_WRITE],
-      title: 'طھظ… ط§ط¹طھظ…ط§ط¯ ط¬ط±ط¯',
-      message: `طھظ… ط§ط¹طھظ…ط§ط¯ ط§ظ„ط¬ط±ط¯ ${take.takeNumber} ظˆطھط±ط­ظٹظ„ ظپط±ظˆظ‚ط§طھ ط§ظ„ظ…ط®ط²ظˆظ†.`,
+      title: 'تم اعتماد جرد',
+      message: `تم اعتماد الجرد ${take.takeNumber} وترحيل فروقات المخزون.`,
       type: 'success',
       link: '/inventory/stocktakes',
     });
@@ -1510,7 +1510,7 @@ export class InventoryService {
     });
   }
 
-  // â”€â”€ ABC cycle counting â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── ABC cycle counting ───────────────────────────────────────
 
   static readonly DEFAULT_CYCLE_DAYS = { A: 30, B: 90, C: 180 } as const;
 
@@ -1616,7 +1616,7 @@ export class InventoryService {
     // This result DRIVES a stocktake: `generateDueCycleCount` creates draft
     // count lines from it, and the code then refuses to create more than one
     // stocktake. A capped scan would therefore silently omit warehouses from a
-    // physical inventory count â€” the one place where "we only looked at part of
+    // physical inventory count — the one place where "we only looked at part of
     // it" is unacceptable. Refuse instead, and say what to do.
     if (!Array.isArray(scan) && scan.truncated) {
       throw new Error(
@@ -1655,7 +1655,7 @@ export class InventoryService {
     return this.createStocktake({
       warehouseId: firstWarehouse,
       productIds: firstLines.map((d) => d.productId),
-      notes: `ط¬ط±ط¯ ط¯ظˆط±ظٹ ظ…ظڈظˆظ„ظژظ‘ط¯ طھظ„ظ‚ط§ط¦ظٹط§ظ‹ (${firstLines.length} ط¨ظ†ط¯ ظ…ط³طھط­ظ‚)`,
+      notes: `جرد دوري مُولَّد تلقائياً (${firstLines.length} بند مستحق)`,
     });
   }
 
@@ -1793,7 +1793,7 @@ export class InventoryService {
 
     const result = await runBusinessTransaction({
       operation: async (ctx) => {
-        // READ phase â€” every transactional read before any write (real SDK
+        // READ phase — every transactional read before any write (real SDK
         // rejects read-after-write; ensureAndUpdateStock would read
         // stockLevels after the lot write above).
         const stockRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId);
@@ -1840,7 +1840,7 @@ export class InventoryService {
           });
         }
 
-        // WRITE phase for stock â€” inline ensureAndUpdateStock using the
+        // WRITE phase for stock — inline ensureAndUpdateStock using the
         // pre-read snapshot (its internal ctx.get was the violation).
         let quantity: number;
         let availableQuantity: number;
@@ -2330,7 +2330,7 @@ export class InventoryService {
             quantity: item.quantity,
             referenceType: 'stock_transfers',
             referenceId: id,
-            notes: `طھط­ظˆظٹظ„ طµط§ط¯ط± ط¥ظ„ظ‰ ${transfer.destinationWarehouseId}`,
+            notes: `تحويل صادر إلى ${transfer.destinationWarehouseId}`,
           });
           InventoryTransactionService.createMovement(ctx, {
             productId: item.productId,
@@ -2339,7 +2339,7 @@ export class InventoryService {
             quantity: item.quantity,
             referenceType: 'stock_transfers',
             referenceId: id,
-            notes: `طھط­ظˆظٹظ„ ظˆط§ط±ط¯ ظ…ظ† ${transfer.sourceWarehouseId}`,
+            notes: `تحويل وارد من ${transfer.sourceWarehouseId}`,
           });
         }
 

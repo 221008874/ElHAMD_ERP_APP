@@ -3,7 +3,7 @@
  *
  * `postPayment` is a Firestore transaction, and Firestore accepts no
  * AbortSignal, so `AbortSignal.timeout` around the call would be inert. The only
- * way to bound the wait is to stop awaiting it â€” which means the transaction may
+ * way to bound the wait is to stop awaiting it — which means the transaction may
  * still commit unseen. These tests pin that behaviour, and in particular pin the
  * distinction the caller depends on: `outcomeUnknown` is NOT a failure.
  */
@@ -31,7 +31,7 @@ describe('withUnknownOutcomeTimeout', () => {
     await expect(withUnknownOutcomeTimeout(Promise.resolve('posted'), 1000)).resolves.toBe('posted');
   });
 
-  it('propagates a REAL failure unchanged â€” a genuine error is not an unknown outcome', async () => {
+  it('propagates a REAL failure unchanged — a genuine error is not an unknown outcome', async () => {
     const boom = new Error('Invoice not found: inv-1');
     await expect(withUnknownOutcomeTimeout(Promise.reject(boom), 1000)).rejects.toBe(boom);
   });

@@ -1,12 +1,12 @@
 ﻿/**
- * REGRESSION for the audit's P0-03 â€” a DELIVERY-LESS customer invoice posted
+ * REGRESSION for the audit's P0-03 — a DELIVERY-LESS customer invoice posted
  * with NO journal entry at all.
  *
  * Recognising AR used to be delegated entirely to `SALES_DELIVERY`. A delivery
  * posted `Dr AR / Cr Revenue`, and `CustomerInvoiceService.postInvoice` merely
  * LINKED the invoice to that entry. An invoice created without a delivery
  * therefore had no route into the ledger: it went `draft -> posted` with
- * `postedEntryId` undefined, so revenue, VAT and AR were never recognised â€”
+ * `postedEntryId` undefined, so revenue, VAT and AR were never recognised —
  * while `getArAging`, `getCustomerExposure` and `PaymentService.assertInvoiceSettleable`
  * all treated the balance as a real receivable that cash could be banked
  * against. Trial Balance and AR Aging disagreed permanently and the only visible
@@ -67,7 +67,7 @@ vi.mock('firebase/firestore', () => {
    * `FiscalPeriodService.getOpenPeriodForDate` queries
    * `status == 'open' AND startDate <= ts` and then filters `endDate`
    * client-side, so a mock that only handled `==` would silently find no period
-   * at all â€” making every posting test here pass or fail for the wrong reason.
+   * at all — making every posting test here pass or fail for the wrong reason.
    */
   function matches(doc: Record<string, unknown>, c: { field: string; op: string; value: unknown }): boolean {
     const actual = doc[c.field];
@@ -108,7 +108,7 @@ vi.mock('firebase/firestore', () => {
       if (third === undefined) return { col: second, id: genId() };
       return { col: second, id: third };
     }),
-    // `where()` returns a DESCRIPTOR that `query()` parses â€” it does not mutate
+    // `where()` returns a DESCRIPTOR that `query()` parses — it does not mutate
     // shared state, which is how the real SDK composes a query.
     where: vi.fn((field: string, op: string, value: unknown) => ({ field, op, value })),
     query: vi.fn((colRef: { id: string }, ...constraints: unknown[]) => {
@@ -219,7 +219,7 @@ vi.mock('../DocumentNumberService', () => ({
 
 const { customerInvoiceService } = await import('../CustomerInvoiceService');
 
-// â”€â”€ Fixtures â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Fixtures ────────────────────────────────────────────────────────────────
 
 function seedAccount(id: string, code: string, name: string, accountType: string) {
   if (!mockStore.data[COLLECTIONS.ACCOUNTS]) mockStore.data[COLLECTIONS.ACCOUNTS] = {};
@@ -264,7 +264,7 @@ function seedCustomer() {
   };
 }
 
-/** A DRAFT invoice with NO `deliveryId` â€” the case that used to post nothing. */
+/** A DRAFT invoice with NO `deliveryId` — the case that used to post nothing. */
 function seedDraftInvoice(over: Record<string, unknown> = {}) {
   mockStore.data[COLLECTIONS.CUSTOMER_INVOICES] = {
     'inv-1': {
@@ -300,7 +300,7 @@ function seedDeliveryLinkedInvoice() {
   };
 }
 
-/** Entries as `[storeKey, doc]` â€” Firestore keeps the generated id OUT of the body. */
+/** Entries as `[storeKey, doc]` — Firestore keeps the generated id OUT of the body. */
 function journalEntryRows() {
   return Object.entries(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {});
 }
@@ -321,7 +321,7 @@ beforeEach(() => {
   seedCustomer();
 });
 
-describe('P0-03 â€” a delivery-less customer invoice posts its OWN journal entry', () => {
+describe('P0-03 — a delivery-less customer invoice posts its OWN journal entry', () => {
   it('recognises revenue and receivables instead of posting nothing', async () => {
     seedDraftInvoice();
     const posted = await customerInvoiceService.postInvoice('inv-1', 'user-1', 'user@test.com');
@@ -397,12 +397,12 @@ describe('P0-03 â€” a delivery-less customer invoice posts its OWN journal 
 
     expect(customerInvoiceRows()).toHaveLength(0);
     expect(posted.postedEntryId).toBe('je-delivery');
-    // Still exactly one entry in total â€” the delivery's.
+    // Still exactly one entry in total — the delivery's.
     expect(journalEntryRows()).toHaveLength(1);
   });
 });
 
-describe('P0-03 â€” fail loudly rather than post an invoice with no ledger entry', () => {
+describe('P0-03 — fail loudly rather than post an invoice with no ledger entry', () => {
   it('refuses and stays draft when the AR/Revenue accounts are not configured', async () => {
     seedSettings({ defaultReceivablesAccountId: undefined, defaultRevenueAccountId: undefined });
     seedDraftInvoice();
@@ -464,7 +464,7 @@ describe('P0-03 â€” fail loudly rather than post an invoice with no ledger 
   });
 });
 
-describe('P0-03 â€” the entry is stamped from the invoice snapshot, not a live read', () => {
+describe('P0-03 — the entry is stamped from the invoice snapshot, not a live read', () => {
   it('uses the invoiceDate as the entry date, so the period is not shifted to today', async () => {
     seedDraftInvoice();
     await customerInvoiceService.postInvoice('inv-1', 'user-1', 'user@test.com');
