@@ -702,8 +702,13 @@ class AccountingEventHandler {
 
   // ── Payroll Run: Dr Salary Expense / Cr Payroll Payable (+ employer share)
   //
-  // One entry per approved run, carrying THREE totals the caller has already
-  // computed from the payslips:
+  // One entry per approved run. The expense side is SPLIT BY ACCOUNT: each
+  // employee names the salary-expense account their gross is charged to, so a
+  // factory running both direct labour and administrative staff posts two
+  // expense debits in the SAME entry rather than picking one company-wide
+  // account and mis-booking whichever group did not match it.
+  //
+  // The run carries three totals the caller has already computed:
   //
   //   netPayable        the cash the company owes employees   -> Cr payable
   //   employeeInsurance withheld from the employee           -> Cr payable
@@ -714,21 +719,24 @@ class AccountingEventHandler {
   // being held on the employee's behalf until it is remitted. Only the employer
   // share is an additional cost, and only that one is debited to an expense.
   //
-  //   Dr  Salary expense          gross (netPayable + employeeInsurance)
-  //   Dr  Employee benefits       employerInsurance
-  //   Cr  Payroll payable         netPayable + employeeInsurance
+  //   Dr  Salary expense (per account)  gross (netPayable + employeeInsurance)
+  //   Dr  Employee benefits             employerInsurance
+  //   Cr  Payroll payable               netPayable + employeeInsurance
   //
-  // This balances by construction, and `resolveEntry` validates it structurally
-  // anyway before anything is written.
+  // `expenseByAccount` is the pre-grouped split; the caller has already summed
+  // `netPay + employeeInsurance` per account, so the debits sum to the same
+  // gross the single-account version posted. This builder therefore validates
+  // the split against `netPayable + employeeInsurance` rather than recomputing
+  // it — if the two ever disagree, the entry is refused instead of posted with
+  // debits that do not match the credits.
   //
   // The employer line is OMITTED ENTIRELY (not written as zero) when no
   // employer rate is configured, so an unconfigured deployment posts a clean
-  // two-line gross-to-net entry instead of a meaningless zero row.
+  // gross-to-net entry instead of a meaningless zero row.
   private async payrollRun(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
-    const expenseId = s.defaultPayrollExpenseAccountId;
     const payableId = s.defaultPayrollPayableAccountId;
     const benefitsId = s.defaultPayrollBenefitsExpenseAccountId;
-    if (!expenseId || !payableId) return null;
+    if (!payableId) return null;
 
     const netPayable = numberOrZero(d.netPayable);
     const employeeInsurance = numberOrZero(d.employeeInsurance);
@@ -736,20 +744,62 @@ class AccountingEventHandler {
     const gross = netPayable + employeeInsurance;
     if (gross <= 0) return null;
 
-    const expenseAcc = await r(expenseId);
-    const payableAcc = await r(payableId);
+    // Normalise + validate the split BEFORE any write. Accepting only the
+    // documented shape means a malformed `data` payload cannot produce a partial
+    // entry that silently debits less than the payable it credits.
+    const splits: Array<{ accountId: string; amount: number }> = [];
+    const rawSplits = d.expenseByAccount;
+    if (Array.isArray(rawSplits)) {
+      for (const raw of rawSplits) {
+        if (!raw || typeof raw !== 'object') continue;
+        const rec = raw as Record<string, unknown>;
+        const accountId = typeof rec.accountId === 'string' ? rec.accountId.trim() : '';
+        const amount = numberOrZero(rec.amount);
+        if (!accountId || amount <= 0) continue;
+        splits.push({ accountId, amount });
+      }
+    }
+    if (splits.length === 0) {
+      // No per-account split supplied. Fall back to the company-wide payroll
+      // expense account so a caller that has not adopted per-employee accounts
+      // keeps posting exactly as it did before this field existed — the
+      // failure mode stays "settings not configured", never "silently the wrong
+      // employee".
+      const fallbackId = s.defaultPayrollExpenseAccountId;
+      if (!fallbackId) return null;
+      splits.push({ accountId: fallbackId, amount: gross });
+    }
+
     const runNumber = typeof d.runNumber === 'string' ? d.runNumber : '';
 
-    const lines: Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number; description?: string }> = [
-      {
-        accountId: expenseId,
-        accountCode: expenseAcc.code,
-        accountName: expenseAcc.name,
-        debit: gross,
+    const lines: Array<{ accountId: string; accountCode: string; accountName: string; debit: number; credit: number; description?: string }> = [];
+    let splitTotal = 0;
+    for (const split of splits) {
+      const acc = await r(split.accountId);
+      const amount = round2(split.amount);
+      splitTotal = round2(splitTotal + amount);
+      lines.push({
+        accountId: split.accountId,
+        accountCode: acc.code,
+        accountName: acc.name,
+        debit: amount,
         credit: 0,
         description: `كشف رواتب ${runNumber} — الرواتب الإجمالية`,
-      },
-    ];
+      });
+    }
+
+    // The credit side is authoritative, so the debit side must add up to it. A
+    // mismatch here means the caller's per-account grouping disagrees with the
+    // run totals — an unbalanced entry is refused by `assertValidJournalLines`
+    // anyway, but failing here names the actual cause.
+    if (Math.abs(splitTotal - gross) > 0.005) {
+      throw new Error(
+        `Payroll run ${runNumber}: per-account salary expense (${splitTotal}) does not match `
+        + `gross payroll (${gross}). The split is out of sync with the run totals.`,
+      );
+    }
+
+    const payableAcc = await r(payableId);
 
     // The employer share needs BOTH its rate AND an expense account to debit.
     // When the rate is non-zero but the account is unset, crediting it anyway

@@ -13,7 +13,7 @@ import { costCenterService } from '../../../services/CostCenterService';
 import { productsService } from '../../../services/ProductsService';
 import { costCenterOption, ensureOption, productOption, type SelectOption } from '../../../lib/selectLabels';
 import { inventoryService } from '../../../services/InventoryService';
-import { useRoutingsByProduct } from '../hooks/useProduction';
+import { useRoutingsByProduct, useOpenLots } from '../hooks/useProduction';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
 import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
 import { useDefaultWarehouseId } from '../../../hooks/useGeneralSettings';
@@ -105,6 +105,7 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
       // System default warehouse (General Settings); explicit props still win.
       warehouseId: defaultWarehouseId ?? '',
       bomId: '',
+      lotId: '',
       quantity: 1,
       startDate: '',
       assignedTo: '',
@@ -148,6 +149,18 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
     [watchedProductId, bomOptions, boms],
   );
   const noBomForProduct = watchedProductId && filteredBomOptions.length === 0 && bomOptions.length > 0;
+
+  // تشغيلة picker: open (planned | in_progress) lots only. A closed lot is not
+  // a valid membership target — the service refuses it anyway, so hiding it
+  // keeps the form honest.
+  const { data: openLots } = useOpenLots();
+  const lotOptions = useMemo<SelectOption[]>(
+    () => (openLots ?? []).map((lot) => ({
+      value: lot.id,
+      label: `${lot.lotNumber} — ${lot.name} (${lot.orderCount} أمر)`,
+    })),
+    [openLots],
+  );
 
   // The product picker read is capped, so the held product can sit off the
   // page; resolve it by id or the field renders its placeholder and loses the value.
@@ -257,6 +270,16 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
           لا توجد قائمة مواد نشطة لهذا المنتج — أنشئ وفعّل قائمة مواد لهذا المنتج أولاً. لن يتم عرض قوائم مواد لمنتج آخر.
         </p>
       )}
+      <SelectField
+        label="التشغيلة (اختياري)"
+        options={lotOptions}
+        placeholder="بدون تشغيلة — صرف مستقل لكل أمر"
+        error={errors.lotId?.message}
+        {...register('lotId')}
+      />
+      <p className="text-xs text-muted-foreground">
+        التشغيلة هي حِمل مواد واحد يُدخل في الماكينة دفعة واحدة (مثل 300 كجم خلطات الشوكولاتة)، ثم تُعبَّأ منه أحجام مختلفة (200 جم، 500 جم…). كل أمر تعبئة ينشأ من التشغيلة ويُخصم منها حسب كميته.
+      </p>
       {selectedBom && previewQty > 0 && (
         <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
           التكلفة التقديرية للمواد ({selectedBom.name} — إصدار {selectedBom.version}، {selectedBom.items.length} مكونات، النافذة: {bomWindow}):{' '}

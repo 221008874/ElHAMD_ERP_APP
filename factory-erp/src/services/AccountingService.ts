@@ -347,6 +347,12 @@ export class AccountingService extends BaseEntityService<Account> {
     { collection: COLLECTIONS.PAYMENTS, field: 'accountId', label: 'دفعة' },
     { collection: COLLECTIONS.BANK_STATEMENTS, field: 'bankAccountId', label: 'كشف حساب' },
     { collection: COLLECTIONS.BANK_TRANSACTIONS, field: 'bankAccountId', label: 'حركة بنكية' },
+    // An employee's salary-expense account. NOT an optional nicety: deactivating
+    // or deleting it would leave a payroll-eligible employee pointing at an
+    // account `postEntry` refuses, so the very next payroll approval would fail
+    // on someone else's record — a late, unattributable break, which is exactly
+    // what this guard exists to prevent.
+    { collection: COLLECTIONS.EMPLOYEES, field: 'payrollExpenseAccountId', label: 'موظف' },
   ];
 
   /**

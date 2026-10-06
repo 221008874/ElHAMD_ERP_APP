@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { productionService } from '../../../services/ProductionService';
+import { productionLotService } from '../../../services/ProductionLotService';
 import { workCenterService } from '../../../services/WorkCenterService';
 import { routingService } from '../../../services/RoutingService';
 import { bomRevisionService } from '../../../services/BomRevisionService';
@@ -45,6 +46,94 @@ export function useOpenOrdersByBom(bomId: string | null) {
     queryKey: ['production', 'orders', 'openByBom', bomId],
     queryFn: () => productionService.getOpenOrdersByBom(bomId!),
     enabled: !!bomId,
+  });
+}
+
+// ── تشغيلة (production lots) ─────────────────────────────────────────────────
+
+export interface LotListParams {
+  cursor?: unknown;
+  pageSize?: number;
+  status?: string;
+  search?: string;
+  enabled?: boolean;
+}
+
+export function useLotList(params: LotListParams = {}) {
+  const { enabled, ...rest } = params;
+  return useQuery({
+    queryKey: ['production', 'lots', 'list', rest],
+    queryFn: () => productionLotService.listLots(rest),
+    enabled: enabled ?? true,
+    placeholderData: (prev) => prev,
+  });
+}
+
+/** Open (planned | in_progress) lots for the order-form picker. */
+export function useOpenLots() {
+  return useQuery({
+    queryKey: ['production', 'lots', 'open'],
+    queryFn: async () => {
+      const planned = await productionLotService.listLots({ status: 'planned', pageSize: 100 });
+      const running = await productionLotService.listLots({ status: 'in_progress', pageSize: 100 });
+      return [...planned.data, ...running.data];
+    },
+  });
+}
+
+export function useLotById(lotId: string | null) {
+  return useQuery({
+    queryKey: ['production', 'lots', 'detail', lotId],
+    queryFn: () => productionLotService.getLotById(lotId!),
+    enabled: !!lotId,
+  });
+}
+
+export function useOrdersByLot(lotId: string | null) {
+  return useQuery({
+    queryKey: ['production', 'orders', 'byLot', lotId],
+    queryFn: () => productionLotService.getOrdersByLot(lotId!),
+    enabled: !!lotId,
+  });
+}
+
+function invalidateLotsAndOrders(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: ['production', 'lots'] });
+  queryClient.invalidateQueries({ queryKey: ['production', 'orders'] });
+  queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
+}
+
+export function useCreateLot() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: Parameters<typeof productionLotService.createLot>[0]) =>
+      productionLotService.createLot(data),
+    onSuccess: () => invalidateLotsAndOrders(queryClient),
+  });
+}
+
+export function useStartLot() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; issuedQuantities?: Parameters<typeof productionLotService.startLot>[1]; notes?: string }) =>
+      productionLotService.startLot(input.id, input.issuedQuantities, input.notes),
+    onSuccess: () => invalidateLotsAndOrders(queryClient),
+  });
+}
+
+export function useCompleteLot() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => productionLotService.completeLot(id),
+    onSuccess: () => invalidateLotsAndOrders(queryClient),
+  });
+}
+
+export function useCancelLot() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; reason?: string }) => productionLotService.cancelLot(input.id, input.reason),
+    onSuccess: () => invalidateLotsAndOrders(queryClient),
   });
 }
 

@@ -2,6 +2,7 @@ import type { Timestamp } from 'firebase/firestore';
 import type { Timestamps, OrderStatus } from './common';
 import type { BusinessDocumentAudit } from './business_document';
 import type { BomItem } from './boms';
+import type { LotComponentLine } from './production_lots';
 
 /**
  * The order's frozen copy of its BOM, taken at CREATION.
@@ -40,6 +41,21 @@ export interface ProductionOrder extends Timestamps, BusinessDocumentAudit {
   /** Frozen BOM cost basis. Absent only on pre-migration orders. */
   bomSnapshot?: ProductionOrderBomSnapshot;
   routingId?: string;
+  /**
+   * تشغيلة (production lot) this order draws from. A lot is one machine load:
+   * materials are charged once for the whole group, and each member order
+   * carries its share (see `lotPlannedQuantities`). Orders may also be created
+   * WITHOUT a lot — the standalone per-order flow is unchanged.
+   */
+  lotId?: string;
+  /** Denormalized lot number for display, mirroring `bomSnapshot`'s rationale. */
+  lotNumber?: string;
+  /**
+   * This order's component share of the lot load, frozen at creation from the
+   * order's own BOM × quantity × waste. Display/trace only — the authoritative
+   * consumption still follows the order's frozen `bomSnapshot` at completion.
+   */
+  lotPlannedQuantities?: LotComponentLine[];
   quantity: number;
   /** Cumulative good output across (possibly partial) completions. */
   producedQuantity: number;
@@ -115,6 +131,8 @@ export interface ProductionOrderCreate {
   productId: string;
   bomId: string;
   routingId?: string;
+  /** Create the order as a member of this تشغيلة (validated by the service). */
+  lotId?: string;
   quantity: number;
   startDate?: Date;
   assignedTo?: string;

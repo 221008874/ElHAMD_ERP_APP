@@ -32,6 +32,13 @@ const EMULATOR_TESTS = [
   // bypass inside hasPerm, so `permission-denied` was really "you omitted a
   // required key". A unit suite mocks Firestore and cannot see that.
   'src/services/__tests__/payrollRunSchema.rules.test.ts',
+  // `production_lots` (تشغيلة) is a brand-new collection whose rule lives
+  // entirely in this file's validator family (validLotCreate /
+  // lotTransitionsOnly). The service produces three distinct write shapes —
+  // the planned shell, the in-transaction member attach, and the lifecycle
+  // transitions — and none of them is observable from a unit mock, which is
+  // exactly how previous payload drifts reached production.
+  'src/services/__tests__/productionLotSchema.rules.test.ts',
   // `SerialNumberService.releaseFromOrder` clears `currentOrderId` with
   // `deleteField()`. The choice between `deleteField()`, `null` and `undefined`
   // is decided by `firestore.rules` (`validOptionalString`) and by the

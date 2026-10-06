@@ -32,6 +32,7 @@ const PATH_LABELS: Array<[string, string]> = [
   ['/production/dashboard', 'sidebar.productionDashboard'],
   ['/production/boms', 'sidebar.boms'],
   ['/production/orders', 'sidebar.orders'],
+  ['/production/lots', 'sidebar.productionLots'],
   ['/production/work-centers', 'sidebar.workCenters'],
   ['/production/routings', 'sidebar.routings'],
   ['/production/mrp', 'sidebar.mrp'],

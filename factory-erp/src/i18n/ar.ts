@@ -81,6 +81,7 @@ export const ar = {
     productionDashboard: 'ملخص الإنتاج',
     boms: 'قوائم المواد',
     orders: 'أوامر التشغيل',
+    productionLots: 'التشغيلات',
     workCenters: 'مراكز العمل',
     routings: 'المسارات',
     mrp: 'تخطيط الاحتياجات',

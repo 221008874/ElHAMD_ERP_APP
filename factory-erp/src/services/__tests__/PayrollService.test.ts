@@ -257,7 +257,16 @@ describe('PayrollService.approveRun', () => {
       runNumber: 'PR-000001',
       period: '2026-01',
       payDate: new Date(2026, 0, 31),
-      payslips: [{ id: 'p1', netPay: 1000 }],
+      payslips: [{
+        id: 'p1',
+        employeeCode: 'EMP-0001',
+        employeeName: 'أحمد',
+        netPay: 1000,
+        employeeInsurance: 100,
+        // The account this employee's gross is charged to. Snapshotted onto the
+        // payslip at draft time, so it is present on every approval path.
+        payrollExpenseAccountId: 'acc-salary-expense',
+      }],
       totals: { employeeCount: 1, netTotal: 1000, grossTotal: 1200, employeeInsuranceTotal: 100, employerInsuranceTotal: 90 },
       currency: 'SAR',
     });
@@ -292,7 +301,82 @@ describe('PayrollService.approveRun', () => {
 
   it('refuses when the payroll accounts are not configured', async () => {
     getSettings.mockResolvedValueOnce({ currency: 'SAR', autoPostEnabled: true });
-    await expect(PayrollService.getInstance().approveRun('run-1', 'u', 'u@e.com')).rejects.toThrow('حساب مصروف الرواتب');
+    await expect(PayrollService.getInstance().approveRun('run-1', 'u', 'u@e.com')).rejects.toThrow('حساب الرواتب المستحقة');
+  });
+
+  // The salary-expense account is no longer a company-wide setting, so it is NOT
+  // part of this gate. What IS required is that every payslip names an account.
+  // Falling back to a global default for the unassigned ones would re-introduce
+  // exactly the mis-booking this feature removes: whichever group did not match
+  // the default would silently land in the wrong expense account, and it would
+  // surface months later as an unexplained variance rather than as a refusal.
+  it('refuses a run whose employees have no salary account, naming them', async () => {
+    committed.payslips = [
+      { ...committed.payslips[0], payrollExpenseAccountId: undefined, employeeName: 'سالم' },
+    ];
+    await expect(PayrollService.getInstance().approveRun('run-1', 'u', 'u@e.com'))
+      .rejects.toThrow('سالم');
+    expect(resolveEntryCalls).toHaveLength(0);
+    expect(committed.status).toBe('draft');
+  });
+
+  it('passes the per-account expense split to the line builder', async () => {
+    await PayrollService.getInstance().approveRun('run-1', 'u', 'u@e.com');
+    // One account in the fixture run, so the split is a single bucket equal to
+    // `netPay + employeeInsurance` — the same gross the single-line version
+    // posted, which is why the ledger's bottom line does not move.
+    expect(resolveEntryCalls[0]).toMatchObject({
+      data: { expenseByAccount: [{ accountId: 'acc-salary-expense', amount: 1100 }] },
+    });
+  });
+
+  it('groups a mixed workforce into one bucket per salary account', async () => {
+    // The scenario this feature exists for: three direct-labour employees on the
+    // manufacturing account and two administrative ones on the operating account.
+    // Each employee's gross (netPay + their own withheld insurance) is summed
+    // into its own account, so the run posts 2 expense debits, not 5.
+    committed.payslips = [
+      { id: 'p1', employeeCode: 'EMP-0001', employeeName: 'أحمد', netPay: 1000, employeeInsurance: 100, payrollExpenseAccountId: 'acc-manufacturing' },
+      { id: 'p2', employeeCode: 'EMP-0002', employeeName: 'سالم', netPay: 2000, employeeInsurance: 200, payrollExpenseAccountId: 'acc-manufacturing' },
+      { id: 'p3', employeeCode: 'EMP-0003', employeeName: 'خالد', netPay: 3000, employeeInsurance: 300, payrollExpenseAccountId: 'acc-manufacturing' },
+      { id: 'p4', employeeCode: 'EMP-0004', employeeName: 'نورة', netPay: 4000, employeeInsurance: 0, payrollExpenseAccountId: 'acc-operational' },
+      { id: 'p5', employeeCode: 'EMP-0005', employeeName: 'ليلى', netPay: 5000, employeeInsurance: 0, payrollExpenseAccountId: 'acc-operational' },
+    ];
+    committed.totals = {
+      employeeCount: 5,
+      netTotal: 15000,
+      grossTotal: 18100,
+      employeeInsuranceTotal: 600,
+      employerInsuranceTotal: 90,
+    };
+
+    await PayrollService.getInstance().approveRun('run-1', 'u', 'u@e.com');
+
+    const split = (resolveEntryCalls[0] as { data: { expenseByAccount: Array<{ accountId: string; amount: number }> } })
+      .data.expenseByAccount;
+    // 1100 + 2200 + 3300 = 6600 manufacturing; 4000 + 5000 = 9000 operational.
+    expect([...split].sort((a, b) => a.accountId.localeCompare(b.accountId))).toEqual([
+      { accountId: 'acc-manufacturing', amount: 6600 },
+      { accountId: 'acc-operational', amount: 9000 },
+    ]);
+    // The invariant that makes the split safe: it re-partitions the gross, it
+    // never changes it. `netTotal + employeeInsuranceTotal` is unchanged.
+    const splitTotal = split.reduce((sum, s) => sum + s.amount, 0);
+    expect(splitTotal).toBe(committed.totals.netTotal + committed.totals.employeeInsuranceTotal);
+    expect(committed.status).toBe('approved');
+  });
+
+  it('ignores a zero-amount account bucket', async () => {
+    // An employee whose net AND withheld both round to zero contributes nothing;
+    // writing a 0-debit row would only add noise to the entry.
+    committed.payslips = [
+      { id: 'p1', employeeCode: 'EMP-0001', employeeName: 'صفر', netPay: 0, employeeInsurance: 0, payrollExpenseAccountId: 'acc-operational' },
+      { id: 'p2', employeeCode: 'EMP-0002', employeeName: 'أحمد', netPay: 1000, employeeInsurance: 100, payrollExpenseAccountId: 'acc-salary-expense' },
+    ];
+    committed.totals = { ...committed.totals, netTotal: 1000 };
+    await PayrollService.getInstance().approveRun('run-1', 'u', 'u@e.com');
+    expect((resolveEntryCalls[0] as { data: { expenseByAccount: unknown[] } }).data.expenseByAccount)
+      .toEqual([{ accountId: 'acc-salary-expense', amount: 1100 }]);
   });
 
   // The employer share is a THIRD account. The fixture run carries

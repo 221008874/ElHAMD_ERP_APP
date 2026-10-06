@@ -4639,6 +4639,94 @@ maybeDescribe('Journal entry integrity rules', () => {
       });
     }));
   });
+
+  // Accrual slice release (`reversedAmount` / `productRelease`) — the release
+  // ledger that `InvoiceService.postInvoice` and the purchase-return release
+  // rollback write. These two fields appeared nowhere in the rules, so the
+  // posted->reversed and same-status branches both refused them (the commit
+  // surfaced as permission-denied on the first write, account_balances).
+  it('allows an accrual slice release to advance the release ledger while staying posted', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'journal_entries', 'accrual-open'), postedEntry({
+        totalDebit: 1000,
+        totalCredit: 1000,
+        lines: [line('line-1', 1000, 0), line('line-2', 0, 1000)],
+      }));
+    });
+
+    // postInvoice's partial-release shape: only the release ledger moves.
+    await assertSucceeds(updateDoc(doc(adminDb(), 'journal_entries', 'accrual-open'), {
+      reversedAmount: 400,
+      productRelease: { 'p-1': { receivedQty: 10, releasedQty: 4, returnedQty: 0, accrualValue: 400 } },
+      updatedBy: adminUser,
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('allows a product-only release rollback (the purchase-return shape)', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'journal_entries', 'accrual-pr'), postedEntry());
+    });
+
+    await assertSucceeds(updateDoc(doc(adminDb(), 'journal_entries', 'accrual-pr'), {
+      productRelease: { 'p-1': { receivedQty: 10, releasedQty: 0, returnedQty: 2, accrualValue: 50 } },
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('closes a partially-released accrual atomically with its release ledger', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'journal_entries', 'accrual-close'), postedEntry({
+        totalDebit: 1000,
+        totalCredit: 1000,
+        lines: [line('line-1', 1000, 0), line('line-2', 0, 1000)],
+      }));
+    });
+
+    const db = adminDb();
+    await assertSucceeds(runTransaction(db, async (transaction) => {
+      transaction.set(doc(db, 'journal_entries', 'accrual-close-rev'), postedEntry({
+        entryNumber: 'JE-REV-CLOSE',
+        reversalOfId: 'accrual-close',
+        reversesEntryId: 'accrual-close',
+        sourceDocumentId: 'gr-1',
+        sourceDocumentType: 'purchase_receipt',
+      }));
+      transaction.update(doc(db, 'journal_entries', 'accrual-close'), {
+        status: 'reversed',
+        reversedByEntryId: 'accrual-close-rev',
+        reversedById: 'accrual-close-rev',
+        reversedBy: adminUser,
+        reversedAt: serverTimestamp(),
+        reversedAmount: 1000,
+        productRelease: { 'p-1': { receivedQty: 10, releasedQty: 10, returnedQty: 0, accrualValue: 1000 } },
+        updatedBy: adminUser,
+        updatedAt: serverTimestamp(),
+      });
+    }));
+  });
+
+  it('refuses a release ledger that is rewound or overstated', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'journal_entries', 'accrual-rewind'), postedEntry({
+        totalDebit: 1000,
+        totalCredit: 1000,
+        lines: [line('line-1', 1000, 0), line('line-2', 0, 1000)],
+        reversedAmount: 500,
+      }));
+    });
+
+    // Rewind: 500 -> 200 would let a second invoice re-release the same value.
+    await assertFails(updateDoc(doc(adminDb(), 'journal_entries', 'accrual-rewind'), {
+      reversedAmount: 200,
+      updatedAt: serverTimestamp(),
+    }));
+    // Over-cap: cannot release more than the entry actually booked.
+    await assertFails(updateDoc(doc(adminDb(), 'journal_entries', 'accrual-rewind'), {
+      reversedAmount: 1500,
+      updatedAt: serverTimestamp(),
+    }));
+  });
 });
 
 // ?? Production stage lifecycle rules (H3 / H4) ?????????????????????????????????

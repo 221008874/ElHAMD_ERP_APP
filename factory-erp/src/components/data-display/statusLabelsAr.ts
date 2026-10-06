@@ -31,6 +31,9 @@ export const statusLabelsAr: Readonly<Record<string, string>> = {
   rejected: 'مرفوض',
   quarantine: 'حجر صحي',
   in_progress: 'قيد التنفيذ',
+  // تشغيلة (production lot) lifecycle — same machine-load vocabulary as the
+  // ProductionLotsPage labels.
+  planned: 'مخطط',
   open: 'مفتوح',
   closed: 'مغلق',
   investigating: 'قيد التحقيق',

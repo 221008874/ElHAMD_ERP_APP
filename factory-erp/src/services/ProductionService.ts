@@ -19,6 +19,10 @@ import { routingService } from './RoutingService';
 import { COLLECTIONS } from '../constants/collections';
 import type { Bom, BomCreate, BomItem, BomActivationClaim, BomActivationClaimEntry } from '../types/firebase/boms';
 import type { ProductionOrder, ProductionOrderCreate } from '../types/firebase/production_orders';
+import type { ProductionLot } from '../types/firebase/production_lots';
+import { lotAllocatedQuantities } from '../types/firebase/production_lots';
+import type { LotComponentLine } from '../types/firebase/production_lots';
+import { productionLotService } from './ProductionLotService';
 import type { ProductionRouting } from '../types/firebase/production_routings';
 import { Permissions } from '../constants/permissions';
 import { AccountingPostingError } from '../types/errors';
@@ -116,12 +120,29 @@ export class ProductionService {
    * G07: read-only open-orders-by-BOM lookup. Single-field `bomId` query
    * (no composite index needed); open-status filtering is client-side.
    */
+  /**
+   * Orders currently in the lot — single-field equality query + client-side
+   * status filter (the `getOpenOrdersByBom` shape; avoids a new composite index).
+   */
   async getOpenOrdersByBom(bomId: string): Promise<ProductionOrder[]> {
     const orders = await this.productionOrders.query({
       constraints: [where('bomId', '==', bomId)],
     });
     const open = new Set<string>(ProductionService.OPEN_ORDER_STATUSES as readonly string[]);
     return (orders as ProductionOrder[]).filter((o) => open.has(o.status));
+  }
+
+  /**
+   * تشغيلة membership listing — every order linked to the lot, any status.
+   * Single-field equality (the `getOpenOrdersByBom` shape; avoids a new
+   * composite index and works on the deployed single-field indexes).
+   */
+  async listByLot(lotId: string): Promise<ProductionOrder[]> {
+    if (!lotId) return [];
+    const orders = await this.productionOrders.query({
+      constraints: [where('lotId', '==', lotId)],
+    });
+    return orders as ProductionOrder[];
   }
 
   /**
@@ -327,6 +348,18 @@ export class ProductionService {
       );
     }
 
+    // تشغيلة membership. Resolved BEFORE the batch so the lot read, the
+    // open-lot guard and the member allocation are all settled before any
+    // write; inside the batch the allocation is attached to the lot document
+    // and the order carries its own frozen share.
+    let lot: ProductionLot | null = null;
+    if (data.lotId) {
+      lot = await productionLotService.getLotById(data.lotId);
+      if (!lot) throw new Error(`التشغيلة غير موجودة: ${data.lotId}`);
+      if (lot.status === 'completed') throw new Error('لا يمكن إضافة أوامر إلى تشغيلة مكتملة');
+      if (lot.status === 'cancelled') throw new Error('لا يمكن إضافة أوامر إلى تشغيلة ملغاة');
+    }
+
     const orderNumber = await documentNumberService.next('PO', COLLECTIONS.PRODUCTION_ORDERS);
     const { startDate, ...rest } = data;
 
@@ -360,8 +393,27 @@ export class ProductionService {
       routing = routings.find((r) => r.status === 'active' && ProductionService.routingWindowCovers(r, asOf)) ?? null;
     }
 
-    return runBusinessBatch({
+    // A transaction (not a batch) because تشغيلة membership must READ the lot
+    // document in the same atomic unit as the order write — and Firestore
+    // transactions require every read to happen BEFORE the first write, so the
+    // lot re-read is hoisted to the top of the operation below.
+    return runBusinessTransaction({
       operation: async (ctx) => {
+        // READ phase — re-read the lot INSIDE the transaction so a concurrent
+        // close/cancel or a simultaneous member attach is seen before we
+        // build the aggregates. The optimistic-concurrency retry then
+        // recomputes against the other writer's committed state instead of
+        // clobbering it (last-write-wins on `plannedQuantities` would lose a
+        // member's allocation entirely).
+        let freshLot: ProductionLot | null = null;
+        if (lot) {
+          const lotSnap = await ctx.get(ctx.docRef(COLLECTIONS.PRODUCTION_LOTS, lot.id));
+          freshLot = (lotSnap.data() as ProductionLot | undefined) ?? null;
+          if (!freshLot) throw new Error(`التشغيلة غير موجودة: ${lot.id}`);
+          if (freshLot.status === 'completed') throw new Error('لا يمكن إضافة أوامر إلى تشغيلة مكتملة');
+          if (freshLot.status === 'cancelled') throw new Error('لا يمكن إضافة أوامر إلى تشغيلة ملغاة');
+        }
+
         const ref = doc(ctx.collectionRef(COLLECTIONS.PRODUCTION_ORDERS));
 
         // Snapshot expected costs from routing standard costs × quantity
@@ -373,8 +425,14 @@ export class ProductionService {
             ? (expectedMaterialCost ?? 0) + (expectedLaborCost ?? 0) + (expectedOverheadCost ?? 0)
             : undefined;
 
+        // تشغيلة membership: freeze the member's share of the load from the
+        // SAME validated BOM that drives completion (waste included, exact —
+        // the lot total is the sum of what members will actually consume).
+        const lotAllocation = lot ? lotAllocatedQuantities(bom.items, data.quantity) : undefined;
+
         const docData = {
           ...rest,
+          ...(lot && lotAllocation ? { lotId: lot.id, lotNumber: lot.lotNumber, lotPlannedQuantities: lotAllocation } : {}),
           routingId: routing?.id,
           orderNumber,
           status: 'pending' as const,
@@ -409,6 +467,19 @@ export class ProductionService {
           expectedProductionCost,
         };
         ctx.set(ref, docData);
+
+        // Attach the member INSIDE the same transaction as the order itself,
+        // so a crash cannot leave an order orphaned from its lot (or a lot
+        // entry counting an order that never landed).
+        if (freshLot && lotAllocation && lot) {
+          productionLotService.attachOrder(lot.id, freshLot, {
+            id: ref.id,
+            orderNumber,
+            productId: data.productId,
+            bomId: data.bomId,
+            quantity: data.quantity,
+          }, lotAllocation, ctx);
+        }
 
         if (routing) {
           for (const step of routing.steps) {
@@ -715,8 +786,19 @@ const consumeBasis = producedQuantity + scrapQty;
     // entry is a meaningless document in the ledger), so gating here keeps
     // "nothing to post" out of the resolution loop while a null resolution for a
     // non-zero event stays a hard, fail-loud configuration error below.
+    //
+    // F1 description carries the تشغيلة when the order belongs to one — the
+    // machine load is the economically meaningful grouping for the shop floor,
+    // so the ledger line names the load as well as the packing order. The lot
+    // context is fetched right below, with the other pre-computation reads.
+    // تشغيلة context (outside txn, display/audit only — never gates completion).
+    const lotDoc: ProductionLot | null = order.lotId
+      ? await productionLotService.getLotById(order.lotId)
+      : null;
+    const f1Description = lotDoc ? `${order.orderNumber} - تشغيلة ${lotDoc.lotNumber}` : order.orderNumber;
+
     const eventsToResolve = [
-      ...(totalMaterialCost > 0 ? [{ name: 'Material Issue (F1)', eventType: 'MATERIAL_ISSUE' as const, data: { orderNumber: order.orderNumber, amount: totalMaterialCost, costCenterId, items: costResult?.items ?? [], producedQuantity } }] : []),
+      ...(totalMaterialCost > 0 ? [{ name: 'Material Issue (F1)', eventType: 'MATERIAL_ISSUE' as const, data: { orderNumber: f1Description, amount: totalMaterialCost, costCenterId, items: costResult?.items ?? [], producedQuantity } }] : []),
       ...(order.routingId && totalLaborCost > 0 ? [{ name: 'Labor Absorption (F2)', eventType: 'LABOR_ABSORPTION' as const, data: { orderNumber: order.orderNumber, amount: totalLaborCost, costCenterId, stages: [] } }] : []),
       ...(order.routingId && totalOverheadCost > 0 ? [{ name: 'Overhead Absorption (F3)', eventType: 'OVERHEAD_ABSORPTION' as const, data: { orderNumber: order.orderNumber, amount: totalOverheadCost, costCenterId, stages: [] } }] : []),
       ...(totalProductionCost > 0 ? [{ name: 'Finished Goods Receipt (F4)', eventType: 'FINISHED_GOODS_RECEIPT' as const, data: { orderNumber: order.orderNumber, amount: totalProductionCost, producedQuantity, costCenterId } }] : []),
@@ -883,6 +965,17 @@ const consumeBasis = producedQuantity + scrapQty;
             return [key, snapshot] as const;
           })
         ));
+
+        // READ phase (تشغيلة): the member lot is re-read in-transaction so the
+        // cumulative issued weights below advance against current state — two
+        // member orders completing concurrently both retry against each
+        // other's committed totals instead of last-write-wins.
+        const lotRef = lotDoc ? ctx.docRef(COLLECTIONS.PRODUCTION_LOTS, lotDoc.id) : null;
+        const lotSnap = lotRef ? await ctx.get(lotRef) : null;
+        const freshLot = (lotSnap?.data() as ProductionLot | undefined) ?? null;
+        if (lotDoc && !freshLot) {
+          throw new Error(`التشغيلة المرتبطة بالأمر غير موجودة: ${lotDoc.id}`);
+        }
 
         // WRITE phase — no ctx.get beyond this point.
 
@@ -1083,6 +1176,37 @@ const consumeBasis = producedQuantity + scrapQty;
           reworkQuantity: reworkQty,
           cumulativeProduced: newProducedTotal,
         });
+
+        // تشغيلة bookkeeping (WRITE phase): this completion's exact component
+        // consumption (waste included — the same arithmetic as the stock
+        // decrements above) is deducted from the lot's cumulative issued
+        // weights. Written additively and never substituted into the stock
+        // path: stock, WIP and the F1 entry above remain the single source of
+        // consumption truth, while the lot tracks what remains of the machine
+        // load. A member without an allocation row (legacy attach) advances
+        // the lot without a component deduction.
+        if (freshLot && lotRef) {
+          const issuedNow = (freshLot.issuedQuantities ?? freshLot.plannedQuantities ?? [])
+            .map((line) => ({ ...line }));
+          const byProduct = new Map(issuedNow.map((line) => [line.productId, line]));
+          for (const ci of consumptionItems) {
+            const line = byProduct.get(ci.item.productId);
+            if (line) line.quantity = Math.round((line.quantity - ci.requiredQty) * 1e6) / 1e6;
+          }
+          ctx.update(lotRef, {
+            issuedQuantities: issuedNow,
+            updatedAt: serverTimestamp(),
+            updatedBy: ctx.userId,
+          });
+          ctx.addAuditEntry(isFinal ? 'PRODUCTION_LOT_CONSUMED_FINAL' : 'PRODUCTION_LOT_CONSUMED', COLLECTIONS.PRODUCTION_LOTS, freshLot.id, {
+            lotNumber: freshLot.lotNumber,
+            orderNumber: orderData.orderNumber,
+            consumed: consumptionItems.map((ci) => ({
+              productId: ci.item.productId,
+              quantity: ci.requiredQty,
+            })),
+          });
+        }
 
         // M4: a partial completion used to only bump quantityCompleted, leaving
         // every open stage at `pending`/`in_progress` forever until the FINAL
@@ -1607,7 +1731,7 @@ const consumeBasis = producedQuantity + scrapQty;
        operation: async (ctx) => {
          const ref = ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id);
          const snap = await ctx.get(ref);
-         const data = snap.data() as { status?: string; producedQuantity?: number; scrappedQuantity?: number; totalProductionCost?: number; totalMaterialCost?: number; materialIssueEntryId?: string; orderNumber?: string } | undefined;
+         const data = snap.data() as { status?: string; producedQuantity?: number; scrappedQuantity?: number; totalProductionCost?: number; totalMaterialCost?: number; materialIssueEntryId?: string; orderNumber?: string; lotId?: string; lotPlannedQuantities?: LotComponentLine[]; quantity?: number } | undefined;
          if (!data) throw new Error('Production order not found');
           if (data.status === 'completed' || data.status === 'cancelled') {
             throw new Error('Cannot cancel a completed or already cancelled order');
@@ -1616,6 +1740,17 @@ const consumeBasis = producedQuantity + scrapQty;
             throw new Error(
               `Cannot cancel production order ${data.orderNumber ?? ''}: it has already consumed materials and received output. Cancelling would strand the issued material and the received goods. Use short-close to abandon the unproduced remainder.`,
             );
+          }
+
+          // تشغيلة (READ phase — must precede the first write): the member's
+          // allocation leaves the load with it, so the lot's remaining weights
+          // stay true. Inside the same transaction so a concurrent member
+          // attach retries against the updated aggregates.
+          let lotRef: ReturnType<typeof ctx.docRef> | null = null;
+          let lot: ProductionLot | undefined;
+          if (data.lotId) {
+            lotRef = ctx.docRef(COLLECTIONS.PRODUCTION_LOTS, data.lotId);
+            lot = (await ctx.get(lotRef)).data() as ProductionLot | undefined;
           }
 
           ctx.update(ref, {
@@ -1632,6 +1767,29 @@ const consumeBasis = producedQuantity + scrapQty;
              completedAt: new Date(),
              supervisorNotes: 'Order cancelled',
            });
+         }
+
+         if (lotRef && lot) {
+             const withoutMember = (lot.productionOrderIds ?? []).filter((oid) => oid !== id);
+             const memberShare = (data.lotPlannedQuantities ?? []) as LotComponentLine[];
+             const remainingParts = (lot.plannedQuantities ?? []).map((line) => {
+               const share = memberShare.find((m) => m.productId === line.productId);
+               return share
+                 ? { ...line, quantity: line.quantity - share.quantity }
+                 : line;
+             }).filter((line) => Math.abs(line.quantity) > 1e-9);
+             ctx.update(lotRef, {
+               plannedQuantities: remainingParts,
+               productionOrderIds: withoutMember,
+               orderCount: withoutMember.length,
+               totalOrderQuantity: Math.max(0, (lot.totalOrderQuantity ?? 0) - (data.quantity ?? 0)),
+               updatedAt: serverTimestamp(),
+               updatedBy: ctx.userId,
+             });
+             ctx.addAuditEntry('PRODUCTION_LOT_ORDER_DETACHED', COLLECTIONS.PRODUCTION_LOTS, lot.id, {
+               lotNumber: lot.lotNumber,
+               orderNumber: data.orderNumber,
+             });
          }
        },
       audit: {

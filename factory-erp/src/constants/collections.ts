@@ -22,6 +22,7 @@ export const COLLECTIONS = {
   WORK_CENTERS: 'work_centers',
   PRODUCTION_ROUTINGS: 'production_routings',
   PRODUCTION_STAGES: 'production_stages',
+  PRODUCTION_LOTS: 'production_lots',
   MRP_RUNS: 'mrp_runs',
   MRP_RESULTS: 'mrp_results',
   MRP_PLANNED_ORDERS: 'mrp_planned_orders',

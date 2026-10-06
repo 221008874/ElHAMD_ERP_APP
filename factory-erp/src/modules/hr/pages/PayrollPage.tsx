@@ -10,6 +10,7 @@ import { ActionsMenu } from '../../../components/data-table/ActionsMenu';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TextField } from '../../../components/forms/TextField';
 import { useToast } from '../../../components/feedback/toast/Toast';
+import { useChartOfAccounts } from '../../accounting/hooks/useAccounts';
 import {
   useAccountingSettings,
   useApprovePayrollRun,
@@ -51,6 +52,16 @@ export default function PayrollPage() {
 
   const { data: runs, isLoading, error, refetch } = usePayrollRuns();
   const { data: settings } = useAccountingSettings();
+  // Only needed to render the payslip's salary-expense account as a NAME. The
+  // payslip carries the id, and this page must never display a document id.
+  const { data: chart } = useChartOfAccounts();
+  const accountNameFor = useCallback(
+    (id: string | undefined) => {
+      if (!id) return 'غير محدد';
+      return (chart ?? []).find((a) => a.id === id)?.name ?? 'حساب غير متاح';
+    },
+    [chart],
+  );
   const createDraft = useCreatePayrollDraft();
   const recompute = useRecomputePayrollDraft();
   const approve = useApprovePayrollRun();
@@ -282,6 +293,7 @@ export default function PayrollPage() {
                     <th className="p-2">اشتراك</th>
                     <th className="p-2">خصم/بدل</th>
                     <th className="p-2">الصافي</th>
+                    <th className="p-2">حساب المصروف</th>
                     <th className="p-2" />
                   </tr>
                 </thead>
@@ -298,6 +310,19 @@ export default function PayrollPage() {
                       <td className="p-2">{money(item.employeeInsurance, item.currency)}</td>
                       <td className="p-2">{money(item.otherDeduction - item.otherAddition, item.currency)}</td>
                       <td className="p-2 font-medium">{money(item.netPay, item.currency)}</td>
+                      {/* Which expense account this gross will be charged to. Shown
+                          per payslip on purpose: it is the only place the split
+                          between manufacturing and operational salary cost is
+                          visible BEFORE approval, and approval is the moment it
+                          becomes a permanent accounting fact. Rendered from the
+                          payslip's snapshot, not the live employee, so a run
+                          drafted before a re-classification still shows what it
+                          will actually post. */}
+                      <td className="p-2">
+                        <span className={item.payrollExpenseAccountId ? 'block max-w-[180px] truncate' : 'text-destructive'}>
+                          {accountNameFor(item.payrollExpenseAccountId)}
+                        </span>
+                      </td>
                       <td className="p-2">
                         {canWrite && selected.status === 'draft' && (
                           <button

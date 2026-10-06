@@ -40,6 +40,7 @@ const ProductionOrdersPage = lazy(() => import('../../modules/production/pages/P
 const WorkCentersPage = lazy(() => import('../../modules/production/pages/WorkCentersPage'));
 const RoutingsPage = lazy(() => import('../../modules/production/pages/RoutingsPage'));
 const ProductionOrderDetailPage = lazy(() => import('../../modules/production/pages/ProductionOrderDetailPage'));
+const ProductionLotsPage = lazy(() => import('../../modules/production/pages/ProductionLotsPage'));
 const MrpDashboardPage = lazy(() => import('../../modules/production/pages/MrpDashboardPage'));
 const QualityDashboardPage = lazy(() => import('../../modules/quality/pages/QualityDashboardPage'));
 const InspectionsPage = lazy(() => import('../../modules/quality/pages/InspectionsPage'));
@@ -223,6 +224,7 @@ export const router = createBrowserRouter([
           { path: 'boms', element: <BomsPage /> },
           { path: 'orders', element: <ProductionOrdersPage /> },
           { path: 'orders/:id', element: <ProtectedRouteConfig requiredPermissions={['production:read']}><ProductionOrderDetailPage /></ProtectedRouteConfig> },
+          { path: 'lots', element: <ProductionLotsPage /> },
           { path: 'work-centers', element: <WorkCentersPage /> },
           { path: 'routings', element: <RoutingsPage /> },
           { path: 'mrp', element: <MrpDashboardPage /> },

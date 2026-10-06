@@ -579,6 +579,20 @@ service cloud.firestore {
     // employee can never exist without a contractual gross. There is
     // deliberately NO statutory-rate field here: GOSI/social-insurance
     // percentages are company policy and live in accounting_settings.
+    //
+    // `payrollExpenseAccountId` is validated as a TYPE + FORMAT only, not as a
+    // live account reference. Two reasons it is NOT required here:
+    //  1. `validEmployeeSchema` runs on update too, so `hasAll` on a new field
+    //     would make every pre-migration employee document permanently
+    //     un-editable — you could not even set the account, because the write
+    //     that sets it would already be refused.
+    //  2. `EmployeesService` already resolves the account through the same
+    //     transaction and enforces existence / active / leaf / postable /
+    //     expense-type. That check is the authoritative one; a rules-level
+    //     `get()` here would only duplicate it in a language that cannot express
+    //     the service's error messages.
+    // So the rule guards shape (an id string, never a nested object) and leaves
+    // the business invariant to the service.
     function validEmployeeSchema() {
       let data = request.resource.data;
       return data.keys().hasAll(['code', 'userId', 'fullName', 'hireDate', 'status', 'salary', 'isActive'])
@@ -599,6 +613,7 @@ service cloud.firestore {
         && validOptionalString(data, 'nationality')
         && validOptionalString(data, 'jobTitle')
         && validOptionalString(data, 'department')
+        && validOptionalString(data, 'payrollExpenseAccountId')
         && validOptionalString(data, 'notes');
     }
 
@@ -2914,6 +2929,103 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ── Production Lots (تشغيلة) ─────────────────────────────────────────────────
+    //
+    // One machine load of materials from which several production orders draw.
+    // `plannedQuantities` / `issuedQuantities` are additive shop-floor records
+    // maintained by ProductionLotService and the members' completions — they
+    // never replace the per-order stock path, so the money rules for production
+    // (journal_entries, stock_levels) are untouched.
+    match /production_lots/{lotId} {
+      allow read: if hasPerm('production:read');
+
+      // Shape of a component line in planned/issued lists. The unit is a free
+      // string exactly as on BOM lines (same normalization caveat).
+      function validLotComponent(line) {
+        return line.keys().hasAll(['productId', 'quantity', 'unit'])
+          && isNonEmptyString(line.productId)
+          && line.quantity is number
+          && line.quantity >= 0
+          && line.unit is string;
+      }
+      // The product name is denormalized display text and may be ''.
+      function validLotComponentWithNames(line) {
+        return validLotComponent(line)
+          && line.keys().hasAll(['productName'])
+          && line.productName is string;
+      }
+      // Firestore rules cannot iterate a list — there is no `all()`/`every()`
+      // builtin (same verified constraint as validBomSnapshot's comment above:
+      // "Function not found" fails EVERY evaluation closed). So — exactly like
+      // BOM snapshot items — the rules assert only the list's STRUCTURE and
+      // SIZE, and the per-line contract (productId present, quantity a finite
+      // non-negative number) is enforced once at the single write site:
+      // `ProductionLotService.normalizeIssuedLine`, which every issued-list
+      // write passes through.
+      function validLotComponentList(key) {
+        let list = request.resource.data.get(key, []);
+        return list is list && list.size() <= 200;
+      }
+
+      function validLotCreate() {
+        let d = request.resource.data;
+        return d.keys().hasAll(['lotNumber', 'name', 'status', 'plannedQuantities', 'totalOrderQuantity', 'orderCount', 'productionOrderIds', 'createdAt', 'updatedAt', 'createdBy'])
+          && isNonEmptyString(d.lotNumber)
+          && isNonEmptyString(d.name)
+          && d.status == 'planned'
+          && d.plannedQuantities is list
+          && d.plannedQuantities.size() == 0
+          && d.totalOrderQuantity is number
+          && d.totalOrderQuantity == 0
+          && d.orderCount is number
+          && d.orderCount == 0
+          && d.productionOrderIds is list
+          && d.productionOrderIds.size() == 0
+          && (!d.keys().hasAny(['issuedQuantities']) || validLotComponentList('issuedQuantities'))
+          && d.keys().hasOnly(['lotNumber', 'name', 'status', 'plannedQuantities', 'issuedQuantities', 'totalOrderQuantity', 'orderCount', 'productionOrderIds', 'notes', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deletedAt'])
+          && (!d.keys().hasAny(['notes']) || (d.notes is string && d.notes.size() <= 2000));
+      }
+
+      // The doc number is service-minted (PLOT counter); the stored number must
+      // be the path-adjacent truth the UI displays — but the id is auto-id, so
+      // the number is only validated as a non-empty string here.
+
+      function validLotOrderIds() {
+        let ids = request.resource.data.get('productionOrderIds', []);
+        return ids is list && ids.size() <= 500;
+      }
+
+      function lotTransitionsOnly() {
+        let before = resource.data;
+        let after = request.resource.data;
+        // Any change beyond these keys needs a dedicated branch — this covers
+        // the whole lifecycle in one allowlist because every write site stamps
+        // only lifecycle + bookkeeping fields.
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'plannedQuantities', 'issuedQuantities',
+          'totalOrderQuantity', 'orderCount', 'productionOrderIds',
+          'startedBy', 'startedAt', 'completedAt', 'cancelledAt', 'cancelReason',
+          'notes', 'updatedAt', 'updatedBy'
+        ])
+          && (
+            after.get('status', before.status) == 'planned'
+            || after.get('status', before.status) == 'in_progress'
+            || after.get('status', before.status) == 'completed'
+            || after.get('status', before.status) == 'cancelled'
+          )
+          && validLotOrderIds();
+      }
+
+      allow create: if hasPerm('production:write') && validLotCreate();
+      // Only planned/in_progress lots move. Parenthesized explicitly: && binds
+      // tighter than ||, and an unguarded `absent status` arm would otherwise
+      // allow an unconstrained update on a hand-made document.
+      allow update: if hasPerm('production:write')
+        && (resource.data.status == 'planned' || resource.data.status == 'in_progress')
+        && lotTransitionsOnly();
+      allow delete: if false;
+    }
+
     // ── Quotations ───────────────────────────────────────────────────────────────
 
     match /quotations/{qteId} {
@@ -3327,6 +3439,48 @@ service cloud.firestore {
         && reversal.data.reversalOfId == entryId;
     }
 
+    // ── Accrual slice release (`reversedAmount` / `productRelease`) ────────────────
+    //
+    // A purchase_receipt accrual (Dr inventory / Cr payables) is settled by
+    // SEVERAL supplier invoices, so a single `reversedByEntryId` cannot express
+    // "half released". The release ledger therefore lives ON the accrual:
+    // `reversedAmount` (cumulative value released) and `productRelease` (the
+    // quantity dimension), written in the SAME transaction as the reversal they
+    // authorise -- JournalService.doReverseEntries, partial branch.
+    //
+    // Neither field appeared anywhere in this file, so the posted->reversed
+    // branch's affectedKeys allowlist and the same-status branch's
+    // `hasOnly(['updatedAt','updatedBy'])` both REFUSED the write, and Firestore
+    // reports the whole commit as permission-denied. That made
+    // InvoiceService.postInvoice against a goods receipt impossible in
+    // production (403 on the account_balances write, which is merely the first
+    // write in the commit), and ProcurementService's purchase-return release
+    // bookkeeping equally so. The two keys below are the whole delta; no
+    // amount, line, period or posting identity is made mutable.
+    //
+    // Reading a MISSING key in the rules language is an evaluation error, which
+    // denies -- hence the `keys().hasAny` guard on both sides: an accrual written
+    // before the release ledger existed has no `reversedAmount` at all and must
+    // stay releasable (absent == 0 released, per journalReversedAmount).
+    function releaseAmountNotRewound() {
+      let before = resource.data;
+      let after = request.resource.data;
+      let previous = before.keys().hasAny(['reversedAmount']) ? before.reversedAmount : 0;
+      // Absent stays legal: the non-slice full reversal (reversePayment via
+      // reverseEntry) never writes it.
+      return !after.keys().hasAny(['reversedAmount'])
+        || (
+          after.reversedAmount is number
+          // Monotonic: a release may never be clawed back. Without this an
+          // `accounting:write` client could rewind `reversedAmount` and have the
+          // same goods-receipt value released by a second invoice.
+          && after.reversedAmount >= previous
+          // Capped: never more than the entry actually booked, so the ledger
+          // cannot be inflated past totalDebit.
+          && after.reversedAmount <= before.totalDebit
+        );
+    }
+
     match /journal_entries/{entryId} {
       allow read: if hasPerm('accounting:read');
       allow create: if hasPerm('accounting:write')
@@ -3358,10 +3512,28 @@ service cloud.firestore {
             && request.resource.data.status == 'reversed'
             && hasPerm('accounting:post')
             && validJournalReversalLinkage(entryId)
+            // 'reversedAmount' + 'productRelease' are the accrual release ledger
+            // (see releaseAmountNotRewound): a slice release that happens to CLOSE
+            // the accrual writes them in the same update as the linkage.
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'status', 'reversedByEntryId', 'reversedById', 'reversedBy', 'reversedAt',
-              'reversalReason', 'updatedAt', 'updatedBy'
+              'reversalReason', 'reversedAmount', 'productRelease', 'updatedAt', 'updatedBy'
             ])
+            && releaseAmountNotRewound()
+          )
+          // Accrual slice release that does NOT yet close the entry: the release
+          // ledger advances while `status` stays 'posted', so none of the status
+          // branches above can match it and the same-status branch below would
+          // refuse it (it permits only updatedAt/updatedBy). Only the release
+          // ledger is mutable here.
+          || (
+            resource.data.status == 'posted'
+            && request.resource.data.status == 'posted'
+            && request.resource.data.diff(resource.data).affectedKeys().hasAny(['reversedAmount', 'productRelease'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'reversedAmount', 'productRelease', 'reversalReason', 'updatedAt', 'updatedBy'
+            ])
+            && releaseAmountNotRewound()
           )
           || (
             (resource.data.status == 'posted' || resource.data.status == 'reversed')

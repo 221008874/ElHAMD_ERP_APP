@@ -146,6 +146,12 @@ export class PayrollService extends BaseEntityService<PayrollRun> {
         employeeId: employee.id,
         employeeCode: employee.code,
         employeeName: employee.fullName,
+        // Snapshot the salary-expense account onto the payslip. The employee may
+        // be re-pointed at the other salary account tomorrow; this run must keep
+        // charging the account that was correct when it was drafted.
+        ...(employee.payrollExpenseAccountId
+          ? { payrollExpenseAccountId: employee.payrollExpenseAccountId }
+          : {}),
       };
     });
 
@@ -266,10 +272,23 @@ export class PayrollService extends BaseEntityService<PayrollRun> {
         'الترحيل التلقائي معطّل. فعّله من إعدادات المحاسبة أو رحّل القيد يدوياً.',
       );
     }
-    if (!settings.defaultPayrollExpenseAccountId || !settings.defaultPayrollPayableAccountId) {
+    if (!settings.defaultPayrollPayableAccountId) {
       throw new Error(
-        'حساب مصروف الرواتب أو حساب الرواتب المستحقة غير مُعرَّف. '
-        + 'عرّفهما من إعدادات المحاسبة قبل اعتماد كشف الرواتب.',
+        'حساب الرواتب المستحقة غير مُعرَّف. '
+        + 'عرّفه من إعدادات المحاسبة قبل اعتماد كشف الرواتب.',
+      );
+    }
+    // Every payslip names the account its gross is charged to. Refuse here —
+    // naming the employees — rather than letting one unassigned employee silently
+    // fall back to a company-wide default: that fallback is exactly the
+    // mis-booking the per-employee account exists to prevent, and it would show
+    // up months later as an unexplained variance, not as a blocked approval.
+    const unassigned = run.payslips.filter((slip) => !slip.payrollExpenseAccountId);
+    if (unassigned.length > 0) {
+      throw new Error(
+        'كشف الرواتب يتضمن موظفين بدون حساب مصروف راتب محدد: '
+        + `${unassigned.map((s) => s.employeeName || s.employeeCode).join('، ')}. `
+        + 'حدّد حساب المصروف لكل موظف من صفحة الموظفين قبل الاعتماد.',
       );
     }
     // The employer's social-insurance share is a THIRD account, needed only when
@@ -288,6 +307,30 @@ export class PayrollService extends BaseEntityService<PayrollRun> {
     const period = await fiscalPeriodService.requireOpenPeriod(entryDate);
     const entryNumber = await documentNumberService.next('JE');
 
+    // One debit per DISTINCT salary-expense account, not one per run.
+    //
+    // The split is over `netPay + employeeInsurance` per payslip — the exact
+    // per-employee counterpart of the `netPayable + employeeInsurance` gross the
+    // single-line version posted — so the debits still sum to the same total the
+    // run always posted. Summing the splits therefore cannot change the ledger's
+    // bottom line; it only says WHICH expense account carries it.
+    //
+    // Grouping rather than one line per employee is deliberate: a 150-employee
+    // run across two accounts must produce two expense lines, not 150. Per-employee
+    // detail belongs on the payslip, which already carries it.
+    const grossByAccount = new Map<string, number>();
+    for (const slip of run.payslips) {
+      const accountId = slip.payrollExpenseAccountId!;
+      const gross = round2(slip.netPay + slip.employeeInsurance);
+      grossByAccount.set(accountId, round2((grossByAccount.get(accountId) ?? 0) + gross));
+    }
+    const expenseByAccount = [...grossByAccount.entries()]
+      .filter(([, amount]) => amount > 0)
+      .map(([accountId, amount]) => ({ accountId, amount }));
+    // Filtering zero-amount buckets must not lose the run: if every split is zero
+    // there is nothing to post, and the line builder returns null for a zero
+    // gross anyway. Nothing to guard beyond what `resolveEntry` already refuses.
+
     // Resolve the lines BEFORE the transaction. `null` here means the event
     // could not be built (auto-post off, accounts missing, or a zero run) — all
     // of which must abort BEFORE any state changes.
@@ -302,6 +345,7 @@ export class PayrollService extends BaseEntityService<PayrollRun> {
         netPayable: run.totals.netTotal,
         employeeInsurance: run.totals.employeeInsuranceTotal,
         employerInsurance: run.totals.employerInsuranceTotal,
+        expenseByAccount,
       },
     });
     if (!resolved) {

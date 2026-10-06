@@ -45,6 +45,16 @@ export interface Payslip {
   netPay: number;
   currency: string;
   costCenterId?: string;
+  /**
+   * Snapshot of the employee's salary-expense account at draft time.
+   *
+   * Snapshotted for the same reason the salary components are: the payroll run
+   * is an accounting fact, so the account a gross was charged to must stay
+   * readable after the employee is re-pointed at another one. Without this,
+   * re-classifying an employee would silently rewrite the meaning of an already
+   * approved run's payslips.
+   */
+  payrollExpenseAccountId?: string;
   notes?: string;
 }
 

@@ -152,6 +152,32 @@
       ]
     },
     {
+      "collectionGroup": "production_lots",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "production_lots",
+      "fields": [
+        {
+          "fieldPath": "lotNumber",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "production_orders",
       "fields": [
         {

@@ -527,12 +527,22 @@ defaultExchangeGainLossAccountId: data.defaultExchangeGainLossAccountId || null,
           <div className="p-6">
             <h2 className="text-lg font-semibold">الرواتب والموارد البشرية</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              تُستخدم في قيد كشوف الرواتب المعتمدة: مصروف الرواتب (مدين)، رواتب
-              مستحقة (دائن)، ومزايا الموظفين لحصة صاحب العمل من الاشتراكات.
-              بدون حسابَي الرواتب لن يمكن ترحيل كشف رواتب.
+              تُستخدم في قيد كشوف الرواتب المعتمدة: رواتب مستحقة (دائن)، ومزايا
+              الموظفين لحصة صاحب العمل من الاشتراكات. بدون حساب الرواتب المستحقة
+              لن يمكن ترحيل كشف رواتب.
+            </p>
+            <p className="mt-2 rounded-md border bg-muted/40 p-3 text-sm text-muted-foreground">
+              <span className="font-medium text-foreground">مصروف الراتب يُحدَّد لكل موظف على حدة.</span>{' '}
+              كل موظف يحمل حساب المصروف الذي يُحمَّل عليه راتبه — مصروف تصنيع
+              لعمالة الإنتاج، أو مصروف تشغيل للإداريين — ويظهر القيد بمدين مستقل
+              لكل حساب. الحقل أدناه هو الحساب الافتراضي فقط، ويمكنك تعديل حساب أي
+              موظف لاحقاً من صفحة الموظفين.
             </p>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <Field id="defaultPayrollExpenseAccountId" label="حساب مصروف الرواتب">
+              <Field
+                id="defaultPayrollExpenseAccountId"
+                label="حساب مصروف الرواتب الافتراضي"
+              >
                 <SelectField
                   id="defaultPayrollExpenseAccountId"
                   className={inputCls}

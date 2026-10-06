@@ -1454,6 +1454,88 @@ describe('Phase E — Financial-Flow Verification', () => {
       expect(lines.reduce((s: number, l: any) => s + l.debit, 0))
         .toBeCloseTo(lines.reduce((s: number, l: any) => s + l.credit, 0));
     });
+
+    // ── Per-employee salary accounts ───────────────────────────────────────
+    //
+    // A factory charges direct labour to manufacturing and administration to
+    // operations. The expense side is therefore split by account: one debit per
+    // DISTINCT account the run's employees name. The invariant that makes the
+    // split safe is that it re-PARTITIONS the gross and never changes it — the
+    // debits must still sum to `netPayable + employeeInsurance`, which is what
+    // the single-account version always posted.
+    describe('split by per-employee salary account', () => {
+      const splitEvent = (
+        expenseByAccount: Array<{ accountId: string; amount: number }>,
+        overrides: Record<string, unknown> = {},
+      ) => payrollEvent({ expenseByAccount, ...overrides });
+
+      it('emits one debit per distinct account, summing to the same gross', async () => {
+        seedSettings(payrollSettings);
+        // 3 manufacturing employees (6600) + 2 operational ones (4000) = 10600,
+        // and the run's gross is netPayable 9000 + employeeInsurance 1600.
+        await handler.emit(splitEvent([
+          { accountId: 'acc-oh', amount: 6600 },
+          { accountId: 'acc-payroll-exp', amount: 4000 },
+        ], { employeeInsurance: 1600 }));
+
+        const lines = getJournalEntries()[0].lines as any[];
+        const debitFor = (id: string) => lines.filter((l) => l.accountId === id).reduce((s, l) => s + l.debit, 0);
+
+        expect(debitFor('acc-oh')).toBeCloseTo(6600);
+        expect(debitFor('acc-payroll-exp')).toBeCloseTo(4000);
+        // Exactly one line per account — not one per employee.
+        expect(lines.filter((l) => l.accountId === 'acc-oh')).toHaveLength(1);
+        expect(lines.filter((l) => l.accountId === 'acc-payroll-exp')).toHaveLength(1);
+        // The employer share is NOT split: it is one company's cost, and the
+        // user-facing decision is per-employee payroll destination only.
+        expect(lines.filter((l) => l.accountId === 'acc-payroll-benefits')).toHaveLength(1);
+        expect(lines.reduce((s: number, l: any) => s + l.debit, 0))
+          .toBeCloseTo(lines.reduce((s: number, l: any) => s + l.credit, 0));
+      });
+
+      it('posts no entry at all when the split does not add up to the gross', async () => {
+        seedSettings(payrollSettings);
+        // A split that silently disagrees with the run totals would write an
+        // entry whose debits do not match its credit. Refusing is the point.
+        await expect(handler.emit(splitEvent([
+          { accountId: 'acc-oh', amount: 500 },
+        ]))).rejects.toThrow('does not match');
+        expect(getJournalEntries().length).toBe(0);
+      });
+
+      it('drops zero and malformed buckets instead of writing a 0-debit line', async () => {
+        seedSettings(payrollSettings);
+        await handler.emit(splitEvent([
+          { accountId: 'acc-oh', amount: 0 },
+          { accountId: '', amount: 500 },
+          { accountId: 'acc-payroll-exp', amount: 10000 },
+        ]));
+
+        const lines = getJournalEntries()[0].lines as any[];
+        const expenseLines = lines.filter((l) => l.accountId === 'acc-oh' || l.accountId === 'acc-payroll-exp');
+        expect(expenseLines).toHaveLength(1);
+        expect(expenseLines[0].accountId).toBe('acc-payroll-exp');
+        expect(expenseLines[0].debit).toBeCloseTo(10000);
+      });
+
+      it('falls back to the company-wide account when no split is supplied', async () => {
+        // Backward compatibility for any caller that has not adopted per-employee
+        // accounts: the pre-change behaviour (one debit on the settings account)
+        // is preserved rather than becoming a hard failure.
+        seedSettings(payrollSettings);
+        await handler.emit(payrollEvent());
+
+        const lines = getJournalEntries()[0].lines as any[];
+        expect(lines.find((l) => l.accountId === 'acc-payroll-exp').debit).toBeCloseTo(10000);
+      });
+
+      it('refuses when there is no split AND no company-wide account configured', async () => {
+        // Fail loud, never "post it somewhere plausible".
+        seedSettings({ defaultPayrollPayableAccountId: 'acc-payroll-payable' });
+        await handler.emit(payrollEvent());
+        expect(getJournalEntries().length).toBe(0);
+      });
+    });
   });
 
   describe('Duplicate posting prevention', () => {

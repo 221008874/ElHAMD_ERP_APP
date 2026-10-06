@@ -30,6 +30,49 @@ function assertSalaryIsSane(salary: unknown): asserts salary is EmployeeSalary {
   }
 }
 
+/**
+ * The salary-expense account must be a REAL, postable expense account.
+ *
+ * `requireActiveReference` is deliberately not enough here. It answers "does
+ * this id resolve to a live document", which is the right question for a cost
+ * centre but the wrong one for an accounting destination: a group account
+ * (`isGroup`), a non-posting account (`allowPosting: false`), a deleted one, or
+ * a `liability` / `revenue` account would all pass it and then produce a journal
+ * entry debiting the wrong side of the ledger — the exact failure the payroll
+ * mapping exists to prevent.
+ *
+ * The check runs on the SAME transaction context as the employee write, so an
+ * account deactivated a moment earlier cannot be referenced by a payroll subject
+ * that commits after it. Read through `ctx` rather than `accountingService` to
+ * avoid a service import cycle and to keep the validation inside the atomic
+ * unit (see the identical note on `findAccountUsages`).
+ */
+async function requirePayrollExpenseAccount(
+  ctx: TransactionContext,
+  value: unknown,
+): Promise<void> {
+  const id = typeof value === 'string' ? value.trim() : '';
+  if (!id) {
+    throw new Error('حساب مصروف راتب الموظف مطلوب — اختر حساب المصروف الذي يُحمَّل عليه راتب هذا الموظف.');
+  }
+  const snapshot = await ctx.get(ctx.docRef(COLLECTIONS.ACCOUNTS, id));
+  const data = (snapshot.data() ?? {}) as Record<string, unknown>;
+  if (!snapshot.exists() || data.deletedAt != null || data.isActive === false) {
+    throw new Error(`حساب مصروف الراتب غير موجود أو غير نشط: ${id}`);
+  }
+  if (data.isGroup === true) {
+    throw new Error('لا يمكن اختيار حساب تجميعي كحساب مصروف راتب — اختر حساباً فرعياً.');
+  }
+  if (data.allowPosting === false) {
+    throw new Error('الحساب المختار غير مسموح بالترحيل عليه — اختر حساباً قابلاً للترحيل.');
+  }
+  if (data.accountType !== 'expense') {
+    throw new Error(
+      'حساب مصروف الراتب يجب أن يكون من نوع مصروف — الخيارات المتاحة تعرض حسابات المصروف فقط.',
+    );
+  }
+}
+
 export class EmployeesService extends CodedMasterDataService<Employee> {
   private static instance: EmployeesService;
 
@@ -58,6 +101,14 @@ export class EmployeesService extends CodedMasterDataService<Employee> {
    * `costCenterId` is validated the same way when present, because it is a real
    * reference into `cost_centers` and an unvalidated id would silently drop the
    * employee out of per-department payroll cost.
+   *
+   * `payrollExpenseAccountId` is REQUIRED and checked more strictly than a
+   * plain reference: it names the account this employee's gross pay is charged
+   * to when a payroll run is approved, so it has to be a live, postable leaf
+   * expense account. Validating it here — inside the same transaction that
+   * writes the employee — means an employee can never be created pointing at an
+   * account that could not receive the posting, and the failure lands on the
+   * form that caused it instead of on a payroll approval weeks later.
    */
   protected override async validateCreateData(
     data: Record<string, unknown>,
@@ -65,6 +116,7 @@ export class EmployeesService extends CodedMasterDataService<Employee> {
   ): Promise<void> {
     await requireActiveReference(ctx, COLLECTIONS.USERS, data.userId, 'User');
     assertSalaryIsSane(data.salary);
+    await requirePayrollExpenseAccount(ctx, data.payrollExpenseAccountId);
     if (data.costCenterId) {
       await requireActiveReference(ctx, COLLECTIONS.COST_CENTERS, data.costCenterId, 'Cost center');
     }
@@ -83,6 +135,23 @@ export class EmployeesService extends CodedMasterDataService<Employee> {
     }
     if (Object.prototype.hasOwnProperty.call(incoming, 'costCenterId') && incoming.costCenterId) {
       await requireActiveReference(ctx, COLLECTIONS.COST_CENTERS, incoming.costCenterId, 'Cost center');
+    }
+    // Editable after creation — this is how staff already on the roster get
+    // re-pointed between the manufacturing and operational salary accounts. It is
+    // validated whenever it is supplied, and also when the stored value is
+    // missing, so an edit to an un-migrated employee cannot slip through with
+    // the account still unset (which would then block payroll approval).
+    if (
+      Object.prototype.hasOwnProperty.call(incoming, 'payrollExpenseAccountId')
+        ? incoming.payrollExpenseAccountId
+        : after.payrollExpenseAccountId
+    ) {
+      await requirePayrollExpenseAccount(
+        ctx,
+        Object.prototype.hasOwnProperty.call(incoming, 'payrollExpenseAccountId')
+          ? incoming.payrollExpenseAccountId
+          : after.payrollExpenseAccountId,
+      );
     }
     if (Object.prototype.hasOwnProperty.call(incoming, 'salary')) {
       assertSalaryIsSane(incoming.salary);

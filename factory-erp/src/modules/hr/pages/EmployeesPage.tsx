@@ -19,6 +19,7 @@ import {
   useDeleteEmployee,
 } from '../../../hooks/useEmployees';
 import { useUserList } from '../../../hooks/useUsers';
+import { useChartOfAccounts } from '../../accounting/hooks/useAccounts';
 import { employeeFormSchema, type EmployeeFormData } from '../../../schemas/employeeSchema';
 import { PageTemplate } from '../../../components/page/PageTemplate';
 import { ActionsMenu } from '../../../components/data-table/ActionsMenu';
@@ -29,6 +30,7 @@ import { fmtNum as arNum } from '../../../lib/arLocale';
 import { TextField } from '../../../components/forms/TextField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { SelectField } from '../../../components/forms/SelectField';
+import { accountOption, ensureOption, userOption } from '../../../lib/selectLabels';
 import { arDate } from '../../../lib/arLocale';
 import { monthlyGross, type Employee, type EmployeeStatus } from '../../../types/firebase/employees';
 import { useToast } from '../../../components/feedback/toast/Toast';
@@ -80,6 +82,12 @@ export default function EmployeesPage() {
   // Every employee must be bound to a login account, so the form offers the
   // real account list rather than asking for a raw document id.
   const { data: userOptions } = useUserList({ pageSize: 200, includeInactive: false });
+  // The salary-expense picker offers EXPENSE accounts only. Offering the whole
+  // chart would let someone charge payroll to a revenue or liability account and
+  // the mistake would only surface at approval, when the balance is wrong.
+  // `EmployeesService` refuses anything else; filtering here means the wrong
+  // choice is not offerable in the first place.
+  const { data: chart } = useChartOfAccounts();
 
   const createMutation = useCreateEmployee();
   const updateMutation = useUpdateEmployee();
@@ -102,6 +110,7 @@ export default function EmployeesPage() {
     status: 'active',
     salary: { basic: 0 },
     costCenterId: '',
+    payrollExpenseAccountId: '',
     bankName: '',
     iban: '',
     notes: '',
@@ -157,6 +166,7 @@ export default function EmployeesPage() {
       status: employee.status,
       salary: employee.salary,
       costCenterId: employee.costCenterId ?? '',
+      payrollExpenseAccountId: employee.payrollExpenseAccountId ?? '',
       bankName: employee.bankName ?? '',
       iban: employee.iban ?? '',
       notes: employee.notes ?? '',
@@ -226,6 +236,42 @@ export default function EmployeesPage() {
     }
   }, [deleteId, user, deleteMutation, toast]);
 
+  const accountOptions = (userOptions?.data ?? []).map((account) =>
+    userOption({
+      id: account.id,
+      displayName: account.displayName ?? account.id,
+      email: account.email ?? '',
+      ...(account.isActive === false ? { isActive: false } : {}),
+    }),
+  );
+
+  // Postable leaf expense accounts only — the only accounts a payroll debit is
+  // allowed to land in. `ensureOption` keeps the account the open form currently
+  // holds visible even after it stops qualifying (deactivated, retyped,
+  // soft-deleted): without it the select renders its placeholder, which reads as
+  // "nothing is selected" and silently drops the stored value on the next save.
+  const expenseAccounts = (chart ?? []).filter(
+    (a) => a.accountType === 'expense' && a.isGroup !== true && a.allowPosting !== false,
+  );
+  const selectedAccountId = form.watch('payrollExpenseAccountId');
+  const selectedAccount = (chart ?? []).find((a) => a.id === selectedAccountId) ?? null;
+  const payrollAccountOptions = ensureOption(
+    expenseAccounts.map((a) => accountOption(a)),
+    selectedAccount ? accountOption(selectedAccount) : undefined,
+  );
+  // Resolved against the WHOLE chart, not just the qualifying list, so an
+  // employee still points at something readable after its account stops
+  // qualifying. An id that resolves to nothing at all is reported as such
+  // rather than rendered blank — a silent blank here is indistinguishable from
+  // "unassigned", which is the state payroll refuses to approve.
+  const payrollAccountLabel = useCallback(
+    (id: string | undefined): string => {
+      if (!id) return 'غير محدد';
+      return (chart ?? []).find((a) => a.id === id)?.name ?? 'حساب غير متاح';
+    },
+    [chart],
+  );
+
   const columns = useMemo<ColumnDef<Employee>[]>(() => [
     { accessorKey: 'code', header: 'الكود', enableSorting: true },
     { accessorKey: 'fullName', header: 'الاسم', enableSorting: true },
@@ -248,6 +294,18 @@ export default function EmployeesPage() {
       cell: ({ row }) => money(monthlyGross(row.original.salary), row.original.currency),
     },
     {
+      id: 'payrollExpenseAccountId',
+      header: 'حساب مصروف الراتب',
+      cell: ({ row }) => {
+        const name = payrollAccountLabel(row.original.payrollExpenseAccountId);
+        return (
+          <span className={row.original.payrollExpenseAccountId ? 'block max-w-[180px] truncate' : 'text-destructive'}>
+            {name}
+          </span>
+        );
+      },
+    },
+    {
       id: 'status',
       header: 'الحالة',
       cell: ({ row }) => <StatusBadge status={row.original.status} />,
@@ -267,7 +325,7 @@ export default function EmployeesPage() {
         return <ActionsMenu items={items} />;
       },
     },
-  ], [canWrite, openEdit]);
+  ], [canWrite, openEdit, payrollAccountLabel]);
 
   const pageCount = listData?.hasMore ? page + 2 : page + 1;
 
@@ -298,6 +356,7 @@ export default function EmployeesPage() {
     { label: 'بدل النقل', value: money(detailsEmployee.salary?.transportAllowance ?? 0, detailsEmployee.currency) },
     { label: 'بدلات أخرى', value: money(detailsEmployee.salary?.otherAllowances ?? 0, detailsEmployee.currency) },
     { label: 'الإجمالي الشهري', value: money(monthlyGross(detailsEmployee.salary), detailsEmployee.currency) },
+    { label: 'حساب مصروف الراتب', value: payrollAccountLabel(detailsEmployee.payrollExpenseAccountId) },
     { label: 'الحالة', value: <StatusBadge status={detailsEmployee.status} /> },
     { label: 'أنشئ في', value: arDate(detailsEmployee.createdAt, '-') },
     { label: 'آخر تحديث', value: arDate(detailsEmployee.updatedAt, '-') },
@@ -309,11 +368,6 @@ export default function EmployeesPage() {
   const deleteDescription = deleteEmployee
     ? `سيتم حذف الموظف "${deleteEmployee.fullName}". لا يمكن حذف موظف على رأس العمل — أنهِ علاقة العمل أولاً (الحالة = منتهي الخدمة مع تاريخ انتهاء). يمكن استعادة السجل لاحقاً.`
     : 'سيتم حذف هذا الموظف. لا يمكن حذف موظف على رأس العمل — أنهِ علاقة العمل أولاً.';
-
-  const accountOptions = (userOptions?.data ?? []).map((account) => ({
-    value: account.id,
-    label: `${account.displayName ?? account.id}${account.email ? ` — ${account.email}` : ''}`,
-  }));
 
   return (
     <PageTemplate<Employee>
@@ -363,6 +417,13 @@ export default function EmployeesPage() {
           <TextField label="بدل النقل" type="number" {...form.register('salary.transportAllowance', { valueAsNumber: true })} />
           <TextField label="بدلات أخرى" type="number" {...form.register('salary.otherAllowances', { valueAsNumber: true })} />
           <TextField label="مركز التكلفة" {...form.register('costCenterId')} />
+          <SelectField
+            label="حساب مصروف الراتب"
+            options={payrollAccountOptions}
+            placeholder="اختر حساب المصروف الذي يُحمَّل عليه الراتب"
+            error={form.formState.errors.payrollExpenseAccountId?.message}
+            {...form.register('payrollExpenseAccountId')}
+          />
           <TextField label="البنك" {...form.register('bankName')} />
           <TextField label="رقم الآيبان" {...form.register('iban')} />
           <TextAreaField label="ملاحظات" {...form.register('notes')} />

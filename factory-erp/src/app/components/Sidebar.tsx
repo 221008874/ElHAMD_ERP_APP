@@ -74,6 +74,7 @@ const navItems: NavItem[] = [
           { labelKey: 'sidebar.productionDashboard', to: '/production/dashboard' },
           { labelKey: 'sidebar.boms', to: '/production/boms' },
           { labelKey: 'sidebar.orders', to: '/production/orders' },
+          { labelKey: 'sidebar.productionLots', to: '/production/lots' },
           { labelKey: 'sidebar.workCenters', to: '/production/work-centers' },
           { labelKey: 'sidebar.routings', to: '/production/routings' },
           { labelKey: 'sidebar.mrp', to: '/production/mrp' },
