@@ -1,0 +1,357 @@
+{
+  "generatedAt": "2026-09-28T10:23:45.842Z",
+  "audit": "Fiscal period recovery — READ ONLY",
+  "productionWrites": 0,
+  "productionReads": 6,
+  "deletes": 0,
+  "updates": 0,
+  "merges": 0,
+  "upserts": 0,
+  "source": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+  "sourceNote": "The 2026-09-26 snapshot does NOT contain fiscal_periods/2026 or fiscal_periods/2027. Document-id overlap with the 2026-09-17 backup is ZERO. The brief's premise that 2026 and 2027 are in this snapshot is incorrect.",
+  "codeExpectations": {
+    "resolution": "FiscalPeriodService.getOpenPeriodForDate filters status == \"open\" AND startDate <= ts, ordered by startDate desc, then applies endDate >= ts client-side.",
+    "granularityIsLoadBearing": false,
+    "granularityEvidence": "granularity is only persisted (FiscalPeriodService.ts:138); no resolution path reads it. The declared granularity therefore cannot block posting even where it contradicts the date range.",
+    "statusTransitions": {
+      "open": [
+        "closed"
+      ],
+      "closed": [
+        "locked",
+        "open"
+      ],
+      "locked": []
+    },
+    "lockedIsPermanent": "A locked period has no allowed targets, so it can never be reopened or used for posting.",
+    "periodNumberConvention": "src/types/firebase/fiscal_periods.ts:18 documents e.g. \"2026-01\", \"2026-Q1\", \"2026\"."
+  },
+  "periods": [
+    {
+      "documentId": "2TMGjxb935zMEhGdjGpi",
+      "_path": "projects/elhamd-erp-b755a/databases/(default)/documents/fiscal_periods/2TMGjxb935zMEhGdjGpi",
+      "createTime": "2026-09-26T07:48:12.751805Z",
+      "updateTime": "2026-09-26T07:56:23.489406Z",
+      "payload": {
+        "id": "2TMGjxb935zMEhGdjGpi",
+        "closedAt": {
+          "__ts": "1790408900.960000000",
+          "iso": "2026-09-26T07:48:20.960Z"
+        },
+        "closedBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+        "createdAt": {
+          "__ts": "1790408892.701000000",
+          "iso": "2026-09-26T07:48:12.701Z"
+        },
+        "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+        "endDate": {
+          "__ts": "1830204000.0",
+          "iso": "2027-12-30T22:00:00Z"
+        },
+        "granularity": "quarterly",
+        "lockedAt": {
+          "__ts": "1790409382.764000000",
+          "iso": "2026-09-26T07:56:22.764Z"
+        },
+        "lockedBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+        "name": "FP01 2027",
+        "periodNumber": "FP-000002",
+        "startDate": {
+          "__ts": "1798754400.0",
+          "iso": "2026-12-31T22:00:00Z"
+        },
+        "status": "locked",
+        "updatedAt": {
+          "__ts": "1790409382.764000000",
+          "iso": "2026-09-26T07:56:22.764Z"
+        }
+      },
+      "payloadHash": "fa1e5028614acff19b93fa6449ae449f3dec7aa6aaf894ac13a0e6d4ca8a82bd",
+      "startDate": "2026-12-31T22:00:00Z",
+      "endDate": "2027-12-30T22:00:00Z",
+      "spanDays": 364,
+      "status": "locked",
+      "granularity": "quarterly",
+      "permanentLockFields": {
+        "closedAt": "2026-09-26T07:48:20.960Z",
+        "closedBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+        "lockedAt": "2026-09-26T07:56:22.764Z",
+        "lockedBy": "CRfdtRcyikTOpC9hYPjT37qjejj1"
+      },
+      "dependents": [
+        "audit_logs/71klCitjk0xiKBq6JH8h",
+        "audit_logs/Q8FHBbYYGktmlr7EBtex",
+        "audit_logs/cmzCfKgmieubrI4ApFkF",
+        "audit_logs/sRG07Em7r8tTtGFcWFUg"
+      ],
+      "selfCarriesFixtureMarker": false
+    },
+    {
+      "documentId": "JLztfzHulPylaI6dCgX9",
+      "_path": "projects/elhamd-erp-b755a/databases/(default)/documents/fiscal_periods/JLztfzHulPylaI6dCgX9",
+      "createTime": "2026-09-26T07:55:58.361880Z",
+      "updateTime": "2026-09-26T07:55:58.361880Z",
+      "payload": {
+        "id": "JLztfzHulPylaI6dCgX9",
+        "createdAt": {
+          "__ts": "1790409358.302000000",
+          "iso": "2026-09-26T07:55:58.302Z"
+        },
+        "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+        "endDate": {
+          "__ts": "1790715600.0",
+          "iso": "2026-09-29T21:00:00Z"
+        },
+        "granularity": "monthly",
+        "name": "FP02 2026-09",
+        "periodNumber": "FP-000003",
+        "startDate": {
+          "__ts": "1790283600.0",
+          "iso": "2026-09-24T21:00:00Z"
+        },
+        "status": "open",
+        "updatedAt": {
+          "__ts": "1790409358.302000000",
+          "iso": "2026-09-26T07:55:58.302Z"
+        }
+      },
+      "payloadHash": "41075efd8552d70f861fcda56cc04a5dce5491a62edd459776d30ad66dd261e6",
+      "startDate": "2026-09-24T21:00:00Z",
+      "endDate": "2026-09-29T21:00:00Z",
+      "spanDays": 5,
+      "status": "open",
+      "granularity": "monthly",
+      "permanentLockFields": {},
+      "dependents": [
+        "account_balances/1sRd7VT9cxyXaJWAHeg6_JLztfzHulPylaI6dCgX9",
+        "account_balances/nBMrm9Uxq9dBgIghg6uq_JLztfzHulPylaI6dCgX9",
+        "journal_entries/925QR84Yw63vmdLvcy9I",
+        "journal_entries/ACsFjOQajDuD0oWJ2Oyx",
+        "journal_entries/cT0JWu6knWHAfktJNgrX",
+        "journal_entries/cgKZsHJWexGFLlcYZw6r"
+      ],
+      "selfCarriesFixtureMarker": false
+    },
+    {
+      "documentId": "PfJMASMaHNDY5lsgg2Uz",
+      "_path": "projects/elhamd-erp-b755a/databases/(default)/documents/fiscal_periods/PfJMASMaHNDY5lsgg2Uz",
+      "createTime": "2026-09-24T23:17:22.709428Z",
+      "updateTime": "2026-09-24T23:18:05.786014Z",
+      "payload": {
+        "id": "PfJMASMaHNDY5lsgg2Uz",
+        "closedAt": {
+          "__ts": "1790291873.809000000",
+          "iso": "2026-09-24T23:17:53.809Z"
+        },
+        "closedBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+        "createdAt": {
+          "__ts": "1790291842.646000000",
+          "iso": "2026-09-24T23:17:22.646Z"
+        },
+        "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+        "endDate": {
+          "__ts": "1790197200.0",
+          "iso": "2026-09-23T21:00:00Z"
+        },
+        "granularity": "monthly",
+        "name": "24/9/2026",
+        "periodNumber": "FP-000001",
+        "startDate": {
+          "__ts": "1790197200.0",
+          "iso": "2026-09-23T21:00:00Z"
+        },
+        "status": "locked",
+        "updatedAt": {
+          "__ts": "1790291885.669000000",
+          "iso": "2026-09-24T23:18:05.669Z"
+        }
+      },
+      "payloadHash": "d092b30453b35f58b36a23fa85a7cc29ad30ccd634ca471c07ca339bd81f75e0",
+      "startDate": "2026-09-23T21:00:00Z",
+      "endDate": "2026-09-23T21:00:00Z",
+      "spanDays": 0,
+      "status": "locked",
+      "granularity": "monthly",
+      "permanentLockFields": {
+        "closedAt": "2026-09-24T23:17:53.809Z",
+        "closedBy": "CRfdtRcyikTOpC9hYPjT37qjejj1"
+      },
+      "dependents": [],
+      "selfCarriesFixtureMarker": false
+    }
+  ],
+  "openPeriodDependents": [
+    {
+      "doc": "account_balances/1sRd7VT9cxyXaJWAHeg6_JLztfzHulPylaI6dCgX9",
+      "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+      "amount": -30,
+      "description": null,
+      "accountName": "حسابات الدفع",
+      "carriesFixtureMarker": false
+    },
+    {
+      "doc": "account_balances/nBMrm9Uxq9dBgIghg6uq_JLztfzHulPylaI6dCgX9",
+      "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+      "amount": 30,
+      "description": null,
+      "accountName": "المواد الخام",
+      "carriesFixtureMarker": false
+    },
+    {
+      "doc": "journal_entries/925QR84Yw63vmdLvcy9I",
+      "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+      "amount": 10,
+      "description": "Goods Receipt GR-000008 - PR03 مورد-معدلة",
+      "accountName": null,
+      "carriesFixtureMarker": true
+    },
+    {
+      "doc": "journal_entries/ACsFjOQajDuD0oWJ2Oyx",
+      "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+      "amount": 10,
+      "description": "Goods Receipt GR-000010 - FINAL1 مورد-معدلة",
+      "accountName": null,
+      "carriesFixtureMarker": true
+    },
+    {
+      "doc": "journal_entries/cT0JWu6knWHAfktJNgrX",
+      "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+      "amount": 5,
+      "description": "Goods Receipt GR-000009 - FINAL1 مورد-معدلة",
+      "accountName": null,
+      "carriesFixtureMarker": true
+    },
+    {
+      "doc": "journal_entries/cgKZsHJWexGFLlcYZw6r",
+      "createdBy": "CRfdtRcyikTOpC9hYPjT37qjejj1",
+      "amount": 5,
+      "description": "Goods Receipt GR-000012 - FIXU1 مورد-معدلة",
+      "accountName": null,
+      "carriesFixtureMarker": true
+    }
+  ],
+  "dependentSetCarriesFixtureMarkers": true,
+  "olderSnapshotPeriods": [
+    {
+      "documentId": "2026",
+      "payload": {
+        "id": "2026",
+        "name": "2026",
+        "periodNumber": "2026",
+        "startDate": {
+          "__ts": "2026-01-01T00:00:00Z",
+          "iso": "2026-01-01T00:00:00Z"
+        },
+        "endDate": {
+          "__ts": "2026-12-31T23:59:59Z",
+          "iso": "2026-12-31T23:59:59Z"
+        },
+        "updatedAt": {
+          "__ts": "2026-09-12T18:52:20.120Z",
+          "iso": "2026-09-12T18:52:20.120Z"
+        },
+        "granularity": "yearly",
+        "createdAt": {
+          "__ts": "2026-09-12T18:52:20.120Z",
+          "iso": "2026-09-12T18:52:20.120Z"
+        },
+        "status": "open"
+      },
+      "payloadHash": "24d05b5661fd7cc08423e3213e8ccc899e9f4f862e9403650d1e1a3311ff7e6b",
+      "startDate": "2026-01-01T00:00:00Z",
+      "endDate": "2026-12-31T23:59:59Z",
+      "status": "open",
+      "granularity": "yearly",
+      "createTime": "2026-09-12T18:52:21.538214Z",
+      "updateTime": "2026-09-12T18:52:21.538214Z"
+    },
+    {
+      "documentId": "2027",
+      "payload": {
+        "id": "2027",
+        "startDate": {
+          "__ts": "2027-01-01T00:00:00Z",
+          "iso": "2027-01-01T00:00:00Z"
+        },
+        "granularity": "yearly",
+        "status": "open",
+        "endDate": {
+          "__ts": "2027-12-31T23:59:59Z",
+          "iso": "2027-12-31T23:59:59Z"
+        },
+        "updatedAt": {
+          "__ts": "2026-09-12T18:52:20.120Z",
+          "iso": "2026-09-12T18:52:20.120Z"
+        },
+        "createdAt": {
+          "__ts": "2026-09-12T18:52:20.120Z",
+          "iso": "2026-09-12T18:52:20.120Z"
+        },
+        "name": "2027",
+        "periodNumber": "2027"
+      },
+      "payloadHash": "8cab98cf2e22e215c041bfaadcd5bb77d7da5af0312b94f5ace74cdcbfec22bd",
+      "startDate": "2027-01-01T00:00:00Z",
+      "endDate": "2027-12-31T23:59:59Z",
+      "status": "open",
+      "granularity": "yearly",
+      "createTime": "2026-09-12T18:52:21.538141Z",
+      "updateTime": "2026-09-12T18:52:21.538141Z"
+    }
+  ],
+  "olderSnapshotSource": "scripts/backup-before-wipe.json (2026-09-17) — NOT the authorized source for this audit",
+  "currentState": {
+    "fiscalPeriodsDocuments": 0,
+    "danglingReferences": [
+      "journal_entries/29q9k0EnWGnFZToBaHSE.periodId -> PRODWF2-20260928-v9cwd-fp (missing; my own test fixture id)",
+      "account_balances/1sRd7VT9cxyXaJWAHeg6_PRODWF2-20260928-v9cwd-fp",
+      "account_balances/nBMrm9Uxq9dBgIghg6uq_PRODWF2-20260928-v9cwd-fp"
+    ],
+    "note": "None of the 3 snapshot period ids is referenced by anything in current production. Restoring them would not repair the 3 dangling references above, which point at a different, test-only period id.",
+    "account1141ExistsNow": false
+  },
+  "classification": {
+    "PfJMASMaHNDY5lsgg2Uz": {
+      "verdict": "AMBIGUOUS",
+      "reasons": [
+        "owner-authored, no fixture marker in the document itself",
+        "status \"locked\" and locked has NO allowed targets — permanently unusable for posting",
+        "startDate == endDate (zero-length period)",
+        "name is a raw date string \"24/9/2026\"",
+        "periodNumber FP-000001 does not match the documented \"2026-01\"/\"2026-Q1\"/\"2026\" convention",
+        "referenced by 0 documents"
+      ]
+    },
+    "2TMGjxb935zMEhGdjGpi": {
+      "verdict": "AMBIGUOUS",
+      "reasons": [
+        "owner-authored, no fixture marker in the document itself",
+        "status \"locked\" — permanently unusable for posting",
+        "granularity \"quarterly\" but the range spans ~1 year (2026-12-31T22:00Z -> 2027-12-30T22:00Z)",
+        "name \"FP01 2027\" contradicts periodNumber FP-000002",
+        "referenced only by 4 audit-log entries, no financial documents"
+      ]
+    },
+    "JLztfzHulPylaI6dCgX9": {
+      "verdict": "AMBIGUOUS",
+      "reasons": [
+        "owner-authored, no fixture marker in the document itself",
+        "the ONLY candidate that could unblock posting: status \"open\" and it covers 2026-09-28",
+        "but 100% of its 6 financial dependents are fixture-driven: descriptions reference PR03 / FINAL1 / FIXU1 suppliers and the -معدلة marker, amounts are round test values 5 and 10",
+        "granularity \"monthly\" but the range spans 5 days",
+        "periodNumber FP-000003 does not match the documented convention",
+        "does not cover 2026-10-01",
+        "the account it debits, nBMrm9Uxq9dBgIghg6uq (code 1141), does not exist in the current chart"
+      ]
+    }
+  },
+  "recommendedRestoreSet": [],
+  "recommendedRestoreSetRationale": "Empty. No document qualifies as EXACT_PREINCIDENT_BUSINESS or clean EXACT_PREINCIDENT_SYSTEM. Two are permanently locked; the third is the only one usable for posting but its entire financial history is test data, its declared granularity contradicts its dates, and its periodNumber departs from the documented convention. Restoring it would not repair the 3 dangling references, which point at a different test-only period id.",
+  "decisionsRequired": [
+    "Is FP-000003 (open, covers today) restored despite its 6 dependents being test postings, or should a properly-formed period be created instead?",
+    "If a new period is created, what granularity and periodNumber convention should it follow (\"2026-01\" / \"2026-Q1\" / \"2026\")?",
+    "The 2026-09-17 backup contains a well-formed yearly pair (2026, 2027 — status open, granularity yearly, matching spans, conforming periodNumber) that the 2026-09-26 snapshot does not. Is that source acceptable, given it is 9 days older?",
+    "Should the 3 dangling references to PRODWF2-20260928-v9cwd-fp (my test debris) be cleaned up in the separate cleanup phase?"
+  ],
+  "finalStatus": "FISCAL RECOVERY BLOCKED — NO PRODUCTION WRITES"
+}

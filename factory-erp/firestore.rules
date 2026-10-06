@@ -806,15 +806,86 @@ service cloud.firestore {
       ]);
     }
 
+    // ── The negative-stock policy, in the rules (BD-1) ───────────────────────────
+    //
+    // A global `settings/general.allowNegativeStock`, a per-warehouse tri-state
+    // override on the warehouse document, four services that consult
+    // `InventoryTransactionService.resolveNegativeStockAllowed`, and a settings UI
+    // that offers the choice — all of it was UNREACHABLE, because the balance
+    // invariant below refused every negative quantity outright. The feature was
+    // real in the service layer and imaginary in the database, which is the one
+    // combination a mocked-Firestore unit suite cannot detect.
+    //
+    // This resolver mirrors `resolveNegativeStockAllowed` exactly, INCLUDING its
+    // three-way outcome and its default:
+    //
+    //   1. the warehouse document carries `allowNegativeStock` -> THAT decides,
+    //      including an explicit `false` that overrides a permissive global
+    //   2. otherwise `settings/general.allowNegativeStock` decides
+    //   3. neither document exists, neither is readable, the field is absent, or
+    //      it is not a boolean -> DENY
+    //
+    // Step 3 is load-bearing and is deliberately the same fail-closed shape as the
+    // service: a policy that cannot be read is a policy that forbids. `== true` is
+    // a TYPE-strict comparison in the rules language, so a stray `'true'` string or
+    // a `1` denies rather than permitting. Nothing here fails open.
+    //
+    // COST: `get()` per NEGATIVE stock-level write — two in the worst case (the
+    // warehouse, then `settings/general` when the warehouse carries no override).
+    // It is paid ONLY in the negative branch: `validStockBalanceInvariant` binds
+    // `negativePermitted` from a `data.quantity < 0 && ...` conjunct, so the
+    // ordinary non-negative write short-circuits before any read is issued and
+    // costs nothing. That ordering is the whole reason the relaxation is cheap,
+    // and it is why it must not be reordered into an eager lookup.
+    //
+    // (The same laziness INSIDE this resolver is why the global lookup is its own
+    // function behind a ternary: the rules language has no `if` statement and no
+    // lazy `let`, so a single expression is the only way to read the global
+    // setting solely when the warehouse carries no override.)
+    function negativeStockGlobalAllows() {
+      let general = get(/databases/$(database)/documents/settings/general);
+      return general != null
+        && general.data.keys().hasAny(['allowNegativeStock'])
+        && general.data.allowNegativeStock == true;
+    }
+
+    function negativeStockPolicyAllows(warehouseId) {
+      let warehouse = get(/databases/$(database)/documents/warehouses/$(warehouseId));
+      let hasOverride = warehouse != null
+        && warehouse.data.keys().hasAny(['allowNegativeStock']);
+      return hasOverride
+        ? warehouse.data.allowNegativeStock == true
+        : negativeStockGlobalAllows();
+    }
+
     function validStockBalanceInvariant(data) {
       let quarantined = data.keys().hasAny(['quarantinedQuantity']) ? data.quarantinedQuantity : 0;
       let blocked = data.keys().hasAny(['blockedQuantity']) ? data.blockedQuantity : 0;
+      // Evaluated AT MOST ONCE per write, and only when the on-hand balance is
+      // actually below zero. Bound to a name rather than inlined twice so the two
+      // sign clauses below cannot disagree with each other.
+      let negativePermitted = data.quantity < 0
+        && negativeStockPolicyAllows(data.warehouseId);
       return data.quantity is number
         && data.reservedQuantity is number
         && data.availableQuantity is number
-        && data.quantity >= 0
+        // The on-hand balance may go below zero ONLY on an explicit policy yes.
+        && (data.quantity >= 0 || negativePermitted)
         && data.reservedQuantity >= 0
-        && data.availableQuantity >= 0
+        // `availableQuantity` is DERIVED (`available = quantity - reserved -
+        // quarantined - blocked`), so a negative on-hand must be allowed to
+        // produce a negative available — `ensureAndUpdateStock` writes the derived
+        // figure, and refusing it here would make the feature unreachable in
+        // practice for a write that is arithmetically correct.
+        //
+        // It is NOT independently relaxed: `negativePermitted` is only ever true
+        // when `quantity < 0`, so with stock on hand the sign rule is exactly what
+        // it always was and an over-reservation (available < 0 while quantity >=
+        // 0) is still refused.
+        && (data.availableQuantity >= 0 || negativePermitted)
+        // Unconditional, policy or not: the quarantine and block holds may not be
+        // used as a way to manufacture a negative balance, and the identity that
+        // makes `availableQuantity` meaningful is checked whatever the policy says.
         && (data.keys().hasAny(['quarantinedQuantity']) ? data.quarantinedQuantity >= 0 : true)
         && (data.keys().hasAny(['blockedQuantity']) ? data.blockedQuantity >= 0 : true)
         && data.availableQuantity == data.quantity - data.reservedQuantity - quarantined - blocked;
@@ -2704,9 +2775,55 @@ service cloud.firestore {
 
     // ── Production Orders ────────────────────────────────────────────────────────
 
+    // A production order's FROZEN BOM cost basis.
+    //
+    // Written once at creation and immutable thereafter. `bomId` alone is not a
+    // cost basis: the BOM document is mutable in place (a revision approval
+    // overwrites `items`/`totalCost` on it), so an order carrying only the id was
+    // silently re-priced by any later formula change — and, under the previous
+    // costing policy, by any edit to a component's product master cost.
+    //
+    // Structure only — see the note below on why per-line pricing is enforced in
+    // the service rather than here.
+    function validBomSnapshot() {
+      // `get(key, default)` rather than `data.key`: on an order with no snapshot
+      // the plain read raises an evaluation error instead of returning null.
+      let snap = request.resource.data.get('bomSnapshot', null);
+      return snap == null || (
+        snap.keys().hasAll(['bomId', 'bomName', 'bomVersion', 'items', 'totalCost', 'snapshottedAt'])
+        && isNonEmptyString(snap.bomId)
+        && isNonEmptyString(snap.bomName)
+        && isNonEmptyString(snap.bomVersion)
+        && snap.items is list
+        && snap.items.size() > 0
+        && snap.totalCost is number
+        && snap.totalCost >= 0
+        && snap.snapshottedAt is timestamp
+      );
+    }
+
+    // Per-LINE pricing is deliberately NOT checked here.
+    //
+    // Firestore rules cannot iterate a list — there is no `all()`/`any()` builtin,
+    // and attempting one makes the expression fail closed on EVERY create and
+    // update rather than only on a bad snapshot (verified: "Function not found
+    // error: Name: [all]" plus "maximum of 1000 expressions"). So a rules-side
+    // loop is not merely unavailable, it is actively harmful.
+    //
+    // Instead the line-level contract is enforced where it CAN be enforced, once,
+    // at the single write site: `ProductionService.createProductionOrder` runs the
+    // snapshot's items through `ProductionService.validateAndTotalBomItems` — the
+    // same boundary `createBom` uses — so an unpriced or negative line is refused
+    // before the order is written. `scripts/backfill-production-order-bom-snapshots.ts`
+    // applies the identical check.
+    //
+    // The rules still assert the STRUCTURE (present, non-empty, correct types,
+    // non-negative total) and, crucially, IMMUTABILITY — which is the property
+    // only the rules engine can enforce.
+
     match /production_orders/{orderId} {
       allow read: if hasPerm('production:read');
-      allow create: if hasPerm('production:write');
+      allow create: if hasPerm('production:write') && validBomSnapshot();
 
       allow update: if
         // pending → approved (cannot self-approve)
@@ -2729,11 +2846,54 @@ service cloud.firestore {
         // completed → completed: post-completion cost tracking written by the
         // completion flow (cost totals + journal entry refs). Status is
         // immutable here and only cost keys may change.
+        //
+        // `bomSnapshot` is deliberately NOT in that list: a completed order's cost
+        // basis is frozen for good.
         (prevStatus('completed') && newStatus('completed') && hasPerm('production:write')
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['totalMaterialCost', 'totalLaborCost', 'totalOverheadCost', 'totalProductionCost', 'unitCost', 'productionVariance', 'materialIssueEntryId', 'laborEntryId', 'overheadEntryId', 'completionEntryId', 'varianceEntryId', 'updatedAt']))
         ||
         // pending/approved/processing → cancelled
-        (newStatus('cancelled') && hasPerm('production:write') && !prevStatus('completed'))
+        //
+        // The `bomSnapshot` exclusion is new, and it closes a hole this change
+        // opened rather than one it inherited: this branch was the only remaining
+        // way to reach a cancelled order, and because it constrains neither the
+        // status NOR the affected keys, ANY field could ride along with the
+        // cancellation — including attaching a cost basis to an order that was
+        // already terminal. A cancelled order's cost is settled (its material was
+        // either never issued or was returned), so it must never acquire a basis.
+        //
+        // Cost basis changes are not a legitimate part of cancelling, so refusing
+        // them here costs nothing and keeps the snapshot genuinely write-once.
+        (newStatus('cancelled') && hasPerm('production:write') && !prevStatus('completed')
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['bomSnapshot']))
+        ||
+        // ── The one-time additive in-flight backfill ──────────────────────────
+        //
+        // Orders raised before the snapshot existed have no frozen basis, so they
+        // resolve their cost from whatever the BOM says today. This branch lets a
+        // privileged backfill attach a snapshot to those orders EXACTLY ONCE.
+        //
+        // Three deliberate constraints:
+        //   1. ABSENT-KEY, not falsy. `!resource.data.bomSnapshot` looks
+        //      equivalent but is not: reading an absent key in the rules language
+        //      raises "Property bomSnapshot is undefined on object", which
+        //      errors the WHOLE disjunction and denies the legitimate write. The
+        //      `keys().hasAny(...)` form is the one the file already uses for
+        //      this (`notSelfApproveOrUnset`, above).
+        //   2. Terminal orders are excluded — `completed`/`cancelled` cost is
+        //      already posted and frozen by the branch above, and rewriting it
+        //      would be a historical ledger rewrite.
+        //   3. `hasOnly(['bomSnapshot','updatedAt'])` — this branch cannot be
+        //      used to smuggle any other field change through the backfill path.
+        //
+        // Constraint 1 is also what makes a rerun safe: a second pass sees the
+        // key present and is refused rather than silently re-pricing the order.
+        (hasPerm('production:write')
+          && !resource.data.keys().hasAny(['bomSnapshot'])
+          && resource.data.status in ['pending', 'approved', 'processing', 'partially_completed']
+          && newStatus(resource.data.status)
+          && validBomSnapshot()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bomSnapshot', 'updatedAt']))
       ;
 
       allow delete: if false;

@@ -497,6 +497,13 @@ export default function GoodsReceiptsPage() {
             const { lotNumber, serialNumber, expiryDate, ...rest } = it;
             return {
               ...rest,
+              // `unitPrice` is optional in the FORM type so a fresh receipt line
+              // can stay blank instead of being seeded 0 — see PurchaseOrdersPage
+              // for the full rationale. `goodsReceiptFormSchema` refines every
+              // line back to a finite number before this runs, so `?? 0` is a TYPE
+              // NARROWING ONLY; `ProcurementService.validateProcurementLines`
+              // refuses an absent price at the service boundary.
+              unitPrice: it.unitPrice ?? 0,
               ...(lotNumber?.trim() ? { lotNumber: lotNumber.trim() } : {}),
               ...(serialNumber?.trim() ? { serialNumber: serialNumber.trim() } : {}),
               ...(expiryDate?.trim() ? { expiryDate: new Date(expiryDate.trim()) } : {}),

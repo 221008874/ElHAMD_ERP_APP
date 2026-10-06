@@ -192,7 +192,11 @@ Used later by F5 for variance comparison. If routing has no standard costs, F5 i
 **Service**: `MaterialCostingService`
 **Event**: `MATERIAL_ISSUE`
 **Journal**: Dr WIP (1145) / Cr Inventory (1141)
-**What**: For each BOM component: resolve unit cost (Product.costPrice → BomItem.unitCost fallback), compute `requiredQty = bomQty × producedQty × (1 + waste%)`, total = `requiredQty × unitCost`.
+**What**: For each BOM component: `requiredQty = bomQty × producedQty × (1 + waste%)`, total = `requiredQty × unitCost`.
+
+**Cost authority**: `BomItem.unitCost` — the approved formula cost — is the single source. **BOM `unitCost` is the authoritative formula cost for production material costing. Product master cost may assist when authoring a BOM but does not re-price an existing BOM or production order.** An explicit `unitCost: 0` is a real declared cost and stays 0; a missing cost is refused rather than substituted.
+
+The BOM items come from the order's own frozen `bomSnapshot` (written at `createProductionOrder`), falling back to the live BOM only for orders predating the migration. This supersedes an earlier policy that preferred `Product.costPrice` with the BOM as fallback, under which a later product-master edit silently re-priced production whose formula had not changed. `Product.costPrice` is not read at all on this path.
 
 ### F2 — Labor Absorption
 

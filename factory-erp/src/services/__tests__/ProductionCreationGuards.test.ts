@@ -207,6 +207,71 @@ describe('BOM and production-order creation guards', () => {
       expect(boms()).toHaveLength(0);
     });
 
+    /**
+     * I1 / I3 — a MISSING cost must be refused; an EXPLICIT `0` must not be.
+     *
+     * These were conflated by `item.unitCost ?? 0`. An absent cost therefore
+     * passed validation as a valid `0`, and `bomTotalCost` then read the RAW
+     * field and persisted `Bom.totalCost: NaN` — a figure displayed on the BOM
+     * list, the revision dialog and the production-order cost preview.
+     *
+     * `0` stays legal because a free / internally-supplied component is a real
+     * business value, pinned independently by `MaterialCostingService.test.ts`
+     * ("still allows an explicitly free component").
+     */
+    it('rejects a line with NO unit cost instead of coercing it to zero', async () => {
+      const base = { productId: 'comp-1', productCode: 'C1', productName: 'Comp', unit: 'pcs', quantity: 2 };
+      await expect(
+        service.createBom({ productId: 'p', name: 'n', version: '1', items: [{ ...base } as never] }),
+      ).rejects.toThrow(/a unit cost is required/);
+      expect(boms()).toHaveLength(0);
+    });
+
+    it('rejects a null unit cost too', async () => {
+      const base = { productId: 'comp-1', productCode: 'C1', productName: 'Comp', unit: 'pcs', quantity: 2 };
+      await expect(
+        service.createBom({ productId: 'p', name: 'n', version: '1', items: [{ ...base, unitCost: null } as never] }),
+      ).rejects.toThrow(/a unit cost is required/);
+      expect(boms()).toHaveLength(0);
+    });
+
+    it('ACCEPTS an explicit zero cost — a free component is a real value', async () => {
+      const bom = await service.createBom({
+        productId: 'p', name: 'Free', version: '1',
+        items: [{ productId: 'comp-1', productCode: 'C1', productName: 'Comp', unit: 'pcs', quantity: 3, unitCost: 0 }],
+      });
+      expect(bom.totalCost).toBe(0);
+      expect(Number.isNaN(bom.totalCost)).toBe(false);
+    });
+
+    it('never persists a NaN total, whatever the input', async () => {
+      const cases = [
+        { productId: 'comp-1', productCode: 'C1', productName: 'Comp', unit: 'pcs', quantity: 2 },            // absent
+        { productId: 'comp-1', productCode: 'C1', productName: 'Comp', unit: 'pcs', quantity: 2, unitCost: Number.NaN },
+        { productId: 'comp-1', productCode: 'C1', productName: 'Comp', unit: 'pcs', quantity: 2, unitCost: Number.POSITIVE_INFINITY },
+      ];
+      for (const item of cases) {
+        await expect(
+          service.createBom({ productId: 'p', name: 'n', version: '1', items: [item as never] }),
+        ).rejects.toThrow();
+      }
+      // Nothing was written, so there is nothing whose total could be NaN.
+      expect(boms()).toHaveLength(0);
+    });
+
+    it('a mixed BOM — one priced line, one unpriced — is refused whole', async () => {
+      // Refusing per-line rather than silently zeroing is the point: a partial
+      // BOM would look priced while costing at zero for the missing component.
+      await expect(service.createBom({
+        productId: 'p', name: 'Mixed', version: '1',
+        items: [
+          { productId: 'comp-1', productCode: 'C1', productName: 'Priced', unit: 'pcs', quantity: 1, unitCost: 5 },
+          { productId: 'comp-2', productCode: 'C2', productName: 'Unpriced', unit: 'pcs', quantity: 1 } as never,
+        ],
+      })).rejects.toThrow(/a unit cost is required/);
+      expect(boms()).toHaveLength(0);
+    });
+
     it('aggregates duplicate component lines into one weighted-quantity line', async () => {
       const bom = await service.createBom({
         productId: 'prod-fg', name: 'Dupes', version: '1.0',

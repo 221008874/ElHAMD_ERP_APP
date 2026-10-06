@@ -1,0 +1,199 @@
+{
+  "generatedAt": "2026-09-28T09:53:53.695Z",
+  "phases": "2-7 dry run (revised: authorized set only)",
+  "productionWrites": 0,
+  "productionReads": 28,
+  "source": {
+    "file": "backups/pre-sweep-wipe-2026-09-26T18-34-03.671Z.json",
+    "generatedAt": "2026-09-26T18:34:03.671Z",
+    "collections": 78,
+    "documents": 1294
+  },
+  "currentSnapshot": {
+    "file": "audit/production-pre-full-restore-20260928T094323Z.json",
+    "collections": 23,
+    "documents": 185
+  },
+  "totalSourceDocuments": 1294,
+  "totalCurrentDocuments": 185,
+  "classificationCounts": {
+    "AMBIGUOUS": 304,
+    "EXCLUDED_LIVE_SINGLETON": 1,
+    "PRESENT_CURRENT": 157,
+    "EXCLUDED_TEST": 794,
+    "EXCLUDED_MONOTONIC_COUNTER": 12,
+    "MISSING_PREINCIDENT_BUSINESS": 26,
+    "CURRENT_ONLY": 15
+  },
+  "ambiguousCount": 304,
+  "ambiguousByCollection": {
+    "account_balances": 2,
+    "accounts": 32,
+    "audit_logs": 190,
+    "bom_activation_claims": 1,
+    "boms": 2,
+    "categories": 1,
+    "customer_credit_reservations": 2,
+    "fiscal_periods": 3,
+    "goods_receipts": 2,
+    "locations": 2,
+    "production_orders": 6,
+    "products": 8,
+    "purchase_orders": 2,
+    "purchase_requisitions": 2,
+    "quotations": 2,
+    "roles": 5,
+    "serial_numbers": 5,
+    "stock_levels": 8,
+    "stock_lots": 5,
+    "stock_movements": 13,
+    "stock_transfers": 2,
+    "warehouse_zones": 3,
+    "warehouses": 5,
+    "work_centers": 1
+  },
+  "requiredMissing": [],
+  "referential": {
+    "fkChecked": 57,
+    "fkIssues": [],
+    "special": {
+      "A_all36ProductIdsResolve": true,
+      "B_warehouseDependentsResolve": true,
+      "C_bomResolves": true,
+      "D_poSupplierResolves": true,
+      "D_poRequisitionResolves": true,
+      "E_restoredProductCategoriesResolve": true,
+      "F_roleIdsCoverSurvivingUsers": true,
+      "allPass": true
+    }
+  },
+  "collisions": [],
+  "writeSetCount": 26,
+  "writeSetPerCollection": {
+    "products": 21,
+    "purchase_requisitions": 1,
+    "roles": 3,
+    "warehouses": 1
+  },
+  "writeSet": [
+    {
+      "key": "products/UKXLeiXsKzxsyWOYWhXt",
+      "payloadHash": "fbfd50b50a19321e6a91fd0d18697f6b1b509b7a7a6fdb554091c9b51f96af58"
+    },
+    {
+      "key": "products/XHOAHIkcmlJ4qedJyWHk",
+      "payloadHash": "709fb07b74fc6197382bf7bf63331245d4fdbd7aefe563d1ddf72c4eb2b31e37"
+    },
+    {
+      "key": "products/YHqssgQxhUEh29uqcC8D",
+      "payloadHash": "627321dc2192f7731854363969b6195fd20346e6dec51c25c9aff445714619a1"
+    },
+    {
+      "key": "products/ZCfQYk4iKPMlnlKemklQ",
+      "payloadHash": "9686dec21aae1d979d964d0704814b3e37c940177bfea246c0f35cef04527de0"
+    },
+    {
+      "key": "products/bivq9dmVEDhOZfL1rsrM",
+      "payloadHash": "de7495e66bca172652e36d5b89324673ec61743d05900b662b00d4963549e925"
+    },
+    {
+      "key": "products/fFgDqceyI6sCfOj9Yy5r",
+      "payloadHash": "ab8219b8c2ab5be78b425d59c2c7ecc9cce914e3607823e91aed550118d80488"
+    },
+    {
+      "key": "products/gXGdFyQfSXfUqSBsN6jD",
+      "payloadHash": "212dd4943e7fe040282c169db41fdfa66a2882c7252a55215f52039df991b146"
+    },
+    {
+      "key": "products/i6pgpANzG5zBDWVSRoOb",
+      "payloadHash": "0d8ae33204548b1a7003dfba84d00e05cb3d7a8358a70171d4aa1160e6048844"
+    },
+    {
+      "key": "products/igaHggHyHKZm7f7r5t2n",
+      "payloadHash": "23ea3f0d562b6407f622c3c8a067e1c3b864f4b87e15671efd089858ab6063e0"
+    },
+    {
+      "key": "products/jbFmOp5YLjaxBezXIf7W",
+      "payloadHash": "7d5782bdb0221a8f56d36bc2440369ac26e1e98c414035b92e303cfb4ba859f0"
+    },
+    {
+      "key": "products/jwm3XPB6882dKPuS3qpK",
+      "payloadHash": "72671756d2c3d308a76768610cf6a6d2eaa4ca076a30e10d7bfcb0bb7a8f41ae"
+    },
+    {
+      "key": "products/mDjMTd1wLvpOU4Sl2BaZ",
+      "payloadHash": "69575f356f0153116f02c1628450e2b92950af7ea95dc7b1a39832c33e92c59b"
+    },
+    {
+      "key": "products/mqjK6TKUnQV8Kga691j6",
+      "payloadHash": "f6d1835dd412c11f7ebfc7fa7fb7a6084911f449c47f8b68f4ae210ec0689000"
+    },
+    {
+      "key": "products/pDNzKhSP0Z8MzwQrPP2O",
+      "payloadHash": "84c0e9e88a86ea01c4bd1ed2171a903272fcc1601b9c167f218a9e84421ea380"
+    },
+    {
+      "key": "products/qRgKkUXI6FCHESwcJgpy",
+      "payloadHash": "65747449a2425238594a9fb7a088451231e9d7e29e2377e912587d9a4ac2c19c"
+    },
+    {
+      "key": "products/upXfAIS7tF6JLMSnUimQ",
+      "payloadHash": "d39b6ada2d1f9ac9e1220386be08e8c40dfaf707a367f2251b7137f919717aa0"
+    },
+    {
+      "key": "products/vIlSHJzH3afC0DinN609",
+      "payloadHash": "043fe1edbb87ceb894be6de598be4bf8d32d8de4a48a44ed148e2ea70f5afaba"
+    },
+    {
+      "key": "products/x77NEqE5tqTQDJ2UxyRN",
+      "payloadHash": "0b60c129bd86e2d16668ba8842f2deaa5b454ba9d5c1157fa45fc4ac1c8b1b3d"
+    },
+    {
+      "key": "products/xnzHfe7Sq6np2W6Kqruk",
+      "payloadHash": "2d28f2c06c12b5e5a7f7f0541de93e7f7b8b1d10d5a4df4f33e429a7ee3d5d87"
+    },
+    {
+      "key": "products/yal7l9wkAnXrkLgwfwMH",
+      "payloadHash": "e8aa7d862c85640ea9641c81f39cd6ca04d5b51c5490252802830c5b75b2de8e"
+    },
+    {
+      "key": "products/zNDlSRpE1bLQgVATomlQ",
+      "payloadHash": "0759e620e487c315be56af8d2542e8b2c6b436284bebb244725ed5eb014cafc9"
+    },
+    {
+      "key": "purchase_requisitions/Tj4W9cZaKkKCJOZOdTdJ",
+      "payloadHash": "7da7fdc5f0c39a885fd5a67f0a9c00ef7a0dd0d4067bcf6d4006526e68497d2e"
+    },
+    {
+      "key": "roles/QpWWjAnT3J1XpVlNMoOf",
+      "payloadHash": "1f11526917f338b26f83acfed430828a91023a8a84979487a110de0bbf648ef6"
+    },
+    {
+      "key": "roles/inventory-clerk-role",
+      "payloadHash": "df98e7d212a779656d04e3c2aa0f8f61df2c50002ffdce6a491e7f6b965b08d7"
+    },
+    {
+      "key": "roles/manager-role",
+      "payloadHash": "d537e85f55aa1c475519baba6782378669272d50b79ee845f74b40c26c7441a9"
+    },
+    {
+      "key": "warehouses/sDDanco3cRNVJ3nvfVED",
+      "payloadHash": "7d10c5dc64224ffafb104657442be0a5e8d168cef5b014868defb3b2208b9c8e"
+    }
+  ],
+  "protectedAlreadyRestored": [
+    "categories/jHiOUJRzLSIaoe0zNJpw",
+    "suppliers/ruN2tz3LAc9aBTL1rAvh"
+  ],
+  "gate": {
+    "freshSafetyBackup": true,
+    "decoderTestsPass": true,
+    "noAmbiguousInWriteSet": true,
+    "everyStagedFkResolves": true,
+    "everyTargetAbsent": true,
+    "noProtectedDocInWriteSet": true,
+    "allRequiredRecoveryIncluded": true,
+    "payloadHashesStable": true
+  },
+  "gateAllPass": true
+}

@@ -9,6 +9,16 @@ import { settingsService } from './SettingsService';
 
 const inventoryMovementTypes = new Set<InventoryMovementType>(['in', 'out', 'adjustment', 'transfer_in', 'transfer_out']);
 
+/**
+ * Movement types whose magnitude leaves stock.
+ *
+ * Kept as one literal set because the SIGN DERIVATION below and the manual
+ * movement guard in `InventoryService.createMovement` must agree: if a type is
+ * added here and not there, the ledger and the stock level diverge again.
+ */
+const stockDecreasingMovementTypes = new Set<InventoryMovementType>(['out', 'transfer_out']);
+
+
 type MovementData = {
   productId: string;
   warehouseId: string;
@@ -29,11 +39,48 @@ export class InventoryTransactionService {
    * Negative-stock policy: per-warehouse override wins, otherwise the global
    * `GeneralSettings.allowNegativeStock` (default false). Configuration read
    * (non-transactional), matching the previous settings-only behavior.
+   *
+   * ── Fail-closed on a warehouse READ FAILURE ────────────────────────────────
+   * The resolution order is deliberately three-way, and the three outcomes are
+   * NOT interchangeable:
+   *
+   *   1. warehouse read succeeded, override explicitly true/false -> use it
+   *   2. warehouse read succeeded, NO override (absent field)      -> inherit Global
+   *   3. warehouse read FAILED                                    -> DENY (false)
+   *
+   * (3) used to be `.catch(() => null)`, which made a read failure
+   * indistinguishable from (2): a permission error, an offline blip or a
+   * malformed document silently downgraded to the global policy. That is a
+   * fail-OPEN — the one direction that lets stock go negative precisely when the
+   * system cannot tell you what the policy is. It is now denied and logged.
+   *
+   * Deliberately NOT a fallback to Global: the whole point is that we do not
+   * know the answer. The write is refused, and the reason is reported rather than
+   * swallowed, so the operator sees a configuration/permission problem instead
+   * of a bare "insufficient stock".
+   *
+   * A failure reading the GLOBAL settings still propagates, which is also
+   * fail-closed — an exception refuses the operation outright.
    */
   static async resolveNegativeStockAllowed(warehouseId?: string | null): Promise<boolean> {
     if (warehouseId) {
-      const warehouse = await this.warehouses.getById(warehouseId).catch(() => null);
-      if (warehouse?.allowNegativeStock !== undefined) return warehouse.allowNegativeStock;
+      let warehouse: Warehouse | null;
+      try {
+        warehouse = await this.warehouses.getById(warehouseId);
+      } catch (error) {
+        console.error(
+          `Negative-stock policy: reading warehouse ${warehouseId} failed — denying negative stock `
+          + '(fail-closed; not falling back to the global policy).',
+          error,
+        );
+        return false;
+      }
+      // Only an ABSENT override means "inherit". A present `false` is a
+      // deliberate "forbid at this warehouse" and must win over a permissive
+      // global policy.
+      if (warehouse?.allowNegativeStock !== undefined && warehouse?.allowNegativeStock !== null) {
+        return warehouse.allowNegativeStock;
+      }
     }
     const settings = await settingsService.getGeneralSettings();
     return settings?.allowNegativeStock ?? false;
@@ -288,6 +335,26 @@ export class InventoryTransactionService {
     }
   }
 
+  /**
+   * The signed delta a movement of this type represents.
+   *
+   *   in / transfer_in    -> positive (stock arrived)
+   *   out / transfer_out  -> negative (stock left)
+   *   adjustment          -> as given; the sign is the correction direction
+   *
+   * Single source of truth for both the ledger writer below and the manual
+   * movement path in `InventoryService.createMovement`, so a stock change and
+   * its ledger row can never be written with opposing signs.
+   */
+  static signedMovementQuantity(movementType: InventoryMovementType, quantity: number): number {
+    // `adjustment` is the deliberate exception: for a stocktake variance or a
+    // write-off the sign IS the information (which way it was corrected), so it
+    // is passed through untouched rather than forced to a type-derived sign.
+    if (movementType === 'adjustment') return quantity;
+    const magnitude = Math.abs(quantity);
+    return stockDecreasingMovementTypes.has(movementType) ? -magnitude : magnitude;
+  }
+
   static createMovement(
     ctx: TransactionContext | BatchContext,
     data: MovementData,
@@ -299,7 +366,22 @@ export class InventoryTransactionService {
       productId: data.productId,
       warehouseId: data.warehouseId,
       movementType: data.movementType,
-      quantity: data.quantity,
+      // Persist the SIGN the movement represents, derived from the movement
+      // type rather than trusting whatever sign the caller happened to send.
+      //
+      // Almost every caller passes the natural positive magnitude with
+      // movementType 'out' (deliveries, purchase returns, production issues,
+      // lot issues, FEFO consumption), so the ledger recorded `+5` for a row
+      // that had moved stock by -5 — rendered green "+5" under a "صادر" label.
+      // The ledger row and the stock level must never contradict each other.
+      //
+      // `adjustment` is the deliberate exception: for a stocktake variance or a
+      // write-off the sign IS the information (which way it was corrected), so
+      // it is preserved as given rather than forced.
+      quantity: InventoryTransactionService.signedMovementQuantity(
+        data.movementType,
+        data.quantity,
+      ),
       referenceType: data.referenceType,
       referenceId: data.referenceId,
       notes: data.notes ?? '',

@@ -1,0 +1,121 @@
+ M firestore.indexes.json
+ M firestore.rules
+ M scripts/check-indexes.mjs
+ M src/app/components/Sidebar.tsx
+ M src/app/routes/index.tsx
+ M src/lib/document/renderPdf.test.ts
+ M src/lib/document/renderPdf.ts
+ M src/lib/document/theme.ts
+ M src/modules/inventory/components/index.ts
+ M src/modules/inventory/hooks/useInventory.ts
+ M src/modules/inventory/pages/InventoryDashboardPage.tsx
+ M src/modules/master-data/pages/ProductsPage.tsx
+ M src/modules/procurement/components/GoodsReceiptForm.tsx
+ M src/modules/procurement/components/PurchaseOrderForm.tsx
+ M src/modules/procurement/components/RequisitionForm.tsx
+ M src/modules/production/pages/BomsPage.tsx
+ M src/modules/production/pages/ProductionOrdersPage.tsx
+ M src/modules/production/pages/RoutingsPage.tsx
+ M src/modules/production/pages/WorkCentersPage.tsx
+ M src/services/AccountingService.ts
+ M src/services/BaseService.ts
+ M src/services/BomRevisionService.ts
+ M src/services/InventoryService.ts
+ M src/services/InventoryTransactionService.ts
+ M src/services/InvoiceService.ts
+ M src/services/LotService.ts
+ M src/services/MasterDataService.ts
+ M src/services/MaterialCostingService.ts
+ M src/services/MrpService.ts
+ M src/services/ProcurementService.ts
+ M src/services/ProductionService.ts
+ M src/services/ProductsService.ts
+ M src/services/QualityService.ts
+ M src/services/RoutingService.ts
+ M src/services/SalesService.ts
+ M src/services/SerialNumberService.ts
+ M src/services/SupplierPriceService.ts
+ M src/services/SupplierScorecardService.ts
+ M src/services/SuppliersService.ts
+ M src/services/WarehouseLayoutService.ts
+ M src/services/WorkCenterService.ts
+ M src/services/__tests__/InventoryService.binBalances.test.ts
+ M src/services/__tests__/InventoryService.stockHolds.test.ts
+ M src/services/__tests__/InventoryService.test.ts
+ M src/services/__tests__/InventoryTransactionService.test.ts
+ M src/services/__tests__/InvoiceService.postInvoice.test.ts
+ M src/services/__tests__/MasterDataServices.test.ts
+ M src/services/__tests__/MaterialCostingService.test.ts
+ M src/services/__tests__/ProcurementService.purchaseReturn.test.ts
+ M src/services/__tests__/ProcurementService.test.ts
+ M src/services/__tests__/ProductionCompletionCosting.test.ts
+ M src/services/__tests__/ProductionService.test.ts
+ M src/services/__tests__/QualityService.test.ts
+ M src/services/__tests__/RollbackAndAuth.test.ts
+ M src/services/__tests__/RoutingService.test.ts
+ M src/services/__tests__/SupplierScorecardService.test.ts
+ M src/types/firebase/index.ts
+ M src/types/firebase/production_routings.ts
+ M src/types/firebase/sales_orders.ts
+ M src/types/firebase/work_centers.ts
+?? audit/.account-closure-restore.json
+?? audit/.account-dependency-restore.json
+?? audit/.account-hierarchy-compatibility.json
+?? audit/.account-recovery-evidence.json
+?? audit/.backup-authenticity.json
+?? audit/.dangling-references.json
+?? audit/.data-authenticity.json
+?? audit/.firestore-dump-codec-proof.json
+?? audit/.fiscal-period-reconstruction.json
+?? audit/.fiscal-period-recovery.json
+?? audit/.full-restore-dry-run.json
+?? audit/.full-restore-result.json
+?? audit/.missing-products-recoverable.json
+?? audit/.phase0-safety-backup.json
+?? audit/.pre-restore-closure-backup-2026-09-29T03-28-53-832Z.json
+?? audit/.pre-restore-closure-backup-2026-09-29T03-29-28-521Z.json
+?? audit/.pre-restore-closure-backup-2026-09-29T03-30-35-929Z.json
+?? audit/.pre-restore-closure-backup-2026-09-29T03-30-46-213Z.json
+?? audit/.pre-restore-safety-backup-20260929T000000Z.json
+?? audit/.pre-restore-settings-20260929T000000Z.json
+?? audit/.predeploy-account-mapping.json
+?? audit/.prod-feature-verify-result.json
+?? audit/.recovery-5-evidence.json
+?? audit/.recovery-7-payloads.json
+?? audit/.recovery-dry-run.json
+?? audit/.recovery-evidence-phase2.json
+?? audit/.recovery-execution-20260928.json
+?? audit/.recovery-manifest.json
+?? audit/.recovery-postcheck.json
+?? audit/.restore-codec-proof.json
+?? audit/.restore-encoding-proof.json
+?? audit/.restore-referential-integrity.json
+?? audit/.roles-staged-payloads.json
+?? audit/.ship-readiness.json
+?? audit/.verify-accounts-diff.json
+?? audit/.verify-accounts.json
+?? audit/production-pre-fiscal-reconstruct-20260928T102826Z.json
+?? audit/production-pre-full-restore-20260928T094323Z.json
+?? audit/production-pre-restore-backup-20260928T082419Z.json
+?? parallel-agent-staged.patch
+?? parallel-agent-status.txt
+?? parallel-agent-working-tree.patch
+?? scripts/_probe.pdf
+?? src/constants/production.ts
+?? src/lib/document/bidi.test.ts
+?? src/lib/document/bidi.ts
+?? src/lib/document/renderPdf.e2e.test.ts
+?? src/modules/inventory/components/BinDriftCard.tsx
+?? src/modules/master-data/__tests__/ProductsPage.editPrices.test.tsx
+?? src/modules/procurement/components/__tests__/
+?? src/modules/procurement/hooks/useSupplierPrices.ts
+?? src/services/__tests__/BomRevisionAndWaste.test.ts
+?? src/services/__tests__/InventoryService.reconciliation.test.ts
+?? src/services/__tests__/ProcurementService.supplierRef.test.ts
+?? src/services/__tests__/ProductionCompletionConcurrency.test.ts
+?? src/services/__tests__/RoutingService.activation.test.ts
+?? src/services/__tests__/SalesService.cancelCompensation.test.ts
+?? src/services/__tests__/SupplierPriceService.priceMap.test.ts
+?? src/services/__tests__/WarehouseLayoutService.test.ts
+?? src/services/bomItemNormalization.ts
+?? src/services/inventoryHolds.ts

@@ -1,0 +1,208 @@
+{
+  "runDate": "2026-09-28",
+  "project": "elhamd-erp-b755a",
+  "finalStatus": "FISCAL PERIOD RECONSTRUCTED — `fiscal_periods/2026` CREATED",
+  "target": "fiscal_periods/2026",
+  "safetyBackup": {
+    "file": "audit/production-pre-fiscal-reconstruct-20260928T102826Z.json",
+    "documents": 211,
+    "collections": 24,
+    "readOperations": 24,
+    "bytes": 254461,
+    "parseOk": true,
+    "truncated": 0,
+    "failed": 0
+  },
+  "preconditions": {
+    "noValidOpen2026PeriodInProduction": true,
+    "fiscalPeriodsCount": 0,
+    "threeCandidatePeriodsStillExcluded": true,
+    "candidates": [
+      "PfJMASMaHNDY5lsgg2Uz",
+      "2TMGjxb935zMEhGdjGpi",
+      "JLztfzHulPylaI6dCgX9"
+    ],
+    "accountsAndAccountingSettingsUnchanged": true,
+    "accountsCount": 30,
+    "accountingSettings": [
+      "default"
+    ]
+  },
+  "payload": {
+    "name": "2026",
+    "periodNumber": "2026",
+    "granularity": "yearly",
+    "status": "open",
+    "startDate": "2026-01-01T00:00:00.000Z",
+    "endDate": "2026-12-31T23:59:59.000Z",
+    "createdAt": "<Timestamp.now()>",
+    "updatedAt": "<Timestamp.now()>",
+    "fieldSet": [
+      "createdAt",
+      "endDate",
+      "granularity",
+      "name",
+      "periodNumber",
+      "startDate",
+      "status",
+      "updatedAt"
+    ]
+  },
+  "evidenceSource": {
+    "file": "scripts/backup-before-wipe.json",
+    "snapshot": "2026-09-17",
+    "role": "CONVENTION and date evidence only — not a restoration claim",
+    "establishedFieldSet": [
+      "name",
+      "periodNumber",
+      "startDate",
+      "endDate",
+      "granularity",
+      "status",
+      "createdAt",
+      "updatedAt"
+    ],
+    "establishedValues": {
+      "id": "2026",
+      "name": "2026",
+      "periodNumber": "2026",
+      "startDate": "2026-01-01T00:00:00Z",
+      "endDate": "2026-12-31T23:59:59Z",
+      "status": "open",
+      "granularity": "yearly"
+    },
+    "schemaNote": "src/types/firebase/fiscal_periods.ts — the application does NOT store an id field on these documents, so none was written."
+  },
+  "writeResult": {
+    "operation": "create()",
+    "writes": 1,
+    "deletes": 0,
+    "updates": 0,
+    "merges": 0,
+    "upserts": 0,
+    "sets": 0
+  },
+  "postWriteVerification": [
+    {
+      "name": "document exists",
+      "pass": true,
+      "detail": "true"
+    },
+    {
+      "name": "exact id = \"2026\"",
+      "pass": true,
+      "detail": "2026"
+    },
+    {
+      "name": "status = \"open\"",
+      "pass": true,
+      "detail": "open"
+    },
+    {
+      "name": "periodNumber = \"2026\"",
+      "pass": true,
+      "detail": "2026"
+    },
+    {
+      "name": "name = \"2026\"",
+      "pass": true,
+      "detail": "2026"
+    },
+    {
+      "name": "granularity = \"yearly\"",
+      "pass": true,
+      "detail": "yearly"
+    },
+    {
+      "name": "startDate exactly 2026-01-01T00:00:00Z",
+      "pass": true,
+      "detail": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "name": "endDate exactly 2026-12-31T23:59:59Z",
+      "pass": true,
+      "detail": "2026-12-31T23:59:59.000Z"
+    },
+    {
+      "name": "native Timestamp representation (not Date/string)",
+      "pass": true,
+      "detail": "startDate/endDate/createdAt are Timestamp instances"
+    },
+    {
+      "name": "field set matches the 2026-09-17 convention exactly",
+      "pass": true,
+      "detail": "createdAt,endDate,granularity,name,periodNumber,startDate,status,updatedAt"
+    },
+    {
+      "name": "no optional field invented",
+      "pass": true,
+      "detail": "only the 8 convention fields present"
+    },
+    {
+      "name": "accounts unchanged (still 30)",
+      "pass": true,
+      "detail": "30"
+    },
+    {
+      "name": "accounting_settings unchanged (1, default)",
+      "pass": true,
+      "detail": "1 doc(s), default identical: true"
+    }
+  ],
+  "verificationPassed": true,
+  "reads": 35,
+  "log": [
+    "==============================================================================",
+    "FISCAL PERIOD RECONSTRUCTION — fiscal_periods/2026",
+    "==============================================================================",
+    "\n--- PRECONDITION 1: fiscal_periods must hold no valid/open real 2026 period ---",
+    "  fiscal_periods currently contains 0 document(s)",
+    "\n--- PRECONDITION 2: the three 2026-09-26 candidates must remain excluded ---",
+    "    absent (correct)  fiscal_periods/PfJMASMaHNDY5lsgg2Uz",
+    "    absent (correct)  fiscal_periods/2TMGjxb935zMEhGdjGpi",
+    "    absent (correct)  fiscal_periods/JLztfzHulPylaI6dCgX9",
+    "\n--- PRECONDITION 3: accounts and accounting_settings/default unchanged ---",
+    "    accounts: 30 documents",
+    "    accounting_settings: 1 document(s) -> default",
+    "    expected 30 accounts + accounting_settings/default only: true",
+    "\n--- PRECONDITION 4: fresh read-only safety backup ---",
+    "    file: audit/production-pre-fiscal-reconstruct-20260928T102826Z.json",
+    "    211 documents / 24 collections / 24 read ops / undefined bytes",
+    "    parseable=true  truncated=0  failed=0  -> OK",
+    "\n--- PRE-WRITE VALIDATION ---",
+    "    PASS  dates form a valid yearly period                 2026-01-01T00:00:00.000Z -> 2026-12-31T23:59:59.000Z",
+    "    PASS  status is \"open\"                                 open",
+    "    PASS  periodNumber is \"2026\"                           2026",
+    "    PASS  granularity is \"yearly\"                          yearly",
+    "    PASS  name present (FiscalPeriod requires it)          2026",
+    "    PASS  startDate/endDate are native Timestamp           Timestamp objects, never JS Date",
+    "    PASS  Timestamps base satisfied (createdAt/updatedAt)  both Timestamp",
+    "    PASS  granularity in the type union                    'monthly' | 'quarterly' | 'yearly'",
+    "    PASS  status in the allowed set                        'open' | 'closed' | 'locked'",
+    "    PASS  no id field invented                             the app does not store id on fiscal_periods",
+    "    PASS  no optional field invented                       lock/close/createdBy fields omitted",
+    "    PASS  covers today (2026-09-28)                        2026-09-28T12:00Z within range",
+    "    PASS  fiscal_periods/2026 does not exist               absent",
+    "    PASS  no conflicting open 2026 period                  none",
+    "\n--- EXECUTE: one create() ---",
+    "    exact payload: {\"name\":\"2026\",\"periodNumber\":\"2026\",\"startDate\":\"2026-01-01T00:00:00.000Z\",\"endDate\":\"2026-12-31T23:59:59.000Z\",\"granularity\":\"yearly\",\"status\":\"open\",\"createdAt\":\"Timestamp\",\"updatedAt\":\"Timestamp\"}",
+    "    create() committed: fiscal_periods/2026",
+    "\n--- POST-WRITE VERIFICATION ---",
+    "    PASS  document exists                                      true",
+    "    PASS  exact id = \"2026\"                                    2026",
+    "    PASS  status = \"open\"                                      open",
+    "    PASS  periodNumber = \"2026\"                                2026",
+    "    PASS  name = \"2026\"                                        2026",
+    "    PASS  granularity = \"yearly\"                               yearly",
+    "    PASS  startDate exactly 2026-01-01T00:00:00Z               2026-01-01T00:00:00.000Z",
+    "    PASS  endDate exactly 2026-12-31T23:59:59Z                 2026-12-31T23:59:59.000Z",
+    "    PASS  native Timestamp representation (not Date/string)    startDate/endDate/createdAt are Timestamp instances",
+    "    PASS  field set matches the 2026-09-17 convention exactly  createdAt,endDate,granularity,name,periodNumber,startDate,status,updatedAt",
+    "    PASS  no optional field invented                           only the 8 convention fields present",
+    "    PASS  accounts unchanged (still 30)                        30",
+    "    PASS  accounting_settings unchanged (1, default)           1 doc(s), default identical: true",
+    "\ntotal writes: 1   total deletes: 0   reads: 35",
+    "FISCAL PERIOD RECONSTRUCTED — `fiscal_periods/2026` CREATED",
+    "=============================================================================="
+  ]
+}

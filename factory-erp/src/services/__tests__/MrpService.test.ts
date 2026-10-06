@@ -287,6 +287,87 @@ describe('MrpService', () => {
   });
 
   describe('runMrp', () => {
+    /**
+     * MRP's cost source is the BOM snapshot BY DESIGN (docs/business-logic.md:
+     * `shortageCost = netReq × unitCost`), and it is deliberately NOT re-sourced
+     * from `Product.costPrice` — that would be a costing-model change.
+     *
+     * What these tests pin is that an UNPRICED line cannot propagate. `unitCost`
+     * was copied verbatim off the BOM item with no guard, so a missing cost made
+     * `shortageCost` NaN, which then poisoned `totalShortageCost`, the planned
+     * order's `totalCost` and the `unitPrice` of any purchase requisition
+     * generated from it. `MaterialCostingService:85` refuses the same state.
+     */
+    it('refuses to run against a BOM component with no unit cost, rather than estimating NaN', async () => {
+      mockProductionService.getOrdersByStatus.mockImplementation(async (status: string) => {
+        if (status === 'pending') return [makeOrder('po-1', 'finished-1', 10)];
+        return [];
+      });
+      mockProductionService.getBomsByProduct.mockImplementation(async (pid: string) => {
+        if (pid === 'finished-1') {
+          return [makeBom('finished-1', [
+            // unitCost deliberately absent (cast to satisfy the fixture's type).
+            { productId: 'raw-1', productCode: 'RM-001', productName: 'Steel', quantity: 2, unit: 'kg' } as never,
+          ])];
+        }
+        return [];
+      });
+      mockInventoryService.getStockLevelsByProduct.mockImplementation(async (pid: string) => {
+        if (pid === 'raw-1') return [makeStockLevel('raw-1', 0)];
+        return [];
+      });
+
+      await expect(service.runMrp(mockProductionService, mockInventoryService))
+        .rejects.toThrow(/no usable unit cost/);
+    });
+
+    it('accepts an explicitly free component (unitCost 0)', async () => {
+      mockProductionService.getOrdersByStatus.mockImplementation(async (status: string) => {
+        if (status === 'pending') return [makeOrder('po-1', 'finished-1', 10)];
+        return [];
+      });
+      mockProductionService.getBomsByProduct.mockImplementation(async (pid: string) => {
+        if (pid === 'finished-1') return [makeBom('finished-1', [
+          { productId: 'raw-1', productCode: 'RM-001', productName: 'Steel', quantity: 2, unit: 'kg', unitCost: 0 },
+        ])];
+        return [];
+      });
+      mockInventoryService.getStockLevelsByProduct.mockImplementation(async (pid: string) => {
+        if (pid === 'raw-1') return [makeStockLevel('raw-1', 0)];
+        return [];
+      });
+
+      const run = await service.runMrp(mockProductionService, mockInventoryService);
+
+      // Zero is a real cost, not a missing one.
+      expect(run.status).toBe('completed');
+      expect(run.summary.totalShortageCost).toBe(0);
+      expect(Number.isNaN(run.summary.totalShortageCost)).toBe(false);
+    });
+
+    it('prices a shortage from the BOM snapshot, not from a NaN', async () => {
+      mockProductionService.getOrdersByStatus.mockImplementation(async (status: string) => {
+        if (status === 'pending') return [makeOrder('po-1', 'finished-1', 10)];
+        return [];
+      });
+      mockProductionService.getBomsByProduct.mockImplementation(async (pid: string) => {
+        if (pid === 'finished-1') return [makeBom('finished-1', [
+          { productId: 'raw-1', productCode: 'RM-001', productName: 'Steel', quantity: 2, unit: 'kg', unitCost: 5 },
+        ])];
+        return [];
+      });
+      mockInventoryService.getStockLevelsByProduct.mockImplementation(async (pid: string) => {
+        if (pid === 'raw-1') return [makeStockLevel('raw-1', 0)];
+        return [];
+      });
+
+      const run = await service.runMrp(mockProductionService, mockInventoryService);
+
+      // Gross = 10 × 2 = 20, no stock → net 20, at the snapshot's 5.
+      expect(Number.isNaN(run.summary.totalShortageCost)).toBe(false);
+      expect(run.summary.totalShortageCost).toBe(100);
+    });
+
     it('should create a run record and generate planned orders for shortages', async () => {
       mockProductionService.getOrdersByStatus.mockImplementation(async (status: string) => {
         if (status === 'pending') return [makeOrder('po-1', 'finished-1', 10)];

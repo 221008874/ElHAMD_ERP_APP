@@ -1,0 +1,339 @@
+{
+  "generatedAt": "2026-09-28T08:53:02.602Z",
+  "dangling": [
+    {
+      "from": "account_balances/1sRd7VT9cxyXaJWAHeg6_PRODWF2-20260928-v9cwd-fp",
+      "field": "periodId",
+      "value": "PRODWF2-20260928-v9cwd-fp",
+      "targetCollection": "fiscal_periods",
+      "missing": "fiscal_periods/PRODWF2-20260928-v9cwd-fp"
+    },
+    {
+      "from": "account_balances/nBMrm9Uxq9dBgIghg6uq_PRODWF2-20260928-v9cwd-fp",
+      "field": "accountId",
+      "value": "nBMrm9Uxq9dBgIghg6uq",
+      "targetCollection": "accounts",
+      "missing": "accounts/nBMrm9Uxq9dBgIghg6uq"
+    },
+    {
+      "from": "account_balances/nBMrm9Uxq9dBgIghg6uq_PRODWF2-20260928-v9cwd-fp",
+      "field": "periodId",
+      "value": "PRODWF2-20260928-v9cwd-fp",
+      "targetCollection": "fiscal_periods",
+      "missing": "fiscal_periods/PRODWF2-20260928-v9cwd-fp"
+    },
+    {
+      "from": "boms/0HcPX9tiAQnF2vrETAHL",
+      "field": "productId",
+      "value": "upXfAIS7tF6JLMSnUimQ",
+      "targetCollection": "products",
+      "missing": "products/upXfAIS7tF6JLMSnUimQ"
+    },
+    {
+      "from": "goods_receipts/6utnAn9niNHnrFb8El1H",
+      "field": "warehouseId",
+      "value": "sDDanco3cRNVJ3nvfVED",
+      "targetCollection": "warehouses",
+      "missing": "warehouses/sDDanco3cRNVJ3nvfVED"
+    },
+    {
+      "from": "goods_receipts/D8g38vvo8FUfcbT7daZF",
+      "field": "purchaseOrderId",
+      "value": "W7lqehj6yh6SRXbx6i5X",
+      "targetCollection": "purchase_orders",
+      "missing": "purchase_orders/W7lqehj6yh6SRXbx6i5X"
+    },
+    {
+      "from": "goods_receipts/D8g38vvo8FUfcbT7daZF",
+      "field": "warehouseId",
+      "value": "PRODWF2-20260928-v9cwd-wh",
+      "targetCollection": "warehouses",
+      "missing": "warehouses/PRODWF2-20260928-v9cwd-wh"
+    },
+    {
+      "from": "goods_receipts/Mozb3e4vuPoUVb1vYoC7",
+      "field": "warehouseId",
+      "value": "sDDanco3cRNVJ3nvfVED",
+      "targetCollection": "warehouses",
+      "missing": "warehouses/sDDanco3cRNVJ3nvfVED"
+    },
+    {
+      "from": "journal_entries/29q9k0EnWGnFZToBaHSE",
+      "field": "periodId",
+      "value": "PRODWF2-20260928-v9cwd-fp",
+      "targetCollection": "fiscal_periods",
+      "missing": "fiscal_periods/PRODWF2-20260928-v9cwd-fp"
+    },
+    {
+      "from": "locations/2Te3XiKDGAaXdJpuHZwa",
+      "field": "warehouseId",
+      "value": "sDDanco3cRNVJ3nvfVED",
+      "targetCollection": "warehouses",
+      "missing": "warehouses/sDDanco3cRNVJ3nvfVED"
+    },
+    {
+      "from": "locations/WkFI1G0NWIHCJMOKHGjG",
+      "field": "warehouseId",
+      "value": "sDDanco3cRNVJ3nvfVED",
+      "targetCollection": "warehouses",
+      "missing": "warehouses/sDDanco3cRNVJ3nvfVED"
+    },
+    {
+      "from": "locations/hGBroPdxhDIkaFpypm79",
+      "field": "warehouseId",
+      "value": "sDDanco3cRNVJ3nvfVED",
+      "targetCollection": "warehouses",
+      "missing": "warehouses/sDDanco3cRNVJ3nvfVED"
+    },
+    {
+      "from": "products/2C3QDonQcsPkRQJAoPmB",
+      "field": "categoryId",
+      "value": "jHiOUJRzLSIaoe0zNJpw",
+      "targetCollection": "categories",
+      "missing": "categories/jHiOUJRzLSIaoe0zNJpw"
+    },
+    {
+      "from": "products/2yuVnxAQZwfxkWStoCCc",
+      "field": "categoryId",
+      "value": "jHiOUJRzLSIaoe0zNJpw",
+      "targetCollection": "categories",
+      "missing": "categories/jHiOUJRzLSIaoe0zNJpw"
+    },
+    {
+      "from": "products/3XI1meHcoSQqnl40jYGr",
+      "field": "categoryId",
+      "value": "jHiOUJRzLSIaoe0zNJpw",
+      "targetCollection": "categories",
+      "missing": "categories/jHiOUJRzLSIaoe0zNJpw"
+    },
+    {
+      "from": "products/4S22QOmLfinxhPqQugl3",
+      "field": "categoryId",
+      "value": "jHiOUJRzLSIaoe0zNJpw",
+      "targetCollection": "categories",
+      "missing": "categories/jHiOUJRzLSIaoe0zNJpw"
+    },
+    {
+      "from": "products/5PAtItZJZ4O3v006KWsG",
+      "field": "categoryId",
+      "value": "jHiOUJRzLSIaoe0zNJpw",
+      "targetCollection": "categories",
+      "missing": "categories/jHiOUJRzLSIaoe0zNJpw"
+    },
+    {
+      "from": "products/6J8crl9xbW7PpXwRQj8t",
+      "field": "categoryId",
+      "value": "jHiOUJRzLSIaoe0zNJpw",
+      "targetCollection": "categories",
+      "missing": "categories/jHiOUJRzLSIaoe0zNJpw"
+    },
+    {
+      "from": "products/87nShuHxwg71ldq5mc6Y",
+      "field": "categoryId",
+      "value": "jHiOUJRzLSIaoe0zNJpw",
+      "targetCollection": "categories",
+      "missing": "categories/jHiOUJRzLSIaoe0zNJpw"
+    },
+    {
+      "from": "products/9y2quRcOWEaRJuGX6Iu5",
+      "field": "categoryId",
+      "value": "jHiOUJRzLSIaoe0zNJpw",
+      "targetCollection": "categories",
+      "missing": "categories/jHiOUJRzLSIaoe0zNJpw"
+    },
+    {
+      "from": "products/A9A1O7007B2kSrZeZKwX",
+      "field": "categoryId",
+      "value": "jHiOUJRzLSIaoe0zNJpw",
+      "targetCollection": "categories",
+      "missing": "categories/jHiOUJRzLSIaoe0zNJpw"
+    },
+    {
+      "from": "products/DNsQs02LsuwTC18PWoQa",
+      "field": "categoryId",
+      "value": "jHiOUJRzLSIaoe0zNJpw",
+      "targetCollection": "categories",
+      "missing": "categories/jHiOUJRzLSIaoe0zNJpw"
+    },
+    {
+      "from": "products/DrXe8m6kuvQfyWWOzaHi",
+      "field": "categoryId",
+      "value": "jHiOUJRzLSIaoe0zNJpw",
+      "targetCollection": "categories",
+      "missing": "categories/jHiOUJRzLSIaoe0zNJpw"
+    },
+    {
+      "from": "products/EUrSUoj3HZyXD2Fik8rX",
+      "field": "categoryId",
+      "value": "jHiOUJRzLSIaoe0zNJpw",
+      "targetCollection": "categories",
+      "missing": "categories/jHiOUJRzLSIaoe0zNJpw"
+    },
+    {
+      "from": "products/GYbFha5VfEDHyp8YxeB5",
+      "field": "categoryId",
+      "value": "jHiOUJRzLSIaoe0zNJpw",
+      "targetCollection": "categories",
+      "missing": "categories/jHiOUJRzLSIaoe0zNJpw"
+    },
+    {
+      "from": "products/HbkL9A7O5Ap6uzzj6BJ7",
+      "field": "categoryId",
+      "value": "jHiOUJRzLSIaoe0zNJpw",
+      "targetCollection": "categories",
+      "missing": "categories/jHiOUJRzLSIaoe0zNJpw"
+    },
+    {
+      "from": "products/LoV3In4CsJL3whCVbe3b",
+      "field": "categoryId",
+      "value": "jHiOUJRzLSIaoe0zNJpw",
+      "targetCollection": "categories",
+      "missing": "categories/jHiOUJRzLSIaoe0zNJpw"
+    },
+    {
+      "from": "products/MqWhYlZOxVmTE1tGEAxN",
+      "field": "categoryId",
+      "value": "jHiOUJRzLSIaoe0zNJpw",
+      "targetCollection": "categories",
+      "missing": "categories/jHiOUJRzLSIaoe0zNJpw"
+    },
+    {
+      "from": "purchase_orders/3yJmzzmjoumfDthTtBG9",
+      "field": "supplierId",
+      "value": "ruN2tz3LAc9aBTL1rAvh",
+      "targetCollection": "suppliers",
+      "missing": "suppliers/ruN2tz3LAc9aBTL1rAvh"
+    },
+    {
+      "from": "purchase_orders/3yJmzzmjoumfDthTtBG9",
+      "field": "requisitionId",
+      "value": "Tj4W9cZaKkKCJOZOdTdJ",
+      "targetCollection": "purchase_requisitions",
+      "missing": "purchase_requisitions/Tj4W9cZaKkKCJOZOdTdJ"
+    },
+    {
+      "from": "purchase_orders/FSUjhoOybTDemLYhiV39",
+      "field": "supplierId",
+      "value": "PRODWF2-20260928-cut3g-sup",
+      "targetCollection": "suppliers",
+      "missing": "suppliers/PRODWF2-20260928-cut3g-sup"
+    },
+    {
+      "from": "stock_movements/TB6CzK3DW6eH799C90YU",
+      "field": "productId",
+      "value": "PRODWF2-20260928-v9cwd-prod",
+      "targetCollection": "products",
+      "missing": "products/PRODWF2-20260928-v9cwd-prod"
+    },
+    {
+      "from": "stock_movements/TB6CzK3DW6eH799C90YU",
+      "field": "warehouseId",
+      "value": "PRODWF2-20260928-v9cwd-wh",
+      "targetCollection": "warehouses",
+      "missing": "warehouses/PRODWF2-20260928-v9cwd-wh"
+    },
+    {
+      "from": "stock_movements/TB6CzK3DW6eH799C90YU",
+      "field": "referenceId",
+      "value": "D8g38vvo8FUfcbT7daZF",
+      "targetCollection": "purchase_orders",
+      "missing": "purchase_orders/D8g38vvo8FUfcbT7daZF"
+    }
+  ],
+  "distinctMissing": [
+    {
+      "missing": "fiscal_periods/PRODWF2-20260928-v9cwd-fp",
+      "referencedBy": [
+        "account_balances/1sRd7VT9cxyXaJWAHeg6_PRODWF2-20260928-v9cwd-fp.periodId",
+        "account_balances/nBMrm9Uxq9dBgIghg6uq_PRODWF2-20260928-v9cwd-fp.periodId",
+        "journal_entries/29q9k0EnWGnFZToBaHSE.periodId"
+      ]
+    },
+    {
+      "missing": "accounts/nBMrm9Uxq9dBgIghg6uq",
+      "referencedBy": [
+        "account_balances/nBMrm9Uxq9dBgIghg6uq_PRODWF2-20260928-v9cwd-fp.accountId"
+      ]
+    },
+    {
+      "missing": "products/upXfAIS7tF6JLMSnUimQ",
+      "referencedBy": [
+        "boms/0HcPX9tiAQnF2vrETAHL.productId"
+      ]
+    },
+    {
+      "missing": "warehouses/sDDanco3cRNVJ3nvfVED",
+      "referencedBy": [
+        "goods_receipts/6utnAn9niNHnrFb8El1H.warehouseId",
+        "goods_receipts/Mozb3e4vuPoUVb1vYoC7.warehouseId",
+        "locations/2Te3XiKDGAaXdJpuHZwa.warehouseId",
+        "locations/WkFI1G0NWIHCJMOKHGjG.warehouseId",
+        "locations/hGBroPdxhDIkaFpypm79.warehouseId"
+      ]
+    },
+    {
+      "missing": "purchase_orders/W7lqehj6yh6SRXbx6i5X",
+      "referencedBy": [
+        "goods_receipts/D8g38vvo8FUfcbT7daZF.purchaseOrderId"
+      ]
+    },
+    {
+      "missing": "warehouses/PRODWF2-20260928-v9cwd-wh",
+      "referencedBy": [
+        "goods_receipts/D8g38vvo8FUfcbT7daZF.warehouseId",
+        "stock_movements/TB6CzK3DW6eH799C90YU.warehouseId"
+      ]
+    },
+    {
+      "missing": "categories/jHiOUJRzLSIaoe0zNJpw",
+      "referencedBy": [
+        "products/2C3QDonQcsPkRQJAoPmB.categoryId",
+        "products/2yuVnxAQZwfxkWStoCCc.categoryId",
+        "products/3XI1meHcoSQqnl40jYGr.categoryId",
+        "products/4S22QOmLfinxhPqQugl3.categoryId",
+        "products/5PAtItZJZ4O3v006KWsG.categoryId",
+        "products/6J8crl9xbW7PpXwRQj8t.categoryId",
+        "products/87nShuHxwg71ldq5mc6Y.categoryId",
+        "products/9y2quRcOWEaRJuGX6Iu5.categoryId",
+        "products/A9A1O7007B2kSrZeZKwX.categoryId",
+        "products/DNsQs02LsuwTC18PWoQa.categoryId",
+        "products/DrXe8m6kuvQfyWWOzaHi.categoryId",
+        "products/EUrSUoj3HZyXD2Fik8rX.categoryId",
+        "products/GYbFha5VfEDHyp8YxeB5.categoryId",
+        "products/HbkL9A7O5Ap6uzzj6BJ7.categoryId",
+        "products/LoV3In4CsJL3whCVbe3b.categoryId",
+        "products/MqWhYlZOxVmTE1tGEAxN.categoryId"
+      ]
+    },
+    {
+      "missing": "suppliers/ruN2tz3LAc9aBTL1rAvh",
+      "referencedBy": [
+        "purchase_orders/3yJmzzmjoumfDthTtBG9.supplierId"
+      ]
+    },
+    {
+      "missing": "purchase_requisitions/Tj4W9cZaKkKCJOZOdTdJ",
+      "referencedBy": [
+        "purchase_orders/3yJmzzmjoumfDthTtBG9.requisitionId"
+      ]
+    },
+    {
+      "missing": "suppliers/PRODWF2-20260928-cut3g-sup",
+      "referencedBy": [
+        "purchase_orders/FSUjhoOybTDemLYhiV39.supplierId"
+      ]
+    },
+    {
+      "missing": "products/PRODWF2-20260928-v9cwd-prod",
+      "referencedBy": [
+        "stock_movements/TB6CzK3DW6eH799C90YU.productId"
+      ]
+    },
+    {
+      "missing": "purchase_orders/D8g38vvo8FUfcbT7daZF",
+      "referencedBy": [
+        "stock_movements/TB6CzK3DW6eH799C90YU.referenceId"
+      ]
+    }
+  ]
+}

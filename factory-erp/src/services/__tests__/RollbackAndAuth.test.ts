@@ -289,6 +289,11 @@ function getAuditLogs(): Record<string, unknown>[] {
 function seedProducts() {
   mockStore.data[COLLECTIONS.PRODUCTS] = {
     'prod-1': { id: 'prod-1', code: 'PC-1', name: 'Widget', unit: 'pcs', baseUnit: 'pcs', unitPrice: 5, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    // A2-iii′: the completion-time unit guard reads the component's stock unit
+    // from its product master. Without this the BOM line's `unit` cannot be
+    // checked against anything, and completion is refused before it ever reaches
+    // the insufficient-stock path this file is about.
+    'prod-raw': { id: 'prod-raw', code: 'RAW', name: 'Raw', unit: 'pcs', baseUnit: 'pcs', unitPrice: 5, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
 }
 

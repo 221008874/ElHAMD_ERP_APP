@@ -433,8 +433,13 @@ export class InventoryService {
         // this path. The UI happens to pre-sign ('out' -> negative) and the lot
         // path already normalises, so deriving it here is a no-op for correct
         // callers and closes the hole for every other caller.
-        const magnitude = Math.abs(data.quantity);
-        const signedDelta = data.movementType === 'out' ? -magnitude : magnitude;
+        //
+        // Uses the same helper as the ledger writer so the stock change and its
+        // `stock_movements` row are guaranteed to carry the same sign.
+        const signedDelta = InventoryTransactionService.signedMovementQuantity(
+          data.movementType,
+          data.quantity,
+        );
         await InventoryTransactionService.ensureAndUpdateStock(
           ctx, stockLevelId, data.productId, data.warehouseId,
           signedDelta,

@@ -345,8 +345,11 @@ describe('purchase returns (supplier debit memo)', () => {
     const movements = Object.values(mockStore.data[COLLECTIONS.STOCK_MOVEMENTS] ?? {});
     const retMov = movements.find((m) => (m as any).referenceType === 'purchase_return');
     expect(retMov).toBeDefined();
-    expect((retMov as any).movementType).toBe('out');
-    expect((retMov as any).quantity).toBe(4);
+      expect((retMov as any).movementType).toBe('out');
+      // The ledger row must carry the sign the movement represents. It used to
+      // record the caller's raw +4 while the stock level moved by -4, so the
+      // movement history showed a green "+4" for goods leaving the warehouse.
+      expect((retMov as any).quantity).toBe(-4);
   });
 
   it('blocks a second return that would exceed received in total', async () => {

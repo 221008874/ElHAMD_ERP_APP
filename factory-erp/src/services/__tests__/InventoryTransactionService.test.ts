@@ -12,6 +12,28 @@ vi.mock('firebase/firestore', async (importOriginal) => {
   return {
     ...actual,
     doc: vi.fn(() => ({ id: 'mock-ref' })),
+    // HARNESS FIX (P0-02). `getDoc` is spread from the real module, so it used to
+    // receive the fake `{ id: 'mock-ref' }` ref from `doc` above and throw
+    // `Expected type 'DocumentReference', but it was: a custom Object object`.
+    //
+    // That throw happened on EVERY warehouse read in this suite, and
+    // `resolveNegativeStockAllowed` used to swallow it with `.catch(() => null)`
+    // and fall back to the global setting. So the two tests named "should allow
+    // negative stock when allowNegativeStock is true" were never exercising a
+    // warehouse policy at all — they were asserting the global fallback, and
+    // only because the read was broken.
+    //
+    // With the fail-closed resolver (a failed warehouse read now DENIES rather
+    // than inheriting Global) those tests correctly turned red. The fix is to
+    // make the read a genuine SUCCESS returning a warehouse with NO override, so
+    // the suite tests what it claims: global allow + absent override => inherit
+    // and permit. `NegativeStockPolicy.resolve.test.ts` covers the warehouse
+    // override and the read-failure branches separately.
+    getDoc: vi.fn(async () => ({
+      id: 'warehouse1',
+      exists: () => true,
+      data: () => ({ id: 'warehouse1', code: 'W1', name: 'Warehouse One', isActive: true }),
+    })),
   };
 });
 

@@ -9,6 +9,7 @@ import { accountingService } from './AccountingService';
 import { fiscalPeriodService } from './FiscalPeriodService';
 import { accountBalanceService } from './AccountBalanceService';
 import { materialCostingService } from './MaterialCostingService';
+import { resolveOrderCostBasis } from './productionCostBasis';
 import { laborCostingService } from './LaborCostingService';
 import { overheadAllocationService } from './OverheadAllocationService';
 import { productionVarianceService } from './ProductionVarianceService';
@@ -129,7 +130,7 @@ export class ProductionService {
    * consumed nothing — the order then received finished goods at zero material
    * cost. Rejected here, before anything is written.
    */
-  private static normalizeBomItems(items: BomItem[] | undefined): BomItem[] {
+  static normalizeBomItems(items: BomItem[] | undefined): BomItem[] {
     if (!Array.isArray(items) || items.length === 0) {
       throw new Error('A BOM must contain at least one component line');
     }
@@ -141,7 +142,28 @@ export class ProductionService {
       if (typeof item.quantity !== 'number' || !Number.isFinite(item.quantity) || item.quantity <= 0) {
         throw new Error(`BOM line ${index + 1} (${label}): quantity must be a positive finite number`);
       }
-      const unitCost = item.unitCost ?? 0;
+      // A MISSING cost is refused; an EXPLICIT `0` is not.
+      //
+      // These were previously conflated by `item.unitCost ?? 0`, which let an
+      // absent cost through as a valid `0` — and then `bomTotalCost` read the RAW
+      // field (not the guarded local) and produced `NaN`, so `Bom.totalCost` was
+      // persisted as NaN. That figure is displayed on the BOM list, the revision
+      // dialog and the production-order cost preview. It never reached the ledger
+      // (`MaterialCostingService:85` refuses a non-finite resolved cost and
+      // aborts completion), but the document itself was already corrupt.
+      //
+      // `0` stays legal because it is a real business value: a free or
+      // internally-supplied component. `MaterialCostingService.test.ts` pins
+      // "still allows an explicitly free component (unit cost 0)". Collapsing
+      // `undefined` into `0` destroyed the only distinction that makes both cases
+      // expressible, which is how the NaN got in.
+      if (item.unitCost === undefined || item.unitCost === null) {
+        throw new Error(
+          `BOM line ${index + 1} (${label}): a unit cost is required. `
+          + 'Enter the cost, or 0 if the component is genuinely free.',
+        );
+      }
+      const unitCost = item.unitCost;
       if (typeof unitCost !== 'number' || !Number.isFinite(unitCost) || unitCost < 0) {
         throw new Error(`BOM line ${index + 1} (${label}): unit cost must be a non-negative finite number`);
       }
@@ -161,13 +183,62 @@ export class ProductionService {
    * (quantity × unitCost × (1 + waste%)) because that is the quantity the shop
    * floor actually issues and the cost the ledger books.
    */
-  private static bomTotalCost(items: BomItem[]): number {
-    return roundCost(
+  static bomTotalCost(items: BomItem[]): number {
+    const total = roundCost(
       items.reduce(
         (sum, item) => sum + item.unitCost * item.quantity * (1 + (item.wastePercentage ?? 0) / 100),
         0,
       ),
     );
+    // Defence in depth, mirroring `MaterialCostingService:114-118`. Every input is
+    // validated by `normalizeBomItems` before this runs, so NaN here would mean a
+    // gap between the two functions rather than bad user data — and this figure is
+    // PERSISTED and displayed, so it must never reach Firestore as NaN.
+    if (!Number.isFinite(total)) {
+      throw new Error(
+        'BOM total cost is not a finite number — the BOM was not saved rather than stored with an unusable total',
+      );
+    }
+    return total;
+  }
+
+  /**
+   * THE BOM content boundary — the single validator for component lines.
+   *
+   * Public because a BOM's content has two entrances: `createBom`, and
+   * `BomRevisionService.approveRevision`, which promotes a revision's items onto
+   * the live BOM. Both must reject an unpriced line and derive the total from the
+   * items; while approval did its own (no) validation, a revision was the one way
+   * to write a BOM that `createBom` would have refused.
+   */
+  static validateAndTotalBomItems(items: BomItem[] | undefined): { items: BomItem[]; totalCost: number } {
+    const normalized = ProductionService.normalizeBomItems(items);
+    return { items: normalized, totalCost: ProductionService.bomTotalCost(normalized) };
+  }
+
+  /**
+   * The order's frozen cost basis, built from the BOM's CURRENT content.
+   *
+   * `totalCost` is re-derived from the items rather than copied from the BOM
+   * document, for two reasons. A BOM's stored total is itself derived at save time,
+   * so a stale one would freeze a wrong basis; and re-deriving means the snapshot
+   * is internally consistent — its items and its total cannot disagree.
+   *
+   * Validation runs here because it is the only place it can: `firestore.rules`
+   * cannot iterate a list to check each line.
+   */
+  private static bomSnapshotOf(bom: Bom): Record<string, unknown> {
+    const { items, totalCost } = ProductionService.validateAndTotalBomItems(bom.items);
+    return {
+      bomSnapshot: {
+        bomId: bom.id,
+        bomName: bom.name,
+        bomVersion: bom.version,
+        items,
+        totalCost,
+        snapshottedAt: Timestamp.now(),
+      },
+    };
   }
 
   async createBom(data: BomCreate): Promise<Bom> {
@@ -175,8 +246,7 @@ export class ProductionService {
     if (data.effectiveFrom && data.effectiveTo && data.effectiveTo.getTime() <= data.effectiveFrom.getTime()) {
       throw new Error('BOM effectiveTo must be after effectiveFrom');
     }
-    const items = ProductionService.normalizeBomItems(data.items);
-    const totalCost = ProductionService.bomTotalCost(items);
+    const { items, totalCost } = ProductionService.validateAndTotalBomItems(data.items);
 
     return runBusinessBatch({
       operation: async (ctx) => {
@@ -311,6 +381,28 @@ export class ProductionService {
           producedQuantity: 0,
           startDate: startDate ? Timestamp.fromDate(startDate) : undefined,
           createdBy: ctx.userId,
+          // G09: freeze the BOM cost basis AT CREATION, alongside the routing
+          // snapshot above. The BOM document is mutable in place — a revision
+          // approval overwrites `items`/`totalCost` on it — and the previous
+          // costing policy additionally re-read `Product.costPrice` on every
+          // completion. So an order carrying only `bomId` was re-priced by any
+          // later edit to the formula or to a component's master record, with
+          // nothing recorded anywhere the user could see. The snapshot makes the
+          // order's cost a property of the order.
+          //
+          // Taken here rather than at approval, matching the routing precedent
+          // directly above: one write site, and `pending` orders are already
+          // protected by the active-BOM check above and by `archiveBom`'s
+          // open-order guard.
+          //
+          // Re-validated through the same boundary `createBom` uses rather than
+          // copied verbatim. `firestore.rules` cannot iterate a list (no `all()`
+          // builtin), so it checks only the snapshot's STRUCTURE; the per-line
+          // contract — no unpriced line, no negative cost, finite total — is
+          // enforceable here and nowhere else. A BOM that reached this point
+          // unvalidated (a direct write, a legacy document) is refused at order
+          // creation rather than freezing a basis that could never complete.
+          ...ProductionService.bomSnapshotOf(bom),
           expectedMaterialCost,
           expectedLaborCost,
           expectedOverheadCost,
@@ -465,18 +557,44 @@ async completeProduction(
       );
     }
 
-    const bom = await this.boms.getById(order.bomId);
-    if (!bom) throw new Error('Associated BOM not found');
+    // G09: resolve the BOM ONCE and use the same basis for both the quantities
+    // consumed here and the cost booked by `MaterialCostingService` below.
+    //
+    // They MUST agree. An order that consumed stock per the live BOM while
+    // `MaterialCostingService` charged the frozen snapshot (or vice versa) would
+    // relieve inventory and book WIP from two different recipes — a variance that
+    // looks like a real production loss and is invisible without a line-by-line
+    // diff. `resolveOrderCostBasis` prefers the order's own frozen
+    // `bomSnapshot`, so a formula revised after the order was raised no longer
+    // changes what this completion consumes.
+    const basis = await resolveOrderCostBasis(order, () => this.boms.getById(order.bomId));
 
     const stages = await productionStageService.getStagesByOrder(id);
     const openStages = stages.filter((s) => s.status === 'pending' || s.status === 'in_progress');
 
     // Materials are consumed for good output AND scrap. Rework is a recorded
     // memo only — top-up materials flow through manual adjustments.
-    const consumeBasis = producedQuantity + scrapQty;
-    const consumptionLines = bom.items.map((item) => {
+const consumeBasis = producedQuantity + scrapQty;
+
+  // A2-iii′ guard (rationale in MaterialCostingService.assertBomUnitsResolvable):
+  // refuse a BOM line whose unit cannot be shown to match the component's stock
+  // unit. Placed BEFORE the consumption map so an unscaled BOM quantity is never
+  // turned into a stock decrement. It runs here as well as inside
+  // computeMaterialCost because consumption is computed independently of
+  // costing — a mismatched unit must not reach either path. Everything below
+  // this point is still outside the transaction, so a throw here means no
+  // order, stock, journal or audit write has happened.
+  await materialCostingService.assertBomUnitsResolvable(basis, basis.items);
+
+  const consumptionLines = basis.items.map((item) => {
       const wasteMultiplier = 1 + ((item.wastePercentage ?? 0) / 100);
-      return { productId: item.productId, item, requiredQty: Math.round(item.quantity * consumeBasis * wasteMultiplier * 100) / 100 };
+      // A1 (with A.7b): consumption uses the EXACT required quantity — no
+        // rounding. This MUST stay arithmetically identical to
+        // `MaterialCostingService`'s requiredQuantity, because the invariant that
+        // stock consumption and material cost resolve the same recipe is what
+        // keeps the two sides reconciled. Rounding here (or only here) would
+        // reintroduce the divergence that the old pre-rounding design hid.
+        return { productId: item.productId, item, requiredQty: item.quantity * consumeBasis * wasteMultiplier };
     });
     const consumptionItems = InventoryTransactionService.aggregateByProduct(
       consumptionLines,
@@ -684,6 +802,53 @@ async completeProduction(
           );
         }
         const isFinal = newProducedTotal - (orderData.quantity ?? 0) >= -1e-9;
+
+        // A2 — STALE COSTING ON RETRY. Refuse rather than book a superseded figure.
+        //
+        // The F1-F5 costs were computed OUTSIDE this transaction, from the order
+        // read at the top of this method. On an optimistic-concurrency RETRY the
+        // operation body re-runs with the same closure-captured totals, so if a
+        // concurrent completion advanced the order's cumulative costs in between,
+        // those totals describe a state that no longer exists. The cumulative
+        // fields below (`(orderData.totalMaterialCost ?? 0) + totalMaterialCost`,
+        // the variance, and every figure derived from them) would then rest on a
+        // prior value that is stale — and the order's reported cost would not be
+        // the sum of what actually happened.
+        //
+        // The quantities are NOT at risk: stock sufficiency is re-checked below
+        // against a fresh read (`:835`), and the over-production guard above uses
+        // this fresh `orderData`. Only the money was carried across the retry, so
+        // only the money is asserted.
+        //
+        // Refusing is the honest outcome. Recomputing here would mean calling the
+        // costing services inside the transaction, which would turn them into
+        // writers and widen the boundary — explicitly out of scope. A completion
+        // that refuses can simply be re-run, which recomputes from fresh state.
+        //
+        // The basis fields are exactly those the pre-computation phase read:
+        // `priorMaterialCost`, `priorLaborCost`, `priorOverheadCost` and
+        // `priorVariance` all come from that single outside `order` read.
+        const costBasisDrift: string[] = [];
+        const sameNumber = (field: string, current: number | undefined, captured: number): void => {
+          // A tolerance, not `!==`. These totals are floats accumulated over
+          // partial completions; a sub-cent rounding difference is not divergence
+          // and must not abort a completion that is otherwise valid.
+          if (Math.abs((current ?? 0) - captured) > 1e-6) {
+            costBasisDrift.push(`${field} ${captured} -> ${current ?? 0}`);
+          }
+        };
+        sameNumber('totalMaterialCost', orderData.totalMaterialCost, priorMaterialCost ?? 0);
+        sameNumber('totalLaborCost', orderData.totalLaborCost, priorLaborCost ?? 0);
+        sameNumber('totalOverheadCost', orderData.totalOverheadCost, priorOverheadCost ?? 0);
+        sameNumber('productionVariance', orderData.productionVariance, priorVariance);
+        if (costBasisDrift.length > 0) {
+          throw new Error(
+            `Cost basis changed while this completion was being prepared (${costBasisDrift.join('; ')}) — `
+            + 'the F1-F5 amounts were computed from superseded order state, so the completion was abandoned rather '
+            + `than book a cost that does not match the order. Nothing was written. Re-run the completion for order `
+            + `${orderData.orderNumber ?? id} to recompute from current state.`,
+          );
+        }
 
         const reads = await Promise.all(
           preFetchedLevels.map(async (item) => ({

@@ -1,0 +1,91 @@
+{
+  "runTag": "PRODFEAT-20260928-61jmx",
+  "project": "elhamd-erp-b755a",
+  "rulesSha256": "6a6c5a5c9397352c6f8fc0b7f7211cfc33266e94c1dcffe1dd6ad245f992b220",
+  "caps": {
+    "reads": 2000,
+    "writes": 1000,
+    "deletes": 1000
+  },
+  "rulesReadFactor": 3,
+  "usage": {
+    "reads": 6,
+    "writes": 8,
+    "deletes": 4,
+    "enforcedReads": 18
+  },
+  "fixturesCreated": 4,
+  "authUsersCreated": 2,
+  "cleanupFailures": 0,
+  "cleanupVerified": 4,
+  "results": [
+    {
+      "workflow": "inventory / stock_levels",
+      "step": "create (authorized)",
+      "expected": "ALLOW",
+      "outcome": "ALLOW",
+      "pass": true
+    },
+    {
+      "workflow": "inventory / stock_levels",
+      "step": "readback",
+      "expected": "ALLOW + present",
+      "outcome": "ALLOW",
+      "pass": true,
+      "detail": "id,createdBy,productId,warehouseId,quantity,reservedQuantity"
+    },
+    {
+      "workflow": "inventory / stock_levels",
+      "step": "edit (legal transition)",
+      "expected": "ALLOW",
+      "outcome": "ALLOW",
+      "pass": true
+    },
+    {
+      "workflow": "inventory / stock_levels",
+      "step": "create (unauthorized)",
+      "expected": "CLEAN_DENY",
+      "outcome": "CLEAN_DENY",
+      "pass": true,
+      "raw": "7 PERMISSION_DENIED: Missing or insufficient permissions."
+    },
+    {
+      "workflow": "inventory / stock_levels",
+      "step": "create (contract-violating payload)",
+      "expected": "CLEAN_DENY",
+      "outcome": "CLEAN_DENY",
+      "pass": true,
+      "raw": "7 PERMISSION_DENIED: Missing or insufficient permissions."
+    },
+    {
+      "workflow": "documents / documents",
+      "step": "create (authorized)",
+      "expected": "ALLOW",
+      "outcome": "ALLOW",
+      "pass": true
+    },
+    {
+      "workflow": "documents / documents",
+      "step": "readback",
+      "expected": "ALLOW + present",
+      "outcome": "ALLOW",
+      "pass": true,
+      "detail": "id,createdBy,deletedAt,name,type,mimeType"
+    },
+    {
+      "workflow": "documents / documents",
+      "step": "edit (legal transition)",
+      "expected": "ALLOW",
+      "outcome": "ALLOW",
+      "pass": true
+    },
+    {
+      "workflow": "documents / documents",
+      "step": "create (unauthorized)",
+      "expected": "CLEAN_DENY",
+      "outcome": "CLEAN_DENY",
+      "pass": true,
+      "raw": "7 PERMISSION_DENIED: Missing or insufficient permissions."
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "generatedAt": "2026-09-28T07:58:42.595Z",
+  "source": "scripts/backup-before-wipe.json",
+  "network": "none — no Firebase SDK imported, no request issued",
+  "documentsChecked": 1031,
+  "nonAsciiDocuments": 877,
+  "nonAsciiSamples": [
+    "accounts/1000.description = \"الموارد المملوكة للمنشأة\"",
+    "accounts/1000.name = \"الأصول\"",
+    "accounts/1100.name = \"الأصول المتداولة\"",
+    "accounts/1110.name = \"النقدية\"",
+    "accounts/1120.name = \"البنوك\"",
+    "accounts/1130.name = \"حسابات القبض\"",
+    "accounts/1130.description = \"المبالغ المستحقة للعملاء\"",
+    "accounts/1140.name = \"المخزون\"",
+    "accounts/1141.name = \"المواد الخام\"",
+    "accounts/1141.description = \"المخزون من المواد الخام المستخدمة في الإنتاج\"",
+    "accounts/1145.description = \"تكلفة المواد والعمالة والmişروفات المحملة على الإنتاج الجاري\"",
+    "accounts/1145.name = \"المخزون تحت التشغيل (WIP)\""
+  ],
+  "realTimestampFields": 1625,
+  "timestampFieldsAtAnyDepth": 2050,
+  "timestampFieldsNestedInsideMapsOrArrays": 425,
+  "maxTimestampNestingDepth": 5,
+  "realTimestampSamples": [
+    "accounting_settings/default.createdAt",
+    "accounting_settings/default.updatedAt",
+    "accounts/1000.createdAt",
+    "accounts/1000.updatedAt",
+    "accounts/1100.createdAt"
+  ],
+  "timestampRegexMisclassifications": 0,
+  "misclassifiedSamples": [],
+  "roundTripFailures": [
+    "audit_logs/0fRjFl6GTlNt9rmqKogx",
+    "audit_logs/1HZmMTaLZcOdqXiRT1ZJ",
+    "audit_logs/4ILEmZMaIAdJ2cbdzAw0",
+    "audit_logs/4Kdo3pvQznkKQ1zRZaxE",
+    "audit_logs/8CMic2KZlM0atdMZ0Jbr",
+    "audit_logs/MTYi70Lzl81hpdkXgWnz",
+    "audit_logs/QrbdiWXz0VA3A8UVuLKx",
+    "audit_logs/RiJssyJ4M04o0tehjPzh",
+    "audit_logs/bGqiqP6gHbU44mzwgXe8",
+    "audit_logs/fb4v79G0a548RCZev5Uk"
+  ],
+  "naiveWriterWouldCorrupt": {
+    "documents": 1031,
+    "timestampFieldsFlattenedToStrings": 2050
+  },
+  "diffCauses": {
+    "documentsWithAnyDiff": 34,
+    "timestampSubMillisecondPrecisionLoss": 34,
+    "integerDoubleTypeFlip": 0,
+    "identicalDespiteDocDiff": 0,
+    "REAL_MISMATCH_count": 0,
+    "REAL_MISMATCH_samples": []
+  }
+}

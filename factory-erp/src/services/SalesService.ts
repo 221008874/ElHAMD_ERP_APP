@@ -146,6 +146,42 @@ function canonicalizeSalesLine(source: LineItem, incoming: LineItem): LineItem {
   return result;
 }
 
+/**
+ * Refuse an UNKNOWN unit cost; accept a DECLARED zero.
+ *
+ * `MaterialCostingService` draws the same distinction for BOM components
+ * (`Product.costPrice > 0` wins, else the BOM snapshot, and a non-finite value
+ * is refused outright). The sales path used `numberOrZero`, which collapsed
+ * "not configured" into "priced at zero" and produced a balanced-but-wrong
+ * entry that relieved no inventory.
+ *
+ * A declared `0` is still legal and still means what it says: the goods are
+ * free to the company. It is only the ABSENT or non-finite case that is
+ * refused, because that is the case where a human would read the result as a
+ * real cost.
+ */
+function requireUsableUnitCost(
+  costPrice: unknown,
+  line: { productId?: string; productName?: string; productCode?: string },
+  context: string,
+): number {
+  if (typeof costPrice !== 'number' || !Number.isFinite(costPrice) || costPrice < 0) {
+    const label = line.productName || line.productCode || line.productId || 'unknown product';
+    throw new Error(
+      `Product "${label}" has no usable cost price (resolved: ${String(costPrice)}) — `
+      + `cost of goods sold cannot be booked for this ${context}. Set the product's cost price first.`,
+    );
+  }
+  return costPrice;
+}
+
+/**
+ * The cost the SALES side books for a delivered line.
+ *
+ * The line's own `unitCost` snapshot wins when it is usable; otherwise the
+ * caller-resolved product master cost is used. A resolved value of 0 is passed
+ * through deliberately — see `requireUsableUnitCost`.
+ */
 function deliveryUnitCost(line: LineItem, fallback: number | undefined): number {
   return line.unitCost != null && Number.isFinite(line.unitCost) && line.unitCost >= 0
     ? line.unitCost
@@ -1070,9 +1106,23 @@ export class SalesService {
       if (!product) {
         throw new Error(`Product not found: ${sourceLine.productId}`);
       }
+      // This `unitCost` is the delivery's cost SNAPSHOT, and it is what
+      // `deliveryUnitCost` prefers at costing time — a wrong zero here is not
+      // cosmetic, it is what gets booked. It used to be `numberOrZero(...)`,
+      // which collapsed "cost not configured" into "priced at zero" and left a
+      // delivery document that looked correctly priced.
+      //
+      // The UNKNOWN case is therefore refused HERE, at creation, for the same
+      // reason the missing-product case right above is: a delivery that cannot
+      // be costed should never exist. Waiting for `completeDelivery` would
+      // also be correct (it re-checks), but it would leave a warehouse picking
+      // and packing against a document that can never post.
+      //
+      // A DECLARED 0 stays legal and is passed through untouched — that is a
+      // real cost (a free give-away), not an absent one.
       return {
         ...canonicalizeSalesLine(sourceLine, item),
-        unitCost: numberOrZero(product.costPrice),
+        unitCost: requireUsableUnitCost(product.costPrice, sourceLine, 'delivery'),
       };
     }));
     const orderNet = order.items.reduce((sum, line) => sum + getSalesLineAmounts(line).netAmount, 0);
@@ -1500,11 +1550,20 @@ export class SalesService {
     const productCosts = new Map<string, number>();
     for (const item of delivery.items) {
       const product = await this.productsService.getById(item.productId);
-      if (product) {
-        productCosts.set(item.productId, product.costPrice);
-      } else {
-        productCosts.set(item.productId, 0);
+      // A MISSING product, or one whose costPrice is absent/non-finite, used to
+      // resolve to 0 here. That produced `Dr AR 100 / Cr Rev 100 / Dr COGS 0 /
+      // Cr Inv 0`: a balanced entry, so nothing caught it, and stock was never
+      // relieved while gross profit absorbed the entire cost of the goods.
+      //
+      // An EXPLICIT costPrice of 0 remains legal (a declared zero, same as a
+      // free BOM component) — it is UNKNOWN that is refused, because unknown and
+      // zero are indistinguishable once they are both written as 0.
+      if (!product) {
+        throw new Error(
+          `Product ${item.productId} (${item.productName || 'unknown'}) was not found — cost of goods sold cannot be computed for delivery ${delivery.deliveryNumber}`,
+        );
       }
+      productCosts.set(item.productId, requireUsableUnitCost(product.costPrice, item, 'delivery'));
     }
 
     const customer = await this.customers.getById(delivery.customerId);
@@ -1888,7 +1947,32 @@ export class SalesService {
           const lot = data!.data() as StockLot;
           const quantity = lot.quantity - allocation.quantity;
           const reservedQuantity = Math.max(0, lot.reservedQuantity - allocation.quantity);
-          ctx.update(ref, { quantity, reservedQuantity, availableQuantity: quantity - reservedQuantity });
+          // The LOT availability invariant is 3-term: quantity - reserved -
+          // quarantined. `QualityService:276`/`QualityService:362` and
+          // `LotService:444` all compute it this way, and each writes
+          // `quarantinedQuantity` and `availableQuantity` together so the pair
+          // cannot drift. This write used the 2-term form and dropped the
+          // quarantine component, making it the only lot-level writer that did.
+          //
+          // DEFENCE IN DEPTH, not a live-behaviour fix. `LotService.assertLotPickable`
+          // already refuses any lot whose `quarantinedQuantity > 0`, and every
+          // SalesService call site passes no `overrideReason`, so a held lot
+          // cannot reach this line today. The correction matters because
+          // `availableQuantity` is DENORMALIZED and later trusted — `:1867` reads
+          // it back for the insufficiency check — so a wrong write would persist
+          // in the document and be believed by later validations. Correctness
+          // should not rest on a call-site assertion staying exactly where it is;
+          // adding override support here, or moving the assertion, would otherwise
+          // turn this latent defect into live corruption with no test failing.
+          //
+          // `stock_lots` carries no `blockedQuantity`, which is why the lot formula
+          // is legitimately 3-term while the stock-level one is 4-term.
+          const quarantinedQuantity = InventoryTransactionService.num(lot.quarantinedQuantity);
+          ctx.update(ref, {
+            quantity,
+            reservedQuantity,
+            availableQuantity: quantity - reservedQuantity - quarantinedQuantity,
+          });
         }
         for (const { ref } of serialAllocationReads) {
           ctx.update(ref, {
@@ -2850,7 +2934,16 @@ export class SalesService {
     const productCosts = new Map<string, number>();
     for (const item of ret.items) {
       const product = await this.productsService.getById(item.productId);
-      productCosts.set(item.productId, product?.costPrice ?? 0);
+      // Same rule as the delivery path: an unknown cost is refused rather than
+      // booked as 0. On a RETURN a zero cost is worse than on a delivery — it
+      // would credit inventory that was never relieved in the first place,
+      // manufacturing stock out of nothing.
+      if (!product) {
+        throw new Error(
+          `Product ${item.productId} (${item.productName || 'unknown'}) was not found — cost of goods sold cannot be reversed for sales return ${ret.returnNumber}`,
+        );
+      }
+      productCosts.set(item.productId, requireUsableUnitCost(product.costPrice, item, 'sales return'));
     }
 
     const settings = await accountingSettingsService.getSettings();
@@ -2955,6 +3048,7 @@ export class SalesService {
         );
         const invoiceUpdates: Array<{
           ref: ReturnType<typeof ctx.docRef>;
+          paidAmount: number;
           balance: number;
           status: 'posted' | 'partially_paid' | 'paid';
         }> = [];
@@ -2969,13 +3063,23 @@ export class SalesService {
           if (outstanding <= 0.005) continue;
           const reduction = Math.min(outstanding, returnCreditAmount);
           if (reduction <= 0) continue;
-          const balance = round2(Math.max(0, outstanding - reduction));
+          // A return credit is relief AGAINST the receivable, so it is recorded
+          // as credit-note-style `paidAmount` rather than as a bare `balance`
+          // decrement. `balance` alone is not durable: every other AR writer
+          // (`PaymentService.postPayment` / `applyAdvanceToInvoice` /
+          // `markPaymentBounced` / `reversePayment`) re-derives
+          // `balance = total - paidAmount`, so a credit written only to
+          // `balance` is silently resurrected — by the very next payment.
+          // This is the same convention as `CreditNoteService.postCreditNote`,
+          // which is what lets both paths share one AR-relief identity.
+          const paidAmount = round2(freshInvoice.paidAmount + reduction);
+          const balance = round2(Math.max(0, freshInvoice.total - paidAmount));
           const status = balance <= 0.005
             ? 'paid'
-            : freshInvoice.paidAmount > 0.005
+            : paidAmount > 0.005
               ? 'partially_paid'
               : 'posted';
-          invoiceUpdates.push({ ref, balance, status });
+          invoiceUpdates.push({ ref, paidAmount, balance, status });
         }
 
         const stockReads = await Promise.all(
@@ -3117,6 +3221,7 @@ export class SalesService {
 
         for (const invoiceUpdate of invoiceUpdates) {
           ctx.update(invoiceUpdate.ref, {
+            paidAmount: invoiceUpdate.paidAmount,
             balance: invoiceUpdate.balance,
             status: invoiceUpdate.status,
             updatedAt: serverTimestamp(),

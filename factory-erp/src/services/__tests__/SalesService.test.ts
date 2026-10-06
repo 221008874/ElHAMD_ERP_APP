@@ -868,6 +868,99 @@ describe('SalesService', () => {
       expect(mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-prod-1']!.quantity).toBe(7);
     });
 
+    it('persists lot availability as the 3-term lot invariant Q - R - H on delivery', async () => {
+      // Defence-in-depth regression for the 2-term defect in `completeDelivery`.
+      //
+      // With no hold (H = 0) the 3-term and 2-term forms COINCIDE, which is
+      // exactly the point: this pins that the reachable behaviour is UNCHANGED
+      // while the written value is now derived from all three terms.
+      //
+      // Q = 10, R = 4, H = 0, allocation 3  ->  quantity 7, reserved 1, available 6
+      //
+      // HONEST LIMIT OF THIS TEST: because H = 0, it CANNOT detect a revert to
+      // the 2-term form — reverting the fix leaves this test green (verified by
+      // mutation). The H > 0 leg is unreachable, so no behavioural test can
+      // detect it without either allowing an `overrideReason` on this path or
+      // extracting the formula into a directly testable helper. This is a
+      // TRIPWIRE, not a detector: it starts failing the moment the hold leg
+      // becomes reachable and the formula starts mattering.
+      mockStore.data[COLLECTIONS.STOCK_LEVELS] = {
+        'sl-prod-1': {
+          productId: 'prod-1', warehouseId: 'wh-1', quantity: 10, reservedQuantity: 4, availableQuantity: 6,
+          productName: 'Widget', productCode: 'W-001',
+        },
+      };
+      mockStore.data[COLLECTIONS.STOCK_LOTS] = {
+        'lot-inv': {
+          id: 'lot-inv', lotNumber: 'LOT-INV', productId: 'prod-1', warehouseId: 'wh-1',
+          quantity: 10, reservedQuantity: 4, quarantinedQuantity: 0, availableQuantity: 6,
+          status: 'active', qualityStatus: 'passed', createdAt: mockTimestamp, updatedAt: mockTimestamp,
+        },
+      };
+      const delivery = await service.createDelivery({
+        salesOrderId: 'so-1', customerId: 'cust-1',
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 3, unit: 'pcs', unitPrice: 100, totalPrice: 300 }],
+        deliveredBy: 'user-1', warehouseId: 'wh-1',
+      });
+      const pick = (await service.getPickListsByDelivery(delivery.id))[0]!;
+      await service.pickLine(pick.id, 'prod-1', 3, { lotId: 'lot-inv' });
+      await service.packPickList(pick.id);
+      await service.completeDelivery(delivery.id);
+
+      const lot = mockStore.data[COLLECTIONS.STOCK_LOTS]!['lot-inv']!;
+      expect(lot.quantity).toBe(7);        // Q - allocation
+      expect(lot.reservedQuantity).toBe(1); // R - allocation
+      // The invariant itself: available is Q - R - H, not Q - R.
+      expect(lot.availableQuantity).toBe(
+        (lot.quantity as number) - (lot.reservedQuantity as number) - ((lot.quarantinedQuantity as number) ?? 0),
+      );
+      expect(lot.availableQuantity).toBe(6);
+    });
+
+    it('refuses a quarantined lot before any availability write, leaving the hold intact', async () => {
+      // The H > 0 leg of the 3-term invariant is UNREACHABLE through this path by
+      // design: `LotService.assertLotPickable` rejects any lot whose
+      // quarantinedQuantity > 0, and every SalesService call site passes no
+      // overrideReason. That is precisely why the correction is defence in depth
+      // and not a live-behaviour fix.
+      //
+      // This pins BOTH halves of that reasoning: the guard refuses, AND the lot
+      // document is left untouched — so no write can persist an availability
+      // figure computed without the hold. Seeded available is 6 = 10 - 0 - 4,
+      // i.e. already correct under the 3-term invariant.
+      mockStore.data[COLLECTIONS.STOCK_LEVELS] = {
+        'sl-prod-1': {
+          productId: 'prod-1', warehouseId: 'wh-1', quantity: 10, reservedQuantity: 0, availableQuantity: 10,
+          productName: 'Widget', productCode: 'W-001',
+        },
+      };
+      mockStore.data[COLLECTIONS.STOCK_LOTS] = {
+        'lot-held': {
+          id: 'lot-held', lotNumber: 'LOT-HELD', productId: 'prod-1', warehouseId: 'wh-1',
+          quantity: 10, reservedQuantity: 0, quarantinedQuantity: 4, availableQuantity: 6,
+          status: 'quarantine', qualityStatus: 'conditional',
+          createdAt: mockTimestamp, updatedAt: mockTimestamp,
+        },
+      };
+      const delivery = await service.createDelivery({
+        salesOrderId: 'so-1', customerId: 'cust-1',
+        items: [{ productId: 'prod-1', productName: 'Widget', quantity: 3, unit: 'pcs', unitPrice: 100, totalPrice: 300 }],
+        deliveredBy: 'user-1', warehouseId: 'wh-1',
+      });
+
+      await expect(
+        (async () => {
+          const pick = (await service.getPickListsByDelivery(delivery.id))[0]!;
+          await service.pickLine(pick.id, 'prod-1', 3, { lotId: 'lot-held' });
+        })(),
+      ).rejects.toThrow(/not pickable/i);
+
+      const lot = mockStore.data[COLLECTIONS.STOCK_LOTS]!['lot-held']!;
+      expect(lot.quantity).toBe(10);           // untouched
+      expect(lot.quarantinedQuantity).toBe(4); // hold intact
+      expect(lot.availableQuantity).toBe(6);   // still derived WITH the hold
+    });
+
     it('consumes a selected serial during delivery', async () => {
       mockStore.data[COLLECTIONS.STOCK_LEVELS] = {
         'sl-serial': {
@@ -1028,6 +1121,139 @@ describe('SalesService', () => {
 
       const balances = mockStore.data[COLLECTIONS.ACCOUNT_BALANCES] ?? {};
       expect(Object.keys(balances).length).toBeGreaterThan(0);
+    });
+
+      // ── P0-05: an UNKNOWN cost must fail loudly, not book COGS 0 ──────────────
+      //
+      // The cost lookup used `numberOrZero`, so a product with no costPrice — or a
+      // productId that resolves to nothing — became cost 0. That produced a
+      // BALANCED entry (Dr AR / Cr Rev / Dr COGS 0 / Cr Inv 0), so no validator
+      // objected, while stock was never relieved and gross profit absorbed the
+      // whole cost of the goods. An explicit 0 stays legal: it is UNKNOWN that
+      // cannot be told apart from zero once written.
+      //
+      // PLACEMENT. The refusal happens at `createDelivery`, not only at
+      // `completeDelivery`, and that is load-bearing rather than a matter of
+      // taste: `createDelivery` writes a `unitCost` SNAPSHOT onto the delivery
+      // line, and `deliveryUnitCost` PREFERS that snapshot over the product
+      // master. A zero written at creation therefore outranks a later correction
+      // to `Product.costPrice` — the delivery would keep booking COGS 0 even
+      // after the master was fixed. Refusing only at completion would leave that
+      // lie on the document, and would leave a warehouse picking and packing
+      // against a document that can never post.
+      describe('cost of goods sold refuses an unknown unit cost', () => {
+        const stockTen = () => {
+          const stockCol = COLLECTIONS.STOCK_LEVELS;
+          mockStore.data[stockCol] = {
+            'sl-prod-1': {
+              productId: 'prod-1', warehouseId: 'wh-1', quantity: 10, availableQuantity: 10,
+              productName: 'Widget', productCode: 'W-001',
+            },
+          };
+        };
+        const deliverOne = async () => {
+          const delivery = await service.createDelivery({
+            salesOrderId: 'so-1',
+            customerId: 'cust-1',
+            items: [{ productId: 'prod-1', productName: 'Widget', quantity: 3, unit: 'pcs', unitPrice: 100, totalPrice: 300 }],
+            deliveredBy: 'user-1',
+            warehouseId: 'wh-1',
+          });
+          await packDelivery(delivery.id);
+          return delivery;
+        };
+        /** The creation call on its own, for asserting it is what refuses. */
+        const createOne = () => service.createDelivery({
+          salesOrderId: 'so-1',
+          customerId: 'cust-1',
+          items: [{ productId: 'prod-1', productName: 'Widget', quantity: 3, unit: 'pcs', unitPrice: 100, totalPrice: 300 }],
+          deliveredBy: 'user-1',
+          warehouseId: 'wh-1',
+        });
+
+        it('refuses AT CREATION when the product master has no costPrice at all', async () => {
+          stockTen();
+          delete (mockStore.data[COLLECTIONS.PRODUCTS]!['prod-1'] as Record<string, unknown>).costPrice;
+          // Creation is where the snapshot is written, so this is where the
+          // unknown cost has to be refused.
+          await expect(createOne()).rejects.toThrow(/no usable cost price/i);
+        });
+
+        it('refuses AT CREATION a non-finite costPrice rather than coercing it', async () => {
+          stockTen();
+          (mockStore.data[COLLECTIONS.PRODUCTS]!['prod-1'] as Record<string, unknown>).costPrice = Number.NaN;
+          await expect(createOne()).rejects.toThrow(/no usable cost price/i);
+        });
+
+        it('refuses AT CREATION a NEGATIVE costPrice', async () => {
+          stockTen();
+          (mockStore.data[COLLECTIONS.PRODUCTS]!['prod-1'] as Record<string, unknown>).costPrice = -5;
+          await expect(createOne()).rejects.toThrow(/no usable cost price/i);
+        });
+
+        it('still refuses at COMPLETION as a backstop, for a delivery that predates the guard', async () => {
+          // Legacy/imported deliveries could already carry a bad snapshot.
+          // `completeDelivery` re-reads the master, so it must still refuse even
+          // though creation would no longer let such a document exist.
+          stockTen();
+          const delivery = await deliverOne();
+          (mockStore.data[COLLECTIONS.PRODUCTS]!['prod-1'] as Record<string, unknown>).costPrice = Number.NaN;
+          await expect(service.completeDelivery(delivery.id)).rejects.toThrow(/no usable cost price/i);
+        });
+
+        it('commits nothing at all when creation refuses — no delivery, no movement, no entry', async () => {
+          // The atomicity claim, now at the creation boundary: a refused
+          // creation must not leave a half-written document behind.
+          stockTen();
+          delete (mockStore.data[COLLECTIONS.PRODUCTS]!['prod-1'] as Record<string, unknown>).costPrice;
+          await expect(createOne()).rejects.toThrow();
+
+          const deliveries = Object.values(mockStore.data[COLLECTIONS.DELIVERIES] ?? {});
+          expect(deliveries).toHaveLength(0);
+          const level = mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-prod-1'] as Record<string, unknown>;
+          expect(level.quantity).toBe(10);
+          const movements = Object.values(mockStore.data[COLLECTIONS.STOCK_MOVEMENTS] ?? {});
+          expect(movements).toHaveLength(0);
+          const entries = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {});
+          expect(entries).toHaveLength(0);
+        });
+
+      it('refuses when the product master disappears after the delivery was created', async () => {
+        stockTen();
+        // Create first, then remove the master — so the failure lands on the
+        // costing step rather than on createDelivery's own product check.
+        const delivery = await deliverOne();
+        delete mockStore.data[COLLECTIONS.PRODUCTS]!['prod-1'];
+        await expect(service.completeDelivery(delivery.id)).rejects.toThrow(/was not found/i);
+      });
+
+      it('ACCEPTS an explicitly declared zero cost — zero is a real value here', async () => {
+        stockTen();
+        (mockStore.data[COLLECTIONS.PRODUCTS]!['prod-1'] as Record<string, unknown>).costPrice = 0;
+        const delivery = await deliverOne();
+        await expect(service.completeDelivery(delivery.id)).resolves.toBeUndefined();
+        // The goods still left the warehouse even though they cost nothing.
+        const level = mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-prod-1'] as Record<string, unknown>;
+        expect(level.quantity).toBe(7);
+      });
+
+      it('leaves the delivery untouched when COMPLETION refuses a legacy bad cost', async () => {
+        // The completion-boundary twin of the creation-atomicity test above. It
+        // exists because `createDelivery` can no longer produce such a document,
+        // but an imported or legacy one already carrying a bad snapshot must
+        // still fail atomically rather than half-apply.
+        stockTen();
+        const delivery = await deliverOne();
+        // Corrupt the master AFTER creation, so creation succeeds and the refusal
+        // can only come from the completion-time re-read.
+        delete (mockStore.data[COLLECTIONS.PRODUCTS]!['prod-1'] as Record<string, unknown>).costPrice;
+        await expect(service.completeDelivery(delivery.id)).rejects.toThrow();
+        // No stock was consumed: the failure is atomic, not a half-applied issue.
+        const level = mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-prod-1'] as Record<string, unknown>;
+        expect(level.quantity).toBe(10);
+        const entries = Object.values(mockStore.data[COLLECTIONS.JOURNAL_ENTRIES] ?? {});
+        expect(entries.filter((e) => (e as Record<string, unknown>).sourceDocumentId === delivery.id)).toHaveLength(0);
+      });
     });
 
     it('should fail loudly (no delivery mutation) when the journal cannot be resolved', async () => {

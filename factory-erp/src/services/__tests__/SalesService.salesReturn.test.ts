@@ -147,6 +147,7 @@ vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 const { SalesService } = await import('../SalesService');
 const { qualityService } = await import('../QualityService');
 const { customerInvoiceService } = await import('../CustomerInvoiceService');
+const { paymentService } = await import('../PaymentService');
 
 function seedBase() {
   mockStore.data[COLLECTIONS.CUSTOMERS] = {
@@ -157,6 +158,9 @@ function seedBase() {
     'acc-rev': { id: 'acc-rev', code: '4100', name: 'Revenue', accountType: 'revenue', createdAt: mockTimestamp, updatedAt: mockTimestamp },
     'acc-cogs': { id: 'acc-cogs', code: '5100', name: 'COGS', accountType: 'expense', createdAt: mockTimestamp, updatedAt: mockTimestamp },
     'acc-inv': { id: 'acc-inv', code: '1141', name: 'Inv', accountType: 'asset', createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    // Cash leg for the AR-relief cross-path test. `allowPosting` must be true
+    // or PaymentService refuses it as a non-posting account.
+    'acc-cash': { id: 'acc-cash', code: '1110', name: 'Cash', accountType: 'asset', isGroup: false, allowPosting: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
   mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS] = {
     default: {
@@ -166,6 +170,7 @@ function seedBase() {
       id: 'default', currency: 'SAR', autoPostEnabled: true,
       defaultReceivablesAccountId: 'acc-ar', defaultRevenueAccountId: 'acc-rev',
       defaultCostOfGoodsSoldAccountId: 'acc-cogs', defaultInventoryAccountId: 'acc-inv',
+      defaultCashAccountId: 'acc-cash',
       createdAt: mockTimestamp, updatedAt: mockTimestamp,
     },
   };
@@ -576,7 +581,7 @@ describe('sales returns', () => {
     expect(mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-1']!.quantity).toBe(0);
   });
 
-  it('reduces a linked outstanding customer invoice without changing paid amount', async () => {
+  it('applies a return credit to paid amount, preserving balance = total - paidAmount', async () => {
     const delivery = await setupCompletedDelivery(service);
     const invoice = await customerInvoiceService.createInvoice({
       customerId: 'cust-1', invoiceDate: new Date('2026-06-15'), dueDate: new Date('2026-07-15'),
@@ -593,10 +598,93 @@ describe('sales returns', () => {
     });
     await service.postSalesReturn(ret.id);
 
+    // The credit is relief AGAINST the receivable, so it lands on `paidAmount`
+    // (the CreditNoteService convention), not as a bare `balance` decrement.
+    // Writing only `balance` used to break `balance = total - paidAmount`, and
+    // every other AR writer re-derives balance from that identity — so the next
+    // payment resurrected the credit. See the follow-up test below.
     const updatedInvoice = mockStore.data[COLLECTIONS.CUSTOMER_INVOICES]![invoice.id]!;
+    expect(updatedInvoice.paidAmount).toBe(1000);
     expect(updatedInvoice.balance).toBe(0);
-    expect(updatedInvoice.paidAmount).toBe(300);
+    expect(updatedInvoice.balance).toBe(
+      Math.max(0, (updatedInvoice.total as number) - (updatedInvoice.paidAmount as number)),
+    );
     expect(updatedInvoice.status).toBe('paid');
+    expect(mockStore.data[COLLECTIONS.SALES_RETURNS]![ret.id]!.status).toBe('posted');
+  });
+
+  it('does not resurrect a settled return credit when a payment is posted afterwards', async () => {
+    const delivery = await setupCompletedDelivery(service);
+    const invoice = await customerInvoiceService.createInvoice({
+      customerId: 'cust-1', invoiceDate: new Date('2026-06-15'), dueDate: new Date('2026-07-15'),
+      deliveryId: delivery.id,
+      lines: [retLine(10)],
+    }, 'user-1', 'user@test.com');
+    await customerInvoiceService.postInvoice(invoice.id, 'user-1', 'user@test.com');
+
+    // 10 units @ 100 = 1000. Return 3 units => a 300 credit against the AR.
+    const ret = await service.createSalesReturn({
+      deliveryId: delivery.id, warehouseId: 'wh-1', items: [retLine(3)], reason: 'partial return',
+    });
+    await service.postSalesReturn(ret.id);
+
+    const afterReturn = mockStore.data[COLLECTIONS.CUSTOMER_INVOICES]![invoice.id]!;
+    expect(afterReturn.paidAmount).toBe(300);
+    expect(afterReturn.balance).toBe(700);
+    expect(afterReturn.status).toBe('partially_paid');
+
+    // The customer settles exactly what is left outstanding. The mock's
+    // `Timestamp.fromDate` is identity, so a Timestamp-like is passed to give
+    // `postPayment` the `.toDate()` the real SDK type provides.
+    const paymentDate = new Date('2026-06-20T00:00:00Z');
+    const tsLike = {
+      toDate: () => paymentDate,
+      valueOf: () => paymentDate.valueOf(),
+    } as unknown as Date;
+    const payment = await paymentService.createPayment({
+      direction: 'receivable',
+      counterpartyId: 'cust-1',
+      paymentDate: tsLike,
+      amount: afterReturn.balance as number,
+      paymentMethod: 'cash',
+      accountId: 'acc-cash',
+      reference: 'SETTLE-AFTER-RETURN',
+      allocations: [{ invoiceId: invoice.id, amountAllocated: afterReturn.balance as number }],
+    }, 'user-1', 'user@test.com');
+    await paymentService.postPayment(payment.id);
+
+    // Before the fix this came back as balance 300 / partially_paid, because the
+    // return credit had only ever been written to `balance` while postPayment
+    // re-derives balance from `total - paidAmount` — so the next payment
+    // resurrected 300 of credit that had already been granted.
+    const afterPayment = mockStore.data[COLLECTIONS.CUSTOMER_INVOICES]![invoice.id]!;
+    expect(afterPayment.paidAmount).toBe(1000);
+    expect(afterPayment.balance).toBe(0);
+    expect(afterPayment.status).toBe('paid');
+  });
+
+  // ── P0-05 on the return path ────────────────────────────────────────────────
+  // A zero cost on a RETURN is worse than on a delivery: it would credit
+  // inventory that was never relieved in the first place, manufacturing stock.
+  it('refuses to post a return whose product has an unknown cost', async () => {
+    const delivery = await setupCompletedDelivery(service);
+    delete (mockStore.data[COLLECTIONS.PRODUCTS]!['prod-1'] as Record<string, unknown>).costPrice;
+    const ret = await service.createSalesReturn({
+      deliveryId: delivery.id, warehouseId: 'wh-1', items: [retLine(2)], reason: 'unknown cost',
+    });
+    await expect(service.postSalesReturn(ret.id)).rejects.toThrow(/no usable cost price|was not found/i);
+    // Fails closed: the return stays a draft and no stock came back in.
+    expect(mockStore.data[COLLECTIONS.SALES_RETURNS]![ret.id]!.status).toBe('draft');
+    expect(mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-1']!.quantity).toBe(0);
+  });
+
+  it('accepts a return of an explicitly zero-cost product (a declared zero, not unknown)', async () => {
+    const delivery = await setupCompletedDelivery(service);
+    (mockStore.data[COLLECTIONS.PRODUCTS]!['prod-1'] as Record<string, unknown>).costPrice = 0;
+    const ret = await service.createSalesReturn({
+      deliveryId: delivery.id, warehouseId: 'wh-1', items: [retLine(2)], reason: 'declared free item',
+    });
+    await service.postSalesReturn(ret.id);
     expect(mockStore.data[COLLECTIONS.SALES_RETURNS]![ret.id]!.status).toBe('posted');
   });
 

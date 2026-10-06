@@ -298,6 +298,28 @@ export class MrpService {
         const netReq = Math.max(0, demand.grossRequirement - stock.availableStock);
         const demandSources = [...new Set(demand.sourceOrders.map((s) => s.demandSource))];
         const suggestedQty = Math.ceil(netReq * SAFETY_STOCK_BUFFER);
+
+        // The BOM snapshot is MRP's cost source BY DESIGN (documented in
+        // docs/business-logic.md: `shortageCost = netReq × unitCost`) and is not
+        // re-sourced from `Product.costPrice` here — changing that would be a
+        // costing-model change, not a bug fix.
+        //
+        // What IS a defect is an unpriced line propagating: `unitCost` was copied
+        // verbatim off the BOM item, so a missing cost made this NaN, which then
+        // poisoned `totalShortageCost`, the planned order's `totalCost` and the
+        // `unitPrice` of any purchase requisition generated from it — with no
+        // guard anywhere on this path. `MaterialCostingService:85` refuses the
+        // same state rather than computing with it.
+        //
+        // Zero remains a legal value (a free component): only a MISSING or
+        // non-finite cost is refused.
+        if (typeof demand.unitCost !== 'number' || !Number.isFinite(demand.unitCost) || demand.unitCost < 0) {
+          throw new Error(
+            `BOM component ${demand.productName} (${demand.productId}) has no usable unit cost `
+            + `(resolved: ${String(demand.unitCost)}). Shortage cost cannot be estimated — set the component `
+            + 'cost in the BOM. No MRP result was saved.',
+          );
+        }
         const shortageCost = netReq * demand.unitCost;
 
         const orderDueDate = Timestamp.fromDate(

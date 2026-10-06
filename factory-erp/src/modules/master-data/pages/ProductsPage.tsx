@@ -185,11 +185,23 @@ export default function ProductsPage() {
   const openEdit = useCallback((prod: Product) => {
     setEditingId(prod.id);
     setCategorySearch('');
+    // `unitPrice` / `costPrice` are REQUIRED by `productFormSchema` and have no
+    // entry in the `useForm` defaultValues, so leaving them out of this reset
+    // left both inputs BLANK on every edit. The user then had to retype two
+    // prices to change an unrelated field — and any path that let the form
+    // submit would write a default over the stored price.
+    //
+    // Hydration only: `prod`'s own values are passed through verbatim. In
+    // particular a DECLARED `costPrice: 0` stays `0` (a free give-away is a
+    // real cost, not a missing one) and no default is invented here — the
+    // schema's own rules decide what an absent value does.
     form.reset({
       code: prod.code,
       name: prod.name,
       categoryId: prod.categoryId,
       unit: prod.unit,
+      unitPrice: prod.unitPrice,
+      costPrice: prod.costPrice,
       abcClass: prod.abcClass,
       description: prod.description ?? '',
       barcode: prod.barcode ?? '',

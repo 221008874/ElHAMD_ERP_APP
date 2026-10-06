@@ -694,7 +694,27 @@ export class MaintenanceService {
             throw new Error('Only in-progress work orders can be completed');
           }
 
-          // Check allowNegativeStock setting
+          // Negative-stock policy: GLOBAL ONLY, by design.
+          //
+          // Every other stock-consuming path resolves through
+          // `InventoryTransactionService.resolveNegativeStockAllowed`, which
+          // honours a per-warehouse override. Maintenance deliberately does not,
+          // because spare parts are not warehouse-scoped in the current data
+          // model: a `SparePart` carries no `warehouseId`, so its stock is a
+          // single aggregate with no per-warehouse balance for an override to
+          // govern. There is nothing for a warehouse policy to select between.
+          //
+          // This is a deliberate MODEL limitation, not an oversight and not a
+          // bug — adding a warehouse dimension to `SparePart` would change the
+          // data model, the stock representation and every read that aggregates
+          // spare-part stock. Out of scope for the negative-stock policy work.
+          //
+          // The check itself is fail-closed: `=== true` means only an explicit
+          // `true` permits going negative, so a missing or unreadable settings
+          // document denies. Do NOT "fix" the asymmetry with the other paths by
+          // calling `resolveNegativeStockAllowed` here until `SparePart` is
+          // actually warehouse-scoped — there is a guard test that asserts this
+          // path stays global-only, and it is deliberate.
           const settingsRef = ctx.docRef(COLLECTIONS.SETTINGS, 'general');
           const settingsSnap = await ctx.get(settingsRef);
           const settings = settingsSnap.data();

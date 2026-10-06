@@ -200,6 +200,42 @@ describe('assertValidJournalLines', () => {
   it('rejects a non-string line description', () => {
     expect(() => assertValidJournalLines([line({ debit: 1, credit: 1, description: 5 })], 'test')).toThrow(/description/);
   });
+
+  // ── P0-09: a balanced entry of all zeros must not post ──────────────────────
+  // Dr 0 / Cr 0 passes every check above — lines present, accounts named,
+  // amounts finite and non-negative, debit === credit. It then posts as a
+  // permanent "posted" ledger row with a zero period movement, which is
+  // indistinguishable from a real posting and hides an upstream cost failure.
+  it('rejects a balanced entry that debits and credits nothing', () => {
+    const zeroEntry = [
+      line({ debit: 0, credit: 0 }),
+      line({ accountId: 'acc-2', accountCode: '2110', accountName: 'AP', debit: 0, credit: 0 }),
+    ];
+    expect(() => assertValidJournalLines(zeroEntry, 'test')).toThrow(/non-zero total/i);
+  });
+
+  it('rejects an all-zero entry that is NOT balanced either, reporting the zero first', () => {
+    // The zero-total refusal must fire before the balance check so the message
+    // names the real problem (nothing was posted) rather than a symptom.
+    expect(() => assertValidJournalLines([line({ debit: 0, credit: 0 })], 'test')).toThrow(/non-zero total/i);
+  });
+
+  it('rejects a single line carrying zero on both sides', () => {
+    expect(() => assertValidJournalLines([line({ debit: 0, credit: 0 })], 'test')).toThrow(/non-zero total/i);
+  });
+
+  it('still accepts the smallest legitimate posting, so the guard does not fire on rounding dust', () => {
+    const dust = [
+      line({ debit: 0.004, credit: 0 }),
+      line({ accountId: 'acc-2', accountCode: '2110', accountName: 'AP', debit: 0, credit: 0.004 }),
+    ];
+    expect(() => assertValidJournalLines(dust, 'test')).toThrow(/non-zero total/i);
+    const real = [
+      line({ debit: 0.01, credit: 0 }),
+      line({ accountId: 'acc-2', accountCode: '2110', accountName: 'AP', debit: 0, credit: 0.01 }),
+    ];
+    expect(() => assertValidJournalLines(real, 'test')).not.toThrow();
+  });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════

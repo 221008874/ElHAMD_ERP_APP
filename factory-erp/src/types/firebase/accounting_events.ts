@@ -11,6 +11,7 @@ export type AccountingEventType =
   | 'PURCHASE_RETURN'
   | 'SALES_RETURN'
   | 'SUPPLIER_INVOICE'
+  | 'CUSTOMER_INVOICE'
   | 'CREDIT_NOTE_AP'
   | 'CREDIT_NOTE_AR'
   | 'FX_REVALUATION'

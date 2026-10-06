@@ -5,6 +5,7 @@ import { TextField, SelectField, TextAreaField } from '../../../components/forms
 import type { SelectOption } from '../../../lib/selectLabels';
 import { unitOptions } from '../../../components/forms/unitOptions';
 import { registerNumber } from '../../../lib/formNumber';
+import { purchasePriceOf, purchasePriceSource } from '../../../lib/purchasePrice';
 import { goodsReceiptFormSchema, type GoodsReceiptFormData } from '../../../schemas/goodsReceiptSchema';
 import type { Product } from '../../../types/firebase/products';
 import { useCostCenterList } from '../../../hooks/useCostCenters';
@@ -95,6 +96,14 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
     [mergedProducts, productOptions],
   );
 
+  /**
+   * A fresh line starts UNPRICED, not priced at 0.
+   *
+   * On a receipt the consequence of a seeded 0 was worse than on a purchase
+   * order: `postGoodsReceipt` re-derives `unitCost` from this price and posts it
+   * as `Dr Inventory`, so an unpriced receipt line raised the stock quantity
+   * with a value of zero. See `purchaseOrderFormSchema` for the full rationale.
+   */
   const handleAddItem = () => {
     append({
       productId: '',
@@ -102,21 +111,50 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
       productName: '',
       quantity: 1,
       unit: '',
-      unitPrice: 0,
       totalPrice: 0,
     });
   };
 
+  /**
+   * Seed the line from the picked product.
+   *
+   * The price used to be `product.unitPrice` — the RETAIL price — so receiving
+   * goods booked inventory at the price the company sells them for. `costPrice`
+   * is the purchase cost and is what the receipt's `Dr Inventory` should carry.
+   *
+   * NOTE (left as-is, tracked as its own defect): this seeds from the PRODUCT
+   * MASTER even though the receipt is explicitly linked to a purchase order and
+   * `ProcurementService.assertReceiptPricesMatchPo` validates against the PO
+   * line. When a PO was priced by negotiation the two disagree and the service
+   * rejects the form's own autofill. Inheriting the PO line price is the correct
+   * fix and is deliberately not bundled here, because it changes which document
+   * is authoritative for a price and is a business decision.
+   *
+   * Re-selection is guarded the way `BomForm` guards a component cost: a price
+   * the user typed is preserved; a price we seeded is replaced.
+   */
   const handleProductSelect = (index: number, productId: string) => {
     const product = mergedProducts.find((p) => p.id === productId);
-    if (product) {
-      setValue(`items.${index}.productId`, product.id);
-      setValue(`items.${index}.productCode`, product.code);
-      setValue(`items.${index}.productName`, product.name);
-      setValue(`items.${index}.unit`, product.unit);
-      setValue(`items.${index}.unitPrice`, product.unitPrice);
+    if (!product) return;
+    const previousId = items?.[index]?.productId ?? '';
+    const previousAutoPrice = purchasePriceOf(mergedProducts.find((p) => p.id === previousId));
+    const currentPrice = Number(items?.[index]?.unitPrice);
+    const stillAutoFilled =
+      previousAutoPrice != null && Number.isFinite(currentPrice) && Math.abs(currentPrice - previousAutoPrice) < 0.005;
+
+    setValue(`items.${index}.productId`, product.id);
+    setValue(`items.${index}.productCode`, product.code);
+    setValue(`items.${index}.productName`, product.name);
+    setValue(`items.${index}.unit`, product.unit);
+
+    const seeded = purchasePriceOf(product);
+    if (seeded != null && (currentPrice <= 0 || !Number.isFinite(currentPrice) || stillAutoFilled)) {
+      setValue(`items.${index}.unitPrice`, seeded);
       const qty = items?.[index]?.quantity ?? 1;
-      setValue(`items.${index}.totalPrice`, qty * product.unitPrice);
+      setValue(`items.${index}.totalPrice`, qty * seeded);
+    } else if (seeded == null && stillAutoFilled) {
+      setValue(`items.${index}.unitPrice`, undefined);
+      setValue(`items.${index}.totalPrice`, 0);
     }
   };
 
@@ -124,6 +162,16 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
     const unitPrice = items?.[index]?.unitPrice ?? 0;
     setValue(`items.${index}.totalPrice`, qty * unitPrice);
   };
+
+  /** Lines with no usable price — the receipt cannot be posted until these are priced. */
+  const unpricedLines = (items ?? [])
+    .map((it, i) => ({ it, i }))
+    .filter(({ it }) => !(Number(it?.unitPrice) > 0) && !!it?.productId)
+    .map(({ i }) => i);
+  const unpricedLabels = (indices: number[]): string =>
+    indices
+      .map((i) => items?.[i]?.productName || items?.[i]?.productCode || `البند ${i + 1}`)
+      .join('، ');
 
   return (
     <form onSubmit={handleSubmit(onSave)} className="space-y-4">
@@ -240,6 +288,18 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
                   },
                 })}
                 error={errors.items?.[index]?.unitPrice?.message}
+                placeholder={(() => {
+                  const seeded = purchasePriceOf(mergedProducts.find((p) => p.id === items?.[index]?.productId));
+                  return seeded != null ? String(seeded) : 'أدخل السعر';
+                })()}
+                hint={(() => {
+                  const product = mergedProducts.find((p) => p.id === items?.[index]?.productId);
+                  if (!product) return undefined;
+                  const source = purchasePriceSource(product);
+                  if (source === 'cost') return 'تكلفة المنتج (سعر الشراء)';
+                  if (source === 'sale') return 'المنتج بلا تكلفة مخزنية — المعروض سعر البيع';
+                  return 'المنتج بلا سعر مسجل — أدخل سعر الشراء يدويًا';
+                })()}
               />
             </div>
             <div>
@@ -299,6 +359,11 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
           </Fragment>
           );
         })}
+        {unpricedLines.length > 0 && (
+          <p role="alert" className="text-sm text-destructive">
+            بنود بلا سعر شراء: {unpricedLabels(unpricedLines)} — سعر الوحدة مطلوب لكل بند قبل الحفظ.
+          </p>
+        )}
         {errors.items?.message && (
           <p className="text-sm text-red-500">{errors.items.message}</p>
         )}

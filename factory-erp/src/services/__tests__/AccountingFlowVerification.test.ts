@@ -953,7 +953,12 @@ describe('Phase E — Financial-Flow Verification', () => {
         },
         {
           eventType: 'DEPRECIATION' as const,
-          data: { amount: 100, assetTag: 'A-X', period: '2026-06' },
+          // `depreciationAmount` is the field the DEPRECIATION line builder
+          // reads. This fixture used to pass `amount`, which the builder turns
+          // into `depreciationAmount ?? 0` — so every line was 0/0 and the
+          // "closed period" assertion was really being satisfied by a
+          // zero-total entry that happened to balance.
+          data: { depreciationAmount: 100, assetTag: 'A-X', period: '2026-06' },
           desc: 'Depreciation',
         },
       ];

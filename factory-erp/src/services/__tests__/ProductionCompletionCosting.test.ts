@@ -177,7 +177,10 @@ const EXPECTED_COST = 300;
 
 function seedBase(orderOverrides: Record<string, unknown> = {}) {
   mockStore.data[COLLECTIONS.PRODUCTS] = {
-    'prod-rm': { id: 'prod-rm', code: 'RM', name: 'Raw', costPrice: RAW_COST, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    // A2-iii′: `unit` states the unit this product is STOCKED in. It must match
+    // the BOM line's `unit` below, since the BOM quantity is consumed against
+    // this product's stock. The unit guard refuses completion when they differ.
+    'prod-rm': { id: 'prod-rm', code: 'RM', name: 'Raw', costPrice: RAW_COST, unit: 'pcs', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
   mockStore.data[COLLECTIONS.BOMS] = {
     'bom-1': {

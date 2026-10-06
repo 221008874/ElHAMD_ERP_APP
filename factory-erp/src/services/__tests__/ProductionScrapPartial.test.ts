@@ -172,6 +172,13 @@ vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 const { ProductionService } = await import('../ProductionService');
 
 function seedBase() {
+  // A2-iii′: the unit guard compares each BOM line's `unit` against the unit its
+  // component is STOCKED in, which it reads from the component's product master.
+  // This component is stocked in 'pcs' — matching the BOM line below — so the
+  // guard is satisfied and these tests exercise their own subject, not the guard.
+  mockStore.data[COLLECTIONS.PRODUCTS] = {
+    'prod-rm': { id: 'prod-rm', code: 'RM', name: 'Raw', unit: 'pcs', costPrice: 5, unitPrice: 10, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+  };
   mockStore.data[COLLECTIONS.BOMS] = {
     'bom-1': {
       id: 'bom-1', productId: 'prod-fg', name: 'BOM', version: '1', status: 'active',

@@ -110,9 +110,17 @@ export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialo
               </option>
             ))}
           </select>
-          {Math.abs(source.storedTotal - sheet.totals.totalCost) > 0.005 && (
+          {/* Compare LIKE with LIKE.
+              The stored total is waste-INCLUSIVE (`ProductionService.bomTotalCost`:
+              `unitCost × qty × (1 + waste%)`) while `sheet.totals.totalCost` is
+              waste-EXCLUSIVE, so this fired on essentially EVERY waste-bearing
+              BOM and told the operator to "review the prices" when the prices
+              were fine and only the formulas differed. `effectiveTotalCost` is
+              the waste-inclusive figure computed from the same lines, which is
+              what the stored value actually represents. */}
+          {Math.abs(source.storedTotal - sheet.totals.effectiveTotalCost) > 0.005 && (
             <span className="text-xs text-amber-700 dark:text-amber-400">
-              الإجمالي المحفوظ ({fmtMoney(source.storedTotal)}) يختلف عن المحسوب — راجع الأسعار
+              الإجمالي المحفوظ ({fmtMoney(source.storedTotal)}) يختلف عن المحسوب ({fmtMoney(sheet.totals.effectiveTotalCost)}) — راجع البنود
             </span>
           )}
         </div>
@@ -143,7 +151,17 @@ export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialo
               </thead>
               <tbody>
                 {sheet.rows.map((r, i) => {
-                  const current = currentPriceOf(r.productId);
+                  // Same precedence as `MaterialCostingService:84`: the master
+                  // cost wins only when it is GREATER THAN ZERO, otherwise the
+                  // BOM snapshot is what gets booked.
+                  //
+                  // Treating `0` as a "current price" asserted the product costs
+                  // nothing, when `Product.costPrice` is a required number and 0
+                  // in practice means nobody entered one. It printed
+                  // "الحالي: ٠٫٠٠" under every priced line of an unpriced product
+                  // — on a document this app presents as printable/signed.
+                  const rawCurrent = currentPriceOf(r.productId);
+                  const current = rawCurrent != null && rawCurrent > 0 ? rawCurrent : null;
                   const stale = current != null && Math.abs(current - r.unitPrice) > 0.005;
                   return (
                     <tr
@@ -161,8 +179,13 @@ export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialo
                       <td className="px-3 py-2 text-end font-mono">
                         {fmtMoney(r.unitPrice)}
                         {stale && (
-                          <span className="block text-[11px] font-normal text-amber-700 dark:text-amber-400" title="سعر البند المحفوظ يختلف عن سعر التكلفة الحالي للمنتج">
-                            الحالي: {fmtMoney(current!)}
+                          <span className="block text-[11px] font-normal text-amber-700 dark:text-amber-400" title="تكلفة المنتج في سجل المنتج تختلف عن التكلفة المحفوظة في البند، والتكلفة المستخدمة في الاحتساب هي تكلفة المنتج">
+                            الحالي (يُستخدم عند الاحتساب): {fmtMoney(current!)}
+                          </span>
+                        )}
+                        {!stale && (rawCurrent == null || rawCurrent <= 0) && (
+                          <span className="block text-[11px] font-normal text-muted-foreground" title="لا يوجد تكلفة مسجلة في سجل المنتج — تُستخدم التكلفة المحفوظة في البند">
+                            بلا تكلفة مسجلة بالمنتج — تُستخدم تكلفة البند
                           </span>
                         )}
                       </td>

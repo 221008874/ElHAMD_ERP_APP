@@ -1,0 +1,38 @@
+{
+  "path": "accounting_settings/default",
+  "sha256": "0a3ec82faf1d3b141eb082137208f7c7bd34068d8ac80b4fc420ad56f758b86c",
+  "data": {
+    "createdBy": "5QpUZn3OL2UrnKYB4eJZ8tYEuMA3",
+    "createdAt": {
+      "_seconds": 1790072370,
+      "_nanoseconds": 447000000
+    },
+    "defaultInventoryAccountId": "nBMrm9Uxq9dBgIghg6uq",
+    "defaultCostOfGoodsSoldAccountId": "bseoSi9aAwSX1rCcnuf1",
+    "defaultPayablesAccountId": "1sRd7VT9cxyXaJWAHeg6",
+    "defaultReceivablesAccountId": "Ep35bqfpWT1Fo0sVvLBa",
+    "defaultRevenueAccountId": "ktKAnOYOuoEzxIkVXRZP",
+    "defaultRetainedEarningsAccountId": "hesd3YwJ2wtBmpo4d1ej",
+    "defaultCashAccountId": "YUOvA3l80OYR1ArEGStH",
+    "defaultVatPayableAccountId": "wABKimc8m5M2RMO9XWua",
+    "defaultBankAccountId": "rqpvvWgJ1Yomx9FefAMq",
+    "defaultVatReceivableAccountId": "3DC66E0rj5BIVYBaLSYR",
+    "defaultFinishedGoodsAccountId": "aVQjFgk5DdgVFid0n331",
+    "defaultManufacturingOverheadAccountId": "Hj1VzSZOHpKplhIot3sz",
+    "defaultProductionVarianceAccountId": "AvIhBSINRPYQPRJjHd8F",
+    "defaultScrapAccountId": "3xBGmVSx0DJ5b4Gzvoq8",
+    "defaultWorkInProgressAccountId": "D310EUwrROcD7A0pvaG8",
+    "defaultDisposalGainLossAccountId": "4XIwyTeSElOqSnYTwCiF",
+    "defaultDepreciationExpenseAccountId": "0XRyzV5JvwlyjKTimKor",
+    "currency": "EGP",
+    "defaultLaborClearingAccountId": "YUOvA3l80OYR1ArEGStH",
+    "updatedBy": "mahmoudhassan@gmail.com",
+    "defaultAccumulatedDepreciationAccountId": null,
+    "autoPostEnabled": true,
+    "fiscalYearStartMonth": 1,
+    "updatedAt": {
+      "_seconds": 1790353364,
+      "_nanoseconds": 176000000
+    }
+  }
+}

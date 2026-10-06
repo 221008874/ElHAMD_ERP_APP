@@ -24,6 +24,7 @@ import type { Delivery } from '../types/firebase/deliveries';
 import { db } from '../lib/firebase';
 import { Permissions } from '../constants/permissions';
 import { accountingSettingsService } from './AccountingService';
+import { accountingEventHandler } from './AccountingEventHandler';
 import { assertDocumentCurrency, resolveConfiguredBaseCurrency } from '../lib/currency';
 
 const CREDIT_RESERVATION_TTL_MS = 5 * 60 * 1000;
@@ -497,6 +498,70 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
       if (postedDeliveryEntry) {
         postedEntryId = postedDeliveryEntry.id;
       }
+    }
+
+    // A DELIVERY-LESS invoice has no entry to link to, so it posts its own.
+    //
+    // Previously it simply skipped this block and went `draft -> posted` with
+    // `postedEntryId` undefined: no revenue, no VAT, no AR recognised anywhere
+    // in the ledger, while AR aging and `assertInvoiceSettleable` both treated
+    // the balance as a real receivable that cash could be banked against. The
+    // two halves of the app disagreed permanently and the only visible symptom
+    // was a missing link in the details drawer.
+    if (!postedEntryId) {
+      // Two DIFFERENT conditions make `emit` return null, and they must not be
+      // conflated: auto-posting switched off is a deliberate business state (the
+      // operator posts manually), while unconfigured AR/Revenue accounts are a
+      // misconfiguration that would reproduce the very corruption this block
+      // exists to prevent. The settings are read up front so each case gets its
+      // own actionable message.
+      const settings = await accountingSettingsService.getSettings();
+      if (!settings?.autoPostEnabled) {
+        throw new Error(
+          'Auto-posting is disabled. Enable it in Accounting Settings to recognise revenue and '
+          + 'receivables for this invoice, or post the journal entry manually before marking it posted.',
+        );
+      }
+
+      // The invoice date is the economic date of the sale, so it drives both the
+      // entry date and (via postEntry) the fiscal-period check. Posting into the
+      // wrong period is the same class of defect as not posting at all.
+      // `customerName` is already snapshotted onto the invoice at creation
+      // (`createInvoice`), so no customer lookup is needed here — and using the
+      // snapshot is the point: a rename after the invoice was raised must not
+      // rewrite the description of a posted ledger entry.
+      const entryDate = invoice.invoiceDate instanceof Date ? invoice.invoiceDate : new Date();
+      const entryId = await accountingEventHandler.emit({
+        eventType: 'CUSTOMER_INVOICE',
+        sourceDocumentId: id,
+        sourceModule: 'sales',
+        description: `فاتورة عميل ${invoice.invoiceNumber ?? ''}`,
+        entryDate,
+        data: {
+          invoiceNumber: invoice.invoiceNumber,
+          customerName: invoice.customerName,
+          subtotal: invoice.subtotal,
+          discountTotal: invoice.discountTotal,
+          taxTotal: invoice.taxTotal,
+          total: invoice.total,
+          currency: invoice.currency,
+          exchangeRate: invoice.exchangeRate,
+        },
+      });
+      // Fail-loud: this means the accounts needed to recognise AR are missing,
+      // so the invoice must stay `draft` rather than be marked posted without a
+      // ledger entry. `emit` runs createDraft + postEntry, so the period guard,
+      // the account active/posting checks and the balance upsert all apply here
+      // exactly as they do for every other event.
+      if (!entryId) {
+        throw new Error(
+          `Cannot post customer invoice ${invoice.invoiceNumber ?? id}: the accounts needed to recognise `
+          + `revenue and receivables are not configured (receivables / revenue${
+            invoice.taxTotal && invoice.taxTotal > 0.005 ? ' / VAT output' : ''
+          }). Configure them in Accounting Settings, or link the invoice to a completed delivery.`,
+        );
+      }
+      postedEntryId = entryId;
     }
 
     await this.updateWithAudit(id, {

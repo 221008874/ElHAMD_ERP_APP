@@ -193,7 +193,14 @@ function bom(id: string, productId: string, plantId: string | undefined, items: 
     plantId,
     items: items.map((i) => ({
       productId: i.productId, productCode: i.productId, productName: i.productId,
-      quantity: i.qty, unit: 'pcs', unitPrice: 5,
+      // `unitCost`, NOT `unitPrice` — the BOM line field is `unitCost`, and
+      // `unitPrice` is the PRODUCT's selling price. This fixture wrote the wrong
+      // name, so every component arrived costless. Nothing caught it because
+      // these tests are about BOM SELECTION and demand sources, not cost, so the
+      // resulting NaN shortage cost went unasserted. `MrpService.runMrp` now
+      // refuses an unusable unit cost instead of estimating with it, which
+      // surfaced the typo.
+      quantity: i.qty, unit: 'pcs', unitCost: 5,
     })),
   };
 }

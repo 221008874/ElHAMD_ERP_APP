@@ -86,7 +86,22 @@ export default function RequisitionsPage() {
   const handleCreate = async (data: RequisitionFormData) => {
     if (!user) return;
     try {
-      await createMutation.mutateAsync({ data, userId: user.id, userEmail: user.email });
+      await createMutation.mutateAsync({
+        data: {
+          ...data,
+          // `unitPrice` is optional in the FORM type so a fresh line can stay
+          // blank instead of being seeded 0 — see PurchaseOrdersPage for the
+          // full rationale. `requisitionFormSchema` refines every line back to a
+          // finite number before this runs, so `?? 0` is a TYPE NARROWING ONLY;
+          // `ProcurementService.validateProcurementLines` refuses an absent price
+          // at the service boundary. This matters twice over here, because the
+          // requisition→PO conversion copies this price verbatim onto the
+          // purchase order line.
+          items: data.items.map((i) => ({ ...i, unitPrice: i.unitPrice ?? 0 })),
+        },
+        userId: user.id,
+        userEmail: user.email,
+      });
       setFormOpen(false);
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إنشاء طلب الشراء.' }) });

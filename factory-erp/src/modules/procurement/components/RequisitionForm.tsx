@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { TextField, TextAreaField, SelectField } from '../../../components/forms';
 import { unitOptions, departmentOptions } from '../../../components/forms/unitOptions';
 import { registerNumber } from '../../../lib/formNumber';
+import { purchasePriceOf, purchasePriceSource } from '../../../lib/purchasePrice';
 import { requisitionFormSchema, type RequisitionFormData } from '../../../schemas/requisitionSchema';
 import type { Product } from '../../../types/firebase/products';
 import { ensureOption, productOption, type SelectOption } from '../../../lib/selectLabels';
@@ -47,6 +48,13 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
     [mergedProducts, productOptions],
   );
 
+  /**
+   * A fresh line starts UNPRICED, not priced at 0 — see
+   * `purchaseOrderFormSchema` for why a seeded 0 is worse than a blank. A
+   * requisition converted to a purchase order copies this price, and the
+   * conversion path does not re-validate, so a zero here became a zero-priced
+   * purchase order.
+   */
   const handleAddItem = () => {
     append({
       productId: '',
@@ -54,21 +62,42 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
       productName: '',
       quantity: 1,
       unit: '',
-      unitPrice: 0,
       totalPrice: 0,
     });
   };
 
+  /**
+   * Seed the line from the picked product's PURCHASE cost.
+   *
+   * The price used to be `product.unitPrice` — the RETAIL price — and a
+   * requisition's line price is carried verbatim into the purchase order it
+   * becomes, so the sales margin travelled into the purchase chain too.
+   *
+   * Re-selection is guarded the way `BomForm` guards a component cost: a price
+   * the user typed is preserved; a price we seeded is replaced.
+   */
   const handleProductSelect = (index: number, productId: string) => {
     const product = mergedProducts.find((p) => p.id === productId);
-    if (product) {
-      setValue(`items.${index}.productId`, product.id);
-      setValue(`items.${index}.productCode`, product.code);
-      setValue(`items.${index}.productName`, product.name);
-      setValue(`items.${index}.unit`, product.unit);
-      setValue(`items.${index}.unitPrice`, product.unitPrice);
+    if (!product) return;
+    const previousId = items?.[index]?.productId ?? '';
+    const previousAutoPrice = purchasePriceOf(mergedProducts.find((p) => p.id === previousId));
+    const currentPrice = Number(items?.[index]?.unitPrice);
+    const stillAutoFilled =
+      previousAutoPrice != null && Number.isFinite(currentPrice) && Math.abs(currentPrice - previousAutoPrice) < 0.005;
+
+    setValue(`items.${index}.productId`, product.id);
+    setValue(`items.${index}.productCode`, product.code);
+    setValue(`items.${index}.productName`, product.name);
+    setValue(`items.${index}.unit`, product.unit);
+
+    const seeded = purchasePriceOf(product);
+    if (seeded != null && (currentPrice <= 0 || !Number.isFinite(currentPrice) || stillAutoFilled)) {
+      setValue(`items.${index}.unitPrice`, seeded);
       const qty = items?.[index]?.quantity ?? 1;
-      setValue(`items.${index}.totalPrice`, qty * product.unitPrice);
+      setValue(`items.${index}.totalPrice`, qty * seeded);
+    } else if (seeded == null && stillAutoFilled) {
+      setValue(`items.${index}.unitPrice`, undefined);
+      setValue(`items.${index}.totalPrice`, 0);
     }
   };
 
@@ -76,6 +105,16 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
     const unitPrice = items?.[index]?.unitPrice ?? 0;
     setValue(`items.${index}.totalPrice`, qty * unitPrice);
   };
+
+  /** Lines with no usable price. */
+  const unpricedLines = (items ?? [])
+    .map((it, i) => ({ it, i }))
+    .filter(({ it }) => !(Number(it?.unitPrice) > 0) && !!it?.productId)
+    .map(({ i }) => i);
+  const unpricedLabels = (indices: number[]): string =>
+    indices
+      .map((i) => items?.[i]?.productName || items?.[i]?.productCode || `البند ${i + 1}`)
+      .join('، ');
 
   return (
     <form onSubmit={handleSubmit(onSave)} className="space-y-4">
@@ -161,6 +200,18 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
                   },
                 })}
                 error={errors.items?.[index]?.unitPrice?.message}
+                placeholder={(() => {
+                  const seeded = purchasePriceOf(mergedProducts.find((p) => p.id === items?.[index]?.productId));
+                  return seeded != null ? String(seeded) : 'أدخل السعر';
+                })()}
+                hint={(() => {
+                  const product = mergedProducts.find((p) => p.id === items?.[index]?.productId);
+                  if (!product) return undefined;
+                  const source = purchasePriceSource(product);
+                  if (source === 'cost') return 'تكلفة المنتج (سعر الشراء)';
+                  if (source === 'sale') return 'المنتج بلا تكلفة مخزنية — المعروض سعر البيع';
+                  return 'المنتج بلا سعر مسجل — أدخل سعر الشراء يدويًا';
+                })()}
               />
             </div>
             <div>
@@ -182,6 +233,11 @@ export function RequisitionForm({ defaultValues, onSave, isLoading, productOptio
             </button>
           </div>
         ))}
+        {unpricedLines.length > 0 && (
+          <p role="alert" className="text-sm text-destructive">
+            بنود بلا سعر شراء: {unpricedLabels(unpricedLines)} — سعر الوحدة مطلوب لكل بند قبل الحفظ.
+          </p>
+        )}
         {errors.items?.message && (
           <p className="text-sm text-red-500">{errors.items.message}</p>
         )}

@@ -248,7 +248,18 @@ export default function PurchaseOrdersPage() {
           costCenterId: data.costCenterId || undefined,
           requisitionId: data.requisitionId || undefined,
           warehouseId: data.warehouseId || undefined,
-          items: data.items,
+          // `unitPrice` is optional in the FORM type so a fresh line can stay
+          // genuinely blank (the BOM fix's pattern, applied here because a seeded
+          // 0 passed `.min(0)` and produced a zero-priced purchase order).
+          // `purchaseOrderFormSchema` refines every line back to a finite number
+          // before this runs, so `?? 0` is a TYPE NARROWING ONLY and never
+          // changes a reachable value. `ProcurementService.validateProcurementLines`
+          // re-validates at the service boundary and refuses an absent price, so
+          // the narrowing cannot smuggle an unpriced line through.
+          items: data.items.map((i) => ({
+            ...i,
+            unitPrice: i.unitPrice ?? 0,
+          })),
           subtotal,
           tax: 0,
           total: subtotal,

@@ -4,6 +4,7 @@ import { runBusinessTransaction } from './TransactionContext';
 import { AuthorizationService } from './AuthorizationService';
 import { Permissions } from '../constants/permissions';
 import { COLLECTIONS } from '../constants/collections';
+import { ProductionService } from './ProductionService';
 import type { BomRevision, BomRevisionCreate, BomRevisionListParams } from '../types/firebase';
 import { getAuth } from 'firebase/auth';
 
@@ -93,11 +94,25 @@ export class BomRevisionService extends BaseService<BomRevision> {
         );
 
         // WRITE phase
+        // The revision's items are validated by the SAME boundary `createBom`
+        // uses, and `totalCost` is re-derived from them rather than trusted.
+        //
+        // Approval previously promoted `items` and a client-supplied
+        // `totalCost` verbatim, with no validation at all. That made a revision
+        // the one place where a BOM could acquire an unpriced line or a total
+        // that contradicted its own lines, bypassing `normalizeBomItems`
+        // entirely — and `totalCost` is what the BOM list, the revision dialog
+        // and the production-order preview all display.
+        //
+        // Runs after every read in this transaction and before the first write,
+        // so a refused revision commits nothing.
+        const { items, totalCost } = ProductionService.validateAndTotalBomItems(fresh.items);
+
         // Promote revision into BOM (version + items + totalCost)
         ctx.update(bomRef, {
           version: fresh.version,
-          items: fresh.items,
-          totalCost: fresh.totalCost,
+          items,
+          totalCost,
           updatedAt: serverTimestamp(),
         });
         ctx.update(revRef, { status: 'approved', updatedAt: serverTimestamp() });

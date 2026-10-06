@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { TextField, SelectField, TextAreaField } from '../../../components/forms';
 import { unitOptions } from '../../../components/forms/unitOptions';
 import { registerNumber } from '../../../lib/formNumber';
+import { purchasePriceOf, purchasePriceSource } from '../../../lib/purchasePrice';
 import { purchaseOrderFormSchema, type PurchaseOrderFormData } from '../../../schemas/purchaseOrderSchema';
 import type { Product } from '../../../types/firebase/products';
 import { supplierPaymentTermsLabel, type Supplier } from '../../../types/firebase/suppliers';
@@ -99,6 +100,17 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
     ? supplierPaymentTermsLabel(selectedSupplier.paymentTerms, selectedSupplier.paymentTermsText)
     : '';
 
+  /**
+   * A fresh line starts with NO price rather than a price of 0.
+   *
+   * `unitPrice: 0` was indistinguishable from a deliberately free line once the
+   * input was cleared, and it passed the schema's `.min(0)` — so a purchase
+   * order nobody priced was a valid purchase order, and posting its receipt
+   * booked `Dr Inventory 0 / Cr Accounts Payable 0` while still raising the
+   * stock quantity. `purchaseOrderFormSchema` now leaves the field optional in
+   * the input type and refines it back at the boundary, which is what lets the
+   * blank state exist.
+   */
   const handleAddItem = () => {
     append({
       productId: '',
@@ -106,21 +118,48 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
       productName: '',
       quantity: 1,
       unit: '',
-      unitPrice: 0,
       totalPrice: 0,
     });
   };
 
+  /**
+   * Seed the line from the picked product, and say which price it came from.
+   *
+   * The price used to be `product.unitPrice` — the RETAIL price. Accepting that
+   * autofill capitalised the entire sales margin into purchased inventory,
+   * because `postGoodsReceipt` books the receipt's price as `Dr Inventory`.
+   * `costPrice` is the purchase cost, so it is the figure shown.
+   *
+   * Overwrite-on-reselect is guarded the same way `BomForm` guards a component
+   * cost: a price the user typed for THIS product is preserved, and a price we
+   * put there ourselves is replaced. Without the guard, correcting a mis-selected
+   * product silently discarded a negotiated price.
+   */
   const handleProductSelect = (index: number, productId: string) => {
     const product = mergedProducts.find((p) => p.id === productId);
-    if (product) {
-      setValue(`items.${index}.productId`, product.id);
-      setValue(`items.${index}.productCode`, product.code);
-      setValue(`items.${index}.productName`, product.name);
-      setValue(`items.${index}.unit`, product.unit);
-      setValue(`items.${index}.unitPrice`, product.unitPrice);
+    if (!product) return;
+    const previousId = items?.[index]?.productId ?? '';
+    const previousAutoPrice = purchasePriceOf(mergedProducts.find((p) => p.id === previousId));
+    const currentPrice = Number(items?.[index]?.unitPrice);
+    // True while the field still holds OUR figure rather than the user's own.
+    const stillAutoFilled =
+      previousAutoPrice != null && Number.isFinite(currentPrice) && Math.abs(currentPrice - previousAutoPrice) < 0.005;
+
+    setValue(`items.${index}.productId`, product.id);
+    setValue(`items.${index}.productCode`, product.code);
+    setValue(`items.${index}.productName`, product.name);
+    setValue(`items.${index}.unit`, product.unit);
+
+    const seeded = purchasePriceOf(product);
+    // Never leave the previous product's price sitting on the new line: a stale
+    // auto-fill is exactly the "priced but wrong" state. A typed price survives.
+    if (seeded != null && (currentPrice <= 0 || !Number.isFinite(currentPrice) || stillAutoFilled)) {
+      setValue(`items.${index}.unitPrice`, seeded);
       const qty = items?.[index]?.quantity ?? 1;
-      setValue(`items.${index}.totalPrice`, qty * product.unitPrice);
+      setValue(`items.${index}.totalPrice`, qty * seeded);
+    } else if (seeded == null && stillAutoFilled) {
+      setValue(`items.${index}.unitPrice`, undefined);
+      setValue(`items.${index}.totalPrice`, 0);
     }
   };
 
@@ -128,6 +167,20 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
     const unitPrice = items?.[index]?.unitPrice ?? 0;
     setValue(`items.${index}.totalPrice`, qty * unitPrice);
   };
+
+  /**
+   * Lines with no usable price. Surfaced explicitly, because the symptom is
+   * otherwise invisible: an unpriced line looks like any other line until the
+   * receipt posts inventory at zero.
+   */
+  const unpricedLines = (items ?? [])
+    .map((it, i) => ({ it, i }))
+    .filter(({ it }) => !(Number(it?.unitPrice) > 0) && !!it?.productId)
+    .map(({ i }) => i);
+  const unpricedLabels = (indices: number[]): string =>
+    indices
+      .map((i) => items?.[i]?.productName || items?.[i]?.productCode || `البند ${i + 1}`)
+      .join('، ');
 
   return (
     <form onSubmit={handleSubmit(onSave)} className="space-y-4">
@@ -251,6 +304,18 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
                   },
                 })}
                 error={errors.items?.[index]?.unitPrice?.message}
+                placeholder={(() => {
+                  const seeded = purchasePriceOf(mergedProducts.find((p) => p.id === items?.[index]?.productId));
+                  return seeded != null ? String(seeded) : 'أدخل السعر';
+                })()}
+                hint={(() => {
+                  const product = mergedProducts.find((p) => p.id === items?.[index]?.productId);
+                  if (!product) return undefined;
+                  const source = purchasePriceSource(product);
+                  if (source === 'cost') return 'تكلفة المنتج (سعر الشراء)';
+                  if (source === 'sale') return 'المنتج بلا تكلفة مخزنية — المعروض سعر البيع';
+                  return 'المنتج بلا سعر مسجل — أدخل سعر الشراء يدويًا';
+                })()}
               />
             </div>
             <div>
@@ -272,6 +337,11 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
             </button>
           </div>
         ))}
+        {unpricedLines.length > 0 && (
+          <p role="alert" className="text-sm text-destructive">
+            بنود بلا سعر شراء: {unpricedLabels(unpricedLines)} — سعر الوحدة مطلوب لكل بند قبل الحفظ.
+          </p>
+        )}
         {errors.items?.message && (
           <p className="text-sm text-red-500">{errors.items.message}</p>
         )}

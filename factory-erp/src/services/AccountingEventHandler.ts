@@ -279,6 +279,8 @@ class AccountingEventHandler {
         return this.purchaseReturn(d, settings, resolveAccount);
       case 'SUPPLIER_INVOICE':
         return this.supplierInvoice(d, settings, resolveAccount);
+      case 'CUSTOMER_INVOICE':
+        return this.customerInvoice(d, settings, resolveAccount);
       case 'CREDIT_NOTE_AP':
         return this.creditNoteAp(d, settings, resolveAccount);
       case 'CREDIT_NOTE_AR':
@@ -476,6 +478,73 @@ class AccountingEventHandler {
     return invLines;
   }
 
+  // ── Customer Invoice: Dr AR / Cr Revenue / Cr VAT Output ─────────────────
+  //
+  // The AR-side counterpart of `supplierInvoice`, and the event that makes a
+  // DELIVERY-LESS customer invoice a real accounting document.
+  //
+  // Recognising AR used to be delegated entirely to `SALES_DELIVERY`: a delivery
+  // posted `Dr AR / Cr Revenue`, and `CustomerInvoiceService.postInvoice` merely
+  // LINKED the invoice to that entry. A customer invoice created without a
+  // delivery therefore had no way to reach the ledger at all — it flipped
+  // `draft -> posted` with `postedEntryId` undefined, so revenue, VAT and AR
+  // were never recognised, while AR aging and `assertInvoiceSettleable` both
+  // treated the balance as a real receivable that cash could be banked against.
+  // Trial Balance and AR Aging then disagreed permanently, and the only symptom
+  // was the absence of a "journal entry" link in the details drawer.
+  //
+  // Amounts come from the invoice's OWN computed totals rather than being
+  // re-derived from lines, because `CustomerInvoiceService` is the authority for
+  // `total = subtotal - discount + tax` — it also owns discount handling, which
+  // a line-level copy would have to duplicate, and duplicate wrongly:
+  //
+  //   Dr AR         total    = subtotal - discount + tax
+  //   Cr Revenue    netSales = subtotal - discount
+  //   Cr VAT Output taxTotal
+  //
+  // which balances by construction. A DELIVERY-linked invoice still resolves to
+  // the delivery's entry instead, so revenue is recognised once and only once.
+  private async customerInvoice(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const arId = s.defaultReceivablesAccountId;
+    const revId = s.defaultRevenueAccountId;
+    if (!arId || !revId) return null;
+
+    const subtotal = salesNumber(d.subtotal);
+    const discountTotal = salesNumber(d.discountTotal) ?? 0;
+    const taxTotal = salesNumber(d.taxTotal) ?? 0;
+    const total = salesNumber(d.total);
+    if (subtotal === null || total === null) return null;
+
+    // A discount reduces revenue; it is neither a negative expense nor a contra
+    // receivable. Deriving net sales from the two stored totals makes the entry
+    // balance by construction rather than by trusting a third figure.
+    const netSales = Math.round((subtotal - discountTotal) * 100) / 100;
+    // The VAT account is only required when there IS tax. A VAT-bearing invoice
+    // with no VAT account configured returns null, and the caller throws — the
+    // tax must not be silently dropped from the ledger.
+    const vatId = s.defaultVatPayableAccountId;
+    if (taxTotal > 0.005 && !vatId) return null;
+
+    const arAcc = await r(arId);
+    const revAcc = await r(revId);
+    const vatAcc = vatId && taxTotal > 0.005 ? await r(vatId) : null;
+
+    const invoiceNumber = (d.invoiceNumber as string) ?? '';
+    const customerName = (d.customerName as string) ?? '';
+    const lines = [
+      { accountId: arId, accountCode: arAcc.code, accountName: arAcc.name, debit: total, credit: 0, description: `ذمم مدينة - فاتورة ${invoiceNumber} - ${customerName}` },
+      { accountId: revId, accountCode: revAcc.code, accountName: revAcc.name, debit: 0, credit: netSales, description: `إيراد مبيعات - فاتورة ${invoiceNumber}` },
+    ];
+    if (vatAcc && vatId) {
+      lines.push({
+        accountId: vatId, accountCode: vatAcc.code, accountName: vatAcc.name,
+        debit: 0, credit: Math.round(taxTotal * 100) / 100,
+        description: `ضريبة القيمة المضافة على المبيعات - فاتورة ${invoiceNumber}`,
+      });
+    }
+    return lines;
+  }
+
   // ── Payment Payable: Dr Accounts Payable / Cr Cash-Bank ──────────
   private async paymentPayable(d: Record<string, unknown>, _s: AccountingSettings, r: (id: string) => Promise<Account>) {
     const accountId = d.accountId as string;
@@ -562,10 +631,16 @@ class AccountingEventHandler {
     if (vatAcc && vatId) {
       lines.push({ accountId: vatId, accountCode: vatAcc.code, accountName: vatAcc.name, debit: 0, credit: taxTotal, description: `تسليم ${d.deliveryNumber} - ضريبة القيمة المضافة على المبيعات` });
     }
-    lines.push(
-      { accountId: cogsId, accountCode: cogsAcc.code, accountName: cogsAcc.name, debit: cogsTotal, credit: 0, description: `تكلفة البضاعة المباعة لأمر ${d.soNumber}` },
-      { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: 0, credit: cogsTotal, description: `تخفيض المخزون لأمر ${d.soNumber}` },
-    );
+    if (cogsTotal > 0.005) {
+      // Only relieve inventory when there is a cost to relieve. A declared
+      // zero-cost product legitimately produces no COGS/Inventory pair; writing
+      // `Dr COGS 0 / Cr Inventory 0` instead put two meaningless lines in every
+      // such entry and made a zero look like a computed figure.
+      lines.push(
+        { accountId: cogsId, accountCode: cogsAcc.code, accountName: cogsAcc.name, debit: cogsTotal, credit: 0, description: `تكلفة البضاعة المباعة لأمر ${d.soNumber}` },
+        { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: 0, credit: cogsTotal, description: `تخفيض المخزون لأمر ${d.soNumber}` },
+      );
+    }
     return lines;
   }
 
@@ -597,10 +672,14 @@ class AccountingEventHandler {
     if (vatAcc && vatId) {
       lines.splice(1, 0, { accountId: vatId, accountCode: vatAcc.code, accountName: vatAcc.name, debit: taxTotal, credit: 0, description: `عكس ضريبة القيمة المضافة على إرجاع مبيعات ${returnNo}` });
     }
-    lines.push(
-      { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: cogsTotal, credit: 0, description: `إعادة مخزون إرجاع مبيعات ${returnNo} إلى المخزون` },
-      { accountId: cogsId, accountCode: cogsAcc.code, accountName: cogsAcc.name, debit: 0, credit: cogsTotal, description: `عكس تكلفة البضاعة المباعة لإرجاع مبيعات ${returnNo}` },
-    );
+    if (cogsTotal > 0.005) {
+      // Symmetric with the delivery path: no cost to reverse means no
+      // inventory/COGS pair at all.
+      lines.push(
+        { accountId: invId, accountCode: invAcc.code, accountName: invAcc.name, debit: cogsTotal, credit: 0, description: `إعادة مخزون إرجاع مبيعات ${returnNo} إلى المخزون` },
+        { accountId: cogsId, accountCode: cogsAcc.code, accountName: cogsAcc.name, debit: 0, credit: cogsTotal, description: `عكس تكلفة البضاعة المباعة لإرجاع مبيعات ${returnNo}` },
+      );
+    }
     return lines;
   }
 

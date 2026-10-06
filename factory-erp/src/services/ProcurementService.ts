@@ -222,7 +222,22 @@ export class ProcurementService {
         throw new Error(`${position}: quantity must be a positive finite number`);
       }
       const unitPrice = line.unitPrice;
-      if (typeof unitPrice !== 'number' || !Number.isFinite(unitPrice) || unitPrice < 0) {
+      // `unitPrice < 0` used to be the only price guard, so an ABSENT price —
+      // which is what an unpriced form line now produces — was indistinguishable
+      // from a free one. `undefined` therefore became 0 downstream and the
+      // purchase receipt booked `Dr Inventory 0 / Cr Accounts Payable 0` while
+      // still raising the stock quantity.
+      //
+      // A PRESENT 0 stays legal: a free sample really does cost nothing, and it
+      // has to be entered on purpose. What is refused is a price that was never
+      // given.
+      if (unitPrice === undefined || unitPrice === null || (typeof unitPrice !== 'number')) {
+        throw new Error(
+          `${position}: a unit price is required — this line was never priced. `
+          + 'A price of zero is allowed, but it must be entered deliberately.',
+        );
+      }
+      if (!Number.isFinite(unitPrice) || unitPrice < 0) {
         throw new Error(`${position}: unit price must be a non-negative finite number`);
       }
       return { ...line, productId, totalPrice: Math.round(quantity * unitPrice * 100) / 100 };

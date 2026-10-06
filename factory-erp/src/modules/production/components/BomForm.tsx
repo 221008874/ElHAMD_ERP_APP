@@ -82,21 +82,148 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
   };
   const bomTotal = (items ?? []).reduce((s, _, i) => s + lineTotal(i), 0);
 
+  /**
+   * Lines with no usable unit cost. Surfaced explicitly because the symptom is
+   * otherwise invisible: a missing cost renders as an empty box, the row total
+   * reads 0, and the BOM saves as valid — then `MaterialCostingService` aborts
+   * production completion, or worse, books the material at zero.
+   */
+  const unpricedLines = (items ?? [])
+    .map((it, i) => ({ it, i }))
+    .filter(({ it }) => !(Number(it?.unitCost) > 0) && !!it?.productId)
+    .map(({ i }) => i);
+  const unpricedLabels = (indices: number[]): string =>
+    indices
+      .map((i) => items?.[i]?.productName || items?.[i]?.productCode || `البند ${i + 1}`)
+      .join('، ');
+
   const handleRemoveItem = (index: number) => {
     setRemoveIndex(index);
   };
 
-  const handleAddItem = () => {
-    append({ productId: '', productCode: '', productName: '', quantity: 1, unit: 'قطعة', unitCost: 0 });
+  const masterCostOf = (productId: string | undefined): number | null => {
+    const value = mergedProducts.find((row) => row.id === productId)?.costPrice;
+    return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
   };
 
+  /** The figure the costing stage would actually book for this line. */
+  const costPlaceholder = (index: number): string => {
+    const master = masterCostOf(items?.[index]?.productId);
+    return master != null ? fmtNum(master) : 'أدخل التكلفة';
+  };
+
+  /**
+   * State what the figure in this box WILL BE, so nobody has to guess whether it
+   * survives to production.
+   *
+   * `BomItem.unitCost` is the AUTHORITATIVE formula cost: it is what the BOM total,
+   * the cost sheet and the production material issue all use. Whatever is saved
+   * here is what gets booked, permanently — production orders freeze it at
+   * creation, and a later change to the product's master cost will NOT re-price
+   * this BOM or any order already raised against it.
+   *
+   * The product master's `costPrice` is therefore an AUTHORING AID only: it
+   * pre-fills this box so nobody retypes a figure the app already holds, and then
+   * it is out of the picture. That is the opposite of the previous behaviour, where
+   * `MaterialCostingService` preferred the master cost at completion — which meant
+   * a typed figure here could be silently overruled later, with nothing shown and
+   * nothing to approve.
+   */
+  const costSourceLabel = (index: number): string | undefined => {
+    const it = items?.[index];
+    if (!it?.productId) return undefined;
+    const master = masterCostOf(it.productId);
+    const typed = Number(it.unitCost);
+    if (master == null) {
+      return Number.isFinite(typed) && typed > 0
+        ? 'تكلفة من القائمة (المنتج بلا تكلفة مخزنية)'
+        : 'المنتج بلا تكلفة مخزنية — أدخل التكلفة يدويًا';
+    }
+    if (!Number.isFinite(typed) || typed < 0) {
+      return `مقترحة من تكلفة المنتج: ${fmtNum(master)}`;
+    }
+    return Math.abs(typed - master) < 0.005
+      ? 'مقترحة من تكلفة المنتج — ستُحفظ وتُستخدم كما هي'
+      : `مستخدمة: تكلفة القائمة (المنتج الحالي ${fmtNum(master)})`;
+  };
+
+  /**
+   * `unitCost` starts UNSET (undefined), not 0.
+   *
+   * It was seeded to 0, which is indistinguishable from a deliberately-zero
+   * price once `registerNumber` maps a cleared input to `undefined`. With 0 the
+   * field rendered a confident `0` and the schema (`.min(0)`) accepted it, so a
+   * component whose cost nobody filled in produced a valid zero-cost BOM. It
+   * now renders blank and stays invalid until a cost is known — which is the
+   * honest state, and matches how `wastePercentage` already behaves.
+   *
+   * `bomFormSchema` is relaxed only in its INPUT type; a `.refine()` on the
+   * object still refuses to save a BOM with any unpriced line, so "no line
+   * without a cost" is unchanged — what changed is that the form can now
+   * represent "not entered yet" instead of pre-seeding a misleading 0.
+   */
+  const handleAddItem = () => {
+    append({ productId: '', productCode: '', productName: '', quantity: 1, unit: 'قطعة' });
+  };
+
+  /**
+   * Auto-fill a component line's cost from the product master's inventory cost.
+   *
+   * The user had to retype, for every line, a figure the app already held: the
+   * selected `Product` carries `costPrice` and this handler read four fields off
+   * it and discarded the fifth. Every sibling form already does this —
+   * `PurchaseOrderForm:121`, `GoodsReceiptForm:117`, `RequisitionForm:69` all set
+   * their price from the picked product — the BOM form was simply the outlier.
+   *
+   * The auto-fill is an AUTHORING AID, not a live price feed. The figure written
+   * here becomes `BomItem.unitCost`, which is the authoritative formula cost: it is
+   * what the BOM total, the cost sheet and the production material issue all use,
+   * and a production order freezes it at creation. Nothing re-reads
+   * `Product.costPrice` at completion any more, so the saved value is exactly what
+   * gets booked — which is why the label says "مقترحة" (suggested) and tells the
+   * user to review it rather than implying a live rate.
+   *
+   *   - costPrice > 0  -> offer it as the starting figure. It is a reasonable
+   *     default, not an authority: the user can override it freely.
+   *   - costPrice 0    -> KEEP whatever is on the line. A component with no
+   *     inventory cost still needs a cost from somewhere (freight, a landed
+   *     price, a quote). Zeroing the field would destroy a typed value.
+   *
+   * Cost is only auto-filled while the field still holds the value WE put there.
+   * Re-picking must never silently discard a figure the user typed on purpose,
+   * and must never leave the previous product's price sitting on the new
+   * product's line — so the cost is overwritten when it is zero, or when it
+   * still equals the previously-selected product's master cost (i.e. untouched
+   * since the auto-fill), and preserved in every other case.
+   */
   const handleProductSelect = (index: number, productId: string) => {
+    const previousId = items?.[index]?.productId ?? '';
     const product = mergedProducts.find((p) => p.id === productId);
-    if (product) {
-      setValue(`items.${index}.productId`, product.id);
-      setValue(`items.${index}.productCode`, product.code);
-      setValue(`items.${index}.productName`, product.name);
-      setValue(`items.${index}.unit`, product.unit);
+    if (!product) return;
+    setValue(`items.${index}.productId`, product.id);
+    setValue(`items.${index}.productCode`, product.code);
+    setValue(`items.${index}.productName`, product.name);
+    setValue(`items.${index}.unit`, product.unit);
+
+    const incomingCost = masterCostOf(product.id);
+    const currentUnitCost = Number(items?.[index]?.unitCost) || 0;
+    const previousCost = masterCostOf(previousId);
+    // True while the field still holds OUR figure rather than the user's own.
+    const stillAutoFilled = previousCost != null && Math.abs(currentUnitCost - previousCost) < 0.005;
+
+    if (incomingCost != null) {
+      if (currentUnitCost <= 0 || stillAutoFilled) {
+        setValue(`items.${index}.unitCost`, incomingCost);
+      }
+      return;
+    }
+
+    // The new product has NO master cost. A stale auto-fill from the previous
+    // product must be cleared, or its price silently becomes this component's
+    // price — the exact "priced but wrong" state the field-level source label
+    // exists to expose. A figure the user typed is preserved.
+    if (stillAutoFilled) {
+      setValue(`items.${index}.unitCost`, undefined);
     }
   };
 
@@ -192,13 +319,15 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
                 error={errors.items?.[index]?.unit?.message}
               />
             </div>
-            <div className="w-24">
+            <div className="w-28">
               <TextField
                 label="تكلفة الوحدة"
                 type="number"
                 step="any"
                 {...register(`items.${index}.unitCost`, registerNumber)}
                 error={errors.items?.[index]?.unitCost?.message}
+                placeholder={costPlaceholder(index)}
+                hint={costSourceLabel(index)}
               />
             </div>
             <div className="w-20">
@@ -235,6 +364,11 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
           <bdi dir="ltr" className="font-mono font-medium tabular-nums">{fmtCurrency(bomTotal)}</bdi>
         </div>
         <p className="text-xs text-muted-foreground">تحقق من توافر مخزون المكونات قبل الحفظ — لا يفحص النموذج الأرصدة تلقائيًا.</p>
+        {unpricedLines.length > 0 && (
+          <p role="alert" className="text-sm text-destructive">
+            بنود بلا تكلفة وحدة: {unpricedLabels(unpricedLines)} — تكلفة الوحدة مطلوبة لكل بند قبل الحفظ.
+          </p>
+        )}
         {errors.items?.message && (
           <p className="text-sm text-red-500">{errors.items.message}</p>
         )}

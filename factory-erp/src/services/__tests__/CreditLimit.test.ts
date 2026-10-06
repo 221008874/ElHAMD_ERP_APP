@@ -98,6 +98,26 @@ vi.mock('firebase/firestore', () => {
 
 vi.mock('../../lib/firebase', () => ({ db: {}, auth: {}, default: {} }));
 
+// P0-03: `postInvoice` now emits a `CUSTOMER_INVOICE` journal entry for a
+// DELIVERY-LESS invoice, so it reads the accounting settings and resolves
+// accounts. This suite is about CREDIT LIMITS, not accounting: without these the
+// first `postInvoice` call fails on the accounting precondition and the
+// credit-limit assertions are never reached.
+//
+// Only the emission is stubbed — `postInvoice`'s status change, `postedBy`,
+// `postedAt` and the `CREDIT_OVERRIDE` audit entry all still run for real, which
+// is exactly what these tests assert. The CUSTOMER_INVOICE event itself is proved
+// against the real handler in `CustomerInvoiceService.deliveryless.test.ts`.
+vi.mock('../AccountingEventHandler', () => ({
+  accountingEventHandler: {
+    resolveEntry: vi.fn(async () => ({
+      lines: [{ accountId: 'acc-ar', accountCode: '1130', accountName: 'AR', debit: 1, credit: 0 }],
+      currency: 'SAR',
+    })),
+    emit: vi.fn(async () => 'je-mocked-1'),
+  },
+}));
+
 const { SalesService } = await import('../SalesService');
 const { customerInvoiceService } = await import('../CustomerInvoiceService');
 
@@ -150,13 +170,23 @@ function audits(): Record<string, unknown>[] {
 
 describe('customer credit-limit enforcement', () => {
   let sales: SalesService;
-  beforeEach(() => {
-    mockStore.data = {};
-    mockStore.docCounter = 0;
-    mockStore.transactionTail = Promise.resolve();
-    vi.clearAllMocks();
-    sales = new SalesService();
-  });
+beforeEach(() => {
+  mockStore.data = {};
+  mockStore.docCounter = 0;
+  mockStore.transactionTail = Promise.resolve();
+  vi.clearAllMocks();
+  // P0-03: `postInvoice` reads this before recognising revenue/AR. Every sibling
+  // posting service requires auto-posting to be on, so a system in which an
+  // invoice cannot be posted is not a valid fixture for the credit-limit rules.
+  mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS] = {
+    default: {
+      id: 'default', currency: 'SAR', autoPostEnabled: true,
+      defaultReceivablesAccountId: 'acc-ar', defaultRevenueAccountId: 'acc-rev',
+      createdAt: mockTimestamp, updatedAt: mockTimestamp,
+    },
+  };
+  sales = new SalesService();
+});
 
   it('confirms below the limit and exactly at the limit', async () => {
     seedCustomer(5000);

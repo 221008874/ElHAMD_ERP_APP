@@ -68,8 +68,12 @@ export default function BomsPage() {
 
   const handleCreate = async (data: BomFormData) => {
     if (!user) return;
+    // `unitCost` is optional in the FORM type so a fresh line can stay blank;
+    // `bomFormSchema` refines it back to a number before this runs, so `?? 0`
+    // is only a type narrowing and never changes a reachable value. (This total
+    // is discarded by the service regardless — it re-derives it from `items`.)
     const totalCost = data.items.reduce(
-      (s, i) => s + i.unitCost * i.quantity * (1 + (i.wastePercentage || 0) / 100),
+      (s, i) => s + (i.unitCost ?? 0) * i.quantity * (1 + (i.wastePercentage || 0) / 100),
       0,
     );
     const prodById = new Map((productsData?.data ?? []).map((p) => [p.id, p]));
@@ -85,7 +89,10 @@ export default function BomsPage() {
             productName: i.productName || prodById.get(i.productId)?.name || '',
             quantity: i.quantity,
             unit: i.unit,
-            unitCost: i.unitCost,
+            // Guaranteed numeric by the schema refinement above; `?? 0` only
+            // narrows the optional form type. `ProductionService.normalizeBomItems`
+            // re-validates and rejects a non-finite/negative cost regardless.
+            unitCost: i.unitCost ?? 0,
             wastePercentage: i.wastePercentage,
           })),
           totalCost,

@@ -215,6 +215,65 @@ describe('production support services', () => {
       expect(doc(COLLECTIONS.BOM_REVISIONS, 'rev-superseded')!.status).toBe('superseded');
     });
 
+    /**
+     * I3 — revision approval is the SECOND entrance to BOM content, so it must
+     * enforce the same boundary `createBom` does.
+     *
+     * It previously promoted `items` and a client-supplied `totalCost` verbatim
+     * with no validation, which made a revision the one way to write a BOM that
+     * `createBom` would refuse.
+     */
+    it('refuses to promote a revision carrying an unpriced line', async () => {
+      seedBom();
+      seedRevision('rev-new', {
+        items: [{ productId: 'c1', productCode: 'C1', productName: 'C', quantity: 1, unit: 'pcs' }],
+        totalCost: 5,
+      });
+
+      await expect(bomRevisionService.approveRevision('rev-new')).rejects.toThrow(/a unit cost is required/);
+
+      // Nothing committed: the revision stays a draft and the BOM is untouched.
+      expect(doc(COLLECTIONS.BOM_REVISIONS, 'rev-new')!.status).toBe('draft');
+      expect(doc(COLLECTIONS.BOMS, 'bom-1')!.version).toBe('1.0');
+    });
+
+    it('re-derives totalCost from the items instead of trusting the revision', async () => {
+      seedBom();
+      seedRevision('rev-new', {
+        items: [{ productId: 'c1', productCode: 'C1', productName: 'C', quantity: 4, unit: 'pcs', unitCost: 5 }],
+        // Deliberately inconsistent with its own items.
+        totalCost: 999999,
+      });
+
+      await bomRevisionService.approveRevision('rev-new');
+
+      // 4 × 5 = 20, not the 999999 the revision claimed.
+      expect(doc(COLLECTIONS.BOMS, 'bom-1')!.totalCost).toBe(20);
+    });
+
+    it('never promotes a NaN total, even from a revision that already holds one', async () => {
+      seedBom();
+      seedRevision('rev-new', { totalCost: Number.NaN });
+
+      await bomRevisionService.approveRevision('rev-new');
+
+      const stored = doc(COLLECTIONS.BOMS, 'bom-1')!.totalCost as number;
+      expect(Number.isNaN(stored)).toBe(false);
+      expect(stored).toBe(5); // derived: 1 × 5
+    });
+
+    it('accepts an explicitly free component (unitCost 0) in a revision', async () => {
+      seedBom();
+      seedRevision('rev-new', {
+        items: [{ productId: 'c1', productCode: 'C1', productName: 'C', quantity: 2, unit: 'pcs', unitCost: 0 }],
+        totalCost: 999999,
+      });
+
+      await bomRevisionService.approveRevision('rev-new');
+
+      expect(doc(COLLECTIONS.BOMS, 'bom-1')!.totalCost).toBe(0);
+    });
+
     it('rolls the whole commit back when the parent BOM is missing', async () => {
       seedRevision('rev-old', { status: 'approved', bomId: 'bom-missing' });
       seedRevision('rev-new', { bomId: 'bom-missing' });

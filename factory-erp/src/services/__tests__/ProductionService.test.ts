@@ -324,17 +324,62 @@ function getAuditLogs(): Record<string, unknown>[] {
   return Object.values(col);
 }
 
-/** Writes an ACTIVE BOM straight into the store (pre-existing fixture, not the code under test). */
+/**
+ * Writes an ACTIVE BOM straight into the store (pre-existing fixture, not the code under test).
+ *
+ * It carries ONE priced component line rather than an empty `items: []`. A BOM with
+ * no component lines is not a recipe — `createProductionOrder` now validates the
+ * BOM it freezes onto the order (an unpriced basis would produce an order that can
+ * never complete), and `normalizeBomItems` refuses an empty list. The old empty
+ * fixture was an artefact of a time when order creation never looked at the BOM's
+ * contents at all.
+ *
+ * `unitCost: 0` keeps these order-lifecycle tests cost-neutral: they assert status
+ * transitions and stage wiring, not material figures, and a zero-cost line means the
+ * fixture cannot accidentally skew an assertion that does sum a cost.
+ */
+/**
+ * A2-iii′: seed the product master for every component these fixtures consume.
+ *
+ * `ProductionService.completeProduction` refuses completion when a BOM line's
+ * `unit` cannot be shown to match the unit its component is STOCKED in, which it
+ * reads from the component's product master. Every component below is stocked in
+ * 'pcs' and every BOM line above declares `unit: 'pcs'`, so the guard is
+ * satisfied and these tests exercise their own subject rather than the guard.
+ *
+ * Called from every `beforeEach` because each one resets `mockStore.data`.
+ */
+function seedComponentStockUnits() {
+  const pcol = COLLECTIONS.PRODUCTS;
+  if (!mockStore.data[pcol]) mockStore.data[pcol] = {};
+  mockStore.data[pcol]!['prod-raw-1'] = {
+    id: 'prod-raw-1', code: 'RMA-001', name: 'Raw Material A', unit: 'pcs',
+    unitPrice: 0, costPrice: 0, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
+  mockStore.data[pcol]!['prod-free'] = {
+    id: 'prod-free', code: 'FREE-001', name: 'Free Part', unit: 'pcs',
+    unitPrice: 0, costPrice: 0, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
+  mockStore.data[pcol]!['prod-paid'] = {
+    id: 'prod-paid', code: 'PAID-001', name: 'Paid Part', unit: 'pcs',
+    unitPrice: 10, costPrice: 5, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
+}
+
 function seedActiveBom(id: string, productId: string, overrides: Record<string, unknown> = {}) {
   const col = COLLECTIONS.BOMS;
   if (!mockStore.data[col]) mockStore.data[col] = {};
+  const items = [
+    { productId: 'prod-raw-1', productCode: 'RMA-001', productName: 'Raw Material A', quantity: 1, unit: 'pcs', unitCost: 0, wastePercentage: 0 },
+  ];
+  seedComponentStockUnits();
   mockStore.data[col]![id] = {
     id,
     productId,
     name: 'Seeded BOM',
     version: '1.0',
     status: 'active',
-    items: [],
+    items,
     totalCost: 0,
     createdAt: mockTimestamp,
     updatedAt: mockTimestamp,
@@ -358,8 +403,9 @@ describe('ProductionService', () => {
   };
 
   beforeEach(() => {
-    mockStore.data = {};
-    mockStore.docCounter = 0;
+mockStore.data = {};
+          seedComponentStockUnits();
+          mockStore.docCounter = 0;
     mockStore.calls = [];
     vi.clearAllMocks();
     service = new ProductionService();
@@ -377,12 +423,21 @@ describe('ProductionService', () => {
           productCode: 'RMA-001',
           quantity: 2,
           unit: 'pcs',
+          // This line previously carried NO unitCost and the BOM was created
+          // anyway. `normalizeBomItems` conflated "absent" with "0" via
+          // `item.unitCost ?? 0`, so an absent cost passed validation — and then
+          // `bomTotalCost` read the RAW field and persisted `totalCost: NaN`.
+          // The fixture now states a real cost; the absent-cost case is asserted
+          // to be REFUSED in ProductionCreationGuards.test.ts.
+          unitCost: 5,
           wastePercentage: 10,
         }],
       });
 
       expect(bom.status).toBe('draft');
       expect(bom.productId).toBe('prod-finished');
+      // 2 × 5 × 1.1 = 11 — a real, finite total.
+      expect(bom.totalCost).toBe(11);
 
       const audits = getAuditLogs();
       expect(audits).toHaveLength(1);
@@ -558,9 +613,12 @@ describe('ProductionService', () => {
 
       const movements = Object.values(mockStore.data[COLLECTIONS.STOCK_MOVEMENTS] || {});
       expect(movements).toHaveLength(2);
-      const outMov = movements.find((m: any) => m.movementType === 'out');
-      expect(outMov).toBeDefined();
-      expect((outMov as any).quantity).toBe(10);
+    const outMov = movements.find((m: any) => m.movementType === 'out');
+    expect(outMov).toBeDefined();
+    // Signed by movement type: consuming 10 components moved stock by -10, so
+    // the ledger row must say -10 (it used to record the raw +10, rendering a
+    // green "+10" for an issue).
+    expect((outMov as any).quantity).toBe(-10);
       const inMov = movements.find((m: any) => m.movementType === 'in');
       expect(inMov).toBeDefined();
       expect((inMov as any).quantity).toBe(5);
@@ -1259,8 +1317,9 @@ describe('ProductionService', () => {
     }
 
     beforeEach(() => {
-      mockStore.data = {};
-      mockStore.docCounter = 0;
+mockStore.data = {};
+        seedComponentStockUnits();
+        mockStore.docCounter = 0;
       mockStore.calls = [];
       vi.clearAllMocks();
       service = new ProductionService();
@@ -1375,8 +1434,9 @@ describe('ProductionService', () => {
     }
 
     beforeEach(() => {
-      mockStore.data = {};
-      mockStore.docCounter = 0;
+mockStore.data = {};
+        seedComponentStockUnits();
+        mockStore.docCounter = 0;
       mockStore.calls = [];
       vi.clearAllMocks();
       service = new ProductionService();
@@ -1580,8 +1640,9 @@ describe('ProductionService', () => {
   //   behavior, harmless: its balance postings net to zero).
   describe('completeProduction zero-cost completion - F4 behavior', () => {
     beforeEach(() => {
-      mockStore.data = {};
-      mockStore.docCounter = 0;
+mockStore.data = {};
+        seedComponentStockUnits();
+        mockStore.docCounter = 0;
       mockStore.calls = [];
       vi.clearAllMocks();
       service = new ProductionService();
