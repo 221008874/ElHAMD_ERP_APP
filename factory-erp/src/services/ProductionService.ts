@@ -1233,6 +1233,112 @@ const consumeBasis = producedQuantity + scrapQty;
     });
   }
 
+  /**
+   * Edit a BOM's content in place — the material list and its descriptive fields.
+   *
+   * A BOM was previously create-only: `BomUpdate` was declared but never wired to
+   * anything, and the only content path was a revision, which copied the items
+   * verbatim and so could never actually change them. That left no way to correct
+   * a recipe.
+   *
+   * Two properties make this safe rather than a rewrite of production cost:
+   *
+   *  - **In-flight orders are unaffected.** `createProductionOrder` freezes a
+   *    `ProductionOrderBomSnapshot` (version + every line incl. `unitCost` +
+   *    total) into the order itself, and `firestore.rules` blocks any later change
+   *    to it. That snapshot exists BECAUSE the BOM document is mutable in place —
+   *    see the comment on `ProductionOrderBomSnapshot`. So editing here changes
+   *    what FUTURE orders cost, never what an existing one costs.
+   *  - **`totalCost` is derived here, never taken from the client**, through the
+   *    same `validateAndTotalBomItems` boundary `createBom` and revision approval
+   *    use. An unpriced line is refused rather than stored as 0.
+   *
+   * `status` is deliberately NOT part of this method: lifecycle moves go through
+   * `activateBom` / `archiveBom`, which own their own guards. `archived` is
+   * terminal and refused, matching the deployed rules.
+   *
+   * The written key set is exactly what `firestore.rules` permits for a
+   * same-status content edit — `updatedBy` is deliberately omitted because the
+   * rules' `hasOnly([...])` list would reject the whole update.
+   */
+  async updateBom(
+    id: string,
+    data: {
+      items: BomItem[];
+      name?: string;
+      version?: string;
+      notes?: string;
+      plantId?: string;
+      effectiveFrom?: Date | null;
+      effectiveTo?: Date | null;
+    },
+  ): Promise<Bom> {
+    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+
+    const existing = await this.boms.getById(id);
+    if (!existing) throw new Error('BOM not found');
+    if (existing.status === 'archived') {
+      throw new Error('An archived BOM cannot be edited — its recipe is frozen for the record.');
+    }
+    if (data.effectiveFrom && data.effectiveTo && data.effectiveTo.getTime() <= data.effectiveFrom.getTime()) {
+      throw new Error('BOM effectiveTo must be after effectiveFrom');
+    }
+
+    // Validated before the transaction opens so a refusal costs nothing, exactly
+    // as `createBom` does. Re-derived inside as well, since the lines are the
+    // only source of the total.
+    const { items, totalCost } = ProductionService.validateAndTotalBomItems(data.items);
+
+    return runBusinessTransaction({
+      operation: async (ctx) => {
+        // READ phase — every read happens before the first write.
+        const ref = ctx.docRef(COLLECTIONS.BOMS, id);
+        const snap = await ctx.get(ref);
+        const fresh = snap.data() as Bom | undefined;
+        if (!fresh) throw new Error('BOM not found');
+        // Re-checked inside: the BOM could have been archived between the read
+        // above and this write, and the rules would reject the update anyway —
+        // failing here gives the operator a reason instead of a permission error.
+        if (fresh.status === 'archived') throw new Error('An archived BOM cannot be edited');
+
+        const next = {
+          items,
+          totalCost,
+          version: data.version?.trim() || fresh.version,
+          ...(data.name !== undefined ? { name: data.name.trim() } : {}),
+          ...(data.notes !== undefined ? { notes: data.notes } : {}),
+          ...(data.plantId !== undefined ? { plantId: data.plantId || undefined } : {}),
+          effectiveFrom: data.effectiveFrom !== undefined
+            ? (data.effectiveFrom ? Timestamp.fromDate(data.effectiveFrom) : null)
+            : fresh.effectiveFrom,
+          effectiveTo: data.effectiveTo !== undefined
+            ? (data.effectiveTo ? Timestamp.fromDate(data.effectiveTo) : null)
+            : fresh.effectiveTo,
+          updatedAt: serverTimestamp(),
+        };
+
+        ctx.update(ref, next as unknown as Partial<unknown>);
+        ctx.addAuditEntry(
+          'BOM_UPDATED',
+          COLLECTIONS.BOMS,
+          id,
+          {
+            before: { version: fresh.version, totalCost: fresh.totalCost, itemCount: fresh.items.length },
+            after: { version: next.version, totalCost, itemCount: items.length },
+          },
+        );
+
+        return { ...fresh, ...next, items, totalCost } as Bom;
+      },
+      audit: {
+        action: 'BOM_UPDATED',
+        resource: COLLECTIONS.BOMS,
+        resourceId: id,
+        metadata: { version: data.version, itemCount: data.items.length },
+      },
+    });
+  }
+
   async activateBom(id: string): Promise<void> {
     const bom = await this.boms.getById(id);
     if (!bom) throw new Error('BOM not found');

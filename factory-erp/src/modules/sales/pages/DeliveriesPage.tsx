@@ -608,6 +608,7 @@ export default function DeliveriesPage() {
         onClose={() => setPrintId(null)}
         title="سند تسليم"
         docNumber={`رقم التسليم: ${printTarget?.deliveryNumber ?? ''}`}
+        reportCode="delivery-note-print"
         fields={printFields}
         lines={printLines}
         notes={printTarget?.notes}

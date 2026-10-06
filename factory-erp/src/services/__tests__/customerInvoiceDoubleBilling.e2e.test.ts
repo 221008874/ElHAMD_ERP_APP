@@ -102,11 +102,16 @@ const DELIVERY_ID = 'inv-del-1';
 const PRODUCT_ID = 'inv-prod-1';
 const WAREHOUSE_ID = 'inv-wh-1';
 
-let testEnv: RulesTestEnvironment | undefined;
-
+/**
+ * POSITIVE emulator identification. Asserting only that the suite SKIPS when the
+ * emulator is absent is not enough: it once reported "emulator up" and then ran
+ * every rules test against nothing, so they all passed meaninglessly. This
+ * positively confirms a real Firestore is listening before the environment is
+ * built. It must stay BEFORE `initializeTestEnvironment`.
+ */
 await assertRealFirestoreEmulator(PROJECT_ID);
 
-testEnv = await initializeTestEnvironment({
+const testEnv: RulesTestEnvironment = await initializeTestEnvironment({
   projectId: PROJECT_ID,
   firestore: { rules: fs.readFileSync(path.resolve(__dirname, '../../..', 'firestore.rules'), 'utf8'), host: HOST, port: PORT },
 });
@@ -147,6 +152,17 @@ describe('#3 one delivery cannot be invoiced twice', () => {
       await setDoc(doc(d, 'users', ACTOR), {
         firebaseUid: ACTOR, email: 'invoice@example.com', displayName: 'Invoice Test',
         roleId: ROLE_ID, isActive: true, deletedAt: null,
+      });
+
+      // A company currency is required before any monetary document can be
+      // created: the write paths resolve the base currency from accounting
+      // settings and REFUSE to invent one ("Ledger base currency is not
+      // configured"). They used to fall back to the literal 'SAR', which is what
+      // let an unconfigured deployment label documents with a currency nobody
+      // chose. The fixture therefore has to configure one, as production does.
+      await setDoc(doc(d, COLLECTIONS.ACCOUNTING_SETTINGS, 'default'), {
+        id: 'default', currency: 'SAR', autoPostEnabled: true,
+        createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
       });
 
       await setDoc(doc(d, COLLECTIONS.CUSTOMERS, CUSTOMER_ID), {

@@ -39,7 +39,16 @@ export interface DocPrintProps {
   totals?: Array<{ label: string; value: string; strong?: boolean }>;
   notes?: string;
   footerLabel?: string;
-  /** Stable machine code for audit cross-reference (defaults to the title). */
+  /**
+   * Stable MACHINE code for audit cross-reference, e.g. `sales-order-print`.
+   *
+   * Optional, and it is NOT defaulted to `title`. `title` is a human Arabic
+   * document name, and `api/_lib/exportAudit.ts` validates `reportCode`
+   * against `/^[A-Za-z0-9_.:-]{1,100}$/` -- so a fabricated Arabic title is
+   * refused with HTTP 400 and the print loses its audit row, its export id and
+   * its QR code. Omitting the code records `null` instead, which the endpoint
+   * accepts; callers that want a cross-reference key pass a real one.
+   */
   reportCode?: string;
   /** Report prints are gated server-side on `reports:export` before the footer appears. */
   requireReportExportPermission?: boolean;
@@ -65,7 +74,10 @@ function buildPrintVerificationPayload(
     document: {
       title: input.title,
       docNumber: input.docNumber,
-      reportCode: input.reportCode ?? input.title,
+      // The hashed payload states the SAME machine code the audit row will
+      // carry, so the hash and the trail can never disagree. `null` when the
+      // caller supplied none -- never the title, which is not a machine code.
+      reportCode: input.reportCode ?? null,
     },
     identity: {
       company: input.company ?? null,
@@ -121,16 +133,28 @@ function VerificationFooter({
       .then((company) =>
         buildDocumentVerification({
           reportName: documentData.title,
-          reportCode: documentData.reportCode ?? documentData.title,
+          reportCode: documentData.reportCode,
           company,
           user: generator,
           payloadLines: [buildPrintVerificationPayload({ ...documentData, company, user: generator })],
         }),
       )
       .then(async (ver) => {
+        /*
+          `reportCode: documentData.reportCode` and NOT
+          `documentData.reportCode ?? documentData.title`.
+          The endpoint validates the code as a machine identifier
+          (`/^[A-Za-z0-9_.:-]{1,100}$/`), so the Arabic title used as a
+          fallback was refused with 400 -- which suppressed the export id, the
+          SHA-256 and the QR code on EVERY print whose caller passed no code
+          (sales orders, deliveries, tax invoices) and left the operator with
+          the red "print not audited" banner instead. A document with no
+          machine code is a legitimate state: the audit row records `null` and
+          `resourceId` falls back to the report name server-side.
+        */
         await recordExportAudit(ver, {
           reportName: documentData.title,
-          reportCode: documentData.reportCode ?? documentData.title,
+          reportCode: documentData.reportCode,
           exportFormat: 'print',
           rowCount: documentData.lines.length,
           requireReportExportPermission,

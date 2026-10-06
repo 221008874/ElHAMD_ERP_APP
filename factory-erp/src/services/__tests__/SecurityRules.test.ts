@@ -1997,6 +1997,96 @@ maybeDescribe('Quality collection rules', () => {
       await setDoc(doc(adminDb(), 'boms', 'bom-delete-viewer'), { status: 'active' });
       await assertFails(deleteDoc(doc(viewerDb, 'boms', 'bom-delete-viewer')));
     });
+
+    /**
+     * Content editing — the material list and its descriptive fields, without a
+     * lifecycle move. This is the write `ProductionService.updateBom` performs.
+     *
+     * Safe for in-flight production because each order froze its own
+     * `bomSnapshot` at creation and the production_orders rules block any later
+     * change to it, so an edit re-prices future orders only.
+     */
+    it('should allow editing items and the descriptive fields while active', async () => {
+      // A FRESH bom: `bom-v1` has been archived by the tests above, and an
+      // archived BOM is deliberately not editable.
+      await setDoc(doc(adminDb(), 'boms', 'bom-edit-active'), { status: 'active' });
+      await assertSucceeds(updateDoc(doc(adminDb(), 'boms', 'bom-edit-active'), {
+        items: [{ productId: 'p1', quantity: 2, unit: 'pcs', unitCost: 5 }],
+        totalCost: 10,
+        version: '2.0',
+        name: 'Revised recipe',
+        notes: 'second pass',
+        plantId: 'plant-1',
+        effectiveFrom: new Date('2026-01-01'),
+        effectiveTo: new Date('2026-12-31'),
+        updatedAt: serverTimestamp(),
+      }));
+      const snap = await getDoc(doc(adminDb(), 'boms', 'bom-edit-active'));
+      expect(snap.data()?.version).toBe('2.0');
+      expect(snap.data()?.totalCost).toBe(10);
+      // The edit must not move the lifecycle.
+      expect(snap.data()?.status).toBe('active');
+    });
+
+    it('should allow editing a draft BOM too', async () => {
+      await setDoc(doc(adminDb(), 'boms', 'bom-edit-draft'), { status: 'draft' });
+      await assertSucceeds(updateDoc(doc(adminDb(), 'boms', 'bom-edit-draft'), {
+        items: [{ productId: 'p1', quantity: 3, unit: 'pcs', unitCost: 7 }],
+        totalCost: 21,
+        updatedAt: serverTimestamp(),
+      }));
+      expect((await getDoc(doc(adminDb(), 'boms', 'bom-edit-draft'))).data()?.totalCost).toBe(21);
+    });
+
+    it('should still deny an ARCHIVED BOM edit — the recipe is frozen', async () => {
+      await setDoc(doc(adminDb(), 'boms', 'bom-edit-archived'), { status: 'archived' });
+      await assertFails(updateDoc(doc(adminDb(), 'boms', 'bom-edit-archived'), {
+        items: [{ productId: 'p1', quantity: 9, unit: 'pcs', unitCost: 1 }],
+        totalCost: 9,
+        updatedAt: serverTimestamp(),
+      }));
+    });
+
+    it('should deny an ILLEGAL lifecycle move riding along with a content edit', async () => {
+      // `status` is absent from the content-edit key set, so that branch can
+      // never become a backdoor into a status change. Proved with a reverse
+      // transition (active -> draft), which `validTransition` refuses.
+      //
+      // Note the converse is NOT true and never was: a LEGAL transition
+      // (draft -> active) may carry extra fields, because `validTransition`
+      // does not constrain the affected key set. That is pre-existing
+      // behaviour, unchanged here.
+      await setDoc(doc(adminDb(), 'boms', 'bom-smuggle'), { status: 'active' });
+      await assertFails(updateDoc(doc(adminDb(), 'boms', 'bom-smuggle'), {
+        items: [{ productId: 'p1', quantity: 1, unit: 'pcs', unitCost: 5 }],
+        totalCost: 5,
+        status: 'draft',
+        updatedAt: serverTimestamp(),
+      }));
+      const snap = await getDoc(doc(adminDb(), 'boms', 'bom-smuggle'));
+      expect(snap.data()?.status).toBe('active');
+      expect(snap.data()?.totalCost).toBeUndefined();
+    });
+
+    it('should deny a content edit that touches a field outside the permitted set', async () => {
+      await setDoc(doc(adminDb(), 'boms', 'bom-extra'), { status: 'active' });
+      await assertFails(updateDoc(doc(adminDb(), 'boms', 'bom-extra'), {
+        items: [{ productId: 'p1', quantity: 1, unit: 'pcs', unitCost: 5 }],
+        totalCost: 5,
+        productId: 'a-different-product',
+        updatedAt: serverTimestamp(),
+      }));
+    });
+
+    it('should deny a content edit from a read-only production role', async () => {
+      const viewerDb = testEnv.authenticatedContext('viewer-bom-edit', { roleId: 'viewer-role' }).firestore();
+      await setDoc(doc(adminDb(), 'boms', 'bom-edit-viewer'), { status: 'active' });
+      await assertFails(updateDoc(doc(viewerDb, 'boms', 'bom-edit-viewer'), {
+        items: [{ productId: 'p1', quantity: 1, unit: 'pcs', unitCost: 5 }],
+        totalCost: 5,
+        updatedAt: serverTimestamp(),
+      }));
+    });
   });
 
   describe('BOM activation claims', () => {

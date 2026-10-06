@@ -173,6 +173,134 @@ describe('BOM and production-order creation guards', () => {
   });
 
   // ── M14 ──────────────────────────────────────────────────────────────────
+  describe('updateBom — editing a recipe in place', () => {
+    /**
+     * A BOM was previously create-only: `BomUpdate` was declared but never wired
+     * to anything, and the revision flow copied items verbatim so it could never
+     * change them either. These pin the edit path that replaced that gap.
+     *
+     * Safe for work already in flight because each production order froze its own
+     * `bomSnapshot` at creation and the rules block any later change to it — an
+     * edit re-prices FUTURE orders only.
+     */
+    it('rewrites the material list and re-derives the total', async () => {
+      seedBom('bom-edit');
+
+      const updated = await service.updateBom('bom-edit', {
+        items: [
+          { productId: 'comp-1', productCode: 'C1', productName: 'Comp', quantity: 4, unit: 'pcs', unitCost: 5 },
+          { productId: 'comp-2', productCode: 'C2', productName: 'Other', quantity: 2, unit: 'pcs', unitCost: 3 },
+        ],
+      });
+
+      // 4×5 + 2×3 = 26, derived server-side.
+      expect(updated.totalCost).toBe(26);
+      expect(updated.items).toHaveLength(2);
+      const stored = boms().find((b) => b.id === 'bom-edit')!;
+      expect(stored.totalCost).toBe(26);
+      expect((stored.items as unknown[]).length).toBe(2);
+    });
+
+    it('cannot persist a client-supplied total', async () => {
+      // `updateBom` takes no `totalCost` parameter at all, so the derived
+      // figure is the only one that can land.
+      seedBom('bom-edit', {
+        items: [{ productId: 'comp-1', productCode: 'C1', productName: 'C', quantity: 2, unit: 'pcs', unitCost: 7 }],
+        totalCost: 14,
+      });
+
+      const updated = await service.updateBom('bom-edit', {
+        items: [{ productId: 'comp-1', productCode: 'C1', productName: 'C', quantity: 2, unit: 'pcs', unitCost: 7 }],
+      });
+
+      expect(updated.totalCost).toBe(14);
+    });
+
+    it('refuses an unpriced line instead of storing it as zero', async () => {
+      seedBom('bom-edit');
+
+      await expect(service.updateBom('bom-edit', {
+        items: [{ productId: 'comp-1', productCode: 'C1', productName: 'Comp', quantity: 2, unit: 'pcs' } as never],
+      })).rejects.toThrow(/a unit cost is required/);
+
+      // Untouched — the original recipe survives the refusal.
+      expect(boms().find((b) => b.id === 'bom-edit')!.totalCost).toBe(1);
+    });
+
+    it('accepts an explicitly free component', async () => {
+      seedBom('bom-edit');
+
+      const updated = await service.updateBom('bom-edit', {
+        items: [{ productId: 'comp-1', productCode: 'C1', productName: 'Comp', quantity: 3, unit: 'pcs', unitCost: 0 }],
+      });
+
+      expect(updated.totalCost).toBe(0);
+      expect(Number.isNaN(updated.totalCost)).toBe(false);
+    });
+
+    it('refuses an ARCHIVED BOM — the recipe is frozen for the record', async () => {
+      seedBom('bom-archived', { status: 'archived' });
+
+      await expect(service.updateBom('bom-archived', {
+        items: [{ productId: 'comp-1', productCode: 'C1', productName: 'Comp', quantity: 9, unit: 'pcs', unitCost: 1 }],
+      })).rejects.toThrow(/archived BOM cannot be edited/);
+    });
+
+    it('never moves the lifecycle status', async () => {
+      // `updateBom` takes no `status`; the guards live in activateBom/archiveBom.
+      seedBom('bom-draft', { status: 'draft' });
+
+      const updated = await service.updateBom('bom-draft', {
+        items: [{ productId: 'comp-1', productCode: 'C1', productName: 'C', quantity: 1, unit: 'pcs', unitCost: 2 }],
+      });
+
+      expect(updated.status).toBe('draft');
+    });
+
+    it('keeps the version when none is supplied, and applies one when it is', async () => {
+      seedBom('bom-v', { version: '1.0' });
+
+      const kept = await service.updateBom('bom-v', {
+        items: [{ productId: 'comp-1', productCode: 'C1', productName: 'C', quantity: 1, unit: 'pcs', unitCost: 2 }],
+      });
+      expect(kept.version).toBe('1.0');
+
+      const bumped = await service.updateBom('bom-v', {
+        items: [{ productId: 'comp-1', productCode: 'C1', productName: 'C', quantity: 1, unit: 'pcs', unitCost: 2 }],
+        version: '2.0',
+      });
+      expect(bumped.version).toBe('2.0');
+    });
+
+    it('rejects an effective window that ends before it starts', async () => {
+      seedBom('bom-w');
+
+      await expect(service.updateBom('bom-w', {
+        items: [{ productId: 'comp-1', productCode: 'C1', productName: 'C', quantity: 1, unit: 'pcs', unitCost: 1 }],
+        effectiveFrom: new Date('2026-05-01'),
+        effectiveTo: new Date('2026-04-01'),
+      })).rejects.toThrow(/effectiveTo must be after effectiveFrom/);
+    });
+
+    it('throws for a BOM that does not exist', async () => {
+      await expect(service.updateBom('nope', {
+        items: [{ productId: 'comp-1', productCode: 'C1', productName: 'C', quantity: 1, unit: 'pcs', unitCost: 1 }],
+      })).rejects.toThrow(/BOM not found/);
+    });
+
+    it('leaves an existing valid BOM untouched when the edit is refused', async () => {
+      const before = { ...seedBom('bom-safe') };
+
+      await expect(service.updateBom('bom-safe', {
+        items: [{ productId: 'comp-1', productCode: 'C1', productName: 'C', quantity: 1, unit: 'pcs', unitCost: -5 }],
+      })).rejects.toThrow(/non-negative finite number/);
+
+      const after = boms().find((b) => b.id === 'bom-safe')!;
+      expect(after.items).toEqual(before.items);
+      expect(after.totalCost).toBe(before.totalCost);
+    });
+  });
+
   describe('M14 createBom integrity', () => {
     it('rejects a BOM with no component lines, committing nothing', async () => {
       await expect(service.createBom({

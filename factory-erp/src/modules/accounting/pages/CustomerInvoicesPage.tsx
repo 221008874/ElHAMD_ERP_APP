@@ -611,6 +611,7 @@ export default function CustomerInvoicesPage() {
         onClose={() => setPrintId(null)}
         title="فاتورة ضريبية"
         docNumber={`رقم الفاتورة: ${printInv?.invoiceNumber ?? ''}`}
+        reportCode="tax-invoice-print"
         fields={printFields}
         lines={printLines}
         totals={printTotals}

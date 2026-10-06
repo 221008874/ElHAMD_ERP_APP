@@ -218,4 +218,48 @@ describe('DocPrintDialog verification QR', () => {
       expect.objectContaining({ requireReportExportPermission: true }),
     );
   });
+
+  /*
+    REGRESSION (production incident): the audit call sent
+    `reportCode: reportCode ?? title`, so a print whose caller passed no code
+    posted the ARABIC title ("أمر بيع"). api/_lib/exportAudit.ts validates the
+    code as a machine identifier -- `/^[A-Za-z0-9_.:-]{1,100}$/` -- refused it
+    with HTTP 400, and the dialog then showed the red "print not audited"
+    banner with no export id, no SHA-256 and no QR code on every sales order,
+    delivery note and tax invoice print.
+  */
+  test('never invents a machine code out of the Arabic title', async () => {
+    const arabicTitle = 'أمر بيع';
+
+    render(
+      <DocPrintDialog
+        open
+        onClose={vi.fn()}
+        title={arabicTitle}
+        docNumber="رقم الأمر: SO-000003"
+        lines={documentData.lines}
+      />,
+    );
+
+    await screen.findByRole('img', { name: 'رمز التحقق من المستند' });
+
+    const auditInput = mocks.recordExportAudit.mock.calls[0]?.[1] as {
+      reportName: string;
+      reportCode?: string;
+    };
+    expect(auditInput.reportName).toBe(arabicTitle);
+    // Absent, not the title: `postExportAudit` serialises undefined as null,
+    // which the endpoint accepts (the row then keys off the report name).
+    expect(auditInput.reportCode).toBeUndefined();
+
+    // The hashed payload must state the same code the audit row carries.
+    const buildInput = mocks.buildDocumentVerification.mock.calls[0]?.[0] as {
+      reportCode?: string;
+      payloadLines: string[];
+    };
+    expect(buildInput.reportCode).toBeUndefined();
+    expect(JSON.parse(buildInput.payloadLines[0] ?? '{}')).toMatchObject({
+      document: { title: arabicTitle, reportCode: null },
+    });
+  });
 });

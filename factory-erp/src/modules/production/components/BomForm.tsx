@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { TextField, SelectField, TextAreaField } from '../../../components/forms';
@@ -25,7 +25,7 @@ interface BomFormProps {
 }
 
 export function BomForm({ defaultValues, onSave, isLoading, productOptions, products, warehouseOptions = [], activeBomVersionByProduct }: BomFormProps) {
-  const { register, handleSubmit, control, watch, setValue, formState: { errors } } = useForm<BomFormData>({
+  const { register, handleSubmit, control, watch, setValue, reset, formState: { errors } } = useForm<BomFormData>({
     resolver: zodResolver(bomFormSchema),
     defaultValues: {
       productId: '',
@@ -39,6 +39,31 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
       ...defaultValues,
     },
   });
+
+  /**
+   * Re-seed when the caller swaps which BOM is being edited (the same dialog
+   * instance serves both create and edit). Without this the form kept the
+   * previously opened BOM's lines, because react-hook-form only reads
+   * `defaultValues` on mount.
+   */
+  const seedKey = JSON.stringify(defaultValues ?? null);
+  useEffect(() => {
+    reset({
+      productId: '',
+      name: '',
+      version: '1.0',
+      notes: '',
+      plantId: '',
+      effectiveFrom: '',
+      effectiveTo: '',
+      items: [],
+      ...defaultValues,
+    });
+    // `seedKey` rather than `defaultValues` itself: the parent rebuilds this
+    // object on every render, so depending on it would reset the form while the
+    // user is typing into it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seedKey, reset]);
 
   const { fields, append, remove } = useFieldArray({ control, name: 'items' });
   const [removeIndex, setRemoveIndex] = useState<number | null>(null);

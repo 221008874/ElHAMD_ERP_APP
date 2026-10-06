@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
 import { useFormatCurrency } from '../../../hooks/useCurrencySymbol';
-import { useBomList, useCreateBom, useActivateBom, useArchiveBom, useActiveBoms, useOpenOrdersByBom } from '../hooks/useProduction';
+import { useBomList, useCreateBom, useUpdateBom, useActivateBom, useArchiveBom, useActiveBoms, useOpenOrdersByBom } from '../hooks/useProduction';
 import { useProductList } from '../../../hooks/useProducts';
 import { useReferenceData } from '../../../hooks/useReferenceData';
 import { PageTemplate } from '../../../components/page/PageTemplate';
@@ -20,6 +20,41 @@ import { toUserMessage } from '../../../lib/errorMessages';
 
 const columnHelper = createColumnHelper<Bom>();
 
+/**
+ * Map a stored BOM onto the form's shape.
+ *
+ * `effectiveFrom`/`effectiveTo` are Firestore `Timestamp`s on the document but
+ * `yyyy-mm-dd` strings in the form (what a native date input accepts), so they
+ * are converted here rather than at the input, and `Timestamp | Date | string |
+ * missing` are all tolerated — a missing window means "always valid".
+ */
+function bomToFormDefaults(bom: Bom): Partial<BomFormData> {
+  const toDateInput = (value: unknown): string => {
+    if (value == null) return '';
+    if (typeof value === 'string') return value.slice(0, 10);
+    const d = value instanceof Date ? value : (value as { toDate?: () => Date }).toDate?.();
+    return d instanceof Date && !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : '';
+  };
+  return {
+    productId: bom.productId,
+    name: bom.name,
+    version: bom.version,
+    notes: bom.notes ?? '',
+    plantId: bom.plantId ?? '',
+    effectiveFrom: toDateInput(bom.effectiveFrom),
+    effectiveTo: toDateInput(bom.effectiveTo),
+    items: (bom.items ?? []).map((item) => ({
+      productId: item.productId,
+      productCode: item.productCode,
+      productName: item.productName,
+      quantity: item.quantity,
+      unit: item.unit,
+      unitCost: item.unitCost,
+      wastePercentage: item.wastePercentage,
+    })),
+  };
+}
+
 export default function BomsPage() {
   const { user, hasPermission } = useAuthStore();
   const canWrite = hasPermission('production:write');
@@ -35,6 +70,8 @@ export default function BomsPage() {
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
   const [sorting, setSorting] = useState<SortingState>([]);
   const [formOpen, setFormOpen] = useState(false);
+  /** The BOM being edited; null means the dialog is in CREATE mode. */
+  const [editingBom, setEditingBom] = useState<Bom | null>(null);
   const [activateId, setActivateId] = useState<string | null>(null);
   const [archiveId, setArchiveId] = useState<string | null>(null);
   const [revisionsBom, setRevisionsBom] = useState<Bom | null>(null);
@@ -48,10 +85,12 @@ export default function BomsPage() {
 
   const productOptions = (productsData?.data ?? []).map((p) => productOption(p));
   const productNameById = new Map((productsData?.data ?? []).map((p) => [p.id, p.name] as const));
+  const productCodeById = new Map((productsData?.data ?? []).map((p) => [p.id, p.code] as const));
   const { warehousesMap } = useReferenceData();
   const warehouseOptions = [...warehousesMap.entries()].map(([id, w]) => warehouseOption({ id, code: w.code, name: w.name }));
 
   const createMutation = useCreateBom();
+  const updateMutation = useUpdateBom();
   const activateMutation = useActivateBom();
   const archiveMutation = useArchiveBom();
 
@@ -105,9 +144,57 @@ export default function BomsPage() {
         userEmail: user.email,
       });
       setFormOpen(false);
+      setEditingBom(null);
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إنشاء قائمة المواد.' }) });
     }
+  };
+
+  /**
+   * Save an EDIT to an existing BOM.
+   *
+   * `totalCost` is deliberately NOT sent: `ProductionService.updateBom` derives
+   * it from the lines through the same boundary `createBom` uses, so a
+   * client-supplied figure could never be persisted.
+   */
+  const handleEdit = async (data: BomFormData) => {
+    if (!editingBom) return;
+    try {
+      await updateMutation.mutateAsync({
+        id: editingBom.id,
+        data: {
+          items: data.items.map((i) => ({
+            productId: i.productId,
+            productCode: i.productCode || productCodeById.get(i.productId) || '',
+            productName: i.productName || productNameById.get(i.productId) || '',
+            quantity: i.quantity,
+            unit: i.unit,
+            unitCost: i.unitCost ?? 0,
+            wastePercentage: i.wastePercentage,
+          })),
+          name: data.name,
+          version: data.version,
+          notes: data.notes,
+          plantId: data.plantId || undefined,
+          effectiveFrom: data.effectiveFrom ? new Date(data.effectiveFrom) : null,
+          effectiveTo: data.effectiveTo ? new Date(data.effectiveTo) : null,
+        },
+      });
+      toast({
+        type: 'success',
+        title: 'تم التحديث',
+        description: `تم تحديث بنود قائمة المواد "${editingBom.name}" (الإصدار ${data.version}).`,
+      });
+      setFormOpen(false);
+      setEditingBom(null);
+    } catch (e) {
+      toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل تحديث قائمة المواد.' }) });
+    }
+  };
+
+  const openEdit = (bom: Bom) => {
+    setEditingBom(bom);
+    setFormOpen(true);
   };
 
   const handleActivate = async () => {
@@ -130,7 +217,7 @@ export default function BomsPage() {
     }
   };
 
-  const isMutationLoading = createMutation.isPending || activateMutation.isPending || archiveMutation.isPending;
+  const isMutationLoading = createMutation.isPending || updateMutation.isPending || activateMutation.isPending || archiveMutation.isPending;
 
   const activateBom = activateId ? (listData?.data ?? []).find((b) => b.id === activateId) ?? null : null;
   const archiveBom = archiveId ? (listData?.data ?? []).find((b) => b.id === archiveId) ?? null : null;
@@ -280,6 +367,13 @@ export default function BomsPage() {
           <div className="flex flex-wrap items-center gap-x-2">
             <button onClick={() => setCostSheetBom(row)} className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-green-700 hover:bg-green-500/10 hover:underline dark:text-green-400 dark:hover:bg-green-500/20 sm:min-h-8">ورقة التكلفة</button>
             <button onClick={() => setRevisionsBom(row)} className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-blue-600 hover:bg-blue-500/10 hover:underline dark:text-blue-400 dark:hover:bg-blue-500/20 sm:min-h-8">المراجعات</button>
+            {row.status !== 'archived' && canWrite && (
+              /* Editing the RECIPE. `updateBom` re-derives `totalCost` server-side
+                 and the rules permit only the descriptive fields + items, so an
+                 edit can never write a client-supplied total. Archived BOMs are
+                 frozen and deliberately offer no edit action. */
+              <button onClick={() => openEdit(row)} className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-amber-700 hover:bg-amber-500/10 hover:underline dark:text-amber-400 dark:hover:bg-amber-500/20 sm:min-h-8">تعديل البنود</button>
+            )}
             {row.status === 'draft' && canWrite && (
               <button onClick={() => setActivateId(row.id)} className="min-h-[44px] whitespace-nowrap rounded-md px-2 text-xs text-green-700 hover:bg-green-500/10 hover:underline dark:text-green-400 dark:hover:bg-green-500/20 sm:min-h-8">تفعيل</button>
             )}
@@ -320,8 +414,10 @@ export default function BomsPage() {
       createLoading={isMutationLoading}
       createChildren={
         <BomForm
-          onSave={handleCreate}
+          key={editingBom?.id ?? 'create'}
+          onSave={editingBom ? handleEdit : handleCreate}
           isLoading={isMutationLoading}
+          defaultValues={editingBom ? bomToFormDefaults(editingBom) : undefined}
           productOptions={productOptions}
           products={productsData?.data ?? []}
           warehouseOptions={warehouseOptions}

@@ -60,6 +60,19 @@ export function useCreateBom() {
   });
 }
 
+export function useUpdateBom() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; data: Parameters<typeof productionService.updateBom>[1] }) =>
+      productionService.updateBom(input.id, input.data),
+    onSuccess: () => {
+      // The dashboard shows BOM counts/active versions, so it is affected too.
+      queryClient.invalidateQueries({ queryKey: ['production', 'boms'] });
+      queryClient.invalidateQueries({ queryKey: ['production', 'dashboard'] });
+    },
+  });
+}
+
 export function useCreateProductionOrder() {
   const queryClient = useQueryClient();
   return useMutation({

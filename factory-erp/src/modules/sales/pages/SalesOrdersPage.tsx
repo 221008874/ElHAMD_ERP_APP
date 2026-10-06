@@ -751,6 +751,7 @@ export default function SalesOrdersPage() {
         onClose={() => setPrintId(null)}
         title="أمر بيع"
         docNumber={`رقم الأمر: ${printTarget?.soNumber ?? ''}`}
+        reportCode="sales-order-print"
         fields={printFields}
         lines={printLines}
         totals={printTotals}

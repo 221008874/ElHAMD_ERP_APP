@@ -2033,11 +2033,26 @@ service cloud.firestore {
         // draft → archived
         validTransition('draft', 'archived')
         ||
-        // Revision approval promotes a revision's content into its BOM without
-        // touching the lifecycle status.
+        // Content edit / revision promotion: change the RECIPE without touching
+        // the lifecycle status. `items` + `totalCost` is the material list;
+        // `version`, `name`, `notes`, `plantId`, `effectiveFrom`, `effectiveTo`
+        // and `updatedAt` are the descriptive fields the edit form owns.
+        //
+        // Safe for work already in flight because `createProductionOrder` freezes
+        // a `bomSnapshot` (version + every line incl. unitCost + total) into the
+        // order, and the production_orders rules block any later change to it — so
+        // an edit here re-prices FUTURE orders only. See
+        // `ProductionOrderBomSnapshot`.
+        //
+        // `status` is deliberately absent from the list: a lifecycle move must go
+        // through `validTransition`, which is what keeps activation and archival
+        // single-purpose and guarded.
         (request.resource.data.status == resource.data.status
           && !prevStatus('archived')
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['version', 'items', 'totalCost', 'updatedAt']))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'version', 'items', 'totalCost', 'updatedAt',
+            'name', 'notes', 'plantId', 'effectiveFrom', 'effectiveTo',
+          ]))
       );
 
       // A BOM is a governed document: production orders reference it by id and
