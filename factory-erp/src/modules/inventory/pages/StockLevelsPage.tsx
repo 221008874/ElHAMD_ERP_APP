@@ -10,12 +10,13 @@ import { PaginationControls } from '../../../components/data-table/PaginationCon
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { useToast } from '../../../components/feedback/toast/Toast';
 import { useAuthStore } from '../../../stores/authStore';
 import type { StockLevel } from '../../../types/firebase/stock_levels';
 import { applyProductIdFilter } from '../lib/stockLevelFilters';
 
 export default function StockLevelsPage() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   // Backwards-compatible deep-link readers (same pattern as BomsPage): seed the
   // existing search state from ?search=, and isolate one product from
   // ?productId= (exact client-side match — the server query only supports a
@@ -25,16 +26,20 @@ export default function StockLevelsPage() {
   const [page, setPage] = useState(0);
   const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
   const [sorting, setSorting] = useState<SortingState>([]);
-  const [lowStockOnly, setLowStockOnly] = useState(false);
+  // Seeded from the URL because the dashboard's "low stock" drill-down links
+  // here with ?lowStock=true. It was local-only, so every such link landed on
+  // the UNFILTERED list — the user asked for the low-stock rows and got all of
+  // them, with the toggle visibly off.
+  const [lowStockOnly, setLowStockOnly] = useState(() => searchParams.get('lowStock') === 'true');
   const [editingLevel, setEditingLevel] = useState<StockLevel | null>(null);
   const [minInput, setMinInput] = useState('');
   const [minError, setMinError] = useState<string | null>(null);
+  const [pageSize, setPageSize] = useState(20);
 
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('inventory:write');
   const updateMinimum = useUpdateStockMinimum();
-
-  const pageSize = 20;
+  const { toast } = useToast();
 
   const { data: listData, isLoading, error, refetch } = useStockLevelList({
     search: search || undefined,
@@ -84,10 +89,26 @@ export default function StockLevelsPage() {
   }, []);
 
   const handleLowStockToggle = useCallback(() => {
-    setLowStockOnly((prev) => !prev);
+    const next = !lowStockOnly;
+    setLowStockOnly(next);
+    // Mirror into the URL so the toggle survives a refresh / Back and can be
+    // shared; the dashboard links here with ?lowStock=true and the page used to
+    // ignore it.
+    const params = new URLSearchParams(searchParams);
+    if (next) params.set('lowStock', 'true'); else params.delete('lowStock');
+    setSearchParams(params, { replace: true });
     setPage(0);
     setPageCursors({});
-  }, []);
+  }, [lowStockOnly, searchParams, setSearchParams]);
+
+  const clearProductFilter = useCallback(() => {
+    setProductFilter('');
+    const params = new URLSearchParams(searchParams);
+    params.delete('productId');
+    setSearchParams(params, { replace: true });
+    setPage(0);
+    setPageCursors({});
+  }, [searchParams, setSearchParams]);
 
   // An eleven-column table with no column hidden at any breakpoint (audit
   // E2/E12). `meta.className` is applied by `DataTable` to BOTH the `th` and the
@@ -130,9 +151,13 @@ export default function StockLevelsPage() {
       cell: ({ row }) => {
         const qty = row.original.quantity;
         const min = row.original.minimumStockLevel;
-        if (qty <= 0) return <StatusBadge status="نفذ" />;
-        if (qty <= min) return <StatusBadge status="منخفض" />;
-        return <StatusBadge status="متوفر" />;
+        // English enum keys: the shared badge resolves variant + Arabic label
+        // from these. Passing the Arabic text ('نفذ'/'منخفض'/'متوفر') missed both
+        // maps, so all three states rendered identically grey with a ⚠ triangle
+        // — the out-of-stock row was indistinguishable from the healthy one.
+        if (qty <= 0) return <StatusBadge status="out_of_stock" />;
+        if (qty <= min) return <StatusBadge status="low_stock" />;
+        return <StatusBadge status="in_stock" />;
       },
     },
     {
@@ -200,6 +225,14 @@ export default function StockLevelsPage() {
     [listData?.data, productFilter],
   );
 
+  // Name for the product filter chip, when the loaded page can resolve it.
+  const productFilterName = useMemo(
+    () => (productFilter
+      ? (listData?.data ?? []).find((r) => r.productId === productFilter)?.productName ?? null
+      : null),
+    [listData?.data, productFilter],
+  );
+
   const table = useReactTable({
     data: displayedRows,
     columns,
@@ -215,14 +248,31 @@ export default function StockLevelsPage() {
 
   const handleConfirmMinimum = () => {
     if (!editingLevel) return;
-    const value = Number(minInput);
+    const raw = minInput.trim();
+    // `Number('')` is 0, so clearing the field and pressing حفظ silently wrote a
+    // minimum of 0 — an empty input became a real limit change. Empty is now an
+    // error, not a zero.
+    if (raw === '') {
+      setMinError('أدخل قيمة الحد الأدنى.');
+      return;
+    }
+    const value = Number(raw);
     if (!Number.isFinite(value) || value < 0) {
       setMinError('الرجاء إدخال رقم صحيح لا يقل عن صفر.');
       return;
     }
     setMinError(null);
-    updateMinimum.mutate({ id: editingLevel.id, minimum: value });
-    setEditingLevel(null);
+    const target = editingLevel;
+    // Close only on SUCCESS. The dialog used to unmount on the same tick it
+    // fired the mutation, so `isLoading` could never render and a rejection
+    // discarded the typed value with no confirmation either way.
+    updateMinimum
+      .mutateAsync({ id: target.id, minimum: value })
+      .then(() => {
+        setEditingLevel(null);
+        toast({ type: 'success', title: 'تم الحفظ', description: 'تم تحديث الحد الأدنى للمخزون.' });
+      })
+      .catch(() => { /* reason already surfaced by the hook; keep the dialog for retry */ });
   };
 
   return (
@@ -238,17 +288,21 @@ export default function StockLevelsPage() {
             {/* C13/D5: the value can be a 20-char Firestore product id. Without a
                 cap it widened the whole filter bar and pushed the "مسح" button
                 out of the toolbar; `truncate` alone would make the id
-                unrecoverable, hence the `title`. */}
-            <span className="min-w-0 truncate" title={search || productFilter}>
-              <bdi dir="ltr">{search || productFilter}</bdi>
+                unrecoverable, hence the `title`. The chip used to render
+                `search || productFilter`, so with both params present a filter
+                labelled "تصفية المنتج" displayed the SEARCH term. It now shows
+                the product's own name when the page can resolve it, else the id. */}
+            <span className="min-w-0 truncate" title={productFilterName ?? productFilter}>
+              {productFilterName ? productFilterName : <bdi dir="ltr">{productFilter}</bdi>}
             </span>
-            <button onClick={() => setProductFilter('')} className="shrink-0 text-primary hover:underline" title="إزالة تصفية المنتج">
+            <button onClick={clearProductFilter} className="shrink-0 text-primary hover:underline" title="إزالة تصفية المنتج">
               ✕ مسح
             </button>
           </span>
         )}
         <button
           onClick={handleLowStockToggle}
+          aria-pressed={lowStockOnly}
           className={`rounded-md border px-3 py-1.5 text-sm font-medium transition-colors ${
             lowStockOnly
               ? 'border-amber-500 bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400'
@@ -265,7 +319,9 @@ export default function StockLevelsPage() {
         totalItems={-1}
         pageSize={pageSize}
         onPageChange={setPage}
-        onPageSizeChange={() => {}}
+        // Was `() => {}`: the selector rendered, was keyboard-operable, and
+        // silently discarded the choice.
+        onPageSizeChange={(size) => { setPageSize(size); setPage(0); setPageCursors({}); }}
       />
       <ConfirmDialog
         open={editingLevel !== null}
@@ -299,8 +355,9 @@ export default function StockLevelsPage() {
             <dd><bdi dir="ltr" className="tabular-nums">{editingLevel?.minimumStockLevel ?? '—'}</bdi></dd>
           </div>
         </dl>
-        <label className="block text-sm font-medium text-muted-foreground">الحد الأدنى</label>
+        <label htmlFor="min-stock-input" className="block text-sm font-medium text-muted-foreground">الحد الأدنى</label>
         <input
+          id="min-stock-input"
           type="number"
           min={0}
           value={minInput}

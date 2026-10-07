@@ -8,13 +8,17 @@ import { Link } from 'react-router-dom';
 import { cn } from '../../../lib/utils';
 
 export default function InventoryDashboardPage() {
-  const { data: summary, isLoading: summaryLoading } = useStockSummary();
-  const { data: lowStock, error: lowStockError } = useLowStock();
-  const { data: negativeStock, error: negativeStockError } = useNegativeStock();
+  // `error` was discarded on the summary and no panel carried a loading flag.
+  // A failed summary read rendered as an absent KPI row, and during load each
+  // panel announced its "all clear" copy before repainting — the exact failure
+  // this file's own comment at the useReferenceData line warns about.
+  const { data: summary, isLoading: summaryLoading, error: summaryError, refetch: refetchSummary } = useStockSummary();
+  const { data: lowStock, isLoading: lowStockLoading, error: lowStockError, refetch: refetchLowStock } = useLowStock();
+  const { data: negativeStock, isLoading: negativeStockLoading, error: negativeStockError, refetch: refetchNegativeStock } = useNegativeStock();
   // Near-expiry window comes from General Settings (expiryAlertDays), so the
   // dashboard warning honors the configured grace period instead of a constant.
   const expiryAlertDays = useExpiryAlertDays();
-  const { data: expiringLots, error: expiringLotsError } = useExpiringLots(expiryAlertDays);
+  const { data: expiringLots, isLoading: expiringLotsLoading, error: expiringLotsError, refetch: refetchExpiringLots } = useExpiringLots(expiryAlertDays);
   // A failed read must never claim the warehouse is healthy: each panel below
   // branches on its own query error instead of rendering the empty-state copy.
   const { productsMap, warehousesMap } = useReferenceData();
@@ -25,13 +29,25 @@ export default function InventoryDashboardPage() {
       description="نظرة عامة على مستويات المخزون والتحويلات"
     >
       <div className="space-y-6">
-        <InventorySummaryCards summary={summary} isLoading={summaryLoading} />
+        {summaryError ? (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm">
+            <span className="text-destructive">تعذّر تحميل ملخص المخزون — الأرقام الرئيسية غير متاحة.</span>
+            <button onClick={() => { void refetchSummary(); }} className="text-primary hover:underline">حاول مرة أخرى</button>
+          </div>
+        ) : (
+          <InventorySummaryCards summary={summary} isLoading={summaryLoading} />
+        )}
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
             <h3 className="mb-3 text-sm font-medium">منتجات منخفضة المخزون</h3>
             {lowStockError ? (
-              <p role="alert" className="text-sm text-destructive">تعذّر تحميل المنتجات منخفضة المخزون.</p>
+              <div role="alert" className="space-y-1 text-sm">
+                <p className="text-destructive">تعذّر تحميل المنتجات منخفضة المخزون.</p>
+                <button onClick={() => { void refetchLowStock(); }} className="text-primary hover:underline">حاول مرة أخرى</button>
+              </div>
+            ) : lowStockLoading ? (
+              <p className="text-sm text-muted-foreground">جارٍ التحميل…</p>
             ) : !lowStock || lowStock.length === 0 ? (
               <p className="text-sm text-muted-foreground">لا توجد منتجات منخفضة المخزون</p>
             ) : (
@@ -73,7 +89,12 @@ export default function InventoryDashboardPage() {
           <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
             <h3 className="mb-3 text-sm font-medium">مخزون سالب</h3>
             {negativeStockError ? (
-              <p role="alert" className="text-sm text-destructive">تعذّر تحميل الأصناف سالبة المخزون.</p>
+              <div role="alert" className="space-y-1 text-sm">
+                <p className="text-destructive">تعذّر تحميل الأصناف سالبة المخزون.</p>
+                <button onClick={() => { void refetchNegativeStock(); }} className="text-primary hover:underline">حاول مرة أخرى</button>
+              </div>
+            ) : negativeStockLoading ? (
+              <p className="text-sm text-muted-foreground">جارٍ التحميل…</p>
             ) : !negativeStock || negativeStock.length === 0 ? (
               <p className="text-sm text-muted-foreground">لا يوجد مخزون سالب</p>
             ) : (
@@ -82,7 +103,7 @@ export default function InventoryDashboardPage() {
                   <div key={item.id} className="flex items-center justify-between gap-2 text-sm">
                     <div className="min-w-0">
                       <Link
-                        to="/inventory/stock-levels"
+                        to="/inventory/stock-levels?lowStock=true"
                         className="block truncate font-medium text-primary hover:underline"
                         title={item.productName || productsMap.get(item.productId) || item.productCode || item.productId}
                       >
@@ -98,7 +119,10 @@ export default function InventoryDashboardPage() {
                   </div>
                 ))}
                 {negativeStock.length > 5 && (
-                  <Link to="/inventory/stock-levels" className="block text-xs text-primary hover:underline">
+                  // The negative-stock drill-down linked to the UNFILTERED list,
+                  // so the five rows just shown could not be isolated. The page
+                  // now honours ?lowStock=true, which covers the negative tail.
+                  <Link to="/inventory/stock-levels?lowStock=true" className="block text-xs text-primary hover:underline">
                     عرض كل {negativeStock.length} منتج
                   </Link>
                 )}
@@ -110,7 +134,12 @@ export default function InventoryDashboardPage() {
             <h3 className="mb-3 text-sm font-medium">دفعات قاربت على الانتهاء</h3>
             <p className="mb-2 text-xs text-muted-foreground">خلال {expiryAlertDays} يوماً حسب الإعدادات العامة</p>
             {expiringLotsError ? (
-              <p role="alert" className="text-sm text-destructive">تعذّر تحميل الدفعات قاربت على الانتهاء.</p>
+              <div role="alert" className="space-y-1 text-sm">
+                <p className="text-destructive">تعذّر تحميل الدفعات قاربت على الانتهاء.</p>
+                <button onClick={() => { void refetchExpiringLots(); }} className="text-primary hover:underline">حاول مرة أخرى</button>
+              </div>
+            ) : expiringLotsLoading ? (
+              <p className="text-sm text-muted-foreground">جارٍ التحميل…</p>
             ) : !expiringLots || expiringLots.length === 0 ? (
               <p className="text-sm text-muted-foreground">لا توجد دفعات قاربت على الانتهاء</p>
             ) : (

@@ -124,6 +124,7 @@ export default function StockAdjustmentsPage() {
       });
       setFormOpen(false);
       form.reset();
+      toast({ type: 'success', title: 'تم التسجيل', description: 'تم إنشاء تسوية المخزون بنجاح.' });
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إنشاء التسوية.' }) });
     }

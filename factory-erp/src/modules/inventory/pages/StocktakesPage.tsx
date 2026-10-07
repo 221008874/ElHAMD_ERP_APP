@@ -8,6 +8,7 @@ import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { SelectField } from '../../../components/forms/SelectField';
 import { TextAreaField } from '../../../components/forms/TextAreaField';
 import { useAuthStore } from '../../../stores/authStore';
+import { statusLabelAr } from '../../../components/data-display/statusLabelsAr';
 import { useWarehousesMap } from '../../../hooks/useReferenceData';
 import { useDefaultWarehouseId } from '../../../hooks/useGeneralSettings';
 import { toDateSafe } from '../../../lib/arLocale';
@@ -21,21 +22,16 @@ import {
 } from '../hooks/useInventory';
 import type { Stocktake, StocktakeStatus } from '../../../types/firebase/stocktakes';
 
-const statusLabels: Record<StocktakeStatus, string> = {
-  draft: 'مسودة',
-  frozen: 'مجمّد',
-  counted: 'مُحصى',
-  approved: 'معتمد',
-  cancelled: 'ملغي',
-};
-
+// Filter labels read from the SHARED map so this screen cannot drift from the
+// badges. `counted`/`approved` used to read 'مُحصى'/'معتمد' here and
+// 'تم الجرد'/'موافق عليه' on every other screen, for the same value.
 const statusFilterOptions: Array<{ value: StocktakeStatus | ''; label: string }> = [
   { value: '', label: 'جميع الحالات' },
-  { value: 'draft', label: 'مسودة' },
-  { value: 'frozen', label: 'مجمّد' },
-  { value: 'counted', label: 'مُحصى' },
-  { value: 'approved', label: 'معتمد' },
-  { value: 'cancelled', label: 'ملغي' },
+  { value: 'draft', label: statusLabelAr('draft') },
+  { value: 'frozen', label: statusLabelAr('frozen') },
+  { value: 'counted', label: statusLabelAr('counted') },
+  { value: 'approved', label: statusLabelAr('approved') },
+  { value: 'cancelled', label: statusLabelAr('cancelled') },
 ];
 
 const takeColumnHelper = createColumnHelper<Stocktake>();
@@ -64,7 +60,11 @@ const isOwnStocktake = (t: Stocktake) =>
   const warehousesMap = useWarehousesMap();
 
   const [statusFilter, setStatusFilter] = useState<StocktakeStatus | ''>('');
-  const { data: listData, isLoading, refetch } = useStocktakeList(statusFilter ? { status: statusFilter } : {});
+  // `error` was discarded, so a REJECTED list read (permission denial, index)
+  // rendered DataTable's empty branch: the screen announced "there are no
+  // stocktake sessions yet" for a query that never returned. Every sibling
+  // inventory page passes its error through; this one now does too.
+  const { data: listData, isLoading, error, refetch } = useStocktakeList(statusFilter ? { status: statusFilter } : {});
   const takes = listData?.data ?? [];
 
   const createTake = useCreateStocktake();
@@ -76,17 +76,20 @@ const isOwnStocktake = (t: Stocktake) =>
   const [createOpen, setCreateOpen] = useState(false);
   const [createWarehouseId, setCreateWarehouseId] = useState('');
   const [createNotes, setCreateNotes] = useState('');
+  const [createError, setCreateError] = useState<string | null>(null);
   const defaultWarehouseId = useDefaultWarehouseId();
 
   // Prefill the configured default warehouse (General Settings) on every open.
   const openCreate = () => {
     setCreateWarehouseId(defaultWarehouseId ?? '');
     setCreateNotes('');
+    setCreateError(null);
     setCreateOpen(true);
   };
 
   const [countTarget, setCountTarget] = useState<Stocktake | null>(null);
   const [countInputs, setCountInputs] = useState<Record<string, string>>({});
+  const [countError, setCountError] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Stocktake | null>(null);
 
   const warehouseOptions = useMemo(
@@ -95,7 +98,16 @@ const isOwnStocktake = (t: Stocktake) =>
   );
 
   const handleCreate = () => {
-    if (!createWarehouseId) return;
+    // Was `if (!createWarehouseId) return;` — a silent no-op. The warehouse
+    // select's own first option is the empty placeholder and the save button
+    // stays enabled, so clicking 'إنشاء' without choosing left the dialog open
+    // with NO toast, NO inline error and NO focus move: indistinguishable from
+    // a frozen screen.
+    if (!createWarehouseId) {
+      setCreateError('اختر المستودع أولاً — يُنشأ الجرد من أرصدة مستودع واحد.');
+      return;
+    }
+    setCreateError(null);
     createTake.mutate(
       { data: { warehouseId: createWarehouseId, notes: createNotes.trim() || undefined } },
       { onSuccess: () => { setCreateOpen(false); setCreateNotes(''); setCreateWarehouseId(''); } },
@@ -104,6 +116,7 @@ const isOwnStocktake = (t: Stocktake) =>
 
   const openCount = (take: Stocktake) => {
     setCountTarget(take);
+    setCountError(null);
     const seeded: Record<string, string> = {};
     for (const line of take.lines) {
       seeded[line.productId] = line.countedQty !== undefined ? String(line.countedQty) : '';
@@ -111,14 +124,40 @@ const isOwnStocktake = (t: Stocktake) =>
     setCountInputs(seeded);
   };
 
+  /**
+   * The service requires EVERY line to carry a count before the stocktake can
+   * become 'counted' (InventoryService.recordStocktakeCounts), so a partial
+   * submission can never succeed. Previously the payload silently dropped blank
+   * lines, the button's own label counted fewer lines than the payload would
+   * send, and the failure came back as a permission-style rejection. Now the
+   * form refuses to submit until every line holds a finite, non-negative count —
+   * which is what the service is going to require anyway.
+   */
   const handleSubmitCounts = () => {
     if (!countTarget) return;
-    const counts = Object.entries(countInputs)
-      .filter(([, v]) => v !== '')
-      .map(([productId, v]) => ({ productId, countedQty: Number(v) }));
+    const invalid = countTarget.lines.filter((l) => {
+      const raw = (countInputs[l.productId] ?? '').trim();
+      if (raw === '') return true;
+      const n = Number(raw);
+      return !Number.isFinite(n) || n < 0;
+    });
+    if (invalid.length > 0) {
+      const total = countTarget.lines.length;
+      setCountError(
+        invalid.length === total
+          ? 'أدخل الكمية الفعلية لكل الأصناف قبل الحفظ.'
+          : `لم يكتمل العدّ: ${invalid.length} من ${total} بند بلا كمية صحيحة. العدّ الجزئي لا يُقبل.`,
+      );
+      return;
+    }
+    setCountError(null);
+    const counts = countTarget.lines.map((l) => ({
+      productId: l.productId,
+      countedQty: Number(countInputs[l.productId]),
+    }));
     recordCounts.mutate(
       { id: countTarget.id, counts },
-      { onSuccess: () => { setCountTarget(null); setCountInputs({}); } },
+      { onSuccess: () => { setCountTarget(null); setCountInputs({}); setCountError(null); } },
     );
   };
 
@@ -134,7 +173,9 @@ const isOwnStocktake = (t: Stocktake) =>
       lines += 1;
       variance += counted - line.frozenQty;
     }
-    return { lines, variance };
+    // The total is carried alongside so the button can state progress against
+    // the WHOLE scope; a bare entered-count reads as "this is enough".
+    return { lines, variance, total: countTarget.lines.length };
   }, [countTarget, countInputs]);
 
   const columns = useMemo(
@@ -162,7 +203,11 @@ const isOwnStocktake = (t: Stocktake) =>
       }),
       takeColumnHelper.accessor('status', {
         header: 'الحالة',
-        cell: (info) => <StatusBadge status={statusLabels[info.row.original.status]} />,
+        // The SHARED badge is keyed by the English enum. Feeding it the Arabic
+        // label resolved to `undefined`, so every row fell back to the grey
+        // `inactive` variant with a ⚠ triangle: 'معتمد' and 'ملغي' looked
+        // identical and a healthy row looked like a warning.
+        cell: (info) => <StatusBadge status={info.row.original.status} />,
       }),
       takeColumnHelper.accessor((t) => toDateSafe(t.createdAt)?.getTime() ?? 0, {
         id: 'createdAt',
@@ -213,7 +258,16 @@ const isOwnStocktake = (t: Stocktake) =>
                   >
                     اعتماد
                   </button>
-                  <button onClick={() => openCount(t)} className="text-xs text-muted-foreground hover:underline">
+                  {/* Counts are frozen-only by domain rule; editing a 'counted'
+                      take can never succeed, so the button is shown as blocked
+                      WITH the reason (and the recovery path) instead of failing
+                      on click. */}
+                  <button
+                    type="button"
+                    disabled
+                    title="لا يمكن تعديل العدّ بعد اكتماله — لإعادة العدّ ألغِ الجلسة وأنشئ جرداً جديداً."
+                    className="cursor-not-allowed text-xs text-muted-foreground opacity-50"
+                  >
                     تعديل العد
                   </button>
                 </>
@@ -225,7 +279,7 @@ const isOwnStocktake = (t: Stocktake) =>
       }),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [canWrite, warehousesMap, freezeTake.isPending, approveTake.isPending, cancelTake.isPending],
+    [canWrite, warehousesMap, freezeTake.isPending, approveTake.isPending, cancelTake.isPending, currentUserId],
   );
 
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -270,6 +324,7 @@ const isOwnStocktake = (t: Stocktake) =>
       <DataTable
         table={table}
         isLoading={isLoading}
+        error={error instanceof Error ? error : null}
         emptyMessage="لا توجد جلسات جرد بعد — ابدأ بجرد جديد."
         onRefresh={refetch}
         ariaLabel="قائمة الجرد"
@@ -284,12 +339,13 @@ const isOwnStocktake = (t: Stocktake) =>
         isLoading={createTake.isPending}
         onSave={handleCreate}
         saveLabel="إنشاء"
+        error={createError}
       >
         <div className="space-y-3">
           <SelectField
             label="المستودع"
             value={createWarehouseId}
-            onChange={(e) => setCreateWarehouseId(e.target.value)}
+            onChange={(e) => { setCreateWarehouseId(e.target.value); if (createError) setCreateError(null); }}
             options={[{ value: '', label: 'اختر مستودعاً…' }, ...warehouseOptions]}
           />
           <TextAreaField
@@ -305,12 +361,13 @@ const isOwnStocktake = (t: Stocktake) =>
       {/* Count dialog */}
       <FormDialog
         open={!!countTarget}
-        onOpenChange={(open) => { if (!open) { setCountTarget(null); setCountInputs({}); } }}
+        onOpenChange={(open) => { if (!open) { setCountTarget(null); setCountInputs({}); setCountError(null); } }}
         title={`تسجيل العدّ — ${countTarget?.takeNumber ?? ''}`}
-        description="أدخل الكميات الفعلية. الفراغ يعني بند لم يُعدّ بعد ولن يُحسب."
+        description="أدخل الكمية الفعلية لكل الأصناف. لا يمكن حفظ العدّ قبل اكتمال كل البنود."
         isLoading={recordCounts.isPending}
         onSave={handleSubmitCounts}
-        saveLabel={countSummary ? `حفظ (${countSummary.lines} بند)` : 'حفظ'}
+        saveLabel={countSummary ? `حفظ (${countSummary.lines}/${countSummary.total} بند)` : 'حفظ'}
+        error={countError}
         size="lg"
       >
         <div className="max-h-[50vh] space-y-1.5 overflow-y-auto pe-1">
@@ -341,7 +398,10 @@ const isOwnStocktake = (t: Stocktake) =>
                   inputMode="decimal"
                   aria-label={`العدّ الفعلي لـ ${lineName}`}
                   value={v}
-                  onChange={(e) => setCountInputs((prev) => ({ ...prev, [line.productId]: e.target.value }))}
+                  onChange={(e) => {
+                    setCountInputs((prev) => ({ ...prev, [line.productId]: e.target.value }));
+                    if (countError) setCountError(null);
+                  }}
                   className="h-10 w-full rounded-md border bg-background px-2 text-sm tabular-nums sm:w-24"
                 />
                 {/* C3: the `+` sign is INSIDE the `dir="ltr"` isolate with the
@@ -358,8 +418,11 @@ const isOwnStocktake = (t: Stocktake) =>
         </div>
         {countSummary && countSummary.lines > 0 && (
           <p className="mt-2 text-xs text-muted-foreground">
-            {countSummary.lines} بند مُدخل — صافي الفرق{' '}
+            {countSummary.lines} من {countSummary.total} بند مُدخل — صافي الفرق{' '}
             <bdi dir="ltr" className="tabular-nums whitespace-nowrap">{countSummary.variance > 0 ? '+' : ''}{countSummary.variance}</bdi>
+            {countSummary.lines < countSummary.total && (
+              <span className="text-amber-700 dark:text-amber-400"> — يلزم إكمال {countSummary.total - countSummary.lines} بند</span>
+            )}
           </p>
         )}
       </FormDialog>
@@ -371,8 +434,16 @@ const isOwnStocktake = (t: Stocktake) =>
         title="إلغاء الجرد"
         description={cancelTarget ? `إلغاء جلسة الجرد ${cancelTarget.takeNumber}؟ لا يمكن التراجع.` : ''}
         onConfirm={() => {
-          if (cancelTarget) cancelTake.mutate(cancelTarget.id);
-          setCancelTarget(null);
+          if (!cancelTarget) return;
+          const target = cancelTarget;
+          // Close only on SUCCESS. The previous version closed the dialog on the
+          // same tick it fired the mutation, so `isLoading` could never render,
+          // and a rejection left the row unchanged with the dialog already gone
+          // and the toast not naming which stocktake failed.
+          cancelTake
+            .mutateAsync(target.id)
+            .then(() => setCancelTarget(null))
+            .catch(() => { /* reason already surfaced by the hook; keep the dialog for retry */ });
         }}
         confirmLabel="إلغاء الجرد"
         variant="destructive"

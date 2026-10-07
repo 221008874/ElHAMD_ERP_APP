@@ -169,6 +169,7 @@ export default function StockMovementsPage() {
       });
       setFormOpen(false);
       form.reset();
+      toast({ type: 'success', title: 'تم التسجيل', description: 'تم تسجيل حركة المخزون بنجاح.' });
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل تسجيل الحركة.' }) });
     }

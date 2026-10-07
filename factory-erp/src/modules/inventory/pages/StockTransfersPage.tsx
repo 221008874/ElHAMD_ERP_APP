@@ -220,6 +220,7 @@ export default function StockTransfersPage() {
   const [formDestWarehouse, setFormDestWarehouse] = useState('');
   const [formQuantity, setFormQuantity] = useState(1);
   const [formNotes, setFormNotes] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
 
   const defaultWarehouseId = useDefaultWarehouseId();
 
@@ -229,11 +230,29 @@ export default function StockTransfersPage() {
     setFormDestWarehouse('');
     setFormQuantity(1);
     setFormNotes('');
+    setFormError(null);
     setFormOpen(true);
   }, [setFormOpen, defaultWarehouseId]);
 
   const handleCreate = useCallback(async () => {
     const product = productsData?.data?.find((p) => p.id === formProductId);
+    // Validate before the round trip. Every one of these is a service invariant
+    // (InventoryService: distinct warehouses, positive finite quantity, product
+    // in scope), and the service's messages are ENGLISH, so a violation used to
+    // surface as 'فشل إنشاء التحويل.' with no field named. The warning line below
+    // the fields was prose, not a guard.
+    if (!formSourceWarehouse) { setFormError('اختر المستودع المصدر.'); return; }
+    if (!formDestWarehouse) { setFormError('اختر مستودع الوجهة.'); return; }
+    if (formSourceWarehouse === formDestWarehouse) {
+      setFormError('يجب أن يختلف المستودع المصدر عن مستودع الوجهة.');
+      return;
+    }
+    if (!formProductId) { setFormError('اختر المنتج.'); return; }
+    if (!Number.isFinite(formQuantity) || formQuantity <= 0) {
+      setFormError('الكمية يجب أن تكون رقماً أكبر من صفر.');
+      return;
+    }
+    setFormError(null);
     try {
       const created = await createMutation.mutateAsync({
         data: {
@@ -428,11 +447,12 @@ export default function StockTransfersPage() {
         title="إنشاء تحويل مخزون"
         onSave={handleCreate}
         isLoading={createMutation.isPending}
+        error={formError}
       >
-        <SelectField label="المستودع المصدر" options={warehouseOptions} value={formSourceWarehouse} onChange={(e) => setFormSourceWarehouse(e.target.value)} placeholder="اختر المستودع المصدر" />
-        <SelectField label="المستودع الوجهة" options={warehouseOptions} value={formDestWarehouse} onChange={(e) => setFormDestWarehouse(e.target.value)} placeholder="اختر المستودع الوجهة" />
-        <SelectField label="المنتج" options={productOptions} value={formProductId} onChange={(e) => setFormProductId(e.target.value)} placeholder="اختر المنتج" />
-        <TextField label="الكمية" type="number" min={1} value={formQuantity} onChange={(e) => setFormQuantity(Number(e.target.value))} />
+        <SelectField label="المستودع المصدر" options={warehouseOptions} value={formSourceWarehouse} onChange={(e) => { setFormSourceWarehouse(e.target.value); if (formError) setFormError(null); }} placeholder="اختر المستودع المصدر" />
+        <SelectField label="المستودع الوجهة" options={warehouseOptions} value={formDestWarehouse} onChange={(e) => { setFormDestWarehouse(e.target.value); if (formError) setFormError(null); }} placeholder="اختر المستودع الوجهة" />
+        <SelectField label="المنتج" options={productOptions} value={formProductId} onChange={(e) => { setFormProductId(e.target.value); if (formError) setFormError(null); }} placeholder="اختر المنتج" />
+        <TextField label="الكمية" type="number" min={1} value={formQuantity} onChange={(e) => { setFormQuantity(Number(e.target.value)); if (formError) setFormError(null); }} />
         <TextAreaField label="ملاحظات" value={formNotes} onChange={(e) => setFormNotes(e.target.value)} placeholder="ملاحظات التحويل" />
         <p className="text-xs text-muted-foreground">تنبيه: يجب أن يختلف المستودع المصدر عن مستودع الوجهة.</p>
         {productById.get(formProductId)?.unit && (
