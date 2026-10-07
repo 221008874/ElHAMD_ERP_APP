@@ -5,6 +5,7 @@ import { useDialogDismiss } from '../../../lib/useDialogDismiss';
 import type { Bom } from '../../../types/firebase/boms';
 import type { Product } from '../../../types/firebase/products';
 import { fmtNum as arNum } from '../../../lib/arLocale';
+import { statusLabelAr } from '../../../components/data-display/statusLabelsAr';
 
 interface BomCostSheetDialogProps {
   bom: Bom | null;
@@ -49,7 +50,7 @@ export function BomCostSheetDialog({ bom, products, onClose }: BomCostSheetDialo
     if (!rev) return null;
     return {
       key: rev.id,
-      label: `مراجعة ${rev.version} (#${rev.revisionNumber}, ${rev.status})`,
+      label: `مراجعة ${rev.version} (#${rev.revisionNumber}, ${statusLabelAr(rev.status)})`,
       items: rev.items,
       storedTotal: rev.totalCost,
       note: rev.changeReason,

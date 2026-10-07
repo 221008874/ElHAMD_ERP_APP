@@ -307,6 +307,8 @@ class AccountingEventHandler {
         return this.finishedGoodsReceipt(d, settings, resolveAccount);
       case 'PRODUCTION_VARIANCE':
         return this.productionVariance(d, settings, resolveAccount);
+      case 'PRODUCTION_SCRAP':
+        return this.productionScrap(d, settings, resolveAccount);
       case 'ASSET_ACQUISITION':
         return this.assetAcquisition(d, settings, resolveAccount);
       case 'ASSET_DISPOSAL':
@@ -910,6 +912,37 @@ class AccountingEventHandler {
     return [
       { accountId: fgId, accountCode: fgAcc.code, accountName: fgAcc.name, debit: amount, credit: 0, description: `انحراف إنتاج - ${d.orderNumber} (في صالح)` },
       { accountId: varianceAccountId, accountCode: varianceAcc.code, accountName: varianceAcc.name, debit: 0, credit: amount, description: `انحراف إنتاج - ${d.orderNumber} (في صالح)` },
+    ];
+  }
+
+  // ── Production Scrap: Dr Scrap Expense / Cr WIP ────────────────────
+  // The material consumed on units that did not survive production.
+  //
+  // F1 (material issue) debits WIP for material consumed on good output AND on
+  // scrap, and F4 (finished goods) capitalises it into inventory alongside the
+  // good units. Without this entry the scrap share stays in FG forever and is
+  // only released to COGS whenever those goods happen to sell — possibly a
+  // quarter after the material was physically destroyed — so a factory's scrap
+  // loss never appeared in the period it happened.
+  //
+  // Posting it here (rather than reducing F1) keeps the F1 amount equal to the
+  // material actually relieved from the warehouse, which is the figure the stock
+  // movement and the BOM roll-up both report.
+  private async productionScrap(d: Record<string, unknown>, s: AccountingSettings, r: (id: string) => Promise<Account>) {
+    const scrapId = s.defaultScrapAccountId;
+    const wipId = s.defaultWorkInProgressAccountId;
+    if (!scrapId || !wipId) return null;
+    if (zeroAmount(d.amount)) return null;
+
+    const scrapAcc = await r(scrapId);
+    const wipAcc = await r(wipId);
+    const amount = d.amount as number;
+    const scrapQuantity = d.scrapQuantity as number | undefined;
+
+    const suffix = scrapQuantity != null ? ` (${scrapQuantity} وحدة هالك)` : '';
+    return [
+      { accountId: scrapId, accountCode: scrapAcc.code, accountName: scrapAcc.name, debit: amount, credit: 0, description: `هالك إنتاج - ${d.orderNumber}${suffix}` },
+      { accountId: wipId, accountCode: wipAcc.code, accountName: wipAcc.name, debit: 0, credit: amount, description: `هالك إنتاج - ${d.orderNumber}${suffix}` },
     ];
   }
 

@@ -93,9 +93,73 @@ export class ProductionStageService extends BaseService<ProductionStage> {
    * once the stage is closed — `updateStage` is a plain field write, so without
    * the guard any caller (or a direct rules write) could restate the actual
    * times and quantities of a completed stage after the fact.
+   *
+   * It also refuses to CARRY a status transition, and refuses to report
+   * quantities on a running stage. Both were holes around `completeStage`:
+   *
+   *  - `{ status: 'completed', quantityCompleted: 9999 }` on an `in_progress`
+   *    stage satisfied both the service and the deployed rules, while the
+   *    started-quantity cap — the one real shop-floor control `completeStage`
+   *    enforces — exists nowhere else and was trivially bypassed.
+   *  - `{ status: 'in_progress', quantityStarted: 1e9 }` on a `pending` stage
+   *    rendered that same cap inert for the rest of the run.
+   *
+   * Status moves therefore go through `startStage` / `completeStage` /
+   * `failStage` / `skipStage`, which is where those guards live. An already
+   * terminal `status` in the payload is tolerated (a no-op echo from a form
+   * that round-trips the whole stage) but never applied.
    */
   async updateStage(id: string, data: ProductionStageUpdate): Promise<void> {
     await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+
+    // A status in the payload is only ever an echo of the stage's current status
+    // here. Anything else is a transition, and transitions belong to the
+    // lifecycle methods — this is checked outside the transaction too so a
+    // mistake is refused before any read or write happens.
+    if (data.status !== undefined) {
+      await runBusinessTransaction({
+        operation: async (ctx) => {
+          const ref = ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, id);
+          const snap = await ctx.get(ref);
+          const stage = snap.data();
+          if (!stage) throw new Error('Production stage not found');
+          if (data.status !== stage.status) {
+            throw new Error(
+              `updateStage cannot change a stage's status (${String(stage.status)} → ${String(data.status)}). Use startStage, completeStage, failStage or skipStage — they enforce the lifecycle rules this generic edit deliberately skips.`,
+            );
+          }
+        },
+      });
+    }
+
+    const reportsQuantity = (data.quantityCompleted !== undefined && data.quantityCompleted > 0)
+      || (data.quantityScrapped !== undefined && data.quantityScrapped > 0);
+    if (reportsQuantity) {
+      await runBusinessTransaction({
+        operation: async (ctx) => {
+          const ref = ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, id);
+          const snap = await ctx.get(ref);
+          const stage = snap.data();
+          if (!stage) throw new Error('Production stage not found');
+          if (stage.status !== 'in_progress') {
+            // Names the offending fields, because the terminal-freeze guard below
+            // refuses the same write on a closed stage with a per-field message and
+            // callers rely on being told WHICH field was rejected.
+            throw new Error(
+              `quantityCompleted / quantityScrapped can only be reported on an in-progress stage (this one is ${String(stage.status)}). Use completeStage, which also enforces the started-quantity cap.`,
+            );
+          }
+          const started = Number(stage.quantityStarted ?? 0);
+          const completed = Number(data.quantityCompleted ?? 0);
+          const scrapped = Number(data.quantityScrapped ?? 0);
+          if (Number.isFinite(started) && started > 0 && completed + scrapped > started) {
+            throw new Error(
+              `Completed (${completed}) plus scrapped (${scrapped}) cannot exceed the started quantity (${started})`,
+            );
+          }
+        },
+      });
+    }
 
     await runBusinessTransaction({
       operation: async (ctx) => {

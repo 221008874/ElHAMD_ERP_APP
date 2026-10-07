@@ -270,6 +270,107 @@ describe('production scrap + partial completion', () => {
     expect(fgQty()).toBe(10);
   });
 
+  it('rejects a scrap quantity larger than the order, and nothing is consumed', async () => {
+    // Scrap is the MULTIPLIER on every BOM line (`consumeBasis = produced +
+    // scrap`), so an unbounded scrap figure would drain the warehouse and
+    // capitalise phantom value into finished goods — and since cancel and
+    // short-close both refuse an order that consumed anything, the misstatement
+    // could never be unwound.
+    await expect(
+      service.completeProduction('order-1', 1, 'wh-1', { scrapQuantity: 10000, scrapReason: 'typo' }),
+    ).rejects.toThrow(/Scrap \(10000\) exceeds/);
+
+    expect(rmQty()).toBe(100);
+    expect(fgQty()).toBe(0);
+    const order = await service.productionOrders.getById('order-1');
+    expect(order!.producedQuantity).toBe(0);
+    expect(order!.scrappedQuantity ?? 0).toBe(0);
+    expect(order!.totalMaterialCost ?? 0).toBe(0);
+  });
+
+  it('rejects scrap that exceeds what is left to account for across completions', async () => {
+    // 10 ordered. After 6 good + 1 scrap, only 3 remain to account for — a
+    // second completion may take at most 3 of scrap, not another 10.
+    await service.completeProduction('order-1', 6, 'wh-1', { scrapQuantity: 1, scrapReason: 'seam split' });
+    await expect(
+      service.completeProduction('order-1', 1, 'wh-1', { scrapQuantity: 4, scrapReason: 'again' }),
+    ).rejects.toThrow(/Scrap \(4\) exceeds/);
+
+    // The refused attempt left the order exactly where the accepted one left it.
+    const order = await service.productionOrders.getById('order-1');
+    expect(order!.producedQuantity).toBe(6);
+    expect(order!.scrappedQuantity).toBe(1);
+    expect(rmQty()).toBe(86); // 100 − ((6 + 1) × 2); the refused attempt consumed nothing
+
+    // The remaining 3 can still be worked, exactly — but the order now carries
+    // 1 scrapped unit, so it holds 9 GOOD of the 10 ordered and is correctly
+    // `partially_completed`, not `completed`. Short-close is what closes it out.
+    await service.completeProduction('order-1', 3, 'wh-1', { scrapQuantity: 0 });
+    const final = await service.productionOrders.getById('order-1');
+    expect(final!.status).toBe('partially_completed');
+    expect(final!.producedQuantity).toBe(9);
+    expect(final!.scrappedQuantity).toBe(1);
+  });
+
+  it('short-closes the order AND its open stages in the same commit', async () => {
+    // A short-closed order is terminal `completed`, but its stages used to be left
+    // `pending` / `in_progress` forever. That made the work-centre queue report
+    // phantom open work on a finished order, held `getOrderProgress` permanently
+    // below 100%, and — because the stages were non-terminal — left actual time
+    // recordable AFTER the order closed and its cost was sealed.
+    mockStore.data[COLLECTIONS.PRODUCTION_STAGES] = {
+      'st-1': {
+        id: 'st-1', productionOrderId: 'order-1', orderNumber: 'WO-1', routingId: 'r-1',
+        stepNumber: 1, name: 'Cut', workCenterId: 'wc-1', status: 'in_progress',
+        quantityStarted: 0, quantityCompleted: 0, quantityScrapped: 0,
+        createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      },
+      'st-2': {
+        id: 'st-2', productionOrderId: 'order-1', orderNumber: 'WO-1', routingId: 'r-1',
+        stepNumber: 2, name: 'Pack', workCenterId: 'wc-2', status: 'pending',
+        quantityStarted: 0, quantityCompleted: 0, quantityScrapped: 0,
+        createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      },
+    };
+
+    await service.shortCloseProductionOrder('order-1', 'machine down, remainder abandoned');
+
+    const order = await service.productionOrders.getById('order-1');
+    expect(order!.status).toBe('completed');
+    expect(order!.shortClosed).toBe(true);
+
+    const stages = mockStore.data[COLLECTIONS.PRODUCTION_STAGES]!;
+    // `skipped`, not `completed`: the work was abandoned, not done — and
+    // `pending → completed` is refused by the rules on purpose.
+    expect(stages['st-1']!.status).toBe('skipped');
+    expect(stages['st-2']!.status).toBe('skipped');
+  });
+
+  it('refuses to cancel an order that recorded shop-floor time, so the time is not silently dropped', async () => {
+    // `hasConsumedOutput` only looks at posted VALUE, so an order that has
+    // produced and booked nothing but whose stage carries four hours of labour
+    // passed it — and cancel skips every open stage, which removes those hours
+    // from `computeLaborCost` with no journal entry and no reversal.
+    mockStore.data[COLLECTIONS.PRODUCTION_STAGES] = {
+      'st-1': {
+        id: 'st-1', productionOrderId: 'order-1', orderNumber: 'WO-1', routingId: 'r-1',
+        stepNumber: 1, name: 'Cut', workCenterId: 'wc-1', status: 'in_progress',
+        quantityStarted: 0, quantityCompleted: 0, quantityScrapped: 0,
+        actualSetupTimeMinutes: 15, actualRunTimeMinutes: 225, downtimeMinutes: 45,
+        createdAt: mockTimestamp, updatedAt: mockTimestamp,
+      },
+    };
+
+    await expect(service.cancelProductionOrder('order-1')).rejects.toThrow(/work has been recorded/);
+
+    // Refused means untouched: the stage keeps its status AND its recorded time.
+    const stage = mockStore.data[COLLECTIONS.PRODUCTION_STAGES]!['st-1']!;
+    expect(stage.status).toBe('in_progress');
+    expect(stage.actualRunTimeMinutes).toBe(225);
+    expect(stage.downtimeMinutes).toBe(45);
+    expect((await service.productionOrders.getById('order-1'))!.status).toBe('processing');
+  });
+
   it('short-closes a processing order and blocks further completion', async () => {
     await service.shortCloseProductionOrder('order-1', 'machine down, remainder cancelled');
     const order = await service.productionOrders.getById('order-1');

@@ -157,6 +157,17 @@ export const statusLabelsAr: Readonly<Record<string, string>> = {
   leave: 'إجازة',
   holiday: 'عطلة',
   urgent: 'عاجل',
+  // ── MRP (تخطيط المتطلبات) ────────────────────────────────────────────
+  // These four were absent, so `StatusBadge` fell through to its raw-token
+  // branch and rendered the English enum inside a ⚠ next to the page's OWN
+  // Arabic gloss — `⚠ fulfilled (مُلبّى)` — on the MRP dashboard.
+  running: 'قيد التشغيل',
+  ordered: 'تم إصدار الطلب',
+  // `مُلبّى` means *dressed/garbed*; for a requirement met by stock the correct
+  // term is `مُغطّى`.
+  fulfilled: 'مُغطّى',
+  ignored: 'مُتجاهَل',
+  converted_to_pr: 'محوَّل إلى طلب شراء',
 };
 
 /**

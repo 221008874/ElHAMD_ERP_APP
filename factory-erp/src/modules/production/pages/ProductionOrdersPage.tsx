@@ -116,6 +116,12 @@ export default function ProductionOrdersPage() {
     }
   }, [listData?.lastCursor, page, isLoading]);
 
+  // Names the order in a toast. The confirmed order object is derived further
+  // down, so the lookup goes to the loaded list directly — the handler runs
+  // against the same page of rows the user clicked.
+  const orderNo = (id: string | null) =>
+    (id ? (listData?.data ?? []).find((o) => o.id === id)?.orderNumber : undefined) ?? '';
+
   const handleCreate = async (data: ProductionOrderFormData) => {
     if (!user) return;
     try {
@@ -134,6 +140,7 @@ export default function ProductionOrdersPage() {
         userEmail: user.email,
       });
       setFormOpen(false);
+      toast({ type: 'success', title: 'تم', description: 'تم إنشاء أمر الإنتاج.' });
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إنشاء أمر الإنتاج.' }) });
     }
@@ -144,6 +151,7 @@ export default function ProductionOrdersPage() {
     try {
       await approveMutation.mutateAsync({ id: approveId, userId: user.id, userEmail: user.email });
       setApproveId(null);
+      toast({ type: 'success', title: 'تمت الموافقة', description: `تمت الموافقة على الأمر ${orderNo(approveId)}. يستطيع البدء الآن.` });
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل الموافقة على أمر الإنتاج.' }) });
     }
@@ -154,15 +162,37 @@ export default function ProductionOrdersPage() {
     try {
       await startMutation.mutateAsync({ id: startId, userId: user.id, userEmail: user.email });
       setStartId(null);
+      toast({ type: 'success', title: 'بدأ التنفيذ', description: `بدأ تنفيذ الأمر ${orderNo(startId)}.` });
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل بدء أمر الإنتاج.' }) });
     }
   };
 
   const handleComplete = async () => {
-    if (!user || !completeId || completeQty <= 0 || !completeWarehouse) return;
+    // The gate now REPORTS itself. It used to `return` silently, outside the try,
+    // so an operator who clicked تأكيد with nothing in the warehouse select saw
+    // the dialog simply not react — indistinguishable from a frozen app. The
+    // dialog disables its confirm button on the same condition, so this is the
+    // belt to that braces.
+    if (!completeId) return;
+    if (!(completeQty > 0)) {
+      toast({ type: 'error', title: 'خطأ', description: 'أدخل الكمية الفعلية المنتجة — يجب أن تكون أكبر من صفر.' });
+      return;
+    }
+    if (!completeWarehouse) {
+      toast({ type: 'error', title: 'خطأ', description: 'اختر المستودع الذي سيستلم المنتجات النهائية.' });
+      return;
+    }
+    if (!user) {
+      toast({ type: 'error', title: 'خطأ', description: 'تعذّر تحديد المستخدم الحالي. أعد تحميل الصفحة.' });
+      return;
+    }
     const scrapQuantity = Number(completeScrap) || 0;
     const reworkQuantity = Number(completeRework) || 0;
+    if (scrapQuantity < 0 || reworkQuantity < 0) {
+      toast({ type: 'error', title: 'خطأ', description: 'كميات الهالك وإعادة التشغيل لا يمكن أن تكون سالبة.' });
+      return;
+    }
     try {
       await completeMutation.mutateAsync({
         id: completeId,
@@ -177,17 +207,27 @@ export default function ProductionOrdersPage() {
       });
       setCompleteId(null);
       resetCompleteForm();
+      toast({ type: 'success', title: 'تم الإكمال', description: `تم إكمال الأمر ${orderNo(completeId)} واحتُسبت التكاليف.` });
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إكمال أمر الإنتاج.' }) });
     }
   };
 
   const handleShortClose = async () => {
-    if (!user || !shortCloseId || !shortCloseReason.trim()) return;
+    if (!shortCloseId) return;
+    if (!shortCloseReason.trim()) {
+      toast({ type: 'error', title: 'خطأ', description: 'سبب الإغلاق المبكر مطلوب — يُحفظ مع الأمر كسجله.' });
+      return;
+    }
+    if (!user) {
+      toast({ type: 'error', title: 'خطأ', description: 'تعذّر تحديد المستخدم الحالي. أعد تحميل الصفحة.' });
+      return;
+    }
     try {
       await shortCloseMutation.mutateAsync({ id: shortCloseId, reason: shortCloseReason.trim(), userId: user.id, userEmail: user.email });
       setShortCloseId(null);
       setShortCloseReason('');
+      toast({ type: 'success', title: 'تم الإغلاق المبكر', description: `تم إغلاق الأمر ${orderNo(shortCloseId)} مبكراً مع ترك الكمية غير المنتجة.` });
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إغلاق أمر الإنتاج مبكراً.' }) });
     }
@@ -198,6 +238,7 @@ export default function ProductionOrdersPage() {
     try {
       await cancelMutation.mutateAsync({ id: cancelId, userId: user.id, userEmail: user.email });
       setCancelId(null);
+      toast({ type: 'success', title: 'تم الإلغاء', description: `تم إلغاء الأمر ${orderNo(cancelId)}.` });
     } catch (e) {
       toast({ type: 'error', title: 'خطأ', description: toUserMessage(e, { fallback: 'فشل إلغاء أمر الإنتاج.' }) });
     }
@@ -289,7 +330,27 @@ export default function ProductionOrdersPage() {
     }),
     columnHelper.accessor('status', {
       header: 'الحالة',
-      cell: (info) => <StatusBadge status={info.getValue()} />,
+      cell: (info) => {
+        const row = info.row.original;
+        return (
+          <span className="flex items-center gap-1.5">
+            <StatusBadge status={info.getValue()} />
+            {/* A short-closed order reaches the SAME terminal `completed` status as
+                a fully produced one, so without this mark the two are visually
+                identical — even though the short-close confirm dialog explicitly
+                promises "مع علامة إغلاق مبكر". The sales module already renders the
+                same flag; production stored it and displayed it nowhere. */}
+            {row.shortClosed && (
+              <span
+                title={row.shortCloseReason ? `سبب الإغلاق المبكر: ${row.shortCloseReason}` : 'أُغلق الأمر مبكراً قبل اكتمال الكمية'}
+                className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+              >
+                إغلاق مبكر
+              </span>
+            )}
+          </span>
+        );
+      },
     }),
     columnHelper.accessor('unitCost', {
       header: 'تكلفة الوحدة',
@@ -525,6 +586,7 @@ export default function ProductionOrdersPage() {
         title="موافقة على أمر الإنتاج"
         description={approveOrder ? `الموافقة على الأمر ${approveOrder.orderNumber} — المنتج ${productNameById.get(approveOrder.productId) ?? 'غير معروف'} — الكمية ${qtyText(approveOrder.quantity, approveOrder.productId)}؟` : 'هل أنت متأكد من الموافقة على أمر الإنتاج هذا?'}
         onConfirm={handleApprove}
+        isLoading={approveMutation.isPending}
       >
         {/* A5: the facts and the consequence moved out of the non-scrolling
             header into the scrolling body. Nothing was dropped — every clause of
@@ -579,6 +641,7 @@ export default function ProductionOrdersPage() {
         title="بدء الإنتاج"
         description={startOrder ? `بدء تنفيذ الأمر ${startOrder.orderNumber} — المنتج ${productNameById.get(startOrder.productId) ?? 'غير معروف'} — الكمية ${qtyText(startOrder.quantity, startOrder.productId)}؟` : 'هل أنت متأكد من بدء أمر الإنتاج هذا?'}
         onConfirm={handleStart}
+        isLoading={startMutation.isPending}
       >
         {startOrder && (
           <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
@@ -600,6 +663,8 @@ export default function ProductionOrdersPage() {
         title="إكمال الإنتاج"
         description={completeOrder ? `إكمال الأمر ${completeOrder.orderNumber} — المنتج ${productNameById.get(completeOrder.productId) ?? 'غير معروف'}؟` : 'أدخل الكمية الفعلية المنتجة واختر المستودع لاستلام المنتجات النهائية.'}
         onConfirm={handleComplete}
+        isLoading={completeMutation.isPending}
+        confirmDisabled={!(completeQty > 0) || !completeWarehouse}
       >
         <div className="mb-4 space-y-3">
         {completeOrder && (
@@ -622,6 +687,10 @@ export default function ProductionOrdersPage() {
             label="الكمية المنتجة"
             type="number"
             step="any"
+            min={0}
+            // The service caps this at the order quantity; stating the cap here
+            // turns a rejection after the fact into an obvious input limit.
+            max={completeOrder ? completeOrder.quantity : undefined}
             value={completeQty}
             onChange={(e) => setCompleteQty(Number(e.target.value))}
           />
@@ -629,6 +698,7 @@ export default function ProductionOrdersPage() {
             value={completeWarehouse}
             onChange={(e) => setCompleteWarehouse(e.target.value)}
             aria-label="مستودع استلام المنتجات النهائية"
+            aria-required="true"
             className="flex h-10 w-full rounded-md border bg-background px-3 py-2 text-sm leading-snug ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <option value="">اختر المستودع...</option>
@@ -636,13 +706,29 @@ export default function ProductionOrdersPage() {
               <option key={w.value} value={w.value}>{w.label}</option>
             ))}
           </select>
+          {!(completeQty > 0) && (
+            <p className="text-xs text-muted-foreground">أدخل كمية أكبر من صفر للمتابعة.</p>
+          )}
+          {!completeWarehouse && (
+            <p className="text-xs text-muted-foreground">المستودع مطلوب — بدونه لا يمكن استلام المنتجات النهائية.</p>
+          )}
           <TextField
             label="الكمية الهالكة (اختياري)"
             type="number"
             step="any"
+            min={0}
+            // Scrap is a MULTIPLIER on every BOM line, so the service bounds it by
+            // what is left to account for on the order. Surfacing the same ceiling
+            // here stops the mistyped-extra-zero case from reaching the warehouse.
+            max={completeOrder
+              ? Math.max(0, completeOrder.quantity - completeOrder.producedQuantity - (completeOrder.scrappedQuantity ?? 0))
+              : undefined}
             value={completeScrap}
             onChange={(e) => setCompleteScrap(e.target.value)}
           />
+          <p className="text-xs text-muted-foreground">
+            مواد الإنتاج السليم والهالك تُصرف من وصفة واحدة، لذلك لا يمكن أن تتجاوز كمية الهالك ما لم يُحاسب عنه بعد في هذا الأمر.
+          </p>
           {Number(completeScrap) > 0 && (
             <TextField
               label="سبب الهالك (مطلوب عند تسجيل الهالك)"
@@ -673,6 +759,8 @@ export default function ProductionOrdersPage() {
         title="إغلاق أمر الإنتاج مبكراً"
         description={shortCloseOrder ? `إغلاق الأمر ${shortCloseOrder.orderNumber} مع ترك الكمية غير المنتجة (${qtyText(Math.max(0, shortCloseOrder.quantity - shortCloseOrder.producedQuantity), shortCloseOrder.productId)}) دون إنتاج.` : 'أدخل سبب الإغلاق المبكر.'}
         onConfirm={handleShortClose}
+        isLoading={shortCloseMutation.isPending}
+        confirmDisabled={!shortCloseReason.trim()}
       >
         <div className="mb-4 space-y-3">
         {shortCloseOrder && (
@@ -699,6 +787,7 @@ export default function ProductionOrdersPage() {
         title="إلغاء أمر الإنتاج"
         description={cancelOrder ? `إلغاء الأمر ${cancelOrder.orderNumber} — المنتج ${productNameById.get(cancelOrder.productId) ?? 'غير معروف'}؟` : 'هل أنت متأكد من إلغاء أمر الإنتاج هذا?'}
         onConfirm={handleCancel}
+        isLoading={cancelMutation.isPending}
         variant="destructive"
       >
         {cancelOrder && (

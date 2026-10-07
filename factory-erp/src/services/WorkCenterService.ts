@@ -142,6 +142,10 @@ export class WorkCenterService extends BaseService<WorkCenter> {
       constraints,
       orderByField: 'code',
       limitCount: params.limit ?? 50,
+      // Forwarded so the page beyond the first is reachable. Omitting it made the
+      // list permanently return the SAME first `limit` rows whatever page the
+      // caller asked for.
+      cursor: params.cursor,
     });
   }
 

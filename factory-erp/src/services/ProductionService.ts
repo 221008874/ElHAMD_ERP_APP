@@ -47,8 +47,27 @@ function roundCost(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-function unbookedCost(orderTotal: number, alreadyBooked: number): number {
-  return roundCost(Math.max(0, orderTotal - alreadyBooked));
+/**
+ * Books the share of an order's WHOLE-ORDER conversion cost (labor F2, overhead
+ * F3) that belongs to the work done SO FAR.
+ *
+ * Conversion cost is a property of the BATCH — one setup, one run through the
+ * routing — not of a single unit. So the full-order figure must not land on the
+ * first partial completion: it would receive that half of the finished goods at
+ * the entire order's conversion cost, book nothing on the second completion,
+ * and put two different unit values for the same product into inventory in one
+ * order.
+ *
+ * `orderTotal` is what `computeLaborCost`/`computeOverheadCost` return for the
+ * whole order, `alreadyBooked` is what earlier completions booked, and
+ * `progressRatio` is the cumulative produced/ordered ratio AFTER this
+ * completion. The result is the INCREMENT to book now; it is never negative and
+ * the cumulative sequence converges on `orderTotal` once the order is fully
+ * produced.
+ */
+function proratedUnbookedCost(orderTotal: number, alreadyBooked: number, progressRatio: number): number {
+  const targetCumulative = roundCost(orderTotal * Math.min(1, Math.max(0, progressRatio)));
+  return roundCost(Math.max(0, targetCumulative - alreadyBooked));
 }
 
 function toMillis(value: unknown): number {
@@ -77,10 +96,12 @@ interface ConsumptionFootprint {
 export class ProductionService {
   readonly boms: BaseService<Bom>;
   readonly productionOrders: BaseService<ProductionOrder>;
+  readonly bomActivationClaims: BaseService<BomActivationClaim>;
 
   constructor() {
     this.boms = new BaseService<Bom>(COLLECTIONS.BOMS);
     this.productionOrders = new BaseService<ProductionOrder>(COLLECTIONS.PRODUCTION_ORDERS);
+    this.bomActivationClaims = new BaseService<BomActivationClaim>(COLLECTIONS.BOM_ACTIVATION_CLAIMS);
   }
 
   async getBomsByProduct(productId: string): Promise<Bom[]> {
@@ -347,6 +368,28 @@ export class ProductionService {
         `BOM "${bom.name}" (version ${bom.version}) belongs to a different product than the production order. Select the product the BOM was built for.`,
       );
     }
+    // The window check the ROUTING gets on the very next block (M16), applied to
+    // the BOM for the same reason.
+    //
+    // `status === 'active'` only says the formula was activated at some point; it
+    // says nothing about whether it was the formula in force on the order's start
+    // date. Without this, an operator could raise an order against a formula whose
+    // window closed last month, or one that only opens next quarter — while
+    // `getEffectiveBom` (which MRP uses) filters by exactly this window. Two
+    // notions of "the effective BOM" coexisted, and only one of them was enforced
+    // where orders are actually created.
+    // A window "covers" a point when the point sits inside it. Expressed directly
+    // rather than by overlapping two ranges, because the question here is
+    // containment, not intersection.
+    const bomWindow = ProductionService.bomWindowRange(bom);
+    // Read off `data`, not the `startDate` binding: that one is destructured
+    // further down, below the routing checks.
+    const orderAsOf = data.startDate ?? new Date();
+    if (!(bomWindow.from <= orderAsOf.getTime() && orderAsOf.getTime() <= bomWindow.to)) {
+      throw new Error(
+        `BOM "${bom.name}" (version ${bom.version}) is not effective on ${orderAsOf.toISOString().slice(0, 10)}. Use a BOM whose effective window covers the order start date.`,
+      );
+    }
 
     // تشغيلة membership. Resolved BEFORE the batch so the lot read, the
     // open-lot guard and the member allocation are all settled before any
@@ -416,14 +459,26 @@ export class ProductionService {
 
         const ref = doc(ctx.collectionRef(COLLECTIONS.PRODUCTION_ORDERS));
 
-        // Snapshot expected costs from routing standard costs × quantity
-        const expectedMaterialCost = routing?.standardMaterialCostPerUnit != null ? routing.standardMaterialCostPerUnit * data.quantity : undefined;
-        const expectedLaborCost = routing?.standardLaborCostPerUnit != null ? routing.standardLaborCostPerUnit * data.quantity : undefined;
-        const expectedOverheadCost = routing?.standardOverheadCostPerUnit != null ? routing.standardOverheadCostPerUnit * data.quantity : undefined;
-        const expectedProductionCost =
-          expectedMaterialCost != null || expectedLaborCost != null || expectedOverheadCost != null
-            ? (expectedMaterialCost ?? 0) + (expectedLaborCost ?? 0) + (expectedOverheadCost ?? 0)
-            : undefined;
+        // Snapshot expected costs from routing standard costs × quantity.
+        //
+        // ALL-THREE-OR-NONE. The three standards are compared against three
+        // actuals by F5, so a partially configured routing would silently
+        // compare one real actual against a ZERO standard — a routing that sets
+        // only `standardMaterialCostPerUnit` made the entire actual labour cost
+        // read as "unfavourable variance", which the UI then displayed next to
+        // an expected-labour figure of 0. Recording no anchor at all is the
+        // honest outcome: the existing `expectedProductionCost == null` gate
+        // skips F5 rather than posting a variance invented by missing config.
+        const hasMaterialStd = routing?.standardMaterialCostPerUnit != null;
+        const hasLaborStd = routing?.standardLaborCostPerUnit != null;
+        const hasOverheadStd = routing?.standardOverheadCostPerUnit != null;
+        const hasFullStandard = hasMaterialStd && hasLaborStd && hasOverheadStd;
+        const expectedMaterialCost = hasFullStandard ? routing!.standardMaterialCostPerUnit! * data.quantity : undefined;
+        const expectedLaborCost = hasFullStandard ? routing!.standardLaborCostPerUnit! * data.quantity : undefined;
+        const expectedOverheadCost = hasFullStandard ? routing!.standardOverheadCostPerUnit! * data.quantity : undefined;
+        const expectedProductionCost = hasFullStandard
+          ? roundCost((expectedMaterialCost ?? 0) + (expectedLaborCost ?? 0) + (expectedOverheadCost ?? 0))
+          : undefined;
 
         // تشغيلة membership: freeze the member's share of the load from the
         // SAME validated BOM that drives completion (waste included, exact —
@@ -627,6 +682,26 @@ async completeProduction(
         `Over-production blocked: order ${order.orderNumber} calls for ${order.quantity}, already produced ${priorProduced}, incoming ${producedQuantity}`,
       );
     }
+    // Scrap is bounded by the SAME quantity budget as good output. It is not a
+    // free-floating note: `consumeBasis = produced + scrap` below multiplies
+    // every BOM line, so the scrap figure is the multiplier on real stock
+    // consumption, on the F1 material issue, and (through `totalProductionCost`)
+    // on the finished-goods receipt. One mistyped digit would drain the
+    // warehouse and capitalise phantom value into finished goods — and because
+    // both `shortClose` and `cancel` refuse an order that has consumed anything,
+    // the misstatement could never be unwound.
+    //
+    // A batch legitimately scraps more than it yields good output (a 10 kg batch
+    // yielding 8 kg good + 3 kg scrap), so the bound is the whole order quantity
+    // less what has already been accounted for — good AND scrap — not just the
+    // good-output remainder.
+    const priorScrapped = order.scrappedQuantity ?? 0;
+    const unaccounted = order.quantity - priorProduced - priorScrapped;
+    if (scrapQty > unaccounted + 1e-9) {
+      throw new Error(
+        `Scrap (${scrapQty}) exceeds what is left to account for on order ${order.orderNumber}: ${order.quantity} ordered, ${priorProduced} already produced, ${priorScrapped} already scrapped — ${Math.max(0, unaccounted)} remaining.`,
+      );
+    }
 
     // G09: resolve the BOM ONCE and use the same basis for both the quantities
     // consumed here and the cost booked by `MaterialCostingService` below.
@@ -690,12 +765,44 @@ const consumeBasis = producedQuantity + scrapQty;
     let totalMaterialCost = 0;
     let totalLaborCost = 0;
     let totalOverheadCost = 0;
+    // The order's RUNNING variance (cumulative actual vs progress-rated expected)
+    // — this is what the order document carries.
     let productionVariance = 0;
+    // The MOVEMENT since the last completion — this is what the F5 journal entry
+    // posts. The two differ whenever an order completes in more than one go, and
+    // conflating them is what previously made an order's variance postings fail
+    // to sum to its recorded variance.
+    let varianceMovement = 0;
 
     const priorMaterialCost = order.totalMaterialCost ?? 0;
     const priorLaborCost = order.totalLaborCost ?? 0;
     const priorOverheadCost = order.totalOverheadCost ?? 0;
+    // Read for two distinct purposes: the A2 stale-costing drift assertion inside
+    // the transaction (which compares it against the fresh in-transaction value),
+    // and the F5 movement below — the ledger may only post what changed since the
+    // previous completion, never the running total a second time.
     const priorVariance = order.productionVariance ?? 0;
+    const priorScrapMaterialCost = order.scrapMaterialCost ?? 0;
+
+    // Cumulative ratio of the order that has been WORKED, after this completion.
+    //
+    // The denominator basis counts SCRAP as worked, not just good output: a
+    // scrapped unit consumed exactly as much machine time and labour as a good
+    // one, so its share of the conversion cost was genuinely incurred. Rating
+    // conversion cost on good output alone would under-absorb it and quietly
+    // leave part of the batch's cost stranded in WIP.
+    //
+    // This is also what keeps conversion cost off the first partial completion:
+    // an order completed in two genuine halves has processed half its quantity
+    // after the first half, so it books half the conversion cost and converges
+    // on the whole-order figure — instead of receiving the first half of the
+    // finished goods at the entire order's conversion cost.
+    //
+    // Material (F1) is not rated this way: it is already quantity-proportional,
+    // computed from `consumeBasis`.
+    const workedRatio = order.quantity > 0
+      ? Math.min(1, (priorProduced + priorScrapped + producedQuantity + scrapQty) / order.quantity)
+      : 1;
 
     // Costing failures used to be swallowed to console.error and the completion
     // proceeded with cost 0 — silently misstating inventory value and COGS
@@ -717,10 +824,29 @@ const consumeBasis = producedQuantity + scrapQty;
       );
     }
 
+    // Split the material cost between GOOD OUTPUT and SCRAP.
+    //
+    // `computeMaterialCost` is called with `consumeBasis = produced + scrap`, so
+    // its total covers the material that went into both. Only the good share may
+    // be capitalised into finished goods: capitalising the scrap share too
+    // inflated FG inventory value, released the loss to COGS whenever the goods
+    // happened to sell (possibly a quarter later), and left the units that were
+    // physically destroyed carrying value that nothing ever wrote off.
+    //
+    // The scrap share is posted as a scrap expense against the same WIP the
+    // material issue debited, so it leaves the ledger in the period the material
+    // was destroyed. Ratio-based rather than per-line so it stays arithmetically
+    // consistent with the single `totalMaterialCost` that F1, F4, F5 and the
+    // order document all consume — a second line-by-line derivation could drift
+    // from the total it is a share of.
+    const scrapShareRatio = consumeBasis > 0 ? scrapQty / consumeBasis : 0;
+    const scrapMaterialCost = roundCost(totalMaterialCost * scrapShareRatio);
+    const goodMaterialCost = roundCost(totalMaterialCost - scrapMaterialCost);
+
     if (order.routingId) {
       try {
         const laborResult = await laborCostingService.computeLaborCost(id);
-        totalLaborCost = unbookedCost(laborResult.totalLaborCost, priorLaborCost);
+        totalLaborCost = proratedUnbookedCost(laborResult.totalLaborCost, priorLaborCost, workedRatio);
       } catch (laborErr) {
         if (order.expectedProductionCost != null) {
           throw new Error(
@@ -735,7 +861,7 @@ const consumeBasis = producedQuantity + scrapQty;
     if (order.routingId) {
       try {
         const overheadResult = await overheadAllocationService.computeOverheadCost(id);
-        totalOverheadCost = unbookedCost(overheadResult.totalOverheadCost, priorOverheadCost);
+        totalOverheadCost = proratedUnbookedCost(overheadResult.totalOverheadCost, priorOverheadCost, workedRatio);
       } catch (ohErr) {
         if (order.expectedProductionCost != null) {
           throw new Error(
@@ -747,7 +873,10 @@ const consumeBasis = producedQuantity + scrapQty;
       }
     }
 
-    const totalProductionCost = totalMaterialCost + totalLaborCost + totalOverheadCost;
+    // The value capitalised into finished goods: the GOOD share of material plus
+    // the whole order's conversion share. The scrap material share is deliberately
+    // excluded — it is expensed separately below, not carried into inventory.
+    const totalProductionCost = goodMaterialCost + totalLaborCost + totalOverheadCost;
 
     const cumulativeMaterialCost = priorMaterialCost + totalMaterialCost;
     const cumulativeLaborCost = priorLaborCost + totalLaborCost;
@@ -760,9 +889,17 @@ const consumeBasis = producedQuantity + scrapQty;
           materialCost: cumulativeMaterialCost,
           laborCost: cumulativeLaborCost,
           overheadCost: cumulativeOverheadCost,
+          progressRatio: workedRatio,
         });
         if (varianceResult) {
-          productionVariance = roundCost(varianceResult.variance - priorVariance);
+          // `progressRatio` makes the expected side cumulative, so the service's
+          // result is ALREADY the order's running variance and is stored as such.
+          productionVariance = roundCost(varianceResult.variance);
+          // The journal may only book the movement since the previous completion.
+          // Without this the second completion of an order re-posted the whole
+          // running variance, so the sum of an order's variance entries diverged
+          // from the variance recorded on the order.
+          varianceMovement = roundCost(productionVariance - priorVariance);
         }
       } catch (varErr) {
         throw new Error(
@@ -799,10 +936,14 @@ const consumeBasis = producedQuantity + scrapQty;
 
     const eventsToResolve = [
       ...(totalMaterialCost > 0 ? [{ name: 'Material Issue (F1)', eventType: 'MATERIAL_ISSUE' as const, data: { orderNumber: f1Description, amount: totalMaterialCost, costCenterId, items: costResult?.items ?? [], producedQuantity } }] : []),
+      // The material consumed on units that did not survive production. Expensed
+      // out of WIP in the period it was destroyed, so it can no longer ride
+      // into FG inventory and out to COGS whenever those goods happen to sell.
+      ...(scrapMaterialCost > 0 ? [{ name: 'Production Scrap (F5s)', eventType: 'PRODUCTION_SCRAP' as const, data: { orderNumber: order.orderNumber, amount: scrapMaterialCost, costCenterId, scrapQuantity: scrapQty, producedQuantity } }] : []),
       ...(order.routingId && totalLaborCost > 0 ? [{ name: 'Labor Absorption (F2)', eventType: 'LABOR_ABSORPTION' as const, data: { orderNumber: order.orderNumber, amount: totalLaborCost, costCenterId, stages: [] } }] : []),
       ...(order.routingId && totalOverheadCost > 0 ? [{ name: 'Overhead Absorption (F3)', eventType: 'OVERHEAD_ABSORPTION' as const, data: { orderNumber: order.orderNumber, amount: totalOverheadCost, costCenterId, stages: [] } }] : []),
       ...(totalProductionCost > 0 ? [{ name: 'Finished Goods Receipt (F4)', eventType: 'FINISHED_GOODS_RECEIPT' as const, data: { orderNumber: order.orderNumber, amount: totalProductionCost, producedQuantity, costCenterId } }] : []),
-      ...(order.expectedProductionCost != null && productionVariance !== 0 ? [{ name: 'Production Variance (F5)', eventType: 'PRODUCTION_VARIANCE' as const, data: { orderNumber: order.orderNumber, amount: productionVariance, costCenterId, actualTotalCost: cumulativeActualCost, expectedTotalCost: order.expectedProductionCost ?? 0, direction: productionVariance >= 0 ? 'unfavorable' as const : 'favorable' as const } }] : []),
+      ...(order.expectedProductionCost != null && varianceMovement !== 0 ? [{ name: 'Production Variance (F5)', eventType: 'PRODUCTION_VARIANCE' as const, data: { orderNumber: order.orderNumber, amount: varianceMovement, costCenterId, actualTotalCost: cumulativeActualCost, expectedTotalCost: order.expectedProductionCost ?? 0, direction: varianceMovement >= 0 ? 'unfavorable' as const : 'favorable' as const } }] : []),
     ];
 
     // Resolve all accounting lines outside the transaction
@@ -864,10 +1005,12 @@ const consumeBasis = producedQuantity + scrapQty;
           reworkNotes?: string; orderNumber?: string;
           totalMaterialCost?: number; totalLaborCost?: number; totalOverheadCost?: number;
           totalProductionCost?: number; productionVariance?: number;
+          scrapMaterialCost?: number;
           materialIssueEntryId?: string; laborEntryId?: string; overheadEntryId?: string;
           completionEntryId?: string; varianceEntryId?: string;
+          scrapEntryId?: string;
           materialIssueEntryIds?: string[]; laborEntryIds?: string[]; overheadEntryIds?: string[];
-          completionEntryIds?: string[]; varianceEntryIds?: string[];
+          completionEntryIds?: string[]; varianceEntryIds?: string[]; scrapEntryIds?: string[];
         } | undefined;
         if (!orderData) throw new Error('Production order not found');
         if (orderData.status !== 'processing' && orderData.status !== 'partially_completed') {
@@ -881,6 +1024,17 @@ const consumeBasis = producedQuantity + scrapQty;
         if (newProducedTotal - (orderData.quantity ?? 0) > 1e-9) {
           throw new Error(
             `Over-production blocked: order calls for ${orderData.quantity}, already produced ${freshProduced}, incoming ${producedQuantity}`,
+          );
+        }
+        // The scrap bound re-checked against the FRESH in-transaction quantities.
+        // The check above the transaction is a fail-fast convenience; only this
+        // one holds under concurrency, because a concurrent completion that
+        // consumed part of the budget lands between the two reads.
+        const freshScrapped = orderData.scrappedQuantity ?? 0;
+        const freshUnaccounted = (orderData.quantity ?? 0) - freshProduced - freshScrapped;
+        if (scrapQty > freshUnaccounted + 1e-9) {
+          throw new Error(
+            `Scrap (${scrapQty}) exceeds what is left to account for on this order: ${orderData.quantity} ordered, ${freshProduced} already produced, ${freshScrapped} already scrapped — ${Math.max(0, freshUnaccounted)} remaining.`,
           );
         }
         const isFinal = newProducedTotal - (orderData.quantity ?? 0) >= -1e-9;
@@ -923,6 +1077,11 @@ const consumeBasis = producedQuantity + scrapQty;
         sameNumber('totalLaborCost', orderData.totalLaborCost, priorLaborCost ?? 0);
         sameNumber('totalOverheadCost', orderData.totalOverheadCost, priorOverheadCost ?? 0);
         sameNumber('productionVariance', orderData.productionVariance, priorVariance);
+        // `scrapMaterialCost` is a new cumulative field derived from the same
+        // outside read, so it drifts under the same retry conditions and must be
+        // asserted for the same reason — otherwise a stale scrap split could be
+        // written on top of a concurrent completion's.
+        sameNumber('scrapMaterialCost', orderData.scrapMaterialCost, priorScrapMaterialCost);
         if (costBasisDrift.length > 0) {
           throw new Error(
             `Cost basis changed while this completion was being prepared (${costBasisDrift.join('; ')}) — `
@@ -1119,6 +1278,7 @@ const consumeBasis = producedQuantity + scrapQty;
           else if (e.name === 'Overhead Absorption (F3)') entryIdMap.overheadEntryId = entryIds[i];
           else if (e.name === 'Finished Goods Receipt (F4)') entryIdMap.completionEntryId = entryIds[i];
           else if (e.name === 'Production Variance (F5)') entryIdMap.varianceEntryId = entryIds[i];
+          else if (e.name === 'Production Scrap (F5s)') entryIdMap.scrapEntryId = entryIds[i];
         });
 
         const materialize = new Set(resolvedEntries.map((e) => e.name));
@@ -1137,14 +1297,20 @@ const consumeBasis = producedQuantity + scrapQty;
           totalMaterialCost: (orderData.totalMaterialCost ?? 0) + totalMaterialCost,
           totalLaborCost: (orderData.totalLaborCost ?? 0) + totalLaborCost,
           totalOverheadCost: (orderData.totalOverheadCost ?? 0) + totalOverheadCost,
-          totalProductionCost: (orderData.totalProductionCost ?? 0) + (totalMaterialCost + totalLaborCost + totalOverheadCost),
-          unitCost: newProducedTotal > 0 ? ((orderData.totalProductionCost ?? 0) + (totalMaterialCost + totalLaborCost + totalOverheadCost)) / newProducedTotal : 0,
-          productionVariance: (orderData.productionVariance ?? 0) + productionVariance,
+          totalProductionCost: (orderData.totalProductionCost ?? 0) + totalProductionCost,
+          unitCost: newProducedTotal > 0 ? roundCost(((orderData.totalProductionCost ?? 0) + totalProductionCost) / newProducedTotal) : 0,
+          // Assigned, NOT accumulated: `productionVariance` already carries the
+          // order's running variance (cumulative actual vs the progress-rated
+          // expected cost), so adding the prior figure would double-count every
+          // completion after the first.
+          productionVariance,
           materialIssueEntryId: entryIdMap.materialIssueEntryId ?? orderData.materialIssueEntryId,
           laborEntryId: entryIdMap.laborEntryId ?? orderData.laborEntryId,
           overheadEntryId: entryIdMap.overheadEntryId ?? orderData.overheadEntryId,
           completionEntryId: entryIdMap.completionEntryId ?? orderData.completionEntryId,
           varianceEntryId: entryIdMap.varianceEntryId ?? orderData.varianceEntryId,
+          scrapMaterialCost: (orderData.scrapMaterialCost ?? 0) + scrapMaterialCost,
+          scrapEntryId: entryIdMap.scrapEntryId ?? orderData.scrapEntryId,
           ...(materialize.has('Material Issue (F1)') || orderData.materialIssueEntryIds
             ? { materialIssueEntryIds: appendEntryIds(orderData.materialIssueEntryIds, orderData.materialIssueEntryId, entryIdMap.materialIssueEntryId) }
             : {}),
@@ -1159,6 +1325,9 @@ const consumeBasis = producedQuantity + scrapQty;
             : {}),
           ...(materialize.has('Production Variance (F5)') || orderData.varianceEntryIds
             ? { varianceEntryIds: appendEntryIds(orderData.varianceEntryIds, orderData.varianceEntryId, entryIdMap.varianceEntryId) }
+            : {}),
+          ...(materialize.has('Production Scrap (F5s)') || orderData.scrapEntryIds
+            ? { scrapEntryIds: appendEntryIds(orderData.scrapEntryIds, orderData.scrapEntryId, entryIdMap.scrapEntryId) }
             : {}),
           ...(isFinal ? {
             completedBy: ctx.userId,
@@ -1408,6 +1577,35 @@ const consumeBasis = producedQuantity + scrapQty;
       throw new Error('BOM effectiveTo must be after effectiveFrom');
     }
 
+    // An ACTIVE BOM holds an activation claim keyed by its product+PLANT, and the
+    // "one active BOM per product/plant/window" invariant is enforced entirely
+    // through that claim document (the client SDK cannot query transactionally, so
+    // the claim exists to serialise concurrent activations).
+    //
+    // Moving the plant or the window of an active BOM without moving the claim
+    // silently breaks the invariant in both directions: the new position is
+    // unclaimed (so a second, overlapping BOM can be activated alongside it),
+    // and the OLD claim is orphaned — `archiveBom` releases the claim by looking
+    // up the CURRENT plant, so it would find nothing, write nothing, and leave
+    // the stale entry behind. Every future activation for that product+plant
+    // would then fail with "already has an active BOM" and be unrecoverable,
+    // because the only document that could clear it belongs to an already-archived
+    // BOM. So the claim is moved with the BOM, in the same commit.
+    const governanceChange =
+      data.plantId !== undefined || data.effectiveFrom !== undefined || data.effectiveTo !== undefined;
+    const legacyActives = governanceChange && existing.status === 'active'
+      ? ((await this.boms.query({
+          constraints: [where('productId', '==', existing.productId), where('status', '==', 'active')],
+          // A structural bound, not a guess: the activation claim keeps at most
+          // one active BOM per (product, plant, window), so a product's active
+          // BOMs number in the low tens even with many plants. The point of the
+          // query is to spot an OVERLAP with the window being moved into — a
+          // conflict always appears inside this bound, and the committed claim
+          // (read transactionally, unbounded) is the authority anyway.
+          limitCount: 100,
+        })) as Bom[])
+      : [];
+
     // Validated before the transaction opens so a refusal costs nothing, exactly
     // as `createBom` does. Re-derived inside as well, since the lines are the
     // only source of the total.
@@ -1425,23 +1623,107 @@ const consumeBasis = producedQuantity + scrapQty;
         // failing here gives the operator a reason instead of a permission error.
         if (fresh.status === 'archived') throw new Error('An archived BOM cannot be edited');
 
+        const nextPlantId = data.plantId !== undefined ? (data.plantId || undefined) : fresh.plantId;
+        const nextFrom = data.effectiveFrom !== undefined
+          ? (data.effectiveFrom ? Timestamp.fromDate(data.effectiveFrom) : null)
+          : fresh.effectiveFrom;
+        const nextTo = data.effectiveTo !== undefined
+          ? (data.effectiveTo ? Timestamp.fromDate(data.effectiveTo) : null)
+          : fresh.effectiveTo;
+
+        // The claim documents this edit touches. Resolved BEFORE the first write
+        // so the whole read phase stays ahead of it — a claim read after the BOM
+        // update would be a read-after-write, which the client SDK rejects inside
+        // a transaction.
+        const oldClaimId = ProductionService.claimDocId(fresh.productId, (fresh.plantId ?? null) as string | null);
+        const newClaimId = ProductionService.claimDocId(fresh.productId, (nextPlantId ?? null) as string | null);
+        const claimMoved = fresh.status === 'active' && oldClaimId !== newClaimId;
+        const windowMoved = fresh.status === 'active' && governanceChange
+          && (toMillis(nextFrom) !== toMillis(fresh.effectiveFrom) || toMillis(nextTo) !== toMillis(fresh.effectiveTo));
+
+        const oldClaimRef = ctx.docRef(COLLECTIONS.BOM_ACTIVATION_CLAIMS, oldClaimId);
+        const oldClaimDoc = claimMoved || windowMoved
+          ? ((await ctx.get(oldClaimRef)).data() as BomActivationClaim | undefined)
+          : undefined;
+        const oldClaims: BomActivationClaimEntry[] = Array.isArray(oldClaimDoc?.claims) ? oldClaimDoc!.claims! : [];
+
+        const newClaimRef = claimMoved ? ctx.docRef(COLLECTIONS.BOM_ACTIVATION_CLAIMS, newClaimId) : oldClaimRef;
+        const newClaimDoc = claimMoved
+          ? ((await ctx.get(newClaimRef)).data() as BomActivationClaim | undefined)
+          : oldClaimDoc;
+        const newClaims: BomActivationClaimEntry[] = claimMoved
+          ? (Array.isArray(newClaimDoc?.claims) ? newClaimDoc!.claims! : [])
+          : oldClaims;
+
+        if (fresh.status === 'active' && (claimMoved || windowMoved)) {
+          // Re-run the identical overlap test `activateBom` performs, against the
+          // window this edit is moving the BOM INTO.
+          const candidateRange = ProductionService.bomWindowRange({
+            ...fresh,
+            plantId: nextPlantId,
+            effectiveFrom: nextFrom,
+            effectiveTo: nextTo,
+          } as Bom);
+          const conflictingName = (entry: { name: string; version: string; fromMs: number; toMs: number } | undefined) => {
+            if (!entry) return null;
+            if (!(entry.fromMs <= candidateRange.to && candidateRange.from <= entry.toMs)) return null;
+            return `${entry.name} v${entry.version}`;
+          };
+          const committedConflict = newClaims.filter((c) => c.bomId !== id).map(conflictingName).find(Boolean);
+          const legacyConflict = legacyActives
+            .filter((eb) => eb.id !== id)
+            .filter((eb) => (eb.plantId ?? null) === (nextPlantId ?? null)
+              && this.bomWindowsOverlap({ ...fresh, plantId: nextPlantId, effectiveFrom: nextFrom, effectiveTo: nextTo } as Bom, eb))
+            .map((eb) => `${eb.name} v${eb.version}`)
+            .find(Boolean);
+          const conflict = committedConflict ?? legacyConflict;
+          if (conflict) {
+            throw new Error(
+              `Cannot move this active BOM there: the product already has an active BOM covering that plant/window (${conflict}). Archive that one first, or pick a plant/window that does not overlap.`,
+            );
+          }
+        }
+
         const next = {
           items,
           totalCost,
           version: data.version?.trim() || fresh.version,
           ...(data.name !== undefined ? { name: data.name.trim() } : {}),
           ...(data.notes !== undefined ? { notes: data.notes } : {}),
-          ...(data.plantId !== undefined ? { plantId: data.plantId || undefined } : {}),
-          effectiveFrom: data.effectiveFrom !== undefined
-            ? (data.effectiveFrom ? Timestamp.fromDate(data.effectiveFrom) : null)
-            : fresh.effectiveFrom,
-          effectiveTo: data.effectiveTo !== undefined
-            ? (data.effectiveTo ? Timestamp.fromDate(data.effectiveTo) : null)
-            : fresh.effectiveTo,
+          ...(data.plantId !== undefined ? { plantId: nextPlantId } : {}),
+          effectiveFrom: nextFrom,
+          effectiveTo: nextTo,
           updatedAt: serverTimestamp(),
         };
 
         ctx.update(ref, next as unknown as Partial<unknown>);
+
+        // Release the claim under the OLD key and re-take it under the NEW one in
+        // the same commit, so the invariant holds at every point an observer can
+        // see it and neither key is ever orphaned.
+        if (claimMoved || windowMoved) {
+          const movedEntry: BomActivationClaimEntry = {
+            bomId: id,
+            name: data.name?.trim() || fresh.name,
+            version: data.version?.trim() || fresh.version,
+            fromMs: toMillis(nextFrom) === 0 || !nextFrom ? -Number.MAX_SAFE_INTEGER : toMillis(nextFrom),
+            toMs: !nextTo ? Number.MAX_SAFE_INTEGER : toMillis(nextTo),
+          };
+          const survivingOld = oldClaims.filter((c) => c.bomId !== id);
+          if (oldClaimDoc) {
+            ctx.set(oldClaimRef, {
+              productId: fresh.productId,
+              plantId: (fresh.plantId ?? null) as string | null,
+              claims: survivingOld,
+            });
+          }
+          ctx.set(newClaimRef, {
+            productId: fresh.productId,
+            plantId: (nextPlantId ?? null) as string | null,
+            claims: [...survivingOld.filter((c) => c.bomId !== id), movedEntry],
+          });
+        }
+
         ctx.addAuditEntry(
           'BOM_UPDATED',
           COLLECTIONS.BOMS,
@@ -1584,6 +1866,26 @@ const consumeBasis = producedQuantity + scrapQty;
       );
     }
 
+    // Every claim doc for this product — one per plant — resolved BEFORE the
+    // transaction, because the client SDK cannot read a query inside one.
+    //
+    // Releasing by the CURRENT plant alone is not enough: a claim written before
+    // `updateBom` learned to move claims with the BOM can still sit under the
+    // plant the BOM used to have, and releasing only the current key would leave
+    // that orphan in place — permanently blocking every future activation for that
+    // plant, since the only BOM that could clear it is the one being archived.
+    // Scanning by productId releases the entry wherever it actually lives.
+    //
+    // The limit is a structural bound, not a guess: there is at most ONE claim
+    // document per (product, plant), and a product is scoped to the plants the
+    // business actually runs. The current plant's key is ALWAYS included
+    // explicitly below regardless of what this scan returns, so truncating here
+    // can only ever skip a HISTORICAL orphan — never the live claim.
+    const claimDocs = (await this.bomActivationClaims.query({
+      constraints: [where('productId', '==', bom.productId)],
+      limitCount: 50,
+    })) as BomActivationClaim[];
+
     await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.BOMS, id);
@@ -1595,21 +1897,30 @@ const consumeBasis = producedQuantity + scrapQty;
         // Release the activation claim in the same commit, otherwise a later
         // BOM for this product+plant+window would be blocked forever by a
         // claim for a BOM that is no longer active.
-        const claimRef = ctx.docRef(
-          COLLECTIONS.BOM_ACTIVATION_CLAIMS,
-          ProductionService.claimDocId(data.productId, (data.plantId ?? null) as string | null),
-        );
-        const claimSnap = await ctx.get(claimRef);
-        const claimDoc = claimSnap.data() as BomActivationClaim | undefined;
-        const claims: BomActivationClaimEntry[] = Array.isArray(claimDoc?.claims) ? claimDoc!.claims! : [];
-        const remainingClaims = claims.filter((c) => c.bomId !== id);
+        const currentClaimId = ProductionService.claimDocId(data.productId, (data.plantId ?? null) as string | null);
+        const targetIds = claimDocs.length > 0
+          ? claimDocs.map((c) => c.id).filter(Boolean)
+          : [currentClaimId];
+        const idsToRelease = [...new Set([currentClaimId, ...targetIds])];
+
+        const releases: Array<{ ref: ReturnType<typeof ctx.docRef>; doc: BomActivationClaim; remaining: BomActivationClaimEntry[] }> = [];
+        for (const claimId of idsToRelease) {
+          const claimRef = ctx.docRef(COLLECTIONS.BOM_ACTIVATION_CLAIMS, claimId);
+          const claimSnap = await ctx.get(claimRef);
+          const claimDoc = claimSnap.data() as BomActivationClaim | undefined;
+          if (!claimDoc) continue;
+          const claims: BomActivationClaimEntry[] = Array.isArray(claimDoc.claims) ? claimDoc.claims : [];
+          const remainingClaims = claims.filter((c) => c.bomId !== id);
+          if (claims.length === remainingClaims.length) continue;
+          releases.push({ ref: claimRef, doc: claimDoc, remaining: remainingClaims });
+        }
 
         ctx.update(ref, { status: 'archived', updatedAt: serverTimestamp() });
-        if (claims.length !== remainingClaims.length) {
-          ctx.set(claimRef, {
-            productId: data.productId,
-            plantId: data.plantId ?? null,
-            claims: remainingClaims,
+        for (const release of releases) {
+          ctx.set(release.ref, {
+            productId: release.doc.productId,
+            plantId: release.doc.plantId ?? null,
+            claims: release.remaining,
           });
         }
       },
@@ -1659,6 +1970,11 @@ const consumeBasis = producedQuantity + scrapQty;
       throw ProductionService.strandedWipError(order);
     }
 
+    // A running stage carries a status the order no longer has. Read here so the
+    // decision is made against fresh state, and re-checked inside the transaction.
+    const stagesBefore = await productionStageService.getStagesByOrder(id);
+    const openStages = stagesBefore.filter((s) => s.status === 'pending' || s.status === 'in_progress');
+
     await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id);
@@ -1672,6 +1988,29 @@ const consumeBasis = producedQuantity + scrapQty;
         if (ProductionService.hasStrandedWip(data)) {
           throw ProductionService.strandedWipError(data);
         }
+
+        // READ phase (still ahead of the first write): re-read every open stage.
+        //
+        // Leaving them open was a real defect, not a cosmetic one. The order
+        // reaches terminal `completed` here, yet its stages stayed `pending` /
+        // `in_progress` forever, so:
+        //   - the work centre's queue kept reporting phantom open work on a
+        //     finished order,
+        //   - `getOrderProgress` reported the closed order as permanently
+        //     incomplete,
+        //   - and because the stages were non-terminal, actual time and quantities
+        //     could still be recorded AFTER the order closed and its cost was
+        //     finalised — restating history the short-close had just sealed.
+        //
+        // The ref is rebuilt from the stage id: a Firestore snapshot carries no
+        // document id (and no `.ref`), so addressing the write from it would send
+        // the update to `undefined`.
+        const stageIds = openStages.map((s) => s.id);
+        const stageSnaps = await Promise.all(
+          stageIds.map((stageId) => ctx.get(ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, stageId))),
+        );
+
+        // WRITE phase.
         ctx.update(ref, {
           status: 'completed',
           shortClosed: true,
@@ -1679,6 +2018,21 @@ const consumeBasis = producedQuantity + scrapQty;
           shortClosedBy: ctx.userId,
           endDate: serverTimestamp(),
           updatedAt: serverTimestamp(),
+        });
+        // Marking them `skipped` (not `completed`) is the honest record: the work
+        // was abandoned, not done. `pending → completed` is refused by the rules
+        // on purpose for exactly this reason.
+        stageSnaps.forEach((stageSnap, i) => {
+          const stageId = stageIds[i];
+          if (!stageId) return;
+          const fresh = stageSnap.data() as { status?: string } | undefined;
+          if (!fresh) return;
+          if (fresh.status !== 'pending' && fresh.status !== 'in_progress') return;
+          ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, stageId), {
+            status: 'skipped',
+            updatedAt: serverTimestamp(),
+            updatedBy: ctx.userId,
+          });
         });
       },
       audit: {
@@ -1727,6 +2081,29 @@ const consumeBasis = producedQuantity + scrapQty;
     const stages = await productionStageService.getStagesByOrder(id);
     const openStages = stages.filter((s) => s.status === 'pending' || s.status === 'in_progress');
 
+    // Cancelling also skips every open stage, and `computeLaborCost` /
+    // `computeOverheadCost` both exclude skipped stages from their totals. So an
+    // order whose stage recorded real setup/run time or downtime would have that
+    // time vanish from costing — no journal entry, no reversal, and the shop floor
+    // reading "skipped" for a stage that ran for hours.
+    //
+    // `hasConsumedOutput` cannot see this: it looks at posted VALUE, and a stage
+    // can hold four hours of labour while the order has produced nothing and
+    // booked nothing. So the footprint check is extended to recorded time.
+    const workedStages = stages.filter((s) =>
+      (s.actualSetupTimeMinutes ?? 0) > 0
+      || (s.actualRunTimeMinutes ?? 0) > 0
+      || (s.downtimeMinutes ?? 0) > 0,
+    );
+    if (workedStages.length > 0) {
+      const detail = workedStages
+        .map((s) => `${s.name}: ${(s.actualSetupTimeMinutes ?? 0) + (s.actualRunTimeMinutes ?? 0)} min${(s.downtimeMinutes ?? 0) > 0 ? ` + ${s.downtimeMinutes} min downtime` : ''}`)
+        .join('; ');
+      throw new Error(
+        `Cannot cancel production order ${order.orderNumber}: work has been recorded against it (${detail}). Cancelling would discard that labour and machine time from costing with no journal entry and no reversal. Complete the order, or reverse the recorded stage time first.`,
+      );
+    }
+
      await runBusinessTransaction({
        operation: async (ctx) => {
          const ref = ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id);
@@ -1736,11 +2113,31 @@ const consumeBasis = producedQuantity + scrapQty;
           if (data.status === 'completed' || data.status === 'cancelled') {
             throw new Error('Cannot cancel a completed or already cancelled order');
           }
-          if (ProductionService.hasConsumedOutput(data)) {
-            throw new Error(
-              `Cannot cancel production order ${data.orderNumber ?? ''}: it has already consumed materials and received output. Cancelling would strand the issued material and the received goods. Use short-close to abandon the unproduced remainder.`,
-            );
-          }
+           if (ProductionService.hasConsumedOutput(data)) {
+             throw new Error(
+               `Cannot cancel production order ${data.orderNumber ?? ''}: it has already consumed materials and received output. Cancelling would strand the issued material and the received goods. Use short-close to abandon the unproduced remainder.`,
+             );
+           }
+           // Re-check the recorded-time footprint against fresh state: a stage
+           // could have been given actual time between the read above and this
+           // write, and the skip below would silently drop it from costing.
+           const stageSnapsForCancel = await Promise.all(
+             openStages.map((s) => ctx.get(ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, s.id))),
+           );
+           const freshlyWorked = stageSnapsForCancel
+             .map((snap) => snap.data() as {
+               name?: string;
+               actualSetupTimeMinutes?: number;
+               actualRunTimeMinutes?: number;
+               downtimeMinutes?: number;
+             } | undefined)
+             .filter((s): s is NonNullable<typeof s> =>
+               !!s && ((s.actualSetupTimeMinutes ?? 0) > 0 || (s.actualRunTimeMinutes ?? 0) > 0 || (s.downtimeMinutes ?? 0) > 0));
+           if (freshlyWorked.length > 0) {
+             throw new Error(
+               `Cannot cancel production order ${data.orderNumber ?? ''}: work has been recorded against it (${freshlyWorked.map((s) => s.name).join(', ')}). Cancelling would discard that recorded time from costing.`,
+             );
+           }
 
           // تشغيلة (READ phase — must precede the first write): the member's
           // allocation leaves the load with it, so the lot's remaining weights

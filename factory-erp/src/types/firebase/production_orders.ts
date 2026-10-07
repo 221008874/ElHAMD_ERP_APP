@@ -113,6 +113,20 @@ export interface ProductionOrder extends Timestamps, BusinessDocumentAudit {
   completionEntryIds?: string[];
   /** Every production-variance entry posted for this order, one per completion. */
   varianceEntryIds?: string[];
+  /**
+   * Cumulative material cost of the units that did not survive production, split
+   * out of `totalMaterialCost` and expensed to the scrap account rather than
+   * capitalised into finished goods.
+   *
+   * `totalMaterialCost` covers material consumed for BOTH good output and scrap
+   * (it is computed on `producedQuantity + scrapQuantity`), so it alone cannot
+   * answer "how much of this order's material was wasted?" — this field can.
+   */
+  scrapMaterialCost?: number;
+  /** Journal entry ID for the scrap expense (Dr Scrap / Cr WIP). Latest completion. */
+  scrapEntryId?: string;
+  /** Every scrap-expense entry posted for this order, one per completion. */
+  scrapEntryIds?: string[];
   /** Expected material cost = standardMaterialCostPerUnit × quantity. Snapshot from routing at creation. */
   expectedMaterialCost?: number;
   /** Expected labor cost = standardLaborCostPerUnit × quantity. Snapshot from routing at creation. */
@@ -173,6 +187,9 @@ export interface ProductionOrderUpdate {
   laborEntryIds?: string[];
   overheadEntryIds?: string[];
   completionEntryIds?: string[];
+  scrapMaterialCost?: number;
+  scrapEntryId?: string;
+  scrapEntryIds?: string[];
   expectedMaterialCost?: number;
   expectedLaborCost?: number;
   expectedOverheadCost?: number;

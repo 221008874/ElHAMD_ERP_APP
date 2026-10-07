@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useLotList, useOrdersByLot, useCreateLot, useStartLot, useCompleteLot, useCancelLot } from '../hooks/useProduction';
 import { toUserMessage } from '../../../lib/errorMessages';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
 import { TextField, TextAreaField } from '../../../components/forms';
+import { PaginationControls } from '../../../components/data-table/PaginationControls';
+import { StatusBadge } from '../../../components/data-display/StatusBadge';
+import { useAuthStore } from '../../../stores/authStore';
 import { Link } from 'react-router-dom';
 import type { ProductionLot } from '../../../types/firebase/production_lots';
 
@@ -106,9 +109,11 @@ function CreateLotDialog({ open, onClose }: CreateLotDialogProps) {
 interface LotDetailDialogProps {
   lot: ProductionLot;
   onClose: () => void;
+  /** Gates the lifecycle actions: a reader has no business starting or closing a lot. */
+  canWrite: boolean;
 }
 
-function LotDetailDialog({ lot, onClose }: LotDetailDialogProps) {
+function LotDetailDialog({ lot, onClose, canWrite }: LotDetailDialogProps) {
   const { data: orders, isLoading } = useOrdersByLot(lot.id);
   const startLot = useStartLot();
   const completeLot = useCompleteLot();
@@ -179,7 +184,7 @@ function LotDetailDialog({ lot, onClose }: LotDetailDialogProps) {
           )}
         </div>
 
-        {lot.status === 'planned' && (
+        {canWrite && lot.status === 'planned' && (
           <div className="mb-4 rounded-md border p-3">
             <p className="mb-2 text-sm font-medium">
               بدء التشغيلة — تسجيل الأوزان المُدخلة (اختياري، لكل سطر: <bdi dir="ltr">الكمية | اسم الصنف</bdi>)
@@ -200,7 +205,7 @@ function LotDetailDialog({ lot, onClose }: LotDetailDialogProps) {
           </div>
         )}
 
-        {lot.status === 'in_progress' && (
+        {canWrite && lot.status === 'in_progress' && (
           <div className="mb-4">
             <button
               onClick={async () => {
@@ -221,7 +226,7 @@ function LotDetailDialog({ lot, onClose }: LotDetailDialogProps) {
           </div>
         )}
 
-        {(lot.status === 'planned' || lot.status === 'in_progress') && lot.orderCount === 0 && (
+        {canWrite && (lot.status === 'planned' || lot.status === 'in_progress') && lot.orderCount === 0 && (
           <div className="mb-4 rounded-md border border-destructive/40 p-3">
             <p className="mb-2 text-sm font-medium">إلغاء التشغيلة (فقط عندما لا تحتوي أوامر)</p>
             <TextField label="سبب الإلغاء" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
@@ -258,9 +263,12 @@ function LotDetailDialog({ lot, onClose }: LotDetailDialogProps) {
               <li key={order.id} className="rounded-md border p-3">
                 <div className="flex items-center justify-between gap-3">
                   <Link to={`/production/orders/${order.id}`} className="text-sm font-medium hover:underline">
-                    <bdi dir="ltr" className="font-mono">{order.orderNumber}</bdi> — {order.quantity} وحدة
+                    <bdi dir="ltr" className="font-mono">{order.orderNumber}</bdi> — <bdi dir="ltr">{order.quantity}</bdi> وحدة
                   </Link>
-                  <span className="text-xs text-muted-foreground">{order.status}</span>
+                  {/* The translated label, not the raw enum — this page already
+                      carries a status-label map for lots and was printing
+                      `partially_completed` next to `مكتملة`. */}
+                  <StatusBadge status={order.status} />
                 </div>
                 {order.lotPlannedQuantities && order.lotPlannedQuantities.length > 0 && (
                   <div className="mt-2">
@@ -277,47 +285,84 @@ function LotDetailDialog({ lot, onClose }: LotDetailDialogProps) {
 }
 
 export function ProductionLotsPage() {
+  const { hasPermission } = useAuthStore();
+  // Not gated before: every create/start/complete/cancel control on this page was
+  // rendered to any reader and simply rejected with a permission error on click.
+  const canWrite = hasPermission('production:write');
+
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
-  const { data, isLoading, error } = useLotList({
+  const [pageSize, setPageSize] = useState(20);
+
+  // The cursor that ENDS each page. Same shape the BOM / order / work-centre /
+  // routing lists use, so the paging behaviour is identical across the module.
+  const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
+
+  // A Firestore CURSOR, not the page number. Passing the number would hand a bare
+  // integer to `startAt` as a document reference and be rejected the moment
+  // anything moved off page 0.
+  const cursor = page > 0 ? pageCursors[page - 1] : undefined;
+  const { data: listData, isLoading, error, refetch } = useLotList({
     status: statusFilter || undefined,
     search: search || undefined,
-    cursor: page > 0 ? page : undefined,
-    pageSize: 20,
+    cursor,
+    pageSize,
   });
+
+  // The cursor only exists inside the server response, so it cannot be derived
+  // during render — it has to be recorded once the response lands. This is the
+  // same shape the BOM, order, work-centre and routing lists already use.
+  useEffect(() => {
+    if (listData?.lastCursor && !isLoading) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setPageCursors((prev) => ({ ...prev, [page]: listData.lastCursor }));
+    }
+  }, [listData?.lastCursor, page, isLoading]);
+  // A change of filter or page size invalidates every stored cursor: they point
+  // into the old page boundaries and would silently skip or repeat rows.
+  const resetPaging = useCallback(() => {
+    setPage(0);
+    setPageCursors({});
+  }, []);
+
   const [createOpen, setCreateOpen] = useState(false);
   const [detailLot, setDetailLot] = useState<ProductionLot | null>(null);
+
+  const rows = listData?.data ?? [];
+  const pageCount = listData?.hasMore ? page + 2 : page + 1;
 
   return (
     <EntityPageLayout
       title="تشغيلات الإنتاج"
       description="حِمل مواد واحد يدخل الماكينة مرة واحدة، وتُعبَّأ منه أحجام مختلفة — كل أمر تعبئة يُخصم من التشغيلة."
-      actions={
+      actions={canWrite ? (
         <button
           onClick={() => setCreateOpen(true)}
           className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
           تشغيلة جديدة
         </button>
-      }
+      ) : undefined}
     >
-      {error && (
-        <div className="mb-4 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          تعذر تحميل التشغيلات: {error instanceof Error ? error.message : String(error)}
-        </div>
-      )}
       <div className="mb-4 flex flex-wrap gap-3">
         <input
           className="w-64 rounded-md border px-3 py-2 text-sm"
           placeholder="بحث برقم التشغيلة..."
           value={search}
-          onChange={(e) => { setSearch(e.target.value); setPage(0); }}
+          onChange={(e) => { setSearch(e.target.value); resetPaging(); }}
         />
         <select
-          className="rounded-md border px-3 py-2 text-sm"
+          className="rounded-md border px-3 py-2 text-sm disabled:opacity-60"
           value={statusFilter}
-          onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}
+          // Disabled while searching, and it says so. The service cannot combine
+          // `status` with the `lotNumber` search range without an undeployed
+          // composite index, so leaving the select live while searching returned
+          // lots of every status while the control still read "قيد التنفيذ" — a
+          // silent change of data set under an active filter.
+          disabled={search.trim().length > 0}
+          aria-describedby={search.trim().length > 0 ? 'lot-status-filter-hint' : undefined}
+          onChange={(e) => { setStatusFilter(e.target.value); resetPaging(); }}
         >
           <option value="">كل الحالات</option>
           <option value="planned">مخطط</option>
@@ -325,54 +370,101 @@ export function ProductionLotsPage() {
           <option value="completed">مكتملة</option>
           <option value="cancelled">ملغاة</option>
         </select>
+        {search.trim().length > 0 && (
+          <p id="lot-status-filter-hint" className="self-center text-xs text-muted-foreground">
+            تصفية الحالة معطلة أثناء البحث برقم التشغيلة.
+          </p>
+        )}
       </div>
 
+      {/* A failed read is its own state. Rendering it as an empty list told the
+          user they have no production lots, which is a different (and wrong)
+          statement — the same trap the query cache's own docs call out. */}
       {isLoading ? (
         <LoadingState message="جاري تحميل التشغيلات..." />
+      ) : error ? (
+        <div role="alert" className="rounded-md border border-destructive/40 px-3 py-6 text-center text-sm text-destructive">
+          <p>{toUserMessage(error, { fallback: 'تعذّر تحميل التشغيلات.' })}</p>
+          <button
+            type="button"
+            onClick={() => { void refetch(); }}
+            className="mt-3 rounded-md border border-destructive/40 px-3 py-1.5 text-xs font-medium"
+          >
+            إعادة المحاولة
+          </button>
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="rounded-md border px-3 py-6 text-center text-sm text-muted-foreground">
+          {search || statusFilter
+            ? 'لا توجد تشغيلات مطابقة. عدّل البحث أو الفلتر.'
+            : 'لا توجد تشغيلات بعد. أنشئ تشغيلة ثم اربط أوامر التعبئة بها.'}
+        </div>
       ) : (
         <div className="overflow-x-auto rounded-md border">
           <table className="w-full text-sm">
+            <caption className="sr-only">تشغيلات الإنتاج — اختر رقم التشغيلة لعرض تفاصيلها وأوامرها</caption>
             <thead className="bg-muted/50">
               <tr>
-                <th className="px-3 py-2 text-start">الرقم</th>
-                <th className="px-3 py-2 text-start">الاسم</th>
-                <th className="px-3 py-2 text-start">الحالة</th>
-                <th className="px-3 py-2 text-start">الأوامر</th>
-                <th className="px-3 py-2 text-start">إجمالي الكمية</th>
-                <th className="px-3 py-2 text-start">المكونات</th>
+                <th scope="col" className="px-3 py-2 text-start">الرقم</th>
+                <th scope="col" className="px-3 py-2 text-start">الاسم</th>
+                <th scope="col" className="px-3 py-2 text-start">الحالة</th>
+                <th scope="col" className="px-3 py-2 text-end">الأوامر</th>
+                <th scope="col" className="px-3 py-2 text-end">إجمالي الكمية</th>
+                <th scope="col" className="px-3 py-2 text-end">المكونات</th>
               </tr>
             </thead>
             <tbody>
-              {(data?.data ?? []).map((lot) => (
-                <tr key={lot.id} className="cursor-pointer border-t hover:bg-muted/30" onClick={() => setDetailLot(lot)}>
-                  <td className="px-3 py-2"><bdi dir="ltr" className="font-mono">{lot.lotNumber}</bdi></td>
+              {rows.map((lot) => (
+                <tr key={lot.id} className="border-t hover:bg-muted/30">
+                  {/* The lot number is the control. It was previously a bare
+                      <tr onClick> with no tabIndex, no role and no key handler,
+                      so the detail dialog — the only surface for starting,
+                      completing and cancelling a lot — was unreachable without a
+                      mouse. */}
+                  <td className="px-3 py-2">
+                    <button
+                      type="button"
+                      onClick={() => setDetailLot(lot)}
+                      className="font-mono text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    >
+                      <bdi dir="ltr">{lot.lotNumber}</bdi>
+                      <span className="sr-only"> — عرض تفاصيل التشغيلة</span>
+                    </button>
+                  </td>
                   <td className="px-3 py-2">{lot.name}</td>
                   <td className="px-3 py-2">
                     <span className={`rounded-full px-2 py-0.5 text-xs ${LOT_STATUS_STYLES[lot.status]}`}>
                       {LOT_STATUS_LABELS[lot.status]}
                     </span>
                   </td>
-                  <td className="px-3 py-2 tabular-nums">{lot.orderCount}</td>
-                  <td className="px-3 py-2 tabular-nums"><bdi dir="ltr">{lot.totalOrderQuantity}</bdi></td>
-                  <td className="px-3 py-2 text-xs text-muted-foreground">
-                    {(lot.plannedQuantities ?? []).length} مكون
+                  <td className="px-3 py-2 text-end tabular-nums"><bdi dir="ltr">{lot.orderCount}</bdi></td>
+                  <td className="px-3 py-2 text-end tabular-nums"><bdi dir="ltr">{lot.totalOrderQuantity}</bdi></td>
+                  <td className="px-3 py-2 text-end text-xs text-muted-foreground">
+                    <bdi dir="ltr">{(lot.plannedQuantities ?? []).length}</bdi> مكون
                   </td>
                 </tr>
               ))}
-              {(data?.data ?? []).length === 0 && (
-                <tr>
-                  <td colSpan={6} className="px-3 py-6 text-center text-muted-foreground">
-                    لا توجد تشغيلات بعد. أنشئ تشغيلة ثم اربط أوامر التعبئة بها.
-                  </td>
-                </tr>
-              )}
             </tbody>
           </table>
         </div>
       )}
 
+      {/* The list is server-paginated, so without this the page past the first
+          `pageSize` lots is unreachable — the service returns them and nothing
+          ever asks for them. */}
+      {!isLoading && rows.length > 0 && (
+        <PaginationControls
+          pageIndex={page}
+          pageCount={pageCount}
+          totalItems={-1}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={(n) => { setPageSize(n); resetPaging(); }}
+        />
+      )}
+
       <CreateLotDialog open={createOpen} onClose={() => setCreateOpen(false)} />
-      {detailLot && <LotDetailDialog lot={detailLot} onClose={() => setDetailLot(null)} />}
+      {detailLot && <LotDetailDialog lot={detailLot} canWrite={canWrite} onClose={() => setDetailLot(null)} />}
     </EntityPageLayout>
   );
 }

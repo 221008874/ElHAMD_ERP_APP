@@ -872,6 +872,77 @@ mockStore.data = {};
       expect(audits.some((a) => a.action === 'ARCHIVED')).toBeTruthy();
     });
 
+    it('moves the activation claim with an active BOM whose plant changes, so the old key is never orphaned', async () => {
+      // The "one active BOM per product/plant/window" invariant is enforced
+      // through the claim document keyed by product+PLANT. Editing the plant of an
+      // active BOM without moving the claim used to orphan the old claim: archive
+      // looked the claim up by the NEW plant, found nothing, and left the stale
+      // entry behind — after which every future activation for that product+plant
+      // failed with "already has an active BOM" and could never be cleared.
+      const bom = await service.createBom({
+        productId: 'prod-finished',
+        name: 'Widget Assembly',
+        version: '1.0',
+        items: [{ productId: 'prod-raw-1', productName: 'Raw Material A', productCode: 'RMA-001', quantity: 1, unit: 'pcs', unitCost: 0 }],
+      });
+      await service.activateBom(bom.id);
+
+      const claimDocs = () => mockStore.data[COLLECTIONS.BOM_ACTIVATION_CLAIMS] ?? {};
+      expect(Object.keys(claimDocs())).toHaveLength(1);
+
+      await service.updateBom(bom.id, { items: bom.items, plantId: 'wh-2' });
+
+      // The old key is RELEASED (its entry removed), not left holding a stale
+      // claim; the new key holds exactly this BOM.
+      const claims = claimDocs() as Record<string, { plantId: string | null; claims: Array<{ bomId: string }> }>;
+      expect(claims['prod-finished__global']!.claims).toEqual([]);
+      expect(claims['prod-finished__wh-2']!.plantId).toBe('wh-2');
+      expect(claims['prod-finished__wh-2']!.claims.map((c) => c.bomId)).toEqual([bom.id]);
+
+      // And archiving now succeeds, releasing the claim it actually sits under.
+      await service.archiveBom(bom.id);
+      expect((await service.boms.getById(bom.id))!.status).toBe('archived');
+      const after = claimDocs() as Record<string, { claims: Array<{ bomId: string }> }>;
+      expect(Object.values(after).flatMap((d) => d.claims)).toEqual([]);
+    });
+
+    it('refuses to move an active BOM onto a window another active BOM already covers', async () => {
+      const first = await service.createBom({
+        productId: 'prod-finished',
+        name: 'First Recipe',
+        version: '1.0',
+        items: [{ productId: 'prod-raw-1', productName: 'Raw Material A', productCode: 'RMA-001', quantity: 1, unit: 'pcs', unitCost: 0 }],
+      });
+      await service.activateBom(first.id);
+      await service.archiveBom(first.id);
+
+      const second = await service.createBom({
+        productId: 'prod-finished',
+        name: 'Second Recipe',
+        version: '2.0',
+        items: [{ productId: 'prod-raw-1', productName: 'Raw Material A', productCode: 'RMA-001', quantity: 2, unit: 'pcs', unitCost: 0 }],
+      });
+      await service.activateBom(second.id);
+
+      // Widening `second` (already open-ended) is harmless, but planting it on a
+      // different plant while another active BOM holds an unbounded window there
+      // must be refused — the same overlap test `activateBom` applies.
+      const other = await service.createBom({
+        productId: 'prod-finished',
+        name: 'Other Plant Recipe',
+        version: '1.0',
+        plantId: 'wh-2',
+        items: [{ productId: 'prod-raw-1', productName: 'Raw Material A', productCode: 'RMA-001', quantity: 1, unit: 'pcs', unitCost: 0 }],
+      });
+      await service.activateBom(other.id);
+
+      await expect(service.updateBom(second.id, { items: second.items, plantId: 'wh-2' }))
+        .rejects.toThrow(/already has an active BOM covering that plant\/window/);
+
+      // Refused means unchanged: the BOM kept its plant and the claim did not move.
+      expect((await service.boms.getById(second.id))!.plantId).toBeFalsy();
+    });
+
     it('G07: should block archiving when open orders reference the BOM (nothing committed)', async () => {
       const bom = await service.createBom({
         productId: 'prod-finished',
@@ -1069,6 +1140,18 @@ mockStore.data = {};
 
   describe('G08 planned-time snapshot', () => {
     async function seedRoutingAndOrder() {
+      // Work centres must exist for `computeLaborCost` to resolve a rate; without
+      // one it skips the stage and the result is an empty breakdown.
+      mockStore.data[COLLECTIONS.WORK_CENTERS] = {
+        'wc-1': {
+          id: 'wc-1', name: 'Cutting', code: 'WC-1', costPerHour: 120, overheadRate: 60,
+          isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+        },
+        'wc-2': {
+          id: 'wc-2', name: 'Assembly', code: 'WC-2', costPerHour: 120, overheadRate: 60,
+          isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+        },
+      };
       const routing = await routingService.createRouting({
         productId: 'prod-finished',
         name: 'Widget Routing',
@@ -1119,6 +1202,42 @@ mockStore.data = {};
       expect(stages[1]).toMatchObject({ plannedSetupTimeMinutes: 5, plannedRunTimeMinutes: 3 });
       const updatedRouting = await routingService.getById(routing.id);
       expect(updatedRouting!.steps[0]).toMatchObject({ setupTimeMinutes: 99, runTimeMinutes: 99 });
+    });
+
+    it('keeps an in-flight order costing on the frozen snapshot after the routing is edited', async () => {
+      // The stronger half of G08: the stage document is not clobbered (the test
+      // above), AND the costing services actually READ the frozen copy.
+      //
+      // Before this, `computeLaborCost` / `computeOverheadCost` re-read the LIVE
+      // routing, so the 99-minute steps written here silently re-priced an order
+      // that had already been approved against a 5-minute step — the operator had
+      // seen and approved a standard cost for a different recipe.
+      const { routing, order } = await seedRoutingAndOrder();
+
+      const approverCtx = { ...mockAuthCtx, userId: 'user-2', userEmail: 'user2@test.com' };
+      vi.mocked(AuthorizationService.requirePermission).mockResolvedValueOnce(approverCtx);
+      vi.mocked(AuthorizationService.resolveAuthContext).mockResolvedValueOnce(approverCtx);
+      await service.approveProductionOrder(order.id);
+      await service.startProduction(order.id);
+
+      await routingService.updateRouting(routing.id, {
+        steps: [
+          { stepNumber: 1, name: 'Cutting', workCenterId: 'wc-1', setupTimeMinutes: 99, runTimeMinutes: 99, quantityPerStep: 1 },
+          { stepNumber: 2, name: 'Assembly', workCenterId: 'wc-2', setupTimeMinutes: 99, runTimeMinutes: 99, quantityPerStep: 1 },
+        ],
+      });
+
+      const labor = await laborCostingService.computeLaborCost(order.id);
+      // Step 1 is the only started stage, and it costs at the FROZEN 5+2 = 7
+      // minutes → (7/60) × 120 = 14. The live routing's 198 minutes would be 396.
+      expect(labor.stages).toHaveLength(1);
+      expect(labor.stages[0]).toMatchObject({
+        stepNumber: 1,
+        totalTimeMinutes: 7,
+        timeSource: 'routing_fallback',
+        totalCost: 14,
+      });
+      expect(labor.totalLaborCost).toBe(14);
     });
 
     it('should compute variance as actual − planned, null when either side is missing', async () => {

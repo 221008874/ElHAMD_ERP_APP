@@ -1,4 +1,3 @@
-import { useAuthStore } from '../../../stores/authStore';
 import { useProductionDashboard, useOrdersByStatus, useProductionCostSummary } from '../hooks/useProduction';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { LoadingState } from '../../../components/feedback/LoadingState';
@@ -8,7 +7,6 @@ import { useNavigate, Link } from 'react-router-dom';
 import type { ProductionOrder } from '../../../types/firebase/production_orders';
 
 export default function ProductionDashboardPage() {
-  const { hasPermission } = useAuthStore();
   const navigate = useNavigate();
   const { data: summary, isLoading, error: summaryError, refetch: refetchSummary } = useProductionDashboard();
   const { data: recentOrders, isLoading: ordersLoading, error: ordersError } = useOrdersByStatus('processing');
@@ -17,7 +15,6 @@ export default function ProductionDashboardPage() {
   // otherwise tells the user to go and complete a production order.
   const loadError = summaryError ?? ordersError ?? costError ?? null;
   const { data: productsData } = useProductList({ pageSize: 500 });
-  const canWrite = hasPermission('production:write');
 
   const productById = new Map((productsData?.data ?? []).map((p) => [p.id, p] as const));
   const progressPct = (order: ProductionOrder) =>
@@ -46,7 +43,11 @@ export default function ProductionDashboardPage() {
       title="لوحة التحكم - الإنتاج"
       description="نظرة عامة على قوائم المواد والأوامر ومراكز العمل"
       actions={
-        canWrite && (
+        /* Navigation only — every one of these is a `navigate()` call, so it needs
+           no permission beyond the `production:read` the route itself already
+           requires. Gating them on `production:write` left a read-only user with
+           no header navigation at all on the module's own landing page. */
+        (
           /* B29: five buttons ≈577px in a 272px row with no `flex-wrap`, so the
              header action row — the widest element on the page — overflowed
              with nothing to scroll. `flex-wrap` is the whole fix. */

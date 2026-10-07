@@ -91,6 +91,17 @@ export class ProductionLotService {
         where('lotNumber', '>=', term),
         where('lotNumber', '<=', term + '\uf8ff'),
       ];
+      // NOTE — `status` is deliberately NOT combined with the search range.
+      //
+      // Doing so needs a `status + lotNumber` composite that
+      // `firestore.indexes.json` does not carry, so the query would fail at
+      // runtime with FAILED_PRECONDITION — an empty list, which reads as "your
+      // search found nothing". The UI therefore disables the status filter while
+      // a search is active and says so, rather than silently returning lots the
+      // filter visibly excludes.
+      //
+      // Adding the composite (`status ASC, lotNumber ASC`) and deploying it is the
+      // real fix; until that ships, do not add the constraint here.
       return this.lots.queryPaginated({
         constraints,
         orderByField: 'lotNumber',
@@ -272,6 +283,42 @@ export class ProductionLotService {
   }
 
   /**
+   * Re-read the lot's member orders INSIDE the transaction and classify them.
+   *
+   * The pre-flight checks in `completeLot` / `cancelLot` capture a member list in
+   * the enclosing scope. On an optimistic-concurrency retry the operation body
+   * re-runs with that SAME stale list, so the guard that exists precisely to
+   * handle concurrency was the one part not re-evaluated under it — a member
+   * order attached between the two reads, or moved out of the open set, was
+   * invisible and the lot committed on stale membership.
+   *
+   * The membership is read from the lot document's own `productionOrderIds`,
+   * which `attachOrder` maintains inside its own transaction, and each member is
+   * fetched by DOCUMENT reference — the client SDK cannot run a query inside a
+   * transaction at all, so this is the only way to see fresh membership from
+   * inside the transaction's snapshot.
+   *
+   * Must be called in the READ phase, before any write.
+   */
+  private async readMembersInTransaction(
+    ctx: TransactionContext,
+    lot: ProductionLot,
+  ): Promise<Array<{ orderNumber: string; status: string }>> {
+    const ids = lot.productionOrderIds ?? [];
+    const snaps = await Promise.all(
+      ids.map((orderId) => ctx.get(ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, orderId))),
+    );
+    return snaps
+      .map((snap, i) => {
+        const data = snap.data() as { orderNumber?: string; status?: string } | undefined;
+        // A member id with no readable document is reported by id rather than
+        // dropped: silently ignoring it would let the lot close while a member the
+        // lot still lists is unaccounted for.
+        return { orderNumber: data?.orderNumber ?? ids[i] ?? '(unknown)', status: data?.status ?? 'unknown' };
+      });
+  }
+
+  /**
    * Close the lot. Allowed once every member order has left the open set
    * (completed / cancelled / short-closed). A lot may also be closed from
    * `in_progress` — the load has been consumed, the packing orders are done.
@@ -285,6 +332,8 @@ export class ProductionLotService {
       throw new Error('يمكن إغلاق التشغيلات في حالة التخطيط أو التنفيذ فقط');
     }
 
+    // Fail fast so an obvious refusal costs nothing — but the AUTHORITATIVE check
+    // is the in-transaction one below.
     const members = await this.getOrdersByLot(id);
     const stillOpen = members.filter((o) => OPEN_ORDER_STATUSES.has(o.status));
     if (stillOpen.length > 0) {
@@ -309,6 +358,17 @@ export class ProductionLotService {
         if (fresh.status !== 'in_progress' && fresh.status !== 'planned') {
           throw new Error('يمكن إغلاق التشغيلات في حالة التخطيط أو التنفيذ فقط');
         }
+
+        // READ phase (ahead of the write below) — membership as of THIS attempt.
+        const freshMembers = await this.readMembersInTransaction(ctx, fresh);
+        const freshOpen = freshMembers.filter((o) => OPEN_ORDER_STATUSES.has(o.status));
+        if (freshOpen.length > 0) {
+          throw new Error(`لا يمكن إغلاق التشغيلة: لا تزال هناك أوامر إنتاج قيد التنفيذ (${freshOpen.map((o) => o.orderNumber).join('، ')})`);
+        }
+        if (freshMembers.filter((o) => o.status !== 'cancelled').length === 0) {
+          throw new Error('لا يمكن إغلاق تشغيلة لا تحتوي أوامر إنتاج. ألغها إن لم تعد مطلوبة.');
+        }
+
         ctx.update(ref, {
           status: 'completed',
           completedAt: new Date(),
@@ -359,6 +419,16 @@ export class ProductionLotService {
         if (fresh.status === 'completed' || fresh.status === 'cancelled') {
           throw new Error('لا يمكن إلغاء تشغيلة مكتملة أو ملغاة مسبقاً');
         }
+
+        // READ phase (ahead of the write below). Same reason as `completeLot`:
+        // the captured member list is not recomputed on a retry, so without this
+        // a member order attached concurrently would not block the cancellation.
+        const freshMembers = await this.readMembersInTransaction(ctx, fresh);
+        const freshBlocking = freshMembers.filter((o) => o.status !== 'cancelled');
+        if (freshBlocking.length > 0) {
+          throw new Error(`لا يمكن إلغاء التشغيلة: تحتوي أوامر إنتاج (${freshBlocking.map((o) => o.orderNumber).join('، ')}). ألغِ الأوامر أولاً.`);
+        }
+
         ctx.update(ref, {
           status: 'cancelled',
           cancelReason: reason.trim(),

@@ -127,12 +127,12 @@ describe('translateError — "Only <status> … can be <verb>" family', () => {
     ['Only approved or partially delivered sales orders can be short-closed', 'أمر البيع', 'مسلّمة جزئياً'],
     ['Only processing or partially completed orders can be completed', 'أمر الإنتاج', 'قيد المعالجة'],
     ['Only processing or partially completed orders can be short-closed', 'أمر الإنتاج'],
-    ['Only pending deliveries can be shipped', 'التسليم', 'معلّقة'],
-    ['Only pending or shipped deliveries can be completed', 'التسليم', 'معلّقة'],
+    ['Only pending deliveries can be shipped', 'التسليم', 'قيد الانتظار'],
+    ['Only pending or shipped deliveries can be completed', 'التسليم', 'قيد الانتظار'],
     ['Only approved transfers can be completed', 'التحويل', 'معتمدة'],
     ['Only draft transfers can be approved', 'التحويل', 'مسودة'],
     ['Only draft BOMs can be activated', 'قائمة تجميع المواد', 'مسودة'],
-    ['Only pending orders can be approved', 'أمر الإنتاج', 'معلّقة'],
+    ['Only pending orders can be approved', 'أمر الإنتاج', 'قيد الانتظار'],
     ['Only approved orders can be started', 'أمر الإنتاج', 'معتمدة'],
     ['Only draft requisitions can be submitted', 'طلب الشراء', 'مسودة'],
     ['Only submitted requisitions can be approved', 'طلب الشراء', 'مُرسلة'],
@@ -144,9 +144,9 @@ describe('translateError — "Only <status> … can be <verb>" family', () => {
     ['Only draft sales returns can be posted', 'مرتجع البيع', 'مسودة'],
     ['Only draft invoice can be posted', 'الفاتورة'],
     ['Only completed passing inspections can release stock', 'الفحص', 'ناجحة'],
-    ['Only pending sales orders can be confirmed', 'أمر البيع', 'معلّقة'],
+    ['Only pending sales orders can be confirmed', 'أمر البيع', 'قيد الانتظار'],
     ['Only draft or picking lists can be packed', 'قائمة التجهيز', 'مسودة'],
-    ['Only pending or approved planned orders can be converted', 'الأمر المخطط', 'معلّقة'],
+    ['Only pending or approved planned orders can be converted', 'الأمر المخطط', 'قيد الانتظار'],
   ])('%s → Arabic', (en, ...fragments) => {
     expectArabic(en, ...fragments);
   });

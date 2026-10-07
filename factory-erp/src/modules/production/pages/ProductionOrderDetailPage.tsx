@@ -104,8 +104,8 @@ export default function ProductionOrderDetailPage() {
   const { toast } = useToast();
   const canWrite = hasPermission('production:write');
   const canApprove = hasPermission('production:approve');
-  const { data: order, isLoading: orderLoading } = useProductionOrderById(id ?? null);
-  const { data: stages, isLoading: stagesLoading } = useStagesByOrder(id ?? null);
+  const { data: order, isLoading: orderLoading, error: orderError, refetch: refetchOrder } = useProductionOrderById(id ?? null);
+  const { data: stages, isLoading: stagesLoading, error: stagesError, refetch: refetchStages } = useStagesByOrder(id ?? null);
   const { data: productsData } = useProductList({ pageSize: 500 });
   const { data: activeBoms } = useActiveBoms();
   const { data: routing } = useRoutingById(order?.routingId ?? null);
@@ -133,7 +133,57 @@ export default function ProductionOrderDetailPage() {
   const [shortCloseReason, setShortCloseReason] = useState('');
 
   if (orderLoading || stagesLoading) return <LoadingState />;
-  if (!order) return <div className="p-8 text-center text-muted-foreground">أمر الإنتاج غير موجود</div>;
+
+  // A FAILED read is not a MISSING order. These used to render the identical
+  // "أمر الإنتاج غير موجود", so a `permission-denied` read told the user their
+  // order had been deleted — while the global query floor simultaneously toasted
+  // "تعذّر تحميل البيانات". Two contradictory statements, no retry, and the back
+  // button lived inside the loaded view, so this branch was also a dead end.
+  if (orderError) {
+    return (
+      <div className="p-8">
+        <div role="alert" className="mx-auto max-w-md rounded-md border border-destructive/40 px-4 py-6 text-center">
+          <p className="text-sm font-medium text-destructive">تعذّر تحميل أمر الإنتاج</p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {toUserMessage(orderError, { fallback: 'حدث خطأ أثناء القراءة.' })}
+          </p>
+          <div className="mt-4 flex justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => { void refetchOrder(); }}
+              className="rounded-md border px-3 py-1.5 text-sm font-medium"
+            >
+              إعادة المحاولة
+            </button>
+            <Link
+              to="/production/orders"
+              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            >
+              العودة للأوامر
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!order) {
+    return (
+      <div className="p-8 text-center">
+        <p className="text-muted-foreground">أمر الإنتاج غير موجود</p>
+        <Link
+          to="/production/orders"
+          className="mt-4 inline-block rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+        >
+          العودة للأوامر
+        </Link>
+      </div>
+    );
+  }
+
+  // The stage list is supporting detail, not the page: a failed read must not
+  // hide the order itself, so it degrades to a notice with its own retry.
+  const stagesFailed = !!stagesError;
 
   const products = productsData?.data ?? [];
   const product = products.find((p) => p.id === order.productId);
@@ -186,9 +236,28 @@ export default function ProductionOrderDetailPage() {
   };
 
   const handleComplete = async () => {
-    if (!user || completeQty <= 0 || !completeWarehouse) return;
+    // The gate REPORTS itself instead of returning silently outside the try: an
+    // operator clicking تأكيد with an empty warehouse select or a zero quantity
+    // saw the dialog simply not react. The dialog also disables its confirm
+    // button on the same condition.
+    if (!(completeQty > 0)) {
+      toast({ type: 'error', title: 'خطأ', description: 'أدخل الكمية الفعلية المنتجة — يجب أن تكون أكبر من صفر.' });
+      return;
+    }
+    if (!completeWarehouse) {
+      toast({ type: 'error', title: 'خطأ', description: 'اختر المستودع الذي سيستلم المنتجات النهائية.' });
+      return;
+    }
+    if (!user) {
+      toast({ type: 'error', title: 'خطأ', description: 'تعذّر تحديد المستخدم الحالي. أعد تحميل الصفحة.' });
+      return;
+    }
     const scrapQuantity = Number(completeScrap) || 0;
     const reworkQuantity = Number(completeRework) || 0;
+    if (scrapQuantity < 0 || reworkQuantity < 0) {
+      toast({ type: 'error', title: 'خطأ', description: 'كميات الهالك وإعادة التشغيل لا يمكن أن تكون سالبة.' });
+      return;
+    }
     try {
       await completeMutation.mutateAsync({
         id: order.id,
@@ -214,7 +283,14 @@ export default function ProductionOrderDetailPage() {
   };
 
   const handleShortClose = async () => {
-    if (!user || !shortCloseReason.trim()) return;
+    if (!shortCloseReason.trim()) {
+      toast({ type: 'error', title: 'خطأ', description: 'سبب الإغلاق المبكر مطلوب — يُحفظ مع الأمر كسجله.' });
+      return;
+    }
+    if (!user) {
+      toast({ type: 'error', title: 'خطأ', description: 'تعذّر تحديد المستخدم الحالي. أعد تحميل الصفحة.' });
+      return;
+    }
     try {
       await shortCloseMutation.mutateAsync({ id: order.id, reason: shortCloseReason.trim(), userId: user.id, userEmail: user.email });
       setShortCloseOpen(false);
@@ -300,7 +376,23 @@ export default function ProductionOrderDetailPage() {
             </div>
             <div>
               <p className="text-xs text-muted-foreground">الحالة</p>
-              <StatusBadge status={order.status} />
+              <span className="flex flex-wrap items-center gap-1.5">
+                <StatusBadge status={order.status} />
+                {/* The short-close flag is the only thing distinguishing an order
+                    abandoned mid-way from one that ran to completion — both land on
+                    `completed`. The dialog promises this mark; it was stored and
+                    rendered nowhere. */}
+                {order.shortClosed && (
+                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                    إغلاق مبكر
+                  </span>
+                )}
+              </span>
+              {order.shortClosed && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {order.shortCloseReason ? `سبب الإغلاق المبكر: ${order.shortCloseReason}` : 'أُغلق الأمر مبكراً قبل اكتمال الكمية.'}
+                </p>
+              )}
             </div>
             <div>
               <p className="text-xs text-muted-foreground">المنتج</p>
@@ -456,7 +548,12 @@ export default function ProductionOrderDetailPage() {
                     ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300'
                     : 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300'
                 }`}>
-                  {order.productionVariance < 0 ? 'مواتي (أدناه الميزانية)' : 'غير مواتي (فوق الميزانية)'}
+                  {/* Standard cost, not budget. `productionVariance` is measured
+                      against `expectedProductionCost` — the BOM/routing standard
+                      snapshotted onto the order. There is no budget anywhere in
+                      the model, so "الميزانية" told a plant manager the order was
+                      being compared against a figure the system does not hold. */}
+                  {order.productionVariance < 0 ? 'مواتي (أقل من التكلفة القياسية)' : 'غير مواتي (أعلى من التكلفة القياسية)'}
                 </span>
               </div>
             </div>
@@ -502,7 +599,22 @@ export default function ProductionOrderDetailPage() {
         )}
 
         {/* Production Stages */}
-        {stages && stages.length > 0 && (
+        {stagesFailed && (
+          <div role="alert" className="rounded-lg border border-destructive/40 bg-card p-4">
+            <p className="text-sm font-medium text-destructive">تعذّر تحميل مراحل الإنتاج</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              بقية بيانات الأمر معروضة بشكل صحيح، لكن جدول المراحل غير متاح.
+            </p>
+            <button
+              type="button"
+              onClick={() => { void refetchStages(); }}
+              className="mt-3 rounded-md border px-3 py-1.5 text-sm font-medium"
+            >
+              إعادة المحاولة
+            </button>
+          </div>
+        )}
+        {!stagesFailed && stages && stages.length > 0 && (
           <div className="rounded-lg border bg-card p-4">
             <h3 className="mb-3 text-sm font-semibold text-muted-foreground">مراحل الإنتاج</h3>
             <div className="overflow-x-auto rounded-lg border">
@@ -650,6 +762,7 @@ export default function ProductionOrderDetailPage() {
         title="موافقة على أمر الإنتاج"
         description={`الموافقة على الأمر ${order.orderNumber} — المنتج ${productName} — الكمية ${withUnit(order.quantity)}؟`}
         onConfirm={handleApprove}
+        isLoading={approveMutation.isPending}
       >
         {/* A5: the facts and the consequence moved out of the non-scrolling
             header into the scrolling body. No clause was dropped. */}
@@ -671,6 +784,7 @@ export default function ProductionOrderDetailPage() {
         title="بدء الإنتاج"
         description={`بدء تنفيذ الأمر ${order.orderNumber} — المنتج ${productName} — الكمية ${withUnit(order.quantity)}؟`}
         onConfirm={handleStart}
+        isLoading={startMutation.isPending}
       >
         <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
           <dt className="text-muted-foreground">قائمة المواد</dt>
@@ -690,6 +804,8 @@ export default function ProductionOrderDetailPage() {
         title="إكمال الإنتاج"
         description={`إكمال الأمر ${order.orderNumber} — المنتج ${productName}؟`}
         onConfirm={handleComplete}
+        isLoading={completeMutation.isPending}
+        confirmDisabled={!(completeQty > 0) || !completeWarehouse}
       >
         <div className="mb-4 space-y-3">
           <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
@@ -761,6 +877,8 @@ export default function ProductionOrderDetailPage() {
         title="إغلاق أمر الإنتاج مبكراً"
         description={`إغلاق الأمر ${order.orderNumber} مع ترك ${withUnit(remaining)} دون إنتاج.`}
         onConfirm={handleShortClose}
+        isLoading={shortCloseMutation.isPending}
+        confirmDisabled={!shortCloseReason.trim()}
       >
         <div className="mb-4 space-y-3">
           <p className="text-sm text-muted-foreground">
@@ -780,6 +898,7 @@ export default function ProductionOrderDetailPage() {
         title="إلغاء أمر الإنتاج"
         description={`إلغاء الأمر ${order.orderNumber} — المنتج ${productName}؟`}
         onConfirm={handleCancel}
+        isLoading={cancelMutation.isPending}
         variant="destructive"
       >
         <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">

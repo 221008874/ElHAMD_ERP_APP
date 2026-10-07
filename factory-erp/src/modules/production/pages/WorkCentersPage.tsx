@@ -24,6 +24,20 @@ const capacityUnitOptions = [
   { value: 'sqm/hour', label: 'متر مربع/ساعة' },
 ];
 
+/**
+ * Arabic name for a stored capacity unit.
+ *
+ * The table used to print the raw stored token (`units/hour`, `kg/hour`, …) while
+ * this same file's own create-form dropdown offered the Arabic — so the السعة
+ * column read as English inside an Arabic-only page. An unknown unit falls back to
+ * the token rather than to nothing: an unmapped value should be visibly
+ * unmapped, not silently blank.
+ */
+function capacityUnitLabel(value: string | undefined): string {
+  if (!value) return '—';
+  return capacityUnitOptions.find((o) => o.value === value)?.label ?? value;
+}
+
 const emptyForm = () => ({
   name: '',
   code: '',
@@ -44,21 +58,26 @@ export default function WorkCentersPage() {
   // display name is prefill-only (lands on the list, does not isolate the row).
   const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(20);
   const [sorting, setSorting] = useState<SortingState>([]);
-  const [, setPageCursors] = useState<Record<number, unknown>>({});
+  const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [formError, setFormError] = useState('');
 
-  const pageSize = 20;
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('production:write');
   const fmtCurrency = useFormatCurrency();
   const currencySymbol = useCurrencySymbol();
 
+  // The cursor for the page being shown. Without it the service can only ever
+  // return the FIRST `limit` rows, so every page rendered identical rows and
+  // work centre #21 was unreachable.
+  const cursor = page > 0 ? pageCursors[page - 1] : undefined;
   const { data: listData, isLoading, error, refetch } = useWorkCenterList({
     search: search || undefined,
     limit: pageSize,
+    cursor,
   });
 
   const createMutation = useCreateWorkCenter();
@@ -122,7 +141,7 @@ export default function WorkCentersPage() {
       cell: ({ row }) => (
         <span className="inline-flex items-baseline gap-1">
           <bdi dir="ltr">{fmtNum(row.original.capacity)}</bdi>
-          <span className="text-xs text-muted-foreground">{row.original.capacityUnit}</span>
+          <span className="text-xs text-muted-foreground">{capacityUnitLabel(row.original.capacityUnit)}</span>
         </span>
       ),
       meta: { className: 'text-end tabular-nums whitespace-nowrap' },
@@ -178,7 +197,13 @@ export default function WorkCentersPage() {
         totalItems={-1}
         pageSize={pageSize}
         onPageChange={setPage}
-        onPageSizeChange={() => {}}
+        onPageSizeChange={(n) => {
+          setPageSize(n);
+          setPage(0);
+          // A different page size invalidates every stored cursor: they point
+          // into the old page boundaries and would silently skip or repeat rows.
+          setPageCursors({});
+        }}
       />
 
       <FormDialog

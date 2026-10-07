@@ -83,6 +83,39 @@ export class RoutingService extends BaseService<ProductionRouting> {
     const routing = await this.getById(id);
     if (!routing) throw new Error('Routing not found');
 
+    // `archived` is terminal — its recipe is frozen for the record, exactly as an
+    // archived BOM is.
+    if (routing.status === 'archived' && data.steps !== undefined) {
+      throw new Error(`Routing "${routing.name}" (version ${routing.version}) is archived and its steps can no longer be edited.`);
+    }
+
+    // NOTE — why editing an ACTIVE routing cannot re-price work in progress.
+    //
+    // This looked like the same hazard as an in-place BOM edit, and it is worth
+    // spelling out why it is not, because the routing is NOT snapshotted onto the
+    // order the way `bomSnapshot` is. Three separate freezes stand in the way:
+    //
+    //   1. `createProductionOrder` writes the step's planned MINUTES onto each
+    //      stage, and `computeLaborCost` / `computeOverheadCost` read that frozen
+    //      copy in preference to the live routing.
+    //   2. Each stage stores its own `workCenterId`, so reassigning a routing step
+    //      to a different work center does not move the rate an existing stage
+    //      costs at.
+    //   3. `expectedMaterialCost` / `expectedLaborCost` / `expectedOverheadCost`
+    //      are snapshotted onto the ORDER at creation, so the standard a variance
+    //      is measured against is fixed before the order is approved.
+    //
+    // So an edit here changes only what FUTURE orders cost, which is the ordinary
+    // meaning of editing master data. A blanket refusal would remove a legitimate
+    // correction (a typo in a standard cost) to defend against a hazard the
+    // snapshots already close.
+    //
+    // The remaining limitation is activation, not editing: `activateRouting` has no
+    // contention document, so two overlapping routings activated at the same
+    // instant can both pass the overlap check. Serialising that needs a claim
+    // collection like `bom_activation_claims`; it is left as-is here rather than
+    // half-solved.
+
     const updateData: Partial<ProductionRouting> & Record<string, unknown> = { ...data };
     if (data.standardMaterialCostPerUnit !== undefined) {
       updateData.standardMaterialCostPerUnit = requireStandardCost('standardMaterialCostPerUnit', data.standardMaterialCostPerUnit);
@@ -120,8 +153,22 @@ export class RoutingService extends BaseService<ProductionRouting> {
     await this.update(id, updateData);
   }
 
-  async listRoutings(params: ProductionRoutingListParams & { search?: string } = {}): Promise<PaginatedResult<ProductionRouting>> {
+  async listRoutings(params: ProductionRoutingListParams = {}): Promise<PaginatedResult<ProductionRouting>> {
     if (params.search?.trim()) {
+      // Client-side name filter, deliberately left as it is.
+      //
+      // It would be better as a server-side ascending range on `name`, which is
+      // what every other list service does — this branch is the only one in the
+      // module that reads a whole collection to filter it in JS. But `name` is not
+      // in `firestore.indexes.json`, so that shape would fail at runtime with
+      // FAILED_PRECONDITION until a composite index is DEPLOYED
+      // (`scripts/deployed-indexes.snapshot.json` proves what is actually live).
+      // Shipping an unserved query to fix a read-budget concern would trade a
+      // quiet cost for a hard, empty dropdown.
+      //
+      // Note this branch also cannot be cursor-paginated: a cursor is meaningless
+      // against an array already sliced in memory. `RoutingsPage` therefore pages
+      // the unsearched list; searching returns the first `limit` matches.
       const term = params.search.trim().toLowerCase();
       const all = await this.query({
         constraints: [
@@ -143,6 +190,9 @@ export class RoutingService extends BaseService<ProductionRouting> {
       orderByField: 'createdAt',
       orderDirection: 'desc',
       limitCount: params.limit ?? 50,
+      // Forwarded so the page beyond the first is reachable; without it every
+      // page returned the identical first `limit` rows.
+      cursor: params.cursor,
     });
   }
 

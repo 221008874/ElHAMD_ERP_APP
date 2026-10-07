@@ -90,12 +90,20 @@ export default function MrpDashboardPage() {
   const canWrite = hasPermission('production:write');
   const canProcure = hasPermission('procurement:write');
 
-  const { data: summary, isLoading: summaryLoading } = useMrpDashboard();
-  const { data: runs, isLoading: runsLoading } = useMrpRuns();
+  const {
+    data: summary, isLoading: summaryLoading, error: summaryError, refetch: refetchSummary,
+  } = useMrpDashboard();
+  const {
+    data: runs, isLoading: runsLoading, error: runsError, refetch: refetchRuns,
+  } = useMrpRuns();
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
 
-  const { data: results, isLoading: resultsLoading } = useMrpResults(selectedRunId ?? '');
-  const { data: plannedOrders, isLoading: plannedLoading } = useMrpPlannedOrders(selectedRunId ?? '');
+  const {
+    data: results, isLoading: resultsLoading, error: resultsError, refetch: refetchResults,
+  } = useMrpResults(selectedRunId ?? '');
+  const {
+    data: plannedOrders, isLoading: plannedLoading, error: plannedError, refetch: refetchPlanned,
+  } = useMrpPlannedOrders(selectedRunId ?? '');
 
   const runMrpMutation = useRunMrp();
   const approveMutation = useApprovePlannedOrder();
@@ -154,13 +162,6 @@ export default function MrpDashboardPage() {
     ];
   };
 
-  const dispositionLabel: Record<string, string> = {
-    planned: 'مخطط',
-    ordered: 'تم الطلب',
-    fulfilled: 'مُلبّى',
-    ignored: 'مُتجاهَل',
-  };
-
   const handleRunMrp = async (scope?: { warehouseId: string; warehouseName: string }) => {
     try {
       await runMrpMutation.mutateAsync(scope ? { warehouseId: scope.warehouseId, warehouseName: scope.warehouseName } : undefined);
@@ -198,6 +199,23 @@ export default function MrpDashboardPage() {
         {/* Summary Cards */}
         {summaryLoading ? (
           <LoadingState />
+        ) : summaryError ? (
+          /* A failed summary read used to fall through the `summary &&` guard and
+             make the whole KPI grid disappear with no explanation — the page then
+             looked like a factory that had never run MRP. */
+          <div role="alert" className="rounded-lg border border-destructive/40 bg-card p-4">
+            <p className="text-sm font-medium text-destructive">تعذّر تحميل ملخص تخطيط المواد</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {toUserMessage(summaryError, { fallback: 'الأرقام أدناه غير محدّثة.' })}
+            </p>
+            <button
+              type="button"
+              onClick={() => { void refetchSummary(); }}
+              className="mt-3 rounded-md border px-3 py-1.5 text-sm font-medium"
+            >
+              إعادة المحاولة
+            </button>
+          </div>
         ) : summary && (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
@@ -212,7 +230,8 @@ export default function MrpDashboardPage() {
               <p className="mt-1 text-lg font-bold tabular-nums break-words text-blue-600 sm:text-2xl dark:text-blue-400">
                 {summary.lastRunAt
                   ? arDate(summary.lastRunAt.seconds * 1000)
-                  : 'Never'}
+                  /* An English fallback in an Arabic-only card. */
+                  : 'لم يُشغَّل بعد'}
               </p>
             </div>
             <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
@@ -241,6 +260,17 @@ export default function MrpDashboardPage() {
           <h3 className="mb-3 text-lg font-semibold">سجل تشغيل تخطيط المواد</h3>
           {runsLoading ? (
             <LoadingState />
+          ) : runsError ? (
+            <div role="alert" className="rounded-lg border border-destructive/40 p-4">
+              <p className="text-sm font-medium text-destructive">تعذّر تحميل سجل تشغيلات تخطيط المواد</p>
+              <button
+                type="button"
+                onClick={() => { void refetchRuns(); }}
+                className="mt-3 rounded-md border px-3 py-1.5 text-sm font-medium"
+              >
+                إعادة المحاولة
+              </button>
+            </div>
           ) : runs && runs.length > 0 ? (
             /* B32 (critical): this table was the ONE hand-rolled table on the page
                with neither an `overflow-x-auto` wrapper nor a `min-w` — the two
@@ -319,6 +349,20 @@ export default function MrpDashboardPage() {
               <h3 className="mb-3 text-lg font-semibold">متطلبات المكونات</h3>
               {resultsLoading ? (
                 <LoadingState />
+              ) : resultsError ? (
+                /* A failed read rendered the same "لا توجد نتائج مكونات" as a run
+                   that genuinely found nothing — the exact false negative the
+                   query cache's own docs call out. */
+                <div role="alert" className="rounded-lg border border-destructive/40 p-4">
+                  <p className="text-sm font-medium text-destructive">تعذّر تحميل متطلبات المكونات</p>
+                  <button
+                    type="button"
+                    onClick={() => { void refetchResults(); }}
+                    className="mt-3 rounded-md border px-3 py-1.5 text-sm font-medium"
+                  >
+                    إعادة المحاولة
+                  </button>
+                </div>
               ) : results && results.length > 0 ? (
                 <>
                 <div className="rounded-lg border overflow-x-auto">
@@ -392,8 +436,13 @@ export default function MrpDashboardPage() {
                               : '-'}
                           </td>
                           <td className="px-4 py-2">
+                            {/* The badge alone. It used to be followed by this
+                                page's own Arabic gloss in brackets, so the same
+                                state read as two labels at once — and while the
+                                badge had no mapping it rendered the raw English
+                                enum, giving `⚠ fulfilled (مُلبّى)`. One label per
+                                state; the legend below explains what they mean. */}
                             <StatusBadge status={r.disposition} />
-                            <span className="ms-1 text-xs text-muted-foreground">({dispositionLabel[r.disposition] ?? r.disposition})</span>
                           </td>
                         </tr>
                       ))}
@@ -412,6 +461,17 @@ export default function MrpDashboardPage() {
               <h3 className="mb-3 text-lg font-semibold">أوامر الشراء المخططة</h3>
               {plannedLoading ? (
                 <LoadingState />
+              ) : plannedError ? (
+                <div role="alert" className="rounded-lg border border-destructive/40 p-4">
+                  <p className="text-sm font-medium text-destructive">تعذّر تحميل أوامر الشراء المخططة</p>
+                  <button
+                    type="button"
+                    onClick={() => { void refetchPlanned(); }}
+                    className="mt-3 rounded-md border px-3 py-1.5 text-sm font-medium"
+                  >
+                    إعادة المحاولة
+                  </button>
+                </div>
               ) : plannedOrders && plannedOrders.length > 0 ? (
                 <div className="rounded-lg border overflow-x-auto">
                   {/* E4: 12 columns is the widest table on the page — at 320px a
@@ -511,13 +571,21 @@ export default function MrpDashboardPage() {
                                     </button>
                                   </>
                                 )}
-                                <button
-                                  onClick={() => setConfirm({ kind: 'cancel', order: po })}
-                                  disabled={cancelMutation.isPending}
-                                  className="whitespace-nowrap text-xs text-red-600 hover:underline dark:text-red-400 disabled:opacity-50"
-                                >
-                                   إلغاء
-                                </button>
+                                {/* Cancelling a planned order calls
+                                    `MrpService.cancelPlannedOrder`, which requires
+                                    `procurement:write`. The button sat OUTSIDE the
+                                    `canProcure` gate, so a `production:read` user
+                                    saw a live "إلغاء" on every pending order and
+                                    only discovered the problem by clicking it. */}
+                                {canProcure && (
+                                  <button
+                                    onClick={() => setConfirm({ kind: 'cancel', order: po })}
+                                    disabled={cancelMutation.isPending}
+                                    className="whitespace-nowrap text-xs text-red-600 hover:underline dark:text-red-400 disabled:opacity-50"
+                                  >
+                                    إلغاء
+                                  </button>
+                                )}
                               </div>
                             )}
                             {po.status === 'approved' && canProcure && (

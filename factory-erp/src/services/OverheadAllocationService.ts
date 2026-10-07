@@ -122,7 +122,13 @@ export class OverheadAllocationService {
 
       const routingStep = routingStepMap.get(stage.stepNumber);
 
-      // Resolve time: actual time preferred, routing fallback
+      // Resolve time: actual time preferred, then the FROZEN planned time the
+      // stage was created with, then the live routing as a last resort.
+      //
+      // The snapshot is what makes an order's overhead basis stable: it is written
+      // onto the stage at creation, so editing an active routing afterwards cannot
+      // re-price orders that are already in production. The live routing is still
+      // consulted for pre-snapshot stages so those keep costing.
       const actualSetup = stage.actualSetupTimeMinutes ?? 0;
       const actualRun = stage.actualRunTimeMinutes ?? 0;
       const actualTotal = actualSetup + actualRun;
@@ -133,11 +139,14 @@ export class OverheadAllocationService {
       if (actualTotal > 0) {
         setupMinutes = actualSetup;
         runMinutes = actualRun;
+      } else if (stage.plannedSetupTimeMinutes != null || stage.plannedRunTimeMinutes != null) {
+        setupMinutes = stage.plannedSetupTimeMinutes ?? 0;
+        runMinutes = stage.plannedRunTimeMinutes ?? 0;
       } else if (routingStep) {
         setupMinutes = routingStep.setupTimeMinutes;
         runMinutes = routingStep.runTimeMinutes;
       } else {
-        // No actual time and no matching routing step — skip this stage
+        // No actual time, no snapshot and no matching routing step — skip.
         continue;
       }
 

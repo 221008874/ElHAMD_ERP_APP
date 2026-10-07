@@ -48,8 +48,9 @@ export default function RoutingsPage() {
   // from ?search= only; absent param keeps the default.
   const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(20);
   const [sorting, setSorting] = useState<SortingState>([]);
-  const [, setPageCursors] = useState<Record<number, unknown>>({});
+  const [pageCursors, setPageCursors] = useState<Record<number, unknown>>({});
   const [status, setStatus] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [stepsFormOpen, setStepsFormOpen] = useState(false);
@@ -61,17 +62,21 @@ export default function RoutingsPage() {
   const [steps, setSteps] = useState<Array<{ name: string; workCenterId: string; setupTimeMinutes: string; runTimeMinutes: string }>>([]);
   const [formError, setFormError] = useState('');
 
-  const pageSize = 20;
   const { hasPermission } = useAuthStore();
   const canWrite = hasPermission('production:write');
   const fmtCurrency = useFormatCurrency();
   const { toast } = useToast();
   const { warehousesMap } = useReferenceData();
 
+  // The cursor for the page being shown. Without it the service could only ever
+  // return the FIRST `limit` rows, so every page rendered identical rows and
+  // routing #21 was unreachable.
+  const cursor = page > 0 ? pageCursors[page - 1] : undefined;
   const { data: listData, isLoading, error, refetch } = useRoutingList({
     search: search || undefined,
     status: (status || undefined) as ProductionRoutingListParams['status'],
     limit: pageSize,
+    cursor,
   });
 
   const { data: productsData } = useProductList({ pageSize: 500 });
@@ -428,7 +433,14 @@ export default function RoutingsPage() {
         totalItems={-1}
         pageSize={pageSize}
         onPageChange={(p) => { setExpandedId(null); setPage(p); }}
-        onPageSizeChange={() => {}}
+        onPageSizeChange={(n) => {
+          setPageSize(n);
+          setPage(0);
+          // Stored cursors point into the OLD page boundaries; keeping them would
+          // silently skip or repeat rows under the new size.
+          setPageCursors({});
+          setExpandedId(null);
+        }}
       />
 
       <FormDialog
