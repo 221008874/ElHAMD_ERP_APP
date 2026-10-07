@@ -86,6 +86,18 @@ const EMULATOR_TESTS = [
     // writes a negative lot would have to keep supporting. Only a real rules
     // engine can see any of it; a mocked Firestore evaluates no rules at all.
   'src/services/__tests__/StockLotSignPolicy.rules.test.ts',
+    // Accounting ledger-integrity rules. Three defects where state that must be
+    // immutable was mutable, reachable by a permission below the one owning the
+    // invariant: the accrual productRelease ledger (a quantity MAP the rules
+    // language cannot shape-check, driving purchase-return headroom) advancing on
+    // a posted entry without accounting:post; a settled payment restated in one
+    // write by demoting posted->draft; and an invoice reaching `paid` with only
+    // procurement/sales write, clearing a liability/receivable with no payment, no
+    // cash and no journal while the frozen `total` kept the GL side. Each is
+    // enforced ONLY by firestore.rules -- no unit mock evaluates rules -- and each
+    // fix also has to be proved not to break the sanctioned flows that already hold
+    // the permission (postInvoice/postPurchaseReturn/postPayment). Real emulator.
+    'src/services/__tests__/accountingLedgerIntegrity.rules.test.ts',
 ];
 const shared = {
   environment: 'jsdom' as const,

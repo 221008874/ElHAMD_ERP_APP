@@ -207,6 +207,59 @@ export function buildProportionalReversalLines(
  * Lives here, beside the reversal primitives, so BOTH the invoice allocator and
  * the purchase-return path can reach it without importing each other.
  */
+/**
+ * Whether a stored `productRelease` ledger is internally coherent AND agrees with
+ * the goods receipt it describes.
+ *
+ * `productRelease` is the accrual QUANTITY ledger, and it decides how much stock
+ * a purchase return may still take back: `ProcurementService` computes its
+ * headroom as `receivedQty - releasedQty`. The Firestore rules cannot validate
+ * it -- the rules language has no way to iterate a map's VALUES, so an
+ * arbitrary-`productId` map can only be gated, not shape-checked -- and the
+ * posted->posted accrual branch was reachable with `accounting:write` alone.
+ * A row that is not a map, whose entries are not finite non-negative numbers, or
+ * that releases more than it received is therefore not evidence of anything.
+ *
+ * Coherence alone is NOT enough: a forged `receivedQty` of 1e9 with `releasedQty`
+ * 0 is arithmetically self-consistent yet hands `ProcurementService` a return
+ * headroom of a billion units. So each ledger product that the receipt actually
+ * describes is cross-checked against the receipt's own quantity (within a
+ * rounding epsilon). This is sound because every ledger this codebase writes sets
+ * `receivedQty` straight from the receipt items. When the receipt is unavailable
+ * (`grItems` empty) the cross-check is skipped and the shape guard stands alone.
+ *
+ * The fallback recomputes from the accrual's own LINES plus the receipt items and
+ * the rules-validated monotonic `reversedAmount` -- i.e. it repairs a bad ledger
+ * on next read rather than propagating it. Returns stay bounded by the value cap
+ * (`accrualReversalValueForGr`), so a repair cannot over-release value.
+ */
+function storedProductReleaseIsUsable(
+  state: unknown,
+  grItems: Array<{ productId: string; quantity?: number }>,
+): state is Record<string, { receivedQty: number; releasedQty: number; returnedQty?: number; accrualValue: number }> {
+  if (state === null || typeof state !== 'object' || Array.isArray(state)) return false;
+  // What the receipt actually brought in, per product.
+  const receivedByProduct = new Map<string, number>();
+  for (const item of grItems) {
+    receivedByProduct.set(item.productId, (receivedByProduct.get(item.productId) ?? 0) + (item.quantity ?? 0));
+  }
+  for (const [productId, entry] of Object.entries(state as Record<string, unknown>)) {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return false;
+    const e = entry as Record<string, unknown>;
+    const nums = [e.receivedQty, e.releasedQty, e.accrualValue];
+    if (e.returnedQty !== undefined) nums.push(e.returnedQty);
+    for (const n of nums) {
+      if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) return false;
+    }
+    // Cannot have released more units than the receipt ever brought in.
+    if ((e.releasedQty as number) > (e.receivedQty as number)) return false;
+    // And cannot claim to have received more than the receipt says it did.
+    const actual = receivedByProduct.get(productId);
+    if (actual !== undefined && Math.abs((e.receivedQty as number) - actual) > 0.001) return false;
+  }
+  return true;
+}
+
 export function accrualProductRelease(
   accrual: {
     lines?: JournalLine[];
@@ -218,9 +271,10 @@ export function accrualProductRelease(
   },
   grItems: Array<{ productId: string; quantity?: number }>,
 ): Record<string, { receivedQty: number; releasedQty: number; returnedQty?: number; accrualValue: number }> {
-  // A stored ledger is authoritative. `returnedQty` may be absent on entries
-  // written before returns participated; readers treat that as 0.
-  if (accrual.productRelease) return accrual.productRelease;
+  // A stored ledger is authoritative -- but only once it proves coherent.
+  // `returnedQty` may be absent on entries written before returns participated;
+  // readers treat that as 0.
+  if (storedProductReleaseIsUsable(accrual.productRelease, grItems)) return accrual.productRelease;
 
   const receivedByProduct = new Map<string, number>();
   for (const item of grItems) {

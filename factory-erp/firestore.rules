@@ -3607,9 +3607,23 @@ service cloud.firestore {
           // branches above can match it and the same-status branch below would
           // refuse it (it permits only updatedAt/updatedBy). Only the release
           // ledger is mutable here.
+          //
+          // `accounting:post` is required, matching the sibling posted->reversed
+          // branch above. `productRelease` is the accrual QUANTITY ledger and
+          // `accrualProductRelease` (JournalService) returns a stored one
+          // verbatim as authoritative; ProcurementService then derives the
+          // purchase-return headroom `receivedQty - releasedQty` from it. So
+          // `reversedAmount`/`productRelease` advance how much stock a return may
+          // still take back. Advancing that on a posted entry with only
+          // `accounting:write` — and no reversing entry, because status does not
+          // move — let a below-post actor mis-size return acceptance and corrupt
+          // the GL/subledger pair. Both real writers already hold it:
+          // `InvoiceService.postInvoice` and `ProcurementService.postPurchaseReturn`
+          // each require [ACCOUNTING_WRITE, ACCOUNTING_POST].
           || (
             resource.data.status == 'posted'
             && request.resource.data.status == 'posted'
+            && hasPerm('accounting:post')
             && request.resource.data.diff(resource.data).affectedKeys().hasAny(['reversedAmount', 'productRelease'])
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'reversedAmount', 'productRelease', 'reversalReason', 'updatedAt', 'updatedBy'
@@ -3898,6 +3912,22 @@ service cloud.firestore {
     //     'cancelled' is an allowed destination here;
     //   * `exchangeRate` is only ever READ after creation (AccountingEventHandler),
     //     never rewritten by a service flow, so freezing it costs nothing.
+    // Reaching 'paid' extinguishes the liability / receivable, so it is gated like
+    // 'posted' (postedRequiresPostPerm only guards 'posted'). Without this a
+    // `procurement:write` / `sales:write` holder — no `accounting:post` — could in
+    // ONE update set status:'paid', paidAmount:total, balance:0: no `payments`
+    // document, no cash, no journal entry, yet `total` is frozen so the GL keeps
+    // the obligation while AP/AR aging (which reads `balance`) drops it to zero.
+    // A permanent subledger/GL divergence on a live liability.
+    // The only sanctioned path to 'paid' is `PaymentService.postPayment`, which
+    // requires [ACCOUNTING_WRITE, ACCOUNTING_POST] and writes the invoice inside
+    // its own transaction, so this gate costs no legitimate flow. (The standalone
+    // `applyPayment` helpers are uncalled; they inherited no permission of their own
+    // and now fail loud instead of silently settling.)
+    function invoicePaidRequiresPostPerm() {
+      return request.resource.data.status != 'paid' || hasPerm('accounting:post');
+    }
+
     function supplierInvoiceIsRecognised() {
       return resource.data.keys().hasAny(['status'])
         && resource.data.status in ['posted', 'partially_paid', 'paid'];
@@ -3915,9 +3945,12 @@ service cloud.firestore {
 
     match /supplier_invoices/{invoiceId} {
       allow read: if hasPerm('accounting:read') || hasPerm('procurement:read');
-      allow create: if (hasPerm('accounting:write') || hasPerm('procurement:write')) && postedRequiresPostPerm();
+      allow create: if (hasPerm('accounting:write') || hasPerm('procurement:write'))
+        && postedRequiresPostPerm()
+        && invoicePaidRequiresPostPerm();
       allow update: if (hasPerm('accounting:write') || hasPerm('procurement:write'))
         && postedRequiresPostPerm()
+        && invoicePaidRequiresPostPerm()
         && supplierInvoiceBilledAmountImmutable()
         && supplierInvoiceStaysRecognised();
       allow delete: if false;
@@ -3965,9 +3998,12 @@ service cloud.firestore {
 
     match /customer_invoices/{invoiceId} {
       allow read: if hasPerm('accounting:read') || hasPerm('sales:read');
-      allow create: if (hasPerm('accounting:write') || hasPerm('sales:write')) && postedRequiresPostPerm();
+      allow create: if (hasPerm('accounting:write') || hasPerm('sales:write'))
+        && postedRequiresPostPerm()
+        && invoicePaidRequiresPostPerm();
       allow update: if (hasPerm('accounting:write') || hasPerm('sales:write'))
         && postedRequiresPostPerm()
+        && invoicePaidRequiresPostPerm()
         && customerInvoiceStaysRecognised()
         && customerInvoiceBilledAmountImmutable();
       allow delete: if false;
@@ -4003,13 +4039,34 @@ service cloud.firestore {
     // -- previously an accounting:write holder without accounting:post could
     // set status back to 'posted' or re-point a posted payment's amount, with
     // no reversing journal entry.
+    function paymentStatusIsSettled(status) {
+      return status in ['posted', 'cleared', 'bounced', 'reversed', 'cancelled'];
+    }
+
+    // The settlement status also gates the amount freeze: the previous rule let
+    // `request.resource.data.status != resource.data.status` disarm it, so ONE
+    // write of `posted -> draft` re-pointed amount / baseAmount / exchangeRate /
+    // valueDate / paymentDate / accountId with no reversing journal entry --
+    // a permanent payment-vs-GL restatement, since re-posting then needs
+    // `accounting:post` and there was no way back. `applyAdvanceToInvoice`
+    // rewrites only `paidAmount` / `unallocatedAmount`, deliberately outside
+    // this set, so freezing it unconditionally costs no legitimate flow.
     function paymentAmountsFrozenOnceSettled() {
       return !resource.data.keys().hasAny(['status'])
-        || !(resource.data.status in ['posted', 'cleared', 'bounced', 'reversed', 'cancelled'])
-        || request.resource.data.status != resource.data.status
+        || !paymentStatusIsSettled(resource.data.status)
         || !request.resource.data.diff(resource.data).affectedKeys().hasAny([
           'amount', 'baseAmount', 'exchangeRate', 'valueDate', 'paymentDate', 'accountId'
         ]);
+    }
+
+    // A settled payment never returns to a pre-settlement status. `posted ->
+    // draft` (and `-> pending`) is not a transition any domain flow performs:
+    // postPayment is draft->posted and reversePayment is posted->reversed, so
+    // every sanctioned destination is already settled and this costs nothing.
+    function paymentCannotLeaveSettled() {
+      return !resource.data.keys().hasAny(['status'])
+        || !paymentStatusIsSettled(resource.data.status)
+        || paymentStatusIsSettled(request.resource.data.status);
     }
 
     function paymentIsTerminal() {
@@ -4024,6 +4081,7 @@ service cloud.firestore {
       allow update: if hasPerm('accounting:write')
         && postedRequiresPostPerm()
         && paymentAmountsFrozenOnceSettled()
+        && paymentCannotLeaveSettled()
         && !paymentIsTerminal();
       allow delete: if false;
     }
