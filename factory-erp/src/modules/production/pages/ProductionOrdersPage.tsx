@@ -98,7 +98,11 @@ export default function ProductionOrdersPage() {
   const openComplete = (order: ProductionOrder) => {
     setCompleteId(order.id);
     setCompleteQty(Math.max(0, order.quantity - order.producedQuantity));
-    setCompleteWarehouse('');
+    // Pre-select the order's own production warehouse. That is where its
+    // material is HELD — `startProduction` reserved the whole recipe there — so
+    // completing anywhere else voids the hold and draws from stock the order was
+    // never promised.
+    setCompleteWarehouse(order.warehouseId ?? '');
     setCompleteScrap('');
     setCompleteScrapReason('');
     setCompleteRework('');
@@ -699,6 +703,7 @@ export default function ProductionOrdersPage() {
             onChange={(e) => setCompleteWarehouse(e.target.value)}
             aria-label="مستودع استلام المنتجات النهائية"
             aria-required="true"
+            aria-describedby="complete-warehouse-hint"
             className="flex h-10 w-full rounded-md border bg-background px-3 py-2 text-sm leading-snug ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <option value="">اختر المستودع...</option>
@@ -711,6 +716,23 @@ export default function ProductionOrdersPage() {
           )}
           {!completeWarehouse && (
             <p className="text-xs text-muted-foreground">المستودع مطلوب — بدونه لا يمكن استلام المنتجات النهائية.</p>
+          )}
+          {/*
+            Completing into a DIFFERENT warehouse voids the material hold `startProduction`
+            took in the order's own warehouse (`warehouse_changed`), and the draw then
+            competes for whatever that warehouse actually has. That is allowed — the
+            operator may genuinely have moved the batch — but it must not be silent.
+          */}
+          {completeOrder?.warehouseId && completeWarehouse !== completeOrder.warehouseId && (
+            <p id="complete-warehouse-hint" className="text-xs text-amber-700 dark:text-amber-400">
+              تنبيه: المواد محجوزة في «{warehouseOptions.find((w) => w.value === completeOrder.warehouseId)?.label ?? completeOrder.warehouseId}».
+              الإكمال في مستودع آخر سيُلغي هذا الحجز ويصرف المواد من المستودع المختار.
+            </p>
+          )}
+          {(!completeOrder?.warehouseId || completeWarehouse === completeOrder.warehouseId) && (
+            <p id="complete-warehouse-hint" className="sr-only">
+             Materials for this order are held in its production warehouse.
+            </p>
           )}
           <TextField
             label="الكمية الهالكة (اختياري)"

@@ -324,13 +324,22 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
       />
       {warehouseOptions && (
         <SelectField
-          label="المستودع (مستودع الاستلام — اختياري)"
+          // Not "optional" any more, and not merely a receiving warehouse: this is
+          // the PRODUCTION warehouse. Components are drawn from it, finished goods
+          // are received into it, and `startProduction` takes the order's whole
+          // material recipe as a hold in it. An order without one cannot be
+          // started at all, so leaving the field optional only moved the failure
+          // from this form to the shop floor.
+          label="مستودع الإنتاج (مطلوب)"
           options={warehouseOptions}
-          placeholder="اختر المستودع (اختياري)"
+          placeholder="اختر مستودع الإنتاج"
           error={errors.warehouseId?.message}
           {...register('warehouseId')}
         />
       )}
+      <p className="-mt-1 text-xs text-muted-foreground">
+        منه تُصرف مواد الأمر وتُستلم المنتجات النهائية. عند بدء التنفيذ تُحجز المواد بالكامل في هذا المستودع حتى يكتمل الأمر.
+      </p>
       <ProgressiveDisclosure label="تفاصيل إضافية">
         <TextField
           label="تاريخ البداية"

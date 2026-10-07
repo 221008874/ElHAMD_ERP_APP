@@ -4,6 +4,7 @@ import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { InventoryTransactionService } from './InventoryTransactionService';
+import { productionReservationService, ProductionReservationService } from './ProductionReservationService';
 import { accountingEventHandler } from './AccountingEventHandler';
 import { accountingService } from './AccountingService';
 import { fiscalPeriodService } from './FiscalPeriodService';
@@ -606,10 +607,31 @@ export class ProductionService {
     const order = await this.productionOrders.getById(id);
     if (!order) throw new Error('Production order not found');
 
-    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+    // `inventory:write` is required in addition to `production:write`: taking a
+    // material hold writes `stock_levels.reservedQuantity`, and
+    // `firestore.rules` admits a reservation-only counter update only to
+    // `inventory:write` (or the sales permissions). Without it the hold is
+    // refused by the rules with a bare permission error, long after the operator
+    // believed the material was secured.
+    await AuthorizationService.requireAllPermissions([
+      Permissions.PRODUCTION_WRITE,
+      Permissions.INVENTORY_WRITE,
+    ]);
 
     const stages = await productionStageService.getStagesByOrder(id);
     const firstPending = stages.find((s) => s.status === 'pending');
+
+    // ── Material hold, prepared OUTSIDE the transaction ────────────────
+    //
+    // Same basis `completeProduction` will consume against, so the hold can
+    // never be for a different recipe than the draw. Stock level ids cannot be
+    // resolved inside a transaction (the client SDK has no transactional
+    // query), so this is prepared here and re-verified below.
+    //
+    // The order's `warehouseId` IS the production warehouse: components are
+    // drawn from it and finished goods are received into it. Completion is held
+    // to the same warehouse, so the hold and the draw cannot diverge.
+    const reservation = await ProductionService.prepareReservation(order, true);
 
     await runBusinessTransaction({
       operation: async (ctx) => {
@@ -619,6 +641,25 @@ export class ProductionService {
         if (!data) throw new Error('Production order not found');
         if (data.status !== 'approved') {
           throw new Error('Only approved orders can be started');
+        }
+
+        // READ phase (before the first write): re-verify the recipe and read the
+        // stock levels + any existing hold.
+        if (reservation) {
+          const freshBasis = await resolveOrderCostBasis(data as ProductionOrder, () => this.boms.getById(data.bomId!));
+          ProductionReservationService.assertPrepared(
+            reservation.prepared,
+            reservation.currentLines(freshBasis, data.quantity ?? 0),
+            `production order ${data.orderNumber ?? id}`,
+          );
+          const states = await productionReservationService.readStates(ctx, reservation.prepared);
+          productionReservationService.reserve(
+            ctx,
+            { id, orderNumber: data.orderNumber ?? id },
+            reservation.prepared,
+            states,
+            reservation.warehouseId,
+          );
         }
 
         ctx.update(ref, {
@@ -644,9 +685,87 @@ export class ProductionService {
           previousStatus: order.status,
           newStatus: 'processing',
           currentStage: firstPending?.id,
+          materialHeldIn: reservation?.warehouseId ?? null,
+          materialHoldLines: reservation?.prepared.length ?? 0,
         },
       },
     });
+  }
+
+  /**
+   * Build the material hold for an order: one line per BOM component, in the
+   * order's own warehouse.
+   *
+   * `quantity` is the FULL ordered quantity, not the quantity yet to produce —
+   * starting the order commits the whole batch, which is the promise the hold
+   * represents. Completion releases slices against it.
+   *
+   * Returns null when the order has no warehouse: there is no level to hold
+   * against, and silently picking one would hold stock the completion never
+   * draws. The UI says so rather than pretending the order is secured.
+   */
+  private static async prepareReservation(
+    order: ProductionOrder,
+    required: boolean,
+  ): Promise<{
+    warehouseId: string;
+    prepared: ReturnType<typeof ProductionReservationService.preparedLine>[];
+    /** The BOM items the hold was derived from — needed to re-apply waste on release. */
+    basisItems: BomItem[];
+    currentLines: (basis: Awaited<ReturnType<typeof resolveOrderCostBasis>>, qty: number) => Array<{ productId: string; requiredQty: number }>;
+  } | null> {
+    const warehouseId = order.warehouseId;
+    if (!warehouseId) {
+      if (required) {
+        throw new Error(
+          `Production order ${order.orderNumber} has no warehouse, so its material cannot be held. Set the warehouse on the order before starting it — otherwise the shortage will only surface at completion, after the batch has run.`,
+        );
+      }
+      return null;
+    }
+
+    const basis = await resolveOrderCostBasis(order, () => new ProductionService().boms.getById(order.bomId));
+    // Same unit guard completion applies, so a hold is never taken for a recipe
+    // whose quantities could not later be drawn.
+    await materialCostingService.assertBomUnitsResolvable(basis, basis.items);
+
+    const quantity = order.quantity;
+    const lines = ProductionService.reservationLines(basis, quantity);
+
+    const prepared = [];
+    for (const line of lines) {
+      const { id } = await InventoryTransactionService.resolveStockLevelId(line.productId, warehouseId);
+      prepared.push(ProductionReservationService.preparedLine(order.id, id, line.productId, line.productName, line.requiredQty));
+    }
+    return {
+      warehouseId,
+      prepared,
+      basisItems: basis.items,
+      currentLines: (freshBasis, qty) => ProductionService.reservationLines(freshBasis, qty),
+    };
+  }
+
+  /**
+   * Aggregated BOM requirement for `quantity`.
+   *
+   * Arithmetically identical to the consumption map in `completeProduction`
+   * (`item.quantity × quantity × (1 + waste%)`, aggregated per product), because
+   * a hold computed any other way would be a promise the draw cannot keep. Rounded
+   * nowhere: the consumption side is exact, so this must be too.
+   */
+  private static reservationLines(
+    basis: { items: BomItem[] },
+    quantity: number,
+  ): Array<{ productId: string; productName: string; requiredQty: number }> {
+    const byProduct = new Map<string, { productId: string; productName: string; requiredQty: number }>();
+    for (const item of basis.items) {
+      const wasteMultiplier = 1 + ((item.wastePercentage ?? 0) / 100);
+      const requiredQty = item.quantity * quantity * wasteMultiplier;
+      const current = byProduct.get(item.productId);
+      if (current) current.requiredQty += requiredQty;
+      else byProduct.set(item.productId, { productId: item.productId, productName: item.productName, requiredQty });
+    }
+    return [...byProduct.values()];
   }
 
 async completeProduction(
@@ -756,6 +875,34 @@ const consumeBasis = producedQuantity + scrapQty;
     );
 
     const { id: finishedStockLevelId } = await InventoryTransactionService.resolveStockLevelId(order.productId, warehouseId);
+
+    // ── Material hold to draw against ─────────────────────────────────
+    //
+    // `startProduction` holds the order's whole recipe in the order's own
+    // warehouse. Two cases matter here:
+    //
+    //   1. The operator completed into the SAME warehouse — the hold is drawn
+    //      against, slice by slice, as the order completes in parts.
+    //   2. The operator completed into a DIFFERENT warehouse. The hold is not
+    //      there, so it is voided (`warehouse_changed`) and the draw proceeds
+    //      against whatever that warehouse actually has. Voiding rather than
+    //      refusing keeps the reservation self-healing: a redirect mid-batch
+    //      does not strand the original hold, and the new warehouse's stock is
+    //      still gated by the availability check below.
+    //
+    // An order with no hold at all (never started through this path, or started
+    // before the feature existed) simply has nothing to draw against; the
+    // availability check below remains the gate, which is why that check is kept
+    // rather than replaced by the hold.
+    const hold = order.warehouseId
+      ? await ProductionService.prepareReservation(order, false)
+      : null;
+    const holdIsHere = !!hold && hold.warehouseId === warehouseId;
+    const holdIsElsewhere = !!hold && hold.warehouseId !== warehouseId;
+    const preparedForHold = holdIsHere || holdIsElsewhere ? hold!.prepared : [];
+    const drawQtyByProduct = new Map(preFetchedLevels.map((ci) => [ci.productId, ci.requiredQty]));
+    const drawQuantityFor = (line: ReturnType<typeof ProductionReservationService.preparedLine>) =>
+      drawQtyByProduct.get(line.productId) ?? 0;
 
     // ─────────────────────────────────────────────────────────────────────
     // PRE-COMPUTATION PHASE (outside transaction)
@@ -1136,29 +1283,69 @@ const consumeBasis = producedQuantity + scrapQty;
           throw new Error(`التشغيلة المرتبطة بالأمر غير موجودة: ${lotDoc.id}`);
         }
 
+        // READ phase (still ahead of the write below): the material hold this
+        // completion draws against, plus the stock level it lives on. Read here
+        // rather than lazily inside the release/consume helpers because the real
+        // client SDK rejects a `get()` after any write in a transaction.
+        const holdStates = preparedForHold.length > 0
+          ? await productionReservationService.readStates(ctx, preparedForHold)
+          : new Map();
+
         // WRITE phase — no ctx.get beyond this point.
+
+        // 0. Settle the material hold BEFORE the consumption decrement below, so
+        //    the reserved counter this decrements is the one just validated.
+        //
+        //    - same warehouse: draw the slice against the hold. The returned map
+        //      is how much of each component came out of OUR hold; only that much
+        //      is removed from `reservedQuantity` further down. Anything else
+        //      would be stealing another order's hold.
+        //    - different warehouse: the hold was made somewhere this completion is
+        //      not drawing from, so void it and hand the stock back.
+        const holdCovered = holdIsHere
+          ? productionReservationService.consume(ctx, preparedForHold, holdStates, drawQuantityFor)
+          : new Map<string, number>();
+        if (holdIsElsewhere) {
+          productionReservationService.release(
+            ctx, preparedForHold, holdStates, () => Number.POSITIVE_INFINITY, 'warehouse_changed',
+          );
+        }
 
         // 1. Material consumption
         for (const { item, data } of reads) {
           if (!data) throw new Error(`Stock level not found for product ${item.item.productId}`);
 
           const quantityNow = data.quantity as number;
+          // Availability is measured BEFORE the hold slice is released, so a
+          // completion drawing its own reserved units is not refused for lack of
+          // "available" stock it already holds. Everything it draws beyond its
+          // own hold is still measured against genuinely unreserved stock.
           const reservedNow = InventoryTransactionService.num(data.reservedQuantity);
+          const coveredByHold = Math.min(holdCovered.get(item.item.productId) ?? 0, item.requiredQty);
           const heldNow = InventoryTransactionService.num(data.quarantinedQuantity) + InventoryTransactionService.num(data.blockedQuantity);
           const availableNow = typeof data.availableQuantity === 'number'
             ? data.availableQuantity
             : quantityNow - reservedNow - heldNow;
-          if (availableNow < item.requiredQty) {
+          const needFromAvailable = item.requiredQty - coveredByHold;
+          if (availableNow < needFromAvailable) {
             throw new Error(
-              `Insufficient available stock for ${item.item.productName}: have ${availableNow} available, need ${item.requiredQty}`,
+              `Insufficient available stock for ${item.item.productName}: have ${availableNow} available, need ${needFromAvailable}`,
             );
           }
 
+          // Only THIS order's hold is released. Blindly subtracting
+          // `item.requiredQty` from `reservedQuantity` would consume stock other
+          // orders are counting on — the exact failure
+          // `InventoryTransactionService.ensureAndUpdateStock` warns about. And
+          // writing `reservedQuantity: reservedNow` unchanged (as this once did)
+          // leaks: the units are physically gone yet stay spoken for, depressing
+          // availability for everyone else forever.
+          const reservedAfter = Math.max(0, reservedNow - coveredByHold);
           const levelRef = ctx.docRef(COLLECTIONS.STOCK_LEVELS, item.stockLevelId);
           ctx.update(levelRef, {
             quantity: quantityNow - item.requiredQty,
-            reservedQuantity: reservedNow,
-            availableQuantity: (quantityNow - item.requiredQty) - reservedNow - heldNow,
+            reservedQuantity: reservedAfter,
+            availableQuantity: (quantityNow - item.requiredQty) - reservedAfter - heldNow,
           });
         }
 
@@ -1959,7 +2146,12 @@ const consumeBasis = producedQuantity + scrapQty;
       throw new Error('Only processing or partially completed orders can be short-closed');
     }
     if (order.shortClosed) throw new Error('Production order is already short-closed');
-    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+    // `inventory:write` for the material hold this releases — see the note on
+    // `startProduction`.
+    await AuthorizationService.requireAllPermissions([
+      Permissions.PRODUCTION_WRITE,
+      Permissions.INVENTORY_WRITE,
+    ]);
 
     // Short-close is the sanctioned closure for a consuming order: the material
     // it issued stays issued, the finished goods it received stay received, and
@@ -1975,11 +2167,26 @@ const consumeBasis = producedQuantity + scrapQty;
     const stagesBefore = await productionStageService.getStagesByOrder(id);
     const openStages = stagesBefore.filter((s) => s.status === 'pending' || s.status === 'in_progress');
 
+    // Material hold to release. Short-close abandons only the UNPRODUCED
+    // remainder, so the consumed portion of the hold stays consumed and the
+    // remainder goes back to the pool — releasing the whole hold would hand back
+    // stock that has physically left the warehouse.
+    const hold = order.warehouseId
+      ? await ProductionService.prepareReservation(order, false)
+      : null;
+
     await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.PRODUCTION_ORDERS, id);
         const snap = await ctx.get(ref);
-        const data = snap.data() as { status?: string; shortClosed?: boolean; producedQuantity?: number; totalProductionCost?: number; totalMaterialCost?: number; materialIssueEntryId?: string } | undefined;
+        // `quantity` and `scrappedQuantity` are read below to size the abandoned
+        // remainder whose material hold goes back — only the UNPRODUCED part is
+        // released, because the consumed part physically left the warehouse.
+        const data = snap.data() as {
+          status?: string; shortClosed?: boolean;
+          quantity?: number; producedQuantity?: number; scrappedQuantity?: number;
+          totalProductionCost?: number; totalMaterialCost?: number; materialIssueEntryId?: string;
+        } | undefined;
         if (!data) throw new Error('Production order not found');
         if (data.status !== 'processing' && data.status !== 'partially_completed') {
           throw new Error('Only processing or partially completed orders can be short-closed');
@@ -2010,7 +2217,32 @@ const consumeBasis = producedQuantity + scrapQty;
           stageIds.map((stageId) => ctx.get(ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, stageId))),
         );
 
+        // READ phase (still ahead of the write): the material hold this closure
+        // gives back. Read here for the same reason as the stages.
+        const holdStates = hold && hold.prepared.length > 0
+          ? await productionReservationService.readStates(ctx, hold.prepared)
+          : new Map();
+
         // WRITE phase.
+        // Release the abandoned remainder only: the consumed portion already left
+        // the warehouse and its hold was settled by the completion that drew it.
+        if (hold && holdStates.size > 0) {
+          const abandoned = (data.quantity ?? 0) - (data.producedQuantity ?? 0) - (data.scrappedQuantity ?? 0);
+          const wasteFactor = (line: ReturnType<typeof ProductionReservationService.preparedLine>) => {
+            const item = hold.basisItems.find((i: BomItem) => i.productId === line.productId);
+            return 1 + ((item?.wastePercentage ?? 0) / 100);
+          };
+          const share = abandoned / Math.max(1e-9, data.quantity ?? 0);
+          productionReservationService.release(
+            ctx, hold.prepared, holdStates,
+            (line) => Math.min(
+              InventoryTransactionService.num(holdStates.get(line.productId)?.reservation?.reservedQuantity),
+              line.quantity * share * wasteFactor(line),
+            ),
+            'short_closed',
+          );
+        }
+
         ctx.update(ref, {
           status: 'completed',
           shortClosed: true,
@@ -2064,7 +2296,10 @@ const consumeBasis = producedQuantity + scrapQty;
       throw new Error('Cannot cancel a completed or already cancelled order');
     }
 
-    await AuthorizationService.requirePermission(Permissions.PRODUCTION_WRITE);
+    await AuthorizationService.requireAllPermissions([
+      Permissions.PRODUCTION_WRITE,
+      Permissions.INVENTORY_WRITE,
+    ]);
 
     // Cancelling an order that already issued material and received finished
     // goods would orphan both: the stock is gone, the goods are on the books,
@@ -2080,6 +2315,15 @@ const consumeBasis = producedQuantity + scrapQty;
 
     const stages = await productionStageService.getStagesByOrder(id);
     const openStages = stages.filter((s) => s.status === 'pending' || s.status === 'in_progress');
+
+    // The whole material hold comes back. Cancel is only reachable while the
+    // order has consumed NOTHING, so nothing was drawn against the hold and
+    // releasing all of it is correct — leaving it would keep the stock spoken
+    // for by an order that no longer exists, permanently depressing
+    // availability for every other order.
+    const hold = order.warehouseId
+      ? await ProductionService.prepareReservation(order, false)
+      : null;
 
     // Cancelling also skips every open stage, and `computeLaborCost` /
     // `computeOverheadCost` both exclude skipped stages from their totals. So an
@@ -2150,6 +2394,12 @@ const consumeBasis = producedQuantity + scrapQty;
             lot = (await ctx.get(lotRef)).data() as ProductionLot | undefined;
           }
 
+          // READ phase (must precede the first write below): the material hold
+          // this cancellation gives back.
+          const holdStatesForCancel = hold && hold.prepared.length > 0
+            ? await productionReservationService.readStates(ctx, hold.prepared)
+            : new Map();
+
           ctx.update(ref, {
             status: 'cancelled',
             ...(reason !== undefined ? { cancelReason: reason } : {}),
@@ -2157,6 +2407,16 @@ const consumeBasis = producedQuantity + scrapQty;
             cancelledAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
+
+          // Give the whole hold back, BEFORE the order is marked cancelled so the
+          // release is part of the same atomic unit. `+Infinity` asks for "all of
+          // what this order owns", which `release` clamps to the owned amount —
+          // so a repeated cancel releases nothing rather than double-crediting.
+          if (hold && holdStatesForCancel.size > 0) {
+            productionReservationService.release(
+              ctx, hold.prepared, holdStatesForCancel, () => Number.POSITIVE_INFINITY, 'cancelled',
+            );
+          }
 
          for (const stage of openStages) {
            ctx.update(ctx.docRef(COLLECTIONS.PRODUCTION_STAGES, stage.id), {

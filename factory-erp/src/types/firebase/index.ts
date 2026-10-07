@@ -55,6 +55,7 @@ export type {
   LotComponentLine,
 } from './production_lots';
 export { lotAllocatedQuantities, aggregateLotQuantities } from './production_lots';
+export type { ProductionReservation, ProductionReservationStatus, ProductionReservationReleaseReason } from './production_reservations';
 export type { ProductionRouting, ProductionRoutingCreate, ProductionRoutingUpdate, ProductionRoutingListParams, RoutingStep } from './production_routings';
 export type { ProductionStage, ProductionStageCreate, ProductionStageUpdate, ProductionStageListParams, StageStatus } from './production_stages';
 export type { MrpRun, MrpRunCreate, MrpResult, MrpResultUpdate, MrpPlannedOrder, MrpPlannedOrderUpdate, MrpRunSummary, DemandForecast, DemandForecastCreate } from './mrp';

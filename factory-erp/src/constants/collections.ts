@@ -23,6 +23,7 @@ export const COLLECTIONS = {
   PRODUCTION_ROUTINGS: 'production_routings',
   PRODUCTION_STAGES: 'production_stages',
   PRODUCTION_LOTS: 'production_lots',
+  PRODUCTION_RESERVATIONS: 'production_reservations',
   MRP_RUNS: 'mrp_runs',
   MRP_RESULTS: 'mrp_results',
   MRP_PLANNED_ORDERS: 'mrp_planned_orders',

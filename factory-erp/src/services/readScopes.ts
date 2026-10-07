@@ -51,7 +51,8 @@ export const NEVER_EXEMPT: readonly string[] = [
   'quotations', 'sales_orders', 'deliveries', 'sales_returns', 'pick_lists',
   // production + quality + maintenance + assets
   'production_orders', 'production_stages', 'bom_revisions',
-  'bom_activation_claims', 'quality_inspections', 'ncrs', 'capas',
+  'bom_activation_claims', 'production_reservations',
+  'quality_inspections', 'ncrs', 'capas',
   'quality_metrics', 'maintenance_work_orders', 'spare_part_usage',
   'depreciation_runs', 'asset_depreciations',
   // comms + files

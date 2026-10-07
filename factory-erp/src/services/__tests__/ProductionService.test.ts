@@ -298,10 +298,16 @@ const { materialCostingService } = await import('../MaterialCostingService');
 const { laborCostingService } = await import('../LaborCostingService');
 const { productionVarianceService } = await import('../ProductionVarianceService');
 
-function seedStockLevel(productId: string, warehouseId: string, quantity: number, opts?: { productName?: string; productCode?: string }) {
+function seedStockLevel(productId: string, warehouseId: string, quantity: number, opts?: { productName?: string; productCode?: string; reservedQuantity?: number }) {
   const col = COLLECTIONS.STOCK_LEVELS;
   if (!mockStore.data[col]) mockStore.data[col] = {};
-  const id = 'seed-' + (++mockStore.docCounter);
+  // The DETERMINISTIC id `InventoryTransactionService.stockLevelId` builds, not a
+  // synthetic one. Production resolves a level by trying that id first, so a
+  // synthetic id only worked via the query fallback — which returns an arbitrary
+  // match once a product has more than one level in a warehouse. Using the real
+  // id means a second seed REPLACES the first instead of shadowing it, so a test
+  // can lay down a default and then override it with the quantity it means.
+  const id = `${productId}_${warehouseId}`;
   mockStore.data[col][id] = {
     id,
     productId,
@@ -309,8 +315,10 @@ function seedStockLevel(productId: string, warehouseId: string, quantity: number
     productName: opts?.productName ?? 'Test Material',
     productCode: opts?.productCode ?? 'TM-001',
     quantity,
-    reservedQuantity: 0,
-    availableQuantity: quantity,
+    reservedQuantity: opts?.reservedQuantity ?? 0,
+    availableQuantity: quantity - (opts?.reservedQuantity ?? 0),
+    quarantinedQuantity: 0,
+    blockedQuantity: 0,
     minimumStockLevel: 5,
     createdAt: mockTimestamp,
     updatedAt: mockTimestamp,
@@ -364,6 +372,14 @@ function seedComponentStockUnits() {
     id: 'prod-paid', code: 'PAID-001', name: 'Paid Part', unit: 'pcs',
     unitPrice: 10, costPrice: 5, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp,
   };
+
+  // A default stock level for each component, so `startProduction` has something
+  // to take its material hold against. Generous on purpose: tests that care about
+  // a specific balance call `seedStockLevel` afterwards, which REPLACES this
+  // (the id is deterministic) rather than adding a second level.
+  seedStockLevel('prod-raw-1', 'wh-1', 10_000, { productName: 'Raw Material A', productCode: 'RMA-001' });
+  seedStockLevel('prod-free', 'wh-1', 10_000, { productName: 'Free Part', productCode: 'FREE-001' });
+  seedStockLevel('prod-paid', 'wh-1', 10_000, { productName: 'Paid Part', productCode: 'PAID-001' });
 }
 
 function seedActiveBom(id: string, productId: string, overrides: Record<string, unknown> = {}) {
@@ -451,6 +467,9 @@ mockStore.data = {};
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         startDate: new Date('2026-06-22'),
         createdBy: 'user-1',
@@ -501,6 +520,9 @@ mockStore.data = {};
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -522,6 +544,9 @@ mockStore.data = {};
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -537,6 +562,9 @@ mockStore.data = {};
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -575,6 +603,9 @@ mockStore.data = {};
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 5,
         createdBy: 'user-1',
       });
@@ -641,6 +672,9 @@ mockStore.data = {};
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 1,
         createdBy: 'user-1',
       });
@@ -678,6 +712,9 @@ mockStore.data = {};
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 2,
         createdBy: 'user-1',
       });
@@ -728,6 +765,9 @@ mockStore.data = {};
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -808,6 +848,9 @@ mockStore.data = {};
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 20,
         createdBy: 'user-1',
       });
@@ -955,6 +998,9 @@ mockStore.data = {};
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -983,6 +1029,9 @@ mockStore.data = {};
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -1000,6 +1049,9 @@ mockStore.data = {};
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -1036,6 +1088,9 @@ mockStore.data = {};
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -1058,6 +1113,9 @@ mockStore.data = {};
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -1085,6 +1143,9 @@ mockStore.data = {};
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 5,
         createdBy: 'user-1',
       });
@@ -1126,6 +1187,9 @@ mockStore.data = {};
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -1166,6 +1230,9 @@ mockStore.data = {};
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: 'bom-1',
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -1331,6 +1398,9 @@ mockStore.data = {};
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 5,
         createdBy: 'user-1',
       });
@@ -1602,6 +1672,9 @@ mockStore.data = {};
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 20,
         createdBy: 'user-1',
       });
@@ -1713,6 +1786,9 @@ mockStore.data = {};
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 5,
         createdBy: 'user-1',
       });
@@ -1793,6 +1869,9 @@ mockStore.data = {};
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 10,
         createdBy: 'user-1',
       });
@@ -1886,6 +1965,9 @@ mockStore.data = {};
       const order = await service.createProductionOrder({
         productId: 'prod-finished',
         bomId: bom.id,
+        // The production warehouse: components are drawn from it and finished
+        // goods are received into it, so the material hold lives here too.
+        warehouseId: 'wh-1',
         quantity: 5,
         createdBy: 'user-1',
       });

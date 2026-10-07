@@ -959,6 +959,37 @@ service cloud.firestore {
         && validStockBalanceInvariant(data);
     }
 
+    function validProductionReservationSchema() {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'id', 'productionOrderId', 'productionOrderNumber', 'productId',
+          'warehouseId', 'stockLevelId', 'originalQuantity', 'reservedQuantity',
+          'consumedQuantity', 'releasedQuantity', 'status'
+        ])
+        && isNonEmptyString(data.productionOrderId)
+        && isNonEmptyString(data.productionOrderNumber)
+        && isNonEmptyString(data.productId)
+        && isNonEmptyString(data.warehouseId)
+        && isNonEmptyString(data.stockLevelId)
+        && data.originalQuantity is number
+        && data.originalQuantity > 0
+        && data.reservedQuantity is number
+        && data.reservedQuantity >= 0
+        && data.consumedQuantity is number
+        && data.consumedQuantity >= 0
+        && data.releasedQuantity is number
+        && data.releasedQuantity >= 0
+        && data.originalQuantity == data.reservedQuantity + data.consumedQuantity + data.releasedQuantity
+        && data.status in ['active', 'consumed', 'released']
+        && ((data.status == 'active' && data.reservedQuantity > 0)
+          || (data.status != 'active' && data.reservedQuantity == 0))
+        && validOptionalNonEmptyString(data, 'productName')
+        && (!data.keys().hasAny(['releaseReason'])
+          || data.releaseReason in ['cancelled', 'short_closed', 'warehouse_changed', 'consumed'])
+        && validOptionalTimestamp(data, 'releasedAt')
+        && validOptionalTimestamp(data, 'consumedAt');
+    }
+
     function validInventoryReservationSchema() {
       let data = request.resource.data;
       return data.keys().hasAll([
@@ -988,6 +1019,13 @@ service cloud.firestore {
           || data.releaseReason in ['cancelled', 'short_closed', 'delivered'])
         && validOptionalTimestamp(data, 'releasedAt')
         && validOptionalTimestamp(data, 'consumedAt');
+    }
+
+    function validProductionReservationUpdateFields() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        'reservedQuantity', 'consumedQuantity', 'releasedQuantity', 'status',
+        'releaseReason', 'releasedAt', 'consumedAt', 'updatedAt', 'updatedBy'
+      ]);
     }
 
     function validInventoryReservationUpdateFields() {
@@ -1738,12 +1776,24 @@ service cloud.firestore {
       // ['productId','warehouseId','createdAt','createdBy','deletedAt'], so the
       // immutableFields() call that used to follow it was dead code costing a
       // full diff() evaluation per write. Removed; no outcome changes.
+      // The reservation-only branch takes `production:write` too, because
+      // `startProduction` / `cancelProductionOrder` / `shortCloseProductionOrder`
+      // take and release a material hold by adjusting `reservedQuantity` and
+      // `availableQuantity` — and those operations are permission-gated on
+      // `production:write` + `inventory:write` in the service. Without this the
+      // reservation is refused by the rules with a bare permission error, long
+      // after the operator believed the material was secured.
+      //
+      // `validStockReservationUpdate()` still constrains the change set to the two
+      // counters and `validStockBalanceInvariant()` still re-derives
+      // available = quantity − reserved − held exactly, so admitting the module
+      // cannot widen what a reservation-only write may touch.
       allow update: if (
         hasPerm('inventory:write')
         && validInventoryUpdateMetadata()
         && validStockLevelUpdateFields()
         && validStockLevelSchema()
-      ) || validStockReservationUpdate() && hasAnyPerm(['sales:write', 'sales:approve']);
+      ) || validStockReservationUpdate() && hasAnyPerm(['sales:write', 'sales:approve', 'production:write']);
       allow delete: if false;
     }
 
@@ -1760,6 +1810,37 @@ service cloud.firestore {
         && immutableFields([
           'id', 'salesOrderId', 'salesOrderNumber', 'productId', 'warehouseId',
           'stockLevelId', 'originalQuantity', 'createdAt', 'createdBy', 'deletedAt'
+        ])
+        && request.resource.data.id == reservationId;
+      allow delete: if false;
+    }
+
+    // Production material reservation — the ownership ledger for stock a started
+    // production order has committed to.
+    //
+    // Deliberately a SEPARATE collection from `inventory_reservations`: that one
+    // mandates sales fields, pins them immutable, and forbids delete. Widening it
+    // would blur two ledgers with different lifecycles (a production reservation
+    // can be voided by a warehouse change; a sales one cannot).
+    //
+    // Same accounting invariant as the sales ledger:
+    //   originalQuantity == reservedQuantity + consumedQuantity + releasedQuantity
+    // and an `active` reservation must actually hold something, so a terminal one
+    // cannot silently keep stock spoken for.
+    match /production_reservations/{reservationId} {
+      allow read: if hasAnyPerm(['production:read', 'inventory:read']);
+      allow create: if hasAllPerms(['production:write', 'inventory:write'])
+        && validInventoryCreateMetadata()
+        && validProductionReservationSchema()
+        && request.resource.data.id == reservationId;
+      allow update: if hasAllPerms(['production:write', 'inventory:write'])
+        && validInventoryUpdateMetadata()
+        && validProductionReservationUpdateFields()
+        && validProductionReservationSchema()
+        && immutableFields([
+          'id', 'productionOrderId', 'productionOrderNumber', 'productId',
+          'warehouseId', 'stockLevelId', 'originalQuantity', 'createdAt',
+          'createdBy', 'deletedAt'
         ])
         && request.resource.data.id == reservationId;
       allow delete: if false;
