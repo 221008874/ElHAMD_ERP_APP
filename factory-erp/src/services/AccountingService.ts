@@ -1,4 +1,4 @@
-import { serverTimestamp, where } from 'firebase/firestore';
+import { serverTimestamp, where, deleteField } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { BaseService } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
@@ -559,15 +559,36 @@ export class AccountingSettingsService extends BaseService<AccountingSettings> {
       ...data,
       updatedBy: data.updatedBy ?? auth.userId,
     };
-    const update = Object.fromEntries(
-      Object.entries(raw).filter(([, value]) => value !== undefined),
-    ) as Record<string, unknown>;
-
     for (const field of ACCOUNT_SETTING_FIELDS) {
-      const value = update[field];
-      if (typeof value === 'string') update[field] = value.trim();
+      const value = raw[field];
       if (value !== undefined && value !== null && typeof value !== 'string') {
         throw new Error(`قيمة ${ACCOUNT_FIELD_LABELS[field] ?? field} غير صالحة`);
+      }
+    }
+
+    // Clearing a mapping means REMOVING the key, never storing `null`. The
+    // merged-document validator in firestore.rules
+    // (isPostingAccountRef) admits only an ABSENT key or a non-empty
+    // string pointing at a live posting account: a present `null` is neither,
+    // so once a null sneaks onto the singleton, EVERY later save is denied
+    // with "Missing or insufficient permissions" — the write fails before any
+    // application code runs, including the save that was meant to fix the
+    // mapping. `deleteField()` removes the key entirely, which is the only
+    // clearing idiom these rules accept (same as SerialNumberService.release
+    // and MaintenanceService.nextScheduledDate; null was rejected —
+    // `ignoreUndefinedProperties` in src/lib/firebase.ts silently drops
+    // undefined instead of clearing). The mapper (`AccountingEventHandler`) already
+    // treats an absent mapping as "unconfigured and skipped".
+    const update: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(raw)) {
+      if (value === undefined) continue; // keep whatever is stored
+      if (value === null) {
+        if (ACCOUNT_SETTING_FIELDS.includes(key)) update[key] = deleteField();
+        else update[key] = null; // non-account nulls were accepted before
+      } else {
+        update[key] = typeof value === 'string' && ACCOUNT_SETTING_FIELDS.includes(key)
+          ? value.trim()
+          : value;
       }
     }
 
@@ -576,7 +597,35 @@ export class AccountingSettingsService extends BaseService<AccountingSettings> {
         const settingsRef = ctx.docRef(COLLECTIONS.ACCOUNTING_SETTINGS, ACCOUNTING_SETTINGS_ID);
         const snapshot = await ctx.get(settingsRef);
         const before = snapshot.data() as Record<string, unknown> | undefined;
-        const effective = { ...(before ?? {}), ...update };
+        const isDeleteSentinel = (v: unknown): boolean =>
+          typeof v === 'object' && v !== null && '_isDeleteFieldSentinel' in (v as object);
+        const effectiveBefore = before ?? {};
+        // Self-heal legacy data: a singleton written before these rules (or by
+        // a direct console edit) can carry an explicit `null` on a mapping.
+        // That once-legal shape now denies every write, locking the
+        // administrator out of the very screen that fixes it. When this save
+        // can see such a key and the caller did not set it this turn, WRITE
+        // its removal — pruning it only from the in-memory mirror would leave
+        // the stored null in place and the rules would keep denying every
+        // later save. An explicitly-set null went through the deleteField()
+        // branch above.
+        if (before) {
+          for (const field of ACCOUNT_SETTING_FIELDS) {
+            if (effectiveBefore[field] === null && update[field] === undefined) {
+              update[field] = deleteField();
+            }
+          }
+        }
+        const effectiveUpdate = Object.fromEntries(
+          Object.entries(update).filter(([, v]) => !isDeleteSentinel(v)),
+        );
+        const effective = { ...effectiveBefore, ...effectiveUpdate };
+        // Keys `deleteField()` removes are gone from the merged view; drop
+        // any that remain as null from this in-memory mirror so validation and
+        // the audit entry reflect the document as the rules will see it.
+        for (const field of ACCOUNT_SETTING_FIELDS) {
+          if (effective[field] === null) effective[field] = undefined;
+        }
         const configuredFields: Array<{ field: string; accountId: string }> = [];
 
         for (const field of ACCOUNT_SETTING_FIELDS) {
@@ -622,10 +671,23 @@ export class AccountingSettingsService extends BaseService<AccountingSettings> {
           }
         }
 
+        // A `deleteField()` sentinel is legal only inside ctx.update: on the
+        // update path it rides through as the field remover. On the CREATE
+        // path ctx.set writes the whole document, where a sentinel is illegal,
+        // so it uses the pruned `effective` (which carries no legacy nulls).
+        const writePayload = before
+          ? Object.fromEntries(
+              Object.entries({ ...update, updatedAt: serverTimestamp() }).filter(
+                ([, v]) => v !== undefined,
+              ),
+            )
+          : Object.fromEntries(
+              Object.entries({ ...effective }).filter(([, v]) => v !== undefined),
+            );
         if (before) {
-          ctx.update(settingsRef, { ...update, updatedAt: serverTimestamp() });
+          ctx.update(settingsRef, writePayload as Record<string, unknown>);
         } else {
-          ctx.set(settingsRef, update);
+          ctx.set(settingsRef, writePayload as Record<string, unknown>);
         }
 
         return {
