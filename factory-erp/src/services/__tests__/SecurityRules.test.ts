@@ -558,6 +558,19 @@ async function seedRoles() {
       // roles:write gate rather than by a missing document.
       'manager-role': { name: 'Manager', permissions: ['products:read', 'inventory:read'], isSystem: false },
       'admin-role-target': { name: 'Admin Target', permissions: ['users:read'], isSystem: false },
+      // Phase 6 - the maintenance read boundary. These lock the mapping
+      // `maintenance:* -> assets:read`, so each role is planted HERE, in the one
+      // privileged helper, rather than in the Phase 6 beforeAll: a role planted
+      // elsewhere is invisible to audit/static/role-fixture-coupling.mjs, which
+      // reads role ids out of this map, so an actor could be CLAIMed against a
+      // role document that does not exist and the assertion would decide on the
+      // wrong thing.
+      'p6-asset-role': { name: 'p6-asset-role', permissions: ['assets:read'], isSystem: false },
+      'p6-asset-writer-role': { name: 'p6-asset-writer-role', permissions: ['assets:read', 'assets:write'], isSystem: false },
+      // Holds maintenance:read + maintenance:write but NOT assets:*.
+      // This is the case that proves the mapping is not a coincidence.
+      'p6-maintenance-only-role': { name: 'p6-maintenance-only-role', permissions: ['maintenance:read', 'maintenance:write'], isSystem: false },
+      'p6-nobody-role': { name: 'p6-nobody-role', permissions: ['products:read'], isSystem: false },
     };
     for (const [roleId, data] of Object.entries(roles)) {
       await setDoc(doc(seedDb, 'roles', roleId), data);
@@ -6939,19 +6952,8 @@ maybeDescribe('Phase 6 - maintenance read boundary is assets:read', () => {
     await seedRoles();
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       const db = ctx.firestore();
-      const roles: Record<string, string[]> = {
-        // Holds assets:read only - the intended maintenance READ boundary.
-        'p6-asset-role': ['assets:read'],
-        // Holds assets:read + assets:write, i.e. the maintenance write boundary.
-        'p6-asset-writer-role': ['assets:read', 'assets:write'],
-        // Holds maintenance:read + maintenance:write but NOT assets:*.
-        // This is the case that proves the mapping is not a coincidence.
-        'p6-maintenance-only-role': ['maintenance:read', 'maintenance:write'],
-        'p6-nobody-role': ['products:read'],
-      };
-      for (const [roleId, permissions] of Object.entries(roles)) {
-        await setDoc(doc(db, 'roles', roleId), { name: roleId, permissions, isSystem: false });
-      }
+      // The p6-* ROLES are planted by seedRoles() above; only the actors that
+      // CLAIM them belong here.
       const users: Record<string, string> = {
         'p6-asset-reader': 'p6-asset-role',
         'p6-asset-writer': 'p6-asset-writer-role',
