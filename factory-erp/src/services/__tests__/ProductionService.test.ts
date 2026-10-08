@@ -372,6 +372,13 @@ function seedComponentStockUnits() {
     id: 'prod-paid', code: 'PAID-001', name: 'Paid Part', unit: 'pcs',
     unitPrice: 10, costPrice: 5, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp,
   };
+  // The FINISHED product every BOM/order fixture below targets: createBom /
+  // createProductionOrder validate the product master before writing, so the
+  // recipe's own product must exist too — not just its components.
+  mockStore.data[pcol]!['prod-finished'] = {
+    id: 'prod-finished', code: 'FG-001', name: 'Finished Widget', unit: 'pcs',
+    unitPrice: 0, costPrice: 0, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp,
+  };
 
   // A default stock level for each component, so `startProduction` has something
   // to take its material hold against. Generous on purpose: tests that care about

@@ -196,6 +196,22 @@ describe('QualityService', () => {
     mockStore.docCounter = 0;
     mockStore.calls = [];
     vi.clearAllMocks();
+    // Parent docs the create-time reference guards now require.
+    mockStore.data[COLLECTIONS.PRODUCTS] = {
+      'prod-1': { id: 'prod-1', code: 'WDG-001', name: 'Widget', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+      'prod-2': { id: 'prod-2', code: 'GDG-001', name: 'Gadget', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+      'prod-9': { id: 'prod-9', code: 'PRD-9', name: 'Nine', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    };
+    mockStore.data[COLLECTIONS.GOODS_RECEIPTS] = {
+      'gr-1': { id: 'gr-1', grNumber: 'GR-000001', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    };
+    mockStore.data[COLLECTIONS.PRODUCTION_ORDERS] = {
+      'po-1': { id: 'po-1', orderNumber: 'PO-000001', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+      'po-2': { id: 'po-2', orderNumber: 'PO-000002', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    };
+    mockStore.data[COLLECTIONS.CUSTOMERS] = {
+      'cust-9': { id: 'cust-9', name: 'Customer Nine', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    };
     service = new QualityService();
   });
 
@@ -206,7 +222,7 @@ describe('QualityService', () => {
         productId: 'prod-1',
         productName: 'Widget',
         productCode: 'WDG-001',
-        scheduledDate: new Date('2026-06-25'),
+        scheduledDate: new Date('2026-06-20'),
         inspectedQuantity: 100,
         checks: [{ name: 'Dimension', type: 'measurement', expected: '10mm', passed: false }],
       } as any);
@@ -229,7 +245,7 @@ describe('QualityService', () => {
         productId: 'prod-1',
         productName: 'Widget',
         productCode: 'WDG-001',
-        scheduledDate: new Date('2026-06-25'),
+        scheduledDate: new Date('2026-06-20'),
         inspectedQuantity: 100,
         checks: [],
       } as any);
@@ -249,7 +265,7 @@ describe('QualityService', () => {
         productId: 'prod-1',
         productName: 'Widget',
         productCode: 'WDG-001',
-        scheduledDate: new Date('2026-06-25'),
+        scheduledDate: new Date('2026-06-20'),
         inspectedQuantity: 100,
         checks: [],
       } as any);
@@ -271,7 +287,7 @@ describe('QualityService', () => {
         productId: 'prod-1',
         productName: 'Widget',
         productCode: 'WDG-001',
-        scheduledDate: new Date('2026-06-25'),
+        scheduledDate: new Date('2026-06-20'),
         inspectedQuantity: 100,
         checks: [],
       } as any);
@@ -305,7 +321,7 @@ describe('QualityService', () => {
         productId: 'prod-1',
         productName: 'Widget',
         productCode: 'WDG-001',
-        scheduledDate: new Date('2026-06-25'),
+        scheduledDate: new Date('2026-06-20'),
         inspectedQuantity: 100,
         checks: [],
       } as any);
@@ -322,7 +338,7 @@ describe('QualityService', () => {
         productId: 'prod-1',
         productName: 'Widget',
         productCode: 'WDG-001',
-        scheduledDate: new Date('2026-06-25'),
+        scheduledDate: new Date('2026-06-20'),
         inspectedQuantity: 100,
         checks: [],
       } as any);
@@ -348,7 +364,7 @@ describe('QualityService', () => {
         productCode: 'WDG-001',
         inspectorId: 'insp-1',
         inspectorName: 'Inspector',
-        scheduledDate: new Date('2026-06-25'),
+        scheduledDate: new Date('2026-06-20'),
         inspectedQuantity: 100,
         checks: [],
         ...overrides,
@@ -494,7 +510,7 @@ describe('QualityService', () => {
       const inspection = await service.createInspection({
         inspectionType: 'incoming', referenceType: 'purchase_receipt', referenceId: 'gr-1',
         productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', lotNumber: 'LOT-1', warehouseId: 'wh-1',
-        inspectorId: 'inspector-1', inspectorName: 'Inspector', scheduledDate: new Date(),
+        inspectorId: 'inspector-1', inspectorName: 'Inspector', scheduledDate: mockTimestamp,
         checks: [], inspectedQuantity: 10, qualityHoldQuantity: 10,
       } as any);
 
@@ -523,7 +539,7 @@ describe('QualityService', () => {
       const inspection = await service.createInspection({
         inspectionType: 'incoming', referenceType: 'purchase_receipt', referenceId: 'gr-1',
         productId: 'prod-1', productCode: 'PC-1', productName: 'Widget', lotNumber: 'LOT-1', warehouseId: 'wh-1',
-        inspectorId: 'inspector-1', inspectorName: 'Inspector', scheduledDate: new Date(),
+        inspectorId: 'inspector-1', inspectorName: 'Inspector', scheduledDate: mockTimestamp,
         checks: [], inspectedQuantity: 10, qualityHoldQuantity: 10,
       } as any);
 
@@ -537,7 +553,7 @@ describe('QualityService', () => {
     it('rejects invalid inspection completion inputs without changing status', async () => {
       const inspection = await service.createInspection({
         inspectionType: 'incoming', productId: 'prod-1', productName: 'Widget', productCode: 'PC-1',
-        scheduledDate: new Date(), checks: [], inspectedQuantity: 10,
+        scheduledDate: mockTimestamp, checks: [], inspectedQuantity: 10,
       } as any);
       await service.startInspection(inspection.id);
 
@@ -552,7 +568,7 @@ describe('QualityService', () => {
     it('rejects non-positive inspected quantity at creation', async () => {
       await expect(service.createInspection({
         inspectionType: 'incoming', productId: 'prod-1', productName: 'Widget', productCode: 'PC-1',
-        scheduledDate: new Date(), checks: [], inspectedQuantity: 0,
+        scheduledDate: mockTimestamp, checks: [], inspectedQuantity: 0,
       } as any)).rejects.toThrow('positive and finite');
     });
 
@@ -587,7 +603,7 @@ describe('QualityService', () => {
         productId: 'prod-1',
         productName: 'Widget',
         productCode: 'WDG-001',
-        scheduledDate: new Date('2026-06-25'),
+        scheduledDate: new Date('2026-06-20'),
         inspectedQuantity: 100,
         checks: [],
       } as any);
@@ -604,7 +620,7 @@ describe('QualityService', () => {
         productId: 'prod-1',
         productName: 'Widget',
         productCode: 'WDG-001',
-        scheduledDate: new Date('2026-06-25'),
+        scheduledDate: new Date('2026-06-20'),
         inspectedQuantity: 100,
         checks: [],
       } as any);
@@ -626,7 +642,7 @@ describe('QualityService', () => {
         productId: 'prod-1',
         productName: 'Widget',
         productCode: 'WDG-001',
-        scheduledDate: new Date('2026-06-25'),
+        scheduledDate: new Date('2026-06-20'),
         inspectedQuantity: 10,
         checks: [],
       } as any);
@@ -635,7 +651,7 @@ describe('QualityService', () => {
         productId: 'prod-2',
         productName: 'Gadget',
         productCode: 'GDG-001',
-        scheduledDate: new Date('2026-06-26'),
+        scheduledDate: new Date('2026-06-21'),
         inspectedQuantity: 20,
         checks: [],
       } as any);
@@ -878,6 +894,10 @@ describe('QualityService', () => {
 
   describe('createCapa', () => {
     it('should create a CAPA in open status with numbered actions', async () => {
+      // Parent NCR the create-time reference guard requires.
+      mockStore.data[COLLECTIONS.NCRS] = {
+        'ncr-1': { id: 'ncr-1', ncrNumber: 'NCR-20260715-001', status: 'open', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+      };
       const capa = await service.createCapa({
         capaType: 'corrective',
         priority: 'high',
@@ -887,7 +907,7 @@ describe('QualityService', () => {
         ncrId: 'ncr-1',
         ncrNumber: 'NCR-20260715-001',
         assignedTo: 'user-2',
-        targetDate: new Date('2026-07-15'),
+        targetDate: new Date('2026-06-20'),
         actions: [
           { title: 'Replace tooling', assignedTo: 'user-3', dueDate: new Date('2026-07-01') },
           { title: 'Update SOP', assignedTo: 'user-4', dueDate: new Date('2026-07-10') },
@@ -913,7 +933,7 @@ describe('QualityService', () => {
         title: 'Fix process',
         description: 'Fix',
         assignedTo: 'user-2',
-        targetDate: new Date('2026-07-15'),
+        targetDate: new Date('2026-06-20'),
         actions: [
           { title: 'Action 1', assignedTo: 'user-3', dueDate: new Date('2026-07-01') },
         ],
@@ -935,7 +955,7 @@ describe('QualityService', () => {
         title: 'Fix process',
         description: 'Fix',
         assignedTo: 'user-2',
-        targetDate: new Date('2026-07-15'),
+        targetDate: new Date('2026-06-20'),
         actions: [
           { title: 'Action 1', assignedTo: 'user-3', dueDate: new Date('2026-07-01') },
           { title: 'Action 2', assignedTo: 'user-4', dueDate: new Date('2026-07-10') },
@@ -960,7 +980,7 @@ describe('QualityService', () => {
         title: 'Fix',
         description: 'Fix',
         assignedTo: 'user-2',
-        targetDate: new Date('2026-07-15'),
+        targetDate: new Date('2026-06-20'),
         actions: [{ title: 'Do thing', assignedTo: 'user-3', dueDate: new Date('2026-07-01') }],
       } as any);
 
@@ -981,7 +1001,7 @@ describe('QualityService', () => {
         title: 'Fix',
         description: 'Fix',
         assignedTo: 'user-2',
-        targetDate: new Date('2026-07-15'),
+        targetDate: new Date('2026-06-20'),
         actions: [{ title: 'Do thing', assignedTo: 'user-3', dueDate: new Date('2026-07-01') }],
       } as any);
 
@@ -1021,7 +1041,7 @@ describe('QualityService', () => {
         productId: 'prod-1',
         productName: 'Widget',
         productCode: 'WDG-001',
-        scheduledDate: new Date('2026-06-25'),
+        scheduledDate: new Date('2026-06-20'),
         inspectedQuantity: 10,
         checks: [],
       } as any);
@@ -1111,7 +1131,7 @@ describe('QualityService', () => {
 
       await expect(service.createInspection({
         inspectionType: 'incoming', productId: 'p', productName: 'W', productCode: 'C',
-        scheduledDate: new Date(), inspectedQuantity: 1, checks: [],
+        scheduledDate: mockTimestamp, inspectedQuantity: 1, checks: [],
       } as any)).rejects.toThrow('Permission denied');
     });
   });

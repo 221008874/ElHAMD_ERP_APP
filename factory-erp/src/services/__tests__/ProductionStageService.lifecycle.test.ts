@@ -136,6 +136,8 @@ function seedStage(id: string, overrides: Record<string, unknown> = {}) {
     quantityStarted: 0,
     quantityCompleted: 0,
     quantityScrapped: 0,
+    scheduledDate: mockTimestamp,
+    startedAt: mockTimestamp,
     createdAt: mockTimestamp,
     updatedAt: mockTimestamp,
     createdBy: 'user-1',

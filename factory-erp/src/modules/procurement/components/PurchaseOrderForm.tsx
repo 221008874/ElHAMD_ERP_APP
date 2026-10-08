@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { TextField, SelectField, TextAreaField } from '../../../components/forms';
@@ -99,48 +99,52 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
   );
 
   const requisitionId = watch('requisitionId');
+  const lastPrefilledRequisitionId = useRef<string | null>(null);
 
-  // When a requisition is selected, prefill the form with requisition details
+  // When a requisition is selected, prefill the form with requisition details.
+  // Runs ONCE per requisition id: the items rewrite below changes `fields`, so
+  // a `fields` dependency here would re-trigger the effect in an endless
+  // fetch/rewrite loop that wipes anything the user edits in the dialog.
   useEffect(() => {
-    if (requisitionId && requisitionOptions && requisitionOptions.length > 0) {
-      // Fetch requisition details
-      procurementService.requisitions.getById(requisitionId).then((requisition: PurchaseRequisition | null) => {
-        if (!requisition) return;
-        
-        // Populate notes with requisition notes and department
-        const requisitionNotes = [
-          requisition.notes,
-          requisition.department ? `القسم: ${requisition.department}` : null,
-        ].filter(Boolean).join('\n');
-        if (requisitionNotes && !getValues('notes')) {
-          setValue('notes', requisitionNotes);
+    if (!requisitionId || lastPrefilledRequisitionId.current === requisitionId) return;
+    lastPrefilledRequisitionId.current = requisitionId;
+    procurementService.requisitions.getById(requisitionId).then((requisition: PurchaseRequisition | null) => {
+      if (!requisition) return;
+
+      // Populate notes with requisition notes and department
+      const requisitionNotes = [
+        requisition.notes,
+        requisition.department ? `القسم: ${requisition.department}` : null,
+      ].filter(Boolean).join('\n');
+      if (requisitionNotes && !getValues('notes')) {
+        setValue('notes', requisitionNotes);
+      }
+
+      // Populate items from requisition (replace existing items)
+      if ((requisition.items ?? []).length > 0) {
+        // Clear existing items
+        for (let i = fields.length - 1; i >= 0; i--) {
+          remove(i);
         }
-        
-        // Populate items from requisition (replace existing items)
-        if ((requisition.items ?? []).length > 0) {
-          // Clear existing items
-          for (let i = fields.length - 1; i >= 0; i--) {
-            remove(i);
-          }
-          
-          // Add requisition items
-          requisition.items.forEach((reqItem) => {
-            append({
-              productId: reqItem.productId,
-              productCode: reqItem.productCode || '',
-              productName: reqItem.productName || '',
-              quantity: reqItem.quantity,
-              unit: reqItem.unit || '',
-              totalPrice: 0, // Will be calculated when unitPrice is set
-            });
+
+        // Add requisition items
+        requisition.items.forEach((reqItem) => {
+          append({
+            productId: reqItem.productId,
+            productCode: reqItem.productCode || '',
+            productName: reqItem.productName || '',
+            quantity: reqItem.quantity,
+            unit: reqItem.unit || '',
+            totalPrice: 0, // Will be calculated when unitPrice is set
           });
-        }
-      }).catch((error: unknown) => {
-        console.warn('Failed to fetch requisition details:', error);
-        // Continue with empty form if service call fails
-      });
-    }
-  }, [requisitionId, requisitionOptions, append, remove, getValues, setValue, fields]);
+        });
+      }
+    }).catch((error: unknown) => {
+      console.warn('Failed to fetch requisition details:', error);
+      // Continue with empty form if service call fails
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per requisition id; `fields` would self-retrigger
+  }, [requisitionId]);
 
   const supplierTerms = selectedSupplier
     ? supplierPaymentTermsLabel(selectedSupplier.paymentTerms, selectedSupplier.paymentTermsText)

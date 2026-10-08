@@ -154,13 +154,13 @@ function seedBase() {
     'cust-1': { id: 'cust-1', name: 'Test Customer', code: 'CUST-001', createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
   mockStore.data[COLLECTIONS.ACCOUNTS] = {
-    'acc-ar': { id: 'acc-ar', code: '1130', name: 'AR', accountType: 'asset', createdAt: mockTimestamp, updatedAt: mockTimestamp },
-    'acc-rev': { id: 'acc-rev', code: '4100', name: 'Revenue', accountType: 'revenue', createdAt: mockTimestamp, updatedAt: mockTimestamp },
-    'acc-cogs': { id: 'acc-cogs', code: '5100', name: 'COGS', accountType: 'expense', createdAt: mockTimestamp, updatedAt: mockTimestamp },
-    'acc-inv': { id: 'acc-inv', code: '1141', name: 'Inv', accountType: 'asset', createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-ar': { id: 'acc-ar', code: '1130', name: 'AR', accountType: 'asset', isGroup: false, allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-rev': { id: 'acc-rev', code: '4100', name: 'Revenue', accountType: 'revenue', isGroup: false, allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-cogs': { id: 'acc-cogs', code: '5100', name: 'COGS', accountType: 'expense', isGroup: false, allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-inv': { id: 'acc-inv', code: '1141', name: 'Inv', accountType: 'asset', isGroup: false, allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
     // Cash leg for the AR-relief cross-path test. `allowPosting` must be true
     // or PaymentService refuses it as a non-posting account.
-    'acc-cash': { id: 'acc-cash', code: '1110', name: 'Cash', accountType: 'asset', isGroup: false, allowPosting: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-cash': { id: 'acc-cash', code: '1110', name: 'Cash', accountType: 'asset', isGroup: false, allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
   mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS] = {
     default: {
@@ -484,6 +484,10 @@ describe('sales returns', () => {
       return value.referenceType === 'sales_return' && value.referenceId === ret.id;
     }) as Record<string, unknown>;
     expect(inspection).toBeDefined();
+    // The auto-created inspection's scheduledDate is stamped with a real
+    // `new Date()` while the mock freezes Timestamp.now() at mockTimestamp;
+    // pin it so performed >= scheduled holds as it does in production.
+    inspection.scheduledDate = mockTimestamp;
     await qualityService.startInspection(inspection!.id as string);
     await qualityService.completeInspection(inspection!.id as string, 'pass', [], 4, 0, 0);
     expect(mockStore.data[COLLECTIONS.STOCK_LEVELS]!['sl-1']).toMatchObject({ quantity: 4, quarantinedQuantity: 4, availableQuantity: 0 });
@@ -648,6 +652,7 @@ describe('sales returns', () => {
       amount: afterReturn.balance as number,
       paymentMethod: 'cash',
       accountId: 'acc-cash',
+      currency: 'SAR',
       reference: 'SETTLE-AFTER-RETURN',
       allocations: [{ invoiceId: invoice.id, amountAllocated: afterReturn.balance as number }],
     }, 'user-1', 'user@test.com');

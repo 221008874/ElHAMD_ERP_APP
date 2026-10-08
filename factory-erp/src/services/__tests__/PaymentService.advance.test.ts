@@ -120,7 +120,7 @@ describe('Payment advances and reconciliation', () => {
 
   it('applies an advance to an invoice, reducing both balances', async () => {
     mockStore.data[COLLECTIONS.SUPPLIER_INVOICES] = {
-      'inv-1': { id: 'inv-1', invoiceNumber: 'SI-001', supplierId: 'sup-1', supplierName: 'Supplier A', total: 600, paidAmount: 0, balance: 600, status: 'posted', currency: 'SAR', invoiceDate: mockTimestamp, dueDate: new Date('2026-07-01'), createdAt: mockTimestamp, updatedAt: mockTimestamp },
+      'inv-1': { id: 'inv-1', invoiceNumber: 'SI-001', supplierId: 'sup-1', supplierName: 'Supplier A', total: 600, paidAmount: 0, balance: 600, status: 'posted', currency: 'SAR', invoiceDate: new Date('2026-06-10'), dueDate: new Date('2026-07-01'), createdAt: mockTimestamp, updatedAt: mockTimestamp },
     };
     const pay = await service.createPayment({
       direction: 'payable', counterpartyId: 'sup-1', paymentDate: new Date('2026-06-15'),
@@ -157,7 +157,7 @@ describe('Payment advances and reconciliation', () => {
   });
 
   it('marks a posted payment as cleared and bounced (with invoice unwind on bounce)', async () => {    mockStore.data[COLLECTIONS.SUPPLIER_INVOICES] = {
-      'inv-1': { id: 'inv-1', invoiceNumber: 'SI-001', supplierId: 'sup-1', supplierName: 'Supplier A', total: 400, paidAmount: 0, balance: 400, status: 'posted', currency: 'SAR', invoiceDate: mockTimestamp, dueDate: new Date('2026-07-01'), createdAt: mockTimestamp, updatedAt: mockTimestamp },
+      'inv-1': { id: 'inv-1', invoiceNumber: 'SI-001', supplierId: 'sup-1', supplierName: 'Supplier A', total: 400, paidAmount: 0, balance: 400, status: 'posted', currency: 'SAR', invoiceDate: new Date('2026-06-10'), dueDate: new Date('2026-07-01'), createdAt: mockTimestamp, updatedAt: mockTimestamp },
     };
     const pay = await service.createPayment({
       direction: 'payable', counterpartyId: 'sup-1', paymentDate: new Date('2026-06-15'),
@@ -180,7 +180,7 @@ describe('Payment advances and reconciliation', () => {
 
   it('G10: advance/cleared/bounced audits carry before/after snapshots (action names unchanged)', async () => {
     mockStore.data[COLLECTIONS.SUPPLIER_INVOICES] = {
-      'inv-1': { id: 'inv-1', invoiceNumber: 'SI-001', supplierId: 'sup-1', supplierName: 'Supplier A', total: 600, paidAmount: 0, balance: 600, status: 'posted', currency: 'SAR', invoiceDate: mockTimestamp, dueDate: new Date('2026-07-01'), createdAt: mockTimestamp, updatedAt: mockTimestamp },
+      'inv-1': { id: 'inv-1', invoiceNumber: 'SI-001', supplierId: 'sup-1', supplierName: 'Supplier A', total: 600, paidAmount: 0, balance: 600, status: 'posted', currency: 'SAR', invoiceDate: new Date('2026-06-10'), dueDate: new Date('2026-07-01'), createdAt: mockTimestamp, updatedAt: mockTimestamp },
     };
     const pay = await service.createPayment({
       direction: 'payable', counterpartyId: 'sup-1', paymentDate: new Date('2026-06-15'),

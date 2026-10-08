@@ -71,6 +71,12 @@ vi.mock('../hooks/useMaintenance', () => ({
   useWorkOrderList: () => ({ data: [], isLoading: false }),
 }));
 
+// The page reads the chart of accounts for asset cost accounts; the test
+// renders without a QueryClientProvider, so cut the hook at the module.
+vi.mock('../../accounting/hooks/useAccounts', () => ({
+  useChartOfAccounts: () => ({ data: null, isLoading: false }),
+}));
+
 beforeEach(() => {
   cleanup();
 });

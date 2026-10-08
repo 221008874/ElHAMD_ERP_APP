@@ -120,9 +120,9 @@ const D = (y: number, m: number, d: number) => {
 
 function seedBase(withFxAccount = true) {
   mockStore.data[COLLECTIONS.ACCOUNTS] = {
-    'acc-ar': { id: 'acc-ar', code: '1130', name: 'AR', accountType: 'asset', createdAt: mockTimestamp, updatedAt: mockTimestamp },
-    'acc-ap': { id: 'acc-ap', code: '2110', name: 'AP', accountType: 'liability', createdAt: mockTimestamp, updatedAt: mockTimestamp },
-    'acc-fx': { id: 'acc-fx', code: '5900', name: 'FX Gain/Loss', accountType: 'expense', createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-ar': { id: 'acc-ar', code: '1130', name: 'AR', accountType: 'asset', isGroup: false, allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-ap': { id: 'acc-ap', code: '2110', name: 'AP', accountType: 'liability', isGroup: false, allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-fx': { id: 'acc-fx', code: '5900', name: 'FX Gain/Loss', accountType: 'expense', isGroup: false, allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
   mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS] = {
     default: {

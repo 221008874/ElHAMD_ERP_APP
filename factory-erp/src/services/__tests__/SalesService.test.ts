@@ -18,7 +18,14 @@ const mockAuthCtx = vi.hoisted(() => ({
 
 vi.mock('../AuthorizationService', () => ({
   AuthorizationService: {
-    requirePermission: vi.fn().mockResolvedValue(mockAuthCtx),
+    // The creator (user-1) stamps every quotation/order, and the service refuses
+    // a creator approving their own document — so SALES_APPROVE resolves as a
+    // second user, letting these tests exercise approval itself rather than the
+    // self-approval guard (covered on its own elsewhere).
+    requirePermission: vi.fn(async (permission: string) =>
+      permission === 'sales:approve'
+        ? { ...mockAuthCtx, userId: 'user-2', userEmail: 'u2@test.com' }
+        : mockAuthCtx),
     requireAllPermissions: vi.fn().mockResolvedValue(mockAuthCtx),
     resolveAuthContext: vi.fn().mockResolvedValue(mockAuthCtx),
   },
@@ -724,7 +731,9 @@ describe('SalesService', () => {
         deliveredBy: 'user-1',
         warehouseId: 'wh-1',
       })).rejects.toThrow(/customer must match/i);
-      expect(mockStore.data[COLLECTIONS.DELIVERIES]).toBeUndefined();
+      // The mock materializes an empty collection map on any collection access;
+      // the real invariant is that no delivery document was written.
+      expect(Object.keys(mockStore.data[COLLECTIONS.DELIVERIES] ?? {})).toHaveLength(0);
     });
 
     it('rejects a delivery warehouse that differs from the sales order warehouse', async () => {
@@ -735,7 +744,9 @@ describe('SalesService', () => {
         deliveredBy: 'user-1',
         warehouseId: 'wh-2',
       })).rejects.toThrow(/warehouse must match/i);
-      expect(mockStore.data[COLLECTIONS.DELIVERIES]).toBeUndefined();
+      // The mock materializes an empty collection map on any collection access;
+      // the real invariant is that no delivery document was written.
+      expect(Object.keys(mockStore.data[COLLECTIONS.DELIVERIES] ?? {})).toHaveLength(0);
     });
 
     it('uses order commercial fields instead of caller line values', async () => {

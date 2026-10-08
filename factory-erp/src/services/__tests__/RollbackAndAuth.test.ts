@@ -300,6 +300,16 @@ function seedProducts() {
     // checked against anything, and completion is refused before it ever reaches
     // the insufficient-stock path this file is about.
     'prod-raw': { id: 'prod-raw', code: 'RAW', name: 'Raw', unit: 'pcs', baseUnit: 'pcs', unitPrice: 5, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'prod-finished': { id: 'prod-finished', code: 'FG-1', name: 'Finished', unit: 'pcs', baseUnit: 'pcs', unitPrice: 0, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+  };
+}
+
+/** Parent warehouses the transfer fixtures reference — create validates them. */
+function seedWarehouses() {
+  mockStore.data[COLLECTIONS.WAREHOUSES] = {
+    'wh-src': { id: 'wh-src', name: 'Source', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'wh-dst': { id: 'wh-dst', name: 'Destination', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'wh-1': { id: 'wh-1', name: 'Main', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
 }
 
@@ -325,6 +335,7 @@ describe('Rollback tests — no audit entries on failure', () => {
     mockStore.calls = [];
     vi.clearAllMocks();
     seedProducts();
+    seedWarehouses();
     inventoryService = new InventoryService();
     procurementService = new ProcurementService();
     productionService = new ProductionService();

@@ -105,6 +105,8 @@ vi.mock('../hooks/useMaintenance', () => {
     useCompleteWorkOrder: () => ({ mutateAsync: completeWorkOrder, mutate: () => {}, isPending: false }),
     useCancelWorkOrder: mutation,
     useRecordWorkOrderTask: () => ({ mutateAsync: recordTask, mutate: () => {}, isPending: false }),
+    useMaintenancePlanList: () => ({ data: [], isLoading: false }),
+    useMaintenancePlan: () => ({ data: null, isLoading: false }),
   };
 });
 

@@ -141,10 +141,10 @@ function seedBase() {
     'cust-1': { id: 'cust-1', name: 'Customer A', code: 'CUST-1', createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
   mockStore.data[COLLECTIONS.ACCOUNTS] = {
-    'acc-ap': { id: 'acc-ap', code: '2110', name: 'AP', accountType: 'liability', createdAt: mockTimestamp, updatedAt: mockTimestamp },
-    'acc-ar': { id: 'acc-ar', code: '1130', name: 'AR', accountType: 'asset', createdAt: mockTimestamp, updatedAt: mockTimestamp },
-    'acc-rev': { id: 'acc-rev', code: '4100', name: 'Revenue', accountType: 'revenue', createdAt: mockTimestamp, updatedAt: mockTimestamp },
-    'acc-inv': { id: 'acc-inv', code: '1141', name: 'Inv', accountType: 'asset', createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-ap': { id: 'acc-ap', code: '2110', name: 'AP', accountType: 'liability', isGroup: false, allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-ar': { id: 'acc-ar', code: '1130', name: 'AR', accountType: 'asset', isGroup: false, allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-rev': { id: 'acc-rev', code: '4100', name: 'Revenue', accountType: 'revenue', isGroup: false, allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'acc-inv': { id: 'acc-inv', code: '1141', name: 'Inv', accountType: 'asset', isGroup: false, allowPosting: true, isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
   mockStore.data[COLLECTIONS.ACCOUNTING_SETTINGS] = {
     default: {

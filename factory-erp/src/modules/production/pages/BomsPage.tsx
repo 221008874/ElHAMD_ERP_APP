@@ -411,6 +411,10 @@ export default function BomsPage() {
       canCreate={canWrite}
       createOpen={formOpen}
       onOpenChange={setFormOpen}
+      // The create button must open a BLANK create dialog: `openEdit` leaves
+      // `editingBom` set, and without clearing it here "Add new" would reopen
+      // the last-edited BOM in edit mode.
+      onCreateOpen={() => setEditingBom(null)}
       createLoading={isMutationLoading}
       createChildren={
         <BomForm

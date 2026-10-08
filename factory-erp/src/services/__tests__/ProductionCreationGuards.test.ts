@@ -169,6 +169,13 @@ describe('BOM and production-order creation guards', () => {
     mockStore.data = {};
     mockStore.docCounter = 0;
     vi.clearAllMocks();
+    // createBom / createProductionOrder validate the product master before
+    // writing, so the recipe's own product must exist in the fixture.
+    mockStore.data[COLLECTIONS.PRODUCTS] = {
+      'prod-fg': { id: 'prod-fg', code: 'FG-1', name: 'Finished Good', unit: 'pcs', baseUnit: 'pcs', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+      'prod-finished': { id: 'prod-finished', code: 'FG-2', name: 'Finished', unit: 'pcs', baseUnit: 'pcs', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+      'p': { id: 'p', code: 'P', name: 'Free BOM Target', unit: 'pcs', baseUnit: 'pcs', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    };
     service = new ProductionService();
   });
 

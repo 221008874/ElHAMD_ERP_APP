@@ -758,9 +758,10 @@ await runBusinessTransaction({
           // previous iteration's write, which fails with 2+ parts used.
           const partReads = await Promise.all(
             partsUsed.map(async (part) => {
-              if (!part.sparePartId) {
-                throw new Error('Spare part usage requires a sparePartId');
-              }
+              // A line with no sparePartId is a free-text cost line (M3): it
+              // keeps the submitted cost but never touches stock. The write
+              // phase below skips it via `!part.sparePartId || !partData`.
+              if (!part.sparePartId) return { part, partData: null };
               const partSnap = await ctx.get(ctx.docRef(COLLECTIONS.SPARE_PARTS, part.sparePartId));
               return { part, partData: partSnap.data() };
             })

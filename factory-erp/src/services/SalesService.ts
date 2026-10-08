@@ -1145,7 +1145,11 @@ export class SalesService {
           const ref = doc(ctx.collectionRef(COLLECTIONS.DELIVERIES));
           const docData = {
             ...data,
-            salesOrderId: freshOrder.id,
+            // orderSnap.id, NOT freshOrder.id: snapshot DATA never carries the
+            // document id, so reading `.id` off it stored `undefined` here and
+            // stripped salesOrderId from every delivery — orphaning the order's
+            // reservation so its stock stayed reserved after completion.
+            salesOrderId: orderSnap.id,
             customerId: freshOrder.customerId,
             warehouseId,
             items: deliveryItems,
@@ -1166,7 +1170,11 @@ export class SalesService {
           ctx.set(pickRef, {
             pickNumber,
             deliveryId: ref.id,
-            salesOrderId: freshOrder.id,
+            // orderSnap.id, NOT freshOrder.id: snapshot DATA never carries the
+            // document id, so reading `.id` off it stored `undefined` here and
+            // stripped salesOrderId from every delivery — orphaning the order's
+            // reservation so its stock stayed reserved after completion.
+            salesOrderId: orderSnap.id,
             warehouseId,
             status: 'draft' as const,
             lines: pickLines,

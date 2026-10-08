@@ -33,9 +33,13 @@ vi.mock('firebase/firestore', () => {
     return `mock-${mockStore.docCounter}`;
   }
 
-  function matchesConstraints(docVal: Record<string, unknown>): boolean {
+  function matchesConstraints(docVal: Record<string, unknown>, docId?: string): boolean {
     for (const c of activeConstraints) {
-      if (c.op === '==') {
+      if (c.field === '__name__') {
+        // documentId() queries compare against the document key, not a field.
+        if (c.op === 'in' && !(c.value as unknown[]).includes(docId)) return false;
+        if (c.op === '==' && docId !== c.value) return false;
+      } else if (c.op === '==') {
         if (docVal[c.field] !== c.value) return false;
       } else if (c.op === 'in') {
         const arr = c.value as unknown[];
@@ -87,7 +91,7 @@ vi.mock('firebase/firestore', () => {
 
       let entries = Object.entries(colData);
       if (activeConstraints.length > 0) {
-        entries = entries.filter(([, d]) => matchesConstraints(d as Record<string, unknown>));
+        entries = entries.filter(([id, d]) => matchesConstraints(d as Record<string, unknown>, id));
       }
 
       return {
@@ -133,6 +137,11 @@ vi.mock('firebase/firestore', () => {
       return { col: colRef.id, collectionName: colRef.id, constraints: parsedConstraints };
     }),
     where: vi.fn((field: string, op: string, value: unknown) => ({ field, op, value })),
+    documentId: vi.fn(() => '__name__'),
+    Timestamp: {
+      now: vi.fn(() => ({ toDate: () => mockTimestamp, valueOf: () => mockTimestamp.getTime() })),
+      fromDate: vi.fn((d: Date) => ({ toDate: () => d, valueOf: () => d.getTime() })),
+    },
     orderBy: vi.fn((_field: string, _dir?: string) => ({})),
     limit: vi.fn((_n: number) => ({})),
     startAfter: vi.fn((_cursor: unknown) => ({})),
@@ -319,6 +328,21 @@ describe('InventoryService', () => {
     mockStore.docCounter = 0;
     mockStore.calls = [];
     vi.clearAllMocks();
+    // Parent docs the create-time guards now require: active warehouses and
+    // active product masters (prod-invalid is intentionally left unseeded —
+    // tests assert it fails validation).
+    mockStore.data[COLLECTIONS.WAREHOUSES] = Object.fromEntries(
+      ['wh-1', 'wh-2', 'wh-3', 'wh-source', 'wh-dest'].map((id) => [
+        id, { id, name: id.toUpperCase(), isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+      ]),
+    );
+    mockStore.data[COLLECTIONS.PRODUCTS] = Object.fromEntries(
+      ['prod-1', 'prod-2', 'prod-3', 'prod-4', 'prod-5', 'prod-6', 'prod-7', 'prod-8', 'prod-9', 'prod-10',
+       'prod-11', 'prod-a', 'prod-b', 'prod-c', 'prod-edit', 'prod-lot', 'prod-lot-create', 'prod-owned',
+       'prod-race', 'prod-serial'].map((id) => [
+        id, { id, code: id, name: id, unit: 'pcs', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+      ]),
+    );
     service = new InventoryService();
   });
 

@@ -32,7 +32,9 @@ const committed: Record<string, unknown> = {};
 
 vi.mock('../AccountingService', () => ({
   accountingSettingsService: { getSettings },
-  accountingService: { getById: async (id: string) => ({ id, code: id, name: id }) },
+  // A complete posting account: resolvePostingAccounts refuses stubs missing
+  // allowPosting / isActive, which are required on every real chart-of-accounts doc.
+  accountingService: { getById: async (id: string) => ({ id, code: id, name: id, isGroup: false, allowPosting: true, isActive: true }) },
 }));
 
 vi.mock('../AccountBalanceService', () => ({

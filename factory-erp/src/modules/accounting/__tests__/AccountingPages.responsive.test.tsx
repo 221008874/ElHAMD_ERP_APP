@@ -91,6 +91,7 @@ vi.mock('../hooks/useInvoices', () => ({
 vi.mock('../hooks/usePayments', () => ({
   usePayments: () => ({ data: { data: rows, hasMore: false, nextCursor: null }, isLoading: false, error: null, refetch: () => {} }),
   useCreatePayment: mutation,
+  useUpdatePayment: mutation,
   usePostPayment: mutation,
   useCancelPayment: mutation,
   useReversePayment: mutation,
