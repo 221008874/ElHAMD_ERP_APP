@@ -4,6 +4,7 @@ import { useAuthStore } from '../../../stores/authStore';
 import { useUpdateProfile } from '../hooks/useSettings';
 import { profileSchema, type ProfileFormData } from '../schemas';
 import { arDate } from '../../../lib/arLocale';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 export default function ProfilePage() {
   // The signed-in user's own role document: `firestore.rules` allows reading
@@ -115,7 +116,7 @@ export default function ProfilePage() {
 
           {updateProfile.isError && (
             <div className="mt-4 rounded-md bg-destructive/15 p-3 text-sm text-destructive">
-              {updateProfile.error instanceof Error ? updateProfile.error.message : 'فشل تحديث الملف الشخصي.'}
+              {toUserMessage(updateProfile.error, { fallback: 'فشل تحديث الملف الشخصي.' })}
             </div>
           )}
 

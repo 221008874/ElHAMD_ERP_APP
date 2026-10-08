@@ -286,7 +286,7 @@ export default function PayrollPage() {
               )}
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b text-right">
+                  <tr className="border-b text-start">
                     <th className="p-2">الموظف</th>
                     <th className="p-2">الإجمالي</th>
                     <th className="p-2">غياب</th>

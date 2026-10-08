@@ -2,6 +2,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useChangePassword } from '../hooks/useSettings';
 import { changePasswordSchema, type ChangePasswordFormData } from '../schemas';
+import { toUserMessage } from '../../../lib/errorMessages';
 
 export default function ChangePasswordPage() {
   const changePassword = useChangePassword();
@@ -61,7 +62,7 @@ export default function ChangePasswordPage() {
 
           {changePassword.isError && (
             <div className="mt-4 rounded-md bg-destructive/15 p-3 text-sm text-destructive">
-              {changePassword.error instanceof Error ? changePassword.error.message : 'فشل تحديث كلمة المرور.'}
+              {toUserMessage(changePassword.error, { fallback: 'فشل تحديث كلمة المرور.' })}
             </div>
           )}
 

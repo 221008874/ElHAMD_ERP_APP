@@ -227,6 +227,11 @@ describe('translateError — accounting + validation', () => {
     ['Transfer item quantity must be a positive finite number', 'أكبر من صفر'],
     ['Minimum stock level must be a non-negative number', 'أكبر من صفر'],
     ['This invoice has already been posted; it cannot be matched', null],
+    [
+      'Credit limit exceeded for customer: exposure 5000 + 200 exceeds limit 5000 (AR open 3000, orders open 2200)',
+      'حد الائتمان',
+    ],
+    ['Credit limit exceeded', 'حد الائتمان'],
   ])('%s', (en, fragment) => {
     expectArabic(en, ...(fragment ? [fragment] : []));
   });

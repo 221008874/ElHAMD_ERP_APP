@@ -811,6 +811,10 @@ const BUSINESS_RULES: ReadonlyArray<(raw: string) => string | null> = [
       : null,
   // Accounting: the most repeated bespoke family (11 sites).
   (raw) =>
+    /^credit limit exceeded/i.test(raw)
+      ? 'تجاوز هذا العميل حد الائتمان المسموح به. راجع حد الائتمان في ملف العميل أو سجّل دفعة لتخفيض المديونية قبل الترحيل.'
+      : null,
+  (raw) =>
     /^auto-posting is disabled/i.test(raw)
       ? 'الترحيل التلقائي معطّل. فعّله من إعدادات المحاسبة، أو رحّل القيد المحاسبي يدوياً.'
       : null,

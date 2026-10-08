@@ -309,12 +309,12 @@ export default function DeliveryPickListPage() {
         )}
         {deliveryQuery.error instanceof Error && (
           <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-            {deliveryQuery.error.message}
+            {toUserMessage(deliveryQuery.error, { fallback: 'تعذّر تحميل بيانات التسليم. حاول مرة أخرى.' })}
           </div>
         )}
         {pickListsQuery.error instanceof Error && (
           <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-            {pickListsQuery.error.message}
+            {toUserMessage(pickListsQuery.error, { fallback: 'تعذّر تحميل قوائم التجهيز. حاول مرة أخرى.' })}
           </div>
         )}
 

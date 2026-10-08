@@ -223,9 +223,7 @@ defaultExchangeGainLossAccountId: data.defaultExchangeGainLossAccountId || null,
       )}
       {saveSettings.isError && (
         <div className="rounded-md bg-destructive/15 p-3 text-sm text-destructive">
-          {saveSettings.error instanceof Error
-            ? saveSettings.error.message
-            : 'فشل حفظ إعدادات المحاسبة.'}
+          {toUserMessage(saveSettings.error, { fallback: 'فشل حفظ إعدادات المحاسبة.' })}
         </div>
       )}
 

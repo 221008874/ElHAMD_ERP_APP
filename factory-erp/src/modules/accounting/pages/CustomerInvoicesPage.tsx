@@ -57,7 +57,13 @@ function PostCustomerInvoiceButton({ inv }: { inv: CustomerInvoice }) {
     staleTime: 60 * 1000,
   });
   const blocked = credit.isError;
-  const message = credit.error instanceof Error ? credit.error.message : undefined;
+  // The gate throws English ("Credit limit exceeded for customer: exposure …")
+  // and a failed gate QUERY can be a raw Firestore 403; both went verbatim into
+  // the button tooltip. Route both through the Arabic renderer — the specific
+  // credit-limit wording is mapped in errorMessages.ts BUSINESS_RULES.
+  const message = credit.error
+    ? toUserMessage(credit.error, { fallback: 'تعذّر التحقق من حد الائتمان لهذا العميل.' })
+    : undefined;
   const handlePost = async () => {
     try {
       await postMutation.mutateAsync(inv.id);

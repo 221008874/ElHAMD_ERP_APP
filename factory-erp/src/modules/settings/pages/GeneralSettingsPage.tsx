@@ -146,9 +146,7 @@ export default function GeneralSettingsPage() {
       )}
       {updateSettings.isError && (
         <div className="rounded-md bg-destructive/15 p-3 text-sm text-destructive">
-          {updateSettings.error instanceof Error
-            ? updateSettings.error.message
-            : 'فشل حفظ الإعدادات.'}
+          {toUserMessage(updateSettings.error, { fallback: 'فشل حفظ الإعدادات.' })}
         </div>
       )}
       {!canWriteSettings && (

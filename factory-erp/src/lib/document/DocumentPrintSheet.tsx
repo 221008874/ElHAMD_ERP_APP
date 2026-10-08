@@ -31,8 +31,12 @@ import { buildVerificationQrValue, type FactoryDocumentIdentity } from './identi
 import { buildFacts, buildFooter, buildLetterhead } from './chrome';
 import type { CanonicalCell, CanonicalDocumentModel } from './model';
 
+// The sheet root is `dir="rtl"`, so these are written as LOGICAL utilities
+// (`text-start`/`text-end`), matching the convention documented in
+// DocPrintDialog/ProcurementSummaryCards: identical rendering today, and the
+// layout cannot silently mirror if the sheet's direction ever changes.
 const alignClass = (align: string): string =>
-  align === 'center' ? 'text-center' : align === 'end' ? 'text-left' : 'text-right';
+  align === 'center' ? 'text-center' : align === 'end' ? 'text-end' : 'text-start';
 
 const NUMERIC_TYPES = new Set(['integer', 'number', 'currency', 'percent']);
 
@@ -85,7 +89,7 @@ export function DocumentPrintSheet({
         className="flex flex-col gap-2 border-b-2 border-black pb-2 sm:flex-row sm:items-start sm:justify-between sm:gap-6"
         style={{ marginBottom: rhythm.afterLetterhead }}
       >
-        <div className="min-w-0 text-right">
+        <div className="min-w-0 text-start">
           <h1
             className="m-0 font-bold leading-tight"
             style={{ fontSize: typeScale.letterheadName }}
@@ -107,7 +111,7 @@ export function DocumentPrintSheet({
             must sit OUTSIDE the `&& (...)` below, or it becomes a second
             expression and the JSX fails to parse. */}
         {letterhead.contact.length > 0 && (
-          <address className="shrink-0 not-italic text-neutral-600 sm:text-left">
+          <address className="shrink-0 not-italic text-neutral-600 sm:text-end">
             {letterhead.contact.map((line) => (
               <p
                 key={line}
@@ -207,7 +211,7 @@ export function DocumentPrintSheet({
                 <td
                   key={column.key}
                   className={`border border-neutral-400 border-t-2 border-t-black bg-neutral-100 px-1.5 py-1.5 font-bold ${
-                    i === 0 ? 'text-right' : 'text-left'
+                    i === 0 ? 'text-start' : 'text-end'
                   }`}
                   style={{ fontSize: typeScale.totalsCell }}
                 >

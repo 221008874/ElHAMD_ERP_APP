@@ -85,9 +85,7 @@ export function BomRevisionsDialog({ bom, onOpenChange, canWrite = false }: BomR
         size="lg"
         error={
           createMutation.isError
-            ? createMutation.error instanceof Error
-              ? createMutation.error.message
-              : 'فشل إنشاء المراجعة.'
+            ? toUserMessage(createMutation.error, { fallback: 'فشل إنشاء المراجعة.' })
             : undefined
         }
       >
