@@ -10,6 +10,7 @@ import {
   type EmployeeSalary,
   type EmployeeStatus,
 } from '../types/firebase/employees';
+import { AuthorizationService } from './AuthorizationService';
 import type { TransactionContext } from './TransactionContext';
 
 function assertSalaryIsSane(salary: unknown): asserts salary is EmployeeSalary {
@@ -232,6 +233,7 @@ export class EmployeesService extends CodedMasterDataService<Employee> {
    * resolvable.
    */
   override async softDeleteWithAudit(id: string, userId: string, userEmail: string): Promise<void> {
+    await AuthorizationService.requirePermission(Permissions.HR_WRITE);
     const employee = await this.getById(id);
     if (!employee) throw new Error('الموظف غير موجود');
     if (isEmployeePayrollEligible(employee.status)) {

@@ -1,4 +1,4 @@
-import { where, Timestamp, doc, getDoc, serverTimestamp, type QueryConstraint } from 'firebase/firestore';
+import { where, Timestamp, doc, serverTimestamp, type QueryConstraint } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { BaseService } from './BaseService';
 import { AuditService } from './AuditService';
@@ -21,11 +21,11 @@ import type {
 import type { DunningNotice, DunningNoticeCreate, DunningChannel } from '../types/firebase/dunning_notices';import type { Customer } from '../types/firebase/customers';
 import type { SalesOrder } from '../types/firebase/sales_orders';
 import type { Delivery } from '../types/firebase/deliveries';
-import { db } from '../lib/firebase';
 import { Permissions } from '../constants/permissions';
 import { accountingSettingsService } from './AccountingService';
 import { accountingEventHandler } from './AccountingEventHandler';
 import { assertDocumentCurrency, resolveConfiguredBaseCurrency } from '../lib/currency';
+import { assertNotInFuture, assertOnOrAfter, assertDateWindowSelfConsistent } from './dateCompatibility';
 
 const CREDIT_RESERVATION_TTL_MS = 5 * 60 * 1000;
 
@@ -121,6 +121,7 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
     additional: number,
     opts: { excludeOrderId?: string; overrideReason?: string; reservationKey: string },
   ): Promise<{ customerId: string; reservationKey: string; amount: number; expiresAt: number } | null> {
+    await AuthorizationService.requirePermission(Permissions.SALES_APPROVE);
     const preflightAt = Date.now();
     const exposure = await this.assertWithinCreditLimit(customerId, additional, {
       excludeOrderId: opts.excludeOrderId,
@@ -173,6 +174,7 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
   }
 
   async releaseCustomerCreditReservation(customerId: string, reservationKey: string): Promise<void> {
+    await AuthorizationService.requirePermission(Permissions.SALES_APPROVE);
     await runBusinessTransaction({
       operation: async (ctx) => {
         const ref = ctx.docRef(COLLECTIONS.CUSTOMER_CREDIT_RESERVATIONS, customerId);
@@ -286,68 +288,75 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
 
     const invoiceNumber = await documentNumberService.next('CIN');
 
-    let deliveryData: Delivery | undefined;
-    let salesOrderData: SalesOrder | undefined;
-    let deliverySalesOrder: SalesOrder | undefined;
-
     if (data.deliveryId) {
-      const deliverySnap = await getDoc(doc(db, COLLECTIONS.DELIVERIES, data.deliveryId));
-      if (!deliverySnap.exists()) throw new Error('Referenced Delivery not found');
-
-      deliveryData = deliverySnap.data() as Delivery;
-      if (deliveryData.status !== 'completed') {
-        throw new Error('Customer invoice requires a completed delivery');
-      }
-      if (deliveryData.customerId !== data.customerId) {
-        throw new Error('Delivery customer does not match invoice customer');
-      }
-      if (data.salesOrderId && deliveryData.salesOrderId !== data.salesOrderId) {
-        throw new Error('Sales order does not match delivery');
-      }
-
       const existing = await this.getInvoicesByDelivery(data.deliveryId);
       if (existing.some((inv) => inv.status !== 'cancelled')) {
         throw new Error('Delivery already invoiced');
       }
     }
 
-    if (data.salesOrderId) {
-      const soSnap = await getDoc(doc(db, COLLECTIONS.SALES_ORDERS, data.salesOrderId));
-      if (!soSnap.exists()) throw new Error('Referenced Sales Order not found');
-      salesOrderData = soSnap.data() as SalesOrder;
-      if (salesOrderData.customerId !== data.customerId) {
-        throw new Error('Sales order customer does not match invoice customer');
-      }
-    }
-
-    const customer = await this.getCustomerById(data.customerId);
-    if (!customer) throw new Error('Customer not found');
-
-    const deliveryNumber = deliveryData?.deliveryNumber;
-    const salesOrderNumber = salesOrderData?.soNumber;
-    let inheritedCostCenterId: string | undefined = (data as { costCenterId?: string }).costCenterId;
-    if (deliveryData) {
-      const invoiceTax = data.lines.reduce((s, l) => s + (l.taxAmount ?? 0), 0);
-      const deliveryTax = deliveryData.taxTotal ?? 0;
-      if (Math.abs(invoiceTax - deliveryTax) > 0.005) {
-        throw new Error(
-          `Invoice tax ${invoiceTax} does not match delivery VAT ${deliveryTax} (delivery ${deliveryData.deliveryNumber})`,
-        );
-      }
-      if (!inheritedCostCenterId && deliveryData.salesOrderId && !salesOrderData) {
-        const soSnap = await getDoc(doc(db, COLLECTIONS.SALES_ORDERS, deliveryData.salesOrderId));
-        if (soSnap.exists()) deliverySalesOrder = soSnap.data() as SalesOrder;
-      }
-    }
-    if (deliverySalesOrder && !inheritedCostCenterId) {
-      inheritedCostCenterId = deliverySalesOrder.costCenterId;
-    }
-    if (salesOrderData && !inheritedCostCenterId) {
-      inheritedCostCenterId = salesOrderData.costCenterId;
-    }
-
-    return runBusinessBatch({
+    return runBusinessTransaction({
       operation: async (ctx) => {
+        let deliveryData: Delivery | undefined;
+        let salesOrderData: SalesOrder | undefined;
+        let deliverySalesOrder: SalesOrder | undefined;
+
+        if (data.deliveryId) {
+          const deliveryRef = ctx.docRef(COLLECTIONS.DELIVERIES, data.deliveryId);
+          const deliverySnap = await ctx.get(deliveryRef);
+          if (!deliverySnap.exists()) throw new Error('Referenced Delivery not found');
+
+          deliveryData = deliverySnap.data() as Delivery;
+          if (deliveryData.status !== 'completed') {
+            throw new Error('Customer invoice requires a completed delivery');
+          }
+          if (deliveryData.customerId !== data.customerId) {
+            throw new Error('Delivery customer does not match invoice customer');
+          }
+          if (data.salesOrderId && deliveryData.salesOrderId !== data.salesOrderId) {
+            throw new Error('Sales order does not match delivery');
+          }
+        }
+
+        if (data.salesOrderId) {
+          const soRef = ctx.docRef(COLLECTIONS.SALES_ORDERS, data.salesOrderId);
+          const soSnap = await ctx.get(soRef);
+          if (!soSnap.exists()) throw new Error('Referenced Sales Order not found');
+          salesOrderData = soSnap.data() as SalesOrder;
+          if (salesOrderData.customerId !== data.customerId) {
+            throw new Error('Sales order customer does not match invoice customer');
+          }
+        }
+
+        const customerRef = ctx.docRef(COLLECTIONS.CUSTOMERS, data.customerId);
+        const customerSnap = await ctx.get(customerRef);
+        if (!customerSnap.exists()) throw new Error('Customer not found');
+        const customer = customerSnap.data() as Customer;
+
+        const deliveryNumber = deliveryData?.deliveryNumber;
+        const salesOrderNumber = salesOrderData?.soNumber;
+        let inheritedCostCenterId: string | undefined = (data as { costCenterId?: string }).costCenterId;
+        if (deliveryData) {
+          const invoiceTax = data.lines.reduce((s, l) => s + (l.taxAmount ?? 0), 0);
+          const deliveryTax = deliveryData.taxTotal ?? 0;
+          if (Math.abs(invoiceTax - deliveryTax) > 0.005) {
+            throw new Error(
+              `Invoice tax ${invoiceTax} does not match delivery VAT ${deliveryTax} (delivery ${deliveryData.deliveryNumber})`,
+            );
+          }
+          if (!inheritedCostCenterId && deliveryData.salesOrderId && !salesOrderData) {
+            const soRef = ctx.docRef(COLLECTIONS.SALES_ORDERS, deliveryData.salesOrderId);
+            const soSnap = await ctx.get(soRef);
+            if (soSnap.exists()) deliverySalesOrder = soSnap.data() as SalesOrder;
+          }
+        }
+        if (deliverySalesOrder && !inheritedCostCenterId) {
+          inheritedCostCenterId = deliverySalesOrder.costCenterId;
+        }
+        if (salesOrderData && !inheritedCostCenterId) {
+          inheritedCostCenterId = salesOrderData.costCenterId;
+        }
+
         const ref = doc(ctx.collectionRef(COLLECTIONS.CUSTOMER_INVOICES));
 
         const linesWithId: CustomerInvoiceLine[] = data.lines.map((l, idx) => ({
@@ -367,6 +376,13 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
           data.exchangeRate,
           baseCurrency,
         );
+
+        assertNotInFuture(data.invoiceDate, 'Invoice date');
+        // A due date is ALLOWED to be in the future — credit terms (net-30) are
+        // future-dated by definition. Only its order against the invoice date
+        // matters, which assertOnOrAfter below enforces.
+        assertOnOrAfter(data.dueDate, data.invoiceDate, 'Due date', 'Invoice date');
+        assertDateWindowSelfConsistent(data.invoiceDate, data.dueDate, 'Invoice date', 'Due date');
 
         const docData = {
           invoiceNumber,
@@ -459,6 +475,14 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
       balance: total - existing.paidAmount,
       updatedAt: Timestamp.now(),
     };
+
+    const newInvoiceDate = data.invoiceDate ?? existing.invoiceDate.toDate();
+    const newDueDate = data.dueDate ?? existing.dueDate.toDate();
+    assertNotInFuture(newInvoiceDate, 'Invoice date');
+    // Future due dates are legitimate (credit terms); only due >= invoice is required.
+    assertOnOrAfter(newDueDate, newInvoiceDate, 'Due date', 'Invoice date');
+    assertDateWindowSelfConsistent(newInvoiceDate, newDueDate, 'Invoice date', 'Due date');
+
     if (data.invoiceDate) payload.invoiceDate = Timestamp.fromDate(data.invoiceDate);
     if (data.dueDate) payload.dueDate = Timestamp.fromDate(data.dueDate);
     if (data.currency) payload.currency = data.currency;
@@ -980,12 +1004,6 @@ export class CustomerInvoiceService extends BaseEntityService<CustomerInvoice> {
     return { invoices: outstanding, totalOutstanding };
   }
 
-  /** Helper: get customer by ID. */
-  private async getCustomerById(id: string): Promise<Customer | null> {
-    const snap = await getDoc(doc(db, COLLECTIONS.CUSTOMERS, id));
-    if (!snap.exists()) return null;
-    return snap.data() as Customer;
-  }
 }
 
 export const customerInvoiceService = CustomerInvoiceService.getInstance();

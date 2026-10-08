@@ -159,7 +159,9 @@ async function seed() {
     total: 20,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
-    createdBy: OWNER,
+    // Created by someone else: the approval below is by OWNER, and
+    // notSelfApproveOrUnset denies a creator approving their own order.
+    createdBy: 'order-creator',
   });
 }
 

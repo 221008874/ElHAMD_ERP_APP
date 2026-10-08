@@ -8,6 +8,8 @@ import { accountingSettingsService } from './AccountingService';
 import { aggregatePartsUsed } from './sparePartConsumption';
 import { COLLECTIONS } from '../constants/collections';
 import { resolveConfiguredBaseCurrency } from '../lib/currency';
+import { assertNotInFuture, assertOnOrAfter } from './dateCompatibility';
+import { assertParentExists, assertNoExistingClaim } from './parentDocument';
 import type {
   MaintenancePlan,
   MaintenancePlanCreate,
@@ -302,6 +304,8 @@ export class MaintenanceService {
         }));
 
         const scheduledDate = toDate(plan.nextScheduledDate) ?? new Date();
+        assertNotInFuture(scheduledDate, 'Scheduled date');
+        assertOnOrAfter(scheduledDate, plan.nextScheduledDate, 'Scheduled date', 'Plan next scheduled date');
         const docData: MaintenanceWorkOrder = {
           id: ref.id,
           workOrderNumber: woNumber,
@@ -489,8 +493,24 @@ export class MaintenanceService {
 
     const woNumber = await documentNumberService.next('WO', COLLECTIONS.MAINTENANCE_WORK_ORDERS);
 
-    return runBusinessBatch({
+    return runBusinessTransaction({
       operation: async (ctx) => {
+        await assertParentExists(ctx, COLLECTIONS.ASSETS, data.assetId, 'Asset');
+        const existingWorkOrders = await this.workOrders.query({
+          constraints: [where('assetId', '==', data.assetId)],
+        });
+        assertNoExistingClaim(
+          existingWorkOrders,
+          (wo) => !['completed', 'cancelled'].includes(wo.status),
+          'Asset already has an open work order',
+        );
+        if (data.workCenterId) {
+          await assertParentExists(ctx, COLLECTIONS.WORK_CENTERS, data.workCenterId, 'Work center');
+        }
+        if (data.maintenancePlanId) {
+          await assertParentExists(ctx, COLLECTIONS.MAINTENANCE_PLANS, data.maintenancePlanId, 'Maintenance plan');
+        }
+
         const ref = doc(ctx.collectionRef(COLLECTIONS.MAINTENANCE_WORK_ORDERS));
         const tasks: MaintenanceWorkOrderTask[] = (data.tasks ?? []).map((t, i) => ({
           description: t.description,
@@ -499,6 +519,7 @@ export class MaintenanceService {
           isCompleted: false,
         }));
 
+        assertNotInFuture(scheduledDate, 'Scheduled date');
         const docData: MaintenanceWorkOrder = {
           ...data,
           id: ref.id,
@@ -599,27 +620,32 @@ export class MaintenanceService {
        ? 'breakdown'
        : 'maintenance';
 
-     await runBusinessTransaction({
-       operation: async (ctx) => {
-         const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_WORK_ORDERS, id);
-         const snap = await ctx.get(ref);
-         const data = snap.data();
-         if (!data) throw new Error('Work order not found');
-         if (data.status !== 'scheduled') {
-           throw new Error('Only scheduled work orders can be started');
-         }
+await runBusinessTransaction({
+        operation: async (ctx) => {
+          const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_WORK_ORDERS, id);
+          const snap = await ctx.get(ref);
+          const data = snap.data() as MaintenanceWorkOrder | undefined;
+          if (!data) throw new Error('Work order not found');
+          if (data.status !== 'scheduled') {
+            throw new Error('Only scheduled work orders can be started');
+          }
 
-         // READ phase — the asset snapshot is read before the first write.
-         const assetRef = assetDocId ? ctx.docRef(COLLECTIONS.ASSETS, assetDocId) : null;
-         const assetSnap = assetRef ? await ctx.get(assetRef) : null;
-         const assetStatus = assetSnap?.data()?.status as AssetStatus | undefined;
+          // READ phase — the asset snapshot is read before the first write.
+          const assetRef = assetDocId ? ctx.docRef(COLLECTIONS.ASSETS, assetDocId) : null;
+          const assetSnap = assetRef ? await ctx.get(assetRef) : null;
+          const assetStatus = assetSnap?.data()?.status as AssetStatus | undefined;
 
-         // WRITE phase
-         ctx.update(ref, {
-           status: 'in_progress',
-           startedDate: Timestamp.now(),
-           updatedAt: serverTimestamp(),
-         });
+          // Date guards before first write
+          const startedDate = Timestamp.now();
+          assertNotInFuture(startedDate, 'Start date');
+          assertOnOrAfter(startedDate, data.scheduledDate, 'Start date', 'Scheduled date');
+
+          // WRITE phase
+          ctx.update(ref, {
+            status: 'in_progress',
+            startedDate,
+            updatedAt: serverTimestamp(),
+          });
          if (assetRef && assetStatus === 'active') {
            ctx.update(assetRef, { status: inServiceStatus, updatedAt: serverTimestamp() });
          }
@@ -688,11 +714,17 @@ export class MaintenanceService {
         operation: async (ctx) => {
           const ref = ctx.docRef(COLLECTIONS.MAINTENANCE_WORK_ORDERS, id);
           const snap = await ctx.get(ref);
-          const data = snap.data();
+          const data = snap.data() as MaintenanceWorkOrder | undefined;
           if (!data) throw new Error('Work order not found');
           if (data.status !== 'in_progress') {
             throw new Error('Only in-progress work orders can be completed');
           }
+
+          // Date guards before first write
+          const completedDate = Timestamp.now();
+          assertNotInFuture(completedDate, 'Completion date');
+          assertOnOrAfter(completedDate, data.startedDate, 'Completion date', 'Start date');
+          assertOnOrAfter(completedDate, data.scheduledDate, 'Completion date', 'Scheduled date');
 
           // Negative-stock policy: GLOBAL ONLY, by design.
           //
@@ -726,7 +758,9 @@ export class MaintenanceService {
           // previous iteration's write, which fails with 2+ parts used.
           const partReads = await Promise.all(
             partsUsed.map(async (part) => {
-              if (!part.sparePartId) return { part, partData: null };
+              if (!part.sparePartId) {
+                throw new Error('Spare part usage requires a sparePartId');
+              }
               const partSnap = await ctx.get(ctx.docRef(COLLECTIONS.SPARE_PARTS, part.sparePartId));
               return { part, partData: partSnap.data() };
             })
@@ -788,17 +822,17 @@ export class MaintenanceService {
            });
           }
 
-         // Update work order status
-         ctx.update(ref, {
-           status: 'completed',
-           completedDate: Timestamp.now(),
-           completionNotes: params.completionNotes,
-           actualCost,
-           downtimeHours,
-           partsUsed: resolvedParts,
-           actualDurationMinutes,
-           updatedAt: serverTimestamp(),
-         });
+// Update work order status
+          ctx.update(ref, {
+            status: 'completed',
+            completedDate,
+            completionNotes: params.completionNotes,
+            actualCost,
+            downtimeHours,
+            partsUsed: resolvedParts,
+            actualDurationMinutes,
+            updatedAt: serverTimestamp(),
+          });
 
           // Update asset maintenance dates and put the asset back in service
           // (best-effort: skipped when the free-text tag resolves to no asset

@@ -234,6 +234,12 @@ describe('MrpService warehouse scope', () => {
 
   beforeEach(() => {
     mockStore.data = {};
+    // A2-iii′: the explosion resolves each component's STOCK unit from its
+    // product master before netting — seed `raw-1` stocked in 'kg' to match
+    // the BOM lines in seedDemand.
+    mockStore.data[COLLECTIONS.PRODUCTS] = {
+      'raw-1': { id: 'raw-1', code: 'RM-001', name: 'Steel', unit: 'kg', isActive: true },
+    };
     mockStore.docCounter = 0;
     mockStore.calls = [];
     vi.clearAllMocks();

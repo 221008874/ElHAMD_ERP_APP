@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Timestamp } from 'firebase/firestore';
 import { useCapaList, useCreateCapa, useCompleteCapaAction, useVerifyCapa, useUpdateCapaStatus, useNcrList } from '../hooks/useQuality';
@@ -140,6 +140,32 @@ export default function CapasPage() {
     for (const u of userList?.data ?? []) m.set(u.id, u.displayName);
     return m;
   }, [userList]);
+
+  // C-11: NCR picker for CAPA form - derive description, priority, assignedTo from NCR
+  const ncrOptions = useMemo(() => {
+    const rows = ncrList ?? [];
+    return [{ value: '', label: 'اختر تقرير عدم المطابقة' }, ...rows.map((n) => ({ value: n.id, label: `${n.ncrNumber} - ${n.title}` }))];
+  }, [ncrList]);
+
+  useEffect(() => {
+    if (!form.ncrId) return;
+    const ncr = ncrList?.find((n) => n.id === form.ncrId);
+    if (ncr) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setForm((f) => ({
+        ...f,
+        description: f.description || ncr.description,
+        priority: ncr.severity === 'critical' ? 'high' : ncr.severity === 'major' ? 'medium' : 'low',
+        assignedTo: ncr.assignee || '',
+        assignedToName: ncr.assignee ? userNameById.get(ncr.assignee) ?? '' : '',
+        productId: f.productId || ncr.productId || '',
+        productCode: f.productCode || ncr.productCode || '',
+        productName: f.productName || ncr.productName || '',
+        rootCause: f.rootCause || ncr.rootCause || '',
+        rootCauseCategory: f.rootCauseCategory || ncr.rootCauseCategory || 'process',
+      }));
+    }
+  }, [form.ncrId, ncrList, userNameById]);
   const userOptions = useMemo(() => {
     const rows = userList?.data ?? [];
     return [{ value: '', label: 'اختر' }, ...rows.map((u) => ({ value: u.id, label: u.displayName }))];
@@ -418,6 +444,7 @@ export default function CapasPage() {
         <TextAreaField label="الوصف" value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} required />
         <SelectField label="نوع الإجراء" value={form.capaType} onChange={(e) => setForm((f) => ({ ...f, capaType: e.target.value as CapaType }))} options={capaTypeOptions} />
         <SelectField label="المصدر" value={form.source} onChange={(e) => setForm((f) => ({ ...f, source: e.target.value as Capa['source'] }))} options={[{ value: 'ncr', label: 'تقرير عدم مطابقة' }, { value: 'audit', label: 'تدقيق' }, { value: 'customer_feedback', label: 'ملاحظات العميل' }, { value: 'internal_review', label: 'مراجعة داخلية' }, { value: 'management_review', label: 'إدارة مراجعة' }, { value: 'other', label: 'أخرى' }]} />
+        <SelectField label="تقرير عدم المطابقة (اختياري)" value={form.ncrId} onChange={(e) => setForm((f) => ({ ...f, ncrId: e.target.value, ncrNumber: ncrOptions.find((o) => o.value === e.target.value)?.label?.split(' - ')[1] ?? '' }))} options={ncrOptions} placeholder="اختر تقرير عدم مطابقة" />
         {form.ncrId && (
           <div className="rounded bg-muted p-3 text-xs space-y-1">
             <p><span className="font-medium">مرتبط بتقرير عدم المطابقة:</span> {form.ncrNumber}</p>

@@ -224,15 +224,27 @@ export default function SalesOrdersPage() {
   const createDeliveryTargetHasLimit =
     !!createDeliveryTarget && creditLimitByCustomer.get(createDeliveryTarget.customerId) != null;
 
-  const openCreateDelivery = (o: SalesOrder) => {
-    setCreateDeliveryTarget(o);
-    // The order's warehouse wins; otherwise fall back to the configured
-    // system default (General Settings).
-    setDeliveryWarehouseId(o.warehouseId || defaultWarehouseId || '');
-    const q: Record<string, number> = {};
-    for (const it of o.items) q[it.productId] = it.quantity;
-    setDeliveryQuantities(q);
-  };
+   const openCreateDelivery = (o: SalesOrder) => {
+     setCreateDeliveryTarget(o);
+     // The order's warehouse wins; otherwise fall back to the configured
+     // system default (General Settings).
+     setDeliveryWarehouseId(o.warehouseId || defaultWarehouseId || '');
+     const q: Record<string, number> = {};
+     // Compute completed deliveries for this order to get remaining quantities
+     const deliveredPer = new Map<string, number>();
+     for (const d of deliveries ?? []) {
+       if (d.status !== 'completed' || d.salesOrderId !== o.id) continue;
+       for (const it of d.items) {
+         deliveredPer.set(it.productId, (deliveredPer.get(it.productId) ?? 0) + it.quantity);
+       }
+     }
+     for (const it of o.items) {
+       const delivered = deliveredPer.get(it.productId) ?? 0;
+       const remaining = Math.max(0, it.quantity - delivered);
+       q[it.productId] = remaining;
+     }
+     setDeliveryQuantities(q);
+   };
 
   const handleCreateDelivery = async () => {
     if (!createDeliveryTarget || !user) return;
@@ -692,9 +704,9 @@ export default function SalesOrdersPage() {
                   <input
                     type="number"
                     min={0}
-                    max={it.quantity}
+                    max={createDeliveryProgress.get(it.productId)?.remaining ?? it.quantity}
                     step={1}
-                    value={deliveryQuantities[it.productId] ?? it.quantity}
+                    value={deliveryQuantities[it.productId] ?? createDeliveryProgress.get(it.productId)?.remaining ?? 0}
                     onChange={(e) => setDeliveryQuantities((prev) => ({ ...prev, [it.productId]: Math.max(0, Number(e.target.value) || 0) }))}
                     aria-label={`كمية التوصيل للمنتج ${it.productName}`}
                     className="h-10 w-full rounded border bg-background px-2 py-1 text-sm sm:w-20"

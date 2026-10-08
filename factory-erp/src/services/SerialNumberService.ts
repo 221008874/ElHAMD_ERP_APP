@@ -212,20 +212,35 @@ export class SerialNumberService extends BaseService<SerialNumber> {
   async assignToOrder(
     serialNumberId: string,
     orderId: string,
-    userId: string,
-    userEmail: string,
+    _userId: string,
+    _userEmail: string,
   ): Promise<void> {
-    const serial = await this.getById(serialNumberId);
-    if (!serial) throw new Error('Serial number not found');
-    if (serial.status !== 'in_stock') throw new Error('Serial number is not available');
-    await this.updateWithAudit(
-      serialNumberId,
-      {
-        currentOrderId: orderId,
+    await runBusinessTransaction({
+      operation: async (ctx) => {
+        const serialRef = ctx.docRef(COLLECTIONS.SERIAL_NUMBERS, serialNumberId);
+        const serialSnap = await ctx.get(serialRef);
+        const serial = serialSnap.data() as SerialNumber | undefined;
+        if (!serial) throw new Error('Serial number not found');
+        if (serial.status !== 'in_stock') throw new Error('Serial number is not available');
+        if (serial.currentOrderId && serial.currentOrderId !== orderId) {
+          throw new Error(
+            `Serial number ${serial.serialNumber} is already assigned to order ${serial.currentOrderId}`,
+          );
+        }
+        ctx.update(serialRef, {
+          currentOrderId: orderId,
+        });
+        ctx.addAuditEntry(
+          'SERIAL_ASSIGNED_TO_ORDER',
+          COLLECTIONS.SERIAL_NUMBERS,
+          serialNumberId,
+          {
+            before: { currentOrderId: serial.currentOrderId ?? null },
+            after: { currentOrderId: orderId },
+          },
+        );
       },
-      userId,
-      userEmail,
-    );
+    });
   }
 
   async releaseFromOrder(

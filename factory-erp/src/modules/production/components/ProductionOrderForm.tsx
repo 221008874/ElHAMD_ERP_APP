@@ -41,13 +41,27 @@ export function computeMaterialAvailability(
   items: Pick<BomItem, 'productId' | 'productName' | 'unit' | 'quantity' | 'wastePercentage'>[],
   orderQuantity: number,
   onHandByProductId: Map<string, number> | Record<string, number>,
+  /**
+   * Recipe-unit factor per component (1 = the line is authored in the unit
+   * stock is held in). On-hand stock is held in the component's STOCK unit,
+   * while the row is displayed in the line's RECIPE unit — so onHand is
+   * DIVIDED by the factor before comparing. A gram-authored line against
+   * kg-held stock with factor 0.001 must compare 2g of requirement against
+   * 2000g of on-hand, not 2 against 2000.
+   */
+  stockUnitFactorByProductId?: ReadonlyMap<string, number>,
 ): MaterialAvailabilityRow[] {
   const lookup = (pid: string) =>
     onHandByProductId instanceof Map ? (onHandByProductId.get(pid) ?? 0) : (onHandByProductId[pid] ?? 0);
   return items.map((item) => {
     const wasteMultiplier = 1 + ((item.wastePercentage ?? 0) / 100);
     const required = Math.round(item.quantity * orderQuantity * wasteMultiplier * 100) / 100;
-    const onHand = lookup(item.productId);
+    const factor = stockUnitFactorByProductId?.get(item.productId) ?? 1;
+    const rawOnHand = lookup(item.productId);
+    // Express the STOCK-held quantity in the line's recipe unit; a line with
+    // no resolvable conversion keeps factor 1 and compares unscaled, which the
+    // completion-time unit guard still polices.
+    const onHand = factor !== 1 ? rawOnHand / factor : rawOnHand;
     const shortage = Math.round(Math.max(0, required - onHand) * 100) / 100;
     return {
       productId: item.productId,
@@ -192,6 +206,40 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
     enabled: componentIds.length > 0,
     placeholderData: (prev) => prev,
   });
+  // Product masters for the selected BOM's components: needed to resolve each
+  // line's recipe unit into the unit its stock is held in (the same resolution
+  // completion performs). Products already on the form's page are reused.
+  const { data: componentProducts } = useQuery({
+    queryKey: ['production', 'component-product-masters', componentIds],
+    queryFn: async () => {
+      const perProduct = await Promise.all(componentIds.map((pid) => productsService.getById(pid)));
+      return perProduct.filter((p): p is Product => !!p);
+    },
+    enabled: componentIds.length > 0,
+    placeholderData: (prev) => prev,
+  });
+  const stockUnitFactorByProduct = useMemo(() => {
+    const byId = new Map<string, Product>(
+      [
+        ...mergedProducts,
+        ...(componentProducts ?? []),
+      ].map((p) => [p.id, p] as const),
+    );
+    const norm = (u: string) => u.trim().toLowerCase();
+    const factors = new Map<string, number>();
+    for (const item of selectedBom?.items ?? []) {
+      const product = byId.get(item.productId);
+      if (!product) continue;
+      const base = product.baseUnit?.trim() ? product.baseUnit : product.unit;
+      if (norm(item.unit) === norm(product.unit) || norm(item.unit) === norm(base)) {
+        factors.set(item.productId, 1);
+        continue;
+      }
+      const conv = (product.uomConversions ?? []).find((c) => norm(c.fromUnit) === norm(item.unit));
+      if (conv && conv.factor > 0) factors.set(item.productId, conv.factor);
+    }
+    return factors;
+  }, [selectedBom, mergedProducts, componentProducts]);
   const materialRows = useMemo(() => {
     if (!selectedBom || previewQty <= 0 || !availabilityLevels) return null;
     const scoped = watchedWarehouseId
@@ -202,8 +250,8 @@ export function ProductionOrderForm({ defaultValues, onSave, isLoading, productO
       const onHand = typeof level.availableQuantity === 'number' ? level.availableQuantity : level.quantity;
       onHandByProductId.set(level.productId, (onHandByProductId.get(level.productId) ?? 0) + onHand);
     }
-    return computeMaterialAvailability(selectedBom.items, previewQty, onHandByProductId);
-  }, [selectedBom, previewQty, availabilityLevels, watchedWarehouseId]);
+    return computeMaterialAvailability(selectedBom.items, previewQty, onHandByProductId, stockUnitFactorByProduct);
+  }, [selectedBom, previewQty, availabilityLevels, watchedWarehouseId, stockUnitFactorByProduct]);
   /**
    * The BOM's effective window, as a JSX range rather than a string.
    *

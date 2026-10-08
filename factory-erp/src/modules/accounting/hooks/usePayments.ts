@@ -7,6 +7,7 @@ import { salesService } from '../../../services/SalesService';
 import { accountingService } from '../../../services/AccountingService';
 import { useAuthStore } from '../../../stores/authStore';
 import type { PaymentListParams, PaymentMethod, PaymentDirection } from '../../../types/firebase/payments';
+import { tryToMillis, type DateLike } from '../../../services/dateCompatibility';
 
 export function usePayments(params: PaymentListParams = {}) {
   return useQuery({
@@ -191,6 +192,10 @@ export interface OutstandingInvoice {
   counterpartyName: string;
   balance: number;
   currency: string;
+  invoiceDate: DateLike;
+  dueDate: DateLike | null;
+  total: number;
+  exchangeRate: number | null;
 }
 
 const OUTSTANDING = ['posted', 'partially_paid'] as const;
@@ -201,34 +206,60 @@ export function useInvoicesForPayment(direction: PaymentDirection) {
     queryFn: async (): Promise<{ invoices: OutstandingInvoice[]; truncated: boolean }> => {
       if (direction === 'receivable') {
         const result = await customerInvoiceService.listInvoices({ pageSize: 100 });
-        return {
-          invoices: result.data
-            .filter(i => i.balance > 0.005 && (OUTSTANDING as readonly string[]).includes(i.status))
-            .map(i => ({
-              id: i.id,
-              invoiceNumber: i.invoiceNumber,
-              refNumber: i.invoiceNumber,
-              counterpartyId: i.customerId,
-              counterpartyName: i.customerName,
-              balance: i.balance,
-              currency: i.currency,
-            })),
-          truncated: result.hasMore,
-        };
-      }
-      const result = await invoiceService.listInvoices({ pageSize: 100 });
-      return {
-        invoices: result.data
+        const invoices = result.data
           .filter(i => i.balance > 0.005 && (OUTSTANDING as readonly string[]).includes(i.status))
           .map(i => ({
             id: i.id,
             invoiceNumber: i.invoiceNumber,
-            refNumber: i.supplierInvoiceNumber || i.invoiceNumber,
-            counterpartyId: i.supplierId,
-            counterpartyName: i.supplierName,
+            refNumber: i.invoiceNumber,
+            counterpartyId: i.customerId,
+            counterpartyName: i.customerName,
             balance: i.balance,
             currency: i.currency,
-          })),
+            invoiceDate: i.invoiceDate,
+            dueDate: i.dueDate,
+            total: i.total,
+            exchangeRate: i.exchangeRate ?? null,
+          }));
+        invoices.sort((a, b) => {
+          const aMs = tryToMillis(a.dueDate);
+          const bMs = tryToMillis(b.dueDate);
+          if (aMs === null && bMs === null) return 0;
+          if (aMs === null) return 1;
+          if (bMs === null) return -1;
+          return aMs - bMs;
+        });
+        return {
+          invoices,
+          truncated: result.hasMore,
+        };
+      }
+      const result = await invoiceService.listInvoices({ pageSize: 100 });
+      const invoices = result.data
+        .filter(i => i.balance > 0.005 && (OUTSTANDING as readonly string[]).includes(i.status))
+        .map(i => ({
+          id: i.id,
+          invoiceNumber: i.invoiceNumber,
+          refNumber: i.supplierInvoiceNumber || i.invoiceNumber,
+          counterpartyId: i.supplierId,
+          counterpartyName: i.supplierName,
+          balance: i.balance,
+          currency: i.currency,
+          invoiceDate: i.invoiceDate,
+          dueDate: i.dueDate,
+          total: i.total,
+          exchangeRate: i.exchangeRate ?? null,
+        }));
+      invoices.sort((a, b) => {
+        const aMs = tryToMillis(a.dueDate);
+        const bMs = tryToMillis(b.dueDate);
+        if (aMs === null && bMs === null) return 0;
+        if (aMs === null) return 1;
+        if (bMs === null) return -1;
+        return aMs - bMs;
+      });
+      return {
+        invoices,
         truncated: result.hasMore,
       };
     },

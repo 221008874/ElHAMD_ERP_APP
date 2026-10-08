@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect, useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import { useInspectionList, useCreateInspection, useStartInspection, useCompleteInspection, useCancelInspection } from '../hooks/useQuality';
@@ -164,8 +164,86 @@ export default function InspectionsPage() {
       default:
         return [] as string[];
     }
-  }, [form.referenceType, form.referenceId, lotList, serialList, orderList, grList]);
-  const productMismatch = !!form.productId && referenceProductIds.length > 0 && !referenceProductIds.includes(form.productId);
+   }, [form.referenceType, form.referenceId, lotList, serialList, orderList, grList]);
+   // Memo to get the reference object based on type and id
+   const referenceData = useMemo(() => {
+     if (!form.referenceId) return null;
+     switch (form.referenceType) {
+       case 'stock_lot':
+         return (lotList?.data ?? []).find((l) => l.id === form.referenceId) ?? null;
+       case 'serial_number':
+         return (serialList?.data ?? []).find((s) => s.id === form.referenceId) ?? null;
+       case 'production_order':
+         return (orderList?.data ?? []).find((o) => o.id === form.referenceId) ?? null;
+       case 'purchase_receipt':
+         return (grList?.data ?? []).find((g) => g.id === form.referenceId) ?? null;
+       default:
+         return null;
+     }
+   }, [form.referenceType, form.referenceId, lotList, serialList, orderList, grList]);
+    // Helper to get product details by productId
+    const getProductDetails = useCallback((productId: string) => {
+      const p = (productList?.data ?? []).find((x) => x.id === productId);
+      return {
+        productId: p?.id ?? '',
+        productCode: p?.code ?? '',
+        productName: p?.name ?? '',
+      };
+    }, [productList]);
+    const productMismatch = !!form.productId && referenceProductIds.length > 0 && !referenceProductIds.includes(form.productId);
+
+    // C-09: Auto-fill product, lot, serial, and quantity from selected reference
+    useEffect(() => {
+      if (!form.referenceId || !referenceData) return;
+      const ref = referenceData;
+      let productId = '';
+      let lotNumber = '';
+      let serialNumber = '';
+      let inspectedQty = '';
+      switch (form.referenceType) {
+        case 'stock_lot': {
+          const lot = ref as { productId?: string; lotNumber?: string; availableQuantity?: number };
+          productId = lot.productId ?? '';
+          lotNumber = lot.lotNumber ?? '';
+          if (lot.availableQuantity != null) inspectedQty = String(lot.availableQuantity);
+          break;
+        }
+        case 'serial_number': {
+          const serial = ref as { productId?: string; serialNumber?: string };
+          productId = serial.productId ?? '';
+          serialNumber = serial.serialNumber ?? '';
+          inspectedQty = '1';
+          break;
+        }
+        case 'production_order': {
+          const order = ref as { productId?: string; quantity?: number };
+          productId = order.productId ?? '';
+          if (order.quantity != null) inspectedQty = String(order.quantity);
+          break;
+        }
+        case 'purchase_receipt': {
+          const gr = ref as { items?: Array<{ productId?: string; quantity?: number }> };
+          const firstItem = gr.items?.[0];
+          if (firstItem) {
+            productId = firstItem.productId ?? '';
+            if (firstItem.quantity != null) inspectedQty = String(firstItem.quantity);
+          }
+          break;
+        }
+      }
+      if (productId) {
+        const prod = getProductDetails(productId);
+        setForm((f) => ({
+          ...f,
+          productId: prod.productId,
+          productCode: prod.productCode,
+          productName: prod.productName,
+          lotNumber: lotNumber || f.lotNumber,
+          serialNumber: serialNumber || f.serialNumber,
+          inspectedQuantity: inspectedQty || f.inspectedQuantity,
+        }));
+      }
+    }, [form.referenceId, form.referenceType, referenceData, getProductDetails]);
 
   const { data: inspections, isLoading } = useInspectionList({
     status: statusFilter || undefined,

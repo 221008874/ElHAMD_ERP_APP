@@ -247,6 +247,10 @@ export default function CustomerInvoicesPage() {
       quantity: l.quantity,
       unitPrice: l.unitPrice,
       totalPrice: l.totalPrice,
+      taxAmount: l.taxAmount,
+      taxRate: l.taxRate,
+      discountAmount: l.discountAmount,
+      discountRate: l.discountRate,
     })));
   }, [deliveries, form]);
 

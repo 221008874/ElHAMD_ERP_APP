@@ -5,7 +5,7 @@ import { AuthorizationService } from './AuthorizationService';
 import { Permissions } from '../constants/permissions';
 import { COLLECTIONS } from '../constants/collections';
 import { ProductionService } from './ProductionService';
-import type { BomRevision, BomRevisionCreate, BomRevisionListParams } from '../types/firebase';
+import type { Bom, BomRevision, BomRevisionCreate, BomRevisionListParams } from '../types/firebase';
 import { getAuth } from 'firebase/auth';
 
 export class BomRevisionService extends BaseService<BomRevision> {
@@ -21,6 +21,9 @@ export class BomRevisionService extends BaseService<BomRevision> {
       limitCount: 1,
     });
     const nextRevisionNumber = existingRevisions.length > 0 ? existingRevisions[0]!.revisionNumber + 1 : 1;
+
+    const bom = await new BaseService<Bom>(COLLECTIONS.BOMS).getById(data.bomId);
+    if (!bom) throw new Error(`BOM not found: ${data.bomId}`);
 
     const auth = getAuth();
     const user = auth.currentUser;

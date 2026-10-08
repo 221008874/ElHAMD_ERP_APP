@@ -5,6 +5,7 @@ import { Permissions } from '../constants/permissions';
 import { COLLECTIONS } from '../constants/collections';
 import { documentNumberService } from './DocumentNumberService';
 import { runBusinessTransaction, type TransactionContext } from './TransactionContext';
+import { assertNotInFuture, assertOnOrAfter } from './dateCompatibility';
 import { productionService } from './ProductionService';
 import { db } from '../lib/firebase';
 import {
@@ -263,12 +264,20 @@ export class ProductionLotService {
         const fresh = snap.data() as ProductionLot | undefined;
         if (!fresh) throw new Error('التشغيلة غير موجودة');
         if (fresh.status !== 'planned') throw new Error('يمكن بدء التشغيلة من حالة التخطيط فقط');
+
+        const startedAt = new Date();
+        assertNotInFuture(startedAt, 'Start date');
+        const lotCreatedAt = fresh.createdAt ?? fresh.issuedAt;
+        if (lotCreatedAt) {
+          assertOnOrAfter(startedAt, lotCreatedAt, 'Start date', 'Lot creation date');
+        }
+
         ctx.update(ref, {
           status: 'in_progress',
           issuedQuantities: issued,
           ...(notes?.trim() ? { notes: notes.trim() } : {}),
           startedBy: ctx.userId,
-          startedAt: new Date(),
+          startedAt,
           updatedAt: new Date(),
           updatedBy: ctx.userId,
         });
@@ -369,9 +378,18 @@ export class ProductionLotService {
           throw new Error('لا يمكن إغلاق تشغيلة لا تحتوي أوامر إنتاج. ألغها إن لم تعد مطلوبة.');
         }
 
+        const completedAt = new Date();
+        assertNotInFuture(completedAt, 'Completion date');
+        if (fresh.startedAt) {
+          assertOnOrAfter(completedAt, fresh.startedAt, 'Completion date', 'Lot start date');
+        }
+        if (fresh.createdAt) {
+          assertOnOrAfter(completedAt, fresh.createdAt, 'Completion date', 'Lot creation date');
+        }
+
         ctx.update(ref, {
           status: 'completed',
-          completedAt: new Date(),
+          completedAt,
           updatedAt: new Date(),
           updatedBy: ctx.userId,
         });

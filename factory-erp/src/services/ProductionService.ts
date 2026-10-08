@@ -29,6 +29,7 @@ import { Permissions } from '../constants/permissions';
 import { AccountingPostingError } from '../types/errors';
 import type { JournalEntryStatus } from '../types/firebase/journal_entries';
 import type { AccountingEvent } from '../types/firebase/accounting_events';
+import { resolvePostingAccounts, accountIdsOfLines } from './postingAccounts';
 
 export interface ProductionDashboardSummary {
   activeBoms: number;
@@ -290,6 +291,9 @@ export class ProductionService {
       throw new Error('BOM effectiveTo must be after effectiveFrom');
     }
     const { items, totalCost } = ProductionService.validateAndTotalBomItems(data.items);
+
+    const product = await new BaseService(COLLECTIONS.PRODUCTS).getById(data.productId);
+    if (!product) throw new Error(`Product not found: ${data.productId}`);
 
     return runBusinessBatch({
       operation: async (ctx) => {
@@ -725,12 +729,12 @@ export class ProductionService {
     }
 
     const basis = await resolveOrderCostBasis(order, () => new ProductionService().boms.getById(order.bomId));
-    // Same unit guard completion applies, so a hold is never taken for a recipe
-    // whose quantities could not later be drawn.
-    await materialCostingService.assertBomUnitsResolvable(basis, basis.items);
+    // Same unit resolution completion applies, so a hold is never taken in the
+    // wrong scale for a recipe whose quantities could not later be drawn.
+    const unitFactorByProduct = await materialCostingService.assertBomUnitsResolvable(basis, basis.items);
 
     const quantity = order.quantity;
-    const lines = ProductionService.reservationLines(basis, quantity);
+    const lines = ProductionService.reservationLines(basis, quantity, unitFactorByProduct);
 
     const prepared = [];
     for (const line of lines) {
@@ -741,26 +745,36 @@ export class ProductionService {
       warehouseId,
       prepared,
       basisItems: basis.items,
-      currentLines: (freshBasis, qty) => ProductionService.reservationLines(freshBasis, qty),
+      currentLines: (freshBasis, qty) =>
+        ProductionService.reservationLines(freshBasis, qty, unitFactorByProduct),
     };
   }
 
   /**
-   * Aggregated BOM requirement for `quantity`.
+   * Aggregated BOM requirement for `quantity`, expressed in each component's
+   * STOCK unit.
    *
    * Arithmetically identical to the consumption map in `completeProduction`
-   * (`item.quantity × quantity × (1 + waste%)`, aggregated per product), because
-   * a hold computed any other way would be a promise the draw cannot keep. Rounded
-   * nowhere: the consumption side is exact, so this must be too.
+   * (`item.quantity × quantity × (1 + waste%) × stockUnitFactor`, aggregated
+   * per product), because a hold computed any other way would be a promise the
+   * draw cannot keep. Rounded nowhere: the consumption side is exact, so this
+   * must be too.
+   *
+   * `stockUnitFactor` comes from `assertBomUnitsResolvable` and converts the
+   * recipe unit to the unit the component's product master stocks: a line
+   * authored in grams against a kg-stocked component carries factor 0.001, so
+   * the hold (and later the draw) drains the warehouse in the units it counts.
    */
   private static reservationLines(
     basis: { items: BomItem[] },
     quantity: number,
+    stockUnitFactorByProduct: ReadonlyMap<string, number> = new Map(),
   ): Array<{ productId: string; productName: string; requiredQty: number }> {
     const byProduct = new Map<string, { productId: string; productName: string; requiredQty: number }>();
     for (const item of basis.items) {
       const wasteMultiplier = 1 + ((item.wastePercentage ?? 0) / 100);
-      const requiredQty = item.quantity * quantity * wasteMultiplier;
+      const stockUnitFactor = stockUnitFactorByProduct.get(item.productId) ?? 1;
+      const requiredQty = item.quantity * quantity * wasteMultiplier * stockUnitFactor;
       const current = byProduct.get(item.productId);
       if (current) current.requiredQty += requiredQty;
       else byProduct.set(item.productId, { productId: item.productId, productName: item.productName, requiredQty });
@@ -839,27 +853,29 @@ async completeProduction(
 
     // Materials are consumed for good output AND scrap. Rework is a recorded
     // memo only — top-up materials flow through manual adjustments.
-const consumeBasis = producedQuantity + scrapQty;
+  const consumeBasis = producedQuantity + scrapQty;
 
-  // A2-iii′ guard (rationale in MaterialCostingService.assertBomUnitsResolvable):
-  // refuse a BOM line whose unit cannot be shown to match the component's stock
-  // unit. Placed BEFORE the consumption map so an unscaled BOM quantity is never
-  // turned into a stock decrement. It runs here as well as inside
-  // computeMaterialCost because consumption is computed independently of
-  // costing — a mismatched unit must not reach either path. Everything below
-  // this point is still outside the transaction, so a throw here means no
-  // order, stock, journal or audit write has happened.
-  await materialCostingService.assertBomUnitsResolvable(basis, basis.items);
+  // A2-iii′ unit resolution (rationale in MaterialCostingService.assertBomUnitsResolvable):
+  // resolve every BOM line's recipe unit into the component's STOCK unit, or
+  // refuse a line with no declared conversion. Placed BEFORE the consumption map
+  // so a mis-scaled BOM quantity is never turned into a stock decrement. The
+  // factors also feed the hold (`prepareReservation`), so the reservation and
+  // the draw are always in the same scale. Everything below this point is still
+  // outside the transaction, so a throw here means no order, stock, journal or
+  // audit write has happened.
+  const unitFactorByProduct = await materialCostingService.assertBomUnitsResolvable(basis, basis.items);
 
   const consumptionLines = basis.items.map((item) => {
       const wasteMultiplier = 1 + ((item.wastePercentage ?? 0) / 100);
+      const stockUnitFactor = unitFactorByProduct.get(item.productId) ?? 1;
+
       // A1 (with A.7b): consumption uses the EXACT required quantity — no
         // rounding. This MUST stay arithmetically identical to
-        // `MaterialCostingService`'s requiredQuantity, because the invariant that
-        // stock consumption and material cost resolve the same recipe is what
-        // keeps the two sides reconciled. Rounding here (or only here) would
+        // `MaterialCostingService`'s requiredQuantity (which is in RECIPE units
+        // — costing money is unit-scale-free), scaled to the STOCK unit by
+        // `stockUnitFactor`. Rounding here (or only here) would
         // reintroduce the divergence that the old pre-rounding design hid.
-        return { productId: item.productId, item, requiredQty: item.quantity * consumeBasis * wasteMultiplier };
+        return { productId: item.productId, item, requiredQty: item.quantity * consumeBasis * wasteMultiplier * stockUnitFactor };
     });
     const consumptionItems = InventoryTransactionService.aggregateByProduct(
       consumptionLines,
@@ -1290,6 +1306,27 @@ const consumeBasis = producedQuantity + scrapQty;
         const holdStates = preparedForHold.length > 0
           ? await productionReservationService.readStates(ctx, preparedForHold)
           : new Map();
+
+        // READ phase: validate all posting accounts before any write
+        // 1) Accounts used by upsertBalancesBatch (balanceLines = all resolvedEntry lines)
+        const balanceLineAccountIds = accountIdsOfLines(
+          resolvedEntries.flatMap((e) => e.lines)
+        );
+        await resolvePostingAccounts(
+          balanceLineAccountIds,
+          (id) => accountingService.getById(id),
+          'production completion upsertBalances'
+        );
+
+        // 2) Accounts used by each journal entry (F1-F5)
+        for (const entry of resolvedEntries) {
+          const entryAccountIds = accountIdsOfLines(entry.lines);
+          await resolvePostingAccounts(
+            entryAccountIds,
+            (id) => accountingService.getById(id),
+            `production completion ${entry.eventType} journal entry`
+          );
+        }
 
         // WRITE phase — no ctx.get beyond this point.
 

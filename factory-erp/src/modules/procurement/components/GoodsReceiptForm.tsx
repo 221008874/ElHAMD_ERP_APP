@@ -12,9 +12,11 @@ import { useCostCenterList } from '../../../hooks/useCostCenters';
 import { useSelectedReferences } from '../../../hooks/useReferenceOptions';
 import { costCenterService } from '../../../services/CostCenterService';
 import { productsService } from '../../../services/ProductsService';
+import { procurementService } from '../../../services/ProcurementService';
 import { costCenterOption, ensureOption, productOption } from '../../../lib/selectLabels';
 import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
 import { useDefaultWarehouseId } from '../../../hooks/useGeneralSettings';
+import { usePurchaseOrderById } from '../hooks/useProcurement';
 
 /** Display-only PO context for the receipt form (no payload effect). */
 export interface PoLineHint {
@@ -84,6 +86,12 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
   const selectedPoId = watch('purchaseOrderId');
   const poHint = selectedPoId ? poHints?.[selectedPoId] : undefined;
 
+  // Fetch full PO object for service calls that require it (e.g., getReceivedByProductInPoUnits)
+  const { data: selectedPO } = usePurchaseOrderById(selectedPoId || null);
+
+  // Store received quantities for display
+  const [receivedByProduct, setReceivedByProduct] = useState<Map<string, number>>(new Map());
+
   // A line product outside the loaded page must still show its label.
   const mergedProducts = useSelectedReferences({
     rows: products,
@@ -95,6 +103,49 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
     () => mergedProducts.reduce<SelectOption[]>((acc, p) => ensureOption(acc, productOption(p)), productOptions),
     [mergedProducts, productOptions],
   );
+
+  // When a PO is selected, prefill the form with PO lines minus already received quantities
+  useEffect(() => {
+    if (selectedPoId && poHint && poHint.lines && selectedPO && (items ?? []).length === 0) {
+      // Fetch received quantities for this PO
+      procurementService.getReceivedByProductInPoUnits(selectedPO).then((received) => {
+        setReceivedByProduct(received);
+        const newItems = poHint.lines
+          .map((poLine) => {
+            const receivedQty = received.get(poLine.productId) ?? 0;
+            const remaining = Math.max(0, poLine.quantity - receivedQty);
+            // Only add lines with remaining quantity > 0
+            if (remaining > 0) {
+              return {
+                productId: poLine.productId,
+                productCode: '', // Will be filled by handleProductSelect
+                productName: '', // Will be filled by handleProductSelect
+                quantity: remaining,
+                unit: poLine.unit,
+                totalPrice: 0, // Will be calculated when unitPrice is set
+              };
+            }
+            return null; // Skip fully received lines
+          })
+          .filter((item): item is NonNullable<typeof item> => item !== null);
+        
+        // Only update if we have items to add
+        if (newItems.length > 0) {
+          // Clear existing items and add new ones
+          for (let i = fields.length - 1; i >= 0; i--) {
+            remove(i);
+          }
+          newItems.forEach((item) => append(item));
+        }
+      }).catch((error) => {
+        console.warn('Failed to fetch received quantities for PO:', error);
+        setReceivedByProduct(new Map());
+        // Continue with empty form if service call fails
+      });
+    } else if (!selectedPoId) {
+      setReceivedByProduct(new Map());
+    }
+  }, [selectedPoId, poHint, items, selectedPO, append, remove, fields]);
 
   /**
    * A fresh line starts UNPRICED, not priced at 0.
@@ -186,7 +237,12 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
         <div className="rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground">
           <div>المورد: {poHint.supplierName ?? '—'} · التسليم المتوقع: {poHint.expectedDelivery ?? '—'}</div>
           <div>الأصناف: {poHint.itemsCount ?? poHint.lines.length} · إجمالي الأمر: {poHint.total ?? '—'}</div>
-          <div>الكميات المستلمة سابقاً لهذا الأمر غير معروضة في النموذج — تحقق من المتبقي قبل الحفظ.</div>
+          {poHint.lines.length > 0 && (
+            <div>
+              المستلم سابقاً: {poHint.lines.map(l => receivedByProduct.get(l.productId) ?? 0).reduce((a, b) => a + b, 0)} /
+              مطلوب: {poHint.lines.map(l => l.quantity).reduce((a, b) => a + b, 0)}
+            </div>
+          )}
         </div>
       )}
       <SelectField
@@ -351,10 +407,14 @@ export function GoodsReceiptForm({ defaultValues, onSave, isLoading, purchaseOrd
             </div>
           </div>
           {ordered && (
-            <p className="-mt-1 text-xs text-muted-foreground">المطلوب في أمر الشراء: {ordered.quantity} {ordered.unit}</p>
+            <p className="-mt-1 text-xs text-muted-foreground">
+              المطلوب في أمر الشراء: {ordered.quantity} {ordered.unit} ·
+              المستلم سابقاً: {receivedByProduct.get(lineProductId) ?? 0} {ordered.unit} ·
+              المتبقي: {Math.max(0, ordered.quantity - (receivedByProduct.get(lineProductId) ?? 0))} {ordered.unit}
+            </p>
           )}
-          {ordered && enteredQty > ordered.quantity && (
-            <p className="-mt-1 text-xs text-amber-700">تنبيه: الكمية تتجاوز المطلوب في أمر الشراء — تحقق قبل الحفظ.</p>
+          {ordered && enteredQty > Math.max(0, ordered.quantity - (receivedByProduct.get(lineProductId) ?? 0)) && (
+            <p className="-mt-1 text-xs text-amber-700">تنبيه: الكمية تتجاوز المتبقي في أمر الشراء — تحقق قبل الحفظ.</p>
           )}
           </Fragment>
           );

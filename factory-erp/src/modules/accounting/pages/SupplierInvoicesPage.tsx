@@ -411,7 +411,11 @@ export default function SupplierInvoicesPage() {
     [purchaseOrders, supplierNameById],
   );
   const poOptionsTruncated = purchaseOrderPage?.hasMore ?? false;
-  const grOptions = useMemo(() => goodsReceipts?.filter(g => g.status === 'posted').map(g => goodsReceiptOption({ id: g.id, grNumber: g.grNumber, itemsCount: g.items?.length }, poNumberById.get(g.purchaseOrderId))) ?? [], [goodsReceipts, poNumberById]);
+  const grOptions = useMemo(() => {
+    const posted = goodsReceipts?.filter(g => g.status === 'posted') ?? [];
+    const filtered = watchedPO ? posted.filter(g => g.purchaseOrderId === watchedPO) : posted;
+    return filtered.map(g => goodsReceiptOption({ id: g.id, grNumber: g.grNumber, itemsCount: g.items?.length }, poNumberById.get(g.purchaseOrderId)));
+  }, [goodsReceipts, poNumberById, watchedPO]);
   const productOptions = useMemo(() => {
     const fromPO = purchaseOrders?.flatMap(p => p.items.map(i => ({ value: i.productId, id: i.productId, code: i.productCode, name: i.productName, unit: i.unit }))) ?? [];
     const fromAll = allProducts?.data?.map(p => ({ value: p.id, id: p.id, code: p.code, name: p.name, unit: p.unit })) ?? [];

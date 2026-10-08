@@ -7,12 +7,14 @@ import { registerNumber } from '../../../lib/formNumber';
 import { purchasePriceOf, purchasePriceSource } from '../../../lib/purchasePrice';
 import { purchaseOrderFormSchema, type PurchaseOrderFormData } from '../../../schemas/purchaseOrderSchema';
 import type { Product } from '../../../types/firebase/products';
+import type { PurchaseRequisition } from '../../../types/firebase/purchase_requisitions';
 import { supplierPaymentTermsLabel, type Supplier } from '../../../types/firebase/suppliers';
 import { useCostCenterList } from '../../../hooks/useCostCenters';
 import { useSelectedReferences } from '../../../hooks/useReferenceOptions';
 import { costCenterService } from '../../../services/CostCenterService';
 import { suppliersService } from '../../../services/SuppliersService';
 import { productsService } from '../../../services/ProductsService';
+import { procurementService } from '../../../services/ProcurementService';
 import { costCenterOption, ensureOption, productOption, supplierOption, type SelectOption } from '../../../lib/selectLabels';
 import { ProgressiveDisclosure } from '../../../components/ux/ProgressiveDisclosure';
 import { useDefaultWarehouseId } from '../../../hooks/useGeneralSettings';
@@ -49,12 +51,12 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
     },
   });
 
-  // Settings may resolve after mount — prefill once known, never overriding a choice.
-  useEffect(() => {
-    if (defaultWarehouseId && !getValues('warehouseId')) {
-      setValue('warehouseId', defaultWarehouseId);
-    }
-  }, [defaultWarehouseId, getValues, setValue]);
+// Settings may resolve after mount — prefill once known, never overriding a choice.
+    useEffect(() => {
+      if (defaultWarehouseId && !getValues('warehouseId')) {
+        setValue('warehouseId', defaultWarehouseId);
+      }
+    }, [defaultWarehouseId, getValues, setValue]);
 
   const [costCenterSearch, setCostCenterSearch] = useState('');
   const { data: costCenters } = useCostCenterList({ pageSize: 200, search: costCenterSearch });
@@ -95,6 +97,50 @@ export function PurchaseOrderForm({ defaultValues, onSave, isLoading, supplierOp
     () => mergedProducts.reduce<SelectOption[]>((acc, p) => ensureOption(acc, productOption(p)), productOptions),
     [mergedProducts, productOptions],
   );
+
+  const requisitionId = watch('requisitionId');
+
+  // When a requisition is selected, prefill the form with requisition details
+  useEffect(() => {
+    if (requisitionId && requisitionOptions && requisitionOptions.length > 0) {
+      // Fetch requisition details
+      procurementService.requisitions.getById(requisitionId).then((requisition: PurchaseRequisition | null) => {
+        if (!requisition) return;
+        
+        // Populate notes with requisition notes and department
+        const requisitionNotes = [
+          requisition.notes,
+          requisition.department ? `القسم: ${requisition.department}` : null,
+        ].filter(Boolean).join('\n');
+        if (requisitionNotes && !getValues('notes')) {
+          setValue('notes', requisitionNotes);
+        }
+        
+        // Populate items from requisition (replace existing items)
+        if ((requisition.items ?? []).length > 0) {
+          // Clear existing items
+          for (let i = fields.length - 1; i >= 0; i--) {
+            remove(i);
+          }
+          
+          // Add requisition items
+          requisition.items.forEach((reqItem) => {
+            append({
+              productId: reqItem.productId,
+              productCode: reqItem.productCode || '',
+              productName: reqItem.productName || '',
+              quantity: reqItem.quantity,
+              unit: reqItem.unit || '',
+              totalPrice: 0, // Will be calculated when unitPrice is set
+            });
+          });
+        }
+      }).catch((error: unknown) => {
+        console.warn('Failed to fetch requisition details:', error);
+        // Continue with empty form if service call fails
+      });
+    }
+  }, [requisitionId, requisitionOptions, append, remove, getValues, setValue, fields]);
 
   const supplierTerms = selectedSupplier
     ? supplierPaymentTermsLabel(selectedSupplier.paymentTerms, selectedSupplier.paymentTermsText)

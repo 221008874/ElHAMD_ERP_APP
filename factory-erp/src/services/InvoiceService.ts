@@ -6,6 +6,7 @@ import { runBusinessTransaction } from './TransactionContext';
 import type { TransactionContext } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { journalService, buildProportionalReversalLines, journalRemainingAmount, accrualProductRelease, type ReversalRequest } from './JournalService';
+import { resolvePostingAccounts } from './postingAccounts';
 import { COLLECTIONS } from '../constants/collections';
 import type { PurchaseOrder } from '../types/firebase/purchase_orders';
 import type { GoodsReceipt } from '../types/firebase/goods_receipts';
@@ -23,7 +24,7 @@ import type {
   ThreeWayMatchResult,
   MatchResult,
 } from '../types/firebase/supplier_invoices';
-import { accountingSettingsService } from './AccountingService';
+import { accountingService, accountingSettingsService } from './AccountingService';
 import { assertDocumentCurrency, resolveConfiguredBaseCurrency } from '../lib/currency';
 import { accountingEventHandler } from './AccountingEventHandler';
 import { fiscalPeriodService } from './FiscalPeriodService';
@@ -1435,6 +1436,15 @@ async getInvoicesByPO(purchaseOrderId: string): Promise<SupplierInvoice[]> {
           integrityRefs,
           { lines: fresh.lines, matchTolerance: fresh.matchTolerance },
           orderedByProduct,
+        );
+
+        // Validate that all accounts referenced by the supplier-invoice journal
+        // lines are real, postable, active and not deleted — BEFORE any write.
+        const accountIds = [...new Set(supplierLines.map((l) => l.accountId))];
+        await resolvePostingAccounts(
+          accountIds,
+          (accId) => accountingService.getById(accId),
+          'supplier invoice posting',
         );
 
         // Period race: re-validate inside the transaction before any write —

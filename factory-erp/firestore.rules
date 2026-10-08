@@ -3114,7 +3114,7 @@ service cloud.firestore {
       allow create: if hasPerm('sales:write') && request.resource.data.status == 'draft';
 
       allow update: if hasPerm('sales:write') && (
-        (validTransition('draft', 'approved') && hasPerm('sales:approve'))
+        (validTransition('draft', 'approved') && hasPerm('sales:approve') && notSelfApproveOrUnset('createdBy'))
         || validTransition('draft', 'expired')
         || validTransition('draft', 'cancelled')
         || validTransition('approved', 'converted')
@@ -3134,7 +3134,7 @@ service cloud.firestore {
 
       allow update: if hasPerm('sales:write') && (
         // pending → approved (confirm sales order) — approval action, requires sales:approve
-        validTransition('pending', 'approved') && hasPerm('sales:approve')
+        validTransition('pending', 'approved') && hasPerm('sales:approve') && notSelfApproveOrUnset('createdBy')
         ||
         // can edit a pending order freely without changing its status
         prevStatus('pending') && newStatus('pending')

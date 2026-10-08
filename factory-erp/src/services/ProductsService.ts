@@ -15,6 +15,7 @@ import type { SalesOrder } from '../types/firebase/sales_orders';
 import type { PurchaseOrder } from '../types/firebase/purchase_orders';
 import type { ProductionOrder } from '../types/firebase/production_orders';
 import type { TransactionContext } from './TransactionContext';
+import { AuthorizationService } from './AuthorizationService';
 
 export class ProductsService extends CodedMasterDataService<Product> {
   private static instance: ProductsService;
@@ -113,6 +114,7 @@ export class ProductsService extends CodedMasterDataService<Product> {
     userId: string,
     userEmail: string,
   ): Promise<void> {
+    await AuthorizationService.requirePermission(Permissions.PRODUCTS_WRITE);
     const product = await this.getById(id);
     if (!product) throw new Error('المنتج غير موجود');
 

@@ -1,4 +1,4 @@
-﻿import { where, doc, serverTimestamp, Timestamp, type QueryConstraint } from 'firebase/firestore';
+﻿import { where, documentId, doc, serverTimestamp, Timestamp, type QueryConstraint } from 'firebase/firestore';
 import { BaseService, type PaginatedResult } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
 import { runBusinessTransaction, runBusinessBatch } from './TransactionContext';
@@ -8,12 +8,15 @@ import { settingsService } from './SettingsService';
 import { COLLECTIONS } from '../constants/collections';
 import { Permissions } from '../constants/permissions';
 import { notifyUsers } from './NotificationFanout';
+import { assertNotInFuture, assertOnOrAfter } from './dateCompatibility';
+import { assertParentExists } from './parentDocument';
 import type { StockLevel } from '../types/firebase/stock_levels';
 import type { Product } from '../types/firebase/products';
 import type { StockBinBalance, StockBinBalanceListParams } from '../types/firebase/stock_bin_balances';
 import type { Stocktake, StocktakeCreate, StocktakeCount } from '../types/firebase/stocktakes';
 import type { WarehouseBin } from '../types/firebase/warehouse_bins';
 import type { StockMovement, StockMovementCreate } from '../types/firebase/stock_movements';
+import type { Warehouse } from '../types/firebase/warehouses';
 import type { StockTransfer, StockTransferCreate } from '../types/firebase/stock_transfers';
 import type { StockLot, StockLotCreate } from '../types/firebase/stock_lots';
 import type { SerialNumber, SerialNumberCreate } from '../types/firebase/serial_numbers';
@@ -527,6 +530,15 @@ export class InventoryService {
     // uniqueness is guaranteed). `ST` is taken by stocktakes, so transfers use `TRF`.
     const transferNumber = await documentNumberService.next('TRF');
 
+    // BatchContext is write-only, so parent validation reads happen here.
+    const warehouses = new BaseService<Warehouse>(COLLECTIONS.WAREHOUSES);
+    const [srcWh, dstWh] = await Promise.all([
+      warehouses.getById(data.sourceWarehouseId),
+      warehouses.getById(data.destinationWarehouseId),
+    ]);
+    if (!srcWh || srcWh.isActive === false) throw new Error(`Invalid Source warehouse reference: ${data.sourceWarehouseId}`);
+    if (!dstWh || dstWh.isActive === false) throw new Error(`Invalid Destination warehouse reference: ${data.destinationWarehouseId}`);
+
     return runBusinessBatch({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.STOCK_TRANSFERS));
@@ -723,10 +735,14 @@ export class InventoryService {
           });
         }
 
+        const completedAt = Timestamp.now();
+        assertNotInFuture(completedAt, 'Completion date');
+        assertOnOrAfter(completedAt, transfer.createdAt, 'Completion date', 'Transfer creation date');
+
         ctx.update(transferRef, {
           status: 'completed',
           completedBy: ctx.userId,
-          completedAt: serverTimestamp(),
+          completedAt,
           updatedAt: serverTimestamp(),
         });
       },
@@ -828,6 +844,8 @@ export class InventoryService {
 
     await runBusinessTransaction({
       operation: async (ctx) => {
+        await assertParentExists(ctx, COLLECTIONS.PRODUCTS, productId, 'Product', { requireActive: true });
+        await assertParentExists(ctx, COLLECTIONS.WAREHOUSES, warehouseId, 'Warehouse', { requireActive: true });
         const ref = ctx.docRef(COLLECTIONS.STOCK_LEVELS, stockLevelId);
         const snap = await ctx.get(ref);
         const data = snap.data();
@@ -1202,6 +1220,32 @@ export class InventoryService {
     if (lines.length === 0) throw new Error('Stocktake scope is empty: no products in this warehouse');
 
     const takeNumber = await documentNumberService.next('ST');
+
+    // BatchContext is write-only, so parent validation reads happen here.
+    const warehouses = new BaseService<Warehouse>(COLLECTIONS.WAREHOUSES);
+    const wh = await warehouses.getById(data.warehouseId);
+    if (!wh || wh.isActive === false) throw new Error(`Invalid Warehouse reference: ${data.warehouseId}`);
+    const productIds = [...new Set(lines.map((l) => l.productId))];
+    const products = new BaseService<Product>(COLLECTIONS.PRODUCTS);
+    // H6: validate product parents with one documentId `in` query per 30 ids
+    // (Firestore's per-query value limit), chunks issued in parallel —
+    // ceil(N/30) reads instead of one read per stocktake line.
+    const PRODUCT_ID_CHUNK = 30;
+    const idChunks: string[][] = [];
+    for (let i = 0; i < productIds.length; i += PRODUCT_ID_CHUNK) {
+      idChunks.push(productIds.slice(i, i + PRODUCT_ID_CHUNK));
+    }
+    const fetched = (
+      await Promise.all(
+        idChunks.map((ids) => products.query({ constraints: [where(documentId(), 'in', ids)] })),
+      )
+    ).flat();
+    const byId = new Map(fetched.map((p) => [p.id, p]));
+    for (const pid of productIds) {
+      const p = byId.get(pid);
+      if (!p || p.isActive === false) throw new Error(`Invalid Product reference: ${pid}`);
+    }
+
     return runBusinessBatch({
       operation: async (ctx) => {
         const ref = doc(ctx.collectionRef(COLLECTIONS.STOCKTAKES));
@@ -2343,10 +2387,14 @@ export class InventoryService {
           });
         }
 
+        const completedAt = Timestamp.now();
+        assertNotInFuture(completedAt, 'Completion date');
+        assertOnOrAfter(completedAt, transfer.createdAt, 'Completion date', 'Transfer creation date');
+
         ctx.update(transferRef, {
           status: 'completed',
           completedBy: ctx.userId,
-          completedAt: serverTimestamp(),
+          completedAt,
           updatedAt: serverTimestamp(),
         });
       },

@@ -134,19 +134,26 @@ export default function StockAdjustmentsPage() {
 
   const warehouseOptions = useMemo(() => (warehousesData?.data ?? []).map((w) => warehouseOption({ id: w.id, code: w.code, name: w.name, city: w.address?.city })), [warehousesData]);
 
-  // Read-only on-hand context for the selected product+warehouse (display only).
-  const watchedProductId = form.watch('productId');
-  const watchedWarehouseId = form.watch('warehouseId');
-  const watchedNewQuantity = form.watch('newQuantity');
-  const { data: currentLevel, isLoading: levelLoading } = useStockLevel(
-    watchedProductId || null,
-    watchedWarehouseId || null,
-  );
-  const selectedProduct = productsData?.data?.find((p) => p.id === watchedProductId);
-  const selectedUnit = selectedProduct?.unit || selectedProduct?.baseUnit || '';
-  const currentQty = currentLevel?.quantity ?? 0;
-  const newQtyNumber = Number(watchedNewQuantity) || 0;
-  const deltaPreview = newQtyNumber - currentQty;
+   // Read-only on-hand context for the selected product+warehouse (display only).
+   const watchedProductId = form.watch('productId');
+   const watchedWarehouseId = form.watch('warehouseId');
+   const watchedNewQuantity = form.watch('newQuantity');
+   const { data: currentLevel, isLoading: levelLoading } = useStockLevel(
+     watchedProductId || null,
+     watchedWarehouseId || null,
+   );
+   const selectedProduct = productsData?.data?.find((p) => p.id === watchedProductId);
+   const selectedUnit = selectedProduct?.unit || selectedProduct?.baseUnit || '';
+   const currentQty = currentLevel?.quantity ?? 0;
+   const newQtyNumber = Number(watchedNewQuantity) || 0;
+   const deltaPreview = newQtyNumber - currentQty;
+
+// Prefill newQuantity with current quantity when product/warehouse changes
+    useEffect(() => {
+      if (watchedProductId && watchedWarehouseId && !levelLoading) {
+        form.setValue('newQuantity', currentQty, { shouldValidate: false });
+      }
+    }, [watchedProductId, watchedWarehouseId, currentQty, levelLoading, form]);
 
   // A ten-column table with no column hidden at any breakpoint (audit E2/E12).
   // `meta.className` is applied by `DataTable` to BOTH the `th` and the `td`.

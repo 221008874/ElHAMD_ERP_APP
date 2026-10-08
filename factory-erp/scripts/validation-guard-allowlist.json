@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "key": "src/services/JournalService.ts:500:createDraft:journalEntryLines",
+      "rules": ["RULE3_JOURNAL_POSTING"],
+      "reason": "createDraft creates a DRAFT journal entry, not posted to ledger. Full account validation occurs at postEntry() before posting."
+    }
+  ]
+}

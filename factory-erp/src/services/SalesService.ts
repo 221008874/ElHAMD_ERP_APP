@@ -9,6 +9,7 @@ import { accountingEventHandler } from './AccountingEventHandler';
 import { accountingSettingsService, accountingService } from './AccountingService';
 import { accountBalanceService } from './AccountBalanceService';
 import { fiscalPeriodService } from './FiscalPeriodService';
+import { resolvePostingAccounts } from './postingAccounts';
 import { qualityService } from './QualityService';
 import { ProductsService } from './ProductsService';
 import { AccountingPostingError } from '../types/errors';
@@ -847,9 +848,12 @@ export class SalesService {
   }
 
   async approveQuotation(id: string): Promise<void> {
-    await AuthorizationService.requirePermission(Permissions.SALES_APPROVE);
+    const authCtx = await AuthorizationService.requirePermission(Permissions.SALES_APPROVE);
     const quotation = await this.quotations.getById(id);
     if (!quotation) throw new Error('Quotation not found');
+    if (quotation.createdBy === authCtx.userId) {
+      throw new Error('Cannot approve your own quotation');
+    }
     if (quotation.status !== 'draft') {
       throw new Error(`Only draft quotations can be approved; current status is ${quotation.status}`);
     }
@@ -1045,152 +1049,147 @@ export class SalesService {
     if (!salesOrderId) {
       throw new Error('Delivery requires a linked sales order');
     }
-    const order = await this.salesOrders.getById(salesOrderId);
-    if (!order) {
-      throw new Error('Sales order not found');
-    }
-    if (!Array.isArray(order.items) || order.items.length === 0) {
-      throw new Error('Linked sales order has no valid delivery lines');
-    }
-    const orderCustomerId = typeof order.customerId === 'string' ? order.customerId.trim() : '';
-    const deliveryCustomerId = typeof data.customerId === 'string' ? data.customerId.trim() : '';
-    if (!orderCustomerId || !deliveryCustomerId) {
-      throw new Error('Delivery and linked sales order require a valid customer');
-    }
-    if (deliveryCustomerId !== orderCustomerId) {
-      throw new Error(`Delivery customer must match sales order customer ${orderCustomerId}`);
-    }
-    const orderWarehouseId = typeof order.warehouseId === 'string' ? order.warehouseId.trim() : '';
-    const requestedWarehouseId = typeof data.warehouseId === 'string' ? data.warehouseId.trim() : '';
-    let warehouseId: string;
-    if (orderWarehouseId) {
-      if (requestedWarehouseId && requestedWarehouseId !== orderWarehouseId) {
-        throw new Error(`Delivery warehouse must match sales order warehouse ${orderWarehouseId}`);
-      }
-      warehouseId = orderWarehouseId;
-    } else {
-      if (!requestedWarehouseId) {
-        throw new Error('Delivery requires a warehouse when the sales order has none');
-      }
-      const warehouse = await this.warehouses.getById(requestedWarehouseId);
-      if (!warehouse) {
-        throw new Error('Warehouse not found');
-      }
-      if (warehouse.isActive !== true) {
-        throw new Error(`Warehouse ${requestedWarehouseId} is not active`);
-      }
-      warehouseId = requestedWarehouseId;
-    }
-    if (order.shortClosed) {
-      throw new Error('Sales order was short-closed; no further deliveries can be created');
-    }
-    if (order.status !== 'approved' && order.status !== 'partially_delivered') {
-      throw new Error('Deliveries can only be created against an approved sales order');
-    }
-    const delivered = await this.getDeliveredByProduct(order.id);
-    this.assertDeliveryWithinOrdered(order, delivered, data.items);
+    const delivered = await this.getDeliveredByProduct(salesOrderId);
     const creditOverrideReason = opts.creditOverrideReason?.trim() || undefined;
-    const creditReservation = await customerInvoiceService.reserveCustomerCredit(order.customerId, order.total, {
-      excludeOrderId: order.id,
-      overrideReason: creditOverrideReason,
-      reservationKey: `delivery:${order.id}`,
-    });
-
-    try {
-      const deliveryItems = await Promise.all(data.items.map(async (item) => {
-      const sourceLine = order.items.find((orderItem) => orderItem.productId === item.productId);
-      if (!sourceLine) {
-        throw new Error(`Product ${item.productName ?? item.productId} is not on sales order ${order.soNumber}`);
-      }
-      const product = await this.productsService.getById(sourceLine.productId);
-      if (!product) {
-        throw new Error(`Product not found: ${sourceLine.productId}`);
-      }
-      // This `unitCost` is the delivery's cost SNAPSHOT, and it is what
-      // `deliveryUnitCost` prefers at costing time — a wrong zero here is not
-      // cosmetic, it is what gets booked. It used to be `numberOrZero(...)`,
-      // which collapsed "cost not configured" into "priced at zero" and left a
-      // delivery document that looked correctly priced.
-      //
-      // The UNKNOWN case is therefore refused HERE, at creation, for the same
-      // reason the missing-product case right above is: a delivery that cannot
-      // be costed should never exist. Waiting for `completeDelivery` would
-      // also be correct (it re-checks), but it would leave a warehouse picking
-      // and packing against a document that can never post.
-      //
-      // A DECLARED 0 stays legal and is passed through untouched — that is a
-      // real cost (a free give-away), not an absent one.
-      return {
-        ...canonicalizeSalesLine(sourceLine, item),
-        unitCost: requireUsableUnitCost(product.costPrice, sourceLine, 'delivery'),
-      };
-    }));
-    const orderNet = order.items.reduce((sum, line) => sum + getSalesLineAmounts(line).netAmount, 0);
-    const taxTotal = round2(deliveryItems.reduce((sum, line) => {
-      const amounts = getSalesLineAmounts(line);
-      const lineTax = line.taxAmount != null
-        ? amounts.taxAmount
-        : orderNet > 0
-          ? (amounts.netAmount * (order.tax ?? 0)) / orderNet
-          : 0;
-      return sum + lineTax;
-    }, 0));
 
     const deliveryNumber = await documentNumberService.next('DEL');
     const pickNumber = await documentNumberService.next('PCK');
-    const deliveryCreditOverride = creditOverrideReason
-      ? { reason: creditOverrideReason, orderTotal: order.total }
-      : undefined;
-    return runBusinessBatch({
-      operation: async (ctx) => {
-        const ref = doc(ctx.collectionRef(COLLECTIONS.DELIVERIES));
-        const docData = {
-          ...data,
-          salesOrderId: order.id,
-          customerId: order.customerId,
-          warehouseId,
-          items: deliveryItems,
-          deliveryNumber,
-          status: 'pending' as const,
-          taxTotal,
-        };
-        ctx.set(ref, docData);
-        const pickRef = doc(ctx.collectionRef(COLLECTIONS.PICK_LISTS));
-        const pickLines: PickListLine[] = deliveryItems.map((item) => ({
-          productId: item.productId,
-          productCode: item.productCode,
-          productName: item.productName,
-          unit: item.unit,
-          requiredQty: item.quantity,
-          pickedQty: 0,
-        }));
-        ctx.set(pickRef, {
-          pickNumber,
-          deliveryId: ref.id,
-          salesOrderId: order.id,
-          warehouseId,
-          status: 'draft' as const,
-          lines: pickLines,
-          createdBy: ctx.userId,
-          createdAt: Timestamp.now(),
-          updatedAt: Timestamp.now(),
-        });
-        if (deliveryCreditOverride) {
-          ctx.addAuditEntry('CREDIT_OVERRIDE', COLLECTIONS.DELIVERIES, ref.id, {
+
+    let creditReservation: Awaited<ReturnType<typeof customerInvoiceService.reserveCustomerCredit>> | null = null;
+    try {
+      const order = await this.salesOrders.getById(salesOrderId);
+      if (!order) {
+        throw new Error('Sales order not found');
+      }
+      creditReservation = await customerInvoiceService.reserveCustomerCredit(order.customerId, order.total, {
+        excludeOrderId: order.id,
+        overrideReason: creditOverrideReason,
+        reservationKey: `delivery:${order.id}`,
+      });
+
+      return runBusinessTransaction({
+        operation: async (ctx) => {
+          const orderRef = ctx.docRef(COLLECTIONS.SALES_ORDERS, salesOrderId);
+          const orderSnap = await ctx.get(orderRef);
+          if (!orderSnap.exists()) throw new Error('Sales order not found');
+          const freshOrder = orderSnap.data() as SalesOrder;
+          if (!Array.isArray(freshOrder.items) || freshOrder.items.length === 0) {
+            throw new Error('Linked sales order has no valid delivery lines');
+          }
+          const orderCustomerId = typeof freshOrder.customerId === 'string' ? freshOrder.customerId.trim() : '';
+          const deliveryCustomerId = typeof data.customerId === 'string' ? data.customerId.trim() : '';
+          if (!orderCustomerId || !deliveryCustomerId) {
+            throw new Error('Delivery and linked sales order require a valid customer');
+          }
+          if (deliveryCustomerId !== orderCustomerId) {
+            throw new Error(`Delivery customer must match sales order customer ${orderCustomerId}`);
+          }
+          const orderWarehouseId = typeof freshOrder.warehouseId === 'string' ? freshOrder.warehouseId.trim() : '';
+          const requestedWarehouseId = typeof data.warehouseId === 'string' ? data.warehouseId.trim() : '';
+          let warehouseId: string;
+          if (orderWarehouseId) {
+            if (requestedWarehouseId && requestedWarehouseId !== orderWarehouseId) {
+              throw new Error(`Delivery warehouse must match sales order warehouse ${orderWarehouseId}`);
+            }
+            warehouseId = orderWarehouseId;
+          } else {
+            if (!requestedWarehouseId) {
+              throw new Error('Delivery requires a warehouse when the sales order has none');
+            }
+            const warehouse = await this.warehouses.getById(requestedWarehouseId);
+            if (!warehouse) {
+              throw new Error('Warehouse not found');
+            }
+            if (warehouse.isActive !== true) {
+              throw new Error(`Warehouse ${requestedWarehouseId} is not active`);
+            }
+            warehouseId = requestedWarehouseId;
+          }
+          if (freshOrder.shortClosed) {
+            throw new Error('Sales order was short-closed; no further deliveries can be created');
+          }
+          if (freshOrder.status !== 'approved' && freshOrder.status !== 'partially_delivered') {
+            throw new Error('Deliveries can only be created against an approved sales order');
+          }
+          this.assertDeliveryWithinOrdered(freshOrder, delivered, data.items);
+
+          const deliveryItems = await Promise.all(data.items.map(async (item) => {
+            const sourceLine = freshOrder.items.find((orderItem) => orderItem.productId === item.productId);
+            if (!sourceLine) {
+              throw new Error(`Product ${item.productName ?? item.productId} is not on sales order ${freshOrder.soNumber}`);
+            }
+            const product = await this.productsService.getById(sourceLine.productId);
+            if (!product) {
+              throw new Error(`Product not found: ${sourceLine.productId}`);
+            }
+            return {
+              ...canonicalizeSalesLine(sourceLine, item),
+              unitCost: requireUsableUnitCost(product.costPrice, sourceLine, 'delivery'),
+            };
+          }));
+          const orderNet = freshOrder.items.reduce((sum, line) => sum + getSalesLineAmounts(line).netAmount, 0);
+          const taxTotal = round2(deliveryItems.reduce((sum, line) => {
+            const amounts = getSalesLineAmounts(line);
+            const lineTax = line.taxAmount != null
+              ? amounts.taxAmount
+              : orderNet > 0
+                ? (amounts.netAmount * (freshOrder.tax ?? 0)) / orderNet
+                : 0;
+            return sum + lineTax;
+          }, 0));
+
+          const deliveryCreditOverride = creditOverrideReason
+            ? { reason: creditOverrideReason, orderTotal: freshOrder.total }
+            : undefined;
+
+          const ref = doc(ctx.collectionRef(COLLECTIONS.DELIVERIES));
+          const docData = {
+            ...data,
+            salesOrderId: freshOrder.id,
+            customerId: freshOrder.customerId,
+            warehouseId,
+            items: deliveryItems,
             deliveryNumber,
-            reason: deliveryCreditOverride.reason,
-            orderTotal: deliveryCreditOverride.orderTotal,
+            status: 'pending' as const,
+            taxTotal,
+          };
+          ctx.set(ref, docData);
+          const pickRef = doc(ctx.collectionRef(COLLECTIONS.PICK_LISTS));
+          const pickLines: PickListLine[] = deliveryItems.map((item) => ({
+            productId: item.productId,
+            productCode: item.productCode,
+            productName: item.productName,
+            unit: item.unit,
+            requiredQty: item.quantity,
+            pickedQty: 0,
+          }));
+          ctx.set(pickRef, {
+            pickNumber,
+            deliveryId: ref.id,
+            salesOrderId: freshOrder.id,
+            warehouseId,
+            status: 'draft' as const,
+            lines: pickLines,
+            createdBy: ctx.userId,
+            createdAt: Timestamp.now(),
+            updatedAt: Timestamp.now(),
           });
-        }
-        return { id: ref.id, ...docData } as Delivery;
-      },
-      audit: {
-        action: 'create',
-        resource: COLLECTIONS.DELIVERIES,
-        resourceId: (r) => r.id,
-        metadata: { data },
-      },
-    });
+          if (deliveryCreditOverride) {
+            ctx.addAuditEntry('CREDIT_OVERRIDE', COLLECTIONS.DELIVERIES, ref.id, {
+              deliveryNumber,
+              reason: deliveryCreditOverride.reason,
+              orderTotal: deliveryCreditOverride.orderTotal,
+            });
+          }
+          return { id: ref.id, ...docData } as Delivery;
+        },
+        audit: {
+          action: 'create',
+          resource: COLLECTIONS.DELIVERIES,
+          resourceId: (r) => r.id,
+          metadata: { data },
+        },
+      });
     } finally {
       if (creditReservation) {
         await customerInvoiceService.releaseCustomerCreditReservation(
@@ -1291,10 +1290,13 @@ export class SalesService {
   }
 
   async confirmSalesOrder(id: string, opts: { creditOverrideReason?: string } = {}): Promise<void> {
-    await AuthorizationService.requirePermission(Permissions.SALES_APPROVE);
+    const authCtx = await AuthorizationService.requirePermission(Permissions.SALES_APPROVE);
 
     const order = await this.salesOrders.getById(id);
     if (!order) throw new Error('Sales order not found');
+    if (order.createdBy === authCtx.userId) {
+      throw new Error('Cannot approve your own sales order');
+    }
     if (order.status !== 'pending') throw new Error('Only pending sales orders can be confirmed');
     if (!order.warehouseId) throw new Error('Sales order must have a warehouse to reserve stock');
 
@@ -1645,7 +1647,7 @@ export class SalesService {
       id: `line-${idx + 1}`,
     }));
     const accountIds = [...new Set(salesLines.map((l) => l.accountId))];
-    const accounts = await Promise.all(accountIds.map((aId) => accountingService.getById(aId)));
+    const accounts = await resolvePostingAccounts(accountIds, (id) => accountingService.getById(id), 'sales delivery posting');
 
     // Cumulative delivered quantities (completed deliveries only, excluding
     // this one) for the partial-vs-complete decision inside the transaction.
@@ -3010,7 +3012,7 @@ export class SalesService {
     }
     const returnLines: JournalLine[] = resolved.lines.map((l, idx) => ({ ...l, id: `line-${idx + 1}` }));
     const accountIds = [...new Set(returnLines.map((l) => l.accountId))];
-    const accounts = await Promise.all(accountIds.map((aId) => accountingService.getById(aId)));
+    const accounts = await resolvePostingAccounts(accountIds, (id) => accountingService.getById(id), 'sales return posting');
     const lotIds = [...new Set(initialOwnership.items.flatMap((item) => item.lotAllocations.map((allocation) => allocation.lotId)))];
     const serialNumberIds = [...new Set(initialOwnership.items.flatMap((item) => item.serialNumberIds))];
 

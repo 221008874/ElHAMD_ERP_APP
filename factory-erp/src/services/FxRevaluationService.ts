@@ -7,6 +7,7 @@ import { accountingEventHandler } from './AccountingEventHandler';
 import { accountingService, accountingSettingsService } from './AccountingService';
 import { accountBalanceService } from './AccountBalanceService';
 import { fiscalPeriodService } from './FiscalPeriodService';
+import { resolvePostingAccounts } from './postingAccounts';
 import { accountingReportService } from './AccountingReportService';
 import { AccountingPostingError } from '../types/errors';
 import { COLLECTIONS } from '../constants/collections';
@@ -120,6 +121,7 @@ export class FxRevaluationService extends BaseService<FxRevaluation> {
     const lines: JournalLine[] = resolved.lines.map((l, idx) => ({ ...l, id: `line-${idx + 1}` }));
     const accountIds = [...new Set(lines.map((l) => l.accountId))];
     const accounts = await Promise.all(accountIds.map((aId) => accountingService.getById(aId)));
+    await resolvePostingAccounts(accountIds, (id) => accountingService.getById(id), 'fx revaluation posting');
 
     return runBusinessTransaction({
       operation: async (ctx) => {

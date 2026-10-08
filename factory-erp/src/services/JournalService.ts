@@ -7,6 +7,7 @@ import { documentNumberService } from './DocumentNumberService';
 import { accountingService, accountingSettingsService } from './AccountingService';
 import { fiscalPeriodService } from './FiscalPeriodService';
 import { accountBalanceService } from './AccountBalanceService';
+import { resolvePostingAccounts } from './postingAccounts';
 import { assertValidJournalLines, assertHeaderTotalsMatchLines } from './journalValidation';
 // Re-exported so ssertValidJournalLines keeps one obvious entry point even
 // though the validator itself lives in its own module.
@@ -974,6 +975,9 @@ export class JournalService extends BaseEntityService<JournalEntry> {
     // Resolve accounts for all affected balances (union of line accountIds).
     const accountIds = [...new Set(groups.flatMap((g) => g.lines.map((l) => l.accountId)))];
     const accounts = await Promise.all(accountIds.map((aId) => accountingService.getById(aId)));
+
+    // Validate all accounts are valid posting accounts before balance upsert.
+    await resolvePostingAccounts(accountIds, (id) => accountingService.getById(id), 'journal reversal');
 
     // Single balance upsert — reads every balance doc, then writes all of
     // them. All txn reads are now complete.

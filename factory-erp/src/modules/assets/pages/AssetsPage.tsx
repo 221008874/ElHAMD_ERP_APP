@@ -4,6 +4,7 @@ import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowMode
 import { useAssetList, useCreateAsset, useUpdateAssetStatus } from '../hooks/useAsset';
 import { useCreateQueryParam } from '../../../hooks/useCreateQueryParam';
 import { useWorkOrderList } from '../hooks/useMaintenance';
+import { useChartOfAccounts } from '../../../modules/accounting/hooks/useAccounts';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { DataTable } from '../../../components/data-table/DataTable';
@@ -77,8 +78,9 @@ export default function AssetsPage() {
   // Filtering is client-side over the loaded rows; no payload changes.
   const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
   const [statusFilter, setStatusFilter] = useState('');
-  const [formOpen, setFormOpen] = useCreateQueryParam();
-  const [form, setForm] = useState({
+   const [formOpen, setFormOpen] = useCreateQueryParam();
+   const { data: accounts, isLoading: accountsIsLoading } = useChartOfAccounts();
+   const [form, setForm] = useState({
     assetTag: '', name: '', description: '', category: 'equipment' as AssetCategory,
     serialNumber: '', manufacturer: '', model: '', criticality: '3',
     location: '', warehouseName: '', purchaseCost: '', usefulLifeYears: '',
@@ -372,7 +374,17 @@ function fmtServiceDate(value: unknown): string {
           { value: 'units_of_production', label: 'وحدات الإنتاج' },
         ]} />
         <TextField label="تاريخ بدء الإهلاك" type="date" value={form.depreciationStartDate} onChange={(e) => setForm((f) => ({ ...f, depreciationStartDate: e.target.value }))} />
-        <TextField label="الحساب المحاسبي المرتبط" value={form.linkedAccountId} onChange={(e) => setForm((f) => ({ ...f, linkedAccountId: e.target.value }))} placeholder="مثال: 1210" />
+         <SelectField 
+           label="الحساب المحاسبي المرتبط" 
+           value={form.linkedAccountId} 
+           onChange={(e) => setForm((f) => ({ ...f, linkedAccountId: e.target.value }))} 
+           options={accounts?.map(acc => ({
+             value: acc.id,
+             label: `${acc.code} - ${acc.name}`
+           })) ?? []}
+           disabled={accountsIsLoading}
+           placeholder="اختر حساب"
+         />
       </FormDialog>
 
       <ConfirmDialog

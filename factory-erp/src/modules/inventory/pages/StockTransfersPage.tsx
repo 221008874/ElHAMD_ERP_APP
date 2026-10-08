@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useReactTable, getCoreRowModel, getSortedRowModel, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { useAuthStore } from '../../../stores/authStore';
-import { useTransferList, useTransferById, useCreateTransfer, useApproveTransfer, useCompleteTransfer, useCancelTransfer } from '../hooks/useInventory';
+import { useTransferList, useTransferById, useCreateTransfer, useApproveTransfer, useCompleteTransfer, useCancelTransfer, useStockLevel } from '../hooks/useInventory';
 import { useProductList } from '../../../hooks/useProducts';
 import { useWarehouseList } from '../../../hooks/useWarehouses';
 import { useDefaultWarehouseId } from '../../../hooks/useGeneralSettings';
@@ -223,6 +223,14 @@ export default function StockTransfersPage() {
   const [formError, setFormError] = useState<string | null>(null);
 
   const defaultWarehouseId = useDefaultWarehouseId();
+
+  // C-14: read-only on-hand context for the selected product + source warehouse
+  const { data: currentLevel, isLoading: levelLoading } = useStockLevel(
+    formProductId || null,
+    formSourceWarehouse || null,
+  );
+  const currentQty = currentLevel?.quantity ?? 0;
+  const selectedProduct = productsData?.data?.find((p) => p.id === formProductId);
 
   const openCreate = useCallback(() => {
     setFormProductId('');
@@ -452,11 +460,28 @@ export default function StockTransfersPage() {
         <SelectField label="المستودع المصدر" options={warehouseOptions} value={formSourceWarehouse} onChange={(e) => { setFormSourceWarehouse(e.target.value); if (formError) setFormError(null); }} placeholder="اختر المستودع المصدر" />
         <SelectField label="المستودع الوجهة" options={warehouseOptions} value={formDestWarehouse} onChange={(e) => { setFormDestWarehouse(e.target.value); if (formError) setFormError(null); }} placeholder="اختر المستودع الوجهة" />
         <SelectField label="المنتج" options={productOptions} value={formProductId} onChange={(e) => { setFormProductId(e.target.value); if (formError) setFormError(null); }} placeholder="اختر المنتج" />
-        <TextField label="الكمية" type="number" min={1} value={formQuantity} onChange={(e) => { setFormQuantity(Number(e.target.value)); if (formError) setFormError(null); }} />
+        <div className="grid gap-2 sm:grid-cols-2">
+          <TextField label="الكمية" type="number" min={1} value={formQuantity} onChange={(e) => { setFormQuantity(Number(e.target.value)); if (formError) setFormError(null); }} />
+          <div className="flex items-end">
+            <div className="w-full">
+              <label className="text-xs font-medium text-muted-foreground">الرصيد المتاح في المصدر</label>
+              <div className="mt-1 h-9 rounded-md border bg-muted px-3 py-2 text-sm font-mono tabular-nums flex items-center">
+                {levelLoading ? (
+                  <span className="text-muted-foreground">جاري التحميل…</span>
+                ) : (
+                  <>
+                    {currentQty}
+                    {selectedProduct?.unit && <span className="ml-1 text-muted-foreground">{selectedProduct.unit}</span>}
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
         <TextAreaField label="ملاحظات" value={formNotes} onChange={(e) => setFormNotes(e.target.value)} placeholder="ملاحظات التحويل" />
         <p className="text-xs text-muted-foreground">تنبيه: يجب أن يختلف المستودع المصدر عن مستودع الوجهة.</p>
-        {productById.get(formProductId)?.unit && (
-          <p className="text-xs text-muted-foreground">الوحدة: {productById.get(formProductId)?.unit}</p>
+        {selectedProduct?.unit && (
+          <p className="text-xs text-muted-foreground">الوحدة: {selectedProduct.unit}</p>
         )}
       </FormDialog>
 

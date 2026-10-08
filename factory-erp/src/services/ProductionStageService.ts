@@ -6,6 +6,7 @@ import { runBusinessTransaction } from './TransactionContext';
 import { COLLECTIONS } from '../constants/collections';
 import type { ProductionStage, ProductionStageCreate, ProductionStageUpdate, ProductionStageListParams, StageStatus } from '../types/firebase';
 import type { ProductionOrder } from '../types/firebase/production_orders';
+import { assertNotInFuture, assertOnOrAfter } from './dateCompatibility';
 
 /** Once a stage reaches one of these, its run is over. */
 const TERMINAL_STAGE_STATUSES: readonly StageStatus[] = ['completed', 'failed', 'skipped'];
@@ -53,6 +54,16 @@ export class ProductionStageService extends BaseService<ProductionStage> {
   }
 
   async createStage(data: ProductionStageCreate): Promise<ProductionStage> {
+    const order = await this.productionOrders.getById(data.productionOrderId);
+    if (!order) throw new Error(`Production order not found: ${data.productionOrderId}`);
+    if (data.routingId) {
+      const routing = await new BaseService(COLLECTIONS.PRODUCTION_ROUTINGS).getById(data.routingId);
+      if (!routing) throw new Error(`Routing not found: ${data.routingId}`);
+    }
+    if (data.workCenterId) {
+      const workCenter = await new BaseService(COLLECTIONS.WORK_CENTERS).getById(data.workCenterId);
+      if (!workCenter) throw new Error(`Work center not found: ${data.workCenterId}`);
+    }
     return this.create({
       ...data,
       status: 'pending',
@@ -68,6 +79,10 @@ export class ProductionStageService extends BaseService<ProductionStage> {
     routingId: string,
     steps: Array<{ stepNumber: number; name: string; workCenterId: string; workCenterName?: string; plannedSetupTimeMinutes?: number; plannedRunTimeMinutes?: number }>,
   ): Promise<ProductionStage[]> {
+    const order = await this.productionOrders.getById(productionOrderId);
+    if (!order) throw new Error(`Production order not found: ${productionOrderId}`);
+    const routing = await new BaseService(COLLECTIONS.PRODUCTION_ROUTINGS).getById(routingId);
+    if (!routing) throw new Error(`Routing not found: ${routingId}`);
     const stages: ProductionStage[] = [];
     for (const step of steps) {
       const stage = await this.createStage({
@@ -254,9 +269,13 @@ export class ProductionStageService extends BaseService<ProductionStage> {
             throw new Error('Only pending stages can be started');
           }
 
+          const startedAt = new Date();
+          assertNotInFuture(startedAt, 'Start date');
+          assertOnOrAfter(startedAt, data.scheduledDate, 'Start date', 'Scheduled date');
+
           ctx.update(ref, {
             status: 'in_progress',
-            startedAt: serverTimestamp() as unknown as Date,
+            startedAt: startedAt,
             assignedTo,
             assignedToName,
             quantityStarted: quantityStarted ?? 0,
@@ -304,9 +323,14 @@ export class ProductionStageService extends BaseService<ProductionStage> {
             );
           }
 
+          const completedAt = new Date();
+          assertNotInFuture(completedAt, 'Completion date');
+          assertOnOrAfter(completedAt, data.startedAt, 'Completion date', 'Start date');
+          assertOnOrAfter(completedAt, data.scheduledDate, 'Completion date', 'Scheduled date');
+
           ctx.update(ref, {
             status: 'completed',
-            completedAt: new Date(),
+            completedAt: completedAt,
             quantityCompleted,
             quantityScrapped,
             updatedAt: serverTimestamp() as unknown as Date,
@@ -344,9 +368,14 @@ export class ProductionStageService extends BaseService<ProductionStage> {
             throw new Error(`Cannot fail a stage that is already ${String(data.status)}`);
           }
 
+          const completedAt = new Date();
+          assertNotInFuture(completedAt, 'Completion date');
+          assertOnOrAfter(completedAt, data.startedAt, 'Completion date', 'Start date');
+          assertOnOrAfter(completedAt, data.scheduledDate, 'Completion date', 'Scheduled date');
+
           ctx.update(ref, {
             status: 'failed',
-            completedAt: new Date(),
+            completedAt: completedAt,
             supervisorNotes: reason,
             updatedAt: serverTimestamp() as unknown as Date,
             updatedBy: ctx.userId,
@@ -376,9 +405,14 @@ export class ProductionStageService extends BaseService<ProductionStage> {
             throw new Error(`Cannot skip a stage that is already ${String(data.status)}`);
           }
 
+          const completedAt = new Date();
+          assertNotInFuture(completedAt, 'Completion date');
+          assertOnOrAfter(completedAt, data.startedAt, 'Completion date', 'Start date');
+          assertOnOrAfter(completedAt, data.scheduledDate, 'Completion date', 'Scheduled date');
+
           ctx.update(ref, {
             status: 'skipped',
-            completedAt: new Date(),
+            completedAt: completedAt,
             supervisorNotes: reason || 'Skipped',
             updatedAt: serverTimestamp() as unknown as Date,
             updatedBy: ctx.userId,

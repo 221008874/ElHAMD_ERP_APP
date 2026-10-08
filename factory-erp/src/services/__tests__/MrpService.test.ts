@@ -280,6 +280,14 @@ describe('MrpService', () => {
     mockStore.docCounter = 0;
     mockStore.calls = [];
     mockStore.transactionQueue = Promise.resolve();
+    // A2-iii′: the explosion resolves every component's STOCK unit from its
+    // product master before netting (same rule as production completion),
+    // so the fixture must have masters for the components its BOMs consume.
+    // Both are stocked in 'kg', matching the BOM lines below -> factor 1.
+    mockStore.data[COLLECTIONS.PRODUCTS] = {
+      'raw-1': { id: 'raw-1', code: 'RM-001', name: 'Steel', unit: 'kg', isActive: true },
+      'raw-2': { id: 'raw-2', code: 'RM-002', name: 'Copper', unit: 'kg', isActive: true },
+    };
     vi.clearAllMocks();
     mockSalesService.getOrdersByStatus.mockImplementation(async () => []);
     mockForecastService.listActive.mockImplementation(async () => []);
@@ -424,7 +432,11 @@ describe('MrpService', () => {
       expect(first.status).toBe('completed');
 
       const carriedCounters = mockStore.data[COLLECTIONS.DOCUMENT_COUNTERS];
-      mockStore.data = { [COLLECTIONS.DOCUMENT_COUNTERS]: carriedCounters ?? {} };
+      const carriedProducts = mockStore.data[COLLECTIONS.PRODUCTS];
+      mockStore.data = {
+        [COLLECTIONS.DOCUMENT_COUNTERS]: carriedCounters ?? {},
+        [COLLECTIONS.PRODUCTS]: carriedProducts ?? {},
+      };
       mockStore.docCounter = 0;
       const second = await service.runMrp(mockProductionService, mockInventoryService);
       const secondNumber = plannedOrderNumbers()[0];

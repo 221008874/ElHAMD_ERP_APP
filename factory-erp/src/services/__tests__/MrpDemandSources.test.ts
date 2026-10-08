@@ -224,6 +224,15 @@ describe('MrpService effective BOM + demand sources', () => {
 
   beforeEach(() => {
     mockStore.data = {};
+    // A2-iii′: the explosion resolves each component's STOCK unit from its
+    // product master before netting. Every component these BOMs consume is
+    // authored in 'pcs', so seed masters stocked in 'pcs' -> factor 1.
+    mockStore.data[COLLECTIONS.PRODUCTS] = Object.fromEntries(
+      ['comp-A', 'comp-B', 'comp-old', 'comp-new', 'comp-1'].map((id) => [
+        id,
+        { id, code: id, name: id, unit: 'pcs', isActive: true },
+      ]),
+    );
     mockStore.docCounter = 0;
     mockStore.calls = [];
     vi.clearAllMocks();

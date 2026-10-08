@@ -6,6 +6,8 @@ import { runBusinessTransaction } from './TransactionContext';
 import { documentNumberService } from './DocumentNumberService';
 import { lotService } from './LotService';
 import { COLLECTIONS } from '../constants/collections';
+import { assertNotInFuture, assertOnOrAfter } from './dateCompatibility';
+import { assertParentExists, assertNoExistingClaim } from './parentDocument';
 import type {
   QualityInspection,
   QualityInspectionCreate,
@@ -101,6 +103,29 @@ export class QualityService {
 
     return runBusinessTransaction({
       operation: async (ctx) => {
+        assertNotInFuture(data.scheduledDate, 'Scheduled date');
+        if (data.referenceType !== 'manual') {
+          const parentCollection = {
+            stock_lot: COLLECTIONS.STOCK_LOTS,
+            serial_number: COLLECTIONS.SERIAL_NUMBERS,
+            production_order: COLLECTIONS.PRODUCTION_ORDERS,
+            purchase_receipt: COLLECTIONS.GOODS_RECEIPTS,
+            sales_return: COLLECTIONS.SALES_RETURNS,
+          }[data.referenceType];
+          if (parentCollection) {
+            await assertParentExists(ctx, parentCollection, data.referenceId, 'Inspection reference');
+          }
+        }
+        if (data.referenceType === 'purchase_receipt' && data.referenceId) {
+          const existing = await this.inspections.query({
+            constraints: [where('referenceId', '==', data.referenceId)],
+          });
+          assertNoExistingClaim(
+            existing,
+            (i) => i.referenceType === 'purchase_receipt' && !['completed', 'cancelled'].includes(i.status),
+            'An inspection already exists for this reference',
+          );
+        }
         const ref = doc(ctx.collectionRef(COLLECTIONS.QUALITY_INSPECTIONS));
         const docData: QualityInspection = {
           ...data,
@@ -140,9 +165,12 @@ export class QualityService {
         const data = snap.data();
         if (!data) throw new Error('Inspection not found');
         if (data.status !== 'scheduled') throw new Error('Only scheduled inspections can be started');
+        const performedDate = Timestamp.now();
+        assertNotInFuture(performedDate, 'Performed date');
+        assertOnOrAfter(performedDate, data.scheduledDate, 'Performed date', 'Scheduled date');
         ctx.update(ref, {
           status: 'in_progress',
-          performedDate: Timestamp.now(),
+          performedDate,
           updatedAt: serverTimestamp(),
         });
       },
@@ -533,13 +561,27 @@ export class QualityService {
 
     return runBusinessTransaction({
       operation: async (ctx) => {
+        const reportedDate = Timestamp.now();
+        assertNotInFuture(reportedDate, 'Reported date');
+        if (data.goodsReceiptId) {
+          await assertParentExists(ctx, COLLECTIONS.GOODS_RECEIPTS, data.goodsReceiptId, 'Goods receipt');
+        }
+        if (data.productionOrderId) {
+          await assertParentExists(ctx, COLLECTIONS.PRODUCTION_ORDERS, data.productionOrderId, 'Production order');
+        }
+        if (data.customerId) {
+          await assertParentExists(ctx, COLLECTIONS.CUSTOMERS, data.customerId, 'Customer');
+        }
+        if (data.productId) {
+          await assertParentExists(ctx, COLLECTIONS.PRODUCTS, data.productId, 'Product');
+        }
         const ref = doc(ctx.collectionRef(COLLECTIONS.NCRS));
         const docData: Ncr = {
           ...data,
           id: ref.id,
           ncrNumber,
           status: 'open',
-          reportedDate: Timestamp.now(),
+          reportedDate,
           affectedQuantity: data.affectedQuantity,
           createdBy: ctx.userId,
           createdAt: Timestamp.now(),
@@ -714,6 +756,10 @@ export class QualityService {
 
     return runBusinessTransaction({
       operation: async (ctx) => {
+        assertNotInFuture(data.targetDate, 'Target date');
+        if (data.ncrId) {
+          await assertParentExists(ctx, COLLECTIONS.NCRS, data.ncrId, 'NCR');
+        }
         const ref = doc(ctx.collectionRef(COLLECTIONS.CAPAS));
         const actions: CapaAction[] = data.actions.map((a, i) => ({
           ...a,
@@ -783,9 +829,12 @@ export class QualityService {
         const action = capa.actions.find((candidate) => candidate.id === actionId);
         if (!action) throw new Error('CAPA action not found');
         if (action.status === 'completed') throw new Error('CAPA action is already completed');
+        const completedDate = Timestamp.now();
+        assertNotInFuture(completedDate, 'Completion date');
+        assertOnOrAfter(completedDate, capa.targetDate, 'Completion date', 'Target date');
         const updatedActions = capa.actions.map((candidate) =>
           candidate.id === actionId
-            ? { ...candidate, status: 'completed' as const, completedNotes: completedNotes.trim(), completedDate: Timestamp.now() }
+            ? { ...candidate, status: 'completed' as const, completedNotes: completedNotes.trim(), completedDate }
             : candidate,
         );
         const newStatus = updatedActions.every((candidate) => candidate.status === 'completed') ? 'verifying' : capa.status;

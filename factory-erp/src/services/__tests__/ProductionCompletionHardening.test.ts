@@ -480,11 +480,14 @@ describe('A2-iii′ BOM unit guard', () => {
     expect(orderStatus()).toBe('completed');
   });
 
-  it('2. refuses when the BOM line unit differs from the component stock unit', async () => {
+  it('2. refuses when the BOM line unit differs from the component stock unit with no declared conversion', async () => {
     stage('stage-1');
-    setComponent({ unit: 'kg' }); // BOM authored in kg; component is stocked in pcs
+    // Authored in kg, stocked in pcs, and the product master declares NO
+    // conversion — the factor is unknowable, so the draw is refused rather
+    // than mis-scaled.
+    setComponent({ unit: 'kg' });
     await expect(service.completeProduction('order-1', 10, 'wh-1'))
-      .rejects.toThrow(/cannot be interpreted against stock/);
+      .rejects.toThrow(/no UOM conversion is declared/);
   });
 
   it('3. names the BOM, the component, the BOM unit and the stock unit so it is actionable', async () => {
@@ -516,17 +519,32 @@ describe('A2-iii′ BOM unit guard', () => {
     expect(auditCount()).toBe(0);             // no audit trail
   });
 
-  it('5. a defined uomConversion does NOT buy a pass', async () => {
+  it('5. a declared uomConversion buys a pass and the draw is scaled by its factor', async () => {
     stage('stage-1');
-    // The product master declares a kg->pcs conversion. That is deliberately NOT
-    // enough. A conversion existing does not prove the STOCK is held in kg, and
-    // honouring it as an escape hatch would reinstate exactly the silent
-    // mis-scaling this guard exists to prevent (it would consume 0.005 against a
-    // pcs-held quantity as though it were grams).
+    // The component is stocked in kg; the BOM line is authored in grams —
+    // a legitimate recipe unit. The master declares g -> kg (0.001), so the
+    // factor is knowable and completion scales the draw instead of refusing:
+    // 2 g x 10 produced x 0.001 = 0.02 kg, leaving 499.98 kg in stock.
+    setStockMaster({ unit: 'kg', baseUnit: 'kg', uomConversions: [{ fromUnit: 'g', factor: 0.001 }] });
+    setComponent({ unit: 'g', quantity: 2 });
+
+    await service.completeProduction('order-1', 10, 'wh-1');
+
+    expect(orderStatus()).toBe('completed');
+    expect(stockQty()).toBeCloseTo(499.98, 6);
+  });
+
+  it('5b. an unknown unit with no conversion still refuses — no completion, no stock change', async () => {
+    stage('stage-1');
     setStockMaster({ unit: 'pcs', baseUnit: 'pcs', uomConversions: [{ fromUnit: 'kg', factor: 0.001 }] });
-    setComponent({ unit: 'kg' });
+    setComponent({ unit: 'bbl' }); // a unit with NO declared conversion on the master
+    const qtyBefore = stockQty();
+
     await expect(service.completeProduction('order-1', 10, 'wh-1'))
-      .rejects.toThrow(/cannot be interpreted against stock/);
+      .rejects.toThrow(/no UOM conversion is declared/);
+
+    expect(stockQty()).toBe(qtyBefore);
+    expect(orderStatus()).not.toBe('completed');
   });
 
   it('6. A1: quantity is exact, and rounding now happens ONLY on currency', async () => {

@@ -7,6 +7,7 @@ import {
   canonicalSupplierPaymentTerms,
   type Supplier,
 } from '../types/firebase/suppliers';
+import { AuthorizationService } from './AuthorizationService';
 
 function normalizePaymentTermsData(data: Record<string, unknown>): Record<string, unknown> {
   if (!Object.prototype.hasOwnProperty.call(data, 'paymentTerms')) return data;
@@ -51,6 +52,7 @@ export class SuppliersService extends CodedMasterDataService<Supplier> {
   }
 
   override async softDeleteWithAudit(id: string, userId: string, userEmail: string): Promise<void> {
+    await AuthorizationService.requirePermission(Permissions.SUPPLIERS_WRITE);
     const supplier = await this.getById(id);
     if (!supplier) throw new Error('المورد غير موجود');
     const pos = new BaseService(COLLECTIONS.PURCHASE_ORDERS) as unknown as BaseService<{ id: string; supplierId: string; status: string }>;

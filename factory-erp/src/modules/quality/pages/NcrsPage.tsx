@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
 import { useNcrList, useCreateNcr, useInvestigateNcr, useDispositionNcr, useCloseNcr } from '../hooks/useQuality';
@@ -164,6 +164,42 @@ export default function NcrsPage() {
   const { data: poList } = usePurchaseOrderList({ pageSize: 500 });
   const { data: supplierList } = useSupplierList({ pageSize: 500 });
   const { data: customerList } = useCustomerList({ pageSize: 500 });
+
+  // C-10: Auto-fill product, quantity, unit, customer from selected order/GR
+  const selectedOrder = useMemo(() => orderList?.data?.find((o) => o.id === form.productionOrderId) ?? null, [orderList, form.productionOrderId]);
+  const selectedGR = useMemo(() => grList?.data?.find((g) => g.id === form.goodsReceiptId) ?? null, [grList, form.goodsReceiptId]);
+
+  useEffect(() => {
+    if (!form.productionOrderId && !form.goodsReceiptId) return;
+    const updates: Partial<typeof form> = {};
+    if (selectedOrder) {
+      const prod = (productList?.data ?? []).find((p) => p.id === selectedOrder.productId);
+      if (prod) {
+        updates.productId = prod.id;
+        updates.productCode = prod.code;
+        updates.productName = prod.name;
+        updates.unit = prod.unit ?? '';
+      }
+      updates.affectedQuantity = String(selectedOrder.quantity ?? '');
+    } else if (selectedGR) {
+      const firstItem = selectedGR.items?.[0];
+      if (firstItem) {
+        const prod = (productList?.data ?? []).find((p) => p.id === firstItem.productId);
+        if (prod) {
+          updates.productId = prod.id;
+          updates.productCode = prod.code;
+          updates.productName = prod.name;
+        }
+        updates.affectedQuantity = String(firstItem.quantity ?? '');
+        updates.unit = firstItem.unit ?? '';
+        // GR -> PO -> supplier, but we need customer for NCR. If the GR has a customer, use it.
+        // Note: NCR customer is typically for customer complaints, not supplier issues.
+      }
+    }
+    if (Object.keys(updates).length > 0) {
+      setForm((f) => ({ ...f, ...updates }));
+    }
+  }, [form.productionOrderId, form.goodsReceiptId, selectedOrder, selectedGR, productList]);
 
   // Customer picker for the create dialog (optional; same option pattern as
   // PriceListsPage). Ncr/NcrCreate already carry customerId/customerName —

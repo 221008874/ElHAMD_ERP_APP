@@ -2,7 +2,8 @@ import { Permissions } from '../constants/permissions';
 import { where, Timestamp, doc, updateDoc, serverTimestamp, collection } from 'firebase/firestore';
 import { BaseService } from './BaseService';
 import { AuthorizationService } from './AuthorizationService';
-import { runBusinessBatch, runBusinessTransaction, type TransactionContext } from './TransactionContext';
+import { runBusinessTransaction, type TransactionContext } from './TransactionContext';
+import { assertNotInFuture, assertOnOrAfter } from './dateCompatibility';
 import { documentNumberService } from './DocumentNumberService';
 import { COLLECTIONS } from '../constants/collections';
 import { db } from '../lib/firebase';
@@ -14,6 +15,9 @@ import type { StockLevel } from '../types/firebase/stock_levels';
 import type { MrpRun, MrpResult, MrpPlannedOrder, DemandForecast } from '../types/firebase/mrp';
 import { salesService } from './SalesService';
 import { forecastService } from './ForecastService';
+import { baseUnitOf, factorToBase } from './UomService';
+import { productsService } from './ProductsService';
+import type { Product } from '../types/firebase/products';
 
 const DEFAULT_LEAD_TIME_DAYS = 14;
 const SAFETY_STOCK_BUFFER = 1.1;
@@ -240,6 +244,46 @@ export class MrpService {
         }, bom);
       }
 
+      // 3b. Convert component demand into each component's STOCK (base) unit.
+      //
+      // BOM lines are authored in the recipe unit the floor works in, which may
+      // differ from the unit the component is stocked in (a gram-scale additive
+      // against a kg-stocked raw material). Stock netting below compares demand
+      // against `stock_levels`, which are held in the product master's unit —
+      // so the explosion must land in that unit or every shortage is mis-scaled.
+      // Same resolution the production completion uses
+      // (`MaterialCostingService.assertBomUnitsResolvable`): factor 1 for lines
+      // already in the stock unit, `uomConversions` otherwise, refusal when no
+      // conversion is declared — the run fails rather than planning a 1000x
+      // purchase.
+      const demandProductIds = [...componentDemandMap.keys()];
+      const demandProducts = await Promise.all(
+        demandProductIds.map((pid) => productsService.getById(pid)),
+      );
+      const productById = new Map<string, Product>();
+      demandProducts.forEach((p, idx) => {
+        if (p) productById.set(demandProductIds[idx] as string, p);
+      });
+      for (const [productId, demand] of componentDemandMap) {
+        const product = productById.get(productId);
+        if (!product) {
+          throw new Error(
+            `MRP run: BOM component ${demand.productName} (${productId}) has no product master record, so its stock unit is unknown — the run was aborted rather than netting demand against stock of an unknown unit.`,
+          );
+        }
+        let factor = 1;
+        try {
+          factor = factorToBase(product, demand.unit);
+        } catch {
+          throw new Error(
+            `MRP run: BOM component ${demand.productName} (${productId}) is demanded in unit '${demand.unit}' but the product is stocked in unit '${product.unit}' and no UOM conversion is declared on the product master — add a conversion for '${demand.unit}' on the component's product and re-run.`,
+          );
+        }
+        demand.grossRequirement *= factor;
+        demand.unit = baseUnitOf(product);
+        demand.unitCost = demand.unitCost / factor;
+      }
+
       // 4. Get current stock for all components
       const stockMap = new Map<string, StockInfo>();
       const uniqueProductIds = [...componentDemandMap.keys()];
@@ -412,7 +456,7 @@ export class MrpService {
       }
 
       // 6. Batch write results and planned orders
-      await runBusinessBatch({
+      await runBusinessTransaction({
         operation: async (ctx) => {
           for (const result of mrpResults) {
             const ref = ctx.docRef(COLLECTIONS.MRP_RESULTS, result.id);
@@ -425,8 +469,17 @@ export class MrpService {
           }
 
           const runDocRef = ctx.docRef(COLLECTIONS.MRP_RUNS, runId);
+          const runSnap = await ctx.get(runDocRef);
+          const runData = runSnap.data() as { startedAt?: { toDate(): Date } } | undefined;
+
+          const completedAt = Timestamp.now();
+          assertNotInFuture(completedAt, 'Completion date');
+          if (runData?.startedAt) {
+            assertOnOrAfter(completedAt, runData.startedAt, 'Completion date', 'Run start date');
+          }
+
           ctx.update(runDocRef, {
-            completedAt: Timestamp.now(),
+            completedAt,
             status: 'completed',
             productionOrdersProcessed: openOrders.length,
             salesOrdersProcessed: confirmedSales.length,

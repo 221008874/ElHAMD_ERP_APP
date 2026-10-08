@@ -5,6 +5,7 @@ import { BaseService } from './BaseService';
 import { COLLECTIONS } from '../constants/collections';
 import type { Warehouse } from '../types/firebase/warehouses';
 import type { StockLevel } from '../types/firebase/stock_levels';
+import { AuthorizationService } from './AuthorizationService';
 
 export class WarehousesService extends CodedMasterDataService<Warehouse> {
   private static instance: WarehousesService;
@@ -24,6 +25,7 @@ export class WarehousesService extends CodedMasterDataService<Warehouse> {
   }
 
   override async softDeleteWithAudit(id: string, userId: string, userEmail: string): Promise<void> {
+    await AuthorizationService.requirePermission(Permissions.WAREHOUSES_WRITE);
     const warehouse = await this.getById(id);
     if (!warehouse) throw new Error('المستودع غير موجود');
     const levels = await this.stockLevels.query({ constraints: [where('warehouseId', '==', id)], limitCount: 1 });

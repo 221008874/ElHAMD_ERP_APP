@@ -1,4 +1,4 @@
-import { doc, Timestamp, serverTimestamp } from 'firebase/firestore';
+import { doc, where, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { BaseEntityService } from './BaseEntityService';
 import { AuthorizationService } from './AuthorizationService';
 import { COLLECTIONS } from '../constants/collections';
@@ -9,6 +9,8 @@ import { attendanceService } from './AttendanceService';
 import { accountingSettingsService, accountingService } from './AccountingService';
 import { accountBalanceService } from './AccountBalanceService';
 import { fiscalPeriodService } from './FiscalPeriodService';
+import { resolvePostingAccounts } from './postingAccounts';
+import { assertNoExistingClaim } from './parentDocument';
 import { documentNumberService } from './DocumentNumberService';
 import { accountingEventHandler } from './AccountingEventHandler';
 import { AccountingPostingError } from '../types/errors';
@@ -84,6 +86,19 @@ export class PayrollService extends BaseEntityService<PayrollRun> {
     if (!/^\d{4}-\d{2}$/.test(period)) {
       throw new Error('فترة الرواتب يجب أن تكون بصيغة YYYY-MM');
     }
+
+    const existingDrafts = await this.query({
+      constraints: [
+        where('period', '==', period),
+        where('status', '==', 'draft'),
+      ],
+      limitCount: 1,
+    });
+    assertNoExistingClaim(
+      existingDrafts,
+      (row) => row.deletedAt == null,
+      `A draft payroll run for period ${period} already exists`,
+    );
     if (payDate.getFullYear() !== Number(period.slice(0, 4))) {
       // A pay date outside the period is legal (paid in arrears next month), so
       // this is not refused — but it must not be silently accepted either, since
@@ -360,7 +375,7 @@ export class PayrollService extends BaseEntityService<PayrollRun> {
       id: `line-${index + 1}`,
     }));
     const accountIds = [...new Set(lines.map((line) => line.accountId))];
-    const accounts = await Promise.all(accountIds.map((id) => accountingService.getById(id)));
+    const accounts = await resolvePostingAccounts(accountIds, (id) => accountingService.getById(id), 'payroll posting');
 
     return runBusinessTransaction({
       operation: async (ctx) => {
@@ -373,6 +388,19 @@ export class PayrollService extends BaseEntityService<PayrollRun> {
         if (fresh.status === 'approved') {
           throw new Error('كشف الرواتب معتمد مسبقاً');
         }
+
+        const existingApproved = await this.query({
+          constraints: [
+            where('period', '==', fresh.period),
+            where('status', '==', 'approved'),
+          ],
+          limitCount: 100,
+        });
+        assertNoExistingClaim(
+          existingApproved,
+          (row) => row.id !== runId && row.deletedAt == null,
+          `A payroll run for period ${fresh.period} has already been approved`,
+        );
 
         // Period could have been closed between the check above and this write —
         // most likely exactly at month-end, when that is what is happening.

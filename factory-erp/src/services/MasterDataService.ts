@@ -19,22 +19,14 @@ export function normalizeMasterCode(value: unknown, label = 'Code'): string {
   return value.trim().toUpperCase();
 }
 
-export async function requireActiveReference(
-  ctx: TransactionContext,
-  collection: string,
-  value: unknown,
-  label: string,
-): Promise<void> {
-  const id = typeof value === 'string' ? value.trim() : '';
-  if (!id) {
-    throw new Error(`${label} is required`);
-  }
-  const snapshot = await ctx.get(ctx.docRef(collection, id));
-  const data = snapshot.data() ?? {};
-  if (!snapshot.exists() || data.deletedAt != null || data.isActive === false) {
-    throw new Error(`Invalid ${label} reference: ${id}`);
-  }
-}
+/**
+ * Re-exported from `parentDocument` so there is ONE implementation of the
+ * master-reference check. It moved there because that module is the home of the
+ * parent-document guards, and a second copy is exactly how the open-order status
+ * vocabulary came to disagree three times over. Re-exported rather than removed
+ * so every existing importer keeps working unchanged.
+ */
+export { requireActiveReference } from './parentDocument';
 
 function editableMasterData<T>(before: T, data: Record<string, unknown>): Record<string, unknown> {
   const editableData = { ...data };
@@ -229,6 +221,15 @@ export abstract class MasterDataService<T extends { id: string }> extends BaseEn
 
     const result = await this.getById(ref.id);
     return result ?? ({ id: ref.id, ...data, deletedAt: null } as unknown as T);
+  }
+
+  override async softDeleteWithAudit(
+    id: string,
+    userId: string,
+    userEmail: string,
+  ): Promise<void> {
+    await this.assertCanWrite();
+    await super.softDeleteWithAudit(id, userId, userEmail);
   }
 
   override async updateWithAudit(

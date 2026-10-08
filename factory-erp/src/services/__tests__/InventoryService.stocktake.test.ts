@@ -28,9 +28,13 @@ vi.mock('firebase/firestore', () => {
     mockStore.docCounter++;
     return `mock-${mockStore.docCounter}`;
   }
-  function matches(docVal: Record<string, unknown>, constraints: { field: string; op: string; value: unknown }[]) {
+  function matches(docVal: Record<string, unknown>, constraints: { field: string; op: string; value: unknown }[], docId?: string) {
     for (const c of constraints) {
-      if (c.op === '==') {
+      if (c.field === '__name__') {
+        // documentId() queries compare against the document key, not a field.
+        if (c.op === 'in' && !(c.value as unknown[]).includes(docId)) return false;
+        if (c.op === '==' && docId !== c.value) return false;
+      } else if (c.op === '==') {
         if (docVal[c.field] !== c.value) return false;
       } else if (c.op === 'in') {
         if (!(c.value as unknown[]).includes(docVal[c.field])) return false;
@@ -63,7 +67,7 @@ vi.mock('firebase/firestore', () => {
       const colData = mockStore.data[colName];
       if (!colData) return { docs: [], size: 0 };
       let entries = Object.entries(colData);
-      if (constraints.length > 0) entries = entries.filter(([, d]) => matches(d as Record<string, unknown>, constraints));
+      if (constraints.length > 0) entries = entries.filter(([id, d]) => matches(d as Record<string, unknown>, constraints, id));
       return {
         docs: entries.map(([id, d]) => ({ id, data: () => { const { id: _id, ...rest } = d; return rest; } })),
         size: entries.length,
@@ -88,6 +92,7 @@ vi.mock('firebase/firestore', () => {
       return { col: colRef.id, collectionName: colRef.id, constraints: parsed };
     }),
     where: vi.fn((field: string, op: string, value: unknown) => ({ field, op, value })),
+    documentId: vi.fn(() => '__name__'),
     orderBy: vi.fn(() => ({})),
     limit: vi.fn(() => ({})),
     startAfter: vi.fn(() => ({})),
@@ -155,6 +160,15 @@ function seedLevels() {
       quarantinedQuantity: 0, blockedQuantity: 0, minimumStockLevel: 0,
       createdAt: mockTimestamp, updatedAt: mockTimestamp,
     },
+  };
+  // Parent documents the create-time guards now require: an active warehouse
+  // and active product masters for every level in scope.
+  mockStore.data[COLLECTIONS.WAREHOUSES] = {
+    'wh-1': { id: 'wh-1', name: 'Main WH', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+  };
+  mockStore.data[COLLECTIONS.PRODUCTS] = {
+    'prod-1': { id: 'prod-1', name: 'Widget', unit: 'pcs', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
+    'prod-2': { id: 'prod-2', name: 'Gadget', unit: 'pcs', isActive: true, createdAt: mockTimestamp, updatedAt: mockTimestamp },
   };
 }
 

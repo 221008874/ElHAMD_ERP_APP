@@ -1,7 +1,7 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useReactTable, getCoreRowModel, getSortedRowModel, getPaginationRowModel, createColumnHelper, type SortingState } from '@tanstack/react-table';
-import { useWorkOrderList, useCreateWorkOrder, useUpdateWorkOrder, useStartWorkOrder, useCompleteWorkOrder, useCancelWorkOrder, useRecordWorkOrderTask } from '../hooks/useMaintenance';
+import { useWorkOrderList, useCreateWorkOrder, useUpdateWorkOrder, useStartWorkOrder, useCompleteWorkOrder, useCancelWorkOrder, useRecordWorkOrderTask, useMaintenancePlanList, useMaintenancePlan } from '../hooks/useMaintenance';
 import { useCreateQueryParam } from '../../../hooks/useCreateQueryParam';
 import { useSparePartList, useAssetList } from '../hooks/useAsset';
 import { useUserList } from '../../../hooks/useUsers';
@@ -97,6 +97,13 @@ const emptyEditForm = () => ({
   taskDescriptions: '',
 });
 
+const initialFormState = () => ({
+  title: '', description: '', maintenanceType: 'preventive' as MaintenanceType,
+  priority: 'medium' as MaintenancePriority, assetTag: '', assetName: '', assetId: '',
+  scheduledDate: new Date().toISOString().slice(0, 10), estimatedDurationMinutes: '60',
+  assignedTo: '', assignedToName: '', taskDescription: '',
+});
+
 export default function WorkOrdersPage() {
   const { hasPermission, user } = useAuthStore();
   const canWrite = hasPermission('assets:write');
@@ -139,11 +146,46 @@ export default function WorkOrdersPage() {
   const { data: spareParts } = useSparePartList({ limit: 500 });
   const { data: assets } = useAssetList({ limit: 500 });
   const { data: userList } = useUserList({ pageSize: 500 });
+  const { data: maintenancePlans } = useMaintenancePlanList({ limit: 500 });
+  const [selectedPlanId, setSelectedPlanId] = useState<string>('');
+  const planData = useMaintenancePlan(selectedPlanId);
+
+  useEffect(() => {
+    if (formOpen) {
+      setForm(initialFormState());
+      setSelectedPlanId('');
+    } else {
+      setForm(initialFormState());
+      setSelectedPlanId('');
+    }
+  }, [formOpen]);
 
   const assigneeOptions = useMemo(() => {
     const rows = userList?.data ?? [];
     return [{ value: '', label: 'اختياري' }, ...rows.map((u) => ({ value: u.id, label: u.displayName }))];
   }, [userList]);
+
+  const maintenancePlansOptions = useMemo(() => {
+    return maintenancePlans?.map((p) => ({
+      value: p.id,
+      label: p.name ?? p.planNumber ?? '—',
+    })) ?? [];
+  }, [maintenancePlans]);
+
+  // C-13: watch selected plan and auto-fill the 5 fields from the plan
+  useEffect(() => {
+    if (!selectedPlanId || !planData.data) return;
+    const plan = planData.data;
+    const taskDesc = plan.tasks?.[0]?.description ?? plan.tasks?.map(t => t.description).join('\n') ?? '';
+    setForm((prev) => ({
+      ...prev,
+      maintenanceType: plan.maintenanceType ?? prev.maintenanceType,
+      estimatedDurationMinutes: String(plan.estimatedDurationMinutes ?? prev.estimatedDurationMinutes),
+      assignedTo: plan.assignedTo ?? prev.assignedTo,
+      assignedToName: plan.assignedToName ?? prev.assignedToName,
+      taskDescription: taskDesc,
+    }));
+  }, [selectedPlanId, planData.data]);
 
   const assetOptions = useMemo(() => {
     const rows = assets ?? [];
@@ -544,6 +586,7 @@ export default function WorkOrdersPage() {
       <FormDialog open={formOpen} onOpenChange={(open) => setFormOpen(open)} title="أمر عمل جديد" onSave={handleCreate} saveLabel="إنشاء" isLoading={createMutation.isPending} error={formError}>
         <TextField label="العنوان" value={form.title} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} required />
         <TextAreaField label="الوصف" value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} />
+        <SelectField label="خطة الصيانة (اختياري)" value={selectedPlanId} onChange={(e) => { setSelectedPlanId(e.target.value); if (formError) setFormError(''); }} options={maintenancePlansOptions} placeholder="اختر خطة صيانة لملء الحقول تلقائياً" />
         <SelectField label="النوع" value={form.maintenanceType} onChange={(e) => setForm((f) => ({ ...f, maintenanceType: e.target.value as MaintenanceType }))} options={typeOptions} />
         <SelectField label="الأولوية" value={form.priority} onChange={(e) => setForm((f) => ({ ...f, priority: e.target.value as MaintenancePriority }))} options={priorityOptions} />
         <div className="flex items-end gap-2">

@@ -95,6 +95,41 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
     const waste = Number(it?.wastePercentage) || 0;
     return qty * (1 + waste / 100);
   };
+
+  /**
+   * Line-unit options = the shared unit list PLUS every unit already used on
+   * a line. The dropdown used to offer only the generic list, so a line
+   * opened for edit with a recipe unit outside it (e.g. 'جرام' against a
+   * kg-stocked component) fell back to the first option and silently
+   * corrupted the recipe on save — the exact failure `ensureOption` exists
+   * to prevent for product pickers.
+   */
+  const lineUnitOptions = useMemo(() => {
+    const used = new Set((items ?? []).map((it) => it?.unit).filter((u): u is string => !!u && !unitOptions.some((o) => o.value === u)));
+    return [...unitOptions, ...[...used].map((u) => ({ value: u, label: u }))];
+  }, [items]);
+
+  /**
+   * Stock-conversion readout for a line: does the recipe unit resolve to the
+   * component's stocking unit, and at what factor? Informational — the
+   * completion refuses a line whose unit has no declared conversion, so
+   * surfacing that HERE (at authoring time) is cheaper than discovering it
+   * at completion time.
+   */
+  const unitHint = (index: number): string | undefined => {
+    const it = items?.[index];
+    if (!it?.productId || !it.unit) return undefined;
+    const product = mergedProducts.find((p) => p.id === it.productId);
+    if (!product) return undefined;
+    const norm = (u: string) => u.trim().toLowerCase();
+    const base = product.baseUnit?.trim() ? product.baseUnit : product.unit;
+    if (norm(it.unit) === norm(product.unit) || norm(it.unit) === norm(base)) return undefined;
+    const conv = (product.uomConversions ?? []).find((c) => norm(c.fromUnit) === norm(it.unit));
+    if (!conv || !(conv.factor > 0)) {
+      return `تنبيه: المنتج مخزَّن بوحدة «${product.unit}» ولا يوجد تحويل معلن من «${it.unit}» — أضف التحويل في بطاقة المنتج أو استخدم وحدة المخزون.`;
+    }
+    return `يُخصم من المخزون: ${fmtNum(it.quantity * conv.factor, { maximumFractionDigits: 6 })} ${product.unit} للقطعة (تحويل معلن).`;
+  };
   // Waste-inclusive, matching the total the service derives and stores
   // (quantity × unitCost × (1 + waste%)). The displayed total used to exclude
   // waste, so it never matched the stored figure for any BOM with a waste
@@ -228,7 +263,26 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
     setValue(`items.${index}.productId`, product.id);
     setValue(`items.${index}.productCode`, product.code);
     setValue(`items.${index}.productName`, product.name);
-    setValue(`items.${index}.unit`, product.unit);
+    // NOTE: the line's `unit` is deliberately NOT overwritten here.
+    //
+    // A BOM line's unit is the RECIPE unit — how much of this component one
+    // piece of the product consumes — not the unit the component happens to
+    // be stocked in. Those are different questions: a product stocked in kg
+    // can easily consume 2 grams per piece, so `quantity: 2, unit: 'جرام'`
+    // is a complete, correct line. Overwriting the unit with `product.unit`
+    // (as this once did) silently reinterpreted a typed quantity on a
+    // 1000x-different scale whenever the two units diverged.
+    //
+    // The unit is only seeded when it is still the EMPTY default a freshly
+    // appended line carries — i.e. the user has not chosen one yet. Storage
+    // scales the recipe quantity to the stock unit at completion via the
+    // product master's `uomConversions`
+    // (`MaterialCostingService.assertBomUnitsResolvable`), and the hint under
+    // the unit field tells the author whether their pick will resolve.
+    const currentUnit = items?.[index]?.unit;
+    if (!currentUnit || currentUnit === 'قطعة') {
+      setValue(`items.${index}.unit`, product.unit);
+    }
 
     const incomingCost = masterCostOf(product.id);
     const currentUnitCost = Number(items?.[index]?.unitCost) || 0;
@@ -338,8 +392,8 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
             </div>
             <div className="w-24">
               <SelectField
-                label="الوحدة"
-                options={unitOptions}
+                label="وحدة الاستهلاك للقطعة"
+                options={lineUnitOptions}
                 {...register(`items.${index}.unit`)}
                 error={errors.items?.[index]?.unit?.message}
               />
@@ -373,6 +427,9 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
               </button>
             )}
           </div>
+          {unitHint(index) && (
+            <p role="note" className="pe-1 text-xs text-amber-700 dark:text-amber-400">{unitHint(index)}</p>
+          )}
           <p className="pe-1 text-xs text-muted-foreground">
             {/* C15: `toLocaleString(undefined, …)` had NO locale, so these
                 figures followed the browser default while every sibling total

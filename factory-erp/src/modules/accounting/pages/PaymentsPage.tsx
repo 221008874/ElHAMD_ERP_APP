@@ -7,6 +7,7 @@ import { useAuthStore } from '../../../stores/authStore';
 import {
   usePayments,
   useCreatePayment,
+  useUpdatePayment,
   usePostPayment,
   useCancelPayment,
   useReversePayment,
@@ -37,6 +38,7 @@ import { useBaseCurrency } from '../../../hooks/useBaseCurrency';
 import { supplierOption, customerOption, accountOption, invoiceAllocationOption } from '../../../lib/selectLabels';
 // C15: one numeral system for the whole module — see CustomerInvoicesPage.
 import { fmtCurrency, fmtNum, toDateSafe } from '../../../lib/arLocale';
+import { toDateInputValue, daysBetween, tryToMillis } from '../../../services/dateCompatibility';
 import type { Payment, PaymentStatus, PaymentDirection, PaymentMethod } from '../../../types/firebase';
 
 const paymentColumnHelper = createColumnHelper<Payment>();
@@ -168,6 +170,7 @@ const [formOpen, setFormOpen] = useState(false);
   const baseCurrency = useBaseCurrency();
   const baseCurrencyLabel = baseCurrency ?? '—';
   const createMutation = useCreatePayment();
+  const updateMutation = useUpdatePayment();
   const postMutation = usePostPayment();
   const cancelMutation = useCancelPayment();
   const reverseMutation = useReversePayment();
@@ -233,6 +236,31 @@ const [formOpen, setFormOpen] = useState(false);
     };
     form.setValue('allocations', arr);
     if (!form.getValues('counterpartyId')) form.setValue('counterpartyId', inv.counterpartyId);
+
+    // Auto-fill payment fields from the selected invoice (only when empty)
+    const allocations = form.getValues('allocations') ?? [];
+    const singleAllocation = allocations.length === 1;
+    if (singleAllocation && !form.getValues('amount')) {
+      form.setValue('amount', inv.balance);
+    }
+    if (!form.getValues('currency')) {
+      form.setValue('currency', inv.currency);
+    }
+    if (inv.exchangeRate != null && !form.getValues('exchangeRate')) {
+      form.setValue('exchangeRate', inv.exchangeRate);
+    }
+    // paymentDate: max(today, latest allocated invoiceDate)
+    const today = new Date();
+    const todayMs = today.getTime();
+    const invDateMs = tryToMillis(inv.invoiceDate);
+    const paymentDateMs = Math.max(todayMs, invDateMs ?? todayMs);
+    const paymentDateStr = toDateInputValue(paymentDateMs);
+    if (paymentDateStr && !form.getValues('paymentDate')) {
+      form.setValue('paymentDate', paymentDateStr);
+    }
+    if (inv.refNumber && !form.getValues('reference')) {
+      form.setValue('reference', inv.refNumber);
+    }
   }, [form, outstandingInvoices]);
 
   const openCreate = useCallback(() => {
@@ -255,26 +283,25 @@ const [formOpen, setFormOpen] = useState(false);
   const openEdit = useCallback((payment: Payment) => {
     setEditingId(payment.id);
     setFormError(null);
-    form.reset({
-      direction: payment.direction,
-      counterpartyId: payment.counterpartyId,
-      paymentDate: toInputDate(payment.paymentDate),
-      valueDate: toInputDate(payment.valueDate),
-      method: payment.method,
-      accountId: payment.accountId,
-      currency: payment.currency,
-      exchangeRate: payment.exchangeRate ?? 1,
-      amount: payment.amount,
-      reference: payment.reference ?? '',
-      description: payment.description ?? '',
-      allocations: payment.allocations.map(a => ({
-        invoiceId: a.invoiceId,
-        invoiceNumber: a.invoiceNumber,
-        counterpartyId: a.counterpartyId,
-        counterpartyName: a.counterpartyName,
-        amountAllocated: a.amountAllocated,
-      })),
-    });
+    const allocations: Array<{ invoiceId: string; invoiceNumber: string; counterpartyId: string; counterpartyName: string; amountAllocated: number }> = payment.allocations.map(a => ({
+      invoiceId: a.invoiceId,
+      invoiceNumber: a.invoiceNumber,
+      counterpartyId: a.counterpartyId,
+      counterpartyName: a.counterpartyName,
+      amountAllocated: a.amountAllocated,
+    }));
+    form.setValue('direction', payment.direction);
+    form.setValue('counterpartyId', payment.counterpartyId);
+    form.setValue('paymentDate', toInputDate(payment.paymentDate));
+    form.setValue('valueDate', toInputDate(payment.valueDate));
+    form.setValue('method', payment.method);
+    form.setValue('accountId', payment.accountId);
+    form.setValue('currency', payment.currency);
+    form.setValue('exchangeRate', payment.exchangeRate ?? 1);
+    form.setValue('amount', payment.amount);
+    form.setValue('reference', payment.reference ?? '');
+    form.setValue('description', payment.description ?? '');
+    form.setValue('allocations', allocations, { shouldDirty: true });
     setFormOpen(true);
   }, [form]);
 
@@ -285,7 +312,18 @@ const [formOpen, setFormOpen] = useState(false);
 
     try {
       if (editingId) {
-        await createMutation.mutateAsync({ id: editingId, data: values });
+        // PaymentUpdate requires invoiceNumber in allocations (not optional)
+        const updateData = {
+          ...values,
+          allocations: values.allocations?.map(a => ({
+            invoiceId: a.invoiceId ?? '',
+            invoiceNumber: a.invoiceNumber ?? '',
+            counterpartyId: a.counterpartyId ?? '',
+            counterpartyName: a.counterpartyName ?? '',
+            amountAllocated: a.amountAllocated,
+          })) ?? [],
+        };
+        await updateMutation.mutateAsync({ id: editingId, data: updateData });
       } else {
         await createMutation.mutateAsync(values);
       }
@@ -294,7 +332,7 @@ const [formOpen, setFormOpen] = useState(false);
     } catch (e) {
       setFormError(toUserMessage(e, { fallback: 'فشل حفظ الدفعة' }));
     }
-  }, [form, editingId, createMutation]);
+  }, [form, editingId, createMutation, updateMutation]);
 
   const handleCancel = useCallback((id: string) => {
     setDeleteId(id);
@@ -617,7 +655,7 @@ const [formOpen, setFormOpen] = useState(false);
             placeholder={baseCurrency ?? 'غير محددة'}
           />
           <TextField label="سعر الصرف" type="number" {...form.register('exchangeRate', registerNumber)} placeholder="1" />
-          <TextField label="تاريخ الدفعة" type="date" {...form.register('paymentDate')} />
+          <TextField label="تاريخ الدفعة" type="date" {...form.register('paymentDate')} max={todayStr()} />
           <TextField label="تاريخ القيمة" type="date" {...form.register('valueDate')} />
           <TextField label="المبلغ" type="number" {...form.register('amount', registerNumber)} placeholder="0" />
           <TextField label="المرجع" {...form.register('reference')} placeholder="رقم الشيك، مرجع التحويل..." />
@@ -627,30 +665,48 @@ const [formOpen, setFormOpen] = useState(false);
           <p className="text-sm text-muted-foreground">إن وُجد، يجب أن يساوي مجموع التوزيع مبلغ الدفعة: {fmtCurrency(Number(form.watch('amount') ?? 0))} {form.watch('currency')}</p>
           {outstandingTruncated && (
             <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
-              تعرض القائمة أول 100 فاتورة مستحقة فقط — قد لا تظهر الفواتير الأقدم هنا.
+              تعرض القائمة أول 100 فاتورة مستحقة مرتبة بأقدم تاريخ استحقاق أولاً — قد لا تظهر الفواتير الأحدث هنا.
             </p>
           )}
           <div className="space-y-2 max-h-60 overflow-y-auto">
-            {(form.watch('allocations') ?? []).map((alloc, idx) => (
-              /* B25: `flex gap-2` with no wrap — a `flex-1` invoice SelectField
-                 (which cannot shrink below its longest option label), a `w-32`
-                 amount and the delete button, in a 240px dialog body at 320px.
-                 The amount and delete control were off screen. */
-              <div key={alloc.invoiceId ?? idx} className="flex flex-wrap items-end gap-2 rounded border p-2">
-                <SelectField
-                  label="الفاتورة"
-                  value={alloc.invoiceId ?? ''}
-                  onChange={e => handlePickInvoice(idx, e.target.value)}
-                  options={alloc.invoiceId && !invoiceOptions.some(o => o.value === alloc.invoiceId)
-                    ? [...invoiceOptions, { value: alloc.invoiceId, label: alloc.invoiceNumber ?? alloc.invoiceId }]
-                    : invoiceOptions}
-                  placeholder="اختر الفاتورة..."
-                  className="min-w-0 basis-full sm:basis-auto sm:flex-1"
-                />
-                <TextField label="المبلغ المخصص" type="number" value={alloc.amountAllocated} onChange={e => { const arr = form.getValues('allocations') ?? []; arr[idx] = { ...arr[idx], amountAllocated: parseFloat(e.target.value) || 0 }; form.setValue('allocations', arr); }} className="w-full sm:w-32" />
-                <button type="button" onClick={() => form.setValue('allocations', (form.getValues('allocations') ?? []).filter((_, i) => i !== idx))} className="shrink-0 whitespace-nowrap text-destructive hover:text-destructive/80">حذف</button>
-              </div>
-            ))}
+            {(form.watch('allocations') ?? []).map((alloc, idx) => {
+              const inv = alloc.invoiceId ? (outstandingInvoices ?? []).find(o => o.id === alloc.invoiceId) : null;
+              const invDateStr = inv ? toDateInputValue(inv.invoiceDate) : '';
+              const dueDateStr = inv ? toDateInputValue(inv.dueDate) : '';
+              const overdueDays = inv && inv.dueDate ? daysBetween(inv.dueDate, new Date()) : null;
+              const isOverdue = overdueDays !== null && overdueDays > 0;
+              const dueLabel = isOverdue
+                ? `متأخرة ${overdueDays} يوم`
+                : overdueDays !== null && overdueDays < 0
+                ? `مستحقة خلال ${Math.abs(overdueDays)} يوم`
+                : overdueDays === 0
+                ? 'مستحقة اليوم'
+                : '';
+              const secondaryText = inv
+                ? `تاريخ الفاتورة: ${invDateStr} · تاريخ الاستحقاق: ${dueDateStr}${dueLabel ? ` · ${dueLabel}` : ''}`
+                : undefined;
+              const optionsWithSecondary = (alloc.invoiceId && !invoiceOptions.some(o => o.value === alloc.invoiceId)
+                ? [...invoiceOptions, { value: alloc.invoiceId, label: alloc.invoiceNumber ?? alloc.invoiceId, secondary: secondaryText }]
+                : invoiceOptions.map(o => o.value === alloc.invoiceId && secondaryText ? { ...o, secondary: secondaryText } : o));
+              return (
+                /* B25: `flex gap-2` with no wrap — a `flex-1` invoice SelectField
+                   (which cannot shrink below its longest option label), a `w-32`
+                   amount and the delete button, in a 240px dialog body at 320px.
+                   The amount and delete control were off screen. */
+                <div key={alloc.invoiceId ?? idx} className="flex flex-wrap items-end gap-2 rounded border p-2">
+                  <SelectField
+                    label="الفاتورة"
+                    value={alloc.invoiceId ?? ''}
+                    onChange={e => handlePickInvoice(idx, e.target.value)}
+                    options={optionsWithSecondary}
+                    placeholder="اختر الفاتورة..."
+                    className="min-w-0 basis-full sm:basis-auto sm:flex-1"
+                  />
+                  <TextField label="المبلغ المخصص" type="number" value={alloc.amountAllocated} onChange={e => { const arr = form.getValues('allocations') ?? []; arr[idx] = { ...arr[idx], amountAllocated: parseFloat(e.target.value) || 0 }; form.setValue('allocations', arr); }} className="w-full sm:w-32" />
+                  <button type="button" onClick={() => form.setValue('allocations', (form.getValues('allocations') ?? []).filter((_, i) => i !== idx))} className="shrink-0 whitespace-nowrap text-destructive hover:text-destructive/80">حذف</button>
+                </div>
+              );
+            })}
           </div>
           <button type="button" className="mt-2 text-sm text-primary hover:underline" onClick={() => form.setValue('allocations', [...(form.getValues('allocations') ?? []), { invoiceId: '', invoiceNumber: '', counterpartyId: '', counterpartyName: '', amountAllocated: 0 }])}>إضافة توزيع</button>
         </div>
