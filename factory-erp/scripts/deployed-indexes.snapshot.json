@@ -1,6 +1,6 @@
 {
   "project": "elhamd-erp-b755a",
-  "capturedAt": "2026-10-06T18:42:12.036Z",
+  "capturedAt": "2026-10-07T05:11:29.423Z",
   "capturedBy": "firebase firestore:indexes --project elhamd-erp-b755a",
   "refreshCommand": "firebase firestore:indexes --project elhamd-erp-b755a | node scripts/snapshot-deployed-indexes.mjs",
   "note": "Ground truth for scripts/check-indexes.mjs. firestore.indexes.json is a WISH LIST: it declares more indexes than were ever deployed, and a query needing an undeployed composite fails at runtime with FAILED_PRECONDITION (an empty dropdown) while the source, the index file and CI all look green. Regenerate this file after every `firebase deploy --only firestore:indexes`.",
