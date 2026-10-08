@@ -4,55 +4,55 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --background: oklch(0.985 0.002 293);
-  --foreground: oklch(0.21 0.04 293);
+  --background: oklch(0.984 0.003 248);
+  --foreground: oklch(0.208 0.042 266);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.21 0.04 293);
+  --card-foreground: oklch(0.208 0.042 266);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.21 0.04 293);
-  --primary: oklch(0.55 0.24 293);
+  --popover-foreground: oklch(0.208 0.042 266);
+  --primary: oklch(0.53 0.15 155);
   --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.95 0.015 293);
-  --secondary-foreground: oklch(0.35 0.08 293);
-  --muted: oklch(0.94 0.015 293);
-  --muted-foreground: oklch(0.52 0.05 293);
-  --accent: oklch(0.765 0.139 236.3);
-  --accent-foreground: oklch(0.20 0.04 260);
-  --destructive: oklch(0.55 0.22 25);
+  --secondary: oklch(0.968 0.007 248);
+  --secondary-foreground: oklch(0.372 0.044 257);
+  --muted: oklch(0.968 0.007 248);
+  --muted-foreground: oklch(0.554 0.046 257);
+  --accent: oklch(0.53 0.15 155);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.577 0.245 27);
   --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.91 0.012 293);
-  --input: oklch(0.91 0.012 293);
-  --ring: oklch(0.55 0.24 293);
-  --sidebar: oklch(0.23 0.07 293);
-  --sidebar-foreground: oklch(0.93 0.02 293);
-  --sidebar-accent: oklch(0.36 0.14 293);
+  --border: oklch(0.929 0.013 256);
+  --input: oklch(0.929 0.013 256);
+  --ring: oklch(0.53 0.15 155);
+  --sidebar: oklch(0.208 0.042 266);
+  --sidebar-foreground: oklch(0.968 0.007 248);
+  --sidebar-accent: oklch(0.279 0.041 260);
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --radius: 0.625rem;
 }
 
 .dark {
-  --background: oklch(0.16 0.03 293);
-  --foreground: oklch(0.93 0.02 293);
-  --card: oklch(0.20 0.035 293);
-  --card-foreground: oklch(0.93 0.02 293);
-  --popover: oklch(0.20 0.035 293);
-  --popover-foreground: oklch(0.93 0.02 293);
-  --primary: oklch(0.70 0.20 293);
-  --primary-foreground: oklch(0.18 0.05 293);
-  --secondary: oklch(0.26 0.05 293);
-  --secondary-foreground: oklch(0.93 0.02 293);
-  --muted: oklch(0.26 0.05 293);
-  --muted-foreground: oklch(0.76 0.03 293);
-  --accent: oklch(0.78 0.13 236.3);
-  --accent-foreground: oklch(0.16 0.05 260);
-  --destructive: oklch(0.62 0.22 25);
+  --background: oklch(0.129 0.027 263);
+  --foreground: oklch(0.984 0.003 248);
+  --card: oklch(0.177 0.034 265);
+  --card-foreground: oklch(0.984 0.003 248);
+  --popover: oklch(0.177 0.034 265);
+  --popover-foreground: oklch(0.984 0.003 248);
+  --primary: oklch(0.723 0.192 150);
+  --primary-foreground: oklch(0.129 0.027 263);
+  --secondary: oklch(0.2 0.03 265);
+  --secondary-foreground: oklch(0.929 0.013 256);
+  --muted: oklch(0.2 0.03 265);
+  --muted-foreground: oklch(0.704 0.04 257);
+  --accent: oklch(0.723 0.192 150);
+  --accent-foreground: oklch(0.129 0.027 263);
+  --destructive: oklch(0.637 0.237 25);
   --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(1 0 0 / 0.10);
-  --input: oklch(1 0 0 / 0.14);
-  --ring: oklch(0.70 0.20 293);
-  --sidebar: oklch(0.14 0.03 293);
-  --sidebar-foreground: oklch(0.88 0.02 293);
-  --sidebar-accent: oklch(0.26 0.08 293);
+  --border: oklch(0.27 0.035 257 / 0.6);
+  --input: oklch(0.27 0.035 257 / 0.6);
+  --ring: oklch(0.723 0.192 150);
+  --sidebar: oklch(0.101 0.024 265);
+  --sidebar-foreground: oklch(0.929 0.013 256);
+  --sidebar-accent: oklch(0.2 0.03 265);
   --sidebar-accent-foreground: oklch(0.985 0 0);
 }
 
@@ -88,11 +88,11 @@
 }
 
 @theme {
-  --shadow-xs: 0 1px 2px oklch(0.21 0.04 293 / 0.05);
-  --shadow-sm: 0 1px 2px oklch(0.21 0.04 293 / 0.06);
-  --shadow-md: 0 4px 12px oklch(0.21 0.04 293 / 0.10);
-  --shadow-lg: 0 8px 24px oklch(0.21 0.04 293 / 0.14);
-  --shadow-xl: 0 16px 40px oklch(0.21 0.04 293 / 0.16);
+  --shadow-xs: 0 1px 2px oklch(0.208 0.042 266 / 0.05);
+  --shadow-sm: 0 1px 2px oklch(0.208 0.042 266 / 0.06);
+  --shadow-md: 0 4px 12px oklch(0.208 0.042 266 / 0.10);
+  --shadow-lg: 0 8px 24px oklch(0.208 0.042 266 / 0.14);
+  --shadow-xl: 0 16px 40px oklch(0.208 0.042 266 / 0.16);
 }
 
 * {
@@ -169,7 +169,7 @@ html[dir="ltr"] body {
 
 /* Dashboard gradient header */
 .dashboard-header {
-  background: linear-gradient(135deg, oklch(0.55 0.24 293 / 0.05) 0%, oklch(0.765 0.139 236.3 / 0.07) 100%);
+  background: linear-gradient(135deg, oklch(0.723 0.192 150 / 0.06) 0%, oklch(0.55 0.18 260 / 0.08) 100%);
 }
 
 /* ===== Printable documents (DocPrintDialog) ===== */
