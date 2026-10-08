@@ -71,6 +71,7 @@ const PaymentsPage = lazy(() => import('../../modules/accounting/pages/PaymentsP
 const JournalEntriesPage = lazy(() => import('../../modules/accounting/pages/JournalEntriesPage'));
 const JournalEntryDetailPage = lazy(() => import('../../modules/accounting/pages/JournalEntryDetailPage'));
 const FiscalPeriodsPage = lazy(() => import('../../modules/accounting/pages/FiscalPeriodsPage'));
+const OpeningEntriesPage = lazy(() => import('../../modules/accounting/pages/OpeningEntriesPage'));
 const CustomerInvoicesPage = lazy(() => import('../../modules/accounting/pages/CustomerInvoicesPage'));
 const CreditNotesPage = lazy(() => import('../../modules/accounting/pages/CreditNotesPage'));
 const FinancialMastersPage = lazy(() => import('../../modules/accounting/pages/FinancialMastersPage'));
@@ -283,6 +284,7 @@ export const router = createBrowserRouter([
           { index: true, element: <Navigate to="/accounting/chart-of-accounts" replace /> },
           { path: 'chart-of-accounts', element: <ChartOfAccountsPage /> },
           { path: 'fiscal-periods', element: <FiscalPeriodsPage /> },
+          { path: 'opening-entries', element: <OpeningEntriesPage /> },
           { path: 'settings', element: <AccountingSettingsPage /> },
           { path: 'supplier-invoices', element: <ProtectedRouteConfig requiredPermissions={[Permissions.PROCUREMENT_READ]}><SupplierInvoicesPage /></ProtectedRouteConfig> },
           // `firestore.rules` reads `customer_invoices` on `accounting:read` OR

@@ -1,6 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { journalService } from '../../../services/JournalService';
-import type { JournalSourceModule } from '../../../types/firebase/journal_entries';
+import { JournalService, journalService } from '../../../services/JournalService';
+import type {
+  JournalSourceModule,
+  OpeningEntryCreate,
+} from '../../../types/firebase/journal_entries';
 
 export function useJournalEntries(params: {
   status?: 'draft' | 'posted' | 'reversed';
@@ -71,6 +74,31 @@ export function useReverseJournalEntry() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['journalEntries'] });
       qc.invalidateQueries({ queryKey: ['journalEntry'] });
+    },
+  });
+}
+
+/**
+ * Every opening-balance entry, newest first.
+ *
+ * Opening entries carry a fixed `sourceDocumentId`, so this is one indexed query
+ * (the same `sourceDocumentId + entryDate` shape the period-closing entry uses)
+ * rather than a scan of the ledger filtered in the browser.
+ */
+export function useOpeningEntries() {
+  return useQuery({
+    queryKey: ['journalEntries', 'opening'],
+    queryFn: () => journalService.getEntriesBySource(JournalService.OPENING_SOURCE_DOCUMENT_ID),
+  });
+}
+
+/** Create a draft opening-balance entry (posting stays a separate step). */
+export function useCreateOpeningEntry() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: OpeningEntryCreate) => journalService.createOpeningDraft(data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['journalEntries'] });
     },
   });
 }

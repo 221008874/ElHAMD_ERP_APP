@@ -9,6 +9,7 @@ import type { Account, AccountCategory } from '../types/firebase/accounts';
 import type { JournalEntry } from '../types/firebase/journal_entries';
 import type { ArAgingDetailRow } from '../types/firebase/customer_invoices';
 import { resolveConfiguredBaseCurrency } from '../lib/currency';
+import { resolveAccountCategory } from '../lib/accountCategory';
 import type { ApAgingDetailRow } from '../types/firebase/supplier_invoices';
 import type {
   GeneralLedgerRow,
@@ -37,23 +38,14 @@ class AccountingReportService {
   }
 
   /**
-   * Resolve the financial-statement category of an account. When an account
-   * carries explicit `category` metadata it wins; otherwise fall back to a
-   * sensible default derived from the fundamental `accountType` so that
-   * legacy / user-created accounts without metadata are still classified
-   * without relying on any account-code prefix convention.
+   * Resolve the financial-statement category of an account.
+   *
+   * The rule itself lives in `lib/accountCategory` so the reports and the
+   * opening-balance guard cannot drift apart; this stays as a thin delegate
+   * because every call site reads better as a method on the service.
    */
   private resolveCategory(acc: ReportAccount): AccountCategory {
-    if (acc.category) return acc.category;
-    switch (acc.accountType) {
-      case 'revenue': return 'revenue';
-      case 'equity': return 'equity';
-      case 'liability': return 'current_liability';
-      case 'expense': return 'operating_expense';
-      case 'asset':
-      default:
-        return 'current_asset';
-    }
+    return resolveAccountCategory(acc);
   }
 
   private async getReportAccounts(entries: JournalEntry[]): Promise<ReportAccount[]> {

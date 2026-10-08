@@ -20,8 +20,16 @@ import type {
   JournalEntryStatus,
   JournalLine,
   JournalEntryPostResult,
+  OpeningEntryCreate,
 } from '../types/firebase/journal_entries';
 import type { Account } from '../types/firebase/accounts';
+import { canCarryOpeningBalance } from '../lib/accountCategory';
+
+/**
+ * Rounding tolerance for money comparisons, matching the journal validator's
+ * own tolerance so the opening-balance checks agree with it exactly.
+ */
+const OPENING_BALANCE_TOLERANCE = 0.005;
 
 /**
  * Every `JournalEntryStatus`, listed explicitly so a new status fails loudly.
@@ -324,6 +332,15 @@ export class JournalService extends BaseEntityService<JournalEntry> {
   private static readonly MAX_POSTED_ENTRY_PAGE_SIZE = 1000;
   private static readonly MAX_POSTED_ENTRY_PAGES = 100;
 
+  /**
+   * Marks a journal entry as an opening-balance entry. Together with a fixed
+   * `sourceDocumentId` this makes every opening entry retrievable with a single
+   * indexed query (`sourceDocumentId == 'opening'`, ordered by entryDate) — the
+   * same query shape the period-closing entry already relies on.
+   */
+  static readonly OPENING_SOURCE_DOCUMENT_TYPE = 'opening';
+  static readonly OPENING_SOURCE_DOCUMENT_ID = 'opening';
+
   private async collectPostedEntries(
     fetchPage: (params: { cursor?: unknown; pageSize: number }) => Promise<{
       data: JournalEntry[];
@@ -524,6 +541,114 @@ export class JournalService extends BaseEntityService<JournalEntry> {
         resourceId: (r) => r.id,
         metadata: { entryNumber, sourceModule: data.sourceModule, sourceDocumentId: data.sourceDocumentId },
       },
+    });
+  }
+
+  /**
+   * Open the books: create a DRAFT opening-balance entry.
+   *
+   * An opening entry states what the company already owns and owes on its very
+   * first day, so it is stored as an ordinary journal entry tagged
+   * `sourceDocumentType: 'opening'`. That is deliberate: the reports derive from
+   * posted journal lines, so a POSTED opening entry flows straight into the
+   * Balance Sheet and Trial Balance with no report-layer special case, and it
+   * can be corrected with the same reverse flow as any other entry.
+   *
+   * Deliberately NOT a separate collection and NOT a write to
+   * `account_balances`: that collection is a denormalised cache whose
+   * `openingDebit/openingCredit` columns are write-once in firestore.rules, so
+   * writing them would neither reach the reports nor be correctable.
+   *
+   * `amount` per row is signed (positive = debit, negative = credit) and expands
+   * to exactly one journal line. Only Balance Sheet accounts may appear — an
+   * opening balance on revenue or expense is always a mistake, since those
+   * balances start at zero and are earned during the year.
+   */
+  async createOpeningDraft(data: OpeningEntryCreate): Promise<JournalEntry> {
+    await AuthorizationService.requirePermission(Permissions.ACCOUNTING_WRITE);
+
+    // Discard rows the user left at zero, and reject anything non-finite up
+    // front so the message names the grid row rather than the journal line.
+    const rows = data.lines.map((line, index) => {
+      if (typeof line.amount !== 'number' || !Number.isFinite(line.amount)) {
+        throw new Error(`قيمة الرصيد في السطر ${index + 1} غير صحيحة`);
+      }
+      return { accountId: line.accountId, amount: line.amount };
+    }).filter((line) => Math.abs(line.amount) > OPENING_BALANCE_TOLERANCE);
+
+    if (rows.length === 0) {
+      throw new Error('يجب إدخال رصيد واحد على الأقل');
+    }
+
+    // Resolve + validate every account up front: an opening entry is the only
+    // ledger entry whose accounts cannot be picked freely, so it must fail with
+    // a precise reason rather than at posting time.
+    const accountsById = new Map<string, Account>();
+    for (const line of rows) {
+      if (accountsById.has(line.accountId)) continue;
+      const account = await accountingService.getById(line.accountId);
+      if (!account) {
+        throw new Error(`الحساب غير موجود: ${line.accountId}`);
+      }
+      if (account.isGroup || !account.allowPosting) {
+        throw new Error(`الحساب ${account.code} - ${account.name} لا يقبل الترحيل`);
+      }
+      if (!account.isActive) {
+        throw new Error(`الحساب ${account.code} - ${account.name} غير نشط`);
+      }
+      if (!canCarryOpeningBalance(account)) {
+        throw new Error(
+          `الحساب ${account.code} - ${account.name} لا يقبل رصيداً افتتاحياً `
+          + 'لأنه يُعد في قائمة الدخل وليس في قائمة المركز المالي',
+        );
+      }
+      accountsById.set(line.accountId, account);
+    }
+
+    // One account may appear only once: the grid states a single signed figure
+    // per account, so a second row for the same account is a slip, and silently
+    // netting it would hide a sign mistake.
+    const seen = new Set<string>();
+    for (const line of rows) {
+      if (seen.has(line.accountId)) {
+        const account = accountsById.get(line.accountId);
+        throw new Error(
+          `الحساب ${account?.code ?? ''} مكرر في القيد — أدخل رصيداً واحداً لهذا الحساب`,
+        );
+      }
+      seen.add(line.accountId);
+    }
+
+    const journalLines: Omit<JournalLine, 'id'>[] = rows.map((line) => {
+      const account = accountsById.get(line.accountId);
+      if (!account) throw new Error(`الحساب غير موجود: ${line.accountId}`);
+      return {
+        accountId: account.id,
+        accountCode: account.code,
+        accountName: account.name,
+        debit: line.amount > 0 ? line.amount : 0,
+        credit: line.amount < 0 ? -line.amount : 0,
+      };
+    });
+
+    // Fail with an opening-specific message; createDraft re-runs the
+    // authoritative validator, so this is clarity, not the safety net.
+    const totalDebit = journalLines.reduce((sum, l) => sum + l.debit, 0);
+    const totalCredit = journalLines.reduce((sum, l) => sum + l.credit, 0);
+    if (Math.abs(totalDebit - totalCredit) > OPENING_BALANCE_TOLERANCE) {
+      throw new Error(
+        `القيد الافتتاحي غير متوازن: إجمالي المدين ${totalDebit.toFixed(2)} `
+        + `وإجمالي الدائن ${totalCredit.toFixed(2)}`,
+      );
+    }
+
+    return this.createDraft({
+      entryDate: data.entryDate,
+      sourceModule: 'manual',
+      sourceDocumentId: JournalService.OPENING_SOURCE_DOCUMENT_ID,
+      sourceDocumentType: JournalService.OPENING_SOURCE_DOCUMENT_TYPE,
+      description: data.description,
+      lines: journalLines,
     });
   }
 

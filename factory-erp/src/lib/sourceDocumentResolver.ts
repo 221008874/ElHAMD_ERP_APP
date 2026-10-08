@@ -35,7 +35,8 @@ const DOC_TYPE_LABELS: Record<string, string> = {
   asset_disposal: 'تخلي أصل',
   depreciation: 'إهلاك',
 period_closing: 'إغلاق فترة',
-payroll_run: 'كشف رواتب',
+  payroll_run: 'كشف رواتب',
+  opening: 'قيد افتتاحي',
 };
 
 /**
@@ -127,6 +128,15 @@ export function resolveSourceDocument(
       };
 
     case 'manual':
+      // An opening entry has no upstream business document, but it does have a
+      // home: the opening-entries screen. Linking it keeps the GL's source
+      // column traceable instead of dead.
+      if (sourceDocumentType === 'opening') {
+        return {
+          label: 'قيود افتتاحية',
+          route: '/accounting/opening-entries',
+        };
+      }
       return null;
 
     case 'inventory':

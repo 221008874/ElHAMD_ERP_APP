@@ -58,6 +58,7 @@ const PATH_LABELS: Array<[string, string]> = [
   ['/accounting', 'nav.accounting'],
   ['/accounting/chart-of-accounts', 'sidebar.chartOfAccounts'],
   ['/accounting/fiscal-periods', 'sidebar.fiscalPeriods'],
+  ['/accounting/opening-entries', 'sidebar.openingEntries'],
   ['/accounting/settings', 'sidebar.accountingSettings'],
   ['/accounting/supplier-invoices', 'sidebar.supplierInvoices'],
   ['/accounting/customer-invoices', 'sidebar.customerInvoices'],

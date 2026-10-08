@@ -114,6 +114,7 @@ export const ar = {
     financialMasters: 'البيانات المالية الأساسية',
     accountingReports: 'التقارير المالية',
     fiscalPeriods: 'الفترات المالية',
+    openingEntries: 'قيود افتتاحية',
   },
 
   // Common — صياغة قصيرة وواضحة
