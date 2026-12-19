@@ -12,6 +12,7 @@ import { isDeletedUser } from '../../../services/UsersService';
 import { useRoles } from '../../../hooks/useRoles';
 import { userFormSchema, type UserFormData } from '../../../schemas/userSchema';
 import { PageTemplate } from '../../../components/page/PageTemplate';
+import { AdminSectionTabs } from '../components/AdminSectionTabs';
 import { DetailsDrawer } from '../../../components/master-data/DetailsDrawer';
 import { StatusBadge } from '../../../components/data-display/StatusBadge';
 import { TextField } from '../../../components/forms/TextField';
@@ -461,8 +462,9 @@ export default function UsersPage() {
 
   return (
     <PageTemplate<User>
-      title="المستخدمون"
-      description="إدارة مستخدمي النظام"
+      title="المستخدمون والصلاحيات"
+      description="إدارة حسابات موظفي المصنع، مصفوفة الصلاحيات (RBAC)، وسجلات التدقيق."
+      headerExtra={<AdminSectionTabs />}
       createLabel="إضافة مستخدم"
       dialogTitle={editingId ? 'تعديل مستخدم' : 'إضافة مستخدم'}
       canCreate={canWrite}

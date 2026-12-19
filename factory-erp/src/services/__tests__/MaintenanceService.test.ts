@@ -931,13 +931,18 @@ describe('MaintenanceService', () => {
     });
 
     it('should expose which work orders are open and which are overdue', async () => {
+      // Dates are RELATIVE to now: hardcoded calendar dates silently flipped
+      // from "upcoming" to "overdue" as time passed, failing this test on a
+      // date rather than a regression.
+      const futureDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+      const pastDate = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
       seedWorkOrder('wo-open-1', {
         status: 'scheduled',
         workOrderNumber: 'WO-OPEN-1',
         title: 'Fix pump',
         assetTag: 'AST-P1',
         assetName: 'Pump 1',
-        scheduledDate: new Date('2026-12-01T00:00:00Z'),
+        scheduledDate: futureDate,
       });
       seedWorkOrder('wo-over-1', {
         status: 'scheduled',
@@ -945,7 +950,7 @@ describe('MaintenanceService', () => {
         title: 'Fix valve',
         assetTag: 'AST-V1',
         assetName: 'Valve 1',
-        scheduledDate: new Date('2026-01-05T00:00:00Z'),
+        scheduledDate: pastDate,
       });
       seedWorkOrder('wo-prog-1', {
         status: 'in_progress',

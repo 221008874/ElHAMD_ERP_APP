@@ -8,6 +8,7 @@ import { ToastProvider } from '../../components/feedback/toast/Toast';
 import { QuickCreateFab } from '../../components/layout/QuickCreateFab';
 import { ThemeToggle } from '../../components/layout/ThemeToggle';
 import { PageSpinner } from '../../components/layout/PageSpinner';
+import { useAuthStore } from '../../stores/authStore';
 
 /** Matches the `md:` breakpoint the sidebar's off-canvas transforms key off. */
 const DESKTOP_QUERY = '(min-width: 768px)';
@@ -50,6 +51,8 @@ function useDesktopBreakpoint(onEnterDesktop: () => void): boolean {
 }
 
 export function AppLayout() {
+  const user = useAuthStore((s) => s.user);
+  const role = useAuthStore((s) => s.role);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const sidebarRef = useRef<HTMLDivElement>(null);
   const hamburgerRef = useRef<HTMLButtonElement>(null);
@@ -136,14 +139,14 @@ export function AppLayout() {
             every page and the hidden copy could raise toasts. Inside this single
             header the breadcrumb simply hides below `md` — one bell, one poll.
           */}
-          <header className="flex h-14 shrink-0 items-center gap-3 border-b px-4 sm:px-6">
+          <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 border-b border-outline-variant bg-surface-container-lowest px-4 sm:px-6">
             <button
               ref={hamburgerRef}
               onClick={openDrawer}
               aria-label="فتح القائمة"
               aria-expanded={drawerOpen}
               aria-controls="app-sidebar"
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent md:hidden"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-outline-variant text-foreground transition-colors hover:bg-surface-container md:hidden"
             >
               <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <line x1="4" x2="20" y1="6" y2="6" />
@@ -162,9 +165,25 @@ export function AppLayout() {
                 <Breadcrumbs variant="current" />
               </div>
             </div>
-            <div className="ms-auto flex shrink-0 items-center gap-1 sm:gap-2">
+            <div className="ms-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
               <NotificationBell />
-              <ThemeToggle className="text-muted-foreground hover:bg-accent hover:text-accent-foreground" />
+              <ThemeToggle className="rounded-md border border-outline-variant text-muted-foreground hover:bg-surface-container hover:text-foreground" />
+              {user && (
+                <div className="flex items-center gap-2 border-s border-outline-variant ps-2">
+                  <div
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/15 text-xs font-bold text-primary"
+                    aria-hidden="true"
+                  >
+                    {user.displayName.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="hidden min-w-0 leading-tight xl:block">
+                    <p className="truncate text-xs font-semibold" title={user.displayName}>{user.displayName}</p>
+                    {role?.name && (
+                      <p className="truncate text-[11px] text-muted-foreground" title={role.name}>{role.name}</p>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </header>
           <StatusBanners />

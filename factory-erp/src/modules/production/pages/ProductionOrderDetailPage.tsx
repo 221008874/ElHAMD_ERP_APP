@@ -365,10 +365,39 @@ export default function ProductionOrderDetailPage() {
         </div>
       }
     >
-      <div className="space-y-6">
+      <div className="flex flex-col gap-6">
+        {/* Key totals (Stitch: 4 stat cards under the identity band) */}
+        <section className="grid grid-cols-2 gap-4 md:grid-cols-4">
+          <article className="rounded-md border border-outline-variant bg-surface-container-lowest p-4">
+            <span className="block text-label-md text-muted-foreground">الكمية المخططة</span>
+            <span className="text-headline-lg tabular-nums">{withUnit(order.quantity)}</span>
+          </article>
+          <article className="rounded-md border border-outline-variant bg-surface-container-lowest p-4">
+            <span className="block text-label-md text-muted-foreground">المنجز الفعلي</span>
+            <span className="text-headline-lg text-success tabular-nums">
+              {withUnit(order.producedQuantity)}{progressPct != null ? ` (${progressPct}%)` : ''}
+            </span>
+            {progressPct != null && (
+              <div className="mt-2 h-1.5 overflow-hidden rounded bg-surface-container" title={`${progressPct}% مكتمل`}>
+                <div className="h-full rounded bg-success" style={{ width: `${progressPct}%` }} />
+              </div>
+            )}
+          </article>
+          <article className="rounded-md border border-outline-variant bg-surface-container-lowest p-4">
+            <span className="block text-label-md text-muted-foreground">المتبقي</span>
+            <span className="text-headline-lg tabular-nums">{withUnit(remaining)}</span>
+          </article>
+          <article className="rounded-md border border-outline-variant bg-surface-container-lowest p-4">
+            <span className="block text-label-md text-muted-foreground">تاريخ النهاية</span>
+            <span className="text-headline-md tabular-nums">
+              {order.endDate ? order.endDate.toDate().toLocaleDateString('ar-EG') : '—'}
+            </span>
+          </article>
+        </section>
+
         {/* Order Info */}
-        <div className="rounded-lg border bg-card p-4">
-          <h3 className="mb-3 text-sm font-semibold text-muted-foreground">معلومات الأمر</h3>
+        <div className="rounded-md border border-outline-variant bg-surface-container-lowest p-4">
+          <h3 className="mb-3 text-title-md">معلومات الأمر</h3>
           <div className="grid gap-4 sm:grid-cols-3">
             <div>
               <p className="text-xs text-muted-foreground">رقم الأمر</p>

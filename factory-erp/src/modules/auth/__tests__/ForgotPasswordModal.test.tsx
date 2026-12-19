@@ -135,14 +135,15 @@ describe('LoginPage fits a 320px viewport', () => {
     );
 
     // `min-h-screen` does not account for the dynamic mobile toolbar, which can
-    // put the bottom of the card under the browser chrome.
+    // put the bottom of the form under the browser chrome.
     const shell = container.firstElementChild as HTMLElement;
     expect(shell.className).toContain('min-h-[100dvh]');
 
-    // `p-8` left 240px of content inside a 320px viewport.
-    const card = shell.querySelector('div.relative.w-full') as HTMLElement;
-    expect(card.className).toContain('p-4');
-    expect(card.className).toContain('sm:p-8');
+    // Stitch split-screen layout: the form column is the inset that must
+    // shrink at 320px (`p-4`) and grow from `sm` (`sm:p-6`).
+    const formColumn = shell.querySelector('main') as HTMLElement;
+    expect(formColumn.className).toContain('p-4');
+    expect(formColumn.className).toContain('sm:p-6');
 
     // The "forgot password" affordance must be a real touch target.
     const forgot = screen.getByRole('button', { name: 'نسيت كلمة المرور؟' });

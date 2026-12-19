@@ -30,6 +30,7 @@ import { translateError } from '../../../lib/surfaceError';
 import { registerNumber } from '../../../lib/formNumber';
 import type { Product } from '../../../types/firebase/products';
 import { toUserMessage } from '../../../lib/errorMessages';
+import { fmtCurrency } from '../../../lib/arLocale';
 
 /**
  * Products needs `categories:read` on top of `products:read`.
@@ -263,6 +264,23 @@ export default function ProductsPage() {
     },
     { accessorKey: 'unit', header: 'الوحدة' },
     {
+      accessorKey: 'unitPrice',
+      header: 'سعر الوحدة',
+      enableSorting: true,
+      cell: ({ row }) => (
+        <span className="block whitespace-nowrap text-end tabular-nums">{fmtCurrency(row.original.unitPrice)} ج.م</span>
+      ),
+      meta: { className: 'text-end tabular-nums whitespace-nowrap hidden md:table-cell' },
+    },
+    {
+      accessorKey: 'costPrice',
+      header: 'التكلفة',
+      cell: ({ row }) => (
+        <span className="block whitespace-nowrap text-end tabular-nums">{fmtCurrency(row.original.costPrice)} ج.م</span>
+      ),
+      meta: { className: 'text-end tabular-nums whitespace-nowrap hidden lg:table-cell' },
+    },
+    {
       id: 'status',
       header: 'الحالة',
       cell: ({ row }) => <StatusBadge status={row.original.isActive ? 'active' : 'inactive'} />,
@@ -324,9 +342,9 @@ export default function ProductsPage() {
 
   return (
     <PageTemplate<Product>
-      title="المنتجات"
-      description="إدارة كتالوج المنتجات"
-      createLabel="إضافة منتج"
+      title="الأصناف والمنتجات"
+      description="إدارة المواد الخام، نصف المصنعة، والمنتجات النهائية مع تتبع التكلفة وحدود الطلب."
+      createLabel="إضافة صنف جديد"
       dialogTitle={editingId ? 'تعديل منتج' : 'إضافة منتج'}
       canCreate={canWrite}
       createOpen={formOpen}

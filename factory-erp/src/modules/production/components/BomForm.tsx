@@ -10,6 +10,7 @@ import { productsService } from '../../../services/ProductsService';
 import { unitOptions } from '../../../components/forms/unitOptions';
 import { registerNumber } from '../../../lib/formNumber';
 import { fmtCurrency, fmtNum } from '../../../lib/arLocale';
+import { tryFactorToBase, baseUnitOf } from '../../../services/UomService';
 import { bomFormSchema, type BomFormData } from '../../../schemas/bomSchema';
 import type { Product } from '../../../types/firebase/products';
 
@@ -111,25 +112,48 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
 
   /**
    * Stock-conversion readout for a line: does the recipe unit resolve to the
-   * component's stocking unit, and at what factor? Informational — the
-   * completion refuses a line whose unit has no declared conversion, so
-   * surfacing that HERE (at authoring time) is cheaper than discovering it
-   * at completion time.
+   * component's stocking unit, and at what factor?
+   *
+   * DELIBERATELY DELEGATES to `UomService.tryFactorToBase` — the same resolver
+   * `MaterialCostingService.assertBomUnitsResolvable` refuses a completion on.
+   * This used to re-derive the answer from `uomConversions` alone, which meant
+   * the form and the guard could disagree: a recipe line in grams against a
+   * kg-stocked component was flagged here as unresolvable, while the guard —
+   * now that `tryFactorToBase` knows a kilogram IS a thousand grams — accepts
+   * it. A hint that contradicts the gate is worse than no hint, because it
+   * sends the author off to edit master data the system does not need.
+   *
+   * Unresolvable stays a refusal-worthy state and is stated as such; it is not
+   * a save-blocker here, but production completion WILL abort on it.
    */
   const unitHint = (index: number): string | undefined => {
     const it = items?.[index];
     if (!it?.productId || !it.unit) return undefined;
     const product = mergedProducts.find((p) => p.id === it.productId);
     if (!product) return undefined;
-    const norm = (u: string) => u.trim().toLowerCase();
-    const base = product.baseUnit?.trim() ? product.baseUnit : product.unit;
-    if (norm(it.unit) === norm(product.unit) || norm(it.unit) === norm(base)) return undefined;
-    const conv = (product.uomConversions ?? []).find((c) => norm(c.fromUnit) === norm(it.unit));
-    if (!conv || !(conv.factor > 0)) {
+    const factor = tryFactorToBase(product, it.unit);
+    if (factor === null) {
       return `تنبيه: المنتج مخزَّن بوحدة «${product.unit}» ولا يوجد تحويل معلن من «${it.unit}» — أضف التحويل في بطاقة المنتج أو استخدم وحدة المخزون.`;
     }
-    return `يُخصم من المخزون: ${fmtNum(it.quantity * conv.factor, { maximumFractionDigits: 6 })} ${product.unit} للقطعة (تحويل معلن).`;
+    if (factor === 1) return undefined;
+    const inBase = (Number(it.quantity) || 0) * factor;
+    return `يُخصم من المخزون: ${fmtNum(inBase, { maximumFractionDigits: 6 })} ${baseUnitOf(product)} للقطعة.`;
   };
+
+  /**
+   * Per-line unit hints, resolved once per render.
+   *
+   * `useFieldArray`'s `fields` length is known before the map runs, so the
+   * whole array is computed up front — the render body previously called
+   * `unitHint(index)` twice per row (once to test, once to print), which ran
+   * the product lookup and the resolver twice for no benefit.
+   */
+  const unitHints = useMemo(
+    () => fields.map((_f, i) => unitHint(i)),
+    // `fields` is the array-length signal; the hint reads `items`/`mergedProducts`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [fields, items, mergedProducts],
+  );
   // Waste-inclusive, matching the total the service derives and stores
   // (quantity × unitCost × (1 + waste%)). The displayed total used to exclude
   // waste, so it never matched the stored figure for any BOM with a waste
@@ -368,10 +392,29 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
             + إضافة عنصر
           </button>
         </div>
-        {fields.map((field, index) => (
-          <div key={field.id}>
-          <div className="flex items-end gap-2 rounded-md border p-3">
-            <div className="flex-1">
+        {fields.map((field, index) => {
+          const hint = unitHints[index];
+          return (
+          <div key={field.id} className="space-y-1">
+          {/*
+            Responsive grid, matching `PurchaseOrderForm:312` /
+            `GoodsReceiptForm:302` / `RequisitionForm`.
+
+            This row used to be `flex items-end` with FIXED widths (`w-20`,
+            `w-24`, `w-28`, `w-20`) and no wrap. In an RTL dialog that row
+            overflows its container rather than reflowing, and the overflow
+            pushed the trailing `إزالة` button — the last flex child, so it
+            renders at the row's far left — down onto a second visual line
+            where it read as a stray `إلغاء` action sitting under the scrap-%
+            field. `items-end` + `mb-1` compounded it by baseline-aligning that
+            button with the inputs.
+
+            A grid gives the row real cells: single column on a phone, two on a
+            tablet, the full one-line form from `lg` up, and the remove button
+            a cell of its own instead of whatever space is left over.
+          */}
+          <div className="grid grid-cols-1 items-end gap-2 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_90px_130px_150px_90px_auto]">
+            <div className="min-w-0">
               <SelectField
                 label="منتج البند"
                 options={productSelectOptions}
@@ -381,7 +424,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
                 onChange={(e) => handleProductSelect(index, e.target.value)}
               />
             </div>
-            <div className="w-20">
+            <div className="min-w-0">
               <TextField
                 label="الكمية"
                 type="number"
@@ -390,7 +433,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
                 error={errors.items?.[index]?.quantity?.message}
               />
             </div>
-            <div className="w-24">
+            <div className="min-w-0">
               <SelectField
                 label="وحدة الاستهلاك للقطعة"
                 options={lineUnitOptions}
@@ -398,7 +441,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
                 error={errors.items?.[index]?.unit?.message}
               />
             </div>
-            <div className="w-28">
+            <div className="min-w-0">
               <TextField
                 label="تكلفة الوحدة"
                 type="number"
@@ -409,7 +452,7 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
                 hint={costSourceLabel(index)}
               />
             </div>
-            <div className="w-20">
+            <div className="min-w-0">
               <TextField
                 label="نسبة الهدر %"
                 type="number"
@@ -417,18 +460,24 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
                 {...register(`items.${index}.wastePercentage`, registerNumber)}
               />
             </div>
-            {fields.length > 1 && (
-              <button
-                type="button"
-                onClick={() => handleRemoveItem(index)}
-                className="mb-1 text-sm text-red-500 hover:underline"
-              >
-                إزالة
-              </button>
-            )}
+            {/* Its own grid cell, and never a bare flex child competing for
+                leftover width. The label makes the destructive intent explicit
+                so this can never again be misread as a dialog-level cancel. */}
+            <div className="flex items-end">
+              {fields.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => handleRemoveItem(index)}
+                  aria-label={`إزالة بند ${items?.[index]?.productName || items?.[index]?.productCode || index + 1}`}
+                  className="mb-1 rounded-md px-2 py-1 text-sm text-destructive hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  إزالة
+                </button>
+              )}
+            </div>
           </div>
-          {unitHint(index) && (
-            <p role="note" className="pe-1 text-xs text-amber-700 dark:text-amber-400">{unitHint(index)}</p>
+          {hint && (
+            <p role="note" className="pe-1 text-xs text-amber-700 dark:text-amber-400">{hint}</p>
           )}
           <p className="pe-1 text-xs text-muted-foreground">
             {/* C15: `toLocaleString(undefined, …)` had NO locale, so these
@@ -440,7 +489,8 @@ export function BomForm({ defaultValues, onSave, isLoading, productOptions, prod
             {' '}• الكمية مع الهالك: <bdi dir="ltr">{fmtNum(wasteAdjustedQty(index), { maximumFractionDigits: 3 })} {items?.[index]?.unit ?? ''}</bdi>
           </p>
         </div>
-        ))}
+          );
+        })}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/30 px-3 py-2 text-sm">
           <span className="text-muted-foreground">إجمالي القائمة (يشمل نسبة الهدر)</span>
           <bdi dir="ltr" className="font-mono font-medium tabular-nums">{fmtCurrency(bomTotal)}</bdi>

@@ -53,6 +53,7 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(
       typing, the picker and the submitted `yyyy-mm-dd` value are unchanged.
     */
     const parsed = type === 'date' ? parseDateValue(value) : null;
+    const isNumeric = type === 'number';
 
     return (
       <div className="space-y-1">
@@ -68,6 +69,7 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(
           id={inputId}
           type={type}
           value={value}
+          dir={isNumeric ? 'ltr' : undefined}
           className={cn(
             // `h-10` (40px), not `h-9` (36px): canonical touch-target minimum
             // for form controls, matching the `h-10` footer buttons of the same
@@ -78,6 +80,30 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:border-ring',
             'disabled:cursor-not-allowed disabled:opacity-50',
             error ? 'border-destructive focus-visible:ring-destructive/40' : 'border-input',
+            /*
+              Numeric fields inside an RTL document.
+
+              Three separate defects, one block:
+
+              1. `dir="ltr"` (set above on the element) — the digit run in
+                 `9.143` is LTR, so under an inherited RTL direction the
+                 integer and fractional halves get laid out as two separate
+                 bidirectional runs and the value can read as `143.9`.
+              2. `tabular-nums` — the default proportional figures make a
+                 column of quantities jitter in width as the user types, and
+                 digits visibly misalign against each other inside one field.
+              3. The native spinner pair is what overlaps the digits. Browsers
+                 place `::-webkit-inner-spin-button` / `outer-spin-button` at
+                 the INLINE START, which under RTL is the right edge — the
+                 arrows then sit on top of the digits inside a narrow (`w-20`)
+                 column. `appearance-none` plus the two pseudo-element resets
+                 removes them entirely; arrow-key stepping is unaffected, and
+                 every one of these fields uses `step="any"` so the spinners
+                 were never stepping by anything meaningful anyway.
+
+              Same approach `SearchInput.tsx` already uses for
+              `::-webkit-search-cancel-button`. */
+            isNumeric && 'tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none',
             className,
           )}
           {...props}

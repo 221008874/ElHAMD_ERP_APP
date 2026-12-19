@@ -6,6 +6,7 @@ import { useUserList } from '../../../hooks/useUsers';
 import { useCreateQueryParam } from '../../../hooks/useCreateQueryParam';
 import { useToast } from '../../../components/feedback/toast/Toast';
 import { EntityPageLayout } from '../../../components/layout/EntityPageLayout';
+import { AdminSectionTabs } from '../components/AdminSectionTabs';
 import { FormDialog } from '../../../components/feedback/FormDialog';
 import { ConfirmDialog } from '../../../components/feedback/ConfirmDialog';
 import { useTranslation } from '../../../i18n';
@@ -178,7 +179,7 @@ export default function RolesPage() {
   return (
     <EntityPageLayout
       title="الأدوار"
-      description="إدارة أدوار النظام والصلاحيات"
+      description="مصفوفة الصلاحيات (RBAC) لكل دور وظيفي وأثرها على وصول المستخدمين."
       // The "إضافة دور" button used to be the FIRST CHILD of the layout, not
       // its `actions` slot, so it rendered orphaned below the header instead of
       // in the header action row (where every other page puts its primary
@@ -195,6 +196,8 @@ export default function RolesPage() {
         </button>
       }
     >
+      <AdminSectionTabs />
+
       {/* Without this the "إضافة دور" button is permanently greyed out with no
           explanation anywhere on the page, which reads as a broken control
           rather than a permission boundary. Mirrors the read-only banner in

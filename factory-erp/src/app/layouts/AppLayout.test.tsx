@@ -7,9 +7,14 @@ import '@testing-library/jest-dom';
 
 expect.extend(toHaveNoViolations);
 
-// Avoid firebase init at import time.
+// Avoid firebase init at import time. The layout reads the store through
+// selectors (`useAuthStore((s) => s.user)`), so the mock has to honour the
+// selector instead of always returning the whole state object.
 vi.mock('../../stores/authStore', () => ({
-  useAuthStore: () => ({ user: null, role: null, roleMissing: false, hasPermission: () => false }),
+  useAuthStore: (selector?: (state: unknown) => unknown) => {
+    const state = { user: null, role: null, roleMissing: false, hasPermission: () => false };
+    return selector ? selector(state) : state;
+  },
 }));
 
 // Rendered as a marker rather than null so the suite can assert HOW MANY bells

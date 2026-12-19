@@ -12,13 +12,13 @@ export function PageHeader({ title, description, actions }: PageHeaderProps) {
       {/* `min-w-0` lets the title column shrink so the action slot keeps its
           place instead of being pushed off a narrow header (audit B5). */}
       <div className="flex min-w-0 items-start gap-3">
-        <span className="mt-1 h-10 w-1 shrink-0 rounded-full bg-linear-to-b from-primary to-accent" aria-hidden />
         <div className="min-w-0 space-y-1">
           {/* No `tracking-tight`: Arabic is cursive, negative tracking degrades
-              the glyph joins (audit C1). */}
-          <h1 className="text-2xl font-bold">{title}</h1>
+              the glyph joins (audit C1). Stitch page headers are plain
+              title + supporting line, with no decorative rule. */}
+          <h1 className="text-headline-lg text-foreground">{title}</h1>
           {description && (
-            <p className="text-sm text-muted-foreground">{description}</p>
+            <p className="text-body-md text-muted-foreground">{description}</p>
           )}
         </div>
       </div>

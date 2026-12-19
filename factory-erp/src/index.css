@@ -3,57 +3,148 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* ============================================================================
+   ELHAMD ERP design system
+   Source: Stitch project "Elhamd Manufacturing ERP UI" (13 screen mockups).
+   The semantic shadcn-style tokens below are mapped onto the Stitch palette so
+   every existing component inherits the design language, and the raw Stitch
+   tokens (surface ramp, brand, status) are exposed alongside for new markup.
+   ========================================================================== */
 :root {
-  --background: oklch(0.984 0.003 248);
-  --foreground: oklch(0.208 0.042 266);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.208 0.042 266);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.208 0.042 266);
-  --primary: oklch(0.53 0.15 155);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.968 0.007 248);
-  --secondary-foreground: oklch(0.372 0.044 257);
-  --muted: oklch(0.968 0.007 248);
-  --muted-foreground: oklch(0.554 0.046 257);
-  --accent: oklch(0.53 0.15 155);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.577 0.245 27);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.929 0.013 256);
-  --input: oklch(0.929 0.013 256);
-  --ring: oklch(0.53 0.15 155);
-  --sidebar: oklch(0.208 0.042 266);
-  --sidebar-foreground: oklch(0.968 0.007 248);
-  --sidebar-accent: oklch(0.279 0.041 260);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --radius: 0.625rem;
+  --background: #f7f8fa;
+  --foreground: #1a1c23;
+  --card: #ffffff;
+  --card-foreground: #1a1c23;
+  --popover: #ffffff;
+  --popover-foreground: #1a1c23;
+  --primary: #6d08e6;
+  --primary-foreground: #ffffff;
+  --secondary: #f1f3f7;
+  --secondary-foreground: #1a1c23;
+  --muted: #f1f3f7;
+  --muted-foreground: #4a4e5a;
+  --accent: #f1f3f7;
+  --accent-foreground: #1a1c23;
+  --destructive: #ba1a1a;
+  --destructive-foreground: #ffffff;
+  --border: #d3d7e2;
+  --input: #d3d7e2;
+  --ring: #863bff;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #1a1c23;
+  --sidebar-accent: #f1f3f7;
+  --sidebar-accent-foreground: #6d08e6;
+  --radius: 0.75rem;
+
+  /* Stitch surface ramp */
+  --surface: #f7f8fa;
+  --surface-dim: #e6e8ef;
+  --surface-bright: #ffffff;
+  --surface-container-lowest: #ffffff;
+  --surface-container-low: #fbfbfc;
+  --surface-container: #f1f3f7;
+  --surface-container-high: #e9ecf2;
+  --surface-container-highest: #e1e5ed;
+  --on-surface: #1a1c23;
+  --on-surface-variant: #4a4e5a;
+  --outline: #737887;
+  --outline-variant: #d3d7e2;
+  --inverse-surface: #2c2f3a;
+  --inverse-on-surface: #f1f3f7;
+
+  /* Brand + status */
+  --brand-purple: #863bff;
+  --brand-cyan: #47bfff;
+  --primary-container: #863bff;
+  --on-primary-container: #f7edff;
+  --secondary-container: #47bfff;
+  --on-secondary-container: #00344c;
+  --tertiary: #894200;
+  --on-tertiary: #ffffff;
+  --tertiary-container: #ae5500;
+  --on-tertiary-container: #ffeee6;
+  --error: #ba1a1a;
+  --on-error: #ffffff;
+  --error-container: #ffdad6;
+  --on-error-container: #93000a;
+  --success: #15803d;
+  --on-success: #ffffff;
+  --success-container: #dcfce7;
+  --on-success-container: #14532d;
+  --warning: #b45309;
+  --on-warning: #ffffff;
+  --warning-container: #fef3c7;
+  --on-warning-container: #78350f;
+  --info: #0369a1;
+  --on-info: #ffffff;
+  --info-container: #e0f2fe;
+  --on-info-container: #0c4a6e;
 }
 
 .dark {
-  --background: oklch(0.129 0.027 263);
-  --foreground: oklch(0.984 0.003 248);
-  --card: oklch(0.177 0.034 265);
-  --card-foreground: oklch(0.984 0.003 248);
-  --popover: oklch(0.177 0.034 265);
-  --popover-foreground: oklch(0.984 0.003 248);
-  --primary: oklch(0.723 0.192 150);
-  --primary-foreground: oklch(0.129 0.027 263);
-  --secondary: oklch(0.2 0.03 265);
-  --secondary-foreground: oklch(0.929 0.013 256);
-  --muted: oklch(0.2 0.03 265);
-  --muted-foreground: oklch(0.704 0.04 257);
-  --accent: oklch(0.723 0.192 150);
-  --accent-foreground: oklch(0.129 0.027 263);
-  --destructive: oklch(0.637 0.237 25);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.27 0.035 257 / 0.6);
-  --input: oklch(0.27 0.035 257 / 0.6);
-  --ring: oklch(0.723 0.192 150);
-  --sidebar: oklch(0.101 0.024 265);
-  --sidebar-foreground: oklch(0.929 0.013 256);
-  --sidebar-accent: oklch(0.2 0.03 265);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --background: #111318;
+  --foreground: #e8eaf0;
+  --card: #171a21;
+  --card-foreground: #e8eaf0;
+  --popover: #1e222b;
+  --popover-foreground: #e8eaf0;
+  --primary: #d3bbff;
+  --primary-foreground: #3f008d;
+  --secondary: #1e222b;
+  --secondary-foreground: #e8eaf0;
+  --muted: #1e222b;
+  --muted-foreground: #b8bdc9;
+  --accent: #262b36;
+  --accent-foreground: #e8eaf0;
+  --destructive: #ffb4ab;
+  --destructive-foreground: #690005;
+  --border: #323746;
+  --input: #323746;
+  --ring: #d3bbff;
+  --sidebar: #0c0e12;
+  --sidebar-foreground: #e8eaf0;
+  --sidebar-accent: #1e222b;
+  --sidebar-accent-foreground: #d3bbff;
+
+  --surface: #111318;
+  --surface-dim: #111318;
+  --surface-bright: #2a2e39;
+  --surface-container-lowest: #0c0e12;
+  --surface-container-low: #171a21;
+  --surface-container: #1e222b;
+  --surface-container-high: #262b36;
+  --surface-container-highest: #303643;
+  --on-surface: #e8eaf0;
+  --on-surface-variant: #b8bdc9;
+  --outline: #8a909e;
+  --outline-variant: #323746;
+  --inverse-surface: #e8eaf0;
+  --inverse-on-surface: #1e222b;
+
+  --primary-container: #863bff;
+  --on-primary-container: #f7edff;
+  --secondary-container: #009ddb;
+  --on-secondary-container: #003046;
+  --tertiary: #ffb787;
+  --on-tertiary: #512400;
+  --tertiary-container: #ae5500;
+  --on-tertiary-container: #ffeee6;
+  --error: #ffb4ab;
+  --on-error: #690005;
+  --error-container: #93000a;
+  --on-error-container: #ffdad6;
+  --success: #4ade80;
+  --on-success: #052e16;
+  --success-container: #14532d;
+  --on-success-container: #dcfce7;
+  --warning: #fbbf24;
+  --on-warning: #431407;
+  --warning-container: #78350f;
+  --on-warning-container: #fef3c7;
+  --info: #7dd3fc;
+  --on-info: #082f49;
+  --info-container: #0c4a6e;
+  --on-info-container: #e0f2fe;
 }
 
 @theme inline {
@@ -80,19 +171,98 @@
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-accent: var(--sidebar-accent);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --radius-xs: calc(var(--radius) - 6px);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
+
+  /* Stitch surface ramp, brand and status colors */
+  --color-surface: var(--surface);
+  --color-surface-dim: var(--surface-dim);
+  --color-surface-bright: var(--surface-bright);
+  --color-surface-container-lowest: var(--surface-container-lowest);
+  --color-surface-container-low: var(--surface-container-low);
+  --color-surface-container: var(--surface-container);
+  --color-surface-container-high: var(--surface-container-high);
+  --color-surface-container-highest: var(--surface-container-highest);
+  --color-on-surface: var(--on-surface);
+  --color-on-surface-variant: var(--on-surface-variant);
+  --color-outline: var(--outline);
+  --color-outline-variant: var(--outline-variant);
+  --color-inverse-surface: var(--inverse-surface);
+  --color-inverse-on-surface: var(--inverse-on-surface);
+  --color-brand-purple: var(--brand-purple);
+  --color-brand-cyan: var(--brand-cyan);
+  --color-primary-container: var(--primary-container);
+  --color-on-primary-container: var(--on-primary-container);
+  --color-secondary-container: var(--secondary-container);
+  --color-on-secondary-container: var(--on-secondary-container);
+  --color-tertiary: var(--tertiary);
+  --color-on-tertiary: var(--on-tertiary);
+  --color-tertiary-container: var(--tertiary-container);
+  --color-on-tertiary-container: var(--on-tertiary-container);
+  --color-success: var(--success);
+  --color-on-success: var(--on-success);
+  --color-success-container: var(--success-container);
+  --color-on-success-container: var(--on-success-container);
+  --color-warning: var(--warning);
+  --color-on-warning: var(--on-warning);
+  --color-warning-container: var(--warning-container);
+  --color-on-warning-container: var(--on-warning-container);
+  --color-info: var(--info);
+  --color-on-info: var(--on-info);
+  --color-info-container: var(--info-container);
+  --color-on-info-container: var(--on-info-container);
+
+  /* Radii follow the Stitch scale: 6 / 8 / 12 / 16 / 20. */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+
+  /* Stitch type scale */
+  --font-sans: 'IBM Plex Sans Arabic', 'Noto Sans Arabic', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Source Code Pro', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --text-display-lg: 36px;
+  --text-display-lg--line-height: 44px;
+  --text-display-lg--font-weight: 700;
+  --text-headline-lg: 24px;
+  --text-headline-lg--line-height: 34px;
+  --text-headline-lg--font-weight: 700;
+  --text-headline-md: 20px;
+  --text-headline-md--line-height: 28px;
+  --text-headline-md--font-weight: 600;
+  --text-title-lg: 18px;
+  --text-title-lg--line-height: 26px;
+  --text-title-lg--font-weight: 600;
+  --text-title-md: 16px;
+  --text-title-md--line-height: 24px;
+  --text-title-md--font-weight: 600;
+  --text-body-lg: 15px;
+  --text-body-lg--line-height: 24px;
+  --text-body-md: 14px;
+  --text-body-md--line-height: 22px;
+  --text-body-sm: 13px;
+  --text-body-sm--line-height: 20px;
+  --text-label-lg: 14px;
+  --text-label-lg--line-height: 20px;
+  --text-label-lg--font-weight: 600;
+  --text-label-md: 12px;
+  --text-label-md--line-height: 16px;
+  --text-label-md--font-weight: 600;
+  --text-label-sm: 12px;
+  --text-label-sm--line-height: 16px;
+  --text-label-sm--font-weight: 600;
+  --text-mono-md: 13px;
+  --text-mono-md--line-height: 20px;
+  --text-mono-sm: 12px;
+  --text-mono-sm--line-height: 16px;
 }
 
 @theme {
-  --shadow-xs: 0 1px 2px oklch(0.208 0.042 266 / 0.05);
-  --shadow-sm: 0 1px 2px oklch(0.208 0.042 266 / 0.06);
-  --shadow-md: 0 4px 12px oklch(0.208 0.042 266 / 0.10);
-  --shadow-lg: 0 8px 24px oklch(0.208 0.042 266 / 0.14);
-  --shadow-xl: 0 16px 40px oklch(0.208 0.042 266 / 0.16);
+  /* Stitch cards are flat and border-led; shadows stay whisper-quiet. */
+  --shadow-xs: 0 1px 2px rgb(26 28 35 / 0.04);
+  --shadow-sm: 0 1px 2px rgb(26 28 35 / 0.05), 0 1px 3px rgb(26 28 35 / 0.04);
+  --shadow-md: 0 4px 12px rgb(26 28 35 / 0.08);
+  --shadow-lg: 0 8px 24px rgb(26 28 35 / 0.1);
+  --shadow-xl: 0 16px 40px rgb(26 28 35 / 0.12);
 }
 
 * {
@@ -167,9 +337,9 @@ html[dir="ltr"] body {
   z-index: 0;
 }
 
-/* Dashboard gradient header */
+/* Dashboard / auth gradient wash (Stitch brand purple + cyan) */
 .dashboard-header {
-  background: linear-gradient(135deg, oklch(0.723 0.192 150 / 0.06) 0%, oklch(0.55 0.18 260 / 0.08) 100%);
+  background: linear-gradient(135deg, rgb(134 59 255 / 0.07) 0%, rgb(71 191 255 / 0.09) 100%);
 }
 
 /* ===== Printable documents (DocPrintDialog) ===== */

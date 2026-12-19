@@ -533,11 +533,80 @@ export default function PurchaseOrdersPage() {
 
   const pageCount = listData?.hasMore ? page + 2 : page + 1;
 
+  /**
+   * Phone view of the same rows (Stitch "أوامر الشراء (Mobile)"): a stacked
+   * card per order with the identity, status chip, supplier, delivery/total and
+   * the ONE primary action that is legal for its status. The table stays for
+   * `md` and up; every action here reuses the exact handlers the table's
+   * ActionsMenu calls, so the two views cannot diverge.
+   */
+  const mobileCards = (
+    <div className="flex flex-col gap-3">
+      {tableRows.map((po) => {
+        const supplierName = supplierMap.get(po.supplierId) ?? supplierCodeMap.get(po.supplierId) ?? '—';
+        let primary: { label: string; onClick: () => void; disabled?: boolean; title?: string } | null = null;
+        if (po.status === 'draft' && canWrite) {
+          primary = {
+            label: 'اعتماد الأمر',
+            onClick: () => setApproveId(po.id),
+            disabled: !canApprove,
+            title: canApprove ? undefined : 'يتطلب صلاحية اعتماد المشتريات (procurement:approve)',
+          };
+        } else if (po.status === 'approved' && canWrite) {
+          primary = { label: 'إرسال للمورد', onClick: () => setSendId(po.id) };
+        } else if ((po.status === 'sent' || po.status === 'partially_received') && canWrite) {
+          primary = {
+            label: 'إنشاء إذن استلام',
+            onClick: () => navigate(`/procurement/goods-receipts?purchaseOrderId=${po.id}`),
+          };
+        }
+        return (
+          <article
+            key={po.id}
+            className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface-container-lowest p-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="min-w-0 truncate font-mono text-mono-md text-primary tabular-nums" title={po.poNumber}>
+                {po.poNumber}
+              </span>
+              <StatusBadge status={po.status} />
+            </div>
+            <div className="min-w-0">
+              <h2 className="truncate text-title-md text-foreground" title={supplierName}>{supplierName}</h2>
+              <p className="text-body-sm text-muted-foreground tabular-nums">
+                التسليم: {arDate(po.expectedDelivery)} • {fmtCurrency(po.total)}
+              </p>
+            </div>
+            {primary ? (
+              <button
+                type="button"
+                onClick={primary.onClick}
+                disabled={primary.disabled}
+                title={primary.title}
+                className="inline-flex min-h-[44px] w-full items-center justify-center rounded-md bg-primary px-4 text-label-lg text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {primary.label}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setPrintDoc({ kind: 'purchase-order', po })}
+                className="inline-flex min-h-[44px] w-full items-center justify-center rounded-md border border-outline-variant px-4 text-label-lg text-foreground transition-colors hover:bg-surface-container"
+              >
+                عرض المستند
+              </button>
+            )}
+          </article>
+        );
+      })}
+    </div>
+  );
+
   return (
     <PageTemplate<PurchaseOrder>
       title="أوامر الشراء"
-      description="إنشاء وتتبع أوامر الشراء مع الموردين"
-      createLabel="أمر شراء جديد"
+      description="إدارة دورة الشراء، الاعتمادات المالية، ومتابعة التوريد وإذون الاستلام."
+      createLabel="إنشاء أمر شراء"
       canCreate={canWrite}
       createOpen={formOpen}
       onOpenChange={setFormOpen}
@@ -608,6 +677,7 @@ export default function PurchaseOrdersPage() {
         { value: 'cancelled', label: 'ملغي' },
       ]}
       table={table}
+      mobileList={tableRows.length > 0 ? mobileCards : undefined}
       isLoading={isLoading}
       error={error as Error | null}
       onRefresh={refetch}

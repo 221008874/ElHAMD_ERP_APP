@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../stores/authStore';
 import { ThemeToggle } from '../../components/layout/ThemeToggle';
@@ -22,37 +22,42 @@ interface NavItem {
   icon: string;
   permission?: Permission;
   children?: NavChild[];
+  /** Optional group caption rendered above this row (Stitch sidebar groups). */
+  groupLabel?: string;
 }
 
 const navItems: NavItem[] = [
   { labelKey: 'nav.dashboard', to: '/dashboard', icon: 'layout-dashboard' },
-  { labelKey: 'nav.users', to: '/users', icon: 'users', permission: 'users:read' },
-  { labelKey: 'nav.auditLogs', to: '/audit-logs', icon: 'shield', permission: 'audit:read' },
-  { labelKey: 'nav.roles', to: '/roles', icon: 'settings', permission: 'roles:read' },
+  {
+    labelKey: 'nav.products',
+    to: '/master-data/products',
+    icon: 'package',
+    permission: 'products:read',
+    groupLabel: 'البيانات الأساسية',
+  },
   { labelKey: 'nav.categories', to: '/master-data/categories', icon: 'folder', permission: 'categories:read' },
-  { labelKey: 'nav.products', to: '/master-data/products', icon: 'package', permission: 'products:read' },
   { labelKey: 'nav.suppliers', to: '/master-data/suppliers', icon: 'truck', permission: 'suppliers:read' },
   { labelKey: 'nav.customers', to: '/master-data/customers', icon: 'users', permission: 'customers:read' },
   { labelKey: 'nav.warehouses', to: '/master-data/warehouses', icon: 'building', permission: 'warehouses:read' },
   { labelKey: 'nav.locations', to: '/master-data/locations', icon: 'map-pin', permission: 'locations:read' },
-  { labelKey: 'nav.documents', to: '/documents', icon: 'file-text', permission: 'documents:read' },
-      {
-        labelKey: 'nav.inventory',
-        to: '/inventory/dashboard',
-        icon: 'archive',
-        permission: 'inventory:read',
-        children: [
-          { labelKey: 'sidebar.inventoryDashboard', to: '/inventory/dashboard' },
-          { labelKey: 'sidebar.stockLevels', to: '/inventory/stock-levels' },
-          { labelKey: 'sidebar.movements', to: '/inventory/movements' },
-          { labelKey: 'sidebar.transfers', to: '/inventory/transfers' },
-          { labelKey: 'sidebar.adjustments', to: '/inventory/adjustments' },
-          { labelKey: 'sidebar.lots', to: '/inventory/lots' },
-          { labelKey: 'sidebar.serialNumbers', to: '/inventory/serial-numbers' },
-          { labelKey: 'sidebar.warehouseLayout', to: '/inventory/warehouse-layout' },
-          { labelKey: 'sidebar.stocktakes', to: '/inventory/stocktakes' },
-        ],
-      },
+  {
+    labelKey: 'nav.inventory',
+    to: '/inventory/dashboard',
+    icon: 'archive',
+    permission: 'inventory:read',
+    groupLabel: 'العمليات والتصنيع',
+    children: [
+      { labelKey: 'sidebar.inventoryDashboard', to: '/inventory/dashboard' },
+      { labelKey: 'sidebar.stockLevels', to: '/inventory/stock-levels' },
+      { labelKey: 'sidebar.movements', to: '/inventory/movements' },
+      { labelKey: 'sidebar.transfers', to: '/inventory/transfers' },
+      { labelKey: 'sidebar.adjustments', to: '/inventory/adjustments' },
+      { labelKey: 'sidebar.lots', to: '/inventory/lots' },
+      { labelKey: 'sidebar.serialNumbers', to: '/inventory/serial-numbers' },
+      { labelKey: 'sidebar.warehouseLayout', to: '/inventory/warehouse-layout' },
+      { labelKey: 'sidebar.stocktakes', to: '/inventory/stocktakes' },
+    ],
+  },
   {
     labelKey: 'nav.procurement',
     to: '/procurement/dashboard',
@@ -65,21 +70,21 @@ const navItems: NavItem[] = [
       { labelKey: 'sidebar.goodsReceipts', to: '/procurement/goods-receipts' },
     ],
   },
-      {
-        labelKey: 'nav.production',
-        to: '/production/dashboard',
-        icon: 'factory',
-        permission: 'production:read',
-        children: [
-          { labelKey: 'sidebar.productionDashboard', to: '/production/dashboard' },
-          { labelKey: 'sidebar.boms', to: '/production/boms' },
-          { labelKey: 'sidebar.orders', to: '/production/orders' },
-          { labelKey: 'sidebar.productionLots', to: '/production/lots' },
-          { labelKey: 'sidebar.workCenters', to: '/production/work-centers' },
-          { labelKey: 'sidebar.routings', to: '/production/routings' },
-          { labelKey: 'sidebar.mrp', to: '/production/mrp' },
-        ],
-      },
+  {
+    labelKey: 'nav.production',
+    to: '/production/dashboard',
+    icon: 'factory',
+    permission: 'production:read',
+    children: [
+      { labelKey: 'sidebar.productionDashboard', to: '/production/dashboard' },
+      { labelKey: 'sidebar.boms', to: '/production/boms' },
+      { labelKey: 'sidebar.orders', to: '/production/orders' },
+      { labelKey: 'sidebar.productionLots', to: '/production/lots' },
+      { labelKey: 'sidebar.workCenters', to: '/production/work-centers' },
+      { labelKey: 'sidebar.routings', to: '/production/routings' },
+      { labelKey: 'sidebar.mrp', to: '/production/mrp' },
+    ],
+  },
   {
     labelKey: 'nav.sales',
     to: '/sales/dashboard',
@@ -93,47 +98,46 @@ const navItems: NavItem[] = [
       { labelKey: 'sidebar.priceLists', to: '/sales/price-lists' },
     ],
   },
-      { labelKey: 'nav.reports', to: '/reports', icon: 'bar-chart-3', permission: 'reports:read' },
-      { labelKey: 'nav.userManual', to: '/user-manual', icon: 'help-circle' },
-      {
-        labelKey: 'nav.quality',
-        to: '/quality/dashboard',
-        icon: 'shield',
-        permission: 'quality:read',
-        children: [
-          { labelKey: 'sidebar.qualityDashboard', to: '/quality/dashboard' },
-          { labelKey: 'sidebar.inspections', to: '/quality/inspections' },
-          { labelKey: 'sidebar.ncrs', to: '/quality/ncrs' },
-          { labelKey: 'sidebar.capas', to: '/quality/capas' },
-        ],
-      },
-      {
-        labelKey: 'nav.assets',
-        to: '/assets/dashboard',
-        icon: 'wrench',
-        permission: 'assets:read',
-        children: [
-          { labelKey: 'sidebar.assetsDashboard', to: '/assets/dashboard' },
-          { labelKey: 'sidebar.assetsList', to: '/assets/list' },
-          { labelKey: 'sidebar.workOrders', to: '/assets/work-orders' },
-          { labelKey: 'sidebar.maintenancePlans', to: '/assets/maintenance-plans' },
-          { labelKey: 'sidebar.spareParts', to: '/assets/spare-parts' },
-          { labelKey: 'sidebar.depreciationSchedule', to: '/assets/depreciation', permission: Permissions.ACCOUNTING_READ },
-        ],
-      },
   {
-        labelKey: 'nav.hr',
-        to: '/hr/employees',
-        icon: 'users',
-        permission: 'hr:read',
-        children: [
-          { labelKey: 'sidebar.hrEmployees', to: '/hr/employees' },
-          { labelKey: 'sidebar.hrAttendance', to: '/hr/attendance' },
-          { labelKey: 'sidebar.hrPayroll', to: '/hr/payroll' },
-        ],
-      },
-      {
-        labelKey: 'nav.accounting',
+    labelKey: 'nav.quality',
+    to: '/quality/dashboard',
+    icon: 'shield',
+    permission: 'quality:read',
+    children: [
+      { labelKey: 'sidebar.qualityDashboard', to: '/quality/dashboard' },
+      { labelKey: 'sidebar.inspections', to: '/quality/inspections' },
+      { labelKey: 'sidebar.ncrs', to: '/quality/ncrs' },
+      { labelKey: 'sidebar.capas', to: '/quality/capas' },
+    ],
+  },
+  {
+    labelKey: 'nav.assets',
+    to: '/assets/dashboard',
+    icon: 'wrench',
+    permission: 'assets:read',
+    children: [
+      { labelKey: 'sidebar.assetsDashboard', to: '/assets/dashboard' },
+      { labelKey: 'sidebar.assetsList', to: '/assets/list' },
+      { labelKey: 'sidebar.workOrders', to: '/assets/work-orders' },
+      { labelKey: 'sidebar.maintenancePlans', to: '/assets/maintenance-plans' },
+      { labelKey: 'sidebar.spareParts', to: '/assets/spare-parts' },
+      { labelKey: 'sidebar.depreciationSchedule', to: '/assets/depreciation', permission: Permissions.ACCOUNTING_READ },
+    ],
+  },
+  {
+    labelKey: 'nav.hr',
+    to: '/hr/employees',
+    icon: 'users',
+    permission: 'hr:read',
+    groupLabel: 'المالية والموارد',
+    children: [
+      { labelKey: 'sidebar.hrEmployees', to: '/hr/employees' },
+      { labelKey: 'sidebar.hrAttendance', to: '/hr/attendance' },
+      { labelKey: 'sidebar.hrPayroll', to: '/hr/payroll' },
+    ],
+  },
+  {
+    labelKey: 'nav.accounting',
     to: '/accounting/chart-of-accounts',
     icon: 'book-open',
     permission: Permissions.ACCOUNTING_READ,
@@ -151,6 +155,12 @@ const navItems: NavItem[] = [
       { labelKey: 'sidebar.accountingReports', to: '/accounting/reports' },
     ],
   },
+  { labelKey: 'nav.reports', to: '/reports', icon: 'bar-chart-3', permission: 'reports:read', groupLabel: 'المعرفة والإدارة' },
+  { labelKey: 'nav.documents', to: '/documents', icon: 'file-text', permission: 'documents:read' },
+  { labelKey: 'nav.users', to: '/users', icon: 'users-group', permission: 'users:read' },
+  { labelKey: 'nav.roles', to: '/roles', icon: 'lock', permission: 'roles:read' },
+  { labelKey: 'nav.auditLogs', to: '/audit-logs', icon: 'shield', permission: 'audit:read' },
+  { labelKey: 'nav.userManual', to: '/user-manual', icon: 'help-circle' },
   {
     labelKey: 'nav.settings',
     to: '/settings/profile',
@@ -170,6 +180,7 @@ const iconMap: Record<string, string> = {
   'package': 'M16.5 9.4l-9-5.19M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 002 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16zM3.27 6.96L12 12.01l8.73-5.05M12 22.08V12',
   'truck': 'M10 14h6V6h-6v8zm0 0L5 9m0 5h.01M17 19a2 2 0 100-4 2 2 0 000 4zm-8 0a2 2 0 100-4 2 2 0 000 4z',
   'users': 'M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z',
+  'users-group': 'M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 7a4 4 0 100 8 4 4 0 000-8zm14 14v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75',
   'building': 'M3 21h18M3 7V3h18v4M3 21V7m0 14h6v-6h6v6h6V7M7 11h2v2H7zm4 0h2v2h-2zm4 0h2v2h-2z',
   'map-pin': 'M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0zM12 7a3 3 0 100 6 3 3 0 000-6z',
   'file-text': 'M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8zM14 2v6h6M16 13H8M16 17H8M10 9H8',
@@ -181,10 +192,19 @@ const iconMap: Record<string, string> = {
   'help-circle': 'M9.879 7.519c1.171-1.025 3.071-1.025 4.242 0 1.172 1.025 1.172 2.687 0 3.712-.203.179-.43.326-.67.442-.745.361-1.45.999-1.45 1.827v.75M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9 5.25h.008v.008H12v-.008z',
   'settings': 'M12 15a3 3 0 100-6 3 3 0 000 6zm0 0l.01 0M3.75 12.75l1.5-.25a8.7 8.7 0 00.36-1.5l-1.2-1a.75.75 0 01-.18-1.01l.77-1.33a.75.75 0 011.02-.28l1.2.6c.47-.28.97-.5 1.5-.65l.3-1.5a.75.75 0 01.74-.58h1.54a.75.75 0 01.74.58l.3 1.5c.53.15 1.03.37 1.5.65l1.2-.6a.75.75 0 011.02.28l.77 1.33a.75.75 0 01-.18 1.01l-1.2.99c.14.5.27 1 .36 1.5l1.5.25a.75.75 0 01.58.74v1.54a.75.75 0 01-.58.74l-1.5.25a8.7 8.7 0 01-.36 1.5l1.2 1a.75.75 0 01.18 1.01l-.77 1.33a.75.75 0 01-1.02.28l-1.2-.6c-.47.28-.97.5-1.5.65l-.3 1.5a.75.75 0 01-.74.58H8.83a.75.75 0 01-.74-.58l-.3-1.5a8.7 8.7 0 01-1.5-.65l-1.2.6a.75.75 0 01-1.02-.28l-.77-1.33a.75.75 0 01.18-1.01l1.2-.99c-.14-.5-.27-1-.36-1.5l-1.5-.25a.75.75 0 01-.58-.74v-1.54a.75.75 0 01.58-.74z',
   'shield': 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
+  'lock': 'M17 11V7a5 5 0 00-10 0v4M5 11h14v11H5zM12 15v3',
   'wrench': 'M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z',
   'book-open': 'M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253',
   'chevron-down': 'M19 9l-7 7-7-7',
 };
+
+function NavIcon({ path, size = 18 }: { path?: string; size?: number }) {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
+      <path d={path} />
+    </svg>
+  );
+}
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { user, hasPermission, hasAnyPermission, hasAllPermissions, logout } = useAuthStore();
@@ -215,27 +235,40 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   });
 
   return (
-    <aside aria-label="الشريط الجانبي" className="sidebar-texture relative flex h-full w-64 flex-col overflow-hidden border-e bg-sidebar">
-      <div className="relative z-10 flex h-16 items-center gap-2 border-b border-sidebar-accent/40 px-6">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-linear-to-br from-primary to-accent text-sm font-bold text-white shadow-md shadow-primary/40">
-          {/* `t('appName')` is the Latin string "ELHAMD ERP", so its first
-              character is a meaningful Latin mark (audit D14's "always renders
-              ا" claim does not apply here — that is true of the Arabic module
-              names on the dashboard, which now use explicit marks). The tile is
-              `aria-hidden` with the full name exposed by the adjacent span. */}
-          <span aria-hidden="true">{t('appName').charAt(0)}</span>
+    <aside
+      aria-label="الشريط الجانبي"
+      className="relative flex h-full w-64 flex-col overflow-hidden border-e border-outline-variant bg-sidebar text-sidebar-foreground"
+    >
+      {/* Brand block (Stitch: white surface, purple mark tile, two-line identity) */}
+      <div className="flex h-16 shrink-0 items-center gap-3 border-b border-outline-variant px-4">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground shadow-sm">
+          {/* The mark is duplicated by the adjacent name span, so it must not
+              be announced twice. */}
+          <span aria-hidden="true" className="text-sm font-bold">E</span>
         </div>
-        <span className="truncate text-base font-bold text-sidebar-foreground" title={t('appName')}>{t('appName')}</span>
-        <ThemeToggle className="ms-auto text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground" />
+        <div className="min-w-0 flex-1 leading-tight">
+          <span className="block text-sm font-semibold text-sidebar-foreground">نظام الحمد</span>
+          <span className="block truncate font-mono text-[11px] text-muted-foreground" title={t('appName')}>
+            {t('appName')}
+          </span>
+        </div>
+        <ThemeToggle className="text-muted-foreground hover:bg-surface-container hover:text-foreground" />
       </div>
 
-      <nav aria-label="التنقل الرئيسي" className="relative z-10 flex-1 space-y-1 overflow-y-auto p-4">
+      <nav aria-label="التنقل الرئيسي" className="flex-1 overflow-y-auto px-3 py-3">
         {visibleItems.map((item) => {
+          const groupCaption = item.groupLabel ? (
+            <p className="px-3 pb-1 pt-4 text-[11px] font-semibold uppercase text-muted-foreground first:pt-1">
+              {item.groupLabel}
+            </p>
+          ) : null;
+
           if (item.children) {
             const isExpanded = expandedSections[item.to] ?? false;
             const sectionId = `sidebar-section-${item.to.replace(/\//g, '-')}`;
             return (
               <div key={item.to}>
+                {groupCaption}
                 <button
                   onClick={() => toggleSection(item.to)}
                   aria-expanded={isExpanded}
@@ -243,20 +276,18 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                   className={cn(
                     'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors min-h-[44px]',
                     isExpanded
-                      ? 'bg-sidebar-accent text-sidebar-accent-foreground'
-                      : 'text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground',
+                      ? 'bg-primary/10 text-primary'
+                      : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
                   )}
                 >
-                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d={iconMap[item.icon]} />
-                  </svg>
+                  <NavIcon path={iconMap[item.icon]} />
                   <span className="flex-1 text-start">{t(item.labelKey)}</span>
                   <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`transition-transform ${isExpanded ? 'rotate-180' : ''}`}>
                     <path d={iconMap['chevron-down']} />
                   </svg>
                 </button>
                 {isExpanded && (
-                  <div id={sectionId} className="ms-4 mt-1 space-y-1 border-s border-sidebar-accent/40 ps-2">
+                  <div id={sectionId} className="ms-4 mt-1 space-y-0.5 border-s border-outline-variant ps-2">
                     {item.children
                       .filter((child) => {
                         if (child.permissions && child.permissions.length > 0) {
@@ -272,14 +303,11 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                         to={child.to}
                         onClick={onNavigate}
                         className={({ isActive }) =>
-                          // `min-h-[44px]` (audit D11): the section button above
-                          // already used it, but child rows were `py-1.5` (~30px),
-                          // so two thirds of the sidebar's hit targets were under
-                          // the 44px minimum.
-                          `flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-1.5 text-sm transition-colors ${
+                          // `min-h-[44px]`: every nav row is a touch target.
+                          `flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-1.5 text-[13px] transition-colors ${
                             isActive
-                              ? 'bg-primary text-primary-foreground font-medium shadow-md shadow-primary/30'
-                              : 'text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground'
+                              ? 'bg-primary/10 font-semibold text-primary'
+                              : 'text-muted-foreground hover:bg-surface-container hover:text-foreground'
                           }`
                         }
                       >
@@ -293,42 +321,43 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           }
 
           return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              onClick={onNavigate}
-              className={({ isActive }) =>
-                // `min-h-[44px]` (audit D11) — was `py-2`, i.e. ~36px.
-                `flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-all ${
-                  isActive
-                    ? 'bg-primary text-primary-foreground shadow-md shadow-primary/30'
-                    : 'text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground'
-                }`
-              }
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d={iconMap[item.icon]} />
-              </svg>
-              {t(item.labelKey)}
-            </NavLink>
+            // Fragment, not a wrapper div: the nav contract (and its tests)
+            // rely on top-level links being direct children of <nav>.
+            <Fragment key={item.to}>
+              {groupCaption}
+              <NavLink
+                to={item.to}
+                onClick={onNavigate}
+                className={({ isActive }) =>
+                  // `min-h-[44px]` keeps every nav row a 44px touch target.
+                  `flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                    isActive
+                      ? 'bg-primary/10 font-semibold text-primary'
+                      : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
+                  }`
+                }
+              >
+                <NavIcon path={iconMap[item.icon]} />
+                {t(item.labelKey)}
+              </NavLink>
+            </Fragment>
           );
         })}
       </nav>
 
       {user && (
-        <div className="relative z-10 border-t border-sidebar-accent/40 p-4">
-          <div className="flex items-center gap-3 rounded-lg bg-sidebar-accent/40 p-2">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-primary to-accent text-sm font-bold text-white shadow-md shadow-primary/30">
+        <div className="shrink-0 border-t border-outline-variant p-3">
+          <div className="flex items-center gap-3 rounded-lg bg-surface-container p-2">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-sm font-bold text-primary">
               {user.displayName.charAt(0).toUpperCase()}
             </div>
             <div className="min-w-0 flex-1">
-              {/* `truncate` (audit D11): a long `displayName` wrapped to 2–3
-                  lines and shoved the logout button off the row. The email below
-                  it already truncated but had no `title` — paired here. */}
-              <p className="truncate text-sm font-semibold text-sidebar-foreground" title={user.displayName}>
+              {/* `truncate` + paired `title`: a long Arabic display name must
+                  not wrap and shove the logout button off the row. */}
+              <p className="truncate text-sm font-semibold text-foreground" title={user.displayName}>
                 {user.displayName}
               </p>
-              <p className="truncate text-xs text-sidebar-foreground/60" title={user.email}>
+              <p className="truncate text-xs text-muted-foreground" title={user.email}>
                 {user.email}
               </p>
             </div>
@@ -341,7 +370,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               }}
               title={t('nav.logout')}
               aria-label={t('nav.logout')}
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-container-high hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" />

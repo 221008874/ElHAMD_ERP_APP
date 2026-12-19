@@ -277,8 +277,24 @@ export default function StockLevelsPage() {
 
   return (
     <EntityPageLayout
-      title="مستويات المخزون"
-      description="كميات المخزون عبر المستودعات"
+      title="أرصدة المخزون"
+      description="متابعة الكميات المتاحة، المحجوزة للإنتاج، والكميات تحت حد إعادة الطلب عبر المستودعات."
+      actions={
+        <div className="flex flex-wrap gap-2">
+          <Link
+            to="/inventory/transfers"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-outline-variant bg-surface-container-lowest px-4 text-label-lg text-foreground transition-colors hover:bg-surface-container"
+          >
+            تحويل مخزني
+          </Link>
+          <Link
+            to="/inventory/adjustments"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-primary px-4 text-label-lg text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            تسوية جردية
+          </Link>
+        </div>
+      }
     >
       <TableToolbar searchValue={search} onSearchChange={handleSearch} searchPlaceholder="بحث في المنتجات..." />
       <div className="mb-3 flex flex-wrap items-center gap-2">

@@ -104,7 +104,7 @@ export default function JournalEntryDetailPage() {
           ways to post or reverse a journal entry — were unreachable. The row
           now wraps, the title is allowed to shrink and truncate, and
           `tracking-tight` is gone (Arabic is cursive). */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-outline-variant bg-surface-container-lowest p-4">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <button
             onClick={() => navigate('/accounting/journal-entries')}
@@ -145,17 +145,24 @@ export default function JournalEntryDetailPage() {
           {canPost && entry.status === 'posted' && (
             <button
               onClick={() => setReverseOpen(true)}
-              className="shrink-0 whitespace-nowrap rounded-md border bg-card px-3 py-1.5 text-sm font-medium text-orange-600 hover:bg-orange-50"
+              className="shrink-0 whitespace-nowrap rounded-md border border-error/60 bg-card px-3 py-1.5 text-sm font-medium text-error hover:bg-error/10"
             >
               عكس
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="shrink-0 whitespace-nowrap rounded-md border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-sm font-medium text-foreground hover:bg-surface-container"
+          >
+            طباعة القيد
+          </button>
         </div>
         <div className="shrink-0 whitespace-nowrap text-sm text-muted-foreground">
           {formatDate(entry.entryDate)}
         </div>
         <p className="w-full text-sm text-muted-foreground">{entry.description}</p>
-      </div>
+      </section>
 
       {/* Source Document */}
       <div className="rounded-lg border bg-card p-4">

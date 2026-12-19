@@ -95,12 +95,19 @@ export default function ReportsPage() {
     <div className="space-y-6">
       {/* Company letterhead from General Settings — prints with the report. */}
       <CompanyIdentityHeader bordered={false} />
-      <div>
-        <h1 className="text-2xl font-bold">التقارير</h1>
-        <p className="text-muted-foreground">عرض تقارير النظام وتحليلاته.</p>
-      </div>
+      <section className="flex flex-wrap items-center justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-headline-lg text-foreground">مركز التقارير والتحليلات</h1>
+          <p className="text-body-md text-muted-foreground">
+            استعراض وتصدير تقارير الأداء التشغيلي والمالي عبر جميع وحدات المصنع.
+          </p>
+        </div>
+      </section>
 
-      <div className="flex gap-1 rounded-lg border bg-muted p-1">
+      {/* Underline tab bar (Stitch): the same buttons as before, restyled. They
+          stay plain buttons rather than ARIA tabs because each one swaps a whole
+          report section and none owns a single aria-controls panel. */}
+      <div className="flex flex-wrap gap-1 border-b border-outline-variant pb-0">
         {allowed.map((tab) => (
           <button
             key={tab.key}
@@ -109,10 +116,11 @@ export default function ReportsPage() {
             disabled={!tab.allowed}
             title={tab.allowed ? undefined : 'لا تملك صلاحية قراءة هذا القسم'}
             aria-disabled={!tab.allowed}
-            className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+            aria-pressed={activeTab === tab.key}
+            className={`-mb-px min-h-[44px] border-b-2 px-4 text-label-lg transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
               activeTab === tab.key
-                ? 'bg-background text-foreground shadow-sm'
-                : 'text-muted-foreground hover:text-foreground'
+                ? 'border-primary text-primary'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
             }`}
           >
             {tab.label}
